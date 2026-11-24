@@ -986,30 +986,26 @@ static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kro
 static int cf_full = 0; static char cf_full_nm[16];   /* SP1: posledni KONTROLA — CF cast uplna (cisla 0..N bez mezer, mlv_lite <= N + 2 [M FX685 5/5]) ⇒ prazdna .M00 = CF stihl vse */
 extern int __attribute__((weak)) crop_mood_prev(void);   /* APO1: crop_rec — Preview usera (bity 0–7 3.3K… , 8–15 3.5K; 3 = Full) */
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
-extern int __attribute__((weak)) crop_mood_p11_eff(void);              /* T2v10: crop_rec — efektivni preset 1x1 (-1 = LV neni 1x1); p11_now zna jen sady prehravace (FX331 [M] K9 ⇒ -1) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
-extern int __attribute__((weak)) crop_mood_t2set(int mode, int pi);    /* MX2: crop_rec — rezim + radek tabulky jako menu (−1 = volby usera zpet) */
-extern int __attribute__((weak)) crop_mood_t2opt(int key, int val);    /* MX2: crop_rec — volba jako menu (readback, −1 = neplatne) */
-extern int __attribute__((weak)) crop_mood_rec_dims(int *w, int *h);   /* MX2: crop_rec — rozmery zaznamu efektivniho rezimu z tabulek (0 = neznamy) */
-extern int __attribute__((weak)) crop_mood_pending(void);              /* MX2: crop_rec — zvoleny rezim jeste neaplikovan */
 extern int __attribute__((weak)) crop_preset_index;                    /* MX2: crop_rec — efektivni preset (log) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];           /* MX2: mlv_lite pri startu REC — [0] BPP, [1] BPP_D, [2] bitdepth crop_rec (analog) */
 extern int GetBatteryLevel(void);                                       /* MX2: jadro battery.c (obnova 1× za 10 s) */
 extern int fps_get_current_x1000(void);                                  /* MX2: jadro fps.c — fps bezicich casovacu (prah LV, delka REC) */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;            /* T2v11: lvfix — vypinac ⇒ ani OSD (pravidlo 1) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];             /* T2v12: mlv_lite — [14] chyb komprese za REC klipu (nuluje PREPARING) */
-extern volatile int __attribute__((weak)) crop_h1_cur, crop_13_h1n;     /* T2v14: crop_rec F1 — HEAD1 (VD) aktualni posun = rameno ABAB (FX340: po minutach), seznamu 1x3 (info) */
+extern volatile int __attribute__((weak)) crop_h1_cur;     /* T2v14: crop_rec F1 — HEAD1 (VD) aktualni posun = rameno ABAB (FX340: po minutach) */
+#include "../crop_rec/crop_rec_tapi.h"
+extern const struct crop_tapi *crop_get_tapi(int ver) __attribute__((weak));   /* FM1: T2 rozhrani crop_rec (verzovane) */
+static const struct crop_tapi *ct_get(void) { static const struct crop_tapi *t = 0; if (!t && &crop_get_tapi) t = crop_get_tapi(CROP_TAPI_VER); return t; }
+#define CT ct_get()   /* 0 = crop_rec bez API / jina verze ⇒ dotcene kroky jako drive bez weak exportu */
 extern volatile uint32_t __attribute__((weak)) lvfix_tev[LT_N];          /* T2v16: lvfix — citace udalosti (lvfix_api.h LT_*), kumulativne od zapnuti */
-extern void __attribute__((weak)) crop_t2_restore(void);                  /* T2v16: crop_rec — vratit mlv_lite Resolution / Aspect ratio usera (prepis T2 je nastavuje jako menu) */
 extern int display_is_on(void);
 extern volatile uint32_t __attribute__((weak)) lvfix_rrs[RRS_N];            /* RR1: lvfix stav posledni epizody zamku po REC (lvfix_api.h RRS_*) */
 extern int GetSizeOfMaxRegion(int *max_region);   /* FX594: Canon (stubs.S) — nejvetsi souvisly blok AllocateMemory (index prehravace pv_* chtel 208 kB souvisle) */
 static int am_max(void) { int mx = 0; return GetSizeOfMaxRegion(&mx) ? -1 : mx; }
 extern void __attribute__((weak)) crop_mood_bitset(int cfg);   /* T2v17: crop_rec — Bit depth jako menu (plati od dalsiho REC) */
-extern void __attribute__((weak)) crop_mood_t2fr(int id);   /* crop_rec — radek 3x3 Frame rate pro T2 prepis 3x3 */
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);     /* crop_rec: 0 cil fps×1000, 2 A<<16|B */
 static int t2_fr = -1;   /* posledni A_FR (radek), log v ST_MODE */
-extern void __attribute__((weak)) crop_mood_prevset(int fr);   /* T2v19: crop_rec — Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full), navrat crop_t2_restore */
 static int t2_prev = -1;   /* T2v19: posledni A_PREV, kontrola sady v ST_MODE */
 extern int __attribute__((weak)) crop_mood_bitget(void);
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
@@ -1268,8 +1264,6 @@ static void hz2_dump(const char *tag)
  * Tmava scena (terminal, zhasly notebook) je tmava uz pred REC ⇒ nehodnoti se (FX695 kroky 345/357/1089 [M snimky]). */
 #define LW_LIT 30u
 static uint32_t rec_pre_ys = 0, rec_push0 = 0;
-extern volatile uint32_t __attribute__((weak)) crop_push_n;   /* crop_rec PSH4: REC s pushem C0F42744 (analog. bity, jen za RECORDING) */
-extern int __attribute__((weak)) crop_push_bits(void);
 static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobrazovaneho bufferu; 0 = displej vyp / bez bufferu */
 {
     const uint32_t a = disp_addr();
@@ -1279,7 +1273,7 @@ static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobraz
     for (uint32_t y = 0; y < 12u; y++) for (uint32_t x = 0; x < 16u; x++) { const uint32_t w = p[(20u + 40u * y) * 360u + 11u + 22u * x]; ys += ((w >> 8) & 0xFFu) + (w >> 24); }
     return ys;
 }
-static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = &crop_push_n ? crop_push_n : 0u;   /* PSH2: tesne pred stiskem REC */
+static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
@@ -1618,7 +1612,7 @@ static void t0_abort(const char *why, uint32_t now)
     snprintf(osd_msg, sizeof(osd_msg), "%s STOP: %s - power off", SC[sc].tag, why);
     osd_col = COLOR_RED; osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();
-    if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
+    if (CT) CT->restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
     mh_restore(); zbs_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu) */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
@@ -1657,7 +1651,7 @@ static void t0_final(uint32_t now)
     if (sc == 2) {   /* T2v16: STABLE VERDIKT — jeden radek pro usera / PC branu, pod nim cisla, ze kterych vznikl */
         const uint32_t l = tev_d(tevT, LT_LAD) + tev_d(tevT, LT_OFF), ok = tev_d(tevT, LT_LAD_OK) + tev_d(tevT, LT_OFF_OK), pj = tev_d(tevT, LT_LAD_POJ) + tev_d(tevT, LT_OFF_BAD);
         const int lit = ag_dark * 3u <= ag_win;   /* zivost LCD hodnocena aspon ve 2/3 oken (pred fotakem svetle video) */
-        if (&crop_t2_restore) crop_t2_restore();
+        if (CT) CT->restore();
         const int mr = menu_get_value_from_script("RAW video", "Resolution"), ma = menu_get_value_from_script("RAW video", "Aspect ratio"), mok = mr == mlv_r0 && ma == mlv_a0;
         const int full = !t2_run && n_skip == n_skip_api + n_skip_blk && ag_long[0] && strstr(ag_long, "PLNY") && lit;   /* XT1: VYNECHANO pro chybejici API produkce (kroky pred XT1 neexistovaly) neuplnost nedela */
         v = n_fail || pj || pend || !mok ? "NEVHODNY" : !full ? "NEUPLNY" : n_warn ? "VHODNY S VYHRADOU" : "VHODNY";
@@ -1699,7 +1693,7 @@ static void t0_final(uint32_t now)
     osd_col = (n_fail || (sc == 2 && !strcmp(vo, "STABLE FAIL"))) ? COLOR_RED : (sc == 2 && strcmp(vo, "STABLE OK") && t2_run != T2P_V720) ? COLOR_YELLOW : COLOR_GREEN1;   /* T2F HFR: bez CHYB zelene */
     osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
-    if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
+    if (CT) CT->restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
     mh_restore(); zbs_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu) */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
@@ -1801,7 +1795,7 @@ static void act_run(uint32_t now)
         rec_no++;   /* T2v11 OSD */
         rn_on = 0;   /* RR1 */
         rec_full = a->a == A_RECFULL; rf_self = 0; rf_str = rec_full && (a->c & RF_STR); rf_strd = 0;
-        rec_ew = rec_eh = 0; rec_ed = &crop_mood_rec_dims ? crop_mood_rec_dims(&rec_ew, &rec_eh) : 0;   /* MX2: zaznam podle tabulky rezimu (jako RAW video menu) */
+        rec_ew = rec_eh = 0; rec_ed = CT ? CT->rec_dims(&rec_ew, &rec_eh) : 0;   /* MX2: zaznam podle tabulky rezimu (jako RAW video menu) */
         rf_vdd = 0; for (int q = 0; q < 3; q++) rf_vd[q][0] = rf_vd[q][1] = -2;   /* MH1 */
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
         t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d max %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
@@ -1837,7 +1831,7 @@ static void act_run(uint32_t now)
         t0_log("   prepnout LV rezim ⇒ %s (ted 6804 %x)\n", mode_name(a->c), (unsigned)shamem_read(0xC0F06804u));
         im_have = 0;   /* T2v16: 1. okno LV v novem rezimu = reference obrazu */
         cur_w = (int)a->c;   /* XT1: rezim do radku REC+ */
-        if (a->c == 0 && &crop_mood_t2set) crop_mood_t2set(-1, 0);   /* MX2: navrat puvodniho rezimu = nejdriv volby Crop mood usera (W_CFG je nevraci) */
+        if (a->c == 0 && CT) CT->t2set(-1, 0);   /* MX2: navrat puvodniho rezimu = nejdriv volby Crop mood usera (W_CFG je nevraci) */
         if (!T->lv_goto(a->c == W_CFG ? 0 : a->c ? (a->c | 0x1000) : 0)) { step_bad |= F_MODE;   /* T2v9: | 0x1000 = rezim jako vyber v Crop mood (Preview a sady jako user), ne prepis prehravace (FX330 [M] 3.3K 16:9 K5 ⇒ ASSERT) */ t0_log("   prepnuti odmitnuto: %s\n", s.why); act_next(now); return; }
         go(ST_MODE, now); return;
     }
@@ -1860,15 +1854,15 @@ static void act_run(uint32_t now)
     }
     if (a->a == A_FR) {   /* HFR60: radek 3x3 Frame rate pro dalsi A_MODE 2 (prepis T2 s 0x1000) */
         t2_fr = (int)a->c;
-        if (!&crop_mood_t2fr) { step_bad |= F_MODE; t0_log("   A_FR: crop_rec bez crop_mood_t2fr\n"); act_next(now); return; }
-        crop_mood_t2fr((int)a->c); t0_log("   3x3 Frame rate radek id %d\n", (int)a->c); act_next(now); return; }
+        if (!CT) { step_bad |= F_MODE; t0_log("   A_FR: crop_rec bez crop_mood_t2fr\n"); act_next(now); return; }
+        CT->t2fr((int)a->c); t0_log("   3x3 Frame rate radek id %d\n", (int)a->c); act_next(now); return; }
     if (a->a == A_GATE) {   /* HFR60: brana pred dalsim radkem — jakakoli CHYBA v teto casti ⇒ STOP (rychlejsi radek se nespusti) */
         if (n_fail_lr) { t0_abort("HFR: CHYBA LV/REC v predchozim kroku - dalsi radek nespusten", now); return; }
         t0_log("   brana HFR: LV/REC bez chyb (OK %d, CHYBA prehravani %d)\n", n_ok, n_fail); act_next(now); return; }
     if (a->a == A_PREV) {   /* T2v19: Preview jako menu; plati od dalsiho A_MODE (restart LV do sady Half / Full) */
         t2_prev = (int)a->c;
-        if (!&crop_mood_prevset) { step_bad |= F_MODE; t0_log("   A_PREV: crop_rec bez crop_mood_prevset\n"); act_next(now); return; }
-        crop_mood_prevset((int)a->c);
+        if (!CT) { step_bad |= F_MODE; t0_log("   A_PREV: crop_rec bez crop_mood_prevset\n"); act_next(now); return; }
+        CT->prevset((int)a->c);
         if (a->c == 5) {   /* XT1: Full half (K9, FS4) — crop_mood_prevset (fx607) bere jen 2/3/4 ⇒ readback cm_fr; HDMI: Full = K9 = Full half (FS4) ⇒ beh s Full */
             const int rb = &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1;
             if (rb != 5 && hdmi_code >= 5) { t2_prev = 3; t0_log("   Preview := Full half: crop_mood_prevset(5) nebere (readback %d) ⇒ HDMI: Full = K9 = Full half, beh s Full\n", rb); act_next(now); return; }
@@ -1880,10 +1874,10 @@ static void act_run(uint32_t now)
             return; }
         t0_log("   Preview 3.3K/3K/2.8K/2.5K := %s\n", a->c == 2 ? "Half" : a->c == 3 ? "Full" : a->c == 4 ? "Centre" : a->c == 5 ? "Full half" : "?"); act_next(now); return; }
     if (a->a == A_CMS || a->a == A_CMO) {   /* MX2: volby Crop mood jako menu; plati od dalsiho A_MODE W_CFG (restart LV jako SET v menu) */
-        if (!&crop_mood_t2set || !&crop_mood_t2opt) { step_bad |= F_MODE; t0_log("   A_CMS / A_CMO: crop_rec bez crop_mood_t2set / t2opt\n"); act_next(now); return; }
+        if (!CT) { step_bad |= F_MODE; t0_log("   A_CMS / A_CMO: crop_rec bez crop_mood_t2set / t2opt\n"); act_next(now); return; }
         static const char *const mn[4] = { "OFF", "1x3", "3x3", "1x1" }, *const kn[5] = { "?", "3x3 Frame rate id", "5.8K Frame rate", "5.8K Preview", "2K Preview" };
         const int c = (int)a->c, m = c & 0xFF, k = (c >> 8) & 0xFF;
-        const int r = a->a == A_CMO ? crop_mood_t2opt(k, m) : c < 0 ? crop_mood_t2set(-1, 0) : crop_mood_t2set(m, k);
+        const int r = a->a == A_CMO ? CT->t2opt(k, m) : c < 0 ? CT->t2set(-1, 0) : CT->t2set(m, k);
         const int bad = r < 0 || (a->a == A_CMO && r != m);
         if (a->a == A_CMO) t0_log("   Crop mood volba %s := %d, readback %d%s\n", kn[(unsigned)k < 5u ? k : 0], m, r, bad ? " ⇒ NEPRESLO (krok CHYBA)" : "");
         else if (c < 0) t0_log("   Crop mood: volby usera zpet (navrat %d)\n", r);
@@ -2519,13 +2513,13 @@ static void t0_tick(uint32_t now)
         if (&crop_zb[0]) t0_log("   ZB1 zoom bounce crop_rec: celkem %d (timeoutu %d) | posledni: x5 ack %d za %d ms, x1 ack %d za %d ms\n",
                                 (int)crop_zb[0], (int)crop_zb[5], (int)crop_zb[1], (int)crop_zb[2], (int)crop_zb[3], (int)crop_zb[4]);   /* ZB1 (FX708, krok 168 FX707) */
         if (cur_act()->c == W_CFG) {   /* MX2: rezim z voleb Crop mood — bezi to, co je zvolene? (cm_change_pending po restartu LV a vstupu do x5) */
-            const int pend = &crop_mood_pending ? crop_mood_pending() : -1; int ew = 0, eh = 0; const int ed = &crop_mood_rec_dims ? crop_mood_rec_dims(&ew, &eh) : 0;
+            const int pend = CT ? CT->pending() : -1; int ew = 0, eh = 0; const int ed = CT ? CT->rec_dims(&ew, &eh) : 0;
             t0_log("   Crop mood (volby T2): aplikovano %s | zaznam dle tabulky %dx%d%s | preset %d, sada %d, zoom %d, fps %d\n", pend == 0 ? "ano" : pend > 0 ? "NE (rezim ceka na restart LV)" : "?",
                    ew, eh, ed ? "" : " (neznamy: volby mlv_lite usera)", &crop_preset_index ? crop_preset_index : -1, &crop_x5_w ? crop_x5_w : -1, lv_dispsize, fps_get_current_x1000());
             if (pend > 0) step_bad |= F_MODE; }
         {   const int w = cur_act()->c;   /* T2v8: 1x1 — dosazeny preset = pozadovany a jmeno kroku = jmeno presetu v crop_rec (tabulka T2 nesmi ujet) */
             if ((w & 0xFF) == 4) {
-                const int p = w >> 16, a = &crop_mood_p11_eff ? crop_mood_p11_eff() : -2;
+                const int p = w >> 16, a = CT ? CT->p11_eff() : -2;
                 char e[32]; snprintf(e, sizeof(e), "1x1 %s:", &crop_mood_p11_name ? crop_mood_p11_name(p) : "?");
                 const int nm = !strncmp(SC[sc].st[step_i].name, e, strlen(e));
                 t0_log("   1x1 preset %d (%s) aktivni %d, sada %d, jmeno kroku %s\n", p, e, a, &crop_x5_w ? crop_x5_w : -1, nm ? "sedi" : "NESEDI s crop_rec");
@@ -2613,7 +2607,7 @@ static void t0_tick(uint32_t now)
                (int)(ssw / d), (int)(ssw * 10u / d % 10u), (int)(sfull / d), (int)(sfull * 10u / d % 10u), (int)(slcd / d), (int)(slcd * 10u / d % 10u),
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr,
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
-               &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), &crop_13_h1n ? crop_13_h1n : -1, bad ? "CHYBA: " : "OK", r);
+               &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), CT ? *CT->h1n : -1, bad ? "CHYBA: " : "OK", r);
         if (!T2P_IS_HZ(t2_run) || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
         t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
         if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
@@ -2664,7 +2658,7 @@ static void t0_tick(uint32_t now)
             const int py = (int)(rec_pre_ys / 384u), rdk = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT;   /* PSH2 */
             t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: REC s pushem %d ⇒ %s\n",
                    (int)rf, (int)lw_dark, (int)lw_evms, py, lw_yn ? (int)(lw_ysum / lw_yn) : -1, np ? " (REC bez nahledu — Crop mood)" : "",
-                   &crop_push_bits ? crop_push_bits() : -1, &crop_push_n ? (int)(crop_push_n - rec_push0) : -1,
+                   CT ? CT->push_bits() : -1, CT ? (int)(*CT->push_n - rec_push0) : -1,
                    np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
             if (rdk) step_bad |= F_RECDARK;
@@ -3123,10 +3117,10 @@ static void t_start(int which)
             const act_t *q = &L[i].act[k];
             if (q->a == A_PREV) { if (q->c >= 0x100) pz = (int)q->c; else p3 = (int)q->c; }
             else if (q->a == A_BITS) bd = (int)q->c; else if (q->a == A_FR) fr = (int)q->c; }
-        if (p3 >= 0 && &crop_mood_prevset) crop_mood_prevset(p3);
-        if (pz >= 0 && &crop_mood_prevset) crop_mood_prevset(pz);
+        if (p3 >= 0 && CT) CT->prevset(p3);
+        if (pz >= 0 && CT) CT->prevset(pz);
         if (bd >= 0 && &crop_mood_bitset) crop_mood_bitset(bd);
-        if (fr > -2 && &crop_mood_t2fr) crop_mood_t2fr(fr);
+        if (fr > -2 && CT) CT->t2fr(fr);
         t2_prev = pz >= 0 ? pz : p3;   /* kontrola sady ST_MODE jako v celem behu */
         step_i = a;
         snprintf(t0_stat, sizeof(t0_stat), "T2 steps %d-%d starting...", a + 1, t2_re + 1); }
