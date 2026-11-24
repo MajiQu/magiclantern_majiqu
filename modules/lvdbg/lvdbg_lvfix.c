@@ -6,6 +6,7 @@
 #include "../lvfix/lvfix_dst.h"
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
+#include "../mlv_lite/mlvl_diag.h"   /* telemetrie mlv_lite: mlvl_xxx = makra nad mlvl_get_diag() */
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
 static char m0_sfx[4] = "";
 static int m0_nseen;
@@ -135,13 +136,7 @@ static volatile int32_t lat_smax = 0;   /* UK8: z rozdelene deklarace lvfix */
 static uint32_t e7_t0 = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t dg_logged = 0;   /* UK8: z rozdelene deklarace lvfix */
 extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;   /* FX265: zkraceni cteni 16:9 (jen log) */                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
-extern volatile int __attribute__((weak)) mlvl_linkcap;
 extern volatile int __attribute__((weak)) mlvl_cprio;
-extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
-/* mlv_lite (jen kit, LVR SRM1) — drive rucne v generovanem lvfix_decl.h (kitgen gen je smaze), ted tady */
-extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];   /* SRM1 (17.11., mlv_lite): kruh bloku SRM — lvdbg_lvfix.c LVR */
-extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];   /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
-extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;   /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
 /* DIS1 (crop_rec, memory research_2026_10_16_dualiso_kompat): dual ISO — volby + citace jen pro log (cteni) */
 extern int __attribute__((weak)) crop_diso_lv, crop_diso_tb, crop_diso_3x3, crop_diso_seen, crop_diso_c0, crop_diso_prep, crop_diso_n1, crop_diso_nd, crop_diso_nk, crop_diso_tbn, crop_diso_tbv, crop_diso_tbnat, crop_diso_hkn;
 #define DIS_RD(x) (&(x) ? (int)(x) : -1)
@@ -152,7 +147,6 @@ extern volatile int crop_p25_sub __attribute__((weak));
 extern volatile int __attribute__((weak)) crop_33k_cut;   /* FX242: crop_rec — 3.3K Full REC 2.39/2.35 cist o N r. mene (blanking pro slurp) */   /* FX232 R5: okno a1 (y 30) i za REC */
 extern int __attribute__((weak)) crop_zi_ret;
 static volatile uint32_t gd1_sn = 0, gd1_sgd = 0, gd1_sset = 0, gd1_szsr = 0, gd1_sdfe = 0, gd1_smz = 0, gd1_nlog = 0;
-extern volatile uint32_t __attribute__((weak)) mlvl_gd[6];   /* FX299: mlv_lite [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 extern volatile int __attribute__((weak)) crop_cm_2kp_v;    /* FX299: crop_rec volba Preview 2K (0 Full K5 / 1 1:1) */
 static void gd1_tick(uint32_t now);   /* FX299 (definice u lvfix_native_preview) */
 static void kib_ov_tick(uint32_t now);   /* KIB HG1/KEY1 (definice u dbg_osd_step) */
@@ -221,24 +215,12 @@ static uint32_t rl_len = 0;
 #define RL_BUF_SZ 65536u
 static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl_len + (uint32_t)n > RL_BUF_SZ) n = (int)(RL_BUF_SZ - rl_len); memcpy(rl_buf + rl_len, p, n); rl_len += (uint32_t)n; }
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
-extern volatile uint32_t __attribute__((weak)) mlvl_sdw[7];      /* SDW1: mlv_lite SD zapisovac pri spanning (startu, nevytvoren, kod, soubor nevytvoren, hlavicka, REC zastaven SDR1, RV1 zapis SD selhal) — od zapnuti */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
 extern int __attribute__((weak)) sd_require_cfg(void);
-extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
-extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
-extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];     /* BUF1: mlv_lite rozvrzeni slotu + stav bufferu klipu (mlv_lite.c u mlvl_bst) */
-extern volatile uint32_t __attribute__((weak)) mlvl_lvf[3];      /* MHC2 (FX703): mlv_lite ukonceni lvface pri startu REC Canonovou cestou: post OK, post chyba, bez objektu */
-extern volatile uint32_t __attribute__((weak)) mlvl_aws_c[7];    /* AWS2 (FX706): suspend AEWB Canonovou cestou — citace a stavy (popis u deklarace v mlv_lite.c) */
-extern volatile uint32_t __attribute__((weak)) mlvl_sl[2][19], mlvl_vs[8];   /* SLOT1/SLOT2: mlv_lite snimek slotu (popis u deklarace) */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
-extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];     /* SRM1 (17.11., mlv_lite): kruh bloku SRM — LVR; UK17: sem z generovaneho lvfix_decl.h (kitgen gen je zahodil) */
-extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];     /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
-extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;        /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
-extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n;
 extern volatile uint32_t __attribute__((weak)) mlvl_snd[6];   /* SND1 (mlv_lite, 16.11.) */
-extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
 static void hflat_log(void);
 extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
 extern int crop_mood_pblrb(void) __attribute__((weak));   /* PBLK3: (R % << 8) | B % kroku G */
