@@ -416,7 +416,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
      * nez okoli); bez cropmarks (roh 0) beze zmeny: bunky 03, mezery 0 */
     int default_bg_out = FONT_BG(default_font);   /* KIB FX509 (user 06.11. FX508 LCD: „pri zmene na 2K pozadi ML overlaye nebylo az ke stranam“, po kos/kos ano):
                                                    * konce listy = barva bunek (03 = Dim) vzdy, LCD i HDMI; drive UI1 navzorkovany roh (0 = pruhledne, dokud se
-                                                   * cropmarks nevykreslily) a upstream 0 u COLOR_BG_DARK. Bunky = vzorek rohu nebo 03 ⇒ lista jednolita. */
+                                                   * cropmarks nevykreslily) a upstream 0 u COLOR_BG_DARK. Bunky = 03 vzdy (BAR1) ⇒ lista jednolita. */
     
     int prev_right = bar_x;
     int prev_bg = default_bg_out;
@@ -499,9 +499,9 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     #endif
     
     /* choose a default font */
-    /* try to borrow the color from the cropmarks; if it's fully transparent, use transparent gray */
-    int bg = (items == top_items) ? TOPBAR_BGCOLOR : BOTTOMBAR_BGCOLOR;
-    if (bg == 0) bg = COLOR_BG_DARK;
+    /* KIB BAR1 (user 24.11.: „pruhledne jen lista pod ML overlayem“): pozadi listy VZDY Dim (idx 03) — upstream / UI1 bral barvu z rohu obrazu
+     * (TOPBAR/BOTTOMBAR_BGCOLOR), tedy z plochy mimo zaznam; ta je ted cerna (solid) nebo prazdna ⇒ lista by byla kryci / jina v kazdem rezimu. */
+    const int bg = COLOR_BG_DARK;
     default_font = FONT(default_font, COLOR_WHITE, bg);
     small_font = FONT(small_font, COLOR_WHITE, bg);
     

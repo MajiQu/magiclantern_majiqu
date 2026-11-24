@@ -18,17 +18,16 @@ static CONFIG_INT( "crop.index", crop_index, 0); // index of crop file
 static CONFIG_INT( "crop.movieonly", cropmark_movieonly, 0);
 static CONFIG_INT("crop.playback", cropmarks_play, 0);
 static CONFIG_INT("crop.border", cropmarks_border, 0);   /* KIB GD2 (user 28.10.): sedy 1 px okraj oblasti zaznamu volitelny, vychozi VYP */
-/* KIB UI1 (user 01.11.: „ML overlay bars dat pruhledne, jako mame bars od canonu“): plocha mimo zaznam ve vychozich movie cropmarks
- * 0 Black = upstream (idx 02, kryci), 1 Dim = idx 03 (COLOR_TRANSPARENT_BLACK 00000000 = „Transparent A“, kterou user vybral 03.10. pro Canon pruhy),
- * 2 Clear = bez barvy (jen priznak 0x80 v zrcadle: zebry/peaking dal jen v obraze; stejne jako spotmetr v zebra.c).
- * ML info listy si pozadi berou z rohu (lvinfo.c TOPBAR/BOTTOMBAR_BGCOLOR) ⇒ maji stejne pozadi jako plocha mimo zaznam. */
-static CONFIG_INT("crop.outside", cropmarks_outside, 1);
-/* RC13 (03.11.): kib_canon169 (KIB UI2, Canon pruhy 16:9 v 3x3) odstranen — od C169 (FX474) je 3x3 16:9 skutecny orez te2 a ui ho uz nenastavuje
- * (mrtva vetev, nikdo nezapisoval) ⇒ plocha mimo zaznam = vzdy volba Outside frame. */
-static int cropmarks_outside_color() { const int o = cropmarks_outside; return o == 0 ? COLOR_BLACK : o == 1 ? COLOR_TRANSPARENT_BLACK : 0; }
-int kib_crop_outside_color(void) { return cropmarks_outside_color(); }   /* KIB UI2: pro black_bars_50D (powersave.c, Kill Canon GUI) */
-/* KIB HF1: konfigurace cropmarks do logu lvfix GD1 (bit 0 enable, 1 Record frame, 2-3 Outside frame, 4 movie only) */
-int kib_cropmarks_cfg(void) { return (crop_enabled ? 1 : 0) | (cropmarks_border ? 2 : 0) | ((cropmarks_outside & 3) << 2) | (cropmark_movieonly ? 16 : 0); }
+/* KIB BAR1 (user 24.11.: „black bary bychom simulovat nemeli, obraz nastavit tak, aby nebylo potreba; kdyz preci jen potreba, tak solid cerne;
+ * pruhledne jen lista pod ML overlayem“; memory project_rozhodnuti_black_bary_nesimulovat_2026_11_24): plocha mimo obdelnik zaznamu ve vychozich movie
+ * cropmarks 0 Black = solid (idx 02), 1 Clear = bez barvy (jen priznak 0x80 v zrcadle: zebry/peaking jen v obraze). Dim (idx 03, KIB UI1 01.11.) pryc —
+ * prekreslil se driv nez nahled ⇒ pruhledne pruhy nove geometrie pres stary obraz (16:9 → 2.46). Novy klic: stara hodnota 1 = Dim by se cetla jako Clear.
+ * Obdelnik z naseho nahledu (lvfix, mlv_lite ⇒ kib_crop_rect_is_image) ma letterbox cerny primo v obraze ⇒ mimo nic nekreslit (jen maska 0x80). */
+static CONFIG_INT("crop.outside.v2", cropmarks_outside, 0);
+static int kib_rect_img = 0;   /* BAR1: 1 = obdelnik zaznamu je obraz naseho nahledu (mimo nej uz je cerna v YUV) */
+static int cropmarks_outside_color() { return cropmarks_outside == 0 ? COLOR_BLACK : 0; }
+/* KIB HF1: konfigurace cropmarks do logu lvfix GD1 (bit 0 enable, 1 Record frame, 2-3 Outside frame 0 Black 1 Clear, 4 movie only, 5 obdelnik = nas nahled) */
+int kib_cropmarks_cfg(void) { return (crop_enabled ? 1 : 0) | (cropmarks_border ? 2 : 0) | ((cropmarks_outside & 3) << 2) | (cropmark_movieonly ? 16 : 0) | (kib_rect_img ? 32 : 0); }
 
 static int cropmark_cache_dirty = 1;
 static int crop_dirty = 0; // redraw cropmarks after some time (unit: 0.1s)
@@ -50,6 +49,8 @@ static int kib_crop_hide_n = 0;
 void kib_cropmarks_hide_set(int on) { on = !!on; if (on != kib_crop_hide) { kib_crop_hide = on; kib_crop_hide_n++; crop_set_dirty(1); } }
 int kib_cropmarks_hide_count(void) { return kib_crop_hide_n; }
 static int kib_crop_hidden(void) { return hdmi_code >= 5 && kib_crop_hide; }
+/* KIB BAR1: mlv_lite refresh_cropmarks — 1 = obdelnik je z naseho nahledu (lvfix_gd_rect), 0 = geometrie RAW / reset; zmena ⇒ prekreslit */
+void kib_crop_rect_is_image(int on) { on = !!on; if (on != kib_rect_img) { kib_rect_img = on; crop_set_dirty(1); } }
 
 static int is_valid_cropmark_filename(char* filename)
 {
@@ -225,10 +226,10 @@ static struct menu_entry cropmarks_menu[] = {
             {
                 .name = "Outside frame",
                 .priv = &cropmarks_outside,
-                .max = 2,
-                .choices = CHOICES("Black", "Dim", "Clear"),
-                .help = "Area outside the recorded frame (Global Draw ON): Black, Dim (see-through) or Clear.",
-                .help2 = "ML info bars get the same background. Zebras/peaking stay inside the frame.",
+                .max = 1,
+                .choices = CHOICES("Black", "Clear"),
+                .help = "Where LiveView shows more than is recorded: Black or Clear.",
+                .help2 = "Our previews show only the recorded frame. Zebras stay inside.",
             },
             {
                 .name = "Record frame",
@@ -545,21 +546,14 @@ static void FAST default_movie_cropmarks()
 
     int crop_x = cropmarks_x;
     int crop_y = cropmarks_y;
-    const int out_color = cropmarks_outside_color();   /* KIB UI2: jednou pred smyckou (eff vola canon_gui_front_buffer_disabled) */
+    const int out_color = kib_rect_img ? 0 : cropmarks_outside_color();   /* BAR1: nas nahled ⇒ nic (cerna uz v obraze); jinak Black / Clear */
     const int hide = kib_crop_hidden();                 /* KIB HF2: HDMI bez znameho obdelniku ⇒ nic outside (stare pixely se smazou inkrementalne) */
-    
+
     if(crop_x == -1 || crop_y == -1)
     {
-        if(video_mode_resolution > 1) // 4:3
-        {
-            crop_x = ((os.x0 + os.off_43) << 16) | (os.x_max - os.off_43);
-            crop_y = (os.y0 << 16) | os.y_max;
-        }
-        else
-        {
-            crop_x = (os.x0 << 16) | os.x_max;
-            crop_y = ((os.y0 + os.off_169) << 16) | (os.y_max - os.off_169);
-        }
+        /* BAR1: obdelnik zaznamu neznamy ⇒ zadne simulovane Canon 16:9 / 4:3 pruhy (upstream default) — cela plocha obrazu, nic mimo */
+        crop_x = (os.x0 << 16) | os.x_max;
+        crop_y = (os.y0 << 16) | os.y_max;
     }
     
     /*

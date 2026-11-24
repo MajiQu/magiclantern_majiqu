@@ -517,6 +517,7 @@ extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer
  * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
 extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
+extern WEAK_FUNC(ret_0) void kib_crop_rect_is_image(int on);   /* jadro BAR1 (24.11.): obdelnik = nas nahled ⇒ mimo nej cropmarks nic nekresli */
 extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
 extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* crop_rec FX684: rozliseni zaznamu zvoleneho Crop mood, dokud ho zive LV neukaze */
 /* FX683 / FX684 (user: „rozliseni v RAW video se meni az po chvili / az po vstupu do LV a zpet; at se meni pokazde, co uzivatel potvrdi“): zive raw_info
@@ -818,8 +819,9 @@ static inline int pre_recorded_frames()
 
 static void refresh_cropmarks()
 {
-    {   int x, y, w, h;   /* FX299 GD1: nas nahled ⇒ obdelnik zaznamu z lvfix (ML default cropmarks: cerna mimo + zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze); s GD OFF ML nekresli */
-        if (lvfix_gd_rect(&x, &y, &w, &h)) { mlvl_gd[3]++; set_movie_cropmarks(x, y, w, h); return; } }
+    {   int x, y, w, h;   /* FX299 GD1: nas nahled ⇒ obdelnik zaznamu z lvfix (zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze; BAR1: mimo nic, cerna je v obraze); s GD OFF ML nekresli */
+        if (lvfix_gd_rect(&x, &y, &w, &h)) { mlvl_gd[3]++; kib_crop_rect_is_image(1); set_movie_cropmarks(x, y, w, h); return; } }
+    kib_crop_rect_is_image(0);   /* BAR1: geometrie RAW / reset ⇒ mimo obdelnik Outside frame (Black / Clear), neznamy ⇒ nic */
     if (lv_dispsize > 1 || raw_rec_should_preview() || !raw_video_enabled)
     {
         reset_movie_cropmarks();
