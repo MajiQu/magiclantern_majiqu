@@ -137,7 +137,6 @@ static volatile int32_t lat_smax = 0;   /* UK8: z rozdelene deklarace lvfix */
 static uint32_t e7_t0 = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t dg_logged = 0;   /* UK8: z rozdelene deklarace lvfix */
 extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;   /* FX265: zkraceni cteni 16:9 (jen log) */                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
-extern volatile int __attribute__((weak)) mlvl_cprio;
 /* DIS1 (crop_rec, memory research_2026_10_16_dualiso_kompat): dual ISO — volby + citace jen pro log (cteni) */
 extern int __attribute__((weak)) crop_diso_lv, crop_diso_tb, crop_diso_3x3, crop_diso_seen, crop_diso_c0, crop_diso_prep, crop_diso_n1, crop_diso_nd, crop_diso_nk, crop_diso_tbn, crop_diso_tbv, crop_diso_tbnat, crop_diso_hkn;
 #define DIS_RD(x) (&(x) ? (int)(x) : -1)
@@ -221,7 +220,6 @@ extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
-extern volatile uint32_t __attribute__((weak)) mlvl_snd[6];   /* SND1 (mlv_lite, 16.11.) */
 static void hflat_log(void);
 extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
 extern int crop_mood_pblrb(void) __attribute__((weak));   /* PBLK3: (R % << 8) | B % kroku G */
@@ -568,12 +566,6 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
         hflat_log();   /* HFLAT1 */
-        if (&mlvl_snd[0] != 0)
-        {
-            n = snprintf(b, sizeof(b), "SND1 klip: paka pri stavbe %d | meta slotu %d, KiB %d | zvuku vydano z meta %d, z videa %d | vraceno do meta %d\n",
-                         (int)mlvl_snd[0], (int)mlvl_snd[1], (int)mlvl_snd[2], (int)mlvl_snd[3], (int)mlvl_snd[4], (int)mlvl_snd[5]);
-            rl_app(b, n);
-        }
         n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (podil R %d B %d kroku G, procent): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
         rl_app(b, n);
     }

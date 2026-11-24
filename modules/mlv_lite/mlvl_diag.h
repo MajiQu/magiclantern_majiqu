@@ -56,6 +56,8 @@ static inline const struct mlvl_diag *mlvl_dg(void)
 #define mlvl_aws_c     (mlvl_dg()->aws_c)
 #define mlvl_linkcap_n (*mlvl_dg()->linkcap_n)
 #define mlvl_linkcap   (*mlvl_dg()->linkcap)
+#define mlvl_cpb       (mlvl_dg()->cpb)
+#define mlvl_cprio     (*mlvl_dg()->cprio)
 #endif
 
 #endif
