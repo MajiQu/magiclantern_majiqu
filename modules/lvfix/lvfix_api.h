@@ -226,6 +226,32 @@ enum { RRS_EP = 0,   /* poradi epizody (konec REC) od zapnuti */
        RRS_N };
 enum { RRW_MLV = 2, RRW_MEM = 4, RRW_LV = 8, RRW_FIRE = 16 };   /* duvody, proc REC_READY neplati (RRS_WHY); bit 1 = byvala podlaha (FX591 rezim 1), volny */
 
+/* ZB2 / ZB3 (24.11.2026, memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md): zoom bounce x1 → x5 → x1. Globalni pole lvfix_zb[ZB_N]
+ * (vzor lvfix_rrs; lvdbg sonda ZB2 a lvtest ZBS ho ctou weak symbolem), kumulativne od zapnuti, jen RAM. Nove polozky jen PRED ZB_N. */
+enum { ZB_N0 = 0,    /* lvg_bounce dokonceno (pocet) */
+       ZB_A5,        /* posledni lvg_bounce: ack x5 (1 = ack, 0 = timeout 1000 ms) */
+       ZB_M5,        /* … doba waitu x5 (ms) */
+       ZB_A1,        /* … ack x1 */
+       ZB_M1,        /* … doba waitu x1 (ms) */
+       ZB_TO,        /* lvg_bounce: timeoutu waitu celkem */
+       ZB_SRC,       /* posledni lvg_bounce: zdroj (LVG_* lvfix; ZB_SRC_CR = crop_rec jen ve fazich sondy) */
+       ZB_WHY,       /* … duvod (argument lvg_bounce; ZBS: 0x5A0000 | blok << 8 | i) */
+       ZB_GSEEN,     /* brana ZB3 (lvfix_zb_wait_x1): volani (lvfix i crop_rec) */
+       ZB_GSUB,      /* … pouzita (paka 1, adresy sedi, LV, ne PropMgr / GuiMainTask) */
+       ZB_GOK,       /* … predikat P_x1 splnen */
+       ZB_GTO,       /* … strop (x1 presto = dnesni chovani) */
+       ZB_GAB,       /* … preruseno / nepouzito (vypinac, SHUT_REQ, konec LV, REC, uloha) */
+       ZB_GADR,      /* … samokontrola adres nesedi ⇒ pevnych 100 ms */
+       ZB_GW,        /* posledni volani brany: cekano ms (0 = nepouzita) */
+       ZB_GR,        /* … vysledek ZBG_* */
+       ZB_GMAX,      /* … nejdelsi cekani ms */
+       ZB_ADR,       /* posledni samokontrola (lvfix_zb.h zb_adr): maska nesedicich polozek, 0 = OK */
+       ZB_SSEEN,     /* paka lvg_stress: bounce TEST posouzeno se zapnutou pakou */
+       ZB_SSUB,      /* … strop LVG_MAX_MIN / 60 s zrusen (bounce by jinak byl odlozen) */
+       ZB_N };
+enum { ZBG_NONE = 0, ZBG_OK, ZBG_TO, ZBG_AB, ZBG_ADR, ZBG_OFF, ZBG_TASK };   /* ZB_GR: 1 predikat, 2 strop, 3 preruseno, 4 adresy, 5 paka 0, 6 uloha PropMgr / GuiMainTask */
+#define ZB_SRC_CR 7   /* zdroj fazi sondy: crop_rec cm_lv_apply_menu (LVG_* lvfix 0..6) */
+
 const struct lvfix_api *lvfix_get_api(int ver);
 
 /* ── sdilene pomucky (obe moduly) ── */

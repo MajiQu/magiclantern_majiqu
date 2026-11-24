@@ -7352,6 +7352,51 @@ static volatile uint32_t wd_have = 0, wd_okrun = 0, wd_badrun = 0, wd_n = 0, wd_
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int); void display_off(void); void display_on(void);
 static volatile int fb_by_bounce = 0; static volatile uint32_t fb_bounce_until = 0;   /* PL42: pri reinitu skryt Canon ikonu zoomu */
 static volatile uint32_t lb_ph = 0, lb_n = 0;   /* CL3: faze lv_bounce (0 = mimo), pocet dokoncenych */
+/* ═══ ZB3 (24.11.2026; user 24.11.: x5 hybrid VYRESIT do v1.0) — x1 POZADAVEK ZOOM BOUNCE AZ PO DOKONCENI x5 V CANONU ══════════════════════════
+ * memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md §3. [R] PropMgr doruci PROP_LV_DISPSIZE vsem odberatelum hned (ML ack 13–37 ms [M ZB1]),
+ * Gmt ale x1 pozadavek behem rozpracovane x5 zmeny (GMTState 5) jen ULOZI (gmtSaveModeChangeEvent, +0xAD4 |= 1) a provede ho az 4 VD po masce hotovo 0x13
+ * ⇒ crop_rec update_patch a lvfix maji ds 1 o ~150–250 ms driv, nez Canon x1 spusti (jedina cast bounce odlisna od nativniho zoom-out usera).
+ * Brana: misto pevnych 100 ms (BETA9) cekat na predikat P_x1 (lvfix_zb.h zb_px1) 2× po sobe (po 10 ms), min 100 ms, strop 1000 ms ⇒ pak x1 presto
+ * (= dnesni chovani). Jen cteni RAM Canonu (zadny zapis, hak ani MMIO). Samokontrola adres (zb_adr: matice stavovych objektu + handlery COM_ACT z ROM)
+ * nesedi ⇒ brana se nepouzije (dnesnich 100 ms). Ceka jen tam, kde dnes bezi msleep (lvg_bounce v rl_task / uloze lvplay; crop_rec cm_lv_apply_menu
+ * v shoot_task / uloze lvplay), nikdy v PropMgr / GuiMainTask (pravidlo 4); vypinac / SHUT_REQ ⇒ hned konec cekani bez dalsiho cteni (pravidlo 1),
+ * konec LV / REC ⇒ konec cekani. Paka lvfix_zb_gate (runtime .data, VYCHOZI 1 — proti „paky 0“: oprava rozhodnuta userem do v1.0 a brana STABLE musi
+ * bezet na vydavanem kodu; strop 1000 ms + navrat k dnesnimu chovani; 0 = dnesni chovani = rameno A v lvtest ZBS, ktery na konci vraci 1).
+ * Citace lvfix_zb[] (lvfix_api.h ZB_*), segment ZB3 v KONFIG (lvg_konfig). ZB2: faze bounce jdou do kitu (lvfix_zb_ph → hooks.ev; bez kitu nic). */
+#include "lvfix_zb.h"
+volatile uint32_t lvfix_zb[ZB_N] = { 0 };   /* ZB2/ZB3: ack/ms bounce + citace brany (cte lvdbg ZB2, lvtest ZBS weak) */
+volatile int __attribute__((used, section(".data"))) lvfix_zb_gate = 1;      /* ZB3 paka (viz vyse); lvtest ZBS ABAB A = 0 / B = 1 */
+volatile int __attribute__((used, section(".data"))) lvfix_lvg_stress = 0;   /* ZBS test-only: 1 = strop LVG_MAX_MIN neplati pro zdroj TEST (nastavuje jen lvtest ZBS, na konci 0) */
+void lvfix_zb_ph(int src, int ph)   /* ZB2 (export, crop_rec weak): faze bounce 0 pred x5, 1 po waitu x5, 2 pred x1, 3 po waitu x1 ⇒ kit (bez kitu nic) */
+{
+    if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1 */
+    DIAG_EV(LVFIX_EV_ZB | ((ph & 0xF) << 16) | ((src & 0xF) << 20), (uint32_t)get_ms_clock());
+}
+int lvfix_zb_wait_x1(int min_ms, int max_ms)   /* ZB3 (export, crop_rec weak): −1 = brana se nepouzije (volajici ceka postaru), jinak cekano ms */
+{
+    lvfix_zb[ZB_GSEEN]++; lvfix_zb[ZB_GW] = 0;
+    if (!lvfix_zb_gate) { lvfix_zb[ZB_GR] = ZBG_OFF; return -1; }
+    if (fx_pwr_ev || ml_shutdown_requested || !lv || RECORDING) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_AB; return -1; }
+    {   const char *tn = get_current_task_name();
+        if (!tn || streq(tn, "PropMgr") || streq(tn, "GuiMainTask")) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_TASK; return -1; } }   /* pravidlo 4: nikdy neblokovat ulohu Canonu */
+    const uint32_t bad = zb_adr(); lvfix_zb[ZB_ADR] = bad;
+    if (bad) { lvfix_zb[ZB_GADR]++; lvfix_zb[ZB_GR] = ZBG_ADR; return -1; }
+    lvfix_zb[ZB_GSUB]++;
+    const uint32_t t0 = (uint32_t)get_ms_clock(); uint32_t run = 0, dt = 0; int r = ZBG_TO; struct zb_st s;
+    for (;;) {
+        msleep(10);
+        if (fx_pwr_ev || ml_shutdown_requested) { r = ZBG_AB; break; }   /* pravidlo 1: hned pryc, nic dalsiho necist */
+        dt = (uint32_t)get_ms_clock() - t0;
+        if (!lv || RECORDING) { r = ZBG_AB; break; }
+        zb_read(&s, 0); run = zb_px1(&s) ? run + 1u : 0u;
+        if (run >= 2u && dt >= (uint32_t)min_ms) { r = ZBG_OK; break; }
+        if (dt >= (uint32_t)max_ms) break;
+    }
+    lvfix_zb[ZB_GW] = dt; lvfix_zb[ZB_GR] = (uint32_t)r;
+    if (r == ZBG_OK) lvfix_zb[ZB_GOK]++; else if (r == ZBG_TO) lvfix_zb[ZB_GTO]++; else lvfix_zb[ZB_GAB]++;
+    if (dt > lvfix_zb[ZB_GMAX]) lvfix_zb[ZB_GMAX] = dt;
+    return (int)dt;
+}
 /* LVG1 ARBITR — jedine misto, kde lvfix restartuje LV (zoom x1→x5→x1, ~1,3 s cerno, rl_task blokovana <= 2,1 s).
  * Stav (drive lv_bounce_x): po vypinaci / SHUT_REQ NIC (pravidlo 1, ani log), ne za REC, jen zive LV x1 mimo menu, ne behem jineho reinitu (lb_ph;
  * lvplay vola pres API ze sve ulohy). Rozpocet (lvg_gate): jiny zdroj nez posledni reinit az po LVG_GAP_MS (tataz porucha ⇒ 1 oprava; vlastni retez
@@ -7377,6 +7422,7 @@ static int lvg_gate(int src, uint32_t now)   /* rozpocet (bez stavu LV): 1 = smi
     uint32_t r = 0;   /* 1 = mezera od posledniho reinitu, 2 = strop za minutu */
     if (lvg_last_t && (src != (int)lvg_last_src || src == LVG_WD) && (int32_t)(now - lvg_last_t) < (int32_t)LVG_GAP_MS) r |= 1u;
     if (lvg_ri >= k && (int32_t)(now - lvg_ring[(lvg_ri - k) & 7u]) < 60000) r |= 2u;
+    if (src == LVG_TEST && lvfix_lvg_stress) { lvfix_zb[ZB_SSEEN]++; if (r & 2u) { r &= ~2u; lvfix_zb[ZB_SSUB]++; } }   /* ZBS: test-only paka zrusi strop za minutu jen pro TEST (mezera 5 s od jineho zdroje plati dal) */
     if (!r) { lvg_dmask &= ~bit; return 1; }
     lvg_dn[src]++;
     if (!(lvg_dmask & bit)) { lvg_dmask |= bit; lvfix_tev[LT_LVG_DENY]++; lvg_log(now, src, r, "ODLOZENO (rozpocet: 1 mezera po reinitu, 2 strop za minutu)"); }
@@ -7392,9 +7438,14 @@ static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 i v nativnim 
     if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
     fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
     lb_ph = 1; gui_uilock(UILOCK_EVERYTHING);
-    lb_ph = 2; int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
-    lb_ph = 3; msleep(100);   /* BETA9: bylo 300 */
-    lb_ph = 4; z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    lvfix_zb[ZB_SRC] = (uint32_t)src; lvfix_zb[ZB_WHY] = why;
+    lb_ph = 2; lvfix_zb_ph(src, 0); uint32_t zt = (uint32_t)get_ms_clock(); int z = 5;   /* ZB2: ack + ms obou waitu (driv zahozeno) + faze pro kit */
+    lvfix_zb[ZB_A5] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000); lvfix_zb[ZB_M5] = (uint32_t)get_ms_clock() - zt; lvfix_zb_ph(src, 1);
+    lb_ph = 3; if (lvfix_zb_wait_x1(100, 1000) < 0) msleep(100);   /* BETA9: bylo 300; ZB3: x1 az po dokonceni x5 v Canonu (paka 0 / adresy nesedi ⇒ pevnych 100 ms) */
+    lvfix_zb_ph(src, 2);
+    lb_ph = 4; zt = (uint32_t)get_ms_clock(); z = 1;
+    lvfix_zb[ZB_A1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000); lvfix_zb[ZB_M1] = (uint32_t)get_ms_clock() - zt;
+    lvfix_zb[ZB_TO] += (lvfix_zb[ZB_A5] ? 0u : 1u) + (lvfix_zb[ZB_A1] ? 0u : 1u); lvfix_zb[ZB_N0]++; lvfix_zb_ph(src, 3);
     lb_ph = 5; gui_uilock(UILOCK_NONE); lb_ph = 0; lb_n++;
     wd_have = 0; wd_okrun = 0; wd_badrun = 0;   /* po reinitu naucit znovu */
     now = (uint32_t)get_ms_clock() | 1u;
@@ -7403,6 +7454,7 @@ static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 i v nativnim 
     return 1;
 }
 static int lvg_api_bounce(void) { return lvg_bounce(LVG_PLAY, 0, 0); }   /* api->lv_bounce (lvplay: navrat do 1x3 bez zdraveho FIRE do 3,5 s) */
+int lvfix_zbs_bounce(uint32_t why) { return lvg_bounce(LVG_TEST, why, 1); }   /* ZBS (lvtest weak): bounce zdroje TEST pres arbitr (i v nativu / 3x3); 1 = proveden, 0 = odmitnut */
 static void lvg_tick(uint32_t now)   /* rl_task: vysledek posledniho reinitu */
 {
     if (!lvg_chk_t || (int32_t)(now - lvg_chk_t) < (int32_t)LVG_CHK_MS) return;
@@ -7434,6 +7486,11 @@ static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pr
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FACE1 obraz lvface v x5: nastaveno %d vraceno %d ROM nesedi %d rozmer neznamy %d | posledni develop %dx%d radek %x / %x",
                   (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | ZB3 brana x1 (paka zb_gate %d, lvg_stress %d): volani %d pouzita %d ok %d strop %d preruseno %d adresy nesedi %d (maska %x) | posledni %d ms vysledek %d max %d ms | stres videno %d zruseno %d | bounce %d timeoutu %d posledni x5 %d/%d ms x1 %d/%d ms",
+                  (int)lvfix_zb_gate, (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],
+                  (unsigned)lvfix_zb[ZB_ADR], (int)lvfix_zb[ZB_GW], (int)lvfix_zb[ZB_GR], (int)lvfix_zb[ZB_GMAX], (int)lvfix_zb[ZB_SSEEN], (int)lvfix_zb[ZB_SSUB],
+                  (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);   /* ZB3: 20 konverzi = 20 argumentu */
     if (r > n - 1) r = n - 1;
     return r;
 }
@@ -10739,6 +10796,7 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 },
     { "vl", (const volatile int *)&vl_on, 0 },
     { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
+    { "zb_gate", &lvfix_zb_gate, 0 }, { "lvg_stress", &lvfix_lvg_stress, 0 },   /* ZB3 brana x1 (vychozi 1), ZBS test-only (vychozi 0) */
 };
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */

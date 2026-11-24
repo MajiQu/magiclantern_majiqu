@@ -426,6 +426,7 @@ extern const char *get_assert_msg(void);
 #define FLK_PTR   (0x000263B4u + 0x18u)
 #define FLK_NOP   0xFF33BB88u
 #define WD_NR 19
+#include "lvfix_zb.h"
 extern int handle_common_events_startup(struct event * event);
 extern int config_autosave, module_autoload_disabled;
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);

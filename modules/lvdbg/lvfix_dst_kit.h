@@ -415,6 +415,7 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define kp_rt (*lvdbg_lvd->kp_rt)
 #define kp_w5 (*lvdbg_lvd->kp_w5)
 #define kp_wmax (*lvdbg_lvd->kp_wmax)
+#define lb_ph (*lvdbg_lvd->lb_ph)
 #define lcd_out (*lvdbg_lvd->lcd_out)
 #define ld_fire_on (*lvdbg_lvd->ld_fire_on)
 #define lgr_a (*lvdbg_lvd->lgr_a)

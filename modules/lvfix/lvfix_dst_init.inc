@@ -416,6 +416,7 @@ static const struct lvfix_dst lvfix_dst = {
     .kp_rt = &kp_rt,
     .kp_w5 = &kp_w5,
     .kp_wmax = &kp_wmax,
+    .lb_ph = &lb_ph,
     .lcd_out = &lcd_out,
     .ld_fire_on = &ld_fire_on,
     .lgr_a = &lgr_a,

@@ -5201,6 +5201,11 @@ volatile uint32_t crop_e1[32] = { 0 };   /* inicializovane: bez COMMON symbolu *
  * 1x3 sada se neaplikovala): PASIVNE vysledek obou pozadavku PROP_LV_DISPSIZE posledniho zoom bounce (navrat prop_request_change_wait 1 = ack, 0 = timeout 1000 ms)
  * a doba v ms. [0] pocet bounce, [1] ack x5, [2] ms x5, [3] ack x1, [4] ms x1, [5] pocet timeoutu celkem. Cte lvtest (REZIM), nic nemeni. */
 volatile uint32_t crop_zb[6] = { 0 };
+/* ZB2 / ZB3 (24.11.2026, memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md): lvfix (weak) — faze bounce pro sondu v debug kitu (bez kitu nic)
+ * a brana x1: x1 pozadavek az po dokonceni x5 v Canonu (predikat z ROM, min 100 / strop 1000 ms); −1 = brana se nepouzije (paka 0, adresy, bez LV) ⇒ cm_wait(100) jako drive. */
+extern void __attribute__((weak)) lvfix_zb_ph(int src, int ph);
+extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
+#define CM_ZB_SRC 7   /* zdroj fazi = lvfix_api.h ZB_SRC_CR */
 static void cm_wait(uint32_t ms)   /* tataz smycka jako drive e1_wait (po ~5 ms do uplynuti ms), jen bez vzorku ⇒ stejna delka cekani */
 {
     const uint32_t tw = (uint32_t)get_ms_clock();
@@ -5225,13 +5230,17 @@ static void cm_lv_apply_menu(void)
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         uint32_t zt = (uint32_t)get_ms_clock();   /* ZB1 (pasivne) */
+        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 0);   /* ZB2: pred x5 */
         int z = 5; crop_zb[1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
         crop_zb[2] = (uint32_t)get_ms_clock() - zt;
+        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 1);   /* ZB2: po waitu x5 */
         canon_gui_disable_front_buffer(0);         /* CM35: zoom muze Canon kresleni obnovit (lvfix lv_bounce, ikona zoomu) */
-        cm_wait(100);
+        if (!&lvfix_zb_wait_x1 || lvfix_zb_wait_x1(100, 1000) < 0) cm_wait(100);   /* ZB3: x1 az po dokonceni x5 v Canonu (shoot_task / uloha lvplay — dnes tu bezi cm_wait) */
+        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 2);   /* ZB2: pred x1 */
         zt = (uint32_t)get_ms_clock();
         z = 1;     crop_zb[3] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
         crop_zb[4] = (uint32_t)get_ms_clock() - zt; crop_zb[5] += (crop_zb[1] ? 0u : 1u) + (crop_zb[3] ? 0u : 1u); crop_zb[0]++;   /* ZB1 */
+        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 3);   /* ZB2: po waitu x1 */
         canon_gui_disable_front_buffer(0);
         gui_uilock(UILOCK_NONE);
         info_led_off();

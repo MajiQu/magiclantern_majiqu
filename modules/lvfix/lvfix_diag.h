@@ -49,6 +49,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_HDLOG, LVFIX_EV_P25, LVFIX_EV_C13X, LVFIX_EV_TSR, LVFIX_EV_GD1, LVFIX_EV_KIBOV,             /* CL3/FX40, P25, 13X, TS1, GD1, KIB FC0/HG1/KEY1 */
     LVFIX_EV_M0,                                                                                       /* M0 zaznamnik rezimu (m0_tick) */
     LVFIX_EV_DGSNAP,                                                                                   /* RC70 (FX701): snimek ch6/develop v dg_hook (uloha RscMgr — kit jen cte) */
+    LVFIX_EV_ZB,                                                                                       /* ZB2: faze zoom bounce (bity 16–19 faze 0–3, 20–23 zdroj LVG_* / ZB_SRC_CR); uloha volajiciho bounce (rl_task / lvplay / shoot_task) — kit jen cte RAM, nepise */
     LVFIX_EV_F_REC = 0x100,
 };
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */
