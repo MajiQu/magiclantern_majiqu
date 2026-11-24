@@ -525,9 +525,12 @@ typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
 extern int __attribute__((weak)) crop_mood_play_now(void);
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
-#define OG2_NLOG 24u
 #define OG2_CALM_MENU 300
 #define OG2_RDROWS 1350
+#define og2_log_stop(now, kill) DIAG_LOG(LVFIX_LOG_OG2 | (0 << 8), (now), (kill), 0)   /* FL1 D6 */
+#define og2_log_nelze(now, cpi, raw) DIAG_LOG(LVFIX_LOG_OG2 | (1 << 8), (now), (uint32_t)(cpi), (uint32_t)(raw))   /* FL1 D6 */
+#define og2_log_snelze(now, k, r) DIAG_LOG(LVFIX_LOG_OG2 | (2 << 8), (now), (k), (uint32_t)(r))   /* FL1 D6 */
+#define og2_log_on(now) DIAG_LOG(LVFIX_LOG_OG2 | (3 << 8), (now), 0, 0)   /* FL1 D6 */
 #define OG5_PMIN  160000u   /* us: nejkratsi perioda STOP→STOP s nahledem za REC (6 fps 166 800) */
 #define OG5_PMAX  260000u   /* us: nejdelsi (5 fps 200 200; jinak mereni periody neplatne) */
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */

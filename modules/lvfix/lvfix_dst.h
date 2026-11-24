@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x21d5056fu
-#define LVFIX_DST_N 1100
+#define LVFIX_DST_HASH 0xa66125cbu
+#define LVFIX_DST_N 1126
 struct lvfix_dst {
     uint32_t (*a1a_alloc)(void);
     uint32_t (*a1a_hp);
@@ -35,6 +35,7 @@ struct lvfix_dst {
     volatile uint32_t (*a1e_nbeg);
     volatile uint32_t (*a1e_nend);
     volatile uint32_t (*a1e_nkill);
+    volatile uint32_t (*a1f_e12skip);
     volatile uint32_t (*a1h_notab);
     volatile uint32_t (*a1h_vsub);
     const uint32_t (*a1k_play);
@@ -208,6 +209,7 @@ struct lvfix_dst {
     volatile uint32_t (*e2_rb_t);
     volatile uint32_t (*e2_rd_n);
     volatile uint32_t (*e2_rd_t);
+    volatile uint32_t (*e2_rdab);
     int (*e2_ret);
     volatile uint32_t (*e2_rows_after)[4];
     volatile uint32_t (*e2_src);
@@ -657,11 +659,30 @@ struct lvfix_dst {
     const o4p_t (*o4p_tab)[12];
     const o4p_t *volatile (*o4q);
     int (*ob_mean)(int y0, int y1, int x0, int x1, int dx);
+    const int32_t (*og2_c0);
+    volatile uint32_t (*og2_c4s);
+    uint32_t (*og2_clr);
     const int (*og2_en);
+    uint32_t (*og2_hchg);
+    uint32_t (*og2_hn);
+    volatile uint32_t (*og2_k);
+    uint32_t (*og2_lastfast);
     uint32_t (*og2_nfail);
+    uint32_t (*og2_nfast);
+    uint32_t (*og2_ng_tr);
     uint32_t (*og2_nses);
+    volatile uint32_t (*og2_pitch);
+    volatile uint32_t (*og2_prep);
+    volatile uint32_t (*og2_pv);
+    const int32_t (*og2_r0);
     volatile uint32_t (*og2_rc)[32];
+    uint32_t (*og2_rdab0);
+    volatile uint32_t (*og2_rdbad);
+    volatile uint32_t (*og2_rec);
+    volatile uint32_t (*og2_slwab);
     uint32_t (*og2_st);
+    uint32_t (*og2_t0);
+    uint32_t (*og2_why);
     volatile uint32_t (*ow_i);
     volatile uint32_t (*ow_mean_last);
     uint16_t (*ow_r)[16][4];
@@ -687,6 +708,10 @@ struct lvfix_dst {
     int (*ply_ret);
     uint32_t (*ply_us)[6];
     volatile uint32_t (*pm_n);
+    volatile uint32_t (*pn_80);
+    volatile uint32_t (*pn_88);
+    volatile uint32_t (*pn_90);
+    volatile uint32_t (*pn_94);
     volatile uint32_t (*pr_bounce);
     volatile uint32_t (*pr_cbr);
     volatile uint32_t (*pr_full0);
@@ -863,6 +888,7 @@ struct lvfix_dst {
     volatile uint32_t (*s4_used);
     volatile uint32_t (*sed_hits);
     volatile uint32_t (*sed_win);
+    volatile uint32_t (*ser_ch4_seen);
     volatile int (*ser_idx);
     volatile uint32_t (*ser_on);
     volatile uint32_t (*ser_vi);

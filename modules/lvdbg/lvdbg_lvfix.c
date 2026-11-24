@@ -7,6 +7,9 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+static uint32_t og2_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
+#define OG2_NLOG 24u
+static char og2_b[512];
 static volatile uint32_t c169_logn = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t c169h_logn = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t lvg_logn = 0;   /* UK8: z rozdelene deklarace lvfix */
@@ -2211,6 +2214,7 @@ static void x5h_log(uint32_t now); static void x5z_zlog(uint32_t now); static vo
 static void lvg_log_k(uint32_t now, int src, uint32_t why, const char *what); static void c169_log_k(uint32_t now, const char *what); static void c169h_log_k(uint32_t now, const char *what);   /* FL1 D6 */
 static void lad_off_log_k(uint32_t now, const char *what, uint32_t p); static void fx8_lad_log_k(uint32_t now, const char *what, uint32_t p); static void o4l_log_k(uint32_t now, uint32_t end);
 static void a1a_log_on_k(uint32_t now); static void bs_ref_save_k(void);
+static void og2_log_stop_k(uint32_t now, uint32_t kill); static void og2_log_nelze_k(uint32_t now, int cpi, int raw); static void og2_log_snelze_k(uint32_t now, uint32_t k, int r); static void og2_log_on_k(uint32_t now);
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
@@ -3316,6 +3320,48 @@ static void a1a_log_on_k(uint32_t now)
     if (X5_35(x5a1_wt) && a1a_non <= 6u) a1a_put(a1a_tb);   /* CZ4: + Full; FX244: + Full REC */
     if (x5a1_wt == 1795u || x5a1_wt == 1799u) NotifyBox(2500, "3.5K test A: RD as before");   /* CZ10 (rameno B pryc v UK24; 1795/1799 viz plan C U8) */   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
 }
+static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
+{
+    if (og2_nlog >= OG2_NLOG || RECORDING || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return;
+    if (og2_rec || og2_prep) return;   /* OG5: klip s nahledem za REC (PREPARING..STOPPED) — mlv_lite zaklada / dopisuje soubory, citace nese LVR kitu */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    og2_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
+}
+static void og2_log_stop_k(uint32_t now, uint32_t kill)   /* kit: radek OG2 STOP (z og2_end, po uklidu stavu) */
+{
+    const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d, pri STOP %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d | FX59 abort ziveho ch4 %d\n",
+             (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
+             e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_c4s,
+             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0, (int)og2_slwab);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni; FX679: aborty od zapnuti */
+    og2_put(og2_b);
+}
+/* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ 1× na start LV hlaska + radek BOOTFIX.
+ * FX670: jen TRVALY stav — RAW video VYP (volba mlv_lite), nebo RAW buffer s KONZISTENTNI raw_info (roztec = sirka × bpp / 8), oboji beze zmeny >= 4 s.
+ * Prechodny stav po prepnuti z jineho rezimu (FX668 [M]: 5936x3930 roztec 3640 do OG1 / raw_update, ~4–6 s po startu LV) nebo chybejici buffer pri RAW ON
+ * (OG1 mlv_lite jeste nedobehl) nic nehlasi (og2_ng_tr = tiku v prechodnem stavu, do radku NELZE). */
+static void og2_log_nelze_k(uint32_t now, int cpi, int raw)   /* kit: radek OG2 NELZE (z og2_nogeo) */
+{
+    const uint32_t rb = (uint32_t)raw_info.buffer, rw = (uint32_t)raw_info.width, rh = (uint32_t)raw_info.height, rp = (uint32_t)raw_info.pitch, bpp = (uint32_t)raw_info.bits_per_pixel;
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 NELZE (%s) cpi %d pozadavek %d RAW video %d | 6804 %x | raw buf %x %dx%d pitch %d bpp %d (ocekavano 5936x3930/10388 nebo 2080x3820/3640) | prechodnych tiku %d\n",
+             (int)now, LVFIX_BUILD, cpi, (int)og2_req(), raw, (unsigned)shamem_read(0xC0F06804u), (unsigned)rb, (int)rw, (int)rh, (int)rp, (int)bpp, (int)og2_ng_tr);   /* 12 konverzi = 12 argumentu */
+    og2_put(og2_b);
+}
+static void og2_log_snelze_k(uint32_t now, uint32_t k, int r)   /* kit: radek OG2 START NELZE (z og2_tick) */
+{
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 START NELZE (%s) rezim %d kod %d | IN-A stin 38080 %x 38088 %x 38090 %x 38094 %x | raw %x %dx%d pitch %d\n", (int)now, LVFIX_BUILD, (int)k, r,
+             (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch);
+    og2_put(og2_b);
+}
+static void og2_log_on_k(uint32_t now)   /* kit: radek OG2 ON (z og2_tick, 2 s po startu sezeni) */
+{
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 ON #%d (%s) %s | snimku %d za %d ms | RD %d..%d us | zdroj %x pitch %d r0 %d c0 %d | H %d (RD %d r.) | RD 30A0C %x 10 %x 14 %x 18 %x 1C %x 24 %x 28 %x | ch13 to %d/%d | ch4 pri RD %d | tail %d | start po menu %d (celkem %d)\n",
+             (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (int)e3_done, (int)(now - og2_t0), e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax,
+             (unsigned)e2_src, (int)og2_pitch, (int)og2_r0, (int)og2_c0, (int)PN_H(), (int)(PN_H() + 62u),
+             (unsigned)shamem_read(E18_BASE + 0x0Cu), (unsigned)shamem_read(E18_BASE + 0x10u), (unsigned)shamem_read(E18_BASE + 0x14u), (unsigned)shamem_read(E18_BASE + 0x18u),
+             (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr, (int)og2_lastfast, (int)og2_nfast);
+    og2_put(og2_b);
+}
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
@@ -3332,6 +3378,7 @@ static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: h
     case LVFIX_LOG_TTLM: if (!a0) ttlm_pre(); else ttlm_post(a1, (int)a2); break;   /* FX446 (mlv_lite compress_task) */
     case LVFIX_LOG_CZ8:  cz8_stop(); break;   /* STOP list x5 (sw_stop_wait) */
     case LVFIX_LOG_SSD:  hfrr_ssd_hook((uint32_t *)a0); break;   /* ssd_hook (init LV): HFRR pasivni zachyt slotu SSDEV */
+    case LVFIX_LOG_OG2: { const int k = (kind >> 8) & 0xFF; if (k == 0) og2_log_stop_k(a0, a1); else if (k == 1) og2_log_nelze_k(a0, (int)a1, (int)a2); else if (k == 2) og2_log_snelze_k(a0, a1, (int)a2); else og2_log_on_k(a0); } break;
     case LVFIX_LOG_LVG: lvg_log_k(a0, (kind >> 8) & 0xFF, a1, (const char *)a2); break;
     case LVFIX_LOG_C169: c169_log_k(a0, (const char *)a1); break;
     case LVFIX_LOG_C169H: c169h_log_k(a0, (const char *)a1); break;

@@ -8,8 +8,7 @@
  * Jen MIMO REC (za REC RD a komprese sdileji read conn 1 ⇒ OG4); PREPARING ⇒ dobehnout snimek a STOP. Automat z rl_task (m0_tick) 10×/s; po vypinaci nic
  * (fx_pwr_hook dela api_hw_fast_stop). BOOTFIX: radek ON (~2 s po startu), STOP (duvod, citace); max OG2_NLOG na zapnuti. */
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
-#define OG2_NLOG 24u
-static uint32_t og2_st = OG2_OFF, og2_tc = 0, og2_t0 = 0, og2_tsr = 0, og2_why = 0, og2_nses = 0, og2_nfail = 0, og2_nlog = 0, og2_logon = 0;
+static uint32_t og2_st = OG2_OFF, og2_tc = 0, og2_t0 = 0, og2_tsr = 0, og2_why = 0, og2_nses = 0, og2_nfail = 0, og2_logon = 0;
 static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0;
 static volatile uint32_t og2_c4s = 0;   /* FX668: STOPu sezeni s bezicim ch4 (snimek nedopsan pri STOP = slurp ho prezbroji zivy) — BOOTFIX OG2; FX679 brana 7.4 za REC */
 static volatile uint32_t og2_c4k = 0, og2_pvs = 0;   /* FX679: pojistka 7.4 Centre za REC (2× ch4 pri STOP ⇒ nahled dolu do konce klipu); pozadavek sezeni pred REC (7.4 ⇒ za REC Centre) */
@@ -19,14 +18,6 @@ static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED klipu (r0_rec_cbr
  * po startu LV / OG1). Hold crop_rec (cm_lv_apply po menu) dal blokuje start (duvod 2). Kryt MENU (lvfix_kryt.inc) prekryje zbytek do 1. snimku. */
 #define OG2_CALM_MENU 300
 static uint32_t og2_fast = 0, og2_fbuf = 0, og2_f6804 = 0, og2_lvg = 0, og2_flvg = 0, og2_lastfast = 0, og2_nfast = 0;
-static char og2_b[512];
-static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
-{
-    if (og2_nlog >= OG2_NLOG || RECORDING || fx_pwr_ev || !fio_ok()) return;
-    if (og2_rec || og2_prep) return;   /* OG5: klip s nahledem za REC (PREPARING..STOPPED) — mlv_lite zaklada / dopisuje soubory, citace nese LVR kitu */
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    og2_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
-}
 static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anam. fullres, 0 = jiny rezim (geometrie RAW + stin 6804 musi sedet presne) */
 {
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
@@ -100,6 +91,7 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = zbrojeno; −2 IN-A neni
     e3_left = 0x7FFFFFFFu; e2_arm = 1;   /* nekonecny proud; e6_sslt_stop: 1. snimek e6_rewind (cisty zacatek) */
     return 1;
 }
+#define og2_log_stop(now, kill) DIAG_LOG(LVFIX_LOG_OG2 | (0 << 8), (now), (kill), 0)   /* FL1 D6 */
 static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti (e2_finish v haku STOP) nebo po KILL — BEZ reinit LV (jako a1e_end, H_NOREINIT) */
 {
     UnregisterEDmacCompleteCBR(E18_CH); e38_cont = 0;
@@ -111,12 +103,7 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_rec = 0; og2_skipn = 0; og2_rdrun = 0; og2_cpend = 0; og2_fpend = 0;   /* OG5: sezeni skoncilo ⇒ dalsi start az mimo REC (og2_prep do STOPPED) */
     og2_c4k = 0; if (og2_pvs) { og2_pv = og2_pvs; og2_pvs = 0; }   /* FX679: pojistka jen do konce sezeni; pozadavek Full / Centre zpet (7.4 za REC Centre) */
     if (&crop_a1_live) crop_a1_live = 0;
-    const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d, pri STOP %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d | FX59 abort ziveho ch4 %d\n",
-             (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
-             e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_c4s,
-             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0, (int)og2_slwab);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni; FX679: aborty od zapnuti */
-    og2_put(og2_b);
+    og2_log_stop(now, kill);   /* radek OG2 STOP = kit */
     og2_kreq = 0;
     og2_fast = (!kill && (og2_why & 1u) && !(og2_why & ~3u)) ? 1u : 0u;   /* FX682: konec jen kvuli menu (+ hold crop_rec) ⇒ po zavreni rychly start, pokud LV stoji beze zmeny */
     if (og2_fast) { og2_fbuf = (uint32_t)raw_info.buffer; og2_f6804 = (uint32_t)shamem_read(0xC0F06804u); og2_flvg = og2_lvg; }
@@ -138,10 +125,7 @@ static int og2_boot_hold(void)
     return (og2_on && e3_done >= 4u) ? 0 : 1;
 }
 static uint32_t og2_ng_t = 0, og2_ng_done = 0, og2_ng_sig = 0, og2_ng_tr = 0;
-/* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ 1× na start LV hlaska + radek BOOTFIX.
- * FX670: jen TRVALY stav — RAW video VYP (volba mlv_lite), nebo RAW buffer s KONZISTENTNI raw_info (roztec = sirka × bpp / 8), oboji beze zmeny >= 4 s.
- * Prechodny stav po prepnuti z jineho rezimu (FX668 [M]: 5936x3930 roztec 3640 do OG1 / raw_update, ~4–6 s po startu LV) nebo chybejici buffer pri RAW ON
- * (OG1 mlv_lite jeste nedobehl) nic nehlasi (og2_ng_tr = tiku v prechodnem stavu, do radku NELZE). */
+#define og2_log_nelze(now, cpi, raw) DIAG_LOG(LVFIX_LOG_OG2 | (1 << 8), (now), (uint32_t)(cpi), (uint32_t)(raw))   /* FL1 D6 */
 static void og2_nogeo(uint32_t now, uint32_t k)
 {
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
@@ -154,11 +138,11 @@ static void og2_nogeo(uint32_t now, uint32_t k)
     if (!og2_ng_t || sig != og2_ng_sig) { og2_ng_t = now | 1u; og2_ng_sig = sig; return; }
     if ((int32_t)(now - og2_ng_t) < 4000) return;   /* 4 s beze zmeny */
     og2_ng_done = 1;
-    NotifyBox(5000, "%s", !raw ? "Full-res preview needs Movie > RAW video ON - Canon preview" : "Full-res preview: unexpected RAW size - Canon preview (log)");
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 NELZE (%s) cpi %d pozadavek %d RAW video %d | 6804 %x | raw buf %x %dx%d pitch %d bpp %d (ocekavano 5936x3930/10388 nebo 2080x3820/3640) | prechodnych tiku %d\n",
-             (int)now, LVFIX_BUILD, cpi, (int)og2_req(), raw, (unsigned)shamem_read(0xC0F06804u), (unsigned)rb, (int)rw, (int)rh, (int)rp, (int)bpp, (int)og2_ng_tr);   /* 12 konverzi = 12 argumentu */
-    og2_put(og2_b);
+    NotifyBox(5000, "%s", !raw ? "Full-res preview needs Movie > RAW video ON - Canon preview" : "Full-res preview: unexpected RAW size - Canon preview");
+    og2_log_nelze(now, cpi, raw);   /* radek OG2 NELZE = kit */
 }
+#define og2_log_snelze(now, k, r) DIAG_LOG(LVFIX_LOG_OG2 | (2 << 8), (now), (k), (uint32_t)(r))   /* FL1 D6 */
+#define og2_log_on(now) DIAG_LOG(LVFIX_LOG_OG2 | (3 << 8), (now), 0, 0)   /* FL1 D6 */
 static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 */
@@ -178,10 +162,8 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
         og2_tc = 0; og2_why = 0; og2_lastfast = fast; og2_fast = 0; if (fast) og2_nfast++;
         const int r = og2_begin(now, k);
         if (r <= 0) {
-            snprintf(og2_b, sizeof(og2_b), "t=%d OG2 START NELZE (%s) rezim %d kod %d | IN-A stin 38080 %x 38088 %x 38090 %x 38094 %x | raw %x %dx%d pitch %d\n", (int)now, LVFIX_BUILD, (int)k, r,
-                     (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch);
-            og2_put(og2_b);
-            if (++og2_nfail >= 3u) { og2_st = OG2_FAULT; if (!RECORDING && !gui_menu_shown()) NotifyBox(4000, "Full-res preview failed - Canon preview (log: BOOTFIX)"); }   /* OG3: jasna hlaska */
+            og2_log_snelze(now, k, r);   /* radek OG2 START NELZE = kit */
+            if (++og2_nfail >= 3u) { og2_st = OG2_FAULT; if (!RECORDING && !gui_menu_shown()) NotifyBox(4000, "Full-res preview failed - Canon preview"); }   /* OG3: jasna hlaska */
             return;
         }
         og2_st = OG2_ON;
@@ -197,7 +179,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
         if (!lvok) api_hw_fast_stop(); else ser_emergency();   /* LV mizi ⇒ jen zapisy registru (PL31); LV bezi ⇒ ser_emergency (+ abort RD) */
         og2_end(now, 1u); if (kill & 0x300u) og2_nfail++;
         og2_st = (og2_nfail >= 3u) ? OG2_FAULT : OG2_OFF;
-        if (og2_st == OG2_FAULT && !RECORDING && !gui_menu_shown()) NotifyBox(4000, "Full-res preview stopped - Canon preview (log: BOOTFIX)");   /* OG3 */
+        if (og2_st == OG2_FAULT && !RECORDING && !gui_menu_shown()) NotifyBox(4000, "Full-res preview stopped - Canon preview");   /* OG3 */
         return;
     }
     if (og2_st == OG2_ON) {
@@ -207,12 +189,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
             og2_hn++; if (h != og2_h0) og2_hchg++; og2_h0 = h; }
         if (!og2_logon && e3_done && now - og2_t0 > 2000u) {
             og2_logon = 1;
-            snprintf(og2_b, sizeof(og2_b), "t=%d OG2 ON #%d (%s) %s | snimku %d za %d ms | RD %d..%d us | zdroj %x pitch %d r0 %d c0 %d | H %d (RD %d r.) | RD 30A0C %x 10 %x 14 %x 18 %x 1C %x 24 %x 28 %x | ch13 to %d/%d | ch4 pri RD %d | tail %d | start po menu %d (celkem %d)\n",
-                     (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (int)e3_done, (int)(now - og2_t0), e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax,
-                     (unsigned)e2_src, (int)og2_pitch, (int)og2_r0, (int)og2_c0, (int)PN_H(), (int)(PN_H() + 62u),
-                     (unsigned)shamem_read(E18_BASE + 0x0Cu), (unsigned)shamem_read(E18_BASE + 0x10u), (unsigned)shamem_read(E18_BASE + 0x14u), (unsigned)shamem_read(E18_BASE + 0x18u),
-                     (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr, (int)og2_lastfast, (int)og2_nfast);
-            og2_put(og2_b);
+            og2_log_on(now);   /* radek OG2 ON = kit */
         }
     }
 }
