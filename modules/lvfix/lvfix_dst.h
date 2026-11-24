@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x6dd21b44u
-#define LVFIX_DST_N 1026
+#define LVFIX_DST_HASH 0xe82797bcu
+#define LVFIX_DST_N 1057
 struct lvfix_dst {
     uint32_t (*a1a_lkill);
     uint32_t (*a1a_lv)[16];
@@ -548,10 +548,12 @@ struct lvfix_dst {
     volatile uint32_t (*lvfix_h2);
     volatile int (*lvfix_hold);
     volatile int (*lvfix_ld_ok);
+    int (*lvfix_out_lcd)(void);
     volatile uint32_t (*lvfix_raw_hold);
     volatile uint32_t (*lvfix_rest);
     volatile uint32_t (*lvfix_te2m);
     volatile uint32_t (*lvfix_tev)[15];
+    volatile uint32_t (*lvfix_x5h);
     volatile uint32_t (*lvg2_ge1s);
     volatile uint32_t (*lvg2_last_ms);
     volatile uint32_t (*lvg2_last_rec);
@@ -977,14 +979,26 @@ struct lvfix_dst {
     const x5h_t * (*x5h_find)(uint32_t set, uint32_t rec);
     volatile uint32_t (*x5h_fix);
     const int (*x5h_hdmi);
-    void (*x5h_put)(const char *b);
+    int (*x5h_hdmi_ver)(void);
+    volatile uint32_t (*x5h_logq);
     volatile uint32_t (*x5h_set);
     const x5h_t (*x5h_tab)[41];
+    volatile uint32_t (*x5h_trip);
+    volatile uint32_t (*x5h_trip_dt);
+    volatile uint32_t (*x5h_wn);
+    volatile uint32_t (*x5h_wr);
+    volatile uint32_t (*x5hb_H);
+    volatile uint32_t (*x5hb_fix);
+    volatile uint32_t (*x5hb_jn);
+    volatile uint32_t (*x5hb_pre);
     const int (*x5hc_pos);
     volatile uint32_t (*x5hh_rb)[4];
     volatile uint32_t (*x5hh_sd);
     volatile uint32_t (*x5hh_sl);
     volatile uint32_t (*x5hh_te2);
+    volatile uint32_t (*x5hp_back);
+    volatile uint32_t (*x5hp_n);
+    volatile uint32_t (*x5hp_wait);
     const int (*x5hz_on);
     const int (*x5hz_pl);
     volatile uint32_t (*x5j_all);
@@ -1014,6 +1028,7 @@ struct lvfix_dst {
     volatile uint32_t (*x5t_out_run);
     volatile uint32_t (*x5t_rec);
     volatile uint32_t (*x5t_rest);
+    uint32_t (*x5t_rw)[6];
     volatile uint32_t (*x5t_set);
     volatile uint32_t (*x5t_w);
     volatile uint32_t (*x5ta_bad);
@@ -1022,12 +1037,28 @@ struct lvfix_dst {
     volatile uint32_t (*x5ta_set);
     volatile uint32_t (*x5ta_sv)[2];
     const x5w_t (*x5wt)[50];
+    volatile uint32_t (*x5z_H);
     volatile uint32_t (*x5z_act);
+    volatile uint32_t (*x5z_apn);
+    volatile uint32_t (*x5z_bad);
+    volatile uint32_t (*x5z_ch);
+    volatile uint32_t (*x5z_err);
+    volatile uint32_t (*x5z_fail);
+    volatile uint32_t (*x5z_gate);
+    volatile uint32_t (*x5z_gmis);
+    volatile uint32_t (*x5z_hold);
+    volatile uint32_t (*x5z_n);
     volatile uint32_t (*x5z_p);
+    volatile uint32_t (*x5z_pend);
     volatile uint32_t (*x5z_plb);
     volatile uint32_t (*x5z_plbn);
     volatile uint32_t (*x5z_q);
     const x5z_t (*x5z_tab)[17];
+    volatile uint32_t (*x5z_tlast);
+    volatile uint32_t (*x5z_tmax);
+    volatile uint32_t (*x5z_tmin);
+    volatile uint32_t (*x5z_y0);
+    volatile uint32_t (*x5z_zbad)[3];
     volatile uint32_t (*x5z_zml);
     volatile uint32_t (*x5z_zok);
     volatile uint32_t (*x5z_zres);

@@ -10028,7 +10028,6 @@ static void hm_key(unsigned int key)   /* z lvfix_keypress, az za zamkem „Savi
     else { hm_kt = now ? now : 1u; hm_ks = 0; }     /* start (otevre i 6s okno pojistky FIO) */
     hm_sw0 = sw_n;
 }
-static void x5h_put(const char *b);   /* HM2: radek do BOOTFIX (definice lvfix_m0.inc) */
 static void hm_step(uint32_t now)   /* CL2: konec okna pojistky klaves (hm_kt / hm_ks cte fio_ok); text HANG + radek HM2 = kit (hm_draw) */
 {
     DIAG_EV(LVFIX_EV_HM, now);

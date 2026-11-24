@@ -7,6 +7,17 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+static volatile uint32_t x5h_logn = 0, x5h_dump = 0;   /* UK8: z rozdelene deklarace lvfix */
+static void x5h_put(const char *b);   /* HM2: radek do BOOTFIX (definice lvfix_m0.inc) */
+static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
+/* X5HZ Z-test (B §5 P1, FX519): tentyz kod jako snimek (x5z_copy_buf, 5 prenosu) na vzoru v fio_malloc bufferu, vlastni kanaly 0x1D/0x21 pod zamkem r5cp_lk, pak CPU kontrola
+ * kazdeho slova vystupu proti mape nejblizsiho souseda. Vzory: 2 → 5 (3.3K, W 3264 / P 6528, ch 4 = 2 periody) a 4 → 9 (3.5K, 3584 / 7168, ch 4). FX517/518 [M]: prenosy
+ * s opakovanym ctenim i zapornym offsetem OK. 1× za zapnuti, rl_task (m0_tick): HDMI, LV bezi mimo REC/prehravac/menu, hned po startu LV; po vypinaci nic (pravidlo 1).
+ * Hotovy test za bezicim rezimem zoom neozbroji hned (hold v x5_te2_tick) — az pri dalsi zmene sady / zaznamu. Bez fio_malloc / zamku ⇒ zok 3 (X5HC).
+ * PH5 (07.11., memory research_2026_11_07_player_hdmi/PREHRAVAC.md): 3. vzor 2 → 5 na ML kanalech 0x19 → 0x11 pod edmac_memcpy_res_lock = presne cesta kopie za prehravani 1x1
+ * (pa_cpml, x5cp_task pml) — vzory s opakovanym ctenim / zapornym off1 na techto kanalech dosud nikdy nebezely [K]. Vysledek jen x5z_zml (zok = vlastni kanaly beze zmeny).
+ * Ne v sezeni prehravace (ps.on): dekoder drzi WR 0x21 = R5_WCH (FX273 [K]). */
+static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) */
 /* ═══ HD1 (28.10.2026, R10 A5) — PASIVNI RECON EXTERNIHO VYSTUPU pro pozdejsi test s monitorem: radek HDMI1 do BOOTFIX ═══════════════════
  * Jen cteni: property vystupu, stav EEKO (necache alias), aktivni radek te2, zobrazovane buffery *(*(0x24758 + 0/4) + 4), vram_lv, adresy zapisovacich
  * EDMAC (ktery kanal se hybe = kanal HDMI; ch5 = LCD), citace H1/LAD/pruhu/bounce, volna pamet. Zapis jen fio_append (Log to card + fio_ok: ne za REC,
@@ -2203,6 +2214,7 @@ static void hm_draw(uint32_t now); static void lvg2_tick(uint32_t now); static v
 static void cz0_tick(uint32_t now); static void og0_tick(uint32_t now); static void cz5_tick(uint32_t now); static int ttlm_pre(void); static void ttlm_post(uint32_t t_end, int sz);
 static void x0_tick(uint32_t now); static void ob_tick(uint32_t now); static void fx297_tick(uint32_t now); static void zb1_tick(uint32_t now); static void cz8_stop(void);   /* FL1 D7 */
 static void r10_tick(uint32_t now); static void hp_log(uint32_t now); static void hd1_tick(uint32_t now);
+static void x5h_log(uint32_t now); static void x5z_zlog(uint32_t now); static void x5h_put(const char *b);
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
@@ -2240,6 +2252,8 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_R10:     r10_tick(now); break;           /* ho1_tick (rl_task) */
     case LVFIX_EV_HP1:     hp_log(now); break;
     case LVFIX_EV_HD1:     hd1_tick(now); break;
+    case LVFIX_EV_X5H:     x5h_log(now); break;            /* x5h_tick (m0_tick) */
+    case LVFIX_EV_X5HZ:    x5z_zlog(now); break;           /* x5z_ztest (m0_tick) */
     }
 }
 static void x5_out1_hash(int k)
@@ -3082,6 +3096,117 @@ static void hd1_tick(uint32_t now)   /* HD1 (kit): 1×/s pohyb zapisovacich EDMA
     if (why == 1) ho1_ref = 1;
     if (why == 2) ho1_evt = 0;
     ho1_last = now; ho1_n++;
+}
+static void x5z_zlog(uint32_t now)   /* kit: radek vysledku Z-testu (x5z_zres / x5z_zt = res / tz z x5z_ztest) */
+{
+    static char zb[200];
+    snprintf(zb, sizeof(zb), "t=%d X5HZ Z-test %s | zok %d res %x chybnych slov 2->5 %d 4->9 %d | PH5 ML 0x19/0x11 2->5 %d zml %d | %d us | paka %d\n", (int)now,
+             x5z_zok == 1u ? "OK (p->q, V 1:1)" : "SELHAL ⇒ X5HC 1280", (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zbad[0], (int)x5z_zbad[1], (int)x5z_zbad[2], (int)x5z_zml, (int)x5z_zt, x5hz_on);
+    x5h_put(zb);
+}
+/* X5H: pojistka (jen HDMI) + radek logu + 1× vypis platna (krok 1 na LCD). rl_task (m0_tick), po vypinaci nic. */
+static void x5h_put(const char *b)
+{
+    if (x5h_logn >= 150u || RECORDING || fx_pwr_ev) return;   /* FX520: 150 (FX519 [M]: 60 radku = ~5 min ⇒ radky vypisu se ztratily) */
+    FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;   /* fio_append = fio_ok + DBG_LOG (release bez lvdbg nic) */
+    x5h_logn++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
+}
+static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se nevola): radek X5H pri zmene / 10 s, X5HZ kopie, 1x vypis platna X5HC */
+{
+    const uint32_t e0r = MEM(0xC0F04008u);
+    static uint32_t lt = 0;
+    if (x5h_logq || (x5h_wr && now - lt >= 10000u)) {
+        const x5h_t *xh = x5t_w ? x5h_find(x5t_w, x5t_rec) : 0;
+        const uint32_t rw = x5t_n ? x5t_rw[0] : 0u, c = MEM(0x2D30Cu);
+        const int cok = c >= 0x1000u && c < 0x20000000u && !(c & 3u);
+        static char b[512]; int n = snprintf(b, sizeof(b), "t=%d X5H %s | paky lcd %d hdmi %d | overeno HDMI %d lvfix_x5h %d trip %d | sada %d zaznam %dx%d radek X5H %d | zapsano %d (n %d) i2 %d/%d %d/%d rb %d %d %d %d | out_lcd %d mi %x out %d | C0F04008 %x",
+            (int)now, x5h_logq == 2 ? "POJISTKA (platno stoji) ⇒ X5H VYP, zpet x1" : x5h_logq ? "zmena" : "trva", x5h_cv, x5h_hdmi, x5h_hdmi_ver(), (int)lvfix_x5h, (int)x5h_trip,
+            (int)x5t_w, (int)(x5t_rec >> 16), (int)(x5t_rec & 0xFFFFu), xh ? 1 : 0, (int)x5h_wr, (int)x5h_wn, xh ? xh->hn : 0, xh ? xh->hd : 0, xh ? xh->vn : 0, xh ? xh->vd : 0,
+            rw ? (int)MEM(rw + 0x48u) : -1, rw ? (int)MEM(rw + 0x4Cu) : -1, rw ? (int)MEM(rw + 0x50u) : -1, rw ? (int)MEM(rw + 0x54u) : -1,
+            lvfix_out_lcd(), (unsigned)hp_mi, (int)x5t_out, (unsigned)e0r);
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        const uint32_t tx = rw ? MEM(rw + 0xDCu) : 150u, ty = rw ? MEM(rw + 0xE0u) : 0u;
+        n += snprintf(b + n, sizeof(b) - n, " | platno %dx%d @%d,%d cil %d,%d p%d z%d c%d n%d konec +%d buf %x brana %x/%x | okno %d,%d,%d,%d",
+                      xh ? xh->W : 0, xh ? xh->H : 0, (int)tx, (int)ty, xh ? xh->x : 0, xh ? xh->y : 0, x5hc_pos, (int)x5hp_n, (int)x5hp_wait, (int)x5hp_back,
+                      xh ? (int)x5h_endxy(xh, tx, ty) : 0, xh ? (unsigned)(e0r - x5h_endxy(xh, tx, ty)) : 0u,
+                      (unsigned)shamem_read(0xC0F04010u), xh ? (unsigned)((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) : 0u,
+                      cok ? (int)MEM(c + 0xA0u) : -1, cok ? (int)MEM(c + 0xA4u) : -1, cok ? (int)MEM(c + 0xA8u) : -1, cok ? (int)MEM(c + 0xACu) : -1);
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        n += snprintf(b + n, sizeof(b) - n, " | X5HB H %d jobu %d oprav %d pre %x maska %x hak %d ds %d a1 %d/%d | trip po %d ms v x5\n", (int)x5hb_H, (int)x5hb_jn, (int)x5hb_fix, (unsigned)x5hb_pre,
+                      (unsigned)*(volatile uint32_t *)(0x01E80548u | 0x40000000u), (int)x5j_ret, (int)lv_dispsize, a1a_st == A1A_ON ? 1 : 0, (int)e3_done, (int)x5h_trip_dt);   /* FX512: H-hist (maska 0x80) vs H-trans (0); FX514 trip_dt; X5HC: stav a1 */
+        x5h_put(b); x5h_logq = 0; lt = now;
+        if (x5z_q || x5z_n || x5z_fail || x5z_bad || x5z_act || x5z_hold) {   /* X5HZ: kopie se ztrojenim (casy od startu kopie; rezerva = do cteni LCD ~41 ms po AW) */
+            static char zb[220];
+            snprintf(zb, sizeof(zb), "t=%d X5HZ kopie %d->%d y0 %d ch %d H %d brana %x | ok %d chyb %d (krok %d) bad %d jina brana %d | t %d..%d posl %d us | AW %d..%d us | x5cp %d to %d | prevzeti %d ceka %d drzeno %d\n",
+                     (int)now, (int)x5z_p, (int)x5z_q, (int)x5z_y0, (int)x5z_ch, (int)x5z_H, (unsigned)x5z_gate, (int)x5z_n, (int)x5z_fail, (int)x5z_err, (int)x5z_bad, (int)x5z_gmis,
+                     x5z_n ? (int)x5z_tmin : 0, (int)x5z_tmax, (int)x5z_tlast, (int)o4_csmin, (int)o4_csmax, (int)x5cp_n, (int)x5cp_to, (int)x5z_apn, (int)x5z_pend, (int)x5z_hold);
+            x5h_put(zb);
+        }
+    }
+    /* X5HC vypis (FX515 [M]: vypis 8 s po sade padl do ZIVE faze pred A1 ON ⇒ neslozeny buffer): Y 1920×1080 aktualniho bufferu (HDMI, nebo HD buffer na LCD s pakou kroku 1)
+     * jen v ustalenem a1 — A po >= 120 snimcich a1 (~5 s), B >= 25 s po A (zivost: pohyb mezi A a B), ML/LOGS/X5HH_<sada>_<vyska zaznamu>A|B.RAW (+ BMP X5HB_ 960×540 u A na HDMI), jen s DBG_LOG (release nic);
+     * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 8 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
+    static uint32_t dkey = 0, dph = 0, dta = 0;
+    const int hd = lvfix_out_lcd() != 1;
+    const uint32_t key = x5t_w ^ (x5t_rec * 7u);
+    if (key != dkey) { dkey = key; dph = 0; dta = 0; }
+    /* FX528 (user FX527: „u 1847 se sekl bar, ale klip jel dal“): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
+     * blokoval rl_task az 10 s [M FX527: radky 78,8 → 88,5 s] ⇒ OSD prehravace stalo (FX524–527 „obraz stoji“ = lista; obraz PB7/PZ7 [M] zivy) ⇒ v sezeni prehravace NE. */
+    if (DBG(DBG_LOG) && x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !(*lvdbg_lvd->ps).on && !(*lvdbg_lvd->ps).ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
+        && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && (*lvdbg_lvd->fio_ok)()) {
+        const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
+        const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;
+        const uint32_t buf = xh ? e0r - x5h_endxy(xh, Xc, Yc) : 0u;   /* baze bufferu = konec EDMAC0 − konec sady (jen v klidu mezi snimky: zarovnani 2 KB) */
+        if (!xh || Xc != (x5hc_pos ? xh->x : 150u) || Yc != (x5hc_pos ? xh->y : 0u) || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* umisteni usazene; jinak dalsi tik */
+        x5h_dump++;
+        const char *ph = dph ? "B" : "A"; dph++; if (dph == 1u) dta = now | 1u;   /* ML snprintf bez %c */
+        const uint32_t Wc = xh->W, Hc = xh->H;
+        uint8_t *row = malloc(1920u * 8u + 480u * 4u); uint32_t *cs = row ? (uint32_t *)(row + 1920u * 8u) : 0;   /* cs = soucty Y po 4 sloupcich v radcich platna */
+        char fn[40]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d_%d%s.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu), ph);   /* + vyska zaznamu: 2K Full i 3.3K 16:9 = sada 1643 */
+        FILE *f = row ? fio_create(fn) : 0; uint32_t sl = 0, nl = 0, sr = 0, nr = 0, sp = 0, np = 0;
+        if (row) for (uint32_t k = 0; k < 480u; k++) cs[k] = 0;
+        if (f) { for (uint32_t y = 0; y < 1080u; y += 8u) {
+                     for (uint32_t r = 0; r < 8u; r++) { const volatile uint8_t *src = (const volatile uint8_t *)((buf + (y + r) * 3840u + 1u) | 0x40000000u);
+                         uint8_t *d = row + r * 1920u;
+                         for (uint32_t x = 0; x < 1920u; x++) d[x] = src[2u * x];
+                         if (y + r >= Yc && y + r < Yc + Hc) { for (uint32_t x = 0; x < 1920u; x += 4u) cs[x >> 2] += (uint32_t)d[x] + d[x + 1u] + d[x + 2u] + d[x + 3u];
+                                          for (uint32_t x = 0; x + 8u <= Xc; x += 8u) { sl += d[x]; nl++; }
+                                          for (uint32_t x = Xc + Wc + 8u; x < 1920u; x += 8u) { sr += d[x]; nr++; } }
+                         else if (!((y + r) & 7u)) for (uint32_t x = 0; x < 1920u; x += 16u) { sp += d[x]; np++; } }   /* mimo radky platna (nad i pod) */
+                     FIO_WriteFile(f, row, 8u * 1920u); }
+                 FIO_CloseFile(f); }
+        int fb_ok = 0; char fb[40]; fb[0] = 0;
+        if (row && hd && dph == 1u) {
+            snprintf(fb, sizeof(fb), "ML/LOGS/X5HB_%d_%dA.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu));
+            FILE *g = fio_create(fb); uint8_t *bv = bmp_vram();
+            if (g && bv) { for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y += 8) {
+                               for (int r = 0; r < 8; r++) { const uint8_t *src = bv + BM(BMP_W_MINUS, y + r); for (int x = 0; x < BMP_TOTAL_WIDTH; x++) row[r * BMP_TOTAL_WIDTH + x] = src[x]; }
+                               FIO_WriteFile(g, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); }
+                           fb_ok = 1; }
+            if (g) FIO_CloseFile(g);
+            {   char fi[40]; snprintf(fi, sizeof(fi), "ML/LOGS/X5HI_%d_%dA.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu));   /* FX522: i idle buffer BMP (FX520/521: idle cerny ⇔ obraz HDMI skryty — hypoteza) */
+                FILE *gi = fio_create(fi); uint8_t *bi = bmp_vram_idle();
+                if (gi && bi) for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y += 8) {
+                    for (int r = 0; r < 8; r++) { const uint8_t *src = bi + BM(BMP_W_MINUS, y + r); for (int x = 0; x < BMP_TOTAL_WIDTH; x++) row[r * BMP_TOTAL_WIDTH + x] = src[x]; }
+                    FIO_WriteFile(gi, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); }
+                if (gi) FIO_CloseFile(gi); }
+        }
+        /* souhrn: sloupce platna po 4 px (prumer Y v radcich platna) — tmave skupiny (Y < 4), prvni tmava zleva, prumer platna bez kraje, poslednich 16 px */
+        int ndark = 0, fdark = -1; uint32_t mid = 0, edge = 0, nm = 0, ne = 0;
+        if (row && f) {
+            for (uint32_t k = (Xc + 3u) >> 2; k < ((Xc + Wc) >> 2) && k < 480u; k++) {   /* jen cele skupiny uvnitr platna (c0 >= 0) */
+                const uint32_t m = cs[k] / (4u * Hc), c0 = (k << 2) - Xc;
+                if (m < 4u) { ndark++; if (fdark < 0) fdark = (int)c0; }
+                if (c0 + 16u >= Wc) { edge += m; ne++; } else { mid += m; nm++; }
+            }
+        }
+        if (row) free(row);
+        static char b[420]; snprintf(b, sizeof(b), "t=%d X5HC vypis %s %s z %x%s%s | %d %dx%d platno %dx%d@%d,%d a1 %d | tma %d od %d | Y platno %d kraj %d | mimo L %d P %d N/P %d\n",
+                              (int)now, ph, f ? fn : "NEJDE", (unsigned)buf, fb_ok ? " + " : "", fb_ok ? fb : "", (int)x5t_w, (int)(x5t_rec >> 16), (int)(x5t_rec & 0xFFFFu), (int)Wc, (int)Hc, (int)Xc, (int)Yc, (int)e3_done,
+                              ndark, fdark, nm ? (int)(mid / nm) : -1, ne ? (int)(edge / ne) : -1,
+                              nl ? (int)(sl / nl) : -1, nr ? (int)(sr / nr) : -1, np ? (int)(sp / np) : -1);
+        x5h_put(b);
+    }
 }
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
