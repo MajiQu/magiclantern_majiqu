@@ -149,7 +149,6 @@ typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la; uint
 #define AW7_HMIN 350u   /* 10 us (3,5 ms) */
 #define R5_RCH 0x1Du
 #define R5_WCH 0x21u
-#define PH0_NB 62u                       /* FX185 PH0 (ph0_tick u a1a_tick): bloky 256 KB oblasti FIRE poolu A/B */
 extern volatile uint32_t __attribute__((weak)) mlvl_fs0, mlvl_fs0_sz, mlvl_fs0_gen;
 typedef struct { uint32_t t, fr, age, st, rds, rdp, src, c13, c14, to, hpr, sl, cpb, rw, tk, t1, xs, old, dd, hb; } o4ev_t;
 typedef struct { uint32_t t, kaw, seam, base; uint8_t rec, pre, sh, n; } smj_t;
@@ -277,8 +276,6 @@ extern WEAK_FUNC(ret_0) uint32_t * crop_rec_sio_stats(void);
 #endif
 #define SK_OK() (rs_n <= RS_START_N)
 #define SK_MODE() (lvfix_on || (&crop_preset_index && lv_dispsize == 1 && (crop_preset_index == 0 || (&crop_mood_hfr && crop_mood_hfr(0)))))
-#define TBX_N   400u
-typedef struct { uint32_t t0, dst0, n, tstart, tsed, dsed, fi; uint32_t dt[TBX_N], p[TBX_N], d[TBX_N]; uint8_t a[TBX_N]; } tbx_t;
 #define S4_N 12
 #define RG_N   450u
 #define RG_CH  7u

@@ -3,10 +3,9 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x08be55a7u
-#define LVFIX_DST_N 934
+#define LVFIX_DST_HASH 0xdf004763u
+#define LVFIX_DST_N 889
 struct lvfix_dst {
-    volatile uint32_t (*a0_on);
     uint32_t (*a1a_lkill);
     uint32_t (*a1a_lv)[16];
     volatile uint32_t (*a1a_nkill);
@@ -20,12 +19,9 @@ struct lvfix_dst {
     volatile uint32_t (*a1t_b0);
     volatile uint32_t (*a1t_blank);
     volatile uint32_t (*a1t_blk_kind);
-    volatile uint32_t (*a1t_ck);
     volatile uint32_t (*a1t_dq)[2][3];
     volatile uint32_t (*a1t_dtmax);
     volatile uint32_t (*a1t_dtmin);
-    volatile uint32_t (*a1t_dump);
-    volatile uint32_t (*a1t_dumpn);
     volatile uint32_t (*a1t_en);
     volatile uint32_t (*a1t_gr);
     volatile uint32_t (*a1t_grdmax);
@@ -58,22 +54,6 @@ struct lvfix_dst {
     volatile uint32_t (*aw_d1);
     volatile uint32_t (*aw_nv);
     volatile uint32_t (*aw_ok);
-    volatile uint32_t (*awt_a1p);
-    volatile uint32_t (*awt_a1pmax);
-    volatile uint32_t (*awt_eng);
-    volatile uint32_t (*awt_engmax);
-    volatile uint32_t (*awt_engn);
-    volatile uint32_t (*awt_h);
-    volatile uint32_t (*awt_hA);
-    volatile uint32_t (*awt_hAmax);
-    volatile uint32_t (*awt_hmax);
-    volatile uint32_t (*awt_n);
-    volatile uint32_t (*awt_r0);
-    volatile uint32_t (*awt_r0max);
-    volatile uint32_t (*awt_rb);
-    volatile uint32_t (*awt_rbmax);
-    volatile uint32_t (*awt_v1);
-    volatile uint32_t (*awt_v1max);
     uint8_t (*be_k)[96];
     volatile uint32_t (*be_n);
     int (*be_nop_ret)[3];
@@ -134,19 +114,6 @@ struct lvfix_dst {
     uint32_t (*cs_sum)(volatile uint32_t *a, int n);
     void (*cs_write)(FILE *f);
     volatile uint32_t (*ctl_loops);
-    volatile uint32_t (*cz10_b);
-    volatile uint32_t (*cz10_gsl);
-    volatile uint32_t (*cz10_gto);
-    volatile uint32_t (*cz10_on);
-    volatile uint32_t (*cz7_mvmax);
-    volatile uint32_t (*cz7_n);
-    volatile uint32_t (*cz7_nmv);
-    volatile uint32_t (*cz7_on);
-    volatile uint32_t (*cz7_to);
-    volatile uint32_t (*cz7_wmax);
-    volatile uint32_t (*cz7_wsum);
-    volatile uint32_t (*cz_dump);
-    volatile uint32_t (*cz_dumpn);
     uint32_t (*d4_c08)[48];
     uint32_t (*d4_c13)[48];
     uint32_t (*d4_c14)[48];
@@ -297,7 +264,6 @@ struct lvfix_dst {
     volatile uint32_t (*fx40_n);
     volatile uint32_t (*fx40_t);
     volatile uint32_t (*fx40_why);
-    volatile uint32_t (*fx44_ep);
     int (*fx7_ratio)(void);
     volatile uint32_t (*fx_pwr_ev);
     volatile uint32_t (*g1_h35);
@@ -329,7 +295,6 @@ struct lvfix_dst {
     volatile uint32_t (*gd1_why);
     int (*gd1_yrow)(int y, int x0, int w);
     volatile uint32_t (*geo_lists);
-    volatile uint32_t (*h1d_on);
     volatile uint32_t (*h2_n);
     volatile uint32_t (*h2_on);
     volatile uint32_t (*h3_seen);
@@ -493,8 +458,6 @@ struct lvfix_dst {
     volatile uint32_t (*o4_csmax);
     volatile uint32_t (*o4_csmin);
     volatile uint32_t (*o4_cur);
-    volatile uint32_t (*o4_dump);
-    volatile uint32_t (*o4_dumpn);
     volatile uint32_t (*o4_ekick);
     volatile uint32_t (*o4_estale);
     volatile uint32_t (*o4_etmax);
@@ -552,15 +515,11 @@ struct lvfix_dst {
     volatile uint32_t (*p84_sub);
     volatile uint32_t (*pa_cpml);
     volatile uint32_t (*pa_en);
-    volatile uint32_t (*pa_wr6);
     volatile uint32_t (*pf_base_mid);
     volatile uint32_t (*pf_base_pre);
     volatile uint32_t (*pf_have);
     uint16_t (*pf_mid)[283];
     uint16_t (*pf_pre)[283];
-    uint32_t (*ph0_m)[2][4][2];
-    uint32_t (*ph0_nc)[4];
-    volatile uint32_t (*ph0_on);
     volatile uint32_t (*pk_on);
     volatile uint32_t (*ply_calls);
     uint32_t (*ply_msg)[6][27];
@@ -637,8 +596,6 @@ struct lvfix_dst {
     volatile uint32_t (*r2_n)[2];
     volatile uint32_t (*r2_rd)[2];
     volatile uint32_t (*r2_skip);
-    volatile uint32_t (*r4a_on);
-    volatile uint32_t (*r4b1_on);
     volatile uint32_t (*r4b_arm);
     volatile uint32_t (*r4b_give);
     volatile uint32_t (*r4b_hpbad);
@@ -712,7 +669,6 @@ struct lvfix_dst {
     volatile uint32_t (*rb_ehk)[13];
     volatile int32_t (*rb_emax);
     volatile uint32_t (*rb_nn)[5];
-    volatile uint32_t (*rb_on);
     volatile uint32_t (*rb_pk)[5];
     volatile uint32_t (*rb_sg)[36];
     rbu_t (*rb_u)[48];
@@ -777,7 +733,6 @@ struct lvfix_dst {
     volatile uint32_t (*sw_pitch4);
     volatile uint32_t (*sw_to);
     volatile uint32_t (*sw_w);
-    tbx_t * volatile (*tbx);
     volatile int (*te2_geo);
     uint32_t (*te2_lcd_h)(const struct lvfix_mode *m, int r);
     volatile uint32_t (*te2r_row);
