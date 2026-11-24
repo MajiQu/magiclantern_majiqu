@@ -68,9 +68,6 @@ static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 =
 #define CB_MASTER      0xFF65B300u   /* master ram/linek: VramArea + VisibleArea ⇒ 0xFF65AC38 nebo 0xFF65A3A0 */
 #define CB_MASTER_ORIG 0xE92D4FF0u   /* push {r4-r11,lr} */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;   /* lvfix HP1: != 0 = externi vystup (HPD HDMI / AV) */
-extern volatile uint32_t lvfix_ui_hb[8] __attribute__((weak));   /* FX499: citace ui pro log lvfix (BOOTFIX GD1) — UI.TXT ve FX497/498 jen init [M], pricina neznama:
-                                                                 * 0 rb_tick, 1–3 vzdy 0 (sonda uif odstranena UK6), 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
-#define UI_HB(i, v) do { if (lvfix_ui_hb && UI_DBGKIT) lvfix_ui_hb[i] = (uint32_t)(v); } while (0)   /* UK6: jen s kitem (cte jen log lvfix) */
 static uint32_t cb_at = CB_FN;                /* HF3: kde je patch (CB_FN na LCD, CB_MASTER na externim vystupu) */
 static int cb_ext = 0, cb_mfail = 0;         /* HF3: externi vystup viden (do vypnuti) / patch master selhal (zaloha SubMovieAspect) */
 
@@ -120,7 +117,6 @@ static int cb_det_n, cb_det_hide, cb_det_miss;   /* HV9 (definice u cb_relaid_ti
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
-    {   static uint32_t hb = 0; UI_HB(0, ++hb); UI_HB(4, cb_det_n); UI_HB(5, cb_det_hide); UI_HB(6, cb_det_miss); UI_HB(7, cb_hid); }   /* FX499 jen RAM */
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* HF3: Canon linky pozadi i z vetve multi-aspect pryc (jednou za zapnuti) */
     cb_relaid_tick((uint32_t)get_ms_clock());   /* HF5: linky LiveViewBackground pryc i v kazde NOVE instanci dialogu (externi vystup) */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
@@ -296,14 +292,14 @@ static void ui_log(const char *what)
                      " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | FX177 sloty volne %d"
                      " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
                      " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d x2 hit %d miss %d qm %d whl %d"
-                     " | QM1 quick %d polozek %d presetu %d test %d | t %d ms\n",
+                     " | QM1 quick %d polozek %d presetu %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID), cb_hid, cb_ext, cb_mfail,
                      hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
                      ui_free,
                      rb_mode, rb_user, rb_lcdmode(), backlight_level, rb_up, rb_down, rb_fix,
                      qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
                      key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, kd_hit, kd_miss, (int)kd_qm, kd_whl,
-                     !qm_btn, ui_qm_items(), ui_qm_presets(), &crop_qm_info ? crop_qm_info(2) : -1, (int)get_ms_clock());
+                     !qm_btn, ui_qm_items(), ui_qm_presets(), (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
