@@ -64,9 +64,7 @@ static int hw_idle(void) { uint32_t a, st, left, br; hw_st(&a, &st, &left, &br);
 
 /* CL2: pojistka zapisu na kartu jako v lvfix (za REC a 6 s po klavese zaznamu nic) */
 static FILE *pl_fcreate(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFile(p) : 0; }
-extern volatile int __attribute__((weak)) lvfix_dbgkit;
-#define PL_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)   /* RC1: logy (append) jen s debug kitem; cache soubory (IDX/THM/PLREST) zustavaji */
-static FILE *pl_fappend(const char *p) { return (PL_DBGKIT && (!lf || lf->fio_ok())) ? FIO_CreateFileOrAppend(p) : 0; }
+static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }   /* logy pise debug kit (lvdbg); produkt append nepouziva, brana zustava */
 /* PB9 (FX77, 10.10.): vsechny zapisy lvplay (vc. PLSHUT/PLWAIT/PLREST/THM/IDX) jdou timto makrem pres branu lvfix fio_ok — od FX77 i po vypinaci 0 */
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
