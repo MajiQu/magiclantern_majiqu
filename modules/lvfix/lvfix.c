@@ -179,7 +179,7 @@ static const struct hw_geo hg_13 = { LVM_13, hg_13_pad, hg_13_yb }, hg_nat = { L
  * (emulace analysis_fx152/emu: stav 2D324 x5 2048, 0 assertu; p1 2 → 4 meni jen 38800=1 → 38808=1).
  * Vse runtime: x5a1_on = 0 mimo krok testeru ⇒ mimo test se nic nemeni. LVM_X5 = 3 v lvfix_api.h (PLAY1: lvplay ho pouziva pro 1x1 klipy). */
 static volatile uint32_t __attribute__((used, section(".data"))) x5a1_on = 0;      /* hradlo: krok testeru s HW cestou z RAM v x5 */
-static volatile uint32_t __attribute__((used, section(".data"))) x5a1_rtop = 60;   /* DC2: radek RAW pro radek 0 okna (sudy = faze jako okno y1 554) */
+static const uint32_t x5a1_rtop = 60;   /* DC2: radek RAW pro radek 0 okna (sudy = faze jako okno y1 554) */
 static volatile uint32_t x5a1_wt = 2048u;   /* FX160: cilova sirka kroku a1 (2048 / 1632) */
 static volatile uint32_t x5a1_xb = 0, x5a1_rows = 0, x5a1_step = 1, x5a1_stop = 0, x5a1_stops = 0, x5a1_rd_ok = 0, x5a1_rd_bad = 0, x5a1_src = 0, x5a1_span = 0;
 static volatile int32_t x5a1_r0 = 0;
@@ -189,8 +189,8 @@ static volatile int32_t x5a1_r0 = 0;
  * o 1 radek niz barvy prirozene ⇒ −23; Centre r. 1323 ze stejneho duvodu; HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer_2026_11_17),
  * og2_c0 = bajtovy posun zacatku radku jen open gate (−296 px = −37 dlazdic po 14 B: nativ sl. 146 ↔ RAW 138). Mimo sezeni (og2_on 0) se nic nemeni. */
 static volatile int __attribute__((used, section(".data"))) og2_en = 0;
-static volatile int32_t __attribute__((used, section(".data"))) og2_r0 = -23;   /* CFA2 */
-static volatile int32_t __attribute__((used, section(".data"))) og2_c0 = -518;
+static const int32_t og2_r0 = -23;   /* CFA2 */
+static const int32_t og2_c0 = -518;
 static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (dlazdice 8 z 24 px), 2 = anam. fullres (plne radky, krok 3) */
 /* OG3 (02.11.2026, memory research_2026_11_02_og3/SYNTEZA.md): pozadavek nahledu OG2 = paka og2_en (Debug: 1 Full, 2 Centre, 3 OFF = vynutit vypnuto), jinak (0 Auto)
  * volba Crop mood 5.8K / 5.7K 1.53 (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood nahled nechce — vc. starych Presets 12/13 ⇒ chovani FX472).
@@ -233,7 +233,7 @@ static void og2_nstop(void);
 static void og2_rddone(void);
 /* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): prehravac 1x1 klipu v bezicim a1 (sada Full/Full REC/2K). pa_x5 = zdroj RD a1 je ps.show (slot = replika RAW
  * bufferu, obraz klipu na cropPos) misto ziveho RAW; vse ostatni (okno, O4, kopie, pyramida, LCD) beze zmeny. pa_en (.data) 0 = vypnuto (x5_geo 0 ⇒ chovani FX270). */
-static volatile uint32_t __attribute__((used, section(".data"))) pa_en = 1;
+static const uint32_t pa_en = 1;
 static volatile uint32_t pa_keep = 0;   /* PLAY1: prehravac si drzi a1 (start sezeni, zdroj jeste zivy) — ps.on neni duvod 32 */
 static volatile uint32_t pa_set = 0, pa_rawrel = 0; static uint32_t pa_g[5];   /* PLAY1: geometrie a1 pri rezervaci (RAW pak VYP ⇒ raw_info.buffer 0); pozadavek RAW automatu uvolnen prehravacem */
 static volatile uint32_t pa_x5 = 0, pa_n = 0, pa_t0 = 0, pa_off_t = 0, pa_off_n = 0, pa_s[6];
@@ -244,7 +244,7 @@ static volatile uint32_t dec_x5 = 0, dec_x5n[3];   /* PLAY1: dekod v x5 — podv
  * FX274: misto toho KOPIE R za prehravani 1x1 pres ML memcpy 0x19 → 0x11 (puvodni cesta mimo REC pred FX232; za prehravani RAW VYP, TTL nebezi, galerie v 1x1 neni)
  * ⇒ s dekoderem (WR 0x21 + RD 0x2B) uz zadny spolecny prostredek. Paka pa_cpml (.data) 0 = vlastni kanaly 0x1D/0x21 jako FX272. */
 static volatile uint32_t pa_wr6n[2];   /* FX273: dekodu s WR 0x06 (od UK24 vzdy 0) / s 0x21 */
-static volatile uint32_t __attribute__((used, section(".data"))) pa_cpml = 1;
+static const uint32_t pa_cpml = 1;
 static volatile uint32_t pa_cpmln = 0;   /* FX274: kopii R pres ML memcpy za prehravani */
 static uint32_t hg_x5_yb(uint32_t yb) { (void)yb; return x5a1_rows ? x5a1_rows - 1u : 0u; }
 static const struct hw_geo hg_x5 = { LVM_X5, hg_nat_pad, hg_x5_yb };
@@ -764,7 +764,7 @@ static volatile uint32_t x5cp_req_t = 0, x5cp_stale = 0, x5_wm = 0, x5cp_flag = 
 static void *x5cp_sem = 0, *x5cp_done = 0;
 /* FX172 a1T (memory research_2026_10_16_fx172_a1T/PLAN.md): paky (.data, runtime) — a1t_en 1 = dlazdice L/R v sade 1636, a1t_b0 = zakladni posun zdroje RD v B (112 = 64 px ⇒ RAW 142..3405),
  * (vypis A1T3264.YUV paka a1t_dump pryc v UK24). Citace: RD L/R, poradi AW sel 7 → RD (ord), vystup A/B × L/R/zive (dq). */
-static volatile uint32_t __attribute__((used, section(".data"))) a1t_en = 1, a1t_b0 = 112;
+static const uint32_t a1t_en = 1, a1t_b0 = 112;
 static volatile uint32_t a1t_pi = 0, a1t_c = 0, a1t_n7 = 0, a1t_t7 = 0, a1t_ord_ok = 0, a1t_ord_bad = 0, a1t_dtmin = 0xFFFFFFFFu, a1t_dtmax = 0, a1t_rd[2], a1t_dq[2][3];
 /* FX172: geometrie kopie z tabulky (3273 = 2560 B × 768 beze zmeny, 1636 = 3264 B × 608); uloha lvfix_x5cp konci returnem 2 s po odchodu z 3273/1636 (slot ulohy 102/104 zpet) */
 static volatile uint32_t x5cp_w = 2560u, x5cp_h = 768u, x5cp_quit = 0, x5cp_alive = 0, x5cp_off_t = 0, x5cp_nq = 0;
@@ -783,7 +783,7 @@ static volatile uint32_t a1t_mode = 0, a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0x
  * pred pyramidou A 0x4CE00000). Pojistka: nejvys 8 s od zacatku x5 zive faze / zavreni ML menu (a1 nenabehne ⇒ zivy obraz). Paka a1t_blank (.data). */
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
-static volatile uint32_t __attribute__((used, section(".data"))) a1t_blank = 1;
+static const uint32_t a1t_blank = 1;
 static volatile uint32_t a1t_blk_kind = 0;   /* FX191: 0 = A1T_BLK (4 MB), 1 = 2K (DEVA + 0x2000, 4,75 MB) */
 static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t_nblk = 0, a1t_nfill = 0, a1t_ninv = 0;
 /* FX260 recon „x variant pri sestavovani“ (user 19.10.; O4 1639/1643/1799/1803 cerny start nema — FX185: A1T_BLK koliduje s vystupem O4): v zive fazi O4
@@ -880,7 +880,7 @@ static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 15
  * FX239: vychozi 3 = BEZ kodu 9, V 1:1 (bypass 11308/11310/11314 = 0, jako Half FX181 [M]) pro VSECHNY radky 1643 — FX238 [M]: s kodem 9 displej zaseknuty.
  * Zmenseni nejde nikde: DEV radky orezu = zaznam/5, LCD cil = zaznam·720/sirka (3.3K 0,2206·zaznam) ⇒ vzdy zvetseni ×1,10+ ⇒ C = 720 × orez (pomer 3.3K −9 %, 3K −14 %,
  * 2.8K −20 %, 2.5K −29 %) [E gen_k5_rc_c.py 13 radku 0 assertu, 118B0 = 720 × orez]. 3 = 2 + x5t_out (pruhy/histogram) = skutecna vyska. */
-static volatile uint32_t __attribute__((used, section(".data"))) k5_lcdv = 4;   /* FX264: 4 = V frakce ZVETSENI (bez kodu 9); 3 = V 1:1 (FX239–FX263, svisle smacknuto) */
+static const uint32_t k5_lcdv = 4;   /* FX264: 4 = V frakce ZVETSENI (bez kodu 9); 3 = V 1:1 (FX239–FX263, svisle smacknuto) */
 static volatile uint32_t k5_lcdv_n = 0, k5_vup_n = 0, k5_vup_nd = 0;
 /* FX264 POMER (memory research_2026_10_19_pomer_k5): V 1:1 pri kroku RD 5 smackne nahled svisle faktorem 5·720/cw (2.5K −29 % … 3.3K −10 % [M user FX262]).
  * Kod 9 (V ×2) zamrazil LCD [M FX238]; FX33 diagonala byla H zvetseni (720,74 px/r.). Tady H zustava zmenseni na presne 720 a jen V frakce zvetsuje
@@ -899,7 +899,7 @@ static int k5_vfrac(uint32_t cw, uint32_t st, uint32_t *n, uint32_t *d)   /* FX3
 #define O4_M  ((uint32_t)o4q->m)
 #define O4_NB ((uint32_t)o4q->nb)
 #define O4_DB (o4q->db)
-static volatile uint32_t __attribute__((used, section(".data"))) o4_rd = 1, o4_pyr = 1;   /* FX186: R1 natrvalo (FX185 [M] R1 = R2), o4_pyr = pyramida do slotu FIRE */
+static const uint32_t o4_rd = 1, o4_pyr = 1;   /* FX186: R1 natrvalo (FX185 [M] R1 = R2), o4_pyr = pyramida do slotu FIRE */
 /* FX229 O4L (memory research_2026_10_18_o4_rec/O4_LEAN_NAVRH.md): O4-lean K3 — vstup IN-A W 1736 (C0F38024 0x056301B1 pres crop_rec crop_x5_8024, zapis ve STOP x5 jako okno P1S)
  * + RD jen 3038 B z kazdeho radku (dnes cely radek 5992 B, IN-A z nej bere 1632 px) ⇒ RD ~½? Faze O/L po 10 s v jednom sezeni 1639 (6 fazi, zacina O), 1× za zapnuti;
  * lean RD JEN kdyz readback 38024 lo = 0x1B1 (W a RD vzdy z tehoz snimku). Okno 383D4/DC, SSLT, pyramida, develop, te2, kopie beze zmeny.
@@ -1148,7 +1148,7 @@ static volatile uint32_t o4_pyn[5], o4_pyskip = 0, o4_job[5];   /* FX186: presme
  * v1_stop (STOP x5): r2_done = cil posledniho slurpu (hotovy snimek N); slr_hook: slurp N+1 do r2_done ^ 1 (jen z vychoziho RAW1, !REC, a1, 1639); e2_hook_in: RD z r2_done.
  * Nezavisle na poradi slurp × e2_hook_in (0,3–0,7 ms, nezaruceno). RAW2 plati az po 1. celem zapisu (r2_ok bit 1). Paka raw2_on (.data). */
 extern volatile uint32_t __attribute__((weak)) mlvl_fs0, mlvl_fs0_sz, mlvl_fs0_gen;
-static volatile uint32_t __attribute__((used, section(".data"))) raw2_on = 1;
+static const uint32_t raw2_on = 1;
 static volatile uint32_t r2_act = 0, r2_fs = 0, r2_gen = 0, r2_tgt = 0, r2_done = 0, r2_wr = 0, r2_ok = 1, r2_n[2], r2_skip = 0, r2_inv = 0, r2_rd[2];
 static volatile uint32_t o4_c4x[2];   /* FX187: ch4 pri CBR RD mimo cteny buffer (= RAW2 funguje) */
 /* FX188 recon: kopie POZDNI (A, z e2_hook_in snimku k+1 = FX185–187) a CASNA (B, HP casovac po AW sel 0xD developu k, hned po konci zapisu);
@@ -1223,7 +1223,7 @@ static void jas_step(void)   /* ze slr_hook (synchronne, jako odbocka 37014); U1
 /* FX259 oprava (FX258 [M]: za REC 37 kicku kopie R 1 ms po AW, z toho 37 „predcasne“ a VSECH 7 skoku svu L/R; user „17. s“ = skok t 269010):
  * 1. dotaz o4_etick projde, protoze ukazatel ch 0x0A STOJI na konci bufferu b z developu o 2 snimky driv (develop k jeste nezacal). Ted: kdyz se ukazatel
  * od AW nepohnul a develop nebyl viden bezet, cekat dal (develop k musi probehnout). Paka pk_on (.data) 0 = puvodni podminka. */
-static volatile uint32_t __attribute__((used, section(".data"))) pk_on = 1;
+static const uint32_t pk_on = 1;
 static volatile uint32_t o4_ep0 = 0, o4_estf = 0, o4_estale = 0;
 static volatile uint32_t sm_n[2], sm_pre[2], sm_jmp[2], sm_sh[2], sm_k3[2], sm_k8[2], sm_tex[2], sm_jn = 0;
 typedef struct { uint32_t t, kaw, seam, base; uint8_t rec, pre, sh, n; } smj_t;
@@ -1232,7 +1232,7 @@ static smj_t sm_j[12];
  * BEZ znamenka [M FX266/267 VRAM 24/24: Y, U, V = polovina radku nad] ⇒ U zaporne chroma (0xEE) → 0x77 = barevny „vlasek“ na spodni hrane letterboxu.
  * Oprava jen vstupem (develop buffer, pravidlo 8): po kopii R zacernit posledni radek orezu LCD (y0 + ch − 1, sloupce x0..x0+cw) ⇒ prolnuti 0 s 0 = cerna.
  * Ztrata 1 radku obrazu (~0,3 %). Paka vl_on (.data) 0 = beze zmeny. */
-static volatile uint32_t __attribute__((used, section(".data"))) vl_on = 1;
+static const uint32_t vl_on = 1;
 static volatile uint32_t vl_n = 0, vl_r = 0, vl_skip = 0;
 static void vl_black(uint32_t b, uint32_t pitch, uint32_t h, uint32_t zbot)   /* FX519: zbot > 0 = spodek orezu po zvetseni v kopii (X5HZ), jinak y0 + ch */
 {
@@ -1315,8 +1315,8 @@ static void cps_note(uint32_t d0, uint32_t el)
  * FX258: vzdy kp_hi — FX257 [M] 0x15 probuzeni max 6,5 / 0x1a 12,6 ms za REC, zavod 0 vs 2/klip; U13: ABAB paka kp_ab odstranena.
  * Pocatecni kp_want/kp_cur = 0x1a (= kp_lo): uloha vytvorena v m0_tick PRED 1. startem sezeni O4 po bootu bezi na 0x1a, start sezeni
  * ji pak restartuje s kp_hi (kp_rst++). kp_lo uz jen oznacuje rameno [0] kumulace v logu FX254 (uloha mimo kp_hi). */
-static volatile uint32_t __attribute__((used, section(".data"))) kp_hi = 0x15;
-static volatile uint32_t __attribute__((used, section(".data"))) kp_lo = 0x1a;
+static const uint32_t kp_hi = 0x15;
+static const uint32_t kp_lo = 0x1a;
 static volatile uint32_t kp_want = 0x1a, kp_cur = 0x1a, kp_nses = 0, kp_rst = 0;
 static volatile uint32_t kp_n[2], kp_w5[2], kp_wmax[2], kp_rt[2], kp_nc[2];   /* kumulativne po ramenech [0] kp_lo, [1] kp_hi (z ukoncenych sezeni) */
 static void x5cp_rcbr(void *c) { (void)c; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_flag = 1; give_semaphore(x5cp_done); }   /* FX252: cas konce EDMAC + buffer */
@@ -1521,18 +1521,18 @@ static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* FX188: buffer po + cas
  * 1 snimek stary (FX190 README H_NOSTART; user „prava strana zpomali + horizontalni trhnuti vpravo“). FX190 #1 navrat 0x15 = OVERRUN (src/timer.h); retez e11 se
  * nastavuje znovu az ~74×/snimek z preruseni a navrat se nekontroloval ⇒ 1 OVERRUN = RD toho snimku nikdy nezacne. Pri chybe 2 pokusy s +100 us, pak obsluha HNED
  * (cas uz uplynul). Paka hpk_on (.data) 0 = puvodni chovani. Citace kumulativne (FX252 KOPIE R radek): [0] e11 RD, [1] o4_etick kopie R, [2] e38, [3] cz10. */
-static volatile uint32_t __attribute__((used, section(".data"))) hpk_on = 1;
+static const uint32_t hpk_on = 1;
 /* FX256: struktura HPTimer DryOS v RAM (base 0x24CC0 = literal ROM FF9F7A5C): −8 zahozena preruseni ne-celniho kanalu, −4 jejich bity, −0x14 maska kanalu */
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 static volatile uint32_t hpk_ovr[4], hpk_err[4], hpk_now[4], hpk_last = 0;
-static volatile uint32_t __attribute__((used, section(".data"))) r0_np = 1;   /* FX270: REC bez nahledu (3.3K 16:9 Full REC, 2K); popis u r0_rec_no */
+static const uint32_t r0_np = 1;   /* FX270: REC bez nahledu (3.3K 16:9 Full REC, 2K); popis u r0_rec_no */
 static volatile uint32_t r0_np_now = 0, r0_np_n = 0;
 /* FX276 (user 20.10.: 3.3K 16:9 za REC „mozaika, ruzovy sum, skakal nepravidelne“): REC BEZ nahledu (FX270 r0_np, a1 dolu od PREPARING) — LCD ukazuje vystup Canonu
  * ze sady K5 bez a1 = smeti ⇒ po dobu klipu zakryt obraz cernou BMP (pas y 32..447; horni/dolni pruh volny pro indikatory ML), 10×/s kontrola 6 bodu, smazane ⇒ znovu.
  * Po konci REC odkryt (COLOR_EMPTY) 1×; po vypinaci nic (pravidlo 1). Paka r0_npblk (.data): 0 nic, 1 jen K5 (1643/1803) bez nahledu, 2 vsechny klipy bez nahledu (i 2K). */
 uint8_t bmp_getpixel(int x, int y);
-static volatile uint32_t __attribute__((used, section(".data"))) r0_npblk = 2;   /* FX299: 2 = i 2K 1:1 (1641) za REC cerne (MATICE G1; drive 1 = jen K5) */
+static const uint32_t r0_npblk = 2;   /* FX299: 2 = i 2K 1:1 (1641) za REC cerne (MATICE G1; drive 1 = jen K5) */
 static volatile uint32_t r0_npcur = 0, r0_blk_on = 0, r0_blk_n = 0, r0_blk_re = 0, r0_hand = 0;   /* FX299: r0_hand = kryt predan a1c (FX296) bez odkryti */
 static volatile uint32_t vr_out = 0, vr_n = 0, vr_bot = 0; static uint8_t vr_y[2][8], vr_u[2][8], vr_v[2][8];   /* FX266 recon VRAM spodni hrana (plni lvfix_m0.inc x5_vram_probe) */
 static volatile int hpk_depth = 0;
@@ -1653,7 +1653,8 @@ static void x5d_poll(void) { uint32_t st = MEM(X5D_EK + 0x38u); if (st != x5d_ek
 #define X5K_E0 0xC0F04A00u
 #define X5K_E8 0xC0F04A08u
 static volatile uint32_t x5k_skip = 0, x5k_rty = 0;   /* x5k_rty: opakovat kick jen s overenym detektorem (X3) */
-static volatile uint32_t x5k_delay = 3000u, x5k_pend = 0, x5k_arm = 0, x5k_n = 0, x5k_ok = 0, x5k_retry = 0, x5k_nost = 0, x5k_lat = 0, x5k_latmax = 0, x5k_att = 0, x5k_t0 = 0;
+static const uint32_t x5k_delay = 3000u;   /* UK24: konstanta (X5AT pryc az s U8) */
+static volatile uint32_t x5k_pend = 0, x5k_arm = 0, x5k_n = 0, x5k_ok = 0, x5k_retry = 0, x5k_nost = 0, x5k_lat = 0, x5k_latmax = 0, x5k_att = 0, x5k_t0 = 0;
 static void *x5k_sem = 0;
 static void x5k_cb(int last_expiry, void *priv) { (void)last_expiry; (void)priv; if (x5k_sem) give_semaphore(x5k_sem); }
 static int x5d_done(int a, int b, int c, int d)   /* bunka (vstup 2, stav 3); bezi v uloze stage (tamtez odkud Canon vola start) */
@@ -1851,7 +1852,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_p1s = 0, a1_
  * SOUBEZNE s pripravou RAW, RAW jen brani startu (po settle se ceka na a1a_rawok, klid se nenuluje) ⇒ start = max(settle, RAW). U13: paka a1a_rawg (2) ⇒ konstanta, vetev 1 = FX295 pryc. */
 /* FX297 (PLWAIT FX295 [M]: PLAY v zivem 1x1 → START 1x1 1592–1669 ms = A1 STOP „duvod 4“ z klavesy + novy settle 1000; prehravac se pripojuje k BEZICIMU a1 (x5_attach 2)):
  * PLAY, kterou spolkne lvplay (lvplay_takes_play — start / zruseni prehravace, pod Loading), Canon LV neukonci ⇒ a1 nezastavovat. 0 = FX296 (stop na kazde PLAY). */
-static volatile uint32_t __attribute__((used, section(".data"))) a1k_play = 1;
+static const uint32_t a1k_play = 1;
 /* [RC4: ODSTRANENO — a1a_settle = 400 konstanta] FX298 D-ST (NAVRH: duvod settle 1000 v kodu ani pameti nenalezen, R1 #2): 1 = ABAB — lichy start a1 (2., 4., …) s klidem 400 ms, sudy s a1a_settle. 0 = vzdy a1a_settle. */
 static volatile uint32_t a1a_sset = 1000;   /* klid pouzity pro posledni start (radek A1 ON) */
 static volatile uint32_t a1k_pn = 0;   /* PLAY prevzata lvplay bez stopu a1 */
@@ -2042,7 +2043,7 @@ static volatile int ky_st;   /* KRYT2: epizoda krytu sluzby bezi (definice v lvf
 /* FX299 GD1 (research_2026_10_22_release/GD_ON_NAVRH.md): Global Draw ON = nas HW nahled + ML overlaye. mlv_lite se pta lvfix_native_preview() (hradlo Framingu,
  * auto kill GD za REC, ne Frozen LV) a lvfix_gd_rect() (obdelnik zaznamu na LCD ⇒ ML default cropmarks + zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze).
  * S GD OFF nulovy ucinek. Paky (.data): gd1_on 0 = mlv_lite jako FX298 (Framing), gd1_rect 0 = ML obdelnik z Canon geometrie, gd1_msk 0 = 1x3 masky/cary lvfix i s GD. */
-static volatile uint32_t __attribute__((used, section(".data"))) gd1_on = 1, gd1_rect = 1, gd1_msk = 1;
+static const uint32_t gd1_on = 1, gd1_rect = 1, gd1_msk = 1;
 static volatile uint32_t gd1_q = 0, gd1_nat = 0, gd1_why = 0, gd1_rq = 0, gd1_rok = 0, gd1_lx = 0, gd1_ly = 0, gd1_lw = 0, gd1_lh = 0;
 extern volatile int kib_pwr_off __attribute__((weak));              /* KIB jadro (falsecolor.c) */
 static void ob_tick(uint32_t now);    /* FX302 R4 (definice u lvfix_native_preview) */
@@ -2051,7 +2052,7 @@ volatile int lvfix_a1cover = 0;   /* FX296: kryt plati ⇒ lvplay / bs_end nemaz
 volatile int lvfix_nobnc = 0;   /* FX298 D-SE (lvplay weak): pred stream_end — hned nasleduje PB6 nebo restart PX6 do NE-1x3 rezimu ⇒ ser_var_end bez lv_bounce (nuluje ser_var_end) */
 volatile uint32_t lvfix_ctl_n = 0;   /* FX298 C1 (crop_rec weak): kopie ctl_loops — handshake „ctl_task zpracoval novy crop_lv_target“ misto pevnych 300 ms pred restartem */
 static uint32_t fx298_nbn = 0;   /* FX298: stream_end bez bounce */
-static volatile uint32_t __attribute__((used, section(".data"))) a1c_on = 1;   /* FX296 paka (0 = FX295) */
+static const uint32_t a1c_on = 1;   /* FX296 paka (0 = FX295) */
 static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* FX296: epizoda, strop, citace, posledni doba krytu */
 static void a1_ticks(void)   /* rl_task (m0_tick); UK4b: drive x5at_tick — X5 autotest odstranen, zustaly tiky produktu */
 {
@@ -2318,7 +2319,7 @@ static void edo_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * DRIV nez prvni pouziti `E24_ON` (ř. ~1062), jinak se to neprelozi. */
 #define TE2R_RUN_INIT 1 /* B1493 zpet */   /* B1460: ZAP — ale te2 radek se pise JEN PRED initem (TE2_PREINIT), ne za behu */
 static volatile uint32_t te2p_n = 0, te2p_rows = 0, te2p_t = 0;
-static volatile uint32_t __attribute__((used, section(".data"))) te2r_run = TE2R_RUN_INIT;
+static const uint32_t te2r_run = TE2R_RUN_INIT;
 
 #define E24_RUN_INIT 1   /* B1436: ZAP — posledni chybejici clanek.
                           * B1435 zmeril: capture ch 0x04 = 2399, prepro ch 0x17
@@ -2328,7 +2329,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) te2r_run = TE2R
                           * E24 zveda presne tohle pole (SetEDmac(0x18) -> prod_v()
                           * = 2401); dosedlo v B1429 (ch 0x16 = 9610010).
                           * ⇒ [[reference_KTERA_LESRSZ_instance_rozhoduje_ODPOVED_2026_09_19]] */
-static volatile uint32_t __attribute__((used, section(".data"))) e24_run = E24_RUN_INIT;
+static const uint32_t e24_run = E24_RUN_INIT;
 /* B1448: E24 ODPOJENA od `te2r_run`. V B1436/B1437 byla pod spolecnym hradlem
  * s te2 a develop V, takze nesla otestovat sama. B1447 zmeril, ze zed je
  * `C0F08184 = 1317`, takze ted potrebujeme PRAVE JEN producenta + `08184`. */
@@ -2379,7 +2380,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) e24_run = E24_R
  * MERICI NASTROJ: profil capture z B1447 zustava ZAPNUTY — je to jediny
  * zpusob, jak uvidet, jestli obsah sahne pod radek 1650. */
 #define PROD_RUN_INIT    1
-static volatile uint32_t __attribute__((used, section(".data"))) prod_run = PROD_RUN_INIT;
+static const uint32_t prod_run = PROD_RUN_INIT;
 #define PROD_ON          prod_run
 /* B1452: E24_ADDR uz NENI foto buffer 0x0188F800 (jiny format radku => pink),
  * ale NASE Hiv-V tabulka 16 B x 2402, viz blok B1452 nize. */
@@ -2412,14 +2413,13 @@ static volatile uint32_t __attribute__((used, section(".data"))) prod_run = PROD
  * 0x01BD2C78 (hodnotovy klic), na vsech 3 cestach (pair-list, engio, SetEDmac).
  * Poradi: tabulka -> redirect dosedne (e24_a_sub) -> teprve pak 08184.
  * ⇒ [[project_B1451_vysledek_Hiv_tabulka_a_capture_ma_celou_vysku_2026_09_26]] */
-#define HIVT_ON          1
 #define HIVT_ROWS        (LM->hivt_rows)   /* 2402 */
 #define HIVT_NAT         (LM->nat->hivt)   /* 0x01BD2C78 */
 #define HIVT_KEY(v)      ((((uint32_t)(v)) & ~0x40000000u) == HIVT_NAT)
 static volatile uint32_t hivt_ready = 0, hivt_addr = 0, hivt_try = 0, hivt_bad = 0;
 static volatile uint32_t hivt_hdr = 0, hivt_t = 0, hivt_chk = 0, hivt_nomem = 0;
 static volatile uint32_t arm_t = 0, hivt_last_try = 0;   /* B1459/B1460 */
-#define E24_REDIR_ADDR   (HIVT_ON && hivt_ready)
+#define E24_REDIR_ADDR   (hivt_ready)
 #define HIVT_NEW(old)    (hivt_addr | (((uint32_t)(old)) & 0x40000000u))
 
 /* ═══ B1454 — PREPRO SADA 1318 -> 2402 SPOLU S `08184` ═════════════════════
@@ -2835,7 +2835,7 @@ static volatile uint32_t r5_rdrun = 0, r5_dldefer = 0, r5_dlre = 0, r5_dlforce =
  * 12/10 b (PACK32 za REC: 3120 / 2600 B) by r vychazel 0,857× / 0,714× ⇒ r < ch4_early 2375 ⇒ PL69 abort ch4 KAZDY snimek. 14 b beze zmeny. */
 static volatile uint32_t sw_pitch4 = 0xE38u, sw_p4n = 0, sw_p4clip = 0;
 volatile int lvfix_ld_ok = 0;   /* BPP1: export pro mlv_lite — 1x3 FIRE s plnou sadou prepro (digitalni zisk 0x12 nese celou vysku) */
-static volatile uint32_t __attribute__((used, section(".data"))) ld_fire_on = 1;   /* FX194: paka — 0 = mlv_lite heuristika jako driv (LD ve FIRE tise 14 b) */
+static const uint32_t ld_fire_on = 1;   /* FX194: paka — 0 = mlv_lite heuristika jako driv (LD ve FIRE tise 14 b) */
 extern void AbortEDmac(unsigned int channel);
 static inline uint32_t sw_rows(void)
 {
@@ -3325,8 +3325,8 @@ static int lvg_konfig(char *b, int n);   /* LVG1: segment KONFIG / LVR (definice
  * Proc: FX550 [M] 1x1 2.8K 2.35 Half — nahled stal 4983 ms, ale LVG1 „detekce 0“: zdravi meri z citacu lvfix a MMIO sady (wd_reg),
  * ne z toho, co je videt. Tahle sonda meri prave to: kazdych ~100 ms otisk 64 vzorku + adresa bufferu; beze zmeny = stani.
  * ZADNY ZASAH (pravidlo „automaticky zasah az po zmereni prirozene osy jevu“) — jen citace do radku LVG1 v KONFIG/LVR.
- * Cena: 64 necache ctyrbajtovych cteni / 100 ms mimo okno (ctl_task), za REC i mimo REC. Paka lvg2_on v .data. */
-static volatile int __attribute__((used, section(".data"))) lvg2_on = 1;
+ * Cena: 64 necache ctyrbajtovych cteni / 100 ms mimo okno (ctl_task), za REC i mimo REC. lvg2_on = konstanta (UK24). */
+static const int lvg2_on = 1;
 static volatile uint32_t lvg2_n = 0, lvg2_ge1s = 0, lvg2_max = 0, lvg2_last_ms = 0, lvg2_last_t = 0, lvg2_last_w = 0, lvg2_last_rec = 0, lvg2_noaddr = 0;
 static void lvg2_tick(uint32_t now);
 static int wd_test_menu = 0; static volatile uint32_t wd_test_t = 0, wd_test_n = 0, wd_inj_until = 0;   /* BETA8 → LVG1: test hlidace (1 injekce D1 3 s, 2 08184 = nativ) */
@@ -4520,7 +4520,7 @@ static void vbr_alloc(void)
 #define SSD_OBJP      0x00026408u   /* literal [0xFF183B44] — zaloha na handle */
 #define SSD_NAT_V     1274u         /* slot k1 +0x144, cteno z ROM */
 #define SSD_RUN_INIT  3 /* B1493 zpet */             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
-static volatile uint32_t __attribute__((used, section(".data"))) ssd_run = SSD_RUN_INIT;
+static const uint32_t ssd_run = SSD_RUN_INIT;
 /* U13: hradlo bnc_run (BOUNCE_RUN_INIT 0) se nikde necetlo ⇒ odstraneno. */
 
 #define SSD_N 6
@@ -6128,7 +6128,6 @@ static void h2_restore(void)   /* plne navraty (LV fix OFF, nativ, vypinac s fx_
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
  * T1 = orez PRES CELY obraz (0,0,+0x00,+0x08) ⇒ obraz se nema zmenit, jen LCD zdroj 110C0 6 → 0x15. VZDY vratit pred navratem te2
  * (nativ x1 s orezem 0×0 = rozbite LCD). */
-#define FX6_T1 1   /* FX29b TEST (orez ZAP). FX28: PRACOVNI BUILD = orezova cesta VYP (s ni dioda pri vypnuti / baterka). Testy 16:9 jen v testovacich buildech. FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
 /* FX17 (06.10., Ghidra range_yuv.c): start snimku FUN_01e188b8 nuluje +0x2C (spustene bloky) a vola vetev LCD (+0x18 ⇒ FUN_01e187f6, topologie +0xCC)
  * a platno (+0x1C ⇒ FUN_01e186ac, topologie +0xD0). Canon x10 (orezova cesta): +0xD0 = 0 ⇒ platno spusti OREZ (FUN_01e0617e) a inst2 (FUN_01e1866a).
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
@@ -6234,7 +6233,7 @@ static void te2_geom(uint32_t rw, int r)
         te2_w(rw + 0x20u, 0u); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, MEM(rw + 0x00u)); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
         for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) { te2_w(rw + 0x30u, te2s_w[i][10]); te2_w(rw + 0x38u, te2s_w[i][11]); te2_w(rw + 0x3Cu, te2s_w[i][12]); }
         /* FX23 (video FX22: zkosene radky + strida radku = rozteč vystupu 714 ≠ LCD 720 / 1440 B; Canon x10 vystup 720): H frakce 90/119 ⇒ 952·90/119 = 720 PRESNE */
-        if (FX6_T1) { te2_w(rw + 0x38u, 90u); te2_w(rw + 0x3Cu, 119u); }
+        te2_w(rw + 0x38u, 90u); te2_w(rw + 0x3Cu, 119u);   /* FX6 orezova cesta (od FX29b vzdy) */
         te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
     }
     if ((rw & ~0x40000000u) == TE2R_BASE + TE2_LCD_I * 0x488u) hv8_x0w = 0u;   /* HV8: +0x20 radku (1,0) je ted logicky orez (vsechny vetve vyse ho pisou) */
@@ -6364,7 +6363,7 @@ static void h2_prep(void)
         if (h4_on && j == 0u) te2_w(rw + 0x1Cu, 640u);   /* HV4: inst1 V bypass 640/640 (citatel 640 = nativ) — jeden zapis z 640/637 */
         else { te2_w(rw + 0x18u, 1u); te2_w(rw + 0x1Cu, 1u); }   /* jako radek LCD (B1477) */
         te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
-        if (FX6_T1) te2_geom(rw, te2_geo); else h2_canvas(rw);   /* te2_geom vola h2_canvas */
+        te2_geom(rw, te2_geo);   /* te2_geom vola h2_canvas */
         const uint32_t rb = ((uint32_t)MEM(rw + 0x48u) << 24) | ((uint32_t)MEM(rw + 0x4Cu) << 16) | ((uint32_t)MEM(rw + 0x50u) << 8) | (uint32_t)MEM(rw + 0x54u);
         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN && rb == h2_post[k]) h2_rb++;   /* read-back: vstup + pomery platna */
         h2_sub++;
@@ -6430,7 +6429,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
          * radku tabulky a prepsat JEN ty s klicem X1 1x3 (640/637/1274).
          * B1434 zjistil, ze EEKO radek prebira az pri prujezdu x5 -> x1 = pri initu. */
         /* FX7: zmena pomeru v 1x3 (2.46 ⇄ 16:9, Crop mood) ⇒ prepsat ulozene radky te2 hned (EEKO je prevezme pri initu LCD cesty) */
-        if (FX6_T1 && te2p_n && te2s_n && te2_geo != -2) {
+        if (te2p_n && te2s_n && te2_geo != -2) {
             int r = fx7_ratio();
             const struct lvfix_mode *mq = lm_req();   /* 25x: cil volby Frame rate */
             if (r != te2_geo || mq != lm_te2) {
@@ -6491,7 +6490,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         te2_w(rw + 0x40u, DSQ_NUM);
                         te2_w(rw + 0x44u, DSQ_DEN);
-                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = te2_lcd169(r); }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
+                        { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = te2_lcd169(r); }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         lvfix_te2m = (lm_te2 == &lm_1x3_25) ? 1u : 0u;   /* 25x */
@@ -6500,7 +6499,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                     }
                 }
             te2p_n++; te2p_t = now ? now : 1;
-            if (FX6_T1 && te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
+            if (te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
                 if (eekocrop_cfg) eeko_crop_patch(1);   /* FX80: prepinac v menu (A/B dioda) */
                 FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
                 if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX8 EEKO orez: slova %x/%x ⇒ %x/%x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
@@ -7490,7 +7489,7 @@ static int fg_safe(uint32_t ins) { return (ins & 0xFFFF0000u) == 0xE92D0000u || 
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
 static volatile uint32_t apo_seen = 0, apo_last = 0xFFFFFFFFu, apo_zero = 0, apo_93 = 0, apo_logged = 0, apo_log_t = 0;   /* APO2 (definice u fx_pwr_enter) */
 /* HB1 (popis u bs_hdmi_stall) — paka a citace (zde kvuli KONFIG) */
-static volatile uint32_t __attribute__((used, section(".data"))) bs_hdmi_chk = 1;
+static const uint32_t bs_hdmi_chk = 1;
 static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;   /* zmeny konce EDMAC0 (ho1_tick, nenuluje se); reinity kvuli HDMI; kontroly s mrtvym HDMI */
 /* FX97 BRANA KARTY (11.10.2026, user: „zajistit a overit, ze po vypinaci uz nic STOPROCENTNE nezapise“). MERENI dne: Auto cleaning Disable
  * (Canon zavira kartu hned po vypinaci) + Card guard (zapis FIOGRD do 200 ms + HP timer) = 6/6 problem (dioda / dalsi boot jen horni LCD),

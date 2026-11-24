@@ -2283,7 +2283,7 @@ static void m0_write(uint32_t r6, uint32_t now)
 }
 static void m0_rec(uint32_t now)   /* UK8 C3b: M0 — 1× zapis kazdeho noveho rezimu LV (driv konec m0_tick; kit) */
 {
-    if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || (*lvdbg_lvd->ps).on) { m0_since = 0; return; }
+    if (!DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || (*lvdbg_lvd->ps).on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u)
                  ^ (m0_tb(r6) ? ((uint32_t)shamem_read(0xC0F06014u) & 0xFFFFu) << 4 : 0u);   /* HFRR: 3x3 x1 — kazdy Frame rate (timer B) vlastni zaznam */   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }

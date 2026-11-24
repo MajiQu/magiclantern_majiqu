@@ -67,7 +67,7 @@ volatile int crop_diso_n1 = 0, crop_diso_nd = 0, crop_diso_nk = 0, crop_diso_tbn
 extern volatile int crop_cm_norec;   /* FX191 (definice u cm_sync) */
 /* DIS2: Crop mood 3x3 / OFF (crop_rec bez presetu ⇒ bez haku) — pri zapnutem Dual ISO jen hak CMOS (CMOS[0] jedno ISO mimo zaznam) a ENGIO (nativni Timer B
  * ≡ 3 mod 4), ADTG ne. Paka crop_diso_3x3 (RAM): 1 = ano (vychozi), 0 = jako drive (stock dual ISO, pruhovany nahled, Timer B nativ). patch_active 2 = jen tyto 2 haky. */
-volatile int __attribute__((used, section(".data"))) crop_diso_3x3 = 1;
+const int crop_diso_3x3 = 1;   /* UK24: konstanta (export pro log kitu) */
 extern WEAK_FUNC(ret_0) int dual_iso_is_enabled();
 volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0, crop_diso_hkerr = 0;   /* FX197: + chyba instalace haku DIS2 */   /* citace: instalace haku DIS2, nativni Timer B upraven */
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
@@ -640,7 +640,7 @@ int crop_czw = 0, crop_czw_req = 0;   /* X0: aplikovana / pozadovana varianta (c
  * r. 60..1659 nezavisle na Preview. Zadna nova sada cteni: 6804 0x067E01EB + HEAD3 0x67E = cteni 1803 [M FX244–FX594]. Aplikace pred restartem LV (jako crop_czw). */
 #define C35_HCEN 1530   /* = 2 · (1659 − 894,5) + 1: stred oblasti Centre 60..1729 [K CZ12], konec cteni 1803 r. 1659 [K FX245] */
 static int crop_c35t = 0, crop_c35t_req = 0;   /* C220: aplikovano / pozadovano (1 = 3.5K vyssi nez C35_HCEN) */
-volatile int __attribute__((used, section(".data"))) crop_czw_ina = 1;   /* X0: 1 = IN-A + okno koherentne se sirkou cteni; 0 = nativni IN-A 3744 (smyk nahledu, jen srovnani) */
+const int crop_czw_ina = 1;   /* X0: 1 = IN-A + okno koherentne se sirkou cteni; 0 = nativni IN-A 3744 (smyk nahledu, jen srovnani) */
 volatile int crop_czw_n = 0;   /* X0: zapisu IN-A/okna v engio haku (citac) */
 extern int crop_x5_w, crop_x5_w_req, crop_x5_rec, crop_x5_rec_req;   /* definice u reg_override_zoom_fps_33k */
 static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req; }   /* X0: sada / orez / varianta cteni ceka na restart LV; C220: + cteni 3.5K 2.20 */
@@ -2416,13 +2416,13 @@ static inline uint32_t reg_override_fps_nocheck(uint32_t reg, uint32_t timerA, u
  * (po HEAD3 0x700 jen 163 r. do konce snimku; 3.3K 223 r.) ⇒ snimek bez zacatku = sum/blikani): v 3.5K Fast/Full (sady 1795/1799) cist o crop_cz_cut radku mene
  * (6804 hi + HEAD3 713C 0x700 → 0x6C4 ⇒ RAW 1790 → 1730 r., max zaznam 1670 r.) ⇒ 223 r. po HEAD3 jako 3.3K. Paka RAM, 0 = FX211.
  * CZ12 (17.10., user „sjednotit“): plati pro cely CENTER_Z (i Preview Centre) ⇒ zaznam 3.5K nezavisi na volbe Preview (Centre drive 1790 r., zaznam o 30 r. niz). */
-volatile int crop_cz_cut = 60;
+const int crop_cz_cut = 60;   /* UK24: konstanta */
 static inline int cz_cut(void) { return crop_cz_cut > 0 && crop_cz_cut <= 120 ? (crop_cz_cut & ~1) : 0; }   /* vola jen reg_override_zoom_fps (= CENTER_Z) */
 /* FX244 (lvfix FX241/242 [M]: za REC s nahledem slurp ML 2,6–3,9 ms, 3.3K potrebovala blanking 6,8 ms): 3.5K Full REC (sada 1803) cte o crop_35k_cut r. mene NAVIC ke CZ12
  * (HEAD3 0x6C4 → 0x674 ⇒ RAW 1650 r., blanking 223 + 80 = 303 r. × 21,33 us = 6,5 ms, proud ~6,0–6,4 ms po STOP). Zaznam 2.35 (r. 146..1643) zustava na miste: cut <= 86,
  * mlv_lite pricte cut/2 (crop_rec_ycut). Paka RAM, 0 = jako 1799. */
 extern int crop_x5_w;   /* definice nize (sada Crop mood) */
-volatile int crop_35k_cut = 70;   /* FX245: 80 → 70 — FX244 [M] 2.35 cerveny proužek dole (DEV 318–319 = RAW 1650..1659 za koncem cteni 1650 r.); 70 ⇒ RAW 1660, DEV 319 platny, blanking 293 r. = 6,25 ms */
+const int crop_35k_cut = 70;   /* FX245: 80 → 70 — FX244 [M] 2.35 cerveny proužek dole (DEV 318–319 = RAW 1650..1659 za koncem cteni 1650 r.); 70 ⇒ RAW 1660, DEV 319 platny, blanking 293 r. = 6,25 ms */
 static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86 && (crop_x5_w == 1803 || crop_c35t)) ? (crop_35k_cut & ~1) : 0; }   /* C220: + cela 3.5K rodina u 3.5K 2.20 */
 /* X0 (29.10., user „UHD bychom jeste mohli ve v1“; memory research_2026_10_17_4k §1/§4 X0, research_2026_10_29_uhd/IMPLEMENTACE.md): sirsi / vyssi CENTER_Z v x5 = RECON.
  * Koherentni sada VSTUPU cteni (pravidlo 8): sirka 6804 lo, vyska 6804 hi = HEAD3, casovac A (radek) ≥ W/8 + 44 [K/M 33K/CZ], B pro 23,976, CMOS[1] svisle okno, CMOS[2] vodorovny zacatek
@@ -2553,7 +2553,8 @@ static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / 
  * crop_f10 1 (vychozi) = pri lv_dispsize 10 okno X5C1 (x 297..596, y 554..1346 = nativni „3.3K 16:9“, sedi na x10 DSET); vse ostatni (x5, prechod ds 1 → 5 pri initu)
  * beze zmeny = sada jako FX170 (hradlo „== 10“, ne „!= 5“: init x5 nesmi dostat X5C1, kdyby prop lv_dispsize prisel az po 1. listu). 0 = puvodni chovani.
  * Citac: crop_x5_wn10 = haky v x10 s potlacenou sadou (lvfix BOOTFIX „FX171 F10 x10“: predikce = vsechny haky 33K v x10, tj. Δwn10 == Δcrop_edo_n1 > 0). */
-volatile int crop_f10 = 1, crop_x5_wn10 = 0;
+const int crop_f10 = 1;   /* UK24: konstanta */
+volatile int crop_x5_wn10 = 0;
 /* FX467 X5W1 (01.11., HLAVNI_POZNATEK_okno_STOP_START_crop_rec_per_par: zapisy okna v haku stoji cas okna; L1 −340 us, L2 −148 us): x5_win_write bezi u KAZDEHO engio seznamu
  * (~400/snimek) a dela 3× EngDrvOutLV = MMIO cteni C0400008 + zapis + trampolina lvfix _EngDrvOut haku. ISO 2000 pridava ~42 seznamu/snimek [M agent x5pink]. Paka L3: za REC zapsat
  * jen kdyz stin (shamem_read = RAM, FF290D1C [R agent]) != cil. [RC4: ABA odstraneno, lazy vzdy] Test ABA FX467: crop_x5w_ab 1 ⇒ liche klipy lazy, sude eager; citace do lvfix R0 radku. Mimo REC beze zmeny. */
@@ -2606,18 +2607,18 @@ static void x5_win_write(void)
  * Full REC prijde slurp ML 2,6–5,4 ms ⇒ ch4 zacne uprostred proudu ⇒ posunuty RAW (mozaika), ch4 pri STOP kratky. Jako CZ11 ve 3.5K: v sade 1643 (Full REC) a zaznamu
  * <= 1400 r. (2.39/2.35) cist o crop_33k_cut radku mene (6804 hi + HEAD3) ⇒ blanking 223 + cut r. (120 ⇒ 6,8 ms). mlv_lite centruje zaznam na kratsi aktivni oblast
  * (o cut/2 r. vys). Paka RAM, 0 = beze zmeny. */
-volatile int crop_33k_cut = 120;
+const int crop_33k_cut = 120;   /* UK24: konstanta */
 /* FX302 R4 (memory research_2026_10_22_169_full_rec/R4_BLANKING.md): 3.3K 16:9 Full cte vsech 1896 r. (zaznam 60..1895) ⇒ mezera DAT mezi snimky jen 223 r. = 4,42 ms
  * (s nahledem za REC chybi ~1 ms, FX246/FX260 [M]). Ubrat NAHORE N radku horniho OB pruhu (x5: skip_top 60, raw.c:839) posunem ZACATKU zachytavani C0F06800 hi16 o N
  * (precedens a1ex reg_override_top_bar 0x1F0017 + skip_top 30 v 1:1 presetech) ⇒ zaznam 3264×1836 na tychz radcich senzoru, RAW 1896 − N r., mezera dat +N·19,67 us
  * (N 50 ⇒ 5,37 ms = overeny 3K 16:9 cut 50, FX267 [M]); konec cteni (6804/HEAD3/HEAD4) beze zmeny. Cerna mlv_lite = levy OB (raw.c:1733). Koherentne: raw_info skip_top 60 − N
  * (raw_info_update_cbr v x5), mlv_lite skip_y sam (top_margin), lvfix a1 r0 −N (crop_33k_top_ap), lvplay klade klip podle jeho skip_top (RAWI active_area.y1).
  * Jen 33K + sada 1643 + zaznam 3264×1836 a nativni 6800 0x00010017. Paka crop_33k_top (.data, N sude ≤ 58; 0 = FX301). crop_33k_top_ap = aplikovano pri poslednim initu LV. */
-volatile int __attribute__((used, section(".data"))) crop_33k_top = 50;
+const int crop_33k_top = 50;   /* UK24: konstanta (export pro log lvfix/kitu) */
 /* FX311 K9 (memory research_2026_10_22_lehci_full_rec/K9_FX311.md, R3_LEHCI_RD.md): 3.3K 16:9 Preview Full = sada 1649 (RD krok 9, blok 208 r., SSLT h 480) misto K5 1643
  * ⇒ RD nahledu ~37 % kratsi ⇒ komprese (T_c ~34,5 ms) dobehne pred dalsim STOP ⇒ a1 za REC skoro kazdy snimek. Nahled svisle mekci (204 DEV r. misto 366) i mimo REC
  * (sada jen pri initu LV). Prehravac klipu dal K5. Paka crop_k9 (.data, 0 = FX310 K5). */
-volatile int __attribute__((used, section(".data"))) crop_k9 = 1;
+const int crop_k9 = 1;   /* UK24: konstanta */
 volatile int crop_33k_top_ap = 0;
 /* FX319 H1 (memory research_2026_10_22_lehci_full_rec/FX317_VYSLEDEK.md; G3_CANON_CAS.md §3B) [R ROM 23.10.]: HEAD1 = VD (preruseni 0x6A, ISR FF4FA08C, VD CBR FF33F818).
  * Canon ho nastavi jen v SDRV_StartupDevice (FF340020 → RegisterHead1InterruptHandler FF4FA0B4, jediny volajici FF340060, radek 0; seznam 0x33BB8 pres engio_write)
@@ -2625,7 +2626,7 @@ volatile int crop_33k_top_ap = 0;
  * RD start po VD 4,8–5,2 ms, RD start presne na VD visi do ~16 ms ⇒ dalsi snimek prijde o radky = ruzovy v zaznamu [M FX315–FX317, 440 vzorku R5T].
  * Koherentne s 6800: HEAD1 = N (VD opet ~1 r. pred daty jako v nativu). Zapis synchronne v haku engio (pravidlo 7) se seznamem rezimu x5, kde se N aplikuje;
  * jiny rezim / x1 / preset OFF ⇒ zpet 0 (= Canon). Po vypinaci nic (lvfix_pwr_ev). Paka crop_33k_h1 (.data, 0 = FX317). */
-volatile int __attribute__((used, section(".data"))) crop_33k_h1 = 1;
+const int crop_33k_h1 = 1;   /* UK24: konstanta */
 volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 0;
 /* F1 (24.10., memory research_2026_10_24_aabb/ZPRAVA.md §1, §4): AABB v 1x3 FIRE = 2-cyklus DeadLine [R]: VD CBR FF16AB00 nastavi ctx+0x3C, kdyz evfReadOutDone
  * jeste bezi ⇒ dalsi snimek bez alokace sady pyramidy ⇒ kratsi ⇒ dalsi zase s alokaci (o ~0,25–0,3 ms delsi) ⇒ … (~12 opak./s). Pomale sezeni (typ B: okno +0,15–0,35 ms
@@ -2638,7 +2639,7 @@ volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 
 /* FX464 (01.11., [M] 23 behu T2 od 28.10.: ve smisenych sezenich tezka okna (pyr >= 8) HEAD1 0: 21/38, HEAD1 24: 0/27, Fisher p ~5e-7; ABAB po minutach
  * tak sam vyrabel „prelosovani pri udalosti“) ⇒ ABAB VYPNUTO, HEAD1 = 24 r. pri kazdem startu LV v 1x3. Extremni sezeni (31.10. 11:35, prekryv ~0,9 ms) 24 r. nestaci. */
 /* RC3 (01.11.): rozhodnuto — HEAD1 +24 r. pri kazdem startu LV v 1x3 (FX464 T2 All: 1x3 okna HEAD1 24, pyr <= 0,6, „LV opakuje snimky“ 0×); ABAB vetev odstranena. */
-volatile int __attribute__((used, section(".data"))) crop_13_h1 = 24;
+const int crop_13_h1 = 24;   /* UK24: konstanta */
 volatile int crop_13_h1n = 0;   /* seznamu rezimu 1x3 od zapnuti (info) */
 static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy radek HEAD1 */
 /* X0F2 (14.11., /ml_5d/builds/FX630_X0F2/README.txt): X0 Full (sady 1905 UHD / 1545 3K) za REC s nahledem jako 3.3K 16:9 Full (FX302 R4 + FX319 H1 [M FX303/FX601]):
@@ -2718,7 +2719,7 @@ static void h1_put(int v)   /* jen z engio_write_hook */
 /* FX265 (lvfix FX260 [M]: 3K/2.8K 16:9 Full REC s plnym ctenim 1896 r. — ES nezbroji (ch4 pri STOP jeste bezi 27/226×), pozdni slurp ML 4,4–4,6 ms > blanking 4,39 ms
  * ⇒ c4 1861–1865 ⇒ posunuty RAW ⇒ Compression error kaskada): i 16:9 mensi nez 3.3K cist o N r. mene DOLE (jako 2.39/2.35), zaznam na miste (crop_rec_ycut, FX243).
  * Mez = posledni radek RAW, ktery cte nahled K5 (x5rc 1643): 3K 1840 ⇒ cut ≤ 54, 2.8K 1795 ⇒ ≤ 100, 2.5K 1705 ⇒ ≤ 190 (+ 4 r. rezerva). 0 = plne cteni (16:9 bez REC s nahledem). */
-volatile int crop_169_cut3k = 50, crop_169_cut28 = 96, crop_169_cut25 = 120;
+const int crop_169_cut3k = 50, crop_169_cut28 = 96, crop_169_cut25 = 120;   /* UK24: konstanty */
 static inline int k5_cut(void)
 {
     if (crop_p25 == 3) return 0x76A - P25_33K_HI;   /* P25: 1x1 25p cte 1712 r. v kazde sade (i Centre) — blanking (2000 − 1712) × 20 us = 5,76 ms */

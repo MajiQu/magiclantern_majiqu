@@ -526,7 +526,7 @@ extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* 
 static int menu_res(int *w, int *h) { *w = res_x; *h = res_y; return crop_mood_rec_res(w, h, raw_info.buffer ? 1 : 0); }
 extern int get_global_draw_setting(void);
 volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
-static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
+static const int gd1_kill = 1;   /* FX299 (UK24 konstanta; 0 bylo = overlaye za REC jako FX298, kill_gd jen z menu) */
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix FX446: mereni TTL vs STOP (jen cteni promennych, task) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
 extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix FS5: klip REC s nahledem (politika lvfix) ⇒ po TTL_Start prioritu nevracet */
@@ -2842,11 +2842,11 @@ int choose_next_capture_slot()
  * zapisuje se po 1 snimku (CF 1 sn 66 MiB/s vs Centre 4+ sn 80) a buffer se drobi (RESERVED). Slot CAPTURING jeste nebyl komprimovan (jedina uloha
  * komprese, poradi fronty) a v nem je jen VIDF hlavicka (vsync) + 2 hlidace frame_add_checks ⇒ lze ho posunout: hlavicku presunout, hlidace znovu.
  * Paka mlvl_linkcap (0 = puvodni ML chovani). */
-volatile int __attribute__((used, section(".data"))) mlvl_linkcap = 1;
+const int mlvl_linkcap = 1;   /* UK24: konstanta (export pro log kitu) */
 /* lvfix FX310 E3 (memory research_2026_10_22_lehci_full_rec/B_CASOVANI_RD_KOMPRESE.md) [M FX306–FX309]: v ustalenem REC startuje RD nahledu ~0,8 ms pozdeji (3,3 vs 2,5 ms
  * po STOP) — Evf (START list) je zdrzene; compress_task mel stejnou prioritu 0x0F jako Evf a DryOS neprepina podle casu ⇒ komprese o stupen niz (0x10), Evf ji predbehne.
  * Paka mlvl_cprio (plati pri nacteni modulu; 0x0F = puvodni ML). */
-volatile int __attribute__((used, section(".data"))) mlvl_cprio = 0x10;
+const int mlvl_cprio = 0x10;   /* UK24: konstanta (export pro log kitu) */
 /* lvfix FX321 (memory research_2026_10_22_lehci_full_rec/FX320_VYSLEDEK.md) [M FX320: TTL start 1,0–1,1 ms po konci RD (min 0,4; FX317 0,5–0,6) ⇒ v 3.3K 16:9 Full
  * konec komprese > ~40,75 ms po STOP u 8/8 udalosti, u 0/116 ostatnich ⇒ dalsi snimek bez nahledu]: compress_task (0x10) po give z konce RD ceka na Evf (0x0F).
  * Jen kdyz lvfix vrati prioritu (lvfix_ttl_prio, klip ES2): od cekani na RD do TTL_Start compress_task nad Evf, hned po TTL_Start (lossless_started_hook) zpet

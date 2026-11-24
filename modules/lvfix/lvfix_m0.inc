@@ -6,7 +6,6 @@
  * ⇒ „OK“ / „!!“. NIC NEZAPISUJE do HW ani RAM; na kartu jen pres fio_create (ne za REC / start REC).
  * Postup na kamere: projet rezimy (1x3 24p, 1x3 16:9, 1x3 25p, 3x3 45/48/50/60p, 3.3K, 3.5K, nativ 1080p/720p, x5/x10), v kazdem
  * nechat LV bezet ~5 s. Vysledek: memory research_2026_10_06_nahled_binningy/R9..R11 + project_PRIPRAVA_dalsi_nahledy_2026_10_06. */
-#define M0_ON 1
 
 
 
@@ -554,7 +553,7 @@ static void x5t0_sed(uint32_t *regs)   /* sed_hook */
 static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0;
 static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni */
 {
-    if (!M0_ON || !DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
+    if (!DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
     uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
     if (!h) return;
     const uint32_t d = h + 8u;

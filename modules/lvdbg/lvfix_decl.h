@@ -205,11 +205,10 @@ extern volatile int kib_pwr_off __attribute__((weak));
 #define E24_ON  (e24_run)
 #define PROD_RUN_INIT    1
 #define PROD_ON          prod_run
-#define HIVT_ON          1
 #define HIVT_ROWS        (LM->hivt_rows)   /* 2402 */
 #define HIVT_NAT         (LM->nat->hivt)   /* 0x01BD2C78 */
 #define HIVT_KEY(v)      ((((uint32_t)(v)) & ~0x40000000u) == HIVT_NAT)
-#define E24_REDIR_ADDR   (HIVT_ON && hivt_ready)
+#define E24_REDIR_ADDR   (hivt_ready)
 #define HIVT_NEW(old)    (hivt_addr | (((uint32_t)(old)) & 0x40000000u))
 #define PSET_N    9
 #define stair_cur (lm_p84(LM))   /* 25x: 08184 aktivniho rezimu (driv RAM kopie ARM_ROWS − 1 z armovani — pri prepnuti 24p ⇄ 25x by zustala stara) */
@@ -364,7 +363,6 @@ typedef struct { uint8_t d0; uint16_t i1hd, i1vd, wx, wy, ww, wh; uint8_t hn, hd
 #define H8B_US 40000u   /* HQ3 (FX502 [M]: po kosi zpet 0,4–0,6 s malovani + restart LV ⇒ user „1–2 s poblikava“) ⇒ 40 ms. HV8 C / HV9 / HQ1: casovy strop pasu za tik rl_task (us); 2000 ⇒ ~5 s [M FX497]; 6000 ⇒ 1,0–3,0 s [M FX498/499, 30–100 MB/s] = stary obraz
 #define H4W_N 14u
 enum { W_I2VN, W_I2VD, W_I2HN, W_I2HD, W_I1HD, W_I1HN, W_I1VN, W_I1VD, W_VIN, W_D0, W_WX, W_WW, W_WY, W_WH };
-#define FX6_T1 1   /* FX29b TEST (orez ZAP). FX28: PRACOVNI BUILD = orezova cesta VYP (s ni dioda pri vypnuti / baterka). Testy 16:9 jen v testovacich buildech. FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
 #define FX17_D0 0   /* FX29b: platno nativni (FX26). FX27: zpet FX24 konfigurace (topologie 0 — cesta dokoncuje snimky) */
 #define FX19_I1 0   /* FX29b: inst1 aktivni (FX26). FX27: zpet bypass (FX24). FX26: inst1 AKTIVNI — v x1 z nej bere platno (topologie 3, blok 0x20); FX25 s bypassem: maska 0x10 = platno bez dat */
 #define FX8_SRC 0   /* FX30: zdroj 0x10 (konfigurace FX26). FX29b: zdroj orezu 6 = vystup inst1 (FX26 se zdrojem 0x10: vstup cetli inst1 i orez ⇒ maska 0x80). FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
@@ -518,7 +516,6 @@ typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, 
 #define TSR_BUF_SZ 5400
 #define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE, GL12 [M] 86 po cele sezeni) */
 extern uint32_t LCD_Palette[];
-#define M0_ON 1
 #define X5_SED_N 32
 #define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
 #define FACE1_ROW (X5TA_TAB + 0x20u)

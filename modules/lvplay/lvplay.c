@@ -716,7 +716,7 @@ extern int __attribute__((weak)) crop_mood_p11_find(int w, int h, int rw);
 extern int __attribute__((weak)) crop_mood_p11_now(void);
 extern int __attribute__((weak)) crop_mood_is11(void);
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);
-static volatile uint32_t __attribute__((used, section(".data"))) pl_p5 = 1;
+static const uint32_t pl_p5 = 1;
 static volatile uint32_t pl_p5_sw = 0, pl_p5_rel = 0, pl_p5_ret = 0, pl_p5_skip3 = 0, pl_p5_loop = 0;
 /* FX278 (FX277 [M] 20.10.: z galerie 1x3 → 1x1 klip „A1 START NELZE … brana raw 0“ 2×, PLWAIT „nepripraveno 12 s ⇒ ZRUSENO“, RAW video zustalo VYP):
  * restart sezeni prenasel RAW VYP (pl_raw_carry, PX1 pro 1x3 ⇄ 3x3), automat a1 ale bez ziveho RAW nenastartuje ⇒ cil 1x1 = RAW zpet ON pred prepnutim. */
@@ -724,7 +724,7 @@ static volatile int pl_rl_tgt = 0; static volatile uint32_t pl_p5_rawon = 0, pl_
 /* FX279 (FX278 [M] 20.10.: 1x3 → prehravac → 1x1 klip ⇒ ERR70 RscMgr Memory.c:568 = prepsana hlavicka haldy, „RAW video := 0 … ch4 stoji po 1881 ms“; RAW buffer
  * 0x4D31A000..0x4DD795A0 prekryva hlavu ExMem1 U1 0x4D600000 [reference_FIRE_pamet_squatting]): prechod do 1x1 VZDY s RAW VYP (slurp ch4 nebezi pri bourani LV FIRE ani pri
  * vstupu do x5) a RAW ZAP az v cilovem 1x1 (automat a1 potrebuje zivy RAW). Paka pl_p5rw (.data) 0 = FX278 (bez vypinani pred prepnutim). */
-static volatile uint32_t __attribute__((used, section(".data"))) pl_p5rw = 1;
+static const uint32_t pl_p5rw = 1;
 static volatile uint32_t pl_p5_roff = 0, pl_p5_ron = 0;
 static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* posledni cil, do ktereho se prepnulo (pojistka: nepotvrzeny cil ⇒ ne znovu dokola, 20 s) */
 static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* prepnuti do 1x1 / restart sezeni kvuli cili / navraty z 1x1 prepisu / klip pusten bez ramecku mlv_lite */
@@ -1286,18 +1286,17 @@ static void pl_reader_task(void *arg)
 /* FX286 GALBIG (user 20.10.: „nezvetsit nahledy? ted je to zbytecne zmacknute v 2.39“): bunky ~2,41:1 (klipy jsou vetsinou 2.39/2.35/2.46) —
  * velka mrizka 2×2 (nahled 896×1100 platna = LCD 336×139,6), mala 3×3 (576×704 = LCD 216×89,3); klip CELY (pruhy GAL_BLACK, zadny orez).
  * Sirka nahledu nasobek 64 px ⇒ radek 1568 / 1008 B = nasobek 16 ⇒ DMA w·h % 16 pro libovolnou vysku. Nova magie cache (PLTA/PLTB) ⇒ 1× pregenerovat.
- * Paka gal_big (.data) 0 = rozlozeni FX285 (3×2 608×1100 / 4×3 464×720, vyrez stredu). [E /ml_5d/builds/FX286_GALBIG/geom.txt] */
-static volatile uint32_t __attribute__((used, section(".data"))) gal_big = 0;
+ * UK24: varianta FX286 (paka gal_big, vychozi 0) pryc ⇒ vzdy rozlozeni FX285 (3×2 608×1100 / 4×3 464×720, vyrez stredu). [E /ml_5d/builds/FX286_GALBIG/geom.txt] */
 /* FX288 (user 20.10.: „vyuzit vic vysky, dole nic neni; hlavne videt vic dlazdic“; FX287 2.4:1 ⇒ zpet gal_big 0) — GALERIE VZDY VE 3x3 (nativ 1080p):
  * obraz pres cele LCD 720×480 (mapovani GL4 zmerene 60×: x 0→160, 720→2063, r 0→37, 480→1310); v 1x3 jen pas 2.46 (BMP 96..384).
  * Mrizka 3×3 / Q 4×4 (driv 3×2 / 4×3), dlazdice 228×126 (nahled 1.63 svisle orezany na stred) / 174×91, dole lista s info vybraneho klipu.
  * 0 = galerie v bezicim 1x3 / 3x3 jako FX285. Jen s gal_big 0 (nahledy 608 / 464 px siroke). */
-static volatile uint32_t __attribute__((used, section(".data"))) gal_full = 1;
-static int gal_fh(void) { return gal_full && !gal_big && lg->kind == LVM_NAT; }
+static const uint32_t gal_full = 1;
+static int gal_fh(void) { return gal_full && lg->kind == LVM_NAT; }
 #define GAL_FH_Y0 42
 static uint32_t gal_inf_n = 0;   /* FX288: nactenych hlavicek pro info */
 static uint32_t pu_hb_get(void);   /* FX289: kryti INFO do souhrnu (pu_hb_val je definovana az u OSD) */
-#define GT_QW (gal_big ? 224u : 150u)
+#define GT_QW 150u
 #define GT_QH 275u
 #define GAL_BLACK 2047u
 #define GAL_SEL 16000u
@@ -1322,7 +1321,7 @@ static void gal_fill_blocks(uint8_t *slot, int row, uint32_t b0, uint32_t nb, ui
 /* PL18: CPU zapis do obrazove pameti jen ~10 MB/s (PL17: clear 809 ms, blit 1105 ms / 6 nahledu) ⇒ kopirovani EDMAC
  * (ML edmac_copy_rectangle_adv, kanaly 0x19/0x11; RAW video je pri prehravani vyp). Nahled se uklada uz ZABALENY v rozliseni
  * platna (608×1100 px = 1064 B × 1100 r., .THM „PLT2“ ~1,17 MB) ⇒ cteni z karty primo do nekesovaneho bufferu + 1 DMA. */
-#define GT_W (gal_big ? 896u : 608u)   /* FX286: 896 (= 224 ctveric × 4 px); FX285 608 */
+#define GT_W 608u   /* FX285 (FX286 896 pryc v UK24) */
 #define GT_H 1100u
 #define GT_BPR (GT_W / 8u * 14u)   /* 1568 B (FX285 1064 B) na radek; × 1100 % 16 == 0 (podminka EDMAC) */
 #define GT_SZ (GT_BPR * GT_H)
@@ -1391,24 +1390,20 @@ static void gal_13_clear(uint8_t *slot)   /* dlazdice DMA pres obraz (sirka 3360
 #define gal_clear(slot) (lg->clear(slot))   /* GL5 */
 /* PL22: 2 mrizky se stejnou plochou: G0 3×2 (608×1100), G1 4×3 (400×720, .TH3 „PLT3“ odvozeny z velkeho). FIRE nahled ukaze ~2272 r. */
 static volatile int pl_gal_grid = 0;
-#define GT3_W (gal_big ? 576u : 464u)   /* PL25: 464 (mezera = jen ramecek; pomer +17 pct); FX286: 576 (3×3) */
-#define GT3_H (gal_big ? 704u : 720u)   /* FX286: 704 ⇒ pomer jako velky (2,42 vs 2,41) */
+#define GT3_W 464u   /* PL25: 464 (mezera = jen ramecek; pomer +17 pct) */
+#define GT3_H 720u
 #define GT3_BPR (GT3_W / 8u * 14u)   /* 1008 B (FX285 812 B); × vyska % 16 == 0 */
 #define GT3_SZ (GT3_BPR * GT3_H)
 /* C169-H galerie 16:9 (pas 1904 × 1080 r. pres celou HDMI obrazovku): 4×3 (nahled 608 → 448 stred, rozestup 472) / Q 5×4 (464 → 352, rozestup 368);
  * radky jako 3x3 na LCD (126 / 91 LCD = 284 / 204 r. slotu). Mezera >= 16 px (ramecky 8 px se neprekryvaji), krajni ramecky ve viditelnych sloupcich 8..1895. */
 static int gal_w169(void) { return gal_fh() && pl_w169(); }
-static int gal_cols(void) { return gal_big ? (pl_gal_grid ? 3 : 2) : gal_w169() ? (pl_gal_grid ? 5 : 4) : (pl_gal_grid ? 4 : 3); }   /* FX286: 2×2 / 3×3 */
-static int gal_per(void) { return gal_big ? (pl_gal_grid ? 9 : 4) : gal_w169() ? (pl_gal_grid ? 20 : 12) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* FX288: ve 3x3 o radek vic */
+static int gal_cols(void) { return gal_w169() ? (pl_gal_grid ? 5 : 4) : (pl_gal_grid ? 4 : 3); }
+static int gal_per(void) { return gal_w169() ? (pl_gal_grid ? 20 : 12) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* FX288: ve 3x3 o radek vic */
 static uint32_t gal_tw(void) { return pl_gal_grid ? GT3_W : GT_W; }
 static uint32_t gal_cwp(void) { return gal_w169() ? (pl_gal_grid ? 352u : 448u) : gal_fh() && pl_gal_grid ? 432u : gal_tw(); }   /* FX289: 4×4 ve 3x3 — 4 × (464 + 2×8) = 1920 > 1903 viditelnych px ⇒ orez 464 → 432 (stred) */
 static uint32_t gal_th(void) { return pl_gal_grid ? GT3_H : GT_H; }
 static void gal_cell(int c, uint32_t *x0, int *y0)   /* PL23: FIRE ukaze radky BUFFERU ~0..2271 = obraz −61..2210 ⇒ mrizka od −40; y0 SUDE (faze Bayer, jinak fialova) */
 {
-    if (gal_big) {   /* FX286: okraje 24 px jako FX285 (levy ramecek viditelny, pravy konci 1896 + ramecek) */
-        if (pl_gal_grid) { *x0 = (uint32_t)(c % 3) * 648u + 24u; *y0 = -20 + (c / 3) * 744; }   /* 3×3: 24 / 672 / 1320 (+576 ⇒ 1896) */
-        else { *x0 = (uint32_t)(c % 2) * 976u + 24u; *y0 = -20 + (c / 2) * 1124; }   /* 2×2: 24 / 1000 (+896 ⇒ 1896) */
-        return; }
     if (pl_gal_grid) { *x0 = (uint32_t)(c % 4) * 480u + 8u; *y0 = -20 + (c / 4) * 744; }   /* PL24: viditelne ~buffer 21..2290 ⇒ od −20 (buffer 41), ramecek 12 r. */
     else { *x0 = (uint32_t)(c % 3) * 632u + 24u; *y0 = -20 + (c / 3) * 1124; }   /* GL11 (user: v 3×2 neni videt leva hrana ramecku): bylo 640·c + 16 ⇒ levy ramecek
                                                                                       * RAW 160..167 = hrana LCD (develop od RAW ~154); ted +8 dovnitr, pravy konci 1903 (driv 1911) */
@@ -1515,7 +1510,7 @@ static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150×275 ctveric) ⇒ zabale
 /* GL1 (04.10.): vzorkovani se SPRAVNYM pomerem stran (dřív 1x3 2.46 smacknuto do bunky ~1.61) a pro libovolny klip (3x3 taky).
  * Bunka 600×1100 platna = na LCD 225 × 139,6 px (mapovani PL73: x·720/1920, y·288/2270) ⇒ pomer GAL_CASP/1000.
  * Zdroj: W×H, sx = 3 pro 1x3 (anamorfni, 3× desqueeze), 1 pro 3x3 ⇒ vyrez stredu (vyplnit bunku), jen sude souradnice (faze Bayer). */
-#define GAL_CASP (gal_big ? 2408u : 1612u)   /* FX286: 336 / 139,56 LCD px = 2,408 */
+#define GAL_CASP 1612u
 static int gal_sx(uint32_t W, uint32_t H) { return W * 5u < H * 6u ? 3 : 1; }   /* 1x3 = vyssi nez siroky (1920×2340); 3x3 1920×1080/1280 */
 static uint32_t gal_s_min, gal_s_max, gal_s_avg, gal_s_sat;   /* GL2: statistika posledniho vzorkovani (diagnostika + platnost) */
 static int gal_valid(void) { return gal_s_avg >= GAL_BLACK - 300u && gal_s_avg <= 15000u && gal_s_max - gal_s_min >= 64u && gal_s_sat < GT_QW * GT_QH * 2u; }   /* GL2: cerny / preexponovany / plochy ⇒ nevalidni (sede pole) */
@@ -1532,35 +1527,10 @@ static inline uint16_t gal_nv(uint32_t q) { if (!gal_nsh || q <= gal_nb) return 
 static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch);
 static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx) { gal_thumb_from_p(img, W, H, sx, D_PITCH); }
 static volatile uint32_t gal_fit_n = 0, gal_fit_qw = 0, gal_fit_qh = 0;   /* FX286: posledni vyrez obrazu v ctvericich (diagnostika) */
-static void gal_thumb_fit(const uint8_t *img, uint32_t W, uint32_t H, uint32_t sasp, uint32_t pitch)   /* FX286: klip CELY do bunky GAL_CASP, mimo obraz GAL_BLACK */
-{
-    uint32_t v[8], qw = GT_QW, qh = GT_QH, qx0 = 0, qy0 = 0;
-    if (sasp >= GAL_CASP) { qh = GT_QH * GAL_CASP / (sasp ? sasp : 1u); if (qh < 2u) qh = 2u; if (qh > GT_QH) qh = GT_QH; qy0 = (GT_QH - qh) / 2u; }   /* sirsi ⇒ pruhy nahore/dole */
-    else { qw = GT_QW * sasp / GAL_CASP; if (qw < 2u) qw = 2u; if (qw > GT_QW) qw = GT_QW; qx0 = (GT_QW - qw) / 2u; }   /* uzsi (16:9, 3:2) ⇒ pruhy po stranach */
-    gal_fit_n++; gal_fit_qw = qw; gal_fit_qh = qh;
-    sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
-    uint32_t mn = 0xFFFFu, mx = 0, sat = 0; uint64_t sum = 0, N = 0;
-    for (uint32_t qy = 0; qy < GT_QH; qy++) {
-        const int iny = qy >= qy0 && qy < qy0 + qh;
-        const uint32_t y = iny ? 2u * ((qy - qy0) * (H / 2u) / qh) : 0u;
-        const uint16_t *r0 = (const uint16_t *)(img + y * pitch), *r1 = (const uint16_t *)(img + (y + 1u) * pitch);
-        for (uint32_t qx = 0; qx < GT_QW; qx++) {
-            uint16_t *o = gt_buf + (qy * GT_QW + qx) * 4u;
-            if (!iny || qx < qx0 || qx >= qx0 + qw) { o[0] = o[1] = o[2] = o[3] = (uint16_t)GAL_BLACK; continue; }
-            const uint32_t x = 2u * ((qx - qx0) * (W / 2u) / qw), b = x / 8u, i = x & 7u;
-            raw_unpack8(r0 + b * 7u, v); o[0] = gal_nv(v[i]); o[1] = gal_nv(v[i + 1u]);   /* BPN1 */
-            raw_unpack8(r1 + b * 7u, v); o[2] = gal_nv(v[i]); o[3] = gal_nv(v[i + 1u]);
-            for (int k = 0; k < 4; k++) { const uint32_t q = o[k]; sum += q; if (q < mn) mn = q; if (q > mx) mx = q; if (q >= 16000u) sat++; }
-            N += 4u;
-        }
-    }
-    gal_s_min = mn; gal_s_max = mx; gal_s_avg = N ? (uint32_t)(sum / N) : 0u; gal_s_sat = sat;   /* statistika jen z obrazu (pruhy by ji tahly k cerne) */
-}   /* img = kesovany alias pixelu (0,0), roztec D_PITCH ⇒ gt_buf */
 static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch)   /* FX279: + roztec (1x1 dekod s prirozenou rozteci W·14/8) */
 {
     uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 1000u / H;
     gal_nset();   /* BPN1: i pro gal_thumb_fit */
-    if (gal_big) { gal_thumb_fit(img, W, H, sasp, pitch); return; }   /* FX286: cely klip s pruhy */
     if (sasp > GAL_CASP) { ws = H * GAL_CASP / (1000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
     else { hs = W * (uint32_t)sx * 1000u / GAL_CASP; y0 = ((H - hs) / 2u) & ~1u; }
     sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
@@ -1578,8 +1548,8 @@ static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx,
     gal_s_min = mn; gal_s_max = mx; gal_s_avg = (uint32_t)(sum / N); gal_s_sat = sat;
 }
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
-#define GAL_MAG_BIG   (gal_big ? 0x47544C50u : 0x48544C50u)   /* BPN2: „PLTG“/„PLTH“ (pivot 2048 ⇒ 1× pregenerovat); BPN1: „PLTC“/„PLTE“ (nahledy 8–12 b normalizovane ⇒ 1× pregenerovat); FX286: „PLTA“ (vetsi nahledy ⇒ 1× pregenerovat); stare: GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
-#define GAL_MAG_SMALL (gal_big ? 0x49544C50u : 0x4A544C50u)   /* BPN2: „PLTI“/„PLTJ“; BPN1: „PLTD“/„PLTF“; FX286: „PLTB“; stare: GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
+#define GAL_MAG_BIG   0x48544C50u   /* BPN2: „PLTG“/„PLTH“ (pivot 2048 ⇒ 1× pregenerovat); BPN1: „PLTC“/„PLTE“ (nahledy 8–12 b normalizovane ⇒ 1× pregenerovat); FX286: „PLTA“ (vetsi nahledy ⇒ 1× pregenerovat); stare: GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
+#define GAL_MAG_SMALL 0x4A544C50u   /* BPN2: „PLTI“/„PLTJ“; BPN1: „PLTD“/„PLTF“; FX286: „PLTB“; stare: GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* GL2: hlavicka posledniho nacteneho .THM (diagnostika kurzoru) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovany, primo z karty); 1 OK, 2 nevalidni, 0 neni */
@@ -1636,11 +1606,11 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     sync_caches();
     const uint8_t *bc = (const uint8_t *)((uint32_t)big & ~0x40000000u); uint16_t *sc = (uint16_t *)((uint32_t)small & ~0x40000000u); uint32_t v[8], u[8];
     for (uint32_t r = 0; r < GT3_H; r++) {
-        uint32_t qy = gal_big ? (r / 2u) * GT_QH / (GT3_H / 2u) : 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* GL1: velky 1,61 ⇒ maly 1,905 = stred 236 z 275 ctveric (bez natazeni); FX286: stejny pomer ⇒ cela vyska */
+        uint32_t qy = 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* GL1: velky 1,61 ⇒ maly 1,905 = stred 236 z 275 ctveric (bez natazeni); FX286: stejny pomer ⇒ cela vyska */
         const uint16_t *brow = (const uint16_t *)(bc + br * GT_BPR); uint16_t *srow = (uint16_t *)((uint8_t *)sc + r * GT3_BPR);
         for (uint32_t b = 0; b < GT3_W / 8u; b++) {
             for (uint32_t k = 0; k < 4u; k++) {
-                uint32_t qx = (b * 4u + k) * (gal_big ? GT_QW : 150u) / (GT3_W / 2u), x = qx * 4u;   /* FX286: 224 ctveric ⇒ 288 paru */
+                uint32_t qx = (b * 4u + k) * 150u / (GT3_W / 2u), x = qx * 4u;
                 raw_unpack8(brow + (x / 8u) * 7u, u);
                 v[2u * k] = u[x & 7u]; v[2u * k + 1u] = u[(x & 7u) + 1u];
             }
@@ -1663,7 +1633,7 @@ static int gal_fit(ser_mlv_t *m)   /* GL1: dekodovatelny do slotu na pozici preh
  * zapis presne xb·H B) do volneho slotu kruhu, kdyz xb·H ≤ slot (D_PITCH·(D_ROWS+64) = 8 757 840 B; 3.3K/3K 2.39/2.35, 2.8K, 2.5K), jinak do docasne
  * alokace (3.3K 16:9, 3K 16:9, 3.5K; uvolnit hned); 1. snimek > PL_SBSZ ⇒ docasny zdroj. Slot po dekodu cely cerne (gal_nat_clear, DMA) ⇒ okraje 1x3 bez zbytku.
  * Nahled = vyrez stredu se spravnym pomerem (sx 1, bez desqueeze) jako u 3x3. Paka gal11_on (.data) 0 = FX278 (sede). [E /ml_5d/analysis_gal11/geom.txt] */
-static volatile uint32_t __attribute__((used, section(".data"))) gal11_on = 1;
+static const uint32_t gal11_on = 1;
 static volatile uint32_t gal11_n = 0, gal11_slot = 0, gal11_tmp = 0, gal11_nomem = 0, gal11_fail = 0;
 static volatile uint32_t gg1_n = 0;   /* GG1 (08.11.): start galerie v nativu bez zahrivaciho snimku (zadny klip do slotu 1x3: sirka <= 1928 px / 1. snimek <= PL_SBSZ) */
 /* GA1 (17.11., user FX683 „generovani nahledu nejde min. v 5.7K 1.53 a 5.8K“; memory research_2026_11_17_galerie/SYNTEZA.md): + 5.7K 1.53 (pl_af: vyska 3760 > slot 1x3
@@ -2132,7 +2102,7 @@ static void pl_dec_loop(void)
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
             tlast = tn; }
         au_tick();   /* AU1 */
-        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“; LD3 */ SP("PX8 GALERIE ⇒ RESTART sezeni (%s)\n", gal_full && !gal_big ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
+        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“; LD3 */ SP("PX8 GALERIE ⇒ RESTART sezeni (%s)\n", gal_full ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
             pl_del_stop = 0; pl_del_cov = 1; if (!xs_on) { xs_start(c == -2 ? "Deleting clips" : "Deleting clip"); xs_keep = 1; }   /* DLC1: kryt hned (klavesy KL1) */
@@ -2280,7 +2250,7 @@ static int pl_nobnc_ok(void)   /* FX298 D-SE: po proudu hned restart PX6 do jine
     if (pl_shut || RECORDING || !lv) return 0;   /* po vypinaci (pl_pwr_ev, deklarace nize) bounce odpadne taky — pravidlo 1 */
     if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return 0;   /* konec sezeni ⇒ bounce ve stream_end (FX580: bez PB6) */
     int t;   /* cilova trida: 1 = 1x3, 2 = 3x3, 4 = 1x1 */
-    if (pl_relaunch_gal) t = (gal_full && !gal_big) ? 2 : 1;
+    if (pl_relaunch_gal) t = gal_full ? 2 : 1;
     else if (pl_rl_tgt) t = (pl_rl_tgt & 0xFF) == 4 ? 4 : (pl_rl_tgt & 0xFF) == 2 ? 2 : 1;
     else t = pl_kind_of(&ser_mlv[pl_relaunch]) == LVM_13 ? 1 : 2;   /* PX1 / PX8 */
     const int cur = lg->kind == LVM_13 ? 1 : lg->kind == LVM_X5 ? 4 : 2;
@@ -2515,7 +2485,7 @@ static void pl_session(void)
             for (int q = 0; q < 2; q++) SP("CAS CTENI %s: min %d ms | <60 %d, <100 %d, <150 %d, <300 %d, <1000 %d, >=1000 %d\n", q ? "B" : "A", rd_ms_min[q] == 0xFFFFFFFFu ? -1 : (int)rd_ms_min[q],
                (int)rd_hist[q][0], (int)rd_hist[q][1], (int)rd_hist[q][2], (int)rd_hist[q][3], (int)rd_hist[q][4], (int)rd_hist[q][5]); }
         SP("GALERIE: nahledu vytvoreno %d (+ %d pri prehravani), z cache %d, posledni vykresleni %d ms (clear %d, nacteni %d, blit %d, generovani %d) | DMA kopii %d | FX279 1x1 nahledu %d (slot %d, docasne %d, bez pameti %d, chyb %d, paka %d) | FX286 velke nahledy %d (mrizka %dx%d / %dx%d, bunka %dx%d / %dx%d, vlozeno %d, posl. %dx%d ctveric)\n", (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail, (int)gal11_on,
-           (int)gal_big, gal_big ? 2 : 3, gal_big ? 2 : 2, gal_big ? 3 : 4, gal_big ? 3 : 3, (int)GT_W, (int)GT_H, (int)GT3_W, (int)GT3_H, (int)gal_fit_n, (int)gal_fit_qw, (int)gal_fit_qh);
+           0, 3, 2, 4, 3, (int)GT_W, (int)GT_H, (int)GT3_W, (int)GT3_H, (int)gal_fit_n, (int)gal_fit_qw, (int)gal_fit_qh);
         SP("GG1 galerie bez zahrivaciho snimku (od startu): %d\n", (int)gg1_n);
         SP("FX288 GALERIE 3x3 cela vyska: paka %d, sezeni %s, mrizka %dx%d (Q %d), info hlavicek %d | FX289 sirka dlazdice %d px, mapovani %s, INFO kryti %x\n", (int)gal_full, pl_nat ? "nativ 3x3" : "1x3 / 1x1", gal_cols(), gal_per() / gal_cols(), (int)pl_gal_grid, (int)gal_inf_n,
            (int)gal_cwp(), gn_src ? "ML" : "zmerene GL4", (unsigned)pu_hb_get());
@@ -2694,7 +2664,7 @@ static void pl_task(void *unused)
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
     SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 SD OC eff %d | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d x5h %d p5 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d | konec bez P/R %d x\n",
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
-       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, menu_get_value_from_script("Movie", "SD Overclock"),
+       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, 0, menu_get_value_from_script("Movie", "SD Overclock"),
        pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), (int)(&lvfix_x5h ? lvfix_x5h : 0u), pl_p5_ok(), pl_hd_ses, (int)PH_HOLD,
        pl_w169s, &lvfix_c169h ? (int)lvfix_c169h : -1, pl_hd169(), gal_cols(), gal_per() / gal_cols(), (int)pl_end_n);
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
@@ -3034,7 +3004,7 @@ static void pl_step(uint32_t now)
         int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* P5: wt = cil (kod crop_mood_play); C169: c169x = z orezu do nativu 3:2 (galerie / klip 3:2),
                                                                  * to169 = klip 3x3 16:9 ⇒ 3x3 s orezem (pas mimo klip cerny, ne stara VRAM — ZP1 FX474 [M]) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-        if (pl_gal_start && gal_full && !gal_big) { const int g169 = pl_hd169();   /* C169-H: na HDMI galerie v pasu 16:9 pres celou obrazovku */
+        if (pl_gal_start && gal_full) { const int g169 = pl_hd169();   /* C169-H: na HDMI galerie v pasu 16:9 pres celou obrazovku */
             c169x = lv_mode_of(r6) == LVM_NAT && pl_c169() && !g169; to169 = g169 && !(lv_mode_of(r6) == LVM_NAT && pl_c169());
             want = (lv_mode_of(r6) == LVM_NAT && !c169x && !to169) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
         else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() != 0 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* 25x: z 1x3 25p ⇒ 1x3 24p */   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
@@ -3285,7 +3255,7 @@ static int __attribute__((unused)) pu_hk(int x, int y, const char *k, const char
  * = vlastni index palety 27 (volne 27–37, PU1) s kryti o 2 stupne vyssim nez lisy (A = 0x00000000 ⇒ C = 0x02000000; 0x03000000 = plna cerna).
  * Paleta se nastavi pri vykresleni bloku a 1× za s (Canon ji muze prepsat). Paka pu_hb_val (.data): 0 = jako lisy (FX285). */
 #define PU_HB 27
-static volatile uint32_t __attribute__((used, section(".data"))) pu_hb_val = 0x01000000u;   /* FX289 (user: „info pozadi vic pruhledne“): FX287/288 0x02000000 */
+static const uint32_t pu_hb_val = 0x01000000u;   /* FX289 (user: „info pozadi vic pruhledne“): FX287/288 0x02000000 */
 static uint32_t pu_hb_get(void) { return pu_hb_val; }
 static void pu_hb_pal(void) { const int i = PU_HB; const uint32_t v = pu_hb_val; LCD_Palette[i * 3 + 2] = v; EngDrvOut(LCD_Palette[i * 3], v); EngDrvOut(LCD_Palette[i * 3 + 0x300], v); }
 static void pu_fill_holes_c(int x0, int y0, int w, int h, int col)
@@ -3688,7 +3658,7 @@ static unsigned int pl_keypress(unsigned int key)
         if (c >= n) c = n - 1;
         pl_gal_sel = c; return 0;
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && !gal_big && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* FX288: galerie ve 3x3 ⇒ restart sezeni */
+    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* FX288: galerie ve 3x3 ⇒ restart sezeni */
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1; P5: galerie ⇒ 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* PX8: galerie jen v 2.46 (13X: i z orezu) */
         if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* C169: galerie v nativu 3:2 (v orezu 16:9 useknuta); C169-H: na HDMI galerie v pasu */
