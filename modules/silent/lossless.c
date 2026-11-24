@@ -3,6 +3,7 @@
 #include "lens.h"
 #include "raw.h"
 #include "edmac.h"
+#include "lossless.h"
 
 struct TwoInTwoOutLosslessPath_args
 { 
@@ -60,8 +61,7 @@ static int verbose = 0;
 
 volatile uint32_t lossless_cbr_t = 0;   /* lvfix FX321 (pasivne): HW konec komprese = CBR (us | 1) */
 void (*lossless_started_hook)(void) = 0;   /* mlv_lite FX321: hned po TTL_Start (0 = nic) */
-volatile uint32_t lossless_seg[8] = { 0 };   /* RB1: popis v lossless.h */
-volatile uint32_t __attribute__((used, section(".data"))) lossless_seg_on = 0;   /* RB1: zapina lvfix v PREPARING (jen s debug kitem) */
+void (*lossless_stage_hook)(int stage, uint32_t arg) = 0;   /* debug kit timing taps, see lossless.h (0 = nothing) */
 static void LosslessCompleteCBR()
 {
     lossless_cbr_t = (uint32_t)get_us_clock() | 1u;   /* lvfix FX321 */
@@ -324,8 +324,8 @@ int lossless_compress_raw_rectangle(
 
     /* configure the processing modules */
     TTL_Prepare(TTL_ResLock, &TTL_Args);
-    const uint32_t sg = lossless_seg_on;   /* RB1: 4 cteni hodin za kompresi (jen s kitem) */
-    if (sg) { lossless_seg[0] = (uint32_t)get_us_clock(); lossless_seg[5] = ((volatile uint32_t *)TTL_ResLock)[2] ? 1u : 0u; }
+    void (*const stage)(int, uint32_t) = lossless_stage_hook;
+    if (stage) stage(LOSSLESS_STAGE_PREPARED, ((volatile uint32_t *)TTL_ResLock)[2]);
 
     if (is_camera("6D", "*") ||
         is_camera("650D", "*"))
@@ -417,16 +417,16 @@ int lossless_compress_raw_rectangle(
 
     /* time the operation */
     start_time = get_us_clock();
-    if (sg) lossless_seg[1] = start_time;   /* RB1 */
+    if (stage) stage(LOSSLESS_STAGE_START, start_time);
 
     /* this starts the EDmac channels */
     TTL_Start(&TTL_Args);
-    if (sg) lossless_seg[2] = (uint32_t)get_us_clock();   /* RB1 */
+    if (stage) stage(LOSSLESS_STAGE_STARTED, 0);
     if (lossless_started_hook) lossless_started_hook();   /* mlv_lite FX321: priorita compress_task zpet hned po startu */
 
     /* wait until finished */
     int err = take_semaphore(lossless_sem, 1000);
-    if (sg) lossless_seg[3] = (uint32_t)get_us_clock();   /* RB1: probuzeni po CBR */
+    if (stage) stage(LOSSLESS_STAGE_WOKEN, 0);
 
     if (verbose >= 2)
     {
@@ -437,9 +437,9 @@ int lossless_compress_raw_rectangle(
     /* stop processing; this will report output size */
     uint32_t output_size = 0;
     TTL_Stop(&TTL_Args);
-    if (sg) { lossless_seg[4] = (uint32_t)get_us_clock(); lossless_seg[7] = (uint32_t)current_task->run_prio; }   /* RB1 */
+    if (stage) stage(LOSSLESS_STAGE_STOPPED, 0);
     TTL_Finish(TTL_ResLock, &TTL_Args, &output_size);
-    if (sg) lossless_seg[6]++;   /* RB1: komprese dokoncena (konec SW = mlv_lite mlvl_ttl[2]) */
+    if (stage) stage(LOSSLESS_STAGE_DONE, 0);
 
     if (verbose >= 1)
     {

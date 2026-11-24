@@ -28,6 +28,7 @@ extern const struct lvfix_diag *lvfix_get_diag(int ver) __attribute__((weak));
  * (vola ho lvfix z initu, na miste driv mem1_alloc ⇒ mereni AllocateMemory v BOOTFIX CL6 je pred poolem jako driv). */
 static const struct lvfix_diag *LD = 0;
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h);   /* lvdbg_lvfix.c (presunuta diagnostika lvfix) */
+void lvdbg_mods_init(void);   /* lvdbg_mods.c (FW1): haky diagnostiky produktovych modulu (mlv_lite, lossless, jadro, ui, lvplay) */
 void lvdbg_lvfix_init(void);
 static int lvd_ok = 0;   /* tabulka stavu lvfix sedi (hash) ⇒ LVR / R0 / O4 logy z kitu */
 static void kit_init(void)
@@ -176,6 +177,7 @@ static int build_menu(void)
 
 static unsigned int lvdbg_init(void)
 {
+    lvdbg_mods_init();   /* FW1 */
     D = &lvfix_get_dbg ? lvfix_get_dbg(LVFIX_DBG_VER) : 0;
     if (&lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0) {   /* UK8 */
         lvd_ok = lvdbg_lvfix_attach(LD, &kit_hooks) == 0;

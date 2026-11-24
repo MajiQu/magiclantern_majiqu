@@ -76,7 +76,6 @@
 #include "../silent/lossless.h"
 #include "ml-cbr.h"
 #include "mlv_lite.h"
-#include "../lvfix/lvfix_api.h"   /* UK6: brana zapisu na kartu (fio_ok) pro diagnosticky RAWDET.TXT */
 
 THREAD_ROLE(RawRecTask);            /* our raw recording task */
 THREAD_ROLE(ShootTask);             /* polling CBR */
@@ -146,9 +145,8 @@ extern int WEAK_FUNC(isoau) isoauto;
  * ⇒ odbocka 0x12 (digitalni zisk) nese cely snimek i nad heuristikou 2080 r. (FX165 [M] tentyz mechanismus v x5) */
 static int ldok0 = 0;
 extern int WEAK_FUNC(ldok0) lvfix_ld_ok;
-static int dbgkit0 = 0;
-extern int WEAK_FUNC(dbgkit0) lvfix_dbgkit;   /* RC1: diagnosticke logy jen s debug kitem (lvdbg); release nezapisuje */
-extern WEAK_FUNC(ret_0) const struct lvfix_api *lvfix_get_api(int ver);   /* UK6: RAWDET.TXT jen pres branu lvfix fio_ok (pravidlo 2) */
+/* debug kit (lvdbg) hook: raw detection needed retries or failed (ok, attempts, start ms); 0 = nothing (release) */
+void (*mlvl_rawdet_hook)(int ok, int tries, int t0_ms) = 0;
 /* BPP1: 1x1 Crop mood (crop_rec) ⇒ fullsize_buffers[0] vzdy pro 14 b — lvfix O4 (RAW2) do nej slurpuje mimo REC v 14 b i pri formatu 12/10 b */
 static int cmnr0 = 0;
 extern int WEAK_FUNC(cmnr0) crop_cm_norec;
@@ -4050,7 +4048,7 @@ void raw_video_rec_task(uint32_t thread)
         /* detect raw parameters (geometry, black level etc) */
         /* 5D3 MLVFIX5 (08.10., user: "Raw detect error" right after switching to 1x3 5.7K): raw_update_params fails while the
          * LiveView raw geometry is still changing (Crop mood restarts LV; core retries only 3 frames) => keep retrying up to 2 s,
-         * and log every attempt that was not first-time OK to ML/LOGS/RAWDET.TXT (why it failed). */
+         * and report every attempt that was not first-time OK to the debug kit (it logs why it failed). */
         raw_set_dirty();
         int rd_ok = raw_update_params(), rd_n = 1;
         int rd_t0 = get_ms_clock();
@@ -4061,20 +4059,9 @@ void raw_video_rec_task(uint32_t thread)
             rd_ok = raw_update_params();
             rd_n++;
         }
-        if ((!rd_ok || rd_n > 1) && lvfix_dbgkit)
+        if ((!rd_ok || rd_n > 1) && mlvl_rawdet_hook)
         {
-            /* UK6 (pravidlo 2): zapis jen pres branu lvfix — ta 6 s po klavese zaznamu, za REC a v R0 (1x1 PREPARING..STOPPED) nic nepusti */
-            const struct lvfix_api * lf = lvfix_get_api(LVFIX_API_VER);
-            FILE * f = (lf && lf->fio_ok()) ? FIO_CreateFileOrAppend("ML/LOGS/RAWDET.TXT") : 0;
-            if (f)
-            {
-                char b[200];
-                int n = snprintf(b, sizeof(b), "t=%d raw detect %s tries %d ms %d | lv %d zoom %d raw_lv %d | raw %dx%d bpp %d buf %x | black %d\n",
-                    get_ms_clock(), rd_ok ? "OK" : "FAIL", rd_n, get_ms_clock() - rd_t0, lv ? 1 : 0, lv_dispsize, raw_lv_is_enabled(),
-                    raw_info.width, raw_info.height, raw_info.bits_per_pixel, (int)raw_info.buffer, raw_info.black_level);
-                FIO_WriteFile(f, b, n);
-                FIO_CloseFile(f);
-            }
+            mlvl_rawdet_hook(rd_ok, rd_n, rd_t0);
         }
         if (!rd_ok)
         {
