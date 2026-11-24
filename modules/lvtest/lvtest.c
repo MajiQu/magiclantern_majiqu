@@ -1206,6 +1206,9 @@ static uint32_t bm_gin = 0, bm_gout = 0, bm_in_max = 0, bm_in_gmax = 1, bm_in_tm
 static uint32_t bm_dim_max = 0, bm_dim_tmax = 0, bm_dim_last = 0, bm_dim_bad = 0, bm_blk_last = 0;
 static int bm_bx0 = 0, bm_by0 = 0, bm_bx1 = 0, bm_by1 = 0, bm_snaps = 0; static uint8_t *bm_snap = 0;
 static uint32_t ag_bmw = 0, ag_bmev = 0, ag_bmin = 0, ag_bmdim = 0, ag_bmpm = 0, ag_bmpms = 0, ag_bmsn = 0;   /* souhrn behu (verdikt) */
+/* T2F S3 (x5 hybrid, funkce x5h_tick pred t0_tick): */
+#define X5H_MS 2000u
+static uint32_t x5h_t0 = 0, x5h_tr = 0, x5h_v[4], x5h_tc[4];   /* zacatek stavu, prechodnych epizod; citace bounce (lvfix LVG / LAD / LAD-OFF, crop_rec ZB) + cas posledni zmeny */
 static void bm_reset(uint32_t now)
 {
     bm_t0 = now; bm_tl = 0; bm_n = bm_ne = bm_nnr = bm_noff = bm_lockf = 0; bm_src = 0; bm_cok = 0; bm_gin = bm_gout = 0;
@@ -1512,6 +1515,8 @@ static void t0_final(uint32_t now)
         t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV), neporizeno pro malloc %d | nahled za REC vynechal snimku %d (R5) | klipu s buffer full %d, z nich s rezem LV (neuplny 1 + vynechal 1) %d (C1: 0)\n", (int)ag_img, (int)ag_nsnap, (int)snap_mf, (int)ag_pskip, (int)ag_bf, (int)ag_pcut);
         t0_log("   BMP1 (S2 detektor BMP vrstvy): oken %d, hodnoceno %d, CHYBA overlay pres obraz %d, CHYBA Dim mimo obraz %d | max uvnitr po rozjezdu %d promile (krok %d) | snimku BMP %d\n",
                (int)ag_bmw, (int)ag_bmev, (int)ag_bmin, (int)ag_bmdim, (int)ag_bmpm, (int)ag_bmpms, (int)ag_bmsn);   /* T2F S2 */
+        t0_log("   X5 HYBRID (S3): nenalezen, prechodnych epizod (< %d ms, uprostred bounce) %d | bounce od zapnuti: lvfix LVG %d, LAD %d, LAD-OFF %d, crop_rec ZB %d\n",
+               (int)X5H_MS, (int)x5h_tr, (int)x5h_v[0], (int)x5h_v[1], (int)x5h_v[2], (int)x5h_v[3]);   /* T2F S3 */
         t0_log("   volby zaznamu usera (mlv_lite Resolution / Aspect ratio): pred %d / %d, po %d / %d ⇒ %s\n", mlv_r0, mlv_a0, mr, ma, mok ? "vraceno" : "NEVRACENO (chyba testu)");
         t0_log("   OSD stav na displeji: vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta %d x (kresli se pres bmp_printf y %d; GD %s)\n", (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, OSD_Y, get_global_draw() ? "ON" : "OFF");
         t0_log("   RC5 focus box: pulka spouste spolknuta v nasem overlayi %d x\n", &lvfix_hs_blk ? (int)lvfix_hs_blk : -1);
@@ -1833,6 +1838,38 @@ static void rrs_log(uint32_t now)
            rrs_dt(r, RRS_KT0), (int)r[RRS_KMS], r[RRS_KZIV] ? (int)r[RRS_KZIV] : -1, r[RRS_KTOK] ? (int)r[RRS_KTOK] : -1,
            ke == 'L' ? "LV" : ke == 'C' ? "CAP" : ke == 'R' ? "REC" : ke == 'M' ? "MENU" : ke ? "jiny" : "-", (int)r[RRS_KKEYS], (int)r[RRS_NCAP], (int)r[RRS_NEAT]);
 }
+/* T2F S3 (24.11.2026, audit B G6; memory project_x5_hybrid_po_zoom_bounce_2026_11_24): x5 HYBRID po zoom bounce — property x1 (lv_dispsize 1), senzor nativ x5
+ * (6804 0x0566xxxx); dalsi bounce ho neopravi [M FX721 krok 233, FX707 krok 168]. Hlidani v klidovych stavech testu (okno LV, cekani na pripraveny prehravac,
+ * pauza po zmene bitu, konec sezeni prehravace) = po kazdem A_MODE / A_PLAYNEW / REC (restart LV); prechodne vzorky uprostred bounce (FX714 / FX717 / FX719,
+ * krok OK) ⇒ jen trvale >= X5H_MS. Pak radek X5 HYBRID (6804, ds, zdroj posledniho bounce) a STOP casti s vlastnim verdiktem „ZNAMY PROBLEM“ (oddelene od CHYB —
+ * brana / check_t2_final.py vi, ze nejde o regresi). Zadny automaticky zasah (pravidlo: nejdriv prirozena osa jevu). Jen cteni (shamem_read, citace lvfix / crop_rec). */
+/* stav S3: deklarace u S2 (t0_final je pred t0_tick) */
+static const char *const x5h_nm[4] = { "lvfix LVG (arbitr reinitu: start / po REC / prehravac / test)", "lvfix LAD", "lvfix LAD-OFF", "crop_rec ZB (zoom bounce Crop mood)" };
+static void x5h_cnt(uint32_t *v)
+{
+    v[0] = &lvfix_tev[0] ? lvfix_tev[LT_LVG] : 0u; v[1] = &lvfix_tev[0] ? lvfix_tev[LT_LAD] : 0u; v[2] = &lvfix_tev[0] ? lvfix_tev[LT_OFF] : 0u; v[3] = &crop_zb[0] ? crop_zb[0] : 0u;
+}
+static void x5h_init(void) { x5h_t0 = 0; x5h_tr = 0; x5h_cnt(x5h_v); for (int k = 0; k < 4; k++) x5h_tc[k] = 0; }
+static int x5h_tick(uint32_t now)   /* 1 = x5 hybrid nalezen, cast zastavena */
+{
+    {   uint32_t v[4]; x5h_cnt(v); for (int k = 0; k < 4; k++) if (v[k] != x5h_v[k]) { x5h_v[k] = v[k]; x5h_tc[k] = now | 1u; } }
+    const int calm = st == ST_MEAS || st == ST_IDLE_WAIT || st == ST_BITS || st == ST_WAIT_END;
+    const uint32_t r = lv ? (uint32_t)shamem_read(0xC0F06804u) : 0u;
+    if (!(calm && lv && !RECORDING && lv_dispsize == 1 && (r >> 16) == 0x566u)) { if (x5h_t0) x5h_tr++; x5h_t0 = 0; return 0; }
+    if (!x5h_t0) { x5h_t0 = now | 1u; return 0; }
+    if (now - x5h_t0 < X5H_MS) return 0;
+    int k = -1; for (int j = 0; j < 4; j++) if (x5h_tc[j] && (k < 0 || (int32_t)(x5h_tc[j] - x5h_tc[k]) > 0)) k = j;
+    tlog_fin = 1;   /* radky verdiktu smi do rezervy TLOG_FIN */
+    t0_log("X5 HYBRID (znamy problem v1.0): lv_dispsize %d, 6804 %x trvale %d ms (stav %d, krok %d, akce %d) | posledni bounce: %s pred %d ms | lvfix LVG %d (LAD %d, LAD-OFF %d), crop_rec ZB %d (timeoutu %d; posledni x5 ack %d za %d ms, x1 ack %d za %d ms) | prechodnych epizod v behu %d\n",
+           (int)lv_dispsize, (unsigned)r, (int)(now - x5h_t0), st, step_no(), act_i + 1, k >= 0 ? x5h_nm[k] : "zadny od startu testu", k >= 0 ? (int)(now - x5h_tc[k]) : -1,
+           (int)x5h_v[0], (int)x5h_v[1], (int)x5h_v[2], (int)x5h_v[3], &crop_zb[0] ? (int)crop_zb[5] : -1, &crop_zb[0] ? (int)crop_zb[1] : -1, &crop_zb[0] ? (int)crop_zb[2] : -1,
+           &crop_zb[0] ? (int)crop_zb[3] : -1, &crop_zb[0] ? (int)crop_zb[4] : -1, (int)x5h_tr);
+    t0_log("=== X5 HYBRID VERDIKT (lvtest %s): ZNAMY PROBLEM x5 hybrid - restart fotaku, spustit znovu | cast %s, krok %d/%d, do ted OK %d, CHYBA %d, VYNECHANO %d (oddelene od CHYB, ne regrese) ===\n",
+           LVTEST_BUILD, T2P[t2_run].name, step_no(), t0_rounds * SC[sc].n, n_ok, n_fail, n_skip);
+    t0_abort("KNOWN ISSUE x5 hybrid - restart camera, run again", now);
+    osd_col = COLOR_YELLOW;   /* znamy problem, ne CHYBA */
+    return 1;
+}
 static void t0_tick(uint32_t now)
 {
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
@@ -1844,6 +1881,7 @@ static void t0_tick(uint32_t now)
         else if (now - nolv > 20000u) { nolv = 0; t0_abort("neni LiveView 20 s", now); return; } }
     struct lvplay_tstat s; T->stat(&s);
     rrs_log(now);   /* RR1 */
+    if (sc == 2 && x5h_tick(now)) return;   /* T2F S3: x5 hybrid ⇒ ZNAMY PROBLEM, STOP casti */
     switch (st) {
     case ST_ARM:   /* po zavreni menu 3 s klid */
         if (gui_menu_shown()) { st_t = now; return; }
@@ -1899,7 +1937,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; x5h_init(); hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
