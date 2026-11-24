@@ -26,7 +26,7 @@
  * Pravidla: v haku jen fronta + shoot_task_redraw (pravidlo 4); props, Mode (crop_qm_set, restart LV), config_save a kresleni jen z ui rb_tick = CBR_SHOOT_TASK
  *   (zadna nova uloha); po vypinaci nic (rb_tick konci driv); nekreslit pod kryty lvfix (a1 kryt, cerne kryty pres celou obrazovku — kontrolni body uvodni
  *   obrazovky (620,240) + (360,440)), fatalni hlaskou, prehravacem, ML menu, zhasnutym displejem; zadny patch.
- * Log (UI.TXT, jen s debug kitem, pres fio_ok): radek „qm1“ pri zavreni / aplikaci / ulozeni configu / kontrole zdravi 3 a 8 s po aplikaci.
+ * Log (UI.TXT, formatuje a zapisuje debug kit pres ui_dlog.h): radek „qm1“ pri zavreni / aplikaci / ulozeni configu / kontrole zdravi 3 a 8 s po aplikaci.
  * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf: jen %d %x %s (zadne %u, %c, %%, %-Ns); 1 snprintf = 1 radek.
  */
 
@@ -39,13 +39,13 @@
 #include <lens.h>
 #include <fps.h>
 #include "../lvfix/lvfix_api.h"
+#include "ui_dlog.h"         /* debug kit: radek qm1 */
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
 #endif
 
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
-extern volatile int __attribute__((weak)) lvfix_dbgkit;
 extern volatile int __attribute__((weak)) lvfix_a1cover;
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;
 extern volatile int __attribute__((weak)) ml_fatal_state;
@@ -831,23 +831,18 @@ int ui_qm_presets(void) { return qm_mn() > 0 ? qm_mn() : -1; }
 
 static void qm_log(const char *what)
 {
-    static char b[800];
+    /* radek „qm1“ do UI.TXT formatuje a zapisuje debug kit (ui_dlog.h); bez kitu zadna prace */
+    struct ui_dlog *const d = ui_dl;
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2: jen pres branu lvfix (ne za REC, ne po vypinaci), jen s debug kitem */
+    if (!d || !lf || !d->ready()) return;
     const int fon = lf->fire_on(), hl = lf->healthy();
-    int n = snprintf(b, sizeof(b), "qm1 %s | %s | polozek %d presetu %d | otevreni %d odmitnuto %d spolknuto %d fronta plna %d"
-                     " | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/FR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC/Hist/Crop %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d"
-                     " | SET %d stejny %d aplikace %d bez restartu %d nelze %d posl radek %d ret %d %d ms crop %d/%d ms | config ulozeni %d (%d ms) odlozeno %d ceka %d autosave %d"
-                     " | kresleni %d smazano %d kryt %d | stav polozka %d radek %d vyber %d fps %d av %d iso %d shut %d kelvin %d wb %d diso %d bits %d fire %d zdravy %d zoom %d | t %d ms\n",
-                     UI_BUILD, what, QI_N, qm_mn(), qm_nopen, (int)qm_nrej, (int)qm_nkey, (int)qm_nqdrop,
-                     qm_nclose[QC_RATE], qm_nclose[QC_MENU], qm_nclose[QC_PLAY], qm_nclose[QC_Q], qm_nclose[QC_INFO], qm_nclose[QC_REC], qm_nclose[QC_LOST], qm_nclose[QC_MODE], qm_nclose[QC_CFG],
-                     qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_FR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO], qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST], qm_nchg[QI_CROP],
-                     qm_nset, qm_nset0, qm_napply, qm_napply0, qm_napplyerr, qm_last_row, qm_last_ret, qm_last_ms,
-                     &crop_qm_info ? crop_qm_info(0) : -1, &crop_qm_info ? crop_qm_info(1) : -1, qm_nsave, qm_save_ms, qm_nsave_skip, qm_cfg_dirty, config_autosave,
-                     qm_ndraw, qm_nerase, qm_ncov,
-                     qm_item, qm_api() ? crop_qm_get() : -2, qm_prow, qm_pfk, (int)lens_info.raw_aperture, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.kelvin, (int)lens_info.wb_mode,
-                     &crop_qm_diso ? crop_qm_diso(-1) : -2, qm_bits_ui(), fon, hl, (int)lv_dispsize, (int)get_ms_clock());
-    if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
-    if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    d->log(UI_DL_QM1, UI_BUILD, what, QI_N, qm_mn(), qm_nopen, (int)qm_nrej, (int)qm_nkey, (int)qm_nqdrop,
+           qm_nclose[QC_RATE], qm_nclose[QC_MENU], qm_nclose[QC_PLAY], qm_nclose[QC_Q], qm_nclose[QC_INFO], qm_nclose[QC_REC], qm_nclose[QC_LOST], qm_nclose[QC_MODE],
+           qm_nclose[QC_CFG], qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_FR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO],
+           qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST],
+           qm_nchg[QI_CROP], qm_nset, qm_nset0, qm_napply, qm_napply0, qm_napplyerr, qm_last_row, qm_last_ret,
+           qm_last_ms, &crop_qm_info ? crop_qm_info(0) : -1, &crop_qm_info ? crop_qm_info(1) : -1, qm_nsave, qm_save_ms, qm_nsave_skip, qm_cfg_dirty, config_autosave,
+           qm_ndraw, qm_nerase, qm_ncov, qm_item, qm_api() ? crop_qm_get() : -2, qm_prow, qm_pfk, (int)lens_info.raw_aperture,
+           (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.kelvin, (int)lens_info.wb_mode, &crop_qm_diso ? crop_qm_diso(-1) : -2, qm_bits_ui(), fon, hl,
+           (int)lv_dispsize, (int)get_ms_clock());
 }

@@ -35,15 +35,13 @@
 #include <config.h>
 #include <patch.h>
 #include <mem.h>
-#include <bmp.h>                 /* lvfix_api.h: inline pomucky ld_dots */
+#include <bmp.h>
 #include <property.h>
 #include <propvalues.h>
 #include <tasks.h>
 #include <lens.h>                /* WHL1: lens_info (otisk expozice) */
-#include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
-extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
-extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diagnostika ⇒ jen s debug kitem (lvdbg) */
-#define UI_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)
+#include "ui_dlog.h"         /* debug kit: radky UI.TXT */
+struct ui_dlog *ui_dl = 0;    /* nastavi lvdbg; 0 = release (zadny log) */
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
@@ -83,7 +81,7 @@ static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
 
 static int cb_hid = 0;
-static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
+                       /* kolikrat jsme skryli uz zobrazene polozky */
 
 /* RB1 (user 28.10.: „pri REC se obrazovka zesvetli“): podsviceni LCD = PROP_LCD_BRIGHTNESS 1..7 (totez jako Canon menu „LCD brightness“; jadro
  * set_backlight_level / backlight_level, jako ML powersave „dim“). Tick CBR_SHOOT_TASK: 0,7 s po startu REC zvysit (+1 / +2 / 7), 1 s po konci REC
@@ -283,26 +281,17 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 
 static void ui_log(const char *what)
 {
-    /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
-     * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. UK6: brana PRED formatovanim (bez kitu zadna prace). */
-    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!UI_DBGKIT || !lf || !lf->fio_ok()) return;
-    char b[640];
-    int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d ext %d mfail %d"
-                     " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | FX177 sloty volne %d"
-                     " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
-                     " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d x2 hit %d miss %d qm %d whl %d"
-                     " | QM1 quick %d polozek %d presetu %d | t %d ms\n",
-                     UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID), cb_hid, cb_ext, cb_mfail,
-                     hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
-                     ui_free,
-                     rb_mode, rb_user, rb_lcdmode(), backlight_level, rb_up, rb_down, rb_fix,
-                     qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
-                     key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, kd_hit, kd_miss, (int)kd_qm, kd_whl,
-                     !qm_btn, ui_qm_items(), ui_qm_presets(), (int)get_ms_clock());
-    if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
-    if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    /* Radek „ui“ do UI.TXT formatuje a zapisuje debug kit (lvdbg, ui_dlog.h) — jen kdyz je pripojen a smi psat (brana lvfix fio_ok, pravidlo 2).
+     * Bez kitu zadna prace (argumenty se nevyhodnoti). */
+    struct ui_dlog *const d = ui_dl;
+    if (!d || !d->ready()) return;
+    d->log(UI_DL_UI, UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID),
+           cb_hid, cb_ext, cb_mfail, hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG),
+           (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u), d->slots_free, rb_mode, rb_user, rb_lcdmode(), backlight_level,
+           rb_up, rb_down, rb_fix, qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0],
+           key_seen[1], key_seen[2], key_seen[3], key_act[0], key_act[1], key_act[2], key_act[3], key_last,
+           key_last_on, key_gd_btn, kd_hit, kd_miss, (int)kd_qm, kd_whl, !qm_btn, ui_qm_items(),
+           ui_qm_presets(), (int)get_ms_clock());
 }
 
 /* skryt 8 polozek jako Canon ve vetvi HDMI (0xFF65AC38: par ram+linka, flush) */
@@ -402,7 +391,7 @@ static MENU_SELECT_FUNC(hs_select)
 
 static MENU_UPDATE_FUNC(hs_update)
 {
-    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UK6: UI.TXT vznika jen s kitem */
+    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UI.TXT vznika jen s kitem */
     else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the bars are gone.");
 }
 
@@ -415,7 +404,7 @@ static MENU_SELECT_FUNC(cb_select)
 
 static MENU_UPDATE_FUNC(cb_update)
 {
-    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", cb_ret);
+    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", cb_ret);
     else if (!cb_hide) MENU_SET_HELP("Canon bars return at next LV layout change (LV start, DISP, zoom).");
 }
 
@@ -480,23 +469,13 @@ static struct menu_entry ui_menu[] = {
     },
 };
 
-/* FX177 (zoom_ux PLAN §2): ui se nacita posledni ⇒ v initu zmerit volne sloty tabulky patchu (MAX_PATCHES 32) sondou patch_memory na vlastni RAM promenne
- * (bez cache lock), hned vratit (unpatch_memory) ⇒ log „sloty volne N“. Rozhodnuti pro dalsi trvale patche: N ≥ 5 (4 prechodne Crop mood „Applying“ + 1). */
-static uint32_t ui_probe[32];
-static void ui_slots(void)
-{
-    int n = 0;
-    for (; n < 32; n++) if (patch_memory((uintptr_t)&ui_probe[n], 0, 1, "ui: slot probe") != 0) break;
-    for (int i = 0; i < n; i++) unpatch_memory((uintptr_t)&ui_probe[i]);
-    ui_free = n;
-}
 static unsigned int ui_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF633AF0) jen pro 5D3 1.2.3 */
     cb_ext = cb_ext_now();   /* HF3: HDMI uz pri nacteni ⇒ rovnou patch master */
     cb_apply();
     hs_apply();   /* HS1 */
-    if (UI_DBGKIT) ui_slots();   /* FX177; UK6: sonda tabulky patchu jen pro log kitu (bez kitu zadny patch/unpatch navic) */
+    if (ui_dl) ui_dl->init_done();   /* FX177: kit zmeri volne sloty tabulky patchu (ui se nacita posledni) — bez kitu zadny patch/unpatch navic */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* RB1; MNU1: z Movie do Display (jas LCD) */

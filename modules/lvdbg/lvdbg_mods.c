@@ -14,7 +14,9 @@
 #include <raw.h>
 #include <tasks.h>
 #include <bmp.h>
+#include <patch.h>
 #include "../lvfix/lvfix_api.h"
+#include "../ui/ui_dlog.h"
 
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 
@@ -81,10 +83,54 @@ static void mods_gui_event(int type, int param, int obj, int arg)
     kib_evn++;
 }
 
+/* ── ui: radky UI.TXT „ui“ (ui_log) a „qm1“ (qm_log) + sonda volnych slotu patchu (FX177), driv primo v ui.mo. Format doslova z ui.c / qmenu.c;
+ * buffery a oriznuti jako drive (ui 640 B na zasobniku, qm1 800 B static). ui vola log jen po ready() (brana lvfix), argumenty v poradi formatu. */
+static const char mods_fmt_ui[] = "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d ext %d mfail %d | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | FX177 sloty volne %d | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d x2 hit %d miss %d qm %d whl %d | QM1 quick %d polozek %d presetu %d | t %d ms\n";
+static const char mods_fmt_qm1[] = "qm1 %s | %s | polozek %d presetu %d | otevreni %d odmitnuto %d spolknuto %d fronta plna %d | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/FR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC/Hist/Crop %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d | SET %d stejny %d aplikace %d bez restartu %d nelze %d posl radek %d ret %d %d ms crop %d/%d ms | config ulozeni %d (%d ms) odlozeno %d ceka %d autosave %d | kresleni %d smazano %d kryt %d | stav polozka %d radek %d vyber %d fps %d av %d iso %d shut %d kelvin %d wb %d diso %d bits %d fire %d zdravy %d zoom %d | t %d ms\n";
+static int mods_ui_ready(void)
+{
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    return lf && lf->fio_ok();
+}
+static void mods_ui_write(const char *b, int n)
+{
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
+    if (f) { FIO_WriteFile(f, (void *)b, n); FIO_CloseFile(f); }
+}
+static void mods_ui_log(int id, ...)
+{
+    va_list ap;
+    va_start(ap, id);
+    if (id == UI_DL_UI) {
+        char b[640];
+        int n = vsnprintf(b, sizeof(b) - 1, mods_fmt_ui, ap);   /* = snprintf(b, sizeof(b), …) v ML (stdio.c) */
+        if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
+        mods_ui_write(b, n);
+    } else if (id == UI_DL_QM1) {
+        static char b[800];
+        int n = vsnprintf(b, sizeof(b) - 1, mods_fmt_qm1, ap);
+        if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
+        mods_ui_write(b, n);
+    }
+    va_end(ap);
+}
+static struct ui_dlog mods_ui;
+static uint32_t mods_ui_probe[32];
+static void mods_ui_init_done(void)   /* FX177: ui init (nacita se posledni) ⇒ volne sloty tabulky patchu (MAX_PATCHES 32) sondou na vlastni RAM, hned vratit */
+{
+    int n = 0;
+    for (; n < 32; n++) if (patch_memory((uintptr_t)&mods_ui_probe[n], 0, 1, "ui: slot probe") != 0) break;
+    for (int i = 0; i < n; i++) unpatch_memory((uintptr_t)&mods_ui_probe[i]);
+    mods_ui.slots_free = n;
+}
+static struct ui_dlog mods_ui = { .ready = mods_ui_ready, .log = mods_ui_log, .init_done = mods_ui_init_done, .slots_free = -1 };
+extern struct ui_dlog *ui_dl __attribute__((weak));
+
 /* volano z lvdbg_init (lvdbg.c) */
 void lvdbg_mods_init(void)
 {
     if (&mlvl_rawdet_hook) mlvl_rawdet_hook = mods_rawdet;
     if (&lossless_stage_hook) lossless_stage_hook = mods_lossless_stage;
     if (&kib_gui_event_hook) kib_gui_event_hook = mods_gui_event;
+    if (&ui_dl) ui_dl = &mods_ui;
 }
