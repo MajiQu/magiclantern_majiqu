@@ -84,6 +84,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* FL1 D7: recon X0 (UHD/4K/3K), FX302 R4 OB, FX297 E2, ZB1 (m0_tick / a1_ticks) */
     LVFIX_EV_HP1, LVFIX_EV_HD1,                                                                        /* FL1 D7: ho1_tick — radek HP1, recon HDMI1/HDMI2 */
     LVFIX_EV_X5H, LVFIX_EV_X5HZ,                                                                       /* FL1 D7: radky X5H / X5HZ + vypis X5HC (x5h_tick), vysledek Z-testu (x5z_ztest) */
+    LVFIX_EV_AB1,                                                                                      /* FL3: AB1 recon pomaleho sezeni (rl_task, za lvg_tick) */
     LVFIX_EV_F_REC = 0x100,
 };
 enum { LVFIX_INJ_D1 = 1 };   /* druhy inject (v3) */

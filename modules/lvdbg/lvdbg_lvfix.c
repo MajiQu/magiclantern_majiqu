@@ -10,6 +10,24 @@
 #include "../ui/ui_diag.h"           /* telemetrie ui: ui_k6_xxx = makra nad ui_get_diag() */
 #include "../crop_rec/crop_diag.h"     /* stav crop_rec pro log: crop_xxx = makra nad crop_get_diag() */
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+/* AB1b (31.10., Ghidra agent research_2026_10_31_slow_session): cisty POMOCNY CTENI Canon RAM (zadny hook, zadny zapis), akumulace mezi vzorky AB1 (~10Ã/s, rl_task):
+ * K1 = popcount(ctx+0x2C) = historie preskoku alokace sady v FF16C1F4 [R] (dobry <= 1, mirny 1â6, AABB ~16, AAAA 28â32); K2 = ctx+0x38/+0x3C/+0x30;
+ * K3 = delta MEM(S+0xCC)/s, S = MEM(0x25E50) (dobry ~24/s, AABB ~12/s, AAAA ~0â3/s); K4 = MEM(MEM(0x25EC0+0x40)+8) (DOF preview; ocekavano 0) + delta MEM(0x25EF4)/s (VD ~24/s).
+ * ctx z tabulky 0x5670C (evf_ctx_find). Ukazatele se pred ctenim overuji (rozsah 0x1000..0x1FFFFFFF, zarovnani) â cteni CPU-zapsane RAM beznym MEM (ne necache alias: dirty radky). */
+static volatile uint32_t ab1_klast = 0, ab1_k3 = 0;
+static volatile uint32_t ab1_kn = 0, ab1_ksum = 0, ab1_kmax = 0, ab1_kor = 0, ab1_kt = 0, ab1_kt3 = 0, ab1_k3p = 0, ab1_k4vd = 0, ab1_k4p = 0, ab1_k38 = 0, ab1_k3c = 0, ab1_k30 = 0, ab1_kdof = 0, ab1_kctx = 0;   /* UK8: z rozdelene deklarace lvfix */
+static int ab1_okf(void); static void ab1_step(uint32_t now);   /* definice nize (presunuto z lvfix) */
+/* ═══ API PRO lvplay (prehravac MLV, samostatny modul od 05.10.) — lvfix_api.h ═══════════════════════════════════════════
+ * Prehravac ridi sezeni pres tyto funkce; lvfix o nem vi jen pres ps (stav) a cl (tick, release, log). */
+/* AB1 (31.10.2026) — RECON „pomaleho Canon sezeni“ (typ B, research_2026_10_24_aabb): PASIVNI, 0 paka, jen za debug kitem (lvdbg). Canon STOP→START je v nekterych bootech o 0,15–0,35 ms
+ * pomalejsi (DMA beze zmeny), pricina neznama (H1 ISR, H2 uklohy/cache, H3 rozlozeni kodu v cache, H4 pamet). Kazdy vzorek (rl_task, mimo REC/menu/prehravac, po >= 6 s nepretrzitem LV,
+ * 15 s mezi vzorky, max 40/boot) zmeri: CPU smycku s cli (cista rychlost) a bez cli (+ISR = H1), cteni cached 4 kB (H2/H3), nekesovane (H4), 300 volani funkce modulu (H3) — 7 pokusu,
+ * min/med/max us; k tomu z poslednich plne zaznamenanych vterin LV: pyramida/s, okno max, sw, full, fz, teplotu. Jednou otisk: adresy kodu/dat modulu (H3: ruzne mezi boty?), pamet.
+ * RC2 (01.11.): sondy CPU/ISR/cache/pamet ODSTRANENY — 10 bootu [M] identicke i v nejhorsim sezeni (H1/H2/H4 ❌), navic cli ~75 us v testovaci sade; zustava otisk + K1–K4 + s-1. */
+static volatile uint32_t ab1_n = 0, ab1_since = 0, ab1_last = 0, ab1_fp = 0;
+extern int efic_temp;
+extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
+static inline int ab1_pok(uint32_t p) { return p >= 0x1000u && p < 0x1FFFFF00u && !(p & 3u); }
 static uint32_t a1a_nflog = 0, a1a_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
 #define CM_LOGMAX 80u   /* CC1: fazi do BOOTFIX (driv 20 ⇒ T2 25 min zalogoval jen prvnich ~5 min) */
 static volatile uint32_t dc_rb[3] = { 0, 0, 0 };
@@ -2215,6 +2233,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_P25:     p25_tick(now); break;
     case LVFIX_EV_C13X:    c13x_tick(now); break;
     case LVFIX_EV_TSR:     tsr_tick(now); break;
+    case LVFIX_EV_AB1:     ab1_step(now); break;   /* FL3: AB1 recon (rl_task) */
     case LVFIX_EV_GD1:     gd1_tick(now); break;
     case LVFIX_EV_KIBOV:   kib_ov_tick(now); break;
     case LVFIX_EV_X5SESS:  x5_sess_log(now); break;      /* FL1 D3: recon / logy z ticku lvfix (a1_ticks, wd_step, rl_task, ctl_task, m0_tick) */
@@ -3591,6 +3610,58 @@ static void sp_log_k(int k, uint32_t a0, uint32_t a1, uint32_t a2)   /* kit: sou
         } break;
     default: break;
     }
+}
+static void ab1_acc(uint32_t now)
+{
+    if ((int32_t)(now - ab1_kt) < 100) return;
+    ab1_kt = now | 1u;
+    const uint32_t c = evf_ctx_find(); ab1_kctx = c;
+    if (ab1_pok(c) && ab1_pok(c + 0x40u)) {
+        const uint32_t h = MEM(c + 0x2Cu); uint32_t pc = 0, v = h; while (v) { pc += v & 1u; v >>= 1; }
+        ab1_kn++; ab1_ksum += pc; if (pc > ab1_kmax) ab1_kmax = pc; ab1_klast = h; ab1_kor |= h;
+        ab1_k38 = MEM(c + 0x38u); ab1_k3c = MEM(c + 0x3Cu); ab1_k30 = MEM(c + 0x30u);
+    }
+    if ((int32_t)(now - ab1_kt3) >= 1000) {   /* K3 / K4 delty za ~1 s */
+        const uint32_t dt = now - ab1_kt3; const uint32_t S = MEM(0x25E50u);
+        if (ab1_kt3 && ab1_pok(S) && ab1_pok(S + 0xCCu)) { const uint32_t v = MEM(S + 0xCCu); ab1_k3 = (v - ab1_k3p) * 1000u / (dt ? dt : 1u); ab1_k3p = v; }
+        else if (ab1_pok(S) && ab1_pok(S + 0xCCu)) ab1_k3p = MEM(S + 0xCCu);
+        { const uint32_t v = MEM(0x25EF4u); if (ab1_kt3) ab1_k4vd = (v - ab1_k4p) * 1000u / (dt ? dt : 1u); ab1_k4p = v; }
+        { const uint32_t p1 = MEM(0x25EC0u + 0x40u); ab1_kdof = (ab1_pok(p1) && ab1_pok(p1 + 8u)) ? MEM(p1 + 8u) : 0xFFFFFFFFu; }
+        ab1_kt3 = now | 1u;
+    }
+}
+static int ab1_okf(void)   /* klidne zive 1x3 LV, nic nerozdelane, karta pripravena */
+{
+    return lvfix_on && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown() && !(*lvdbg_lvd->ps).on && !bs_active && !pr_state && !lb_ph && !FATAL_UP
+           && !fx_pwr_ev && !ml_shutdown_requested && (*lvdbg_lvd->fio_ok)();
+}
+static void ab1_step(uint32_t now)
+{
+    if (!lvfix_dbgkit) return;
+    const int ok = ab1_okf();
+    if (!ok) { ab1_since = 0; return; }
+    ab1_acc(now);   /* AB1b: K1–K4 prubezne, jen cteni RAM */
+    if (!ab1_since) { ab1_since = now | 1u; return; }
+    if ((int32_t)(now - ab1_since) < 6000 || (ab1_last && (int32_t)(now - ab1_last) < 15000) || ab1_n >= 40u) return;
+    ab1_last = now | 1u;
+    int pyr = -1, lmx = -1, sw = -1, fl = -1, fz = -1;
+    { const uint32_t hn = ht_n; if (hn >= 2u) { const ht_t *e = &ht[(hn - 2u) % HT_N]; pyr = e->s13; lmx = e->lmax; sw = e->sw; fl = e->full; fz = e->fz; } }
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[700]; int n = 0;
+    if (!ab1_fp) {
+        ab1_fp = 1;
+        n += snprintf(b + n, sizeof(b) - n, "AB1 FP | lvfix kod %x data %x (offset 8k %x %x) | lvplay %x mlv_lite %x crop_rec %x | malloc %d alloc %d\n", (unsigned)(uint32_t)&ab1_acc, (unsigned)(uint32_t)&ab1_kn,
+                      (unsigned)((uint32_t)&ab1_acc & 0x1FFFu), (unsigned)((uint32_t)&ab1_kn & 0x1FFFu), &lvplay_get_tapi ? (unsigned)(uint32_t)&lvplay_get_tapi : 0u,
+                      &mlvl_ttl[0] ? (unsigned)(uint32_t)&mlvl_ttl[0] : 0u, &crop_preset_index ? (unsigned)(uint32_t)&crop_preset_index : 0u, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+        FIO_WriteFile(f, b, n); n = 0;
+    }
+    n += snprintf(b + n, sizeof(b) - n, "t=%d AB1 n %d 6804 %x | temp raw %d C %d | s-1: pyr %d lmax %d sw %d full %d fz %d | K1 n %d avg10 %d max %d last %x or %x | K2 38 %x 3c %x 30 %x | K3 %d/s | K4 dof %x vd %d/s ctx %x\n",
+                  (int)now, (int)ab1_n, (unsigned)shamem_read(0xC0F06804u), (int)efic_temp, (int)efic_temp * 60 / 100 - 65, pyr, lmx, sw, fl, fz,
+                  (int)ab1_kn, ab1_kn ? (int)(ab1_ksum * 10u / ab1_kn) : -1, (int)ab1_kmax, (unsigned)ab1_klast, (unsigned)ab1_kor, (unsigned)ab1_k38, (unsigned)ab1_k3c, (unsigned)ab1_k30, (int)ab1_k3, (unsigned)ab1_kdof, (int)ab1_k4vd, (unsigned)ab1_kctx);
+    ab1_kn = 0; ab1_ksum = 0; ab1_kmax = 0; ab1_kor = 0;
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    ab1_n++;
 }
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */

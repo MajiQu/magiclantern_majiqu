@@ -479,8 +479,6 @@ extern int lvplay_busy(void) __attribute__((weak));
 #define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
 #define HT_N 30
 typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;
-extern int efic_temp;
-extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 #define TSR_N 256
 typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
 #define TSR_BUF_SZ 5400

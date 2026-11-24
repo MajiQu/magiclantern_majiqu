@@ -60,9 +60,6 @@ a1t_ord_bad
 a1t_ord_ok
 a1t_race
 a1t_rd
-ab1_k3
-ab1_klast
-ab1_okf
 apo_93
 apo_last
 apo_seen
@@ -318,6 +315,7 @@ es_skip
 es_tmax
 es_tmin
 evf_ctx
+evf_ctx_find
 evf_ctx_m
 fio_append
 fio_blk
