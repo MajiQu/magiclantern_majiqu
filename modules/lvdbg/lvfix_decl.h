@@ -534,13 +534,8 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
 #define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC (7.4 fps 135 100) — jen Centre */
 #define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
-#define HO1_MAX 150u   /* HV2: 40 ⇒ FX488 log uriznut po 377 s */
 #define H4B_N 6u
-extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
-extern volatile int __attribute__((weak)) crop_hp_rearm;
-extern int __attribute__((weak)) crop_hp_rearm_on(void);
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
-extern volatile int __attribute__((weak)) cm_720_nb, crop_nb7_n, crop_b7_n;
 #define HF_N 2080u
 #define HF_SL 4u   /* HFLAT2: FX407 [M] bad 6076/6486 = Canon cte tabulku z vic nez 2 adres ⇒ klic podle OBSAHU (podpis), 4 sloty */
 #define HF_N5 3744u

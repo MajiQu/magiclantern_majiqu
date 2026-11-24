@@ -59,6 +59,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_X5D, LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* FL1 D3: recon m0_tick X5T16 osa, X5T2b, CZ0, OG0, CZ5 */
     LVFIX_EV_RLS,                                                                                      /* FL1 D3: konec kazdeho tiku rl_task (F_REC = bezi REC) — automat rl_state REC logu LVR v kitu */
     LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* FL1 D7: recon X0 (UHD/4K/3K), FX302 R4 OB, FX297 E2, ZB1 (m0_tick / a1_ticks) */
+    LVFIX_EV_R10, LVFIX_EV_HP1, LVFIX_EV_HD1,                                                          /* FL1 D7: ho1_tick — R10 720p, radek HP1, recon HDMI1/HDMI2 */
     LVFIX_EV_F_REC = 0x100,
 };
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */
