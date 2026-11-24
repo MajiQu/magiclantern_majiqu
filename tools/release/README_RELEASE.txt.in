@@ -1,0 +1,30 @@
+THE KING IS BACK v@VERSION@ (5D3 1.2.3) - Magic Lantern for Canon 5D Mark III, firmware 1.2.3
+Build: @BUILD_ID@
+
+INSTALL
+ 1. Camera firmware must be 1.2.3.
+ 2. Copy autoexec.bin and the ML folder to the root of the CF card (ML-SETUP.FIR only for a first-time install).
+ 3. Movie mode, Canon movie size 1920x1080 23.976 (ALL-I or IPB), open the ML menu: Movie -> Crop mood.
+
+MODES (Movie -> Crop mood)
+ - 1x3 anamorphic: 5.7K 2.46, 4.1K 16:9 with full desqueezed live preview, also while recording.
+ - 1x1: 3.3K / 3.5K / 3K / 2.8K / 2.5K / 2K with preview Full / Centre.
+ - 3x3: 1080p 3:2 / 16:9, Frame rate 23.976 / 25 / 39.
+ - Bit depth 14 / 12 / 10 / 8, in-camera MLV player (PLAY), Dual ISO.
+ Modes marked TEST are experimental.
+
+MODULES
+ Loaded automatically: lvfix, crop_rec, mlv_lite, lvplay, ui, sd_uhs, mlv_snd, file_man, dual_iso, silent, ettr, focus_sq.
+ Lua (lua.mo) is included but loads only when enabled (ML menu -> Modules, then restart); it needs about 220 kB of memory.
+
+KNOWN LIMITATIONS
+ - (fill in from the final test gate)
+
+SOURCE AND LICENSE
+ Magic Lantern is free software under the GNU General Public License v2 (ML/doc/COPYING).
+ The complete source of this build, the list of changes against upstream Magic Lantern and the credits
+ are in the public repository of this fork (ML/doc/NOTICE).
+
+Built on the work of the Magic Lantern developers. Special thanks to everyone in the ML community.
+Built on their work by MajiQu & Claude.
+NO WARRANTIES. Use at your own risk (see ML/README).

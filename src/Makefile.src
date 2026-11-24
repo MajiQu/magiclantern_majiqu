@@ -354,8 +354,8 @@ $(PLATFORM_DIR)/version.bin: FORCE
 	@echo 'Magic Lantern $(VERSION)' >> $@
 	@echo 'Camera   : $(MODEL)' >> $@
 	@echo 'Firmware : $(FW_VERSION)' >> $@
-	@echo 'Changeset: '`hg id` >> $@
-	@echo 'Built on : '`date -u "+%Y-%m-%d %H:%M:%S"`' by '`whoami`@`hostname` >> $@
+	@echo 'Changeset: '`git describe --always --dirty --tags 2>/dev/null` >> $@
+	@echo 'Built on : '`date -u "+%Y-%m-%d %H:%M:%S"`' by $(BUILD_USER)' >> $@
 	@echo '' >> $@
 #	@hg diff $(SRC_DIR)/ >> $@
 #	@hg diff $(PLATFORM_DIR)/ >> $@

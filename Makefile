@@ -29,6 +29,12 @@ all: modules_all platform_all
 
 install: platform_install
 
+# 5D3 1.2.3 release package (core + 13 modules, no development kit): see tools/release/build_release.sh
+release:
+	$(MAKE) -C $(PLATFORM_PATH)/5D3.123 release
+
+.PHONY: release
+
 clean: platform_clean doxygen_clean modules_clean
 
 ############################
