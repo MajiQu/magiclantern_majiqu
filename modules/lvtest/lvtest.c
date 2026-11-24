@@ -290,8 +290,10 @@ static const tstep_t t1_steps[] = {
     { "1x3 5.7K 2.46: matice konec - 14 b + rezim + Preview Full + LV 8 s", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } }
 /* MX2 (17.11.2026, user „all stable, ktery bude testovat vsechny varianty, co nyni umime — rozliseni i bitove hloubky“): MATICE v1.0 — kazdy rezim Crop mood
  * PRODUKCNI cestou (volby jako menu crop_mood_t2set / t2opt + navrat do Crop mood = SET v menu), 135 klipu, kazdy REC 3 s (do samovolneho zastaveni) + kontrola
- * ze souboru vc. ROZLISENI (RAWI = tabulka crop_rec) a fps: 1x3 vsech 7 pomeru × 14/12/10/9/8 b (+ prehrani), 5.7K 1.53 × 5 b, 3x3 3:2 / 16:9 × 23.976 / 25 / 40 × 5 b,
+ * ze souboru vc. ROZLISENI (RAWI = tabulka crop_rec) a fps: 1x3 vsech 7 pomeru × 14/12/10/9/8 b (+ prehrani), 5.7K 1.53 × 5 b, 3x3 3:2 / 16:9 × 23.976 / 25 / 39 × 5 b,
  * OFF 14 b, 1x1 presety Preview Full v bitech, ktere matice PMX nema (s PMX kazdy preset × 5 b), 2K 16:9 Full / 1:1, 2K 3:2, 5.8K 7.4 / 6 / 5 × 5 b (Full) + Centre.
+ * T2F S1 (24.11.2026, zadani research_2026_11_24_prod/D_T2_final_spec.md, audit B G1): popisky 3x3 „40“ → „39“ (K2a 38,977 = menu „39“) a 5.8K Centre i pro 7.4 / 6 fps
+ * (menu Preview 5.8K nabizi Full / Centre pro kazde Frame rate — crop_rec cm_fr_update cm_ogc 1): 7.4 Centre 12 b, 6 Centre 10 b (5 Centre 14 b uz byl).
  * Konci v rezimu testu — navrat (T2_BACK: A_MODE 0) vrati volby usera. 3x3 45–59.94 (Canon 720p) = cast „3x3 720p HFR“. Generovano /ml_5d/analysis_rb1/patch_mx2.py. */
 #define T2_MX2 \
     { "1x3 5.7K 2.46: MX2 start 14 b + rezim + Preview Full (3.3K i CENTER_Z)", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 } } }, \
@@ -365,13 +367,13 @@ static const tstep_t t1_steps[] = {
     { "3x3 1080p 3:2 25: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
     { "3x3 1080p 3:2 25: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 1080p 3:2 25: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 3:2 40: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 3:2 40: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 3:2 40: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 3:2 40: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 3:2 40: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 3:2 40: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 3:2 40: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 39: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 39: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 39: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 39: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 39: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 39: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 1080p 16:9 23.976: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     { "3x3 1080p 16:9 23.976: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
     { "3x3 1080p 16:9 23.976: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
@@ -386,13 +388,13 @@ static const tstep_t t1_steps[] = {
     { "3x3 1080p 16:9 25: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
     { "3x3 1080p 16:9 25: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 1080p 16:9 25: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 16:9 40: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 16:9 40: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 16:9 40: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 16:9 40: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 16:9 40: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p 16:9 40: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 16:9 40: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 39: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 39: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 39: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 39: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 39: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 39: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
     { "OFF (Canon nativ): MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(0, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     { "OFF (Canon nativ): MX2 14 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "OFF (Canon nativ): MX2 prehrani 14 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
@@ -494,7 +496,13 @@ static const tstep_t t1_steps[] = {
     { "1x1 5.8K 3:2 5 fps Full: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
     { "1x1 5.8K 3:2 5 fps Centre: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 1) }, { A_MODE, W_CFG } } }, \
     { "1x1 5.8K 3:2 5 fps Centre: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
-    { "1x1 5.8K 3:2 5 fps Centre: MX2 14 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+    { "1x1 5.8K 3:2 5 fps Centre: MX2 14 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Centre: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 0) }, { A_CMO, CMO(3, 1) }, { A_MODE, W_CFG } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Centre: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Centre: MX2 12 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 6 fps Centre: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 1) }, { A_CMO, CMO(3, 1) }, { A_MODE, W_CFG } } }, \
+    { "1x1 5.8K 3:2 6 fps Centre: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
+    { "1x1 5.8K 3:2 6 fps Centre: MX2 10 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }   /* T2F S1 */
 /* MX2: 3x3 45 / 48 / 50 / 59.94 v1.0 = puvodni presety 3x3_1X_45p..60p — jen s Canon Movie rec. size 1280x720 50/60 (user prepne v Canon menu); REC 5 s 14 / 10 b
  * + prehrani; rozmery zaznamu se jen loguji (otevrena otazka popisku 1040p / 800p vs mlv_lite 1.85:1 / 2.50:1 — mereni). */
 #define T2_V720 \
@@ -554,13 +562,13 @@ static const tstep_t t2p_rrn[] = { T2_RRM("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RRP
 /* K2: cast „1x3 K2 A/B“ odstranena 08.11. — K2 je v crop_rec konstanta [M FX549 ABAB: ADTG 51–55 vs 115–123 us/sn, canon 2116–2123 vs 2390–2473 us,
  * CE 0/4 vs 1/4 klipu]; cisla v memory/project_test_FX549_K2_2026_11_08.md. Blok 1x3 zustava jako cast „jen 1x3“ (t2p_13). */
 /* HFR60 (02.11.2026, memory research_2026_11_02_hfr60): cast „3x3 HFR“ — 3x3 Frame rate 23.976 → 25 → 40 → 45 → 48 → 50 → 59.94 (id cm_frt 0 2 1 3 4 5 6), u kazdeho
- * radek + rezim + LV 20 s, REC 10 s + kontrola ze souboru + LV po REC, prehrani + LV. Pred kazdym rychlejsim radkem brana: CHYBA v predchozim kroku ⇒ STOP
+ * radek + rezim + LV 20 s, REC 10 s + kontrola ze souboru + LV po REC, prehrani + LV (T2F S1: radek id 1 = „39“ = K2a 38,977). Pred kazdym rychlejsim radkem brana: CHYBA v predchozim kroku ⇒ STOP
  * (radky 45–59.94 = kratsi cteni + zmensena sada, na kamere nikdy nejely; 25/40 taky ne ⇒ jdou prvni jako kontrola okna A ≈ 400). */
 #define T2_HFR(NM, ID) \
     { "3x3 " NM ": brana + radek + rezim + LV 20 s", { { A_GATE, 0 }, { A_FR, ID }, { A_MODE, 2 }, { A_LVMEAS, 20 } } }, \
     { "3x3 " NM ": REC 10 s + kontrola + LV po REC 8 s", { { A_REC, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 " NM ": prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
-static const tstep_t t2p_hfr[] = { T2_HFR("23.976", 0), T2_HFR("25", 2), T2_HFR("40", 1), T2_HFR("45", 3), T2_HFR("48", 4), T2_HFR("50", 5), T2_HFR("59.94", 6), T2_BACK };
+static const tstep_t t2p_hfr[] = { T2_HFR("23.976", 0), T2_HFR("25", 2), T2_HFR("39", 1), T2_HFR("45", 3), T2_HFR("48", 4), T2_HFR("50", 5), T2_HFR("59.94", 6), T2_BACK };
 static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_BACK };
 /* RC3 / ABAB rozptylu (user 31.10. „zjistit proc to kolisa“): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
  * kroky 18/21/78–82). A = klid: LV 2× 28 s bez prehravace (ms_len strop 28 s) (TODO „stav po prehravaci“: ~40 s pomalejsi LV/START +0,3 ms), pak rezim + REC 3 s + kontrola;
@@ -705,12 +713,12 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_BACK };
  * 1x3 FIRE (obnova LV) → 3:2 40 → 2× REC + LV po REC → prehrani → 16:9 40 → 2× REC + LV po REC → prehrani; REC jen po OK kroku (A_IFOK). T2P25.TXT. */
 #define T2_K40R(M) { M ": 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_IFOK, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_K40 { "1x3 5.7K 2.46: obnova LV + 8 b + LV 8 s", { { A_ARM, 2 }, { A_BITS, 1 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 3:2 40: rezim + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    T2_K40R("3x3 1080p 3:2 40"), T2_K40R("3x3 1080p 3:2 40"), \
-    { "3x3 1080p 3:2 40: prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p 16:9 40: rezim + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    T2_K40R("3x3 1080p 16:9 40"), T2_K40R("3x3 1080p 16:9 40"), \
-    { "3x3 1080p 16:9 40: prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
+    { "3x3 1080p 3:2 39: rezim + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    T2_K40R("3x3 1080p 3:2 39"), T2_K40R("3x3 1080p 3:2 39"), \
+    { "3x3 1080p 3:2 39: prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 39: rezim + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    T2_K40R("3x3 1080p 16:9 39"), T2_K40R("3x3 1080p 16:9 39"), \
+    { "3x3 1080p 16:9 39: prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_BACK };
 /* K4R (FX719): cast 27 „40p K4R provoke“ (provokace paka 9 lvfix_k4c_defer + A_WAITJAM) pryc v UK24 — K4R konstanta (FX720), provokace splnila ucel. */
 /* HE1 (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/A_data_kod.md + B_rom.md): tataz cast jako FX709 „40p stres E40“ (bez paky) — lvfix E40 + F-E + LVF1
@@ -723,8 +731,8 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 #define T2_E4B(M, P, V) T2_E4L(V), \
     { M ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, P) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     T2_E4R(M, "14 b", 0), T2_E4R(M, "12 b", 4), T2_E4R(M, "14 b", 0), T2_E4R(M, "12 b", 4), T2_E4R(M, "10 b", 3)
-#define T2_E4C T2_E4B("3x3 1080p 3:2 40", 0, 0), T2_E4B("3x3 1080p 3:2 40", 0, 1), T2_E4B("3x3 1080p 16:9 40", 1, 1), T2_E4B("3x3 1080p 16:9 40", 1, 0), \
-    { "3x3 1080p 16:9 40: prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
+#define T2_E4C T2_E4B("3x3 1080p 3:2 39", 0, 0), T2_E4B("3x3 1080p 3:2 39", 0, 1), T2_E4B("3x3 1080p 16:9 39", 1, 1), T2_E4B("3x3 1080p 16:9 39", 1, 0), \
+    { "3x3 1080p 16:9 39: prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
 /* MH1 (16.11., memory research_2026_11_15_optimalizace A_DELKA_REC §5 T1): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
