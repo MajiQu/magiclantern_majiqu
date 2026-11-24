@@ -13,14 +13,13 @@
 #include <tasks.h>
 #include <propvalues.h>
 #include <menu.h>
+#include "../mlv_lite/mlvl_diag.h"   /* telemetrie mlv_lite: mlvl_xxx = makra nad mlvl_get_diag() */
 
 #ifndef LVDBG_BUILD
 #define LVDBG_BUILD "dev"
 #endif
 extern unsigned int task_max;
 extern int is_taskid_valid(int hidden, int task_id, void *task_attr);
-extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];     /* mlv_lite FX304: [0] KiB, [1] ms ve FIO CF; [4] / [5] SD */
-extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];   /* mlv_lite BUF1: [1] 1 | small_hacks << 8 | more_hacks << 16 (readback pri stavbe bufferu REC) */
 
 volatile int tk2_en = 0;   /* polozka menu „Task CPU (TK2)“ — vychozi VYP (FX643: ladici hak jen kdyz se meri; lvtest ho zapne na dobu T2), bez CONFIG */
 
