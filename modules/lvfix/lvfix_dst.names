@@ -369,7 +369,6 @@ h8b_us_max
 hd_lastwin
 hd_line
 hd_log
-hd_max
 hd_n
 hd_since
 hd_skip
@@ -394,21 +393,6 @@ hf_nsl
 hf_seen
 hf_src
 hf_sub
-hfr_text
-hfrh_bad
-hfrh_can
-hfrh_cfg
-hfrh_hw
-hfrh_miss
-hfrh_n
-hfrh_own
-hfrh_rest
-hfrh_ylive
-hfrh_ywr
-hfrr_d
-hfrr_n
-hfrr_ssd
-hfrr_t
 hk_acc
 hk_calls
 hk_cnt
@@ -837,6 +821,7 @@ sm_n
 sm_pre
 sm_sh
 sm_tex
+ssd_handle
 ssl_68
 ssl_ds
 ssl_n

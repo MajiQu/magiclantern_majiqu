@@ -394,9 +394,6 @@ extern volatile int __attribute__((weak)) ml_fatal_state;
 #define MSK_TOP     ((int)(480u - HW_OUT) / 2)   /* 98 */
 #define MSK_H       ((int)HW_OUT)                /* 283 */
 #define RL_CROP_X0 238
-extern volatile uint32_t __attribute__((weak)) crop_hfr_run;
-extern uint32_t crop_hfr_key(uint32_t reg, uint32_t v) __attribute__((weak));
-#define NAT_HFR  1u
 #define NAT_C169 2u
 #define C169_Y0  96u           /* prvni radek zaznamu v developu (RAW 133 − 37) */
 #define C169_H   1080u         /* radky zaznamu 16:9 */
@@ -407,7 +404,6 @@ extern int __attribute__((weak)) crop_mood_c169(void);
 #define C169H_SHIFT (96u * 3808u)   /* T0: posun vstupu = 96 r. × roztec 1904 px (0x59400 B, zarovnani 32 B) */
 #define C169H_GATE  0x04370F00u     /* C0F04010 platna 1920×1080 (na (1,0) jen cilova sada; nativ 04370CA8 [M]) */
 #define C169H_NW    7
-#define HFRH_NW 7
 extern void console_puts(const char *str);
 extern const char *get_assert_msg(void);
 #define CS_W 80u

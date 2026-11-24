@@ -7,6 +7,7 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0;
 static volatile uint32_t x5h_logn = 0, x5h_dump = 0;   /* UK8: z rozdelene deklarace lvfix */
 static void x5h_put(const char *b);   /* HM2: radek do BOOTFIX (definice lvfix_m0.inc) */
 static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
@@ -741,12 +742,6 @@ static void rl_write(uint32_t t0)
             }
         }
     }
-    if (rl_hfr >= 45000) {   /* HFR60: klip radku s kratsim ctenim — sada + RAW pri STOPu (fl 0 = ch4 hotovy pred STOP listem) */
-        n = hfr_text(b, (int)sizeof(b) - 120); if (n > (int)sizeof(b) - 120) n = (int)sizeof(b) - 120;
-        n += snprintf(b + n, sizeof(b) - n, " | klip: snimku %d, zahozeno %d, roztrzenych %d, ch4 bezel pri STOPu (r < ch4_low) celkem %d, okno STOP->START posl. %d us max %d us\n",
-                      (int)rs_n, (int)rs_sk, (int)rs_tear, (int)sw_low, (int)hd_lastwin, (int)hd_max);
-        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-        rl_app(b, n); }
     if (c169_own) {   /* C169: klip 3x3 16:9 se skutecnym orezem nahledu */
         n = c169_text(b, (int)sizeof(b) - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
         b[n++] = '\n'; rl_app(b, n); }
@@ -1423,17 +1418,11 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                       &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1, ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(4) : -1); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | "); if (r > n - 1) r = n - 1;
-    r += hfr_text(b + r, n - r);   /* HFR60: id 3 45, 4 48, 5 50, 6 59.94 (radky cm_frt s kratsim ctenim) */
-    if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | "); if (r > n - 1) r = n - 1;
     r += c169_text(b + r, n - r);   /* C169 */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | C169H 3x3 16:9 HDMI cfg %d (0 VYP 1 T0 2 T3) mozno %d vlastnik %d zivy %d (%d) | seen %d sub %d rb %d miss %d bad %d navrat %d | hak HV8 %d selhal %d posun %d bounce %d",
                   c169h_cfg, (int)c169h_can(), (int)c169h_own, (int)c169h_live, (int)c169h_livn, (int)c169h_seen, (int)c169h_sub, (int)c169h_rb, (int)c169h_miss, (int)c169h_bad, (int)c169h_rest,
                   (int)hv8_ret, (int)c169h_hookf, (int)hv8_add, (int)c169h_bn);
-    if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HFR60H 3x3 HFR HDMI cfg %d mozno %d dev %d y zivy %d | sad %d navrat %d miss %d bad %d y zapisu %d okno hist %d",
-                  hfrh_cfg, hfrh_can(), (int)hfrh_own, (int)hfrh_ylive, (int)hfrh_n, (int)hfrh_rest, (int)hfrh_miss, (int)hfrh_bad, (int)hfrh_ywr, (int)hfrh_hw);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT1 Hiv H flat %d (0 = Off; Hivshd H tabulky plochou jen za REC 1x3 10/12 b)", &crop_mood_hflat ? crop_mood_hflat() : -1);
     if (r > n - 1) r = n - 1;
@@ -2214,7 +2203,7 @@ static void hm_draw(uint32_t now); static void lvg2_tick(uint32_t now); static v
 static void cz0_tick(uint32_t now); static void og0_tick(uint32_t now); static void cz5_tick(uint32_t now); static int ttlm_pre(void); static void ttlm_post(uint32_t t_end, int sz);
 static void x0_tick(uint32_t now); static void ob_tick(uint32_t now); static void fx297_tick(uint32_t now); static void zb1_tick(uint32_t now); static void cz8_stop(void);   /* FL1 D7 */
 static void r10_tick(uint32_t now); static void hp_log(uint32_t now); static void hd1_tick(uint32_t now);
-static void x5h_log(uint32_t now); static void x5z_zlog(uint32_t now); static void x5h_put(const char *b);
+static void x5h_log(uint32_t now); static void x5z_zlog(uint32_t now); static void x5h_put(const char *b); static void hfrr_ssd_hook(uint32_t *regs);
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
@@ -2998,7 +2987,6 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
                           (unsigned)(h4b_n > 2u ? h4b_a[2] | (h4b_c[2] ? 1u : 0u) | (h4b_d[2] ? 2u : 0u) : 0u), (unsigned)(h4b_n > 3u ? h4b_a[3] | (h4b_c[3] ? 1u : 0u) | (h4b_d[3] ? 2u : 0u) : 0u),
                           (unsigned)(h4b_n > 4u ? h4b_a[4] | (h4b_c[4] ? 1u : 0u) | (h4b_d[4] ? 2u : 0u) : 0u), (unsigned)(h4b_n > 5u ? h4b_a[5] | (h4b_c[5] ? 1u : 0u) | (h4b_d[5] ? 2u : 0u) : 0u));
         }
-        n += snprintf(b + n, sz - n, " | HFR60H cfg %d dev %d y %d zivy %d okno %d", hfrh_cfg, (int)hfrh_own, (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0xE0u) | 0x40000000u), (int)hfrh_ylive, (int)hfrh_hw);
         n += snprintf(b + n, sz - n, " | C169H cfg %d vlastnik %d zivy %d/%d (1,0) +08 %d +1C %d +5C %d", c169h_cfg, (int)c169h_own, (int)c169h_live, (int)c169h_livn,
                       (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0x08u) | 0x40000000u), (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0x1Cu) | 0x40000000u), (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0x5Cu) | 0x40000000u));
         n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x EDMAC5 adr %x | vel (+0x10) W ch 0-6, 0x10-0x16:", (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04508u));
@@ -3208,6 +3196,15 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
         x5h_put(b);
     }
 }
+static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni */
+{
+    if (!DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
+    uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
+    if (!h) return;
+    const uint32_t d = h + 8u;
+    for (uint32_t k = 0; k < 124u; k++) hfrr_ssd[k] = MEM(d + 4u * k);
+    hfrr_d = d; hfrr_n++; hfrr_t = (uint32_t)get_ms_clock();
+}
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
@@ -3223,6 +3220,7 @@ static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: h
     switch (kind) {
     case LVFIX_LOG_TTLM: if (!a0) ttlm_pre(); else ttlm_post(a1, (int)a2); break;   /* FX446 (mlv_lite compress_task) */
     case LVFIX_LOG_CZ8:  cz8_stop(); break;   /* STOP list x5 (sw_stop_wait) */
+    case LVFIX_LOG_SSD:  hfrr_ssd_hook((uint32_t *)a0); break;   /* ssd_hook (init LV): HFRR pasivni zachyt slotu SSDEV */
     }
 }
 void tk2_tick(uint32_t now, int (*fok)(void), const volatile uint32_t *pwr);   /* TK2 (lvdbg_tk2.c): ulohy a CPU za LV i za REC */

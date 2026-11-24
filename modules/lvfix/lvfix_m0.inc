@@ -536,16 +536,6 @@ static void x5t0_sed(uint32_t *regs)   /* sed_hook */
     uint32_t p = regs[2];
     if (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) { x5_sed_p[ch] = p; for (int k = 0; k < 11; k++) x5_sed_w[ch][k] = MEM(p + 4u * (uint32_t)k); }
 }
-static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0;
-static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni */
-{
-    if (!DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
-    uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
-    if (!h) return;
-    const uint32_t d = h + 8u;
-    for (uint32_t k = 0; k < 124u; k++) hfrr_ssd[k] = MEM(d + 4u * k);
-    hfrr_d = d; hfrr_n++; hfrr_t = (uint32_t)get_ms_clock();
-}
 static uint32_t cz0_hash(uint32_t a, uint32_t sz)
 {
     uint32_t h = 2166136261u;

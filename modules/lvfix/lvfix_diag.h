@@ -45,6 +45,7 @@ struct lvfix_diag_hooks {
 enum {   /* druhy hooks.log (v3) */
     LVFIX_LOG_TTLM = 1,   /* FX446: a0 0 = pred kompresi (compress_task), 1 = po ni (a1 = konec TTL us, a2 = vysledek komprese) */
     LVFIX_LOG_CZ8,        /* CZ8/CZ9: STOP list x5 (sw_stop_wait, horka cesta) — kit cte ch4 pri STOP a cas STOPu (jen RAM / MMIO EDMAC ch4) */
+    LVFIX_LOG_SSD,        /* ssd_hook (init LV): a0 = regs haku — kit jen cte deskriptor SSDEV (HFRR) */
 };
 enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */

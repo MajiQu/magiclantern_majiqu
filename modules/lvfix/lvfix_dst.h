@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0xe82797bcu
-#define LVFIX_DST_N 1057
+#define LVFIX_DST_HASH 0x007c4fb0u
+#define LVFIX_DST_N 1042
 struct lvfix_dst {
     uint32_t (*a1a_lkill);
     uint32_t (*a1a_lv)[16];
@@ -377,7 +377,6 @@ struct lvfix_dst {
     volatile uint32_t (*hd_lastwin);
     char (*hd_line)[5][96];
     volatile uint32_t (*hd_log);
-    volatile uint32_t (*hd_max);
     volatile uint32_t (*hd_n);
     volatile uint32_t (*hd_since);
     volatile uint32_t (*hd_skip);
@@ -402,21 +401,6 @@ struct lvfix_dst {
     volatile uint32_t (*hf_seen);
     volatile uint32_t (*hf_src)[4];
     volatile uint32_t (*hf_sub);
-    int (*hfr_text)(char *b, int n);
-    volatile uint32_t (*hfrh_bad);
-    int (*hfrh_can)(void);
-    volatile int (*hfrh_cfg);
-    volatile uint32_t (*hfrh_hw);
-    volatile uint32_t (*hfrh_miss);
-    volatile uint32_t (*hfrh_n);
-    volatile uint32_t (*hfrh_own);
-    volatile uint32_t (*hfrh_rest);
-    volatile uint32_t (*hfrh_ylive);
-    volatile uint32_t (*hfrh_ywr);
-    uint32_t (*hfrr_d);
-    uint32_t (*hfrr_n);
-    uint32_t (*hfrr_ssd)[124];
-    uint32_t (*hfrr_t);
     volatile uint32_t (*hk_acc);
     volatile uint32_t (*hk_calls)[14];
     volatile uint32_t (*hk_cnt);
@@ -845,6 +829,7 @@ struct lvfix_dst {
     volatile uint32_t (*sm_pre)[2];
     volatile uint32_t (*sm_sh)[2];
     volatile uint32_t (*sm_tex)[2];
+    uint32_t (*ssd_handle)(uint32_t r4, uint32_t *o1, uint32_t *o2);
     uint32_t (*ssl_68)[8];
     uint32_t (*ssl_ds)[8];
     volatile uint32_t (*ssl_n);
