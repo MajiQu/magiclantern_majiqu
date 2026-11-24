@@ -103,7 +103,7 @@ cp "$TOP/doc/README.user" "$STAGE/ML/README"
 cp "$TOP/COPYING" "$STAGE/ML/doc/COPYING"
 cp "$TOP/NOTICE" "$STAGE/ML/doc/NOTICE"            # GPL v2 2(a): changed files, period, credits
 touch "$STAGE/ML/SETTINGS/.keep" "$STAGE/ML/LOGS/.keep"
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUILD_ID@/$BUILD_ID/g" "$TOP/tools/release/README_RELEASE.txt.in" \
+sed -e "s|@VERSION@|$VERSION|g" -e "s|@BUILD_ID@|$BUILD_ID|g" "$TOP/tools/release/README_RELEASE.txt.in" \
     > "$STAGE/README_${RELEASE_NAME:-THE_KING_IS_BACK}.txt"
 
 ELF=""; [ -f "$BIN/magiclantern.elf" ] && ELF="$BIN/magiclantern.elf"
