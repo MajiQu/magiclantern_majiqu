@@ -61,7 +61,7 @@ extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];
-extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
+extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
@@ -92,7 +92,6 @@ extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
 #define X5WT_N 50   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549; X0F4: + Half 1907, 1547; X0F5: + 4K 2025, 2029, 2027; FX633: + 4K Full ¾ 2031 */
-extern int __attribute__((weak)) crop_x5_phase;
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
 extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h, void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
@@ -163,9 +162,9 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
-extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;
+extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_a1win;
 extern int GetBatteryLevel(void);
-extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_menu_run, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
+extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
 #define A1F() (x5a1_on || og2_on)   /* OG2: i nahled open gate (TB, zivy RAW) bez e38/e7/e32 diagnostiky, e12 od 4. snimku; FX167 I0: F1–F4 natrvalo v a1 (produkt = jedine chovani, R4 §4); a1_fast jen do logu */
 #define A1H_N0   1380u
 #define A1H_N    1733u

@@ -303,7 +303,7 @@ extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* FX234: mlv_lite TTL bezi / start / konec / pocet */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FX633 K-B: mlv_lite FS5 citace (readback hooku bez navratu za klip) */
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];   /* RB1: kroky komprese (lossless.c), zapis na kartu bezi (mlv_lite) */
-extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;   /* FX321: priorita compress_task (zvyseni/navraty/chyby/ret/run_prio), SW − HW konec komprese, HW konec (CBR) */
+extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;   /* FX321: priorita compress_task (zvyseni/navraty/chyby/ret/run_prio), SW − HW konec komprese, HW konec (CBR) */
      /* FX308: prisunuti slotu CAPTURING (paka, pocet) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* R0: mlv_lite T_c (cas lossless komprese) — popis u mlvl_tc_note */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* MEM1: mlv_lite pamet (realokace, uvolneni, obnova, REC bez bufferu) — popis u deklarace v mlv_lite */
@@ -727,17 +727,16 @@ static const x5w_t x5wt[X5WT_N] = {
 };
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
-extern int __attribute__((weak)) crop_x5_phase;
 static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;
 static inline uint32_t x5_win_tile(void) { return x5_fc & 1u; }                                                   /* okno pro nasledujici listy */
-static inline uint32_t x5_dev_tile(void) { uint32_t ph = (&crop_x5_phase) ? (uint32_t)crop_x5_phase : 0u; return (x5_fc + ph) & 1u; }   /* dlazdice developu */
+static inline uint32_t x5_dev_tile(void) { return x5_fc & 1u; }   /* dlazdice developu (faze 0 — paka crop_x5_phase pryc) */
 /* X5T9 (12.10.) — DLAZDICE VAZANA NA SADU PYRAMIDY, ne na pocitani snimku. ROM: evfReadOutDoneInterrupt FF16C220 alokuje pyramidu sel 7..B (AllocateWrite)
  * PRED startem SSLT (FUN_00331178/00331750, nova sada ctx+0x78..); FUN_00183fc8 zapise do jobu 0x46690[0..4] adresy pyramidy snimku PRED AllocateWrite
  * sel 0xD (vystup developu). ⇒ pri AllocateWrite sel 7 urcime dlazdici a HNED zapiseme okno (MMIO + stin jako Canon EngDrvOut), dlazdici si zapamatujeme
  * pro sadu (A/B); pri AllocateWrite sel 0xD ji precteme podle sady job[0]. Faze (crop_x5_phase): bit0 = okno o 1 alokaci pozde, bit1 = prohodit. */
 static volatile uint32_t x5_wt = 0, x5_tprev = 0, x5_c7 = 0, x5_tof[2], x5_w7[2], x5_dq[2][2], x5_j0bad = 0, x5_t7 = 0, x5_dtmin = 0xFFFFFFFFu, x5_dtmax = 0, x5_evn = 0;
 static volatile uint8_t x5_ev[32];   /* posledni udalosti: 0x80|sada<<1|dlazdice = AW sel 7, 0x40|vystup<<2|sada job[0]<<1|dlazdice = AW sel 0xD */
-static inline uint32_t x5_ph(void) { return (&crop_x5_phase) ? (uint32_t)crop_x5_phase : 0u; }
+static inline uint32_t x5_ph(void) { return 0u; }   /* faze okna vuci alokaci: 0 (driv paka crop_x5_phase bez zapisovatele) */
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
 /* X5T10 kopie: ML edmac_copy_rectangle_adv (kanaly 0x19/0x11 jako mlv_lite za REC), ve vlastni uloze (semafor nejde z preruseni); za REC NE (mlv_lite drzi kanaly). */
@@ -1768,9 +1767,9 @@ static void x5p_cb(int last_expiry, void *priv)
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* FX170 I2: crop_rec zada stop a1 / lvfix hlasi bezici a1 */
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
-extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;   /* FX161 paka B, FX162 TEST y1 okna (crop_rec) */   /* FX157 L1 (crop_rec): zapisy okna jednou za hak engio_write */
+extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_a1win;   /* FX161 paka B, FX162 TEST y1 okna (crop_rec) */   /* FX157 L1 (crop_rec): zapisy okna jednou za hak engio_write */
 extern int GetBatteryLevel(void);      /* FX157: hlavicka testeru (extern i u FX95 nize) */
-extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_menu_run, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;   /* FX178 (crop_rec): rezim zoomu, menu bez bounce */   /* FX177 (crop_rec): skryti Canon indikatoru zoomu v 1x1 */   /* FX171 F10 (crop_rec): okno X5C1 v x10, citac haku s potlacenou sadou */
+extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;   /* FX178 (crop_rec): rezim zoomu, menu bez bounce */   /* FX177 (crop_rec): skryti Canon indikatoru zoomu v 1x1 */   /* FX171 F10 (crop_rec): okno X5C1 v x10, citac haku s potlacenou sadou */
 /* ═══ FX154 (x5t47, 14.10.2026) — a1_fast + OKNO STOP→START (memory research_2026_10_14_3k3_nahled/FX154_ROZBOR.md) ═══
  * [M FX153] a1: SSTOP 0,19 → LATCH 4,45 → SSTART 4,70 ms (zive 0,09 / 2,95 / 3,03), VD 3,89 ⇒ DeadLine ⇒ ctx+0x3C ⇒ zamrzly vystup.
  * Paka a1_fast (runtime .data, vychozi 0, jen krok testeru Z3) = NASE nenutna prace pryc z okna Stop→Start:
@@ -9555,7 +9554,7 @@ static void a1a_tick(uint32_t now)
         if (a1a_st == A1A_ON) {
             o4l_tick(now);   /* FX229 O4L */
             if (!a1a_tf && e3_done) a1a_tf = now;
-            uint32_t w = ((gui_menu_shown() && !(&crop_menu_run && crop_menu_run)) ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u)   /* PLAY1 */
+            uint32_t w = 0u | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u)   /* PLAY1 */
                        | ((x5_o4(x5a1_wt) && o4_cur == 1u && o4_unf >= 24u) ? 2048u : 0u)   /* FX185: R1 RD 24× nedojel (DC1 D3 varovani) ⇒ STOP, dalsi sezeni jen R2 */
                        | ((r0_hold && !r5_keep) ? 8192u : 0u);   /* R0: PREPARING klipu ⇒ a1 dolu pred raw_update_params mlv_lite (FX232: s R5 ne) */
             if (w & 2048u) o4_r1bad = 1u;
@@ -9577,7 +9576,7 @@ static void a1a_tick(uint32_t now)
     if (!lvok) { a1a_tc = 0; a1a_lvok = 0; a1a_nfail = 0; if (a1a_st == A1A_FAULT) a1a_st = A1A_WAIT; return; }
     if (!a1a_lvok) { a1a_lvok = 1; a1a_tlv = now; a1a_bb = 0; a1a_bl = 0; a1a_btl = 0; }
     if (a1a_st == A1A_FAULT) return;
-    {   const uint32_t wb = ((gui_menu_shown() && !(&crop_menu_run && crop_menu_run)) ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u) | (r0_hold ? 8192u : 0u)   /* FX294: tytez podminky, bity jako a1a_why */
+    {   const uint32_t wb = 0u | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u) | (r0_hold ? 8192u : 0u)   /* FX294: tytez podminky, bity jako a1a_why */
                          ;   /* U13: vetev FX295 (a1a_rawg 1 = klid az od RAW) odstranena — FX297: RAW jen brana startu (nize) */
         if (wb) { a1a_bb |= wb; a1a_bl = wb; a1a_btl = now; a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; } }   /* PLAY1: s pripojenym prehravacem smi a1 znovu nabehnout */   /* FX178: start i pod menu; R0: ne od PREPARING do STOPPED */
     if (!a1a_tc) { a1a_tc = now ? now : 1u; return; }
@@ -10692,7 +10691,6 @@ static void hf2_tick(uint32_t now)
 
 static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
 {
-    DIAG_EV(LVFIX_EV_R10, now);   /* FX508 R10: pasivni zaznam 720p po zavreni menu (kit) */
     h2_tick();  /* H2: volba Crop mood → HDMI preview (pred ho_upd: lvfix_ext13 z prevzate volby) */
     hp_tick();  /* HP1: radek te2 Canonu (pred ho_upd: bit 3 lvfix_ext) */
     ho_upd();   /* H1: konec REC / zastaveni LV ⇒ ucinne hradlo (odpojeni plati az pri zastavenem LV) */
@@ -10998,7 +10996,6 @@ static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, 
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
-static int8_t hf_adj[4];   /* PVS1: soucet k hodnotam tabulky po fazich (slot&1)*2 + sudy/lichy sloupec — jen test (menu Debug -> Preview sweep), 0 = beze zmeny */
 static uint8_t hf_bm[HF_SL];   /* HFLAT3: rezim, pro ktery je slot postaven (1 Smooth, 2 Flat) */
 static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* HFLAT5: n = delka tabulky (x1 2080, x5 3744) */
 {
@@ -11033,16 +11030,9 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* HF
             }
         }
     }
-    { const int a0 = hf_adj[(k & 1u) * 2u], a1 = hf_adj[(k & 1u) * 2u + 1u];   /* PVS1 */
-      if (a0 || a1) for (uint32_t i = 0; i < n; i++) { const int a = (i & 1u) ? a1 : a0; if (w[i] && a) w[i] = (uint16_t)((int)w[i] + a); } }
     hf_bm[k] = (uint8_t)mode;
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
-}
-void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: export pro lvtest — nastavit korekce a vynutit prestavbu tabulek (mimo REC, v dalsim volani) */
-{
-    hf_adj[0] = (int8_t)a0; hf_adj[1] = (int8_t)a1; hf_adj[2] = (int8_t)a2; hf_adj[3] = (int8_t)a3;
-    for (uint32_t k = 0; k < HF_SL; k++) hf_bm[k] = 0xFFu;
 }
 int lvfix_rs_tear(void) { return (int)rs_tear; }   /* PVS4: roztrzene snimky klipu (lvtest) */
 int lvfix_hflat_sub(void) { return (int)(hf_sub + hf5_sub); }   /* PVS2: pocet nahrazeni (lvtest); HFLAT5: + x5 */
