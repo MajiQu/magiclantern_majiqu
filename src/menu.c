@@ -102,7 +102,7 @@ static struct semaphore * menu_redraw_sem;
 static int menu_damage;
 static int menu_shown = false;
 static int menu_lv_transparent_mode; // for ISO, kelvin...
-const int kib_menu_hdmi_fit = 1;        /* KIB MF1: ML menu na HDMI 1080 zvetsene x9/8 (rozhodnuto; export cte crop_rec — prekryv stejne jako menu) */
+const int kib_menu_hdmi_fit = 1;        /* ML menu scaled 9/8 on HDMI 1080 (exported: crop_rec reads it to place its overlay like the menu) */
 static int config_dirty = 0;
 
 static int menu_flags_save_dirty = 0;
@@ -272,7 +272,7 @@ draw_version( void )
 
 #ifdef CONFIG_RELEASE_BUILD
 int beta_should_warn() { return 0; }
-static void beta_set_warned() { }   /* KIB REL1 B5: volano i ze select_menu_by_name (upstream release vetev zastarala) */
+static void beta_set_warned() { }   /* also called from select_menu_by_name (the upstream release branch was out of date) */
 #else
 CONFIG_INT("beta.warn", beta_warn, 0);
 static int get_beta_timestamp()
@@ -4732,7 +4732,7 @@ menu_redraw_do()
                     }
                     else if (hdmi_code >= 5 && kib_menu_hdmi_fit && !menu_upside_down)
                     {
-                        /* KIB MF1: HDMI 1080 ⇒ menu x9/8 na celou vysku (HDMI 150..1770 x 0..1080), boky cerne; pruhledne menu boky nemeni */
+                        /* HDMI 1080: menu scaled 9/8 to full height (HDMI 150..1770 x 0..1080), black sides; a transparent menu leaves the sides unchanged */
                         bmp_zoom_hdmi_fit(bmp_vram(), bmp_vram_idle(), menu_lv_transparent_mode ? -1 : COLOR_BLACK);
                     }
                     else if (EXT_MONITOR_RCA)
