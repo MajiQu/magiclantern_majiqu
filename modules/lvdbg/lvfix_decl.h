@@ -57,10 +57,7 @@ extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);
 extern volatile int __attribute__((weak)) crop_x5_h169;
 extern volatile int __attribute__((weak)) crop_x0_top_ap;
-#define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
-#define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;
-extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];
@@ -228,8 +225,6 @@ extern volatile int kib_pwr_off __attribute__((weak));
 #define RC_P 6
 #define RQ_N 12u
 extern volatile int crop_aclive __attribute__((weak));
-extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));
-extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));
 extern int crop_mood_hfr(int cfg) __attribute__((weak));
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
@@ -525,10 +520,6 @@ typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
 extern int __attribute__((weak)) crop_mood_play_now(void);
-#define ZB1_N 25u
-#define X0_NR 4u
-#define X0_NB 68u
-#define X0_NV 64u
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG2_NLOG 24u
 #define OG2_CALM_MENU 300
@@ -548,6 +539,7 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
 extern volatile int __attribute__((weak)) crop_hp_rearm;
 extern int __attribute__((weak)) crop_hp_rearm_on(void);
+extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
 extern volatile int __attribute__((weak)) cm_720_nb, crop_nb7_n, crop_b7_n;
 #define HF_N 2080u
 #define HF_SL 4u   /* HFLAT2: FX407 [M] bad 6076/6486 = Canon cte tabulku z vic nez 2 adres ⇒ klic podle OBSAHU (podpis), 4 sloty */

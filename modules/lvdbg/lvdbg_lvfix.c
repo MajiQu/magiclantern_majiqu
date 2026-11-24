@@ -7,6 +7,39 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+#define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
+#define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
+extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;   /* FX319 H1: HEAD1 (VD) = posun OB (paka, aktualni, zapisu, navratu, vynechano po vypinaci) */
+extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
+extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
+static uint32_t fx297_nlog = 0, e2f_epl = 0, e2f_fire = 0, e2f_th = 0, e2f_done = 0;
+/* ═══ OG0 (29.10.2026, dev/og — memory research_2026_10_29_open_gate/SYNTEZA.md) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
+ * 6804 0x0F5C02FE, 7,40 fps, RAW 5936×3930) a „anamorphic fullres“ (13, 0x0EEE011B, 15,00 fps, RAW 2080×3820) — v archivu logu 0 mereni.
+ * Meri: fps (jadro, stin casovacu), geometrii (shamem stin), RAW buffer ML (raw_info: adresa, rozmery, roztec; > 13,5 MB ⇒ raw.c fio_malloc SRM 0x2727000),
+ * ch4 (bezi, ukazatel, 04410, xb/yb), PODIL casu, kdy ch4 bezi (1 vzorek/tik 1..5 s; predikce 96 % / 92 %), RYCHLOST zapisu ch4 (ukazatel +0x08 pred/po ~1 ms
+ * cekani, max 8×; predikce 314 800 / 226 900 B/ms = roztec / doba radku) a zivost RAW (hash 64 slov po 4 s). NIC NEZAPISUJE do HW ani RAM (cteni EDMAC ch4
+ * C0F044xx = mimo zamcene bloky; stin shamem). Hradlo: LV ds 1, cpi 12/13, ne REC, ne ML menu, ne po vypinaci; 1 s klid, 1..5 s vzorky ⇒ 2 radky „OG0“
+ * do BOOTFIX (fio_ok); max 2 zaznamy na rezim za zapnuti. */
+/* ═══ ZB1 (FX673, user FX671: v 1x3 5.7K pri zoomu ~1 s „velke pruhledne ML listy nahore a dole“, mozna i jinde) — PASIVNI recon, jen s debug kitem.
+ * Kandidati [K]: (a) vychozi movie cropmarks jadra (Outside frame Dim = index 3 COLOR_TRANSPARENT_BLACK, v zrcadle bvram priznak 0x80; GD1 [M] cm 4 = Dim) se starym
+ * obdelnikem 1x3 z lvfix_gd_rect, dokud mlv_lite refresh_cropmarks neprepocita (v x5 s RAW is_zoom_mode_so_no_zebras = 0 ⇒ cropmarks se kresli i v zoomu);
+ * (b) ML info listy (lens.c should_draw_bottom_bar = 1, kdyz je Canon brana zavrena). Po kazde zmene lv_dispsize (LV, mimo REC / menu) 25 vzorku po 100 ms:
+ * BMP index v x 360 na y 12 / 70 / 410 / 470 + nibble (1 zrcadlo 0x80 na y 70, 2 na y 410, 4 Canon brana zavrena, 8 obdelnik movie cropmarks nastaven).
+ * 1 radek „ZB1“ do BOOTFIX za prechod (max 8 za zapnuti). Jen cteni RAM (BMP, zrcadlo, promenne jadra); nic nekresli, po vypinaci nic. */
+#define ZB1_N 25u
+static uint32_t zb1_ds = 0, zb1_from = 0, zb1_to = 0, zb1_k = 0, zb1_act = 0, zb1_lines = 0, zb1_edges = 0, zb1_s[ZB1_N][2];
+static int zb1_y1 = -1, zb1_y2 = -1;
+/* ═══ X0 (29.10.2026, memory research_2026_10_29_uhd/IMPLEMENTACE.md; research_2026_10_17_4k §4) — PASIVNI recon sirsiho / vyssiho CENTER_Z (crop_rec crop_czw 1 UHD / 2 4K / 3 3K vys.) ═══
+ * Otazka: dava senzor v x5 platna data za sl. 3744 (UHD W 4000, 4K W 4256) a za r. 1896 (3K vys. 1980 r.)? Nikdo sirsi x5 nez 3744 nezkousel.
+ * Sonda cte Canon RAW (MEM 0x25F1C+0x34, necache alias) 2× na tez adrese: baseline 3 s a vzorek 28 s po startu varianty (zivost ≥ 25 s): stredni uroven pasem po 64 sl.
+ * na 4 radcich (15/40/65/90 % vysky, sude r.) a pasem po 32 r. ve 3 svislych pruzich po 64 px (L sl. 160, stred, P = W − 96). + geometrie, fps (CZ8 STOP x5), ch4 pri STOP,
+ * slurp po STOP, citac zapisu IN-A/okna crop_rec. NIC nezapisuje do HW ani RAM jinych modulu; radky do BOOTFIX jen pres fio_ok. Jednou za zapnuti na variantu.
+ * Hradlo: LV x5 (ds 5), crop_preset_index 5, crop_czw 1..3, ne REC, ne ML menu, ne po vypinaci. ~100 k px necache cteni ≈ 10–20 ms v rl_task (2× na variantu). */
+#define X0_NR 4u
+#define X0_NB 68u
+#define X0_NV 64u
+static uint16_t x0_cb[2][X0_NR][X0_NB], x0_rb[2][3][X0_NV];   /* [vzorek][radek][pasmo 64 sl.], [vzorek][pruh][pasmo 32 r.] */
+static uint32_t x0_st = 0, x0_t0 = 0, x0_var = 0, x0_done = 0, x0_n8[2], x0_ms[2], x0_hn[2], x0_base = 0;
 static volatile uint32_t apo_logged = 0, apo_log_t = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t hm_sw_t = 0, hm_sw_last = 0, hm_n = 0, hm_logged = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t hw_bad_t = 0;   /* UK8: z rozdelene deklarace lvfix */
@@ -2130,21 +2163,21 @@ static void dg1_log(uint32_t now)   /* UK8 C3: FX279 DG1 (driv inline v rl_task)
 static void rls_step(int rec, uint32_t now)
 {
     static int was = 0; static uint32_t t0 = 0, t_recend = 0;
-    if (rec && !was && !rl_state) {
-        t0 = now; rl_state = 1;
+    if (rec && !was && !(*lvdbg_lvd->rl_state)) {
+        t0 = now; (*lvdbg_lvd->rl_state) = 1;
         lvr_ev(LVFIX_EV_LVR_START | LVFIX_EV_F_REC, now);
     }
-    if (was && !rec) { t_recend = now; if (rl_state) lvr_ev(LVFIX_EV_LVR_RECEND, now); }
+    if (was && !rec) { t_recend = now; if ((*lvdbg_lvd->rl_state)) lvr_ev(LVFIX_EV_LVR_RECEND, now); }
     was = rec;
-    if (!rl_state) return;
-    if (rl_state == 2) {   /* PL67: zapis LVR nikdy behem REC — az 3 s po konci REC, po obnove FIRE (PL68) a klipu 1x1 po STOPPED (R0) */
-        if (!rec && !pr_state && !r0_hold && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { lvr_ev(LVFIX_EV_LVR_WRITE, now); rl_state = 0; }
+    if (!(*lvdbg_lvd->rl_state)) return;
+    if ((*lvdbg_lvd->rl_state) == 2) {   /* PL67: zapis LVR nikdy behem REC — az 3 s po konci REC, po obnove FIRE (PL68) a klipu 1x1 po STOPPED (R0) */
+        if (!rec && !pr_state && !r0_hold && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { lvr_ev(LVFIX_EV_LVR_WRITE, now); (*lvdbg_lvd->rl_state) = 0; }
         return;
     }
     lvr_ev(LVFIX_EV_LVR_RUN | (rec ? LVFIX_EV_F_REC : 0), now);
     if (now - t0 >= RL_MS || !rec) {
         lvr_ev(LVFIX_EV_LVR_END | (rec ? LVFIX_EV_F_REC : 0), now);
-        rl_state = 2;   /* PL67: jen sber, zapis po REC */
+        (*lvdbg_lvd->rl_state) = 2;   /* PL67: jen sber, zapis po REC */
         if (!rec && !t_recend) t_recend = now;
     }
 }
@@ -2152,6 +2185,7 @@ static void rls_step(int rec, uint32_t now)
 static void x5_sess_log(uint32_t now); static void f10_tick(uint32_t now); static void apo_tick(uint32_t now); static void heapwatch_step(uint32_t now);   /* FL1 D3 (definice nize) */
 static void hm_draw(uint32_t now); static void lvg2_tick(uint32_t now); static void x5d_file(void); static void x5r_tick(uint32_t now);
 static void cz0_tick(uint32_t now); static void og0_tick(uint32_t now); static void cz5_tick(uint32_t now); static int ttlm_pre(void); static void ttlm_post(uint32_t t_end, int sz);
+static void x0_tick(uint32_t now); static void ob_tick(uint32_t now); static void fx297_tick(uint32_t now); static void zb1_tick(uint32_t now); static void cz8_stop(void);   /* FL1 D7 */
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
@@ -2182,6 +2216,10 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_OG0:     og0_tick(now); break;
     case LVFIX_EV_CZ5:     cz5_tick(now); break;
     case LVFIX_EV_RLS:     rls_step((ev & LVFIX_EV_F_REC) ? 1 : 0, now); break;
+    case LVFIX_EV_X0:      x0_tick(now); break;            /* FL1 D7: recon X0 / OB / E2 / ZB1 (m0_tick, a1_ticks) */
+    case LVFIX_EV_OB:      ob_tick(now); break;
+    case LVFIX_EV_FX297:   fx297_tick(now); break;
+    case LVFIX_EV_ZB1:     zb1_tick(now); break;
     }
 }
 static void x5_out1_hash(int k)
@@ -2663,6 +2701,190 @@ static void lvg2_tick(uint32_t now)   /* LVG2: viz komentar u deklarace (log-onl
     }
     addr_last = a; hash_last = h;
 }
+static void cz8_stop(void)   /* CZ8 pasivne (3 cteni): ch4 pri STOP x5 i v nativu + cas STOP pro slurp; CZ9 zaznam okna po STOP (kit pres LVFIX_LOG_CZ8) */
+{
+    {   uint32_t k = cz8_n++ & 15u, cb = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu;   /* CZ8 pasivne (3 cteni): ch4 pri STOP i v nativu + cas STOP pro slurp */
+        cz8_so[k] = (int32_t)((MEM(0xC0F04408u) & 0x1FFFFFFFu) - cb); if (MEM(0xC0F04400u) & 1u) cz8_run |= 1u << k; else cz8_run &= ~(1u << k);
+        { cz9_t *e = &cz9_r[(k + 1u) & 15u]; e->ss = 0; e->la = 0; e->st = 0; e->eo = 0; e->rd = 0; e->sl = 0; e->c4 = cz8_so[k]; }   /* CZ9: zaznam okna po tomto STOP (index cz8_n) */
+        cz8_tstop = (uint32_t)get_us_clock(); }
+}
+static void fx297_put(const char *b)
+{
+    if (fx297_nlog >= 40u || RECORDING || fx_pwr_ev) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    fx297_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
+}
+static void fx297_tick(uint32_t now)   /* rl_task (a1_ticks) */
+{
+    if (fx_pwr_ev) return;
+    static char b[440];
+    if (e2f_ep != e2f_epl) { e2f_epl = e2f_ep; e2f_fire = lvfix_on ? 1u : 0u; e2f_th = 0; e2f_done = 0; }   /* nova epocha: rezim v 1. tiku */
+    if (e2f_ep && !e2f_done) {
+        const uint32_t tu = (uint32_t)get_us_clock(), el = (tu - e2f_t0) / 1000u;
+        if (!e2f_fire) e2f_done = 1;
+        else {
+            if (!e2f_th && fire_healthy()) e2f_th = el + 1u;
+            if ((e2f_th && e2f_f6) || el > 8000u || tu - e2f_tl > 120000u) {   /* hotovo / strop 8 s / epocha skoncila */
+                e2f_done = 1;
+                snprintf(b, sizeof(b), "t=%d FX297 E2 FIRE epocha %d: 1. plny %d ms (snimek %d), 3 plne v rade %d ms, 6 v rade %d ms (snimek %d), 1. zdravy %d ms | snimku %d za %d ms | 6804 %x\n",
+                         (int)now, (int)e2f_ep, e2f_f1 ? (int)e2f_f1 - 1 : -1, (int)e2f_n1, e2f_f3 ? (int)e2f_f3 - 1 : -1, e2f_f6 ? (int)e2f_f6 - 1 : -1, (int)e2f_n6,
+                         e2f_th ? (int)e2f_th - 1 : -1, (int)e2f_nfr, (int)el, (unsigned)shamem_read(0xC0F06804u));
+                fx297_put(b);
+            }
+        }
+    }
+}
+/* ═══ X5T (FX153) — reference STOP list x5 i v nativu, vypis osy, okna haku 1 s (RO / HEADERROR ISR / DeadLine) — jeden volny slot postupne ═══ */
+static void a1o_stopset(void)   /* jako x5a1_prep: STOP list x5 = 0xFF95FD6C s obsahem x1 0xFF95C360 (12 dvojic) [K FX152] — jinak bez reference */
+{
+    uint32_t q5 = x5r_ptr(0x32958u), same = 0;
+    if (q5 == 0xFF95FD6Cu) { same = 1; for (uint32_t k = 0; k < 24u; k++) if (MEM(q5 + 4u * k) != MEM(0xFF95C360u + 4u * k)) { same = 0; break; } if (same && MEM(q5 + 96u) != 0xFFFFFFFFu) same = 0; }
+    x5a1_stop = same ? q5 : 0u;
+}
+static void ob_tick(uint32_t now)
+{
+    static uint32_t done = 0, nlog = 0;
+    const int x0 = (X5_X0(x5_act()) || X5_X0H(x5_act())) ? 1 : 0;   /* X0F2: + X0 Full (OB posun CROP_X0_TOP); X0F4: + X0 Half */
+    if (fx_pwr_ev || !lv || (!x0 && ((x5_act() != 1643u && x5_act() != 1649u) || !&crop_x5_rec || crop_x5_rec != ((3264 << 16) | 1836)))) { done = 0; return; }   /* FX311: + K9 */
+    if (done || nlog >= 10u || LV_PAUSED || RECORDING || r0_hold || gui_menu_shown() || a1a_st != A1A_ON || e3_done < 48u || !raw_info.buffer) return;
+    done = 1u; nlog++;
+    const int ay1 = raw_info.active_area.y1, ax1 = raw_info.active_area.x1;
+    const int top = ob_mean(0, 10, 200, 3200, 100), img = ob_mean(ay1 + 100, ay1 + 110, 200, 3200, 100), lob = ob_mean(ay1 + 100, ay1 + 300, 16, ax1 > 32 ? ax1 - 16 : 16, 8);
+    const uint32_t op = *(volatile uint32_t *)0x2D1D4u; uint16_t oi[6] = { 0 };
+    if (op >= 0x1000u && op < 0x20000000u && !(op & 1u)) for (int k = 0; k < 6; k++) oi[k] = *(volatile uint16_t *)(op + 2u * (uint32_t)k);
+    static char b[560];   /* FX319: + HEAD1 */
+    int n = snprintf(b, sizeof(b), "t=%d FX302 R4 OB %s: topskip paka %d aplikovano %d | 6800 %x 6804 %x | FX319 HEAD1 paka %d akt %d 7050 %x (zapsano %d zpet %d vynech %d) | RAW %dx%d active y1 %d x1 %d y2 %d | cerna ML %d levy OB %d | RAW r. 0..9 %d obraz %d | ObInteg %d %d %d %d %d %d (priznak %x) | a1 r0 %d | mlv_lite zaznam %dx%d @ %d,%d\n",
+                     (int)now, LVFIX_BUILD, x0 ? (&crop_x0_top_ap ? (X5_4K(x5_act()) ? CROP_X0_TOP4K : CROP_X0_TOP) : -1) : &crop_33k_top ? crop_33k_top : -1, x0 ? (&crop_x0_top_ap ? crop_x0_top_ap : -1) : &crop_33k_top_ap ? crop_33k_top_ap : -1, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
+                     &crop_33k_h1 ? crop_33k_h1 : -1, &crop_h1_cur ? crop_h1_cur : -1, (unsigned)shamem_read(0xC0F07050u), &crop_h1_set ? crop_h1_set : -1, &crop_h1_back ? crop_h1_back : -1, &crop_h1_skip ? crop_h1_skip : -1,
+                     raw_info.width, raw_info.height, ay1, ax1, raw_info.active_area.y2, raw_info.black_level, lob, top, img,
+                     (int)oi[0], (int)oi[1], (int)oi[2], (int)oi[3], (int)oi[4], (int)oi[5], (unsigned)*(volatile uint32_t *)0x2D1C8u, (int)x5a1_r0,
+                     &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1);
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
+static void zb1_put(uint32_t now)
+{
+    if (zb1_lines >= 8u || !(*lvdbg_lvd->fio_ok)()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    zb1_lines++;
+    static char b[700]; int n = snprintf(b, sizeof(b), "t=%d ZB1 (%s) zoom %d -> %d (prechod %d) | crop_preset %d lvfix_on %d x5_act %d | GD %d cropmarks cfg %x rect y %d..%d | RAW %d | ZM1 %d | vzorky po 100 ms (y12 y70 y410 y470 + 1 m70 2 m410 4 brana 8 rect):",
+                         (int)now, LVFIX_BUILD, (int)zb1_from, (int)zb1_to, (int)zb1_edges, &crop_preset_index ? crop_preset_index : -1, (int)lvfix_on, (int)x5_act(),
+                         get_global_draw(), kib_cropmarks_cfg(), zb1_y1, zb1_y2, raw_lv_is_enabled(), &lvinfo_zoom_hide ? lvinfo_zoom_hide : -1);   /* 14 konverzi = 14 argumentu; FX682 ZM1 */
+    for (uint32_t i = 0; i < zb1_k && n < (int)sizeof(b) - 16; i++) n += snprintf(b + n, sizeof(b) - n, " %08x%x", (unsigned)zb1_s[i][0], (unsigned)zb1_s[i][1]);
+    if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+    b[n++] = '\n';
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
+static void zb1_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
+{
+    if (!lvfix_dbgkit || fx_pwr_ev) return;
+    const uint32_t ds = (uint32_t)lv_dispsize;
+    const int ok = lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && display_is_on();
+    if (!ok) { if (zb1_act) { zb1_put(now); zb1_act = 0; } zb1_ds = 0; return; }   /* zmena zoomu pod menu / pauzou se nepocita */
+    if (zb1_ds && ds != zb1_ds) {   /* novy prechod zoomu */
+        if (zb1_act) zb1_put(now);
+        zb1_edges++; zb1_from = zb1_ds; zb1_to = ds; zb1_k = 0; zb1_y1 = zb1_y2 = -1; zb1_act = 1;
+    }
+    zb1_ds = ds;
+    if (!zb1_act) return;
+    {   const uint8_t *m = get_bvram_mirror();
+        const uint32_t px = ((uint32_t)bmp_getpixel(360, 12) << 24) | ((uint32_t)bmp_getpixel(360, 70) << 16) | ((uint32_t)bmp_getpixel(360, 410) << 8) | (uint32_t)bmp_getpixel(360, 470);
+        uint32_t fl = 0;
+        if (m && (m[360 + 70 * BMPPITCH] & 0x80u)) fl |= 1u;
+        if (m && (m[360 + 410 * BMPPITCH] & 0x80u)) fl |= 2u;
+        if (canon_gui_front_buffer_disabled()) fl |= 4u;
+        {   int x1, x2, y1, y2; if (get_movie_cropmarks_rect(&x1, &x2, &y1, &y2)) { fl |= 8u; if (zb1_y1 < 0) { zb1_y1 = y1; zb1_y2 = y2; } } }
+        zb1_s[zb1_k][0] = px; zb1_s[zb1_k][1] = fl; zb1_k++;
+    }
+    if (zb1_k >= ZB1_N) { zb1_put(now); zb1_act = 0; }
+}
+static void x0_sample(uint32_t k, uint32_t base, uint32_t pitch, uint32_t w, uint32_t h)
+{
+    const uint32_t nb = w / 64u;
+    for (uint32_t i = 0; i < X0_NR; i++) {
+        const uint32_t r = (h * (15u + 25u * i) / 100u) & ~1u;
+        for (uint32_t b = 0; b < X0_NB; b++) {
+            uint32_t s = 0;
+            if (b < nb) for (uint32_t j = 0; j < 8u; j++) s += x0_blk(base + r * pitch + (b * 8u + j) * 14u);
+            x0_cb[k][i][b] = (uint16_t)(b < nb ? s / 64u : 0u);
+        }
+    }
+    const uint32_t cx[3] = { 160u, (w / 2u - 32u) & ~7u, (w - 96u) & ~7u };
+    for (uint32_t p = 0; p < 3u; p++)
+        for (uint32_t v = 0; v < X0_NV; v++) {
+            uint32_t s = 0, n = 0;
+            for (uint32_t rr = v * 32u; rr < v * 32u + 32u && rr < h; rr += 4u) { for (uint32_t j = 0; j < 8u; j++) s += x0_blk(base + rr * pitch + (cx[p] / 8u + j) * 14u); n += 64u; }
+            x0_rb[k][p][v] = (uint16_t)(n ? s / n : 0u);
+        }
+    x0_n8[k] = cz8_n; x0_ms[k] = (uint32_t)get_ms_clock(); x0_hn[k] = &crop_czw_n ? (uint32_t)crop_czw_n : 0u;
+}
+static void x0_tick(uint32_t now)   /* rl_task (m0_tick) */
+{
+    const int var = &crop_czw ? crop_czw : 0;
+    const int on = lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 5 && &crop_preset_index && crop_preset_index == 5 && var >= 1 && var <= 3;
+    if (!on || (uint32_t)var != x0_var) { x0_st = 0; x0_var = on ? (uint32_t)var : 0u; return; }
+    if (x0_done & (1u << var)) return;
+    const uint32_t base = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu, pitch = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u;
+    const uint32_t w = (int)raw_info.width > 0 ? (uint32_t)raw_info.width : 0u, h = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u;
+    const int geo_ok = base >= 0x00100000u && base + pitch * h < 0x1F000000u && w >= 1024u && w / 64u <= X0_NB && h >= 512u && h <= X0_NV * 32u && pitch >= w * 14u / 8u && pitch < 8000u;
+    if (!x0_st) { x0_st = 1; x0_t0 = now ? now : 1u; if (!x5a1_stop) a1o_stopset(); return; }   /* CZ8 citac STOP x5 i v nativu (jako tester FX153; Centre s x5a1_stop [M FX350/353]) */
+    if (x0_st == 1u && now - x0_t0 >= 3000u) { if (!geo_ok) { x0_done |= 1u << var; return; } x0_base = base; x0_sample(0, base, pitch, w, h); x0_st = 2; return; }
+    if (x0_st != 2u || now - x0_t0 < 28000u) return;
+    if (!geo_ok || base != x0_base) { x0_st = 0; return; }   /* zivost jen na TEZE adrese — novy buffer ⇒ znovu od baseline */
+    x0_sample(1, base, pitch, w, h);
+    x0_st = 3; x0_done |= 1u << var;
+    if (!(*lvdbg_lvd->fio_ok)()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    static char b[1400]; int n;
+    const uint32_t nb = w / 64u, dt = x0_ms[1] - x0_ms[0], fr = x0_n8[1] - x0_n8[0];
+    /* oblasti: OB = pasma 0..1 (sl. 0..127, levy OB 0..145); stara = pasma uvnitr sl. 192..3711 (cteni CENTER_Z 3744); nova = sl. ≥ 3744 (UHD/4K) */
+    uint32_t ob = 0, so = 0, no = 0, sn = 0, nn = 0, lo_ = 0, ln = 0, nob = 0;
+    for (uint32_t i = 0; i < X0_NR; i++) for (uint32_t bb = 0; bb < nb; bb++) {
+        const uint32_t a = x0_cb[0][i][bb], c = x0_cb[1][i][bb], d = a > c ? a - c : c - a, thr = (a / 50u > 16u) ? a / 50u : 16u;
+        if (bb < 2u) { ob += c; nob++; }
+        else if (bb >= 3u && bb * 64u + 64u <= 3712u) { so += c; no++; if (d > thr) lo_++; }
+        else if (bb * 64u >= 3744u) { sn += c; nn++; if (d > thr) ln++; }
+    }
+    ob = nob ? ob / nob : 0u; so = no ? so / no : 0u; sn = nn ? sn / nn : 0u;
+    /* svisle: pasma 32 r. v pruhu stred — stara oblast r. < 1888 (33K 1896), nova ≥ 1888 (3K vys.) */
+    uint32_t vo = 0, vno = 0, vl = 0, vn = 0, vnn = 0, vln = 0;
+    for (uint32_t v = 0; v < X0_NV && v * 32u + 32u <= h; v++) {
+        const uint32_t a = x0_rb[0][1][v], c = x0_rb[1][1][v], d = a > c ? a - c : c - a, thr = (a / 50u > 16u) ? a / 50u : 16u;
+        if (v >= 3u && v * 32u + 32u <= 1888u) { vo += c; vno++; if (d > thr) vl++; } else if (v * 32u >= 1888u) { vn += c; vnn++; if (d > thr) vln++; }
+    }
+    vo = vno ? vo / vno : 0u; vn = vnn ? vn / vnn : 0u;
+    static const char *const vnm[4] = { "-", "UHD", "4K", "3K vys." };
+    const int fps100 = (dt && fr < 40000u) ? (int)(fr * 100000u / dt) : -1;   /* 32 b (bez __aeabi_uldivmod) */
+    n = snprintf(b, sizeof(b), "t=%d X0 %s (%s) czw %d req %d ina %d hak %d | geo 6800 %x 6804 %x 6008 %x 6014 %x 713C %x 7150 %x 08184 %x 38024 %x 383D4 %x 383DC %x | raw %dx%d pitch %d akt %d,%d..%d,%d buf %x | ch4 04410 %x | mlv_lite %dx%d @ %d,%d | fps x100 %d (%d sn / %d ms)\n",
+                 (int)now, vnm[var & 3], LVFIX_BUILD, var, &crop_czw_req ? crop_czw_req : -1, &crop_czw_ina ? (int)crop_czw_ina : -1, (int)(x0_hn[1] - x0_hn[0]),
+                 (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F0713Cu),
+                 (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu),
+                 (int)w, (int)h, (int)pitch, (int)raw_info.active_area.x1, (int)raw_info.active_area.y1, (int)raw_info.active_area.x2, (int)raw_info.active_area.y2, (unsigned)base, (unsigned)MEM(0xC0F04410u),
+                 &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1, fps100, (int)fr, (int)dt);
+    n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n);
+    n = snprintf(b, sizeof(b), "t=%d X0 %s VERDIKT: OB %d | stara sl. 192..3711 %d (zive %d/%d) | NOVA sl. >= 3744 %d (zive %d/%d) | svisle stara r. 96..1887 %d (zive %d/%d) | NOVA r. >= 1888 %d (zive %d/%d) | ch4 pri STOP:",
+                 (int)now, vnm[var & 3], (int)ob, (int)so, (int)lo_, (int)no, (int)sn, (int)ln, (int)nn, (int)vo, (int)vl, (int)vno, (int)vn, (int)vln, (int)vnn);
+    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (cz8_n - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)cz8_so[q], (cz8_run >> q) & 1u ? "b" : ""); }
+    n += snprintf(b + n, sizeof(b) - n, " (cely snimek %d) | slurp po STOP us:", (int)(pitch * h));
+    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)cz8_dt[q]); }
+    if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    FIO_WriteFile(f, b, (size_t)n);
+    for (uint32_t i = 0; i < X0_NR; i++) {   /* 1 radek na radek RAW: pasma 64 sl. baseline/vzorek */
+        n = snprintf(b, sizeof(b), "t=%d X0 %s pasma sl. r %d (64 px, baseline/28 s):", (int)now, vnm[var & 3], (int)((h * (15u + 25u * i) / 100u) & ~1u));
+        for (uint32_t bb = 0; bb < nb && n < (int)sizeof(b) - 16; bb++) n += snprintf(b + n, sizeof(b) - n, " %d/%d", (int)x0_cb[0][i][bb], (int)x0_cb[1][i][bb]);
+        if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+        FIO_WriteFile(f, b, (size_t)n);
+    }
+    {   static const char *const pn[3] = { "L sl. 160", "stred", "P sl. W-96" };
+        for (uint32_t p = 0; p < 3u; p++) {
+            n = snprintf(b, sizeof(b), "t=%d X0 %s pasma r. %s (32 r., baseline/28 s):", (int)now, vnm[var & 3], pn[p]);
+            for (uint32_t v = 0; v < X0_NV && v * 32u < h && n < (int)sizeof(b) - 16; v++) n += snprintf(b + n, sizeof(b) - n, " %d/%d", (int)x0_rb[0][p][v], (int)x0_rb[1][p][v]);
+            if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+            FIO_WriteFile(f, b, (size_t)n);
+        } }
+    FIO_CloseFile(f);
+}
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
@@ -2677,6 +2899,7 @@ static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: h
 {
     switch (kind) {
     case LVFIX_LOG_TTLM: if (!a0) ttlm_pre(); else ttlm_post(a1, (int)a2); break;   /* FX446 (mlv_lite compress_task) */
+    case LVFIX_LOG_CZ8:  cz8_stop(); break;   /* STOP list x5 (sw_stop_wait) */
     }
 }
 void tk2_tick(uint32_t now, int (*fok)(void), const volatile uint32_t *pwr);   /* TK2 (lvdbg_tk2.c): ulohy a CPU za LV i za REC */

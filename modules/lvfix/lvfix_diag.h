@@ -44,6 +44,7 @@ struct lvfix_diag_hooks {
 };
 enum {   /* druhy hooks.log (v3) */
     LVFIX_LOG_TTLM = 1,   /* FX446: a0 0 = pred kompresi (compress_task), 1 = po ni (a1 = konec TTL us, a2 = vysledek komprese) */
+    LVFIX_LOG_CZ8,        /* CZ8/CZ9: STOP list x5 (sw_stop_wait, horka cesta) — kit cte ch4 pri STOP a cas STOPu (jen RAM / MMIO EDMAC ch4) */
 };
 enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */
@@ -57,6 +58,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_X5SESS, LVFIX_EV_F10, LVFIX_EV_APO, LVFIX_EV_HEAPW, LVFIX_EV_HM, LVFIX_EV_LVG2,               /* FL1 D3: FX168, FX171, APO2, PL37 haldy, CL2 HANG/HM2, LVG2 (ctl_task) */
     LVFIX_EV_X5D, LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* FL1 D3: recon m0_tick X5T16 osa, X5T2b, CZ0, OG0, CZ5 */
     LVFIX_EV_RLS,                                                                                      /* FL1 D3: konec kazdeho tiku rl_task (F_REC = bezi REC) — automat rl_state REC logu LVR v kitu */
+    LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* FL1 D7: recon X0 (UHD/4K/3K), FX302 R4 OB, FX297 E2, ZB1 (m0_tick / a1_ticks) */
     LVFIX_EV_F_REC = 0x100,
 };
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */

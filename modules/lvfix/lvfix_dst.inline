@@ -13,3 +13,5 @@ hl_c
 x0_r0
 x5_out_eff
 x5_full
+decl_gate
+fire_healthy

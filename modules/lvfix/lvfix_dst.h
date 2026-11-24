@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x093ec4c5u
-#define LVFIX_DST_N 929
+#define LVFIX_DST_HASH 0x0b9f1f88u
+#define LVFIX_DST_N 943
 struct lvfix_dst {
     uint32_t (*a1a_lkill);
     uint32_t (*a1a_lv)[16];
@@ -121,6 +121,7 @@ struct lvfix_dst {
     volatile uint32_t (*cz8_n);
     volatile uint32_t (*cz8_run);
     volatile int32_t (*cz8_so)[16];
+    volatile uint32_t (*cz8_tstop);
     cz9_t (*cz9_r)[16];
     uint32_t (*d4_c08)[48];
     uint32_t (*d4_c13)[48];
@@ -184,6 +185,15 @@ struct lvfix_dst {
     volatile uint32_t (*e2_src);
     volatile uint32_t (*e2_state);
     volatile uint32_t (*e2_t0);
+    volatile uint32_t (*e2f_ep);
+    volatile uint32_t (*e2f_f1);
+    volatile uint32_t (*e2f_f3);
+    volatile uint32_t (*e2f_f6);
+    volatile uint32_t (*e2f_n1);
+    volatile uint32_t (*e2f_n6);
+    volatile uint32_t (*e2f_nfr);
+    volatile uint32_t (*e2f_t0);
+    volatile uint32_t (*e2f_tl);
     volatile uint32_t (*e32_n);
     uint32_t (*e32_p)[24];
     uint32_t (*e32_run)[24];
@@ -575,6 +585,7 @@ struct lvfix_dst {
     volatile uint32_t (*pset_subn)[9];
     const uint32_t (*pya_A)[5];
     const uint32_t (*pya_B)[5];
+    volatile uint32_t (*pyr_bad_s);
     volatile uint32_t (*pyr_rep_s);
     volatile uint32_t (*r0_b)[4];
     volatile uint32_t (*r0_blk_n);
@@ -795,6 +806,7 @@ struct lvfix_dst {
     volatile uint32_t (*win_on);
     volatile uint32_t (*win_t0);
     wl_t (*wl_cur);
+    uint32_t (*x0_blk)(uint32_t a);
     volatile uint32_t (*x4_sub)[4];
     volatile uint32_t (*x5_aw_l);
     volatile uint32_t (*x5_aw_r);
@@ -830,6 +842,8 @@ struct lvfix_dst {
     volatile uint32_t (*x5_wsub);
     volatile uint32_t (*x5_wt);
     volatile uint32_t (*x5a1_on);
+    volatile int32_t (*x5a1_r0);
+    volatile uint32_t (*x5a1_stop);
     volatile uint32_t (*x5a1_wt);
     volatile uint32_t (*x5ab_bad);
     volatile uint32_t (*x5ab_n);

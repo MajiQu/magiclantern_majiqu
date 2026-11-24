@@ -113,6 +113,7 @@ cz8_dt
 cz8_n
 cz8_run
 cz8_so
+cz8_tstop
 cz9_r
 d4_c08
 d4_c13
@@ -176,6 +177,15 @@ e2_rows_after
 e2_src
 e2_state
 e2_t0
+e2f_ep
+e2f_f1
+e2f_f3
+e2f_f6
+e2f_n1
+e2f_n6
+e2f_nfr
+e2f_t0
+e2f_tl
 e32_n
 e32_p
 e32_run
@@ -567,6 +577,7 @@ pset_reg
 pset_subn
 pya_A
 pya_B
+pyr_bad_s
 pyr_rep_s
 r0_b
 r0_blk_n
@@ -787,6 +798,7 @@ wd_n
 win_on
 win_t0
 wl_cur
+x0_blk
 x4_sub
 x5_aw_l
 x5_aw_r
@@ -822,6 +834,8 @@ x5_wm
 x5_wsub
 x5_wt
 x5a1_on
+x5a1_r0
+x5a1_stop
 x5a1_wt
 x5ab_bad
 x5ab_n
