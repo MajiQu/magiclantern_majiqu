@@ -244,7 +244,7 @@ static const struct hw_geo * volatile hg = &hg_13;
 #define hw_nat (hg->kind == LVM_NAT)
 #define PL_HW_ON (lvfix_on || hw_nat || x5a1_on)
 /* X5Q (FX150R): ply_hook (zprava developu snimku n) jen zaznamena adresy urovni + citac + cas a pri x5g_arm == 2 probudi ulohu testeru (zadny zapis) */
-static volatile uint32_t x5g_arm = 0, x5g_t = 0;
+static volatile uint32_t x5g_arm = 0;
 static void *x5g_sem = 0;
 static inline uint32_t tb_80(void)   { return hg->pad(LGP_80); }      /* pad IN-A (H) */
 static inline uint32_t tb_88(void)   { return hg->pad(LGP_88); }
@@ -1441,7 +1441,7 @@ static inline void x5pr_put(uint32_t typ, uint32_t sel, uint32_t set) { uint32_t
 static volatile uint32_t x5_sl_n = 0, x5_sl_ign = 0, x5_dev_mv = 0;
 /* X5L1v (FX148, research_2026_10_14_3k3_nahled/R5_V_CHROMA.md [E+M]): SUSAN-0 „dalsi uroven“ slotu L1 = L2 196×824 (+0x17C z cerstveho slotu Canonu).
  * Jen pri initu (x5_ssd_hook — B1458: zapis sady za behu zabije develop). CZ1: varianty V0/V1 testeru (x5_vnx 1/2) pryc — archiv diag-archiv-2026-11-16. */
-static volatile uint32_t x5_vnx_rb[2], x5_vnx_o17c = 0x00200020u, x5_vnx_have = 0;
+static volatile uint32_t x5_vnx_o17c = 0x00200020u, x5_vnx_have = 0;
 static volatile uint32_t x5_iw = 0;   /* CZ3: sada, se kterou se naposledy inicializovala cesta x5 (0 = nativ) — cerny start 3.5K az po initu se sadou */
 static void x5_sslt(uint32_t *regs, uint32_t *stack)
 {
@@ -1494,7 +1494,7 @@ static void x5d_poll(void) { uint32_t st = MEM(X5D_EK + 0x38u); if (st != x5d_ek
 #define X5K_E8 0xC0F04A08u
 static volatile uint32_t x5k_rty = 0;   /* x5k_rty: opakovat kick jen s overenym detektorem (X3) */
 static const uint32_t x5k_delay = 3000u;   /* UK24: konstanta (X5AT pryc az s U8) */
-static volatile uint32_t x5k_pend = 0, x5k_arm = 0, x5k_nost = 0, x5k_lat = 0, x5k_latmax = 0;
+static volatile uint32_t x5k_pend = 0, x5k_arm = 0, x5k_lat = 0, x5k_latmax = 0;
 static void *x5k_sem = 0;
 static void x5k_cb(int last_expiry, void *priv) { (void)last_expiry; (void)priv; if (x5k_sem) give_semaphore(x5k_sem); }
 static int x5d_done(int a, int b, int c, int d)   /* bunka (vstup 2, stav 3); bezi v uloze stage (tamtez odkud Canon vola start) */
@@ -1600,7 +1600,7 @@ static void x5k_task(void)   /* X5AT */
             if (!st) { if (!x5k_rty) { att++; break; } }   /* bez overeneho detektoru: 1 kick, uspech = R done */
         }
         
-        if (st) { if (x5k_lat > x5k_latmax) x5k_latmax = x5k_lat; } else x5k_nost++;
+        if (st) { if (x5k_lat > x5k_latmax) x5k_latmax = x5k_lat; }
         x5k_pend = 0;
     }
 }
@@ -1649,7 +1649,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_v1 = 0;
  * a1_tap = hodnota odbocky C0F37014 v a1 (0 = puvodni G1; 0x10 CCD, 0x12 DEFCORRE, 0x04 SHADE, 0x08 HIVSHD — SetRawType FF33B07C [K]). Obe vychozi 0, jen tester. */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_tap = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) a1_p = 0;
-static volatile uint32_t a1p_on = 0, a1p_bad = 0, a1p_pre[3], a1p_pon[3], a1p_prst[3];   /* FX165: readback zvlast pri 1. zapisu (pon) a pri navratu (prst) — FX164B post prepsal navratem */
+static volatile uint32_t a1p_on = 0, a1p_bad = 0, a1p_pre[3];   /* FX165: readback zvlast pri 1. zapisu (pon) a pri navratu (prst) — FX164B post prepsal navratem */
 static const uint32_t a1p_reg[3] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u };
 static inline void a1p_w(uint32_t r, uint32_t v) { uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u); *(volatile uint32_t *)r = v; if (sb) *(volatile uint32_t *)((r & 0x3FFFFu) | sb) = v; }
 /* FX165 H (memory research_2026_10_15_fx165_hiv SYNTEZA + R1 §3, FX164B_VYSLEDEK [M]: P 399× bez efektu, ch4 kratky i u odbocek 0x04/0x08 ⇒ spolecny nositel vysky = HIV):
@@ -1669,8 +1669,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_h = 0;
 #define A1H_NMAX 1789u   /* CZ10b: velikost alokace / horni mez n = max(3.3K 1733, 3.5K CZ1 1789) — FX207–210 omylem A1H_N35 (1700) ⇒ 3.3K a1h_prep(1733) −5 ⇒ 3.3K bez P+H (jas 0,65×) [M FX209/210] */
 static volatile uint32_t a1h_n = A1H_N;   /* CZ1: radku vlastni V-tabulky / HIV (1733 3.3K, 3.5K A1H_N35 = 1700 od CZ6) — meni jen a1h_prep (a1h_on 0) */
 #define A1H_DESC 0x000329D8u   /* desc V-tabulky ch 0x18 (literal ROM FF494960) [K]; H1st/H2nd maji 0x329AC ⇒ netknute */
-static volatile uint32_t a1h_on = 0, a1h_seen = 0, a1h_notab = 0, a1h_vsub = 0, a1h_amis = 0;
-static volatile uint32_t a1h_src = 0, a1h_csrc = 0, a1h_tab = 0, a1h_mode = 0, a1h_pre84 = 0, a1h_post84 = 0, a1h_rst84 = 0;
+static volatile uint32_t a1h_on = 0, a1h_notab = 0, a1h_vsub = 0;
+static volatile uint32_t a1h_src = 0, a1h_csrc = 0, a1h_tab = 0, a1h_mode = 0, a1h_pre84 = 0;
 static volatile uint32_t a1h_curad = 0, a1h_e1733 = 0, a1h_e1380 = 0, a1h_eoth = 0;
 static uint32_t a1h_desc[11];
 static void *a1h_mem = 0;
@@ -1699,8 +1699,8 @@ extern int __attribute__((weak)) lvplay_takes_play(void);
 #define A1A_STOP 3u
 #define A1A_FAULT 4u
 static volatile uint32_t a1a_st = 0, a1a_kreq = 0, a1a_tk = 0, a1a_why = 0, a1a_non = 0, a1a_nstop = 0, a1a_nkill = 0, a1a_nrec = 0;
-static volatile uint32_t a1a_s8180 = 0, a1a_s8180n = 0;   /* a1a_kreq/tk/kkey: lvfix_keypress (jen priznaky); CZ4 test 3.5K (crop_x5_hiv) pryc v UK24 — crop_rec ho od CZ4 nedefinoval */
-static volatile uint32_t a1s_req = 0, a1s_ok = 0, a1s_wmiss = 0, a1s_rb0 = 0, a1s_rb1 = 0, a1s_end = 0, a1s_tarm = 0, a1s_te = 0, a1s_dl = 0;
+static volatile uint32_t a1a_s8180n = 0;   /* a1a_kreq/tk/kkey: lvfix_keypress (jen priznaky); CZ4 test 3.5K (crop_x5_hiv) pryc v UK24 — crop_rec ho od CZ4 nedefinoval */
+static volatile uint32_t a1s_req = 0, a1s_ok = 0, a1s_wmiss = 0, a1s_rb0 = 0, a1s_rb1 = 0, a1s_end = 0, a1s_tarm = 0, a1s_dl = 0;
 static volatile uint32_t e2_rdab = 0, a1_late = 0, a1_latemax = 0;   /* FX166: RD jeste bezi pri STOP (abort) / latch > 3,5 ms po STOP x5 */
 /* R4a (17.10.; FX227 uzavren [M FX215 Full, FX226 Half: k 2 zaseknuty snimek, k 3 ghosting]): faze „RD kazdy k-ty snimek“ pryc v UK24 (paka r4a_on bez zapisovatele).
  * Zbyle maxima latch / slurp a1 (cte O4L log); citace RD start/dojel (cetl jen log R4a/A0) pryc. */
@@ -1708,7 +1708,7 @@ static volatile uint32_t r4a_latmax = 0, r4a_slmax = 0;
 /* A0 (17.10., research_2026_10_17_nahled_za_rec/DRUHE_DVERE.md, emulace EEKO RawToSsraw [E 0 assertu]): „druhe dvere“ pro nahled za REC — RD a1 na READ CONN 0 + rozbalovac
  * UNPACK24 08070 (08BB8 1, 08074 0x20, 08260 0, 08BC0 1) misto conn 1 + DSUNPACK 08060 (conn 1 = lossless TTL za REC). Recon MIMO REC: v sezeni Half 1637 faze A (dnes) / B
  * (UNPACK24) po 10 s; volba latchnuta 1× za snimek v e2_hookA (a0_fb). FX225 VYP ⇒ paka a0_on, sezeni A/B3 (a0_tick) a vzorky LCD pryc v UK24 (a0_b vzdy 0). */
-static volatile uint32_t a0_b = 0, a0_fb = 0, a0_used = 0, a0_rdmin = 0xFFFFFFFFu, a0_rdmax = 0, a0_rb[5], a0_rbn = 0;
+static volatile uint32_t a0_b = 0, a0_fb = 0, a0_used = 0, a0_rdmin = 0xFFFFFFFFu, a0_rdmax = 0;
 /* A0 B2 (FX217, DRUHE_DVERE „FX216 vysledek + B2/B3“ [K ARM FF3C2F34 RawToSsrawToYuv]): FX216 B1 [M] UNPACK24 data cte (RD 240/240), ale do Shreku nic (rewind 239)
  * ⇒ Canon UNPACK24 zapina crossbar 37070[29:24] = 0x0E (pametovy vstup, konstanta ROM 0xFF9505E4), DSUNPACK 37074[13:8] = 0x0E (nas dnesni recept). B2 = B1 + 37070 pole. */
 static volatile uint32_t a0_37070 = 0, a0_70w = 0, a0_70sv = 0;
@@ -1741,21 +1741,18 @@ static void a1p_ph(uint32_t nx)   /* P (+ H): plocha 37A70/37B8C/37AD0 a HIV 081
     uint32_t want = (a1_p && nx && !RECORDING && !r5_rm) ? 1u : 0u;   /* FX232: REC rezim RAW (PREPARING..STOPPED) ⇒ nativ */
     if (want && a1_h && !(a1h_tab && a1h_mode == a1_h)) { a1h_notab++; want = 0u; }   /* H bez tabulky = nekoherentni sada ⇒ ani P */
     if (want) {
-        if (a1_h) a1h_seen++;
         if (!a1p_on) {
             for (int k = 0; k < 3; k++) a1p_pre[k] = (uint32_t)shamem_read(a1p_reg[k]);
             if (a1p_pre[0] != 0x056303A7u || a1p_pre[1] != 0x056303A7u || a1p_pre[2] != 0x056303A7u) { a1p_bad++; return; }   /* jen z nativu */
             if (a1_h) { a1h_pre84 = (uint32_t)shamem_read(0xC0F08184u); if (a1h_pre84 != 0x563u) { return; } }   /* H jen z nativu 1380 r. */
         }
         for (int k = 0; k < 3; k++) a1p_w(a1p_reg[k], a1_p);
-        if (a1_h) { a1p_w(0xC0F08184u, a1h_n - 1u); if (!a1h_on) a1h_post84 = (uint32_t)shamem_read(0xC0F08184u); a1h_on = 1; }   /* CZ1: 0x6C4 / 0x6FC */
-        if (!a1p_on) for (int k = 0; k < 3; k++) a1p_pon[k] = (uint32_t)shamem_read(a1p_reg[k]);
+        if (a1_h) { a1p_w(0xC0F08184u, a1h_n - 1u); a1h_on = 1; }   /* CZ1: 0x6C4 / 0x6FC */
         a1p_on = 1; 
     } else if (a1p_on) {
         for (int k = 0; k < 3; k++) a1p_w(a1p_reg[k], a1p_pre[k]);
-        if (a1h_on) { a1p_w(0xC0F08184u, 0x563u); a1h_on = 0; a1h_rst84 = (uint32_t)shamem_read(0xC0F08184u); }   /* ⇒ sed hak nesubstituuje ⇒ Canon 1380 r. */
+        if (a1h_on) { a1p_w(0xC0F08184u, 0x563u); a1h_on = 0; }   /* ⇒ sed hak nesubstituuje ⇒ Canon 1380 r. */
         a1p_on = 0; 
-        for (int k = 0; k < 3; k++) a1p_prst[k] = (uint32_t)shamem_read(a1p_reg[k]);
     }
 }
 static void a1p_stop(int nx)   /* ze sw_stop_wait pri STOP listu x5 (x5a1_stop) — synchronne v haku engio (pravidlo 7); nx = dalsi snimek je a1 (stav HW cesty) */
@@ -1772,7 +1769,6 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* FX165: ze sed
     uint32_t sa = regs[1] & ~0x40000000u;
     if (!a1h_on) { a1h_src = sa; a1h_curad = sa; return; }                                                       /* pasivne: posledni Canon V-tabulka */
     if (!a1h_tab || (uint32_t)shamem_read(0xC0F08184u) != a1h_n - 1u) { a1h_curad = sa; return; }      /* koherence 08184 == yb, jinak Canon */
-    if (sa != a1h_csrc) a1h_amis++;                                                                              /* Canon zmenil tabulku (ISO/clona) — radku musi byt 1733 i tak */
     regs[1] = a1h_tab | 0x40000000u; regs[2] = (uint32_t)&a1h_desc[0]; a1h_vsub++; a1h_curad = a1h_tab;
 }
 /* FX160 G8 (memory research_2026_10_14_zuzeni_sirky/SYNTEZA.md §2b): mez developu ~2037 px = vstup jadra; HW skalovac pred nim neni ⇒ vodorovny vyber v nasem
@@ -1780,19 +1776,16 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* FX165: ze sed
  * dalsiho radku) na 5992 B ⇒ IN-A 3424 px i objem cteni beze zmeny; okno developu vybere obraz. Deskriptor: xn 214, xa 14, off2a = off2b = 14, ya = yb = 0,
  * xb 2996, off3 −2996 (+ (krok−1)·5992), yn = radku − 1, off1a = off1b = 0 (model sim_g8.py). Paka vychozi 0, jen kroky testeru; readback 0x0C/10/14/1C/24/28. */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_g8 = 0;
-static volatile uint32_t a1g8_rb[6];
 /* FX161 (vyska_a1 §2/§5): x5a1_rdw 1 = RD radku y2 + 3 + 32 (konec okna + dHW + vyplach) misto vstupu IN-A + 32 (1412) — V624 697, V608 681 ⇒ RD s G8 ~21 ms
  * (a1a nastavuje 1). CZ1: paky testeru a1_8024 / x5_live8024 (IN-A 38024 v kroku a1 / v zive ceste) pryc — archiv diag-archiv-2026-11-16. */
 static volatile uint32_t __attribute__((used, section(".data"))) x5a1_rdw = 0;
 /* FX163 (FX162 [M]: zive y1 30 = SMO FIFO, y1 714 OK): x5_a1sw 1 = v kroku a1 okno nahore (crop_x5_hy1 0 ⇒ y1 30) prepnute ZA BEHU pred branou a1, po a1 zpet na zive
  * x5_hy1 (pred Pause/Resume) — jako Canon posun zoomu x5 (poloha okna se meni za behu, velikost/sada ne). Vychozi 0, jen tester. */
 static volatile uint32_t __attribute__((used, section(".data"))) x5_a1sw = 0;
-static volatile uint32_t a1k_sf = 0;
 #define V1_N 400u
 typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;   /* f: b0..23 sf B (0xFFFFFF = jiny stav) | b24 ch4 bezi pri STOP | b25 abort V1 | b26 slurp: ch4 bezel | b27 slurp: abort FX59 | b28 slurp viden */
 static v1_e v1_a[V1_N];
 static volatile uint32_t v1_cnt[3];   /* FX166: ch4 pri STOP cely / kratky o 6336 (P+H) / jiny — za cely krok */
-static volatile uint32_t v1_bo = 0xFFFFFFFFu;
 static volatile uint32_t cz8_tstop = 0, cz8_n = 0, cz8_run = 0; static volatile int32_t cz8_so[16], cz8_dt[16];   /* CZ8: cas STOP x5 (vzdy), ch4 − baze pri STOP (vzdy, i nativ), slurp − STOP */
 /* CZ9 (17.10., user volba A „zrychlit nas nahled“; FX209 [M]: slurp ML po ~3,0–3,4 ms ⇒ snimek bez zacatku): PASIVNI osa okna po snimcich — us od STOP x5 pro SSLT stop,
  * latch (C0F380F0=0), SSLT start (C0F42000=1), konec e2_hook_in, start RD, slurp ML; ch4 − baze pri STOP; 16 snimku (vypis v radku CZ5). Jen get_us_clock + zapis do RAM. */
@@ -1804,15 +1797,13 @@ static volatile int32_t slr_to[16]; static volatile uint32_t slr_ton = 0;       
 static volatile uint32_t v1_n = 0, v1_ts = 0, v1_full4 = 0, v1_rb = 0, v1_abmax = 0, v1_pin = 0xFFFFu, v1_pout = 0xFFFFu, v1_pfl = 0, v1_sfh = 6336u;   /* CZ1: v1_sfh = ocekavany kratky ch4 s P+H */
 static void v1_reset(uint32_t full, uint32_t rb)   /* jen z ulohy testeru, PRED x5a1_on */
 {
-    v1_n = 0; v1_ts = 0; v1_abmax = 0; v1_pin = 0xFFFFu; v1_pout = 0xFFFFu; v1_pfl = 0; v1_full4 = full; v1_rb = rb & 0x1FFFFFFFu; v1_bo = 0xFFFFFFFFu; 
+    v1_n = 0; v1_ts = 0; v1_abmax = 0; v1_pin = 0xFFFFu; v1_pout = 0xFFFFu; v1_pfl = 0; v1_full4 = full; v1_rb = rb & 0x1FFFFFFFu; 
     v1_sfh = (full > 6552u * a1h_n) ? full - ((6552u * a1h_n) & ~127u) : 0u;   /* CZ1: proud 0x12 = plocha 3744 px (6552 B) × a1h_n, ch4 hlasi floor128 ⇒ 3.3K 6336, 3.5K 6608 */
-    a1k_sf = 0; /* FX156 */
 }
 static void v1_stop(void)   /* ze sw_stop_wait (STOP list x5) jen pri x5a1_on && !fx_pwr_ev: 2 cteni MMIO + get_us_clock; AbortEDmac jen s pakou V1 a jen kdyz ch4 bezi */
 {
     uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, a = MEM(0xC0F04408u) & 0x1FFFFFFFu, full = v1_full4, rb = (r2_act && r2_tgt) ? r2_fs : v1_rb, sf = 0xFFFFFFu;   /* FX187: baze = cil ch4 */
     if (full && rb && a >= rb && a - rb <= full) { uint32_t o = a - rb; if (!run && o == full) sf = 0; else if (run && o < full) sf = full - o; }
-    if (sf == 0xFFFFFFu) { a1k_sf = 0; v1_bo = (a >= rb) ? a - rb : 0xFFFFFFFFu; } else a1k_sf = sf;
     { uint32_t k = v1_son++ & 15u; v1_so[k] = (int32_t)(a - rb); if (run) v1_srun |= 1u << k; else v1_srun &= ~(1u << k); }   /* CZ5 */   /* FX156 K: chybejici bajty snimku N pro start RD snimku N (e2_hook); CZ3: posledni „jiny“ (FX203 3.5K: 166/166) */
     if (!sf) v1_cnt[0]++; else if (sf == v1_sfh) v1_cnt[1]++; else v1_cnt[2]++;   /* FX166; CZ1: v1_sfh (6336 / 6608) */
     uint32_t fl = (sf & 0xFFFFFFu) | (run << 24) | v1_pfl, i = v1_n;
@@ -2118,7 +2109,7 @@ static void edo_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * Ridi te2 zapis, develop V I otevreni ingestu (E24). Musi byt deklarovane
  * DRIV nez prvni pouziti `E24_ON` (ř. ~1062), jinak se to neprelozi. */
 #define TE2R_RUN_INIT 1 /* B1493 zpet */   /* B1460: ZAP — ale te2 radek se pise JEN PRED initem (TE2_PREINIT), ne za behu */
-static volatile uint32_t te2p_n = 0, te2p_rows = 0, te2p_t = 0;
+static volatile uint32_t te2p_n = 0, te2p_rows = 0;
 static const uint32_t te2r_run = TE2R_RUN_INIT;
 
 #define E24_RUN_INIT 1   /* B1436: ZAP — posledni chybejici clanek.
@@ -2217,8 +2208,8 @@ static const uint32_t prod_run = PROD_RUN_INIT;
 #define HIVT_NAT         (LM->nat->hivt)   /* 0x01BD2C78 */
 #define HIVT_KEY(v)      ((((uint32_t)(v)) & ~0x40000000u) == HIVT_NAT)
 static volatile uint32_t hivt_ready = 0, hivt_addr = 0, hivt_try = 0;
-static volatile uint32_t hivt_hdr = 0, hivt_t = 0;
-static volatile uint32_t arm_t = 0, hivt_last_try = 0;   /* B1459/B1460 */
+static volatile uint32_t hivt_hdr = 0;
+static volatile uint32_t hivt_last_try = 0;   /* B1459/B1460 */
 #define E24_REDIR_ADDR   (hivt_ready)
 #define HIVT_NEW(old)    (hivt_addr | (((uint32_t)(old)) & 0x40000000u))
 
@@ -2249,7 +2240,7 @@ static const uint32_t pset_reg[PSET_N] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u
     0xC0F2E02Cu, 0xC0F08548u, 0xC0F08B64u, 0xC0F080B0u, 0xC0F38024u, 0xC0F383DCu };
 static volatile uint32_t pset_armed = 0;
 static volatile uint32_t ps_rov = 0, ps_eng = 0, in_win = 0, eng_win = 0, rov_win = 0, sed_win = 0;   /* MOD64 */
-static volatile uint32_t pset_seen[PSET_N], pset_subn[PSET_N], pset_pre[PSET_N];
+static volatile uint32_t pset_seen[PSET_N], pset_subn[PSET_N];
 static inline int pset_idx(uint32_t r)
 {
     for (int i = 0; i < PSET_N; i++) if (pset_reg[i] == r) return i;
@@ -2290,7 +2281,7 @@ static volatile uint32_t h3_seen = 0, h3_sub = 0;
  * ZA HEAD3 0x94A ⇒ freeze; ted je 08184 = ARM_ROWS-1 = 2293 ⇒ HEAD4 = 2295 < HEAD3 2378.
  * Hypoteza: HEAD4 = „konec LV okna" ⇒ dokonceni pyramidy (SHREK) jeste pred Stopem. */
 #define H4_NEW  lm_h4(LM)   /* = ARM_ROWS+1 = 08184+2 = 2295 */
-static volatile uint32_t l13_ms = 0, p84_late = 0;   /* B1499: cas posledniho 1x3 listu (rov) */
+static volatile uint32_t l13_ms = 0;   /* B1499: cas posledniho 1x3 listu (rov) */
 static volatile uint32_t h4_seen = 0, h4_sub = 0, h4_eseen = 0, h4_esub = 0;
 #define PSET_KEY(v)  lm_pset_key(LM, (uint32_t)(v))   /* hi16 0x524..0x961 */
 #define PSET_MAP(v)  ((stair_cur << 16) | (((uint32_t)(v)) & 0xFFFFu))
@@ -2303,14 +2294,13 @@ static uint32_t e24_st[12]; static volatile uint32_t e24_st_addr = 0;
 static volatile int e24_st_cap = 0;
 static uint32_t e24_pp[4], e24_pw[4][16];
 static volatile uint32_t e24_np = 0;
-static volatile uint32_t hd10_calls = 0, hd10_gate = 0;
+static volatile uint32_t hd10_calls = 0;
 static uint32_t hd10_r2[4];
 static uint32_t hd10_cw[2][16], hd10_ca[2];
 static volatile uint32_t hd10_ncap = 0;
 static volatile int hd10_cap = 0;
 static uint32_t hd10_w[16];
 static uint32_t sedh_r2[32], sedh_fl[32];
-static volatile uint32_t e24_c18 = 0, e24_c12 = 0, e24_c0b = 0;
 static uint32_t e24_pc[4];
 
 /* Bilalova formule, RAW_V ze zivého readoutu */
@@ -2554,7 +2544,7 @@ static void rov_fast_b(uint32_t *regs)
             p84_seen++;
             if (PROD_ON && ((dg) || (pset_armed && (l13 || ig)) || (w13 && v == 0x525u)) && (e24_s_sub || pset_armed)) {
                 uint32_t t = pset_armed ? stair_cur : prod_v();
-                if (t && v != t) { b[2*m+1] = t; p84_sub++; if (!l13 && !ig) p84_late++; }
+                if (t && v != t) { b[2*m+1] = t; p84_sub++; }
             }
             break;
         case 0xC0F26808u:
@@ -2648,7 +2638,6 @@ static inline void hk_t1(uint32_t t, int id, uint32_t *regs)
         if (wl_cur.n < WL_N) { wl_cur.b[wl_cur.n] = regs ? regs[0] : 0; wl_cur.t[wl_cur.n] = t - win_t0; wl_cur.d[wl_cur.n] = d; wl_cur.n++; } }
     hk_acc += d; hk_cnt++; hk_cur[id] += d;
 }
-static volatile uint32_t wd_dev = 0;   /* BETA6 watchdog: SetEDmac(0x0A)/s */
 static volatile uint32_t wd_have, wd_n, wd_fps, wd_why, wd_why_reg, wd_mask;
 static volatile uint32_t wd_late = 0, wd_late_max = 0;   /* BETA7 */
 static volatile uint32_t dv_lastp = 0, dv_lastrows = 0, dv_full = 0, dv_part = 0, dv_drop = 0, dv_other = 0;   /* BETA8: develop po snimcich */
@@ -3610,7 +3599,7 @@ static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
         e12_note(r, v, nv, 2);
     }
 }
-static volatile uint32_t dec_sup = 0, dec_sup_rom = 0;
+static volatile uint32_t dec_sup = 0;
 static uint32_t dec_sup_stop[64], dec_sup_start[64];
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -3623,7 +3612,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     else if (dec_sup) {   /* SER7: za dekodu v LV podvrhnout STOP/START list kopii BEZ dvojice C0F08090 (PACK32), ROM list nejde prepsat */
         uint32_t a = regs[0] & 0x0FFFFFFFu;
         static uint32_t empty[2] = { 0xFFFFFFFFu, 0 };
-        if (a == (0xFF95C360u & 0x0FFFFFFFu)) { if (regs[0] >= 0xF0000000u) dec_sup_rom++; regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_stop); }
+        if (a == (0xFF95C360u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_stop); }
         else if (a == (0xFF95C2F8u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_start); }
         else if (dec_x5 && dec_sup == 1u) {   /* PLAY1: x5 — STOP x5 0xFF95FD6C = bitove obsah x1 0xFF95C360 [K ROM] ⇒ tataz kopie; jiny list s C0F08090 (START x5 = RAM 0x32A30.. [K FF494248]) ⇒ kopie bez PACK32 */
             if (a == (0xFF95FD6Cu & 0x0FFFFFFFu)) { regs[0] = (uint32_t)dec_sup_stop; dec_x5n[0]++; }
@@ -4199,8 +4188,6 @@ static const uint16_t ssd_off[SSD_F] = {
 static volatile uint32_t ssd_ns=0;
 /* B1423c — `hits = 0` musi byt VYLOZITELNE: bez casu zapisu sondy je nulovy citac
  * jen snimek, ne mereni ⇒ [[feedback_payload_padleho_behu_je_zastaraly_snimek]] */
-static volatile uint32_t ssd_pre=0, ssd_post=0, ssd_t_sub=0;
-static volatile uint32_t ssd_l55=0, ssd_l54=0;   /* B1428 */
 static volatile int      ssd_ret=-99;
 static uint32_t ssd_t[SSD_N], ssd_ds[SSD_N], ssd_r68[SSD_N], ssd_r4[SSD_N];
 static uint32_t ssd_h1[SSD_N], ssd_h2[SSD_N], ssd_gate[SSD_N], ssd_mode[SSD_N];
@@ -4272,10 +4259,7 @@ static void ssd_apply(uint32_t d)
     uint32_t v = (ssd_run == 3u) ? DEV_V : (ssd_run == 2u) ? 2154u : 1080u;
     if ((uint32_t)MEM(d + 0x144u) != SSD_NAT_V) return;   /* klic: jen nativni 1x3 slot */
     /* B1428 — druhy klic: pustit se do toho AZ kdyz resizer uz nativne mluvi o 2340 */
-    ssd_l55 = (uint32_t)shamem_read(0xC0F1155Cu);
-    ssd_l54 = (uint32_t)shamem_read(0xC0F1154Cu);
     uint32_t rec = (((v + 6u) + 15u) / 16u) * 16u;        /* ceil16(outV+6) */
-    ssd_pre = (uint32_t)MEM(d + 0x144u);
     MEM(d + 0x144u) = v;
     MEM(d + 0x164u) = v;
     MEM(d + 0x188u) = rec - 6u;
@@ -4290,8 +4274,6 @@ static void ssd_apply(uint32_t d)
      *    pri MENSIM rec0_H) ⇒ pravidlo #4, netipovat.
      * ⇒ [[reference_blok_0x1F0_kompletni_diff_slotu_2026_09_19]] */
     MEM(d + 0x178u) = ((rec >> 1) << 16) | ((uint32_t)MEM(d + 0x178u) & 0xFFFFu);
-    ssd_post = (uint32_t)MEM(d + 0x144u);                 /* READ-BACK = dukaz */
-    ssd_t_sub = (uint32_t)get_ms_clock();
     
 }
 
@@ -4396,7 +4378,7 @@ static inline uint32_t capd_byte(uint32_t a)
  * Tady jen CTEME: 2600 x 16 B od zive adresy (uncached alias), dvakrat v case.
  * Zadny zapis, zadna nova paka. ⇒ [[project_CHYBEJICI_CLEN_Hiv_V_tabulka_1318_2026_09_26]] */
 static int pya_gr_ret, pya_aw_ret;
-static volatile uint32_t pya_gr_n, pya_aw_n, pya_skip, pya_pool_last;
+static volatile uint32_t pya_gr_n, pya_aw_n;
 
 
 
@@ -4525,7 +4507,7 @@ static volatile uint32_t pya_dummy[2];
  * = tentyz assert jako ERR70 pri REC ⇒ pyramida v „volne" (nepridelene) pameti poolu A/B prepisuje
  * bloky, ktere si Canon pozdeji alokuje (JPEG/zaznam) ⇒ zamrzy 30–70 s, pad pri REC. */
 static int pya_gr_ret = -1, pya_aw_ret = -1;
-static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0, pya_skip = 0, pya_pool_last = 0;
+static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0;
 static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
@@ -4644,9 +4626,8 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
     }
     if (sel < 7u || sel > 0xBu) return;
     uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
-    pya_pool_last = pool;
     const uint32_t *t = (pool == 0x4AE00000u) ? pya_A : (pool == 0x50000000u) ? pya_B : 0;
-    if (!t || !regs[0] || !regs[1]) { pya_skip++; return; }
+    if (!t || !regs[0] || !regs[1]) return;
     *(volatile uint32_t *)regs[0] = t[sel - 7u];
     *(volatile uint32_t *)regs[1] = pya_sz[sel - 7u];
     regs[0] = (uint32_t)&pya_dummy[0];
@@ -4690,7 +4671,7 @@ static void engio_fast(uint32_t *regs)
         int w13 = pset_armed && l13_ms && ((uint32_t)get_ms_clock() - l13_ms < 1000u) && regs[1] == 0x525u;
         if (((ig && lv_dispsize == 1) || (pset_armed && ig) || w13) && (e24_s_sub || pset_armed)) {
             uint32_t v = pset_armed ? stair_cur : prod_v();
-            if (v && regs[1] != v) { regs[1] = v; p84_sub++; if (w13 && !ig) p84_late++; }
+            if (v && regs[1] != v) { regs[1] = v; p84_sub++; }
         }
         return; }
     case 0xC0F26808u:
@@ -4860,7 +4841,6 @@ static uint32_t sed_c[SED_RING], sed_a[SED_RING], sed_ms[SED_RING];
 
 static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
-    if (regs[0] == 0x0Au) wd_dev++;   /* BETA6 watchdog: develop-OUT ch 0x0A armovan = 1 vyvolany snimek nahledu */
     if (regs[0] == 0x04u) {
         sw_dst4 = regs[1];   /* MOD39: cil ML RAW slurpu */
         {   uint32_t ip = regs[2];   /* BPP1: struct edmac_info (xb = rozteč RAW pri aktualni hloubce) */
@@ -5001,7 +4981,6 @@ static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
             hd10_ca[hd10_ncap] = st; hd10_ncap++;
         }
         hd10_calls++;
-        if (decl_gate()) hd10_gate++;
         uint32_t natyn = (uint32_t)shamem_read(0xC0F04A10u) >> 16;   /* 1274 */
         if (decl_gate() && natyn && natyn != DEV_V &&
             st >= 0x1000u && st < 0x50000000u && !(st & 3u)) {
@@ -5080,7 +5059,6 @@ static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
                             MEM(a) = (tgt << 16) | (w & 0xFFFFu); e24_s_sub++;   /* b) */
                         } else if (w == natyn) {                   /* c) holé pole */
                             MEM(a) = tgt; e24_s_sub++;
-                            if (ch == 0x18u) e24_c18++; else if (ch == 0x12u) e24_c12++; else e24_c0b++;
                         }
                     }
                 }
@@ -6002,7 +5980,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                         for (uint32_t k = 0; k < 4u; k++) if (d[r * 4u + k] != src[sr * 4u + k]) bad++;
                     }
                     
-                    if (!bad) { hivt_addr = a; hivt_t = now ? now : 1; hivt_ready = 1; }
+                    if (!bad) { hivt_addr = a; hivt_ready = 1; }
                 }
             }
         }
@@ -6023,9 +6001,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
          * kazdy snimek a substituce by se stala zapisem ZA BEHU (B1458 = smrt developu). */
         if (hivt_ready && !pset_armed && lv && !decl_gate()
             && (lvfix_out_lcd() == 1 || (lvfix_ext && !lvfix_ext13))) {   /* HP1: armovat jen na overenem LCD, nebo na HDMI s H2 Same as LCD (lvfix_ext13 0) */
-            for (int k = 0; k < PSET_N; k++) pset_pre[k] = (uint32_t)shamem_read(pset_reg[k]);
             pset_armed = 1;
-            arm_t = now ? now : 1;
             
         }
         /* B1460 — te2 radek (resizer 2340 -> 1274) PRED initem: projit vsech 8x8
@@ -6101,7 +6077,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                         if (h2_on) h2_prep();   /* H2: HDMI radky (1,0..3) touz sadou + pomery platna (te2_geo uz plati) */
                     }
                 }
-            te2p_n++; te2p_t = now ? now : 1;
+            te2p_n++;
             if (te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
                 if (eekocrop_cfg) eeko_crop_patch(1);   /* FX80: prepinac v menu (A/B dioda) */
                 DIAG_LOG(LVFIX_LOG_MISC | (2 << 8), now, 0, 0);   /* radek FX8 EEKO orez (kit) */
@@ -6199,11 +6175,9 @@ static void cpu_sample(uint32_t now)
  * (a znovu po 1 a 3 s) vyplnit radky mimo obraz ve vsech 4 display bufferech cernou (UYVY, chroma int8 0). */
 /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech (UK5: drive paka bars_on_cfg 1, kit „Black bars fill“) */
 static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u HISTWIN (B1527) */
-static volatile uint32_t bars_dur = 0;   /* FX51: kdy a jak dlouho CPU mazalo pruhy (hlidac zviseni Shreku) */
 static void bars_clear(uint32_t out)   /* out = radky obrazu (vystup LCD vetve, Canon ho vystredi); FIRE pres bars_fill, C169 / HFR60 pres nat_bars_tick */
 {
     if (ho_ext) { ho_bars++; return; }   /* H1: 4 pevne buffery jsou LCD (720×480); na externim vystupu muze byt pamet jinak pouzita (R10 HC2) */
-    uint32_t t_in = (uint32_t)get_ms_clock();
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
     uint32_t top = (480u - out) / 2u, bot = top + out;
     for (int k = 0; k < 4; k++) {
@@ -6214,7 +6188,6 @@ static void bars_clear(uint32_t out)   /* out = radky obrazu (vystup LCD vetve, 
         }
     }
     bars_n++;
-    bars_dur = (uint32_t)get_ms_clock() - t_in;
 }
 static void bars_fill(void) { bars_clear(HW_OUT); }   /* FIRE: radky obrazu (B1524 DSQ_DIV) */
 /* PL40: pruhy mazat EDMAC kopii z cerne plochy (rychle) a po kazde zmene (start/reinit LV, zavreni menu, konec prehravace)
@@ -7417,7 +7390,6 @@ static void ia_step(void)   /* bs_task every 25 ms, only with ia_on */
     const uint32_t v0 = (uint32_t)shamem_read(LCD_Palette[0]);
     if (v0 && v0 != ia_pal[0]) ia_pal_set();   /* Canon paletu prepsal */
 }
-static volatile uint32_t bs_redraw_n = 0;
 static uint32_t bs_pal0 = 0;   /* KIB: paleta indexu 0 pri nacteni modulu (radek KIB v BOOTFIX) */
 static volatile uint32_t bp_init_end = 0;   /* KIB: konec lvfix initu (ms) */
 static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva zapnuta? kontrolni body cerne? jinak hned prekreslit */
@@ -7441,7 +7413,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (ia_cand && lv && !fx_pwr_ev) ia_on = 1; }   /* INTRO: 2. faze ⇒ cele prekreslit */
-        if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
+        if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
             ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u));   /* LD2 + LOGO1 dioda */
         }
@@ -7532,7 +7504,6 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5g_arm && !fx_pwr_ev) {   /* X5Q (FX150R): RAW i L0 snimku n jsou hotove ⇒ adresy urovni Canonu (pred nasimi upravami) + cas, probudit ulohu testeru */
         uint32_t *mq = (uint32_t *)regs[0];
         if (mq && !((uint32_t)mq & 3u)) { }
-        x5g_t = (uint32_t)get_us_clock();
         if (x5g_arm == 2u) { x5g_arm = 1u; if (x5g_sem) give_semaphore(x5g_sem); }
     }
     {   /* X5T16: cteni proudu B L0/L1 tak, jak ho SSLT opravdu zapisuje (zivy S 0x567C8: B − A); Canon B = A + 0x800 (ROM tab 0xFF93F870) */
@@ -7818,7 +7789,6 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     if (a0_fb) {   /* A0 B: UNPACK24 08070 na read conn 0 (EEKO RawToSsraw core: 08BB8 1, 08074 fmt, 08260 0, 08BC0 1 [E]); DSUNPACK/37270 stoji */
         W(0xC0F37270u, 0x80000000u); W(0xC0F08060u, 0x80000000u); W(0xC0F08070u, 0x80000000u);
         W(0xC0F08BB8u, 1u); W(0xC0F08074u, E23_FMT); W(0xC0F08260u, 0u); W(0xC0F08BC0u, 1u); a0_used = 1u;
-        if (a0_rbn == 0u) { a0_rb[0] = MEM(0xC0F08074u); a0_rb[1] = MEM(0xC0F08BC0u); a0_rb[2] = MEM(0xC0F08BB8u); a0_rbn = 1u; }   /* readback (MMIO) 1× za fazi */
     } else {
     if (a0_used) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); }   /* A0: snimek A po B ⇒ LV hodnoty UNPACK24 + conn 0 (E0 [M] = 0) */
     {   /* PLAY21: cesta Canon „Zpracovani RAW“ (LVM01 3418 ms): rozbalovac 08060 na conn 1, 37270/37274, 37010 bit0 */
@@ -8056,14 +8026,12 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* FX234: za REC pripojit conn 1 az pri startu RD, jen kdyz TTL nebezi (e11_tick) */
     else if (og2_rec && RECORDING) og2_cpend = 1u;   /* OG5: tataz zasada pro OG2 za REC (e11_tick) */
     else ConnectReadEDmac(E18_CH, a0_fb ? 0u : (E21_DS ? 1u : 0u));   /* A0 B: read conn 0 (C0F05020 = idx 0xE [E]) */
-    if (a0_fb && a0_rbn == 1u) { a0_rb[3] = MEM(0xC0F05020u); a0_rb[4] = MEM(0xC0F05024u); a0_rbn = 2u; }   /* PLAY21: Canon RAW processing C0F05024=0xD ⇒ conn 1 */   /* PLAY20: baze ConnectRead = C0F05020 (ROM lit. ffa03098) ⇒ Canon C0F05020=0xC = CONN 0 ← ch 0x28; conn 8 = zivy retezec (PLAY18) */ //   /* PLAY18: RD = ch 0x28 jako Canon (ff512f78 arg, LVM00 C0F05020=0xC) */ //   /* PLAY17: ffa02f28 = MEM(C0F05000+4*conn)=idx kanalu; Canon C0F05020=0xC = conn 8 ← ch 0x28 ⇒ UNPACK24 z pameti = CONN 8 */
+    /* PLAY21: Canon RAW processing C0F05024=0xD ⇒ conn 1 */   /* PLAY20: baze ConnectRead = C0F05020 (ROM lit. ffa03098) ⇒ Canon C0F05020=0xC = CONN 0 ← ch 0x28; conn 8 = zivy retezec (PLAY18) */ //   /* PLAY18: RD = ch 0x28 jako Canon (ff512f78 arg, LVM00 C0F05020=0xC) */ //   /* PLAY17: ffa02f28 = MEM(C0F05000+4*conn)=idx kanalu; Canon C0F05020=0xC = conn 8 ← ch 0x28 ⇒ UNPACK24 z pameti = CONN 8 */
     if (o4_barm == 1u) o4_ib = inf;   /* FX185 R2: blok B = tentyz plochy deskriptor */
     SetEDmac(E18_CH, (void *)src, &inf, 0x1000);
     if (o4_barm && o4_rbn < 3u) { static const uint8_t ro[7] = { 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x28 }; o4_rbn++;   /* FX185 readback (pravidlo 14), 3 snimky za sezeni */
         for (int k = 0; k < 7; k++) o4_rb[k] = (uint32_t)shamem_read(E18_BASE + ro[k]); }
     if (o4l_rbq && (o4_barm || hl_barm) && --o4l_rbq == 0u) { o4l_rb[0] = shamem_read(E18_BASE + 0x10u); o4l_rb[1] = shamem_read(E18_BASE + 0x14u); o4l_rb[2] = shamem_read(E18_BASE + 0x18u); o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu); }   /* FX229 O4L readback (pravidlo 14) */
-    if (a1_g8 && x5a1_on) { a1g8_rb[0] = shamem_read(E18_BASE + 0x0Cu); a1g8_rb[1] = shamem_read(E18_BASE + 0x10u); a1g8_rb[2] = shamem_read(E18_BASE + 0x14u);
-                            a1g8_rb[3] = shamem_read(E18_BASE + 0x1Cu); a1g8_rb[4] = shamem_read(E18_BASE + 0x24u); a1g8_rb[5] = shamem_read(E18_BASE + 0x28u); }   /* FX160 readback */
     /* PLAY33: +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = fakticky 0 (StartEDmac prepise b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC;   /* FX256 recon */
     e2_state = 2;   /* FX256 [K ROM FF9F79D8]: PRED armovanim — pri 0x15 ROM vola e11_tick synchronne; s e2_state 0 retez tise skoncil (FX252 vadny #1 navrat 0x15) */
@@ -8147,7 +8115,7 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
 static void e2_finish(void)   /* konec testu (STOP list posledniho snimku; SER1: i nouzove z rl_task) */
 {
         {
-            if (x5a1_on) { a1s_te = (uint32_t)get_us_clock(); if (a1_p1s && &crop_x5_a1win) { crop_x5_a1win = 0; a1s_end = 1u; } }   /* FX166 P1S: zive okno od dalsiho snimku */
+            if (x5a1_on) { if (a1_p1s && &crop_x5_a1win) { crop_x5_a1win = 0; a1s_end = 1u; } }   /* FX166 P1S: zive okno od dalsiho snimku */
             if (&crop_x5_8024 && (crop_x5_8024 == (int)O4L_W || crop_x5_8024 == (int)O4L_W35 || crop_x5_8024 == (int)O4L_WUHD || crop_x5_8024 == (int)O4L_W3K || crop_x5_8024 == (int)O4L_W4K || crop_x5_8024 == (int)HL_W)) crop_x5_8024 = 0;   /* HL1: + HL_W; X0F1: + X0; X0F5: + 4K */   /* FX229 O4L: zive snimky zase W 3424 */
             e3_left = 0;
             W(0xC0F38120u, 0); W(0xC0F38018u, 0); W(0xC0F3881Cu, 0);   /* konec: smerovani zpet PRED dalsim latchem */
@@ -8367,9 +8335,8 @@ typedef struct { uint32_t n, ms, al, jobs, c3c, f[4], run13, run14, run4, smp, a
 /* ═══ FX165 — funkce testeru (jen z ulohy testeru, nikdy z haku): H (HIV 1733 r.), L2K (zisk IN-A), L1C (grab L0/L1) ═══ */
 static void a1h_reset(void)   /* citace H / L2 / readback P za krok */
 {
-    a1h_seen = 0; a1h_notab = 0; a1h_vsub = 0; a1h_amis = 0;
-    a1h_e1733 = 0; a1h_e1380 = 0; a1h_eoth = 0; a1h_pre84 = 0; a1h_post84 = 0; a1h_rst84 = 0;
-    for (int k = 0; k < 3; k++) { a1p_pon[k] = 0; a1p_prst[k] = 0; }
+    a1h_notab = 0; a1h_vsub = 0;
+    a1h_e1733 = 0; a1h_e1380 = 0; a1h_eoth = 0; a1h_pre84 = 0;
 }
 static inline uint32_t a1h_srow(uint32_t r, uint32_t mode)   /* zdrojovy radek tabulky: r < 1380 kopie; I+R 1378/1379 dle parity; I+M zrcadlo 2·1379 − r (parita zachovana) */
 {
@@ -8405,7 +8372,7 @@ static int a1h_prep(uint32_t mode, uint32_t n)   /* vlastni V-tabulka n × 8 B (
 /* ═══ FX166 — start-sonda P1/P1S a sber po sekundach (jen uloha testeru) ═══ */
 static void a1s_reset(void)
 {
-    a1s_req = 0; a1s_ok = 0; a1s_wmiss = 0; a1s_rb0 = 0; a1s_rb1 = 0; a1s_end = 0; a1s_tarm = 0; a1s_te = 0; a1s_dl = 0;
+    a1s_req = 0; a1s_ok = 0; a1s_wmiss = 0; a1s_rb0 = 0; a1s_rb1 = 0; a1s_end = 0; a1s_tarm = 0; a1s_dl = 0;
     e2_rdab = 0; a1_late = 0; a1_latemax = 0; v1_cnt[0] = 0; v1_cnt[1] = 0; v1_cnt[2] = 0;
 }
 /* GEOMETRIE + STAV PRED krokem a1 (jen cteni): vstup IN-A 38024 = rozteč RAW, okno, pad, 3801C, SSLT p1/p2/vystup, STOP list x5 (adresa + obsah = x1), RAW buffer */
@@ -8441,7 +8408,7 @@ static int x5a1_prep(char *t, int sz, const char *tag)
  * jako api_hw_finish_soon); a1e_end = uklid z ulohy BEZ Pause/Resume (H_NOREINIT [M FX166]); a1e_kill = nouzove (ser_emergency). Start i konec okna P1S v hacich (FX166).
  * Vola jen uloha (tester x5a1_run; v I2 automat v rl_task), nikdy hak. Po vypinaci nic (fx_pwr_hook dela api_hw_fast_stop). */
 typedef struct { uint32_t frames, step, v1, g8, tap, p, h, p1s; int32_t r0; } a1e_cfg_t;
-static volatile uint32_t a1e_on = 0, a1e_t0 = 0, a1e_tmo = 0, a1e_nbeg = 0, a1e_nend = 0, a1e_nkill = 0, a1e_fail = 0;
+static volatile uint32_t a1e_on = 0, a1e_nbeg = 0, a1e_nend = 0, a1e_nkill = 0, a1e_fail = 0;
 static void a1e_kill(void)   /* nouzove (casovac / nenabehl): smerovani pryc z ulohy — poradi ser_emergency */
 {
     ser_emergency(); a1e_nkill++;
@@ -8459,7 +8426,7 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     e2_kick = 0; e12_sub = 0; e12_n = 0; e6_rw = 0; e6_rw_fail = 0; e42_msg = 0; a1f_e12skip = 0;
     slw_x5 = 1; slw_max = 0;   /* FX59 v x5 (FX151) */
     a1_fast = 1;               /* jen do logu (A1F = x5a1_on) */
-    v1_reset(x5a1_c4full, x5a1_rawb); a1_v1 = c->v1 ? 1u : 0u; a1_g8 = c->g8 ? 1u : 0u; for (int q = 0; q < 6; q++) a1g8_rb[q] = 0;
+    v1_reset(x5a1_c4full, x5a1_rawb); a1_v1 = c->v1 ? 1u : 0u; a1_g8 = c->g8 ? 1u : 0u;
     a1_tap = c->tap; a1_p = c->p; a1_h = c->h; a1_p1s = c->p1s ? 1u : 0u;   /* jas = odbocka + P + H (FX165) */
     hg = &hg_x5; x5a1_on = 1; ser_on = 1;
     /* zbrojeni = ser_var_begin (SV_NO_870 | SV_TB | SV_LIVE | SV_NO_CH4AB) bez diagnostiky */
@@ -8471,7 +8438,7 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     dc_off1b = 0; dc_ya = 0; dc_yn = 0; dc_yb = 0; dc_off3 = 0; dc_skip = 0; dc_span = 0; dc_src = 0;
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
     e2_rows_i = 0; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0; hd_max = 0;
-    a1e_t0 = (uint32_t)get_ms_clock(); a1e_tmo = (c->frames >= 0x10000000u) ? 0u : c->frames * 50u + 3000u; a1e_on = 1; a1e_nbeg++;
+    a1e_on = 1; a1e_nbeg++;
     e3_left = c->frames; if (a1_p1s) a1s_req = 1; else e2_arm = 1;   /* P1S: e2_arm + okno az v haku STOP x5 (FX166) */
     return 1;
 }
@@ -8532,7 +8499,7 @@ static void a1a_begin(uint32_t now)
     for (int q = 0; q < 4; q++) o4_c4n[q / 2][q % 2] = 0;
     for (int q = 0; q < 7; q++) o4_rb[q] = 0;
     x5_cur_t = 2u; x5cp_n = 0; x5cp_to = 0; x5cp_skip = 0; x5cp_fail = 0; x5cp_stale = 0; x5cp_min = 0xFFFFFFFFu; x5cp_max = 0; x5cp_last = 0; x5cp_lk_max = 0;
-    a1a_s8180 = 0; a1a_s8180n = 0;
+    a1a_s8180n = 0;
     int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u || x5a1_wt == 1909u || x5a1_wt == 1907u) ? A1H_NUHD : (x5a1_wt == 1545u || x5a1_wt == 1549u || x5a1_wt == 1547u) ? A1H_N3K : X5_4K(x5a1_wt) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* X0F1: + X0 */   /* vlastni V-tabulka H (1733 r. / CZ1 3.5K 1789 r.) jen kdyz ji hak sed prave nepouziva */
     a1a_hp = (uint32_t)hp; a1a_jok = hp == 0 ? 1u : 0u;
     a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : X5_X0(x5a1_wt) ? o4p_of(x5a1_wt)->st : (x5a1_wt == 1643u || x5a1_wt == 1803u) ? 5u : (x5a1_wt == 1649u) ? 9u : 3u; c.r0 = (x5a1_wt == 1637u) ? 267 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : (X5_X0(x5a1_wt) || X5_X0H(x5a1_wt)) ? x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0) : (x5a1_wt == 1795u || x5a1_wt == 1799u) ? -75 : -69;   /* X0F5: X0 r0 = zaklad x0_r0 (4K vlastni: 2025 −157, 2029 −329, 2027 105) − OB posun */   /* X0F4: X0 Half r0 117 / 237 (krok 3, DEV 0 <-> senzor 252 / 372 = DEV blok na stred zaznamu; half/HALF.md) */   /* FX191: 2K krok 1, r0 349 (DEV 0 ↔ RAW 394); CZ1 3.5K −75 (DEV 0 ↔ RAW 60 = r0 + 45·3 [O]) */ c.v1 = 1u; c.g8 = (x5a1_wt == 1636u || X5_HALF(x5a1_wt) || x5_o4(x5a1_wt) || x5a1_wt == 1641u) ? 0u : 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* plocha prepro 3744 × a1h_n: 3.3K 0x06C403A7, CZ1 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
@@ -8974,7 +8941,7 @@ static void a1a_tick(uint32_t now)
             if (w & 2048u) o4_r1bad = 1u;
             if (w) { a1a_why = w; a1a_st = A1A_STOP; a1a_tsr = (a1a_kreq && a1a_tk) ? a1a_tk : now; a1a_kreq = 0; a1a_tk = 0; }
             else if (!a1a_logon && e3_done >= 24u) { a1a_logon = 1; a1a_log_on(now); }
-            else if (!a1a_s8180n && e3_done >= 48u) { a1a_s8180 = (uint32_t)shamem_read(0xC0F08180u); a1a_s8180n = 1; }   /* CZ4: stav HIV v a1 (nativ 3.5K 0x80000000, 3.3K 1) */
+            else if (!a1a_s8180n && e3_done >= 48u) { a1a_s8180n = 1; }   /* CZ4: stav HIV v a1 (nativ 3.5K 0x80000000, 3.3K 1) */
             else if ((x5_o4(x5a1_wt) || x5a1_wt == 1641u) && !o4_midl && e3_done >= 720u) { o4_midl = 1; DIAG_EV(LVFIX_EV_O4LOG, now); }   /* FX188: radky O4 po 30 s (i kdyz se vypne bez STOPu) */
             else if (o4_evp < o4_evn && o4_evp < 12u) { DIAG_EV(LVFIX_EV_O4EV | (int)(o4_evp << 16), now); o4_evp++; }   /* FX190: vadny snimek hned do logu */
         }
@@ -9061,12 +9028,9 @@ static volatile uint32_t dec_dst, dec_wrch_used, dec_wrp0, dec_tl_n, dec_tl_us;
  * po dekodu (rb71_*) a citace 0x4F320.. (FX72), souhrn sezeni v BOOTFIX (jen DBG). Ghidra pozn. (reference_RABBIT_C0F13_dekoder_vs_TTL_kodek):
  * Setup dekoderu (FUN_ff3d4248) zapise 13050=0x10, 13054=0, 13100=0x10, 13104=1, 13108=0, 1310C=0; Cleanup (ff420508) vraci jen
  * 13048/130FC/13060. FX71 pouceni: bloky RABBIT/JP57 mimo zamek se NESMI cist primo (freeze) — jen stin shamem_read. */
-static const uint32_t rb71_r[6] = { 0xC0F13050u, 0xC0F13054u, 0xC0F13100u, 0xC0F13104u, 0xC0F13108u, 0xC0F1310Cu };
-static uint32_t rb71_first[6], rb71_pre[6], rb71_post[6]; static int rb71_have = 0;
 /* FX72 (09.10. noc): citace napajeni/zamku bloku RAM 0x4F320.. (v prazdnych REC jine nez v dobrem: rc4f328 2(1), rc4f330 20(17)) pred Setupem
  * a po Cleanupu kazdeho dekodu — nechava dekod citac jinak? Souhrn sezeni do BOOTFIX (SP v session(0) se do Pnn uz nezapsal: az po ser_flush). */
 static uint32_t rc72_pre[16], rc72_post[16]; static volatile uint32_t rc72_dec = 0, rc72_leak = 0;
-static volatile uint32_t rb71_chg = 0;   /* FX73: chg = dekodu se zmenenym stinem RABBIT */
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -9113,7 +9077,6 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     uint32_t wb = (wr >> 4 == 0 ? 0xC0F04000u : wr >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((wr & 0xFu) << 8);
     uint32_t rb = (rd >> 4 == 0 ? 0xC0F04000u : rd >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((rd & 0xFu) << 8);
     dec_dst = (uint32_t)dst_unc; dec_wrch_used = wr;   /* FX67 */
-    uint32_t rb_pre[6]; for (int q = 0; q < 6; q++) rb_pre[q] = (uint32_t)shamem_read(rb71_r[q]);   /* FX71/FX73: jen stin (RAM), diagnostika */
     uint32_t rc_pre[16]; for (int k = 0; k < 16; k++) rc_pre[k] = MEM(0x4F320u + 4u * (uint32_t)k);   /* FX72: RAM */
     dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
     int ctx = 0, err = 0;
@@ -9144,11 +9107,6 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     } else r = take_semaphore(dec_sem, 500);
     uint32_t t1 = (uint32_t)get_us_clock();
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
-    {   int ch = 0;   /* FX73: stin RABBIT po dekodu vs pred Setupem — jen diagnostika (FX71b vraceni sady nic nespravilo) */
-        for (int q = 0; q < 6; q++) { rb71_post[q] = (uint32_t)shamem_read(rb71_r[q]); rb71_pre[q] = rb_pre[q]; if (rb71_post[q] != rb_pre[q]) ch = 1; }
-        rb71_chg += (uint32_t)ch;
-        if (!rb71_have) { for (int q = 0; q < 6; q++) rb71_first[q] = rb_pre[q]; rb71_have = 1; }
-        }
     DEC_CLEANUP();
     {   int lk = 0;   /* FX72 */
         for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != rc_pre[k]) lk = 1; if (!rc72_dec) { rc72_pre[k] = rc_pre[k]; rc72_post[k] = v; } }
@@ -9466,7 +9424,7 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
     if (on) { ser_vi = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { DIAG_LOG(LVFIX_LOG_SP | (13 << 8), 0, 0, 0);
            rc72_dec = 0; rc72_leak = 0;
-           rb71_chg = 0; hr_step = 1; ser_on = a1e_on ? 1u : 0u; sp_cl = 0; }   /* PLAY1: a1 (x5) bezi dal ⇒ jeho ser_on nechat */
+           hr_step = 1; ser_on = a1e_on ? 1u : 0u; sp_cl = 0; }   /* PLAY1: a1 (x5) bezi dal ⇒ jeho ser_on nechat */
 }
 static ser_var_t api_v;
 static int api_stream_begin(const char *name, uint32_t frames) { api_v = ser_TB1; api_v.fl |= SV_SEQ; api_v.frames = frames; api_v.name = name; return ser_var_begin(&api_v); }

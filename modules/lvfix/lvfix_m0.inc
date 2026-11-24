@@ -85,7 +85,6 @@ static void x5ta_apply(void)   /* jen z nativniho 1/1 (jinak nesahat a pocitat) 
 static void x5_vnx_apply(uint32_t d)
 {
     MEM(d + 0x178u) = (196u << 16) | 824u; MEM(d + 0x17Cu) = x5_vnx_o17c;
-    x5_vnx_rb[0] = MEM(d + 0x178u); x5_vnx_rb[1] = MEM(d + 0x17Cu); 
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
