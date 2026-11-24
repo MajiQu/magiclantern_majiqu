@@ -11,7 +11,8 @@
 # Direct use:
 #   tools/release/build_release.sh [--version V] [--out DIR] [--prebuilt DIR] [--allow-dirty]
 #     --prebuilt DIR   do not compile; take autoexec.bin, 5D3_123.sym and the 13 .mo from DIR
-#                      (e.g. the exact binaries that passed the camera test gate) and only check + package them.
+#                      (e.g. the exact binaries that passed the camera test gate) and only check + package them;
+#                      DIR/BUILD_ID.txt and DIR/magiclantern.elf (written by a normal build) are used when present.
 #
 # Toolchain: the ML core MUST be built with arm-none-eabi-gcc 8.3.1 (the tested compiler). A core built with
 # gcc 12 does not start on the camera. Override the expected version only if you know what you are doing:
@@ -44,11 +45,15 @@ UPSTREAM=(mlv_snd lua file_man dual_iso silent ettr focus_sq)
 BUILD_ORDER=(focus_sq mlv_lite mlv_snd dual_iso silent lua crop_rec file_man ettr sd_uhs lvfix lvplay ui)
 
 BUILD_ID=$(git -C "$TOP" describe --always --dirty --tags 2>/dev/null || echo unknown)
-case "$BUILD_ID" in
-  *-dirty) if [ "$ALLOW_DIRTY" != 1 ]; then
-             echo "build_release: source tree is dirty ($BUILD_ID) - commit first (or RELEASE_ALLOW_DIRTY=1 for a local try)" >&2; exit 1
-           fi ;;
-esac
+if [ -n "$PREBUILT" ] && [ -f "$PREBUILT/BUILD_ID.txt" ]; then
+  BUILD_ID=$(head -1 "$PREBUILT/BUILD_ID.txt")   # the source of the prebuilt binaries (written by a previous build)
+else
+  case "$BUILD_ID" in
+    *-dirty) if [ "$ALLOW_DIRTY" != 1 ]; then
+               echo "build_release: source tree is dirty ($BUILD_ID) - commit first (or RELEASE_ALLOW_DIRTY=1 for a local try)" >&2; exit 1
+             fi ;;
+  esac
+fi
 
 if [ -z "$PREBUILT" ]; then
   echo "== build_release: compiling core + ${#BUILD_ORDER[@]} modules from $BUILD_ID (expected gcc $GCCV)"
