@@ -8,6 +8,7 @@
 #include "lvfix_inl.h"
 #include "../mlv_lite/mlvl_diag.h"   /* telemetrie mlv_lite: mlvl_xxx = makra nad mlvl_get_diag() */
 #include "../ui/ui_diag.h"           /* telemetrie ui: ui_k6_xxx = makra nad ui_get_diag() */
+#include "../crop_rec/crop_diag.h"     /* stav crop_rec pro log: crop_xxx = makra nad crop_get_diag() */
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
 static char m0_sfx[4] = "";
 static int m0_nseen;
@@ -136,16 +137,11 @@ static inline int m0_tb(uint32_t r6) { return hfrr_x1(r6) || (lv_dispsize == 1 &
 static volatile int32_t lat_smax = 0;   /* UK8: z rozdelene deklarace lvfix */
 static uint32_t e7_t0 = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t dg_logged = 0;   /* UK8: z rozdelene deklarace lvfix */
-extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;   /* FX265: zkraceni cteni 16:9 (jen log) */                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
 /* DIS1 (crop_rec, memory research_2026_10_16_dualiso_kompat): dual ISO — volby + citace jen pro log (cteni) */
-extern int __attribute__((weak)) crop_diso_lv, crop_diso_tb, crop_diso_3x3, crop_diso_seen, crop_diso_c0, crop_diso_prep, crop_diso_n1, crop_diso_nd, crop_diso_nk, crop_diso_tbn, crop_diso_tbv, crop_diso_tbnat, crop_diso_hkn;
 #define DIS_RD(x) (&(x) ? (int)(x) : -1)
-extern volatile int __attribute__((weak)) crop_35k_cut;   /* FX244: crop_rec — radku cteni mene navic ve 3.5K Full REC (1803; jen log) */
 extern volatile int __attribute__((weak)) crop_cz_cut;   /* CZ11/CZ12: crop_rec — radku cteni senzoru mene ve 3.5K (vsechny Preview; jen log) */
 extern volatile int crop_p25_sub __attribute__((weak));
 #define HPT_MASK (*(volatile uint32_t *)0x00024CACu)
-extern volatile int __attribute__((weak)) crop_33k_cut;   /* FX242: crop_rec — 3.3K Full REC 2.39/2.35 cist o N r. mene (blanking pro slurp) */   /* FX232 R5: okno a1 (y 30) i za REC */
-extern int __attribute__((weak)) crop_zi_ret;
 static volatile uint32_t gd1_sn = 0, gd1_sgd = 0, gd1_sset = 0, gd1_szsr = 0, gd1_sdfe = 0, gd1_smz = 0, gd1_nlog = 0;
 extern volatile int __attribute__((weak)) crop_cm_2kp_v;    /* FX299: crop_rec volba Preview 2K (0 Full K5 / 1 1:1) */
 static void gd1_tick(uint32_t now);   /* FX299 (definice u lvfix_native_preview) */
@@ -157,12 +153,9 @@ extern volatile uint32_t kib_evn __attribute__((weak));
 extern int falsecolor_draw, falsecolor_palette, hist_draw;
 extern int falsecolor_rate __attribute__((weak));
 static void p25_tick(uint32_t now);   /* P25 (definice za ob_tick) */
-extern volatile int crop_13_h1 __attribute__((weak));
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
-extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
 extern int crop_mood_pblk(void) __attribute__((weak));   /* PBLK1: crop_rec — zvyseni cerne nahledu za REC (jednotky registru, 0 = Off) */
 extern int crop_mood_pushdec(void) __attribute__((weak));   /* PUSH1: crop_rec — snizeni pushe nahledu za REC 10/12 b o N EV (0 = Auto) */
-extern int crop_mood_legacy(void) __attribute__((weak));   /* LEG1: crop_rec — stare menu Presets/Ratio/Bitdepth 1 viditelne, 0 schovane (Crop mood OFF = nativ) */
 static volatile uint32_t lat_n = 0;
 static char lat_task[11];
 extern volatile uint32_t __attribute__((weak)) crop_sio_nrec;   /* K2: crop_rec SIO haky za REC bez prace navic (RC13 konstanta) — pocet REC od zapnuti */
@@ -223,7 +216,6 @@ extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a
 static void hflat_log(void);
 extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
 extern int crop_mood_pblrb(void) __attribute__((weak));   /* PBLK3: (R % << 8) | B % kroku G */
-extern volatile int crop_pblk_n __attribute__((weak)), crop_pblk_rst __attribute__((weak));
 static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1, rl_ab = 0, rl_h34 = 0;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR); FPS1: + casovace radku */
 static volatile uint32_t hk_us_all[HK_N], hk_us_slow[HK_N], hk_win_all = 0, hk_win_slow = 0;
 static wl_t wl_buf[3];
