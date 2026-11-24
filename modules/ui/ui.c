@@ -41,6 +41,8 @@
 #include <tasks.h>
 #include <lens.h>                /* WHL1: lens_info (otisk expozice) */
 #include "ui_dlog.h"         /* debug kit: radky UI.TXT */
+#define UI_DIAG_IMPL
+#include "ui_diag.h"          /* debug kit: telemetrie KEY6 (ui_get_diag) */
 struct ui_dlog *ui_dl = 0;    /* nastavi lvdbg; 0 = release (zadny log) */
 
 #ifndef UI_BUILD
@@ -184,11 +186,17 @@ static volatile int key_req = -1;                 /* index tlacitka k provedeni 
  * Dira [K]: hak key_raw sice akci za REC nepripusti, ale VYKONAVATEL v rb_tick kontrolu RECORDING nemel ⇒ stisk tesne pred startem REC
  * (key_req uz nastaveno, REC zacne driv nez tik) se provedl za REC — presne cesta k „Q zaplo dual ISO“ (A_DISO nize).
  * Oprava: druha brana ve vykonavateli (zahodit a spocitat). Dukaz: ui_k6_n = surove udalosti za REC po kodech, ui_k6_act = kolikrat
- * byla akce zahozena (musi byt > 0 jen kdyz user opravdu mackal) — lvfix je tiskne do BOOTFIX/LVR.
+ * byla akce zahozena (musi byt > 0 jen kdyz user opravdu mackal) — kit (lvdbg) je tiskne do BOOTFIX/LVR pres ui_get_diag.
  * Tvrde spolknuti VSECH klaves za REC zatim NE: neznam surovy kod tlacitka REC (KEY1 ring v logu k nemu nesaha) a spolknout ho
  * by znamenalo nejde zastavit nahravka. Allowlist az z dat, ktera tahle vrstva prinese. */
 #define K6_N 6
-volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_eat = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
+static volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_eat = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
+/* Telemetrie pro vyvojovy kit: jedina exportovana funkce misto volnych globalu (popis v ui_diag.h). */
+static const struct ui_diag ui_diag_tab = {
+    .ver = UI_DIAG_VER, .size = sizeof(struct ui_diag),
+    .k6_n = &ui_k6_n, .k6_act = &ui_k6_act, .k6_eat = &ui_k6_eat, .k6_code = ui_k6_code, .k6_cnt = ui_k6_cnt, .k6_len = K6_N,
+};
+const struct ui_diag *ui_get_diag(int ver) { return (ver >= 1 && ver <= UI_DIAG_VER) ? &ui_diag_tab : 0; }
 static void k6_note(uint32_t code)
 {
     ui_k6_n++;
