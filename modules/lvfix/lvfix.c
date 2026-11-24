@@ -280,10 +280,14 @@ static void (*volatile dh_engio)(const uint32_t *regs) = 0, (*volatile dh_edo)(c
 static void (*volatile dh_ev)(int ev, uint32_t now) = 0;                            /* UK8: udalosti logu (LVR / R0 / O4) z rl_task a a1 */
 static void (*volatile dh_stop)(uint32_t fl, uint32_t r, uint32_t w) = 0;           /* UK8: STOP list (sw_stop_wait) — LVR po snimcich */
 static void (*volatile dh_win)(void) = 0, (*volatile dh_start)(uint32_t t_us) = 0;  /* UK8: okno STOP→START (MOD61) a START list (MOD60) */
+static void (*volatile dh_ev2)(uint32_t code, uint32_t arg) = 0;                    /* FL2 (v3): udalost s argumentem z haku i uloh (HZ1) */
+static void (*volatile dh_log)(int kind, uint32_t a0, uint32_t a1, uint32_t a2) = 0;   /* FL2 (v3): radek logu z produktove funkce (formatuje kit) */
 #define DIAG_EV(e, t)       do { void (*const t_)(int, uint32_t) = dh_ev; if (t_) t_((e), (t)); } while (0)
 #define DIAG_STOP(f, r, w)  do { void (*const t_)(uint32_t, uint32_t, uint32_t) = dh_stop; if (t_) t_((f), (r), (w)); } while (0)
 #define DIAG_WIN()          do { void (*const t_)(void) = dh_win; if (t_) t_(); } while (0)
 #define DIAG_START(t)       do { void (*const t_)(uint32_t) = dh_start; if (t_) t_(t); } while (0)
+#define DIAG_EV2(c, a)      do { void (*const t_)(uint32_t, uint32_t) = dh_ev2; if (t_) t_((c), (a)); } while (0)
+#define DIAG_LOG(k, a, b, c) do { void (*const t_)(int, uint32_t, uint32_t, uint32_t) = dh_log; if (t_) t_((k), (a), (b), (c)); } while (0)
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_OSD, DBG_N };   /* UK4d: DBG_CARDGRD pryc (hlidac karty FX49 smazan) */
 static int dbg_v[DBG_N];
 #define DBG(i) (dbg_v[(i)])
@@ -3326,7 +3330,7 @@ static int lvg_konfig(char *b, int n);   /* LVG1: segment KONFIG / LVR (definice
 static const int lvg2_on = 1;
 static volatile uint32_t lvg2_n = 0, lvg2_ge1s = 0, lvg2_max = 0, lvg2_last_ms = 0, lvg2_last_t = 0, lvg2_last_w = 0, lvg2_last_rec = 0, lvg2_noaddr = 0;
 static void lvg2_tick(uint32_t now);
-static int wd_test_menu = 0; static volatile uint32_t wd_test_t = 0, wd_test_n = 0, wd_inj_until = 0;   /* BETA8 → LVG1: test hlidace (1 injekce D1 3 s, 2 08184 = nativ) */
+static volatile uint32_t wd_test_n = 0, wd_inj_until = 0;   /* LVG1: test hlidace — injekce D1 (diag API v3 inject, spousti kit) */
 static volatile uint32_t ply_arm, ply_n;   /* PLAY1 predbezne */
 static volatile uint32_t e2_state, e2_rows_i; static volatile uint32_t e2_rows_after[4];
 static void e2_rollback(void);
@@ -11224,18 +11228,6 @@ static void rl_task(void *unused)
         lvg_tick(now);   /* LVG1: kontrola 3 s po reinitu */
         ab1_step(now);   /* AB1: recon pomaleho sezeni (jen debug kit, pasivne) */
         DIAG_EV(LVFIX_EV_TSR, now);   /* TS1: casova rada po sekundach (kit, pasivne) */
-        /* TEST hlidace (lvdbg Tests): 8 s po zapnuti prepinace, mimo menu. 1 = LVG1 injekce D1 (develop „< 1/2 celych“) na 3 s — cesta detekce → arbitr →
-         * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). 2 = BETA8: C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
-         * (B1495: bez 08184 jen horni pulka) — R11: dnes ho do 0,2 s vrati FX5 (zapis zpet), hlidac nic. Prepinac se pak sam vypne. */
-        if (wd_test_menu && !wd_test_t) wd_test_t = now | 1u;
-        if (!wd_test_menu) wd_test_t = 0;
-        if (wd_test_menu && wd_test_t && (int32_t)(now - wd_test_t) >= 8000 && lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown()
-            && (wd_test_menu != 1 || wd_have)) {
-            if (wd_test_menu == 1) { wd_inj_until = (now + 3000u) | 1u; wd_test_n++; lvg_log(now, LVG_TEST, 1, "TEST: injekce D1 na 3 s"); }
-            else { uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
-                if (sb) { *(volatile uint32_t *)0xC0F08184u = 0x525u; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = 0x525u; wd_test_n++; } }
-            wd_test_menu = 0; wd_test_t = 0;
-        }
         RLPH(14);
         /* UK8 C2: automat rl_state (0 ceka / 1 klip bezi do RL_MS / 2 po klipu do obnovy FIRE + R0 + 3 s) zustava v lvfix jen kvuli
          * udalostem kitu (zamek ho od FX594 necte — TODO douklid: presun do lvdbg); sber a zapis REC logu LVR (MOD49/50/63/64, RS1, HFR1, PL72) = kit pres DIAG_EV (bez kitu nic). */
@@ -11270,8 +11262,9 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
     if (slot < 0 || slot >= LVFIX_DIAG_NSLOT || lvfix_blocked) return -1;
     if (slot == LVFIX_DIAG_SLOT_DBG && h) lvfix_dbgkit = 1;
     const struct lvfix_diag_hooks *o = dh[slot ^ 1];
-    if (h && o && ((h->engio && o->engio) || (h->edo && o->edo) || (h->rov && o->rov) || (h->ev && o->ev) || (h->stop && o->stop) || (h->win && o->win) || (h->start && o->start))) return -2;
-    dh_engio = 0; dh_edo = 0; dh_rov = 0; dh_ev = 0; dh_stop = 0; dh_win = 0; dh_start = 0;   /* prepnuti: tapy nejdriv vypnout (hak si ukazatel cte jednou) */
+    if (h && o && ((h->engio && o->engio) || (h->edo && o->edo) || (h->rov && o->rov) || (h->ev && o->ev) || (h->stop && o->stop) || (h->win && o->win) || (h->start && o->start)
+                   || (h->ev2 && o->ev2) || (h->log && o->log))) return -2;
+    dh_engio = 0; dh_edo = 0; dh_rov = 0; dh_ev = 0; dh_stop = 0; dh_win = 0; dh_start = 0; dh_ev2 = 0; dh_log = 0;   /* prepnuti: tapy nejdriv vypnout (hak si ukazatel cte jednou) */
     dh[slot] = h;
     const struct lvfix_diag_hooks *a = dh[0], *b = dh[1];
     dh_engio = (a && a->engio) ? a->engio : (b && b->engio) ? b->engio : 0;
@@ -11281,6 +11274,8 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
     dh_stop  = (a && a->stop)  ? a->stop  : (b && b->stop)  ? b->stop  : 0;
     dh_win   = (a && a->win)   ? a->win   : (b && b->win)   ? b->win   : 0;
     dh_start = (a && a->start) ? a->start : (b && b->start) ? b->start : 0;
+    dh_ev2   = (a && a->ev2)   ? a->ev2   : (b && b->ev2)   ? b->ev2   : 0;
+    dh_log   = (a && a->log)   ? a->log   : (b && b->log)   ? b->log   : 0;
     return 0;
 }
 static void lvf1_upd(void)   /* LVF1 (FX710): x1 STOP (kazdy snimek) — rozhodnuti pro okno tohoto snimku; jen RAM + crop_mood_hfr(2) (crop_rec, RAM) */
@@ -11590,10 +11585,19 @@ static unsigned int cam_dump_deinit(void)
 /* UK1 diag API v1 (definice diag_attach u lvfix_dbgkit) */
 static int diag_attach(int slot, const struct lvfix_diag_hooks *h);
 static uint32_t diag_mem(void *pv, uint32_t got);   /* UK8 C1 (definice u cam_dump_init) */
+/* FL2 (v3): test hlidace z kitu (driv polozka lvfix „1x3 test watchdogu“) — LVG1 injekce D1 (develop „< 1/2 celych“) na ms: cesta detekce → arbitr →
+ * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). Volat jen z hooks.tick (rl_task — lvg_log pise jako driv z rl_task). */
+static int diag_inject(int kind, uint32_t ms)
+{
+    if (kind != LVFIX_INJ_D1 || !ms || ms > 10000u || lvfix_blocked || fx_pwr_ev || !wd_have) return -1;
+    const uint32_t now = (uint32_t)get_ms_clock();
+    wd_inj_until = (now + ms) | 1u; wd_test_n++; lvg_log(now, LVG_TEST, 1, "TEST: injekce D1 na 3 s");
+    return 0;
+}
 static const struct lvfix_diag lvfix_diag_v1 = {
     .ver = LVFIX_DIAG_VER, .size = (int)sizeof(struct lvfix_diag), .attach = diag_attach, .fio_ok = api_fio_ok, .build_id = LVFIX_BUILD,
     .tev = lvfix_tev, .tev_n = LT_N, .hk = hk_calls, .hk_n = HK_N, .lv_sec = api_lv_sec, .cfg = uk_cfg_tab, .cfg_n = (int)COUNT(uk_cfg_tab),
-    .mem = diag_mem, .dst = &lvfix_dst, .dst_hash = LVFIX_DST_HASH, .dst_n = LVFIX_DST_N,
+    .mem = diag_mem, .dst = &lvfix_dst, .dst_hash = LVFIX_DST_HASH, .dst_n = LVFIX_DST_N, .inject = diag_inject,
 };
 const struct lvfix_diag *lvfix_get_diag(int ver) { return (ver == LVFIX_DIAG_VER && !lvfix_blocked) ? &lvfix_diag_v1 : 0; }
 

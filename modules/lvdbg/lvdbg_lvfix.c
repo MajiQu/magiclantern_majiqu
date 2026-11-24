@@ -2362,11 +2362,22 @@ static void kit_ev(int ev, uint32_t now)   /* hooks.ev: C2 udalosti LVR/R0/O4 (l
     else if ((ev & 0xFF) >= LVFIX_EV_BOOTEND) dbgk_ev(ev, now); else lvr_ev(ev, now);
 }
 void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr);   /* TK2 (lvdbg_tk2.c): ulohy a CPU za LV i za REC */
-static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); zb2_tick(now); }   /* RC70: kruh ch6; ZB2: sonda zoom bounce */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
+/* FL2 (D4): test hlidace (menu Tests „1x3 watchdog test“, driv automat v rl_task lvfix): 8 s po zapnuti prepinace, mimo menu, v LV x1 mimo REC
+ * ⇒ lvfix inject D1 na 3 s (odmitne, dokud hlidac neni naucen ⇒ ceka dal); po provedeni se prepinac sam vypne. Neuklada se. */
+static int wdt_menu = 0; static uint32_t wdt_t = 0;
+static int (*kit_inject)(int kind, uint32_t ms) = 0;
+static void wdt_tick(uint32_t now)
+{
+    if (wdt_menu && !wdt_t) wdt_t = now | 1u;
+    if (!wdt_menu) wdt_t = 0;
+    if (wdt_menu && wdt_t && (int32_t)(now - wdt_t) >= 8000 && lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown()
+        && kit_inject && kit_inject(LVFIX_INJ_D1, 3000u) == 0) { wdt_menu = 0; wdt_t = 0; }
+}
+static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); zb2_tick(now); wdt_tick(now); }   /* RC70: kruh ch6; ZB2: sonda zoom bounce */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h)
 {
     if (!d || !d->dst || d->dst_hash != LVFIX_DST_HASH || d->dst_n != LVFIX_DST_N) return -1;
-    lvdbg_lvd = d->dst;
+    lvdbg_lvd = d->dst; kit_inject = d->inject;
     zb2_bind(d->fio_ok, &fx_pwr_ev, &lb_ph, mem1_low);   /* ZB2: brana zapisu, vypinac, faze lv_bounce lvfix, kontrola haldy (pres tabulku stavu) */
     h->ev = kit_ev; h->stop = lvr_stop; h->win = lvr_win; h->start = lvr_start;
     h->tick = kit_tick;   /* TK2 */
@@ -2378,7 +2389,7 @@ void lvdbg_lvfix_init(void) { if (lvdbg_lvd) lvr_init(); }   /* z hooks.init (ca
  * ⇒ tabulka (static) se doplni v lvdbg_lvfix_menu(); seznam KIT_ITEMS je jediny zdroj (radek = hodnota + polozka). */
 #include "lvdbg_menu.h"
 static const char *const dch_osd[] = { "OFF", "Basic", "Detail" };
-static const char *const dch_wdt[] = { "OFF", "D1 inject 3 s", "08184 native" };
+static const char *const dch_wdt[] = { "OFF", "D1 inject 3 s" };
 static const char *const dch_lvg[] = { "Auto", "OFF", "Log only", "ON" };   /* LVG1: lvg_mode */
 static const char *const dch_fix[] = { "OFF (asintes_orig)", "ON (FIRE)" };
 static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
@@ -2407,8 +2418,8 @@ static const char * const og2_choices[] = { "Auto", "Full", "Centre", "OFF" };  
       1, 1, 0, DBG_GRP_CHECK, 1, 0, 0) \
     X(&dbg_v[DBG_OSD], "On-screen stats", "Live text in 1x3 LV: fps sw/full/lcd, freeze, Shrek hangs, frame latency.", "Detail = + 6804, rows, armed, health check.", \
       2, 0, dch_osd, DBG_GRP_SCREEN, 1, 0, 0) \
-    X(&wd_test_menu, "1x3 watchdog test", "TEST, 8 s after switching on (outside menus): D1 inject = Preview guard sees 'develop < 1/2 full frames' for 3 s (waits until learned).", "08184 native = old BETA8 break (FX5 restores it within 0.2 s). The switch then turns itself off.", \
-      2, 0, dch_wdt, DBG_GRP_TEST, 0, 0, 0) \
+    X(&wdt_menu, "1x3 watchdog test", "TEST, 8 s after switching on (outside menus): D1 inject = Preview guard sees 'develop < 1/2 full frames' for 3 s (waits until learned).", "The switch then turns itself off.", \
+      1, 0, dch_wdt, DBG_GRP_TEST, 0, 0, 0) \
     X(0, "1x3 write values", "SET = writes LVFnn.TXT now (needs Log to card).", "Counters add up from camera power on.", \
       0, 0, 0, DBG_GRP_TEST, 0, zapis_act, zapis_info) \
     X(&x5h_cv, "1x1 canvas test (LCD)", "X5H step 1: 1x1 Full also writes the HDMI canvas (X5HC, 1280 px) into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.", \

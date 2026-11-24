@@ -1,4 +1,4 @@
-/* lvfix_diag.h — DIAG API lvfix v1 (UK1, 11.11.2026; memory research_2026_11_11_test_do_modulu/SYNTEZA.md §4).
+/* lvfix_diag.h — DIAG API lvfix (v1 UK1 11.11.2026, v2 UK8, v3 FL2 24.11.2026).
  *
  * User 11.11.: „test a diagnostika do separe modulu, at nespinime kod modulu“ ⇒ produkt (lvfix) meri jen to, co sam potrebuje,
  * a pro kit (lvdbg = slot 0, lvtest = slot 1) vystavi uzke VERZOVANE okno: cteni stavu + odber udalosti z existujicich haku.
@@ -22,11 +22,17 @@
  *   stop   — (v2) STOP list (sw_stop_wait, HORKA cesta okna STOP→START): fl/r/w jako LVR „po snimcich“; jen RAM, zadne cekani.
  *   win    — (v2) otevreni okna STOP→START (MOD61); start — (v2) START list (MOD60), t_us = get_us_clock.
  *   Tapy ev/stop/win/start smi mit jen jeden slot (lvdbg).
+ *   ev2    — (v3) udalost s argumentem (kod << 16 nese klient; HZ1 kody HZE_* lvfix_api.h) z haku i z uloh lvfix: jen zapis do RAM klienta
+ *            (kratke cli/sei), zadne cekani, zadne MMIO; cas si bere klient. Vola se jen s debug kitem (jako driv hz_ev).
+ *   log    — (v3) radek logu z produktove funkce: kind + 3 argumenty, text formatuje klient (lvfix nic neformatuje). Kontext volajiciho.
+ *   Tapy ev2/log smi mit jen jeden slot.
+ * inject   — (v3) testovaci zasah, jen z hooks.tick (rl_task): LVFIX_INJ_D1 = hlidac nahledu vidi „develop < 1/2 celych“ po ms (max 10 s);
+ *            0 = provedeno, -1 = odmitnuto (neznamy druh, hlidac jeste neni naucen, lvfix neaktivni, po vypinaci). Bez kitu se nevola nikdy.
  * Kazdy tap (engio/edo/rov) smi mit pripojen jen JEDEN slot (attach vrati -2). */
 #ifndef LVFIX_DIAG_H
 #define LVFIX_DIAG_H
 
-#define LVFIX_DIAG_VER 2   /* v2 (UK8, 11.11.): hooks.init/ev/stop/win/start, mem (diag pool jen s kitem), dst (tabulka stavu pro presunutou diagnostiku) */
+#define LVFIX_DIAG_VER 3   /* v2 (UK8, 11.11.): hooks.init/ev/stop/win/start, mem (diag pool jen s kitem), dst (tabulka stavu pro presunutou diagnostiku); v3 (FL2 24.11.): hooks.ev2/log, inject */
 
 enum { LVFIX_DIAG_SLOT_DBG = 0, LVFIX_DIAG_SLOT_TEST = 1, LVFIX_DIAG_NSLOT = 2 };
 
@@ -40,6 +46,8 @@ struct lvfix_diag_hooks {
     void (*stop)(uint32_t fl, uint32_t r, uint32_t w);   /* v2 */
     void (*win)(void);                      /* v2 */
     void (*start)(uint32_t t_us);           /* v2 */
+    void (*ev2)(uint32_t code, uint32_t arg);                          /* v3 */
+    void (*log)(int kind, uint32_t a0, uint32_t a1, uint32_t a2);      /* v3 */
 };
 enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */
@@ -52,6 +60,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_ZB,                                                                                       /* ZB2: faze zoom bounce (bity 16–19 faze 0–3, 20–23 zdroj LVG_* / ZB_SRC_CR); uloha volajiciho bounce (rl_task / lvplay / shoot_task) — kit jen cte RAM, nepise */
     LVFIX_EV_F_REC = 0x100,
 };
+enum { LVFIX_INJ_D1 = 1 };   /* druhy inject (v3) */
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */
 
 struct lvfix_cfg_item {             /* volba / paka lvfix pro KONFIG a menu kitu (jen cteni) */
@@ -71,6 +80,7 @@ struct lvfix_diag {
     const struct lvfix_cfg_item *cfg; int cfg_n;                      /* volby a paky (KONFIG generovany z tabulky) */
     uint32_t (*mem)(void *p, uint32_t n);                             /* v2: diag pool — p = 0 ⇒ potrebna velikost; jinak 0 = prijato (kit pamet neuvolni) */
     const struct lvfix_dst *dst; uint32_t dst_hash; int dst_n;        /* v2: tabulka stavu (jen cteni) pro diagnostiku presunutou do kitu; hash = tyz zdroj */
+    int  (*inject)(int kind, uint32_t ms);                            /* v3: testovaci zasah (LVFIX_INJ_*), jen z hooks.tick */
 };
 
 const struct lvfix_diag *lvfix_get_diag(int ver);

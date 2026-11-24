@@ -785,7 +785,6 @@ static const struct lvfix_dst lvfix_dst = {
     .wd_late_max = &wd_late_max,
     .wd_mask = &wd_mask,
     .wd_n = &wd_n,
-    .wd_test_menu = &wd_test_menu,
     .wd_test_n = &wd_test_n,
     .wd_why = &wd_why,
     .wd_why_reg = &wd_why_reg,

@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x403d9e4eu
-#define LVFIX_DST_N 924
+#define LVFIX_DST_HASH 0xd2c6b734u
+#define LVFIX_DST_N 923
 struct lvfix_dst {
     uint32_t (*a1a_lkill);
     uint32_t (*a1a_lv)[16];
@@ -791,7 +791,6 @@ struct lvfix_dst {
     volatile uint32_t (*wd_late_max);
     volatile uint32_t (*wd_mask);
     volatile uint32_t (*wd_n);
-    int (*wd_test_menu);
     volatile uint32_t (*wd_test_n);
     volatile uint32_t (*wd_why);
     volatile uint32_t (*wd_why_reg);

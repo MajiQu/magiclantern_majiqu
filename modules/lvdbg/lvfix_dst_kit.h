@@ -782,7 +782,6 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define wd_late_max (*lvdbg_lvd->wd_late_max)
 #define wd_mask (*lvdbg_lvd->wd_mask)
 #define wd_n (*lvdbg_lvd->wd_n)
-#define wd_test_menu (*lvdbg_lvd->wd_test_menu)
 #define wd_test_n (*lvdbg_lvd->wd_test_n)
 #define wd_why (*lvdbg_lvd->wd_why)
 #define wd_why_reg (*lvdbg_lvd->wd_why_reg)
