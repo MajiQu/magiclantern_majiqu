@@ -2664,37 +2664,24 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udal
  * Odecet cerne po barvach C0F37AE0/AEC/AF8/B04 = 0x7800 ve vsech 5 modovych listech LV [K ROM], modove listy za REC hakem neprochazeji ⇒ primy zapis EngDrvOutLV (vzor BLK12, crop_0815c)
  * jen za REC pri analog bit depth < 14 b; nad 0x7800 + Delta (jednotky registru neznamy: 1/16 nebo 1/512 LSB, rozhodne mereni), navrat na 0x7800 po REC; zapis 1. hak + kazdy 8., nic se necte;
  * po vypinaci nic (pravidlo 1). Zaznam RAW beze zmeny (odbocka C0F37014 = 0x10 je pred timto stupnem). Vychozi Off. */
-/* PVS8 (30.10.2026, memory project_PVS8_reference_14bit): nahled 10/12 b za REC = nejblize 14 b referenci [M FX418]: Hivshd H tabulky Flat + rovnomerny zdvih cerne +8 (index 8)
- * ve vsech kanalech (R, B 100 %). Rozhodnuto ⇒ konstanty (ne menu, ne config); promenne zustavaji jen pro lvtest Preview sweep (crop_mood_pvset). */
-static volatile int cm_pblk = 8;
-static const int16_t pblk_tab[13] = { 0, -8, -16, -24, -32, -48, -64, 4, 8, 16, 24, 32, 48 };   /* PVM1: + 24 / 32 / 48 (8/9 b: zdvih podle bitove hloubky) */   /* PBLK4 (agent F, PVSUM): zaporny krok = zelena ⇒ pridany male kladne 4 / 8 / 16 */   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
-static volatile int cm_hflat = 2;   /* HFLAT1 (2 = Flat): Hivshd H tabulky plochou (lvfix hflat_sed); jen volba, vlastni zasah je v lvfix */
-int crop_mood_hflat(void) { return cm_hflat; }
-static volatile int cm_pblr = 0;   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
-static volatile int cm_pblb = 0;   /* PBLK3: totez pro B (ch3 = C0F37B04) */
-static const int16_t pblk_pct[6] = { 100, 66, 33, 0, 150, 200 };   /* PVM2: + 150 / 200 % (R, B nad G: zelena v tmavych mistech 8/9 b) */
-void crop_mood_pvset(int hf, int pk, int pr, int pb) { cm_hflat = hf; cm_pblk = pk; cm_pblr = pr; cm_pblb = pb; }   /* PVS1: lvtest Preview sweep — nastaveni promennych bez menu */
-void crop_mood_pvget(int *o) { o[0] = cm_hflat; o[1] = cm_pblk; o[2] = cm_pblr; o[3] = cm_pblb; }
-int crop_mood_pblrb(void) { return (pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] << 8) | pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0]; }   /* export (weak) pro lvfix */
-int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 13 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
-static volatile int cm_praw = 0, cm_prr = 8, cm_prg = 8, cm_prg2 = 8, cm_prb = 8;   /* PVC1: primy zdvih cerne po kanalech v jednotkach registru (kalibrace lvtest), prednost pred pblk/pct */
-void crop_mood_pvraw(int en, int r, int g, int g2, int b) { cm_prr = r; cm_prg = g; cm_prg2 = g2; cm_prb = b; cm_praw = en; }   /* PVC2: G1 (AEC) a G2 (AF8) zvlast = pul jednotky zeleneho zdvihu */
+/* PVS8 (30.10.2026): nahled 10/12 b za REC = nejblize 14 b referenci [M FX418]: Hivshd H tabulky Flat (lvfix podle crop_mood_hflat 2)
+ * + rovnomerny zdvih cerne +8 ve vsech kanalech. Rozhodnuto ⇒ konstanty (ne menu, ne config). */
+#define PBLK_G 8   /* zdvih cerne nad 0x7800 (jednotky registru) */
+int crop_mood_hflat(void) { return 2; }   /* export (weak) pro lvfix: 2 = Flat */
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */
 static volatile int pblk_on = 0;
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
-    const int act = is_5D3 && RECORDING && bitdepth && (cm_praw || (cm_pblk > 0 && cm_pblk < 13));
+    const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800); PROD2b: vypocet az po omezeni — hak bezi ~12 000×/s, delení pred navratem stala 11–27 roztrzenych snimku (FX424 PVMTX) */
-    const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
-    const int pr = act && cm_praw;   /* PVC1 */
-    const uint32_t v = (uint32_t)(0x7800 + (pr ? cm_prg : s));
+    const int s = act ? PBLK_G : 0;
+    const uint32_t v = (uint32_t)(0x7800 + s);
     /* PROD2 [M FX421-423, 14 b ref]: zelen v tmavych mistech 8/9 b ⇒ cerveny zdvih 75 % (8 b = R6) a 88 % (9 b = R7) kroku G; 10/12 b 100 %. Jas stinu to neresi (kvantizace). */
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
-    const uint32_t vr = (uint32_t)(0x7800 + (pr ? cm_prr : s * pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] / 100 * rsc / 100));
-    const uint32_t vb = (uint32_t)(0x7800 + (pr ? cm_prb : s * pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0] / 100));
-    lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, pr ? (uint32_t)(0x7800 + cm_prg2) : v); lz_out(0xC0F37B04, vb);   /* FX469 L5 */
+    const uint32_t vr = (uint32_t)(0x7800 + s * rsc / 100);
+    lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v);   /* FX469 L5 */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* jen z engio_write_hook */
