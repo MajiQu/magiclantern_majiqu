@@ -465,14 +465,14 @@ typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y
 #define RR_CAP_FIN_MS 35000u   /* strop, dokud mlv_lite konec klipu nedokoncil (SD zapisovac az 30 s) — REC by mlv_lite stejne nespustil (klavesa jen z RAW_IDLE) */
 #define RR_FIRE_N     12u      /* RR1: plnych snimku developu v rade (12 / 23,976 sn/s = 0,5 s) misto 1s okna PL68 (2,2 s) */
 extern int mlvl_rec_state(void) __attribute__((weak));
-#define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
-#define KY_G 0x1D   /* sedy podtitul */
+#define KY_W 0x1C   /* white cover text (index unused by Canon) */
+#define KY_G 0x1D   /* grey subtitle */
 enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
 extern int lvplay_busy(void) __attribute__((weak));
-#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)   /* FL1 D6 */
-#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)   /* FL1 D6 */
-#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
+#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)
+#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)
+#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)
 #define HT_N 30
 typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;
 #define TSR_N 256
@@ -484,7 +484,7 @@ extern uint32_t LCD_Palette[];
 #define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
 #define FACE1_ROW (X5TA_TAB + 0x20u)
 #define X5T_N 6
-#define X5T_NO 20   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24; X5HC: + y/x platna +0xE0/+0xDC NA ZACATKU (navrat y 0, x 150 pred pomery — R3) */
+#define X5T_NO 20   /* + V input/crop +0x08/+0x0C/+0x2C (L1 out 376 rows), crop x0/y0 +0x20/+0x24, canvas y/x +0xE0/+0xDC first (restored to y 0, x 150 before the ratios) */
 #define X5R_N 48
 typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, rhist, dmv, ssd, sl; } x5r_t;
 typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
@@ -495,20 +495,20 @@ extern int __attribute__((weak)) crop_mood_play_now(void);
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG2_CALM_MENU 300
 #define OG2_RDROWS 1350
-#define og2_log_stop(now, kill) DIAG_LOG(LVFIX_LOG_OG2 | (0 << 8), (now), (kill), 0)   /* FL1 D6 */
-#define og2_log_nelze(now, cpi, raw) DIAG_LOG(LVFIX_LOG_OG2 | (1 << 8), (now), (uint32_t)(cpi), (uint32_t)(raw))   /* FL1 D6 */
-#define og2_log_snelze(now, k, r) DIAG_LOG(LVFIX_LOG_OG2 | (2 << 8), (now), (k), (uint32_t)(r))   /* FL1 D6 */
-#define og2_log_on(now) DIAG_LOG(LVFIX_LOG_OG2 | (3 << 8), (now), 0, 0)   /* FL1 D6 */
-#define OG5_PMIN  160000u   /* us: nejkratsi perioda STOP→STOP s nahledem za REC (6 fps 166 800) */
-#define OG5_PMAX  260000u   /* us: nejdelsi (5 fps 200 200; jinak mereni periody neplatne) */
-#define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
+#define og2_log_stop(now, kill) DIAG_LOG(LVFIX_LOG_OG2 | (0 << 8), (now), (kill), 0)
+#define og2_log_nelze(now, cpi, raw) DIAG_LOG(LVFIX_LOG_OG2 | (1 << 8), (now), (uint32_t)(cpi), (uint32_t)(raw))
+#define og2_log_snelze(now, k, r) DIAG_LOG(LVFIX_LOG_OG2 | (2 << 8), (now), (k), (uint32_t)(r))
+#define og2_log_on(now) DIAG_LOG(LVFIX_LOG_OG2 | (3 << 8), (now), 0, 0)
+#define OG5_PMIN  160000u   /* us: shortest STOP->STOP period with preview during REC (6 fps 166 800) */
+#define OG5_PMAX  260000u   /* us: longest (5 fps 200 200; otherwise the period measurement is invalid) */
+#define OG5_TC    116000u   /* us: T_c 5.8K (measured max 115 600) */
 #define OG5_TC_AF  40000u   /* us: T_c 5.7K 1.53 */
-#define OG5_PMIN_AF 60000u  /* us: perioda 5.7K 1.53 (15 fps 66 650) */
+#define OG5_PMIN_AF 60000u  /* us: period 5.7K 1.53 (15 fps 66 650) */
 #define OG5_PMAX_AF 75000u
-#define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
-#define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
-#define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC (7.4 fps 135 100) — jen Centre */
-#define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
+#define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
+#define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
+#define OG5_PMINC 130000u   /* us: shortest period with preview during REC (7.4 fps 135 100), Centre only */
+#define OG5_C4N       10u   /* session frames without ch4 running at STOP before 7.4 fps Centre during REC is allowed */
 #define H4B_N 6u
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
 #define HF_N 2080u

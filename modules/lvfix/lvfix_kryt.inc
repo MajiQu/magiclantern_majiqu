@@ -1,80 +1,84 @@
-/* KRYT2 (09.11.2026) — JEDEN DYNAMICKY KRYT PRECHODU DO LV (lvfix.c, za rr_busy; tik z rl_task).
- * User 09.11. 18:45: „overlay ma hlidat, jestli je obraz nakonfigurovany a slozeny dobre, a kdyz bude, odhali se a zastavi — vsude, kde se vracime do LV“;
- * 19:15 (memory project_KRYT2_rozhodnuti_usera_2026_11_09): kryt i po REC — po tu dobu nic nejde kliknout (PLAY …) a ceka se; Loading ukazovat HNED
- * (blik ~1 s pri falesne epizode OK); kryt i nad stavem Waiting prehravace (lvplay). Navrh: research_2026_11_09_kryt_audit/KRYT2_DYNAMICKY.md.
+/* lvfix_kryt.inc - one dynamic cover for every transition back into LV (included by lvfix.c after rr_busy; ticked from rl_task).
+ * By design the cover watches whether the preview is configured and composed correctly; once it is, the cover lifts and stops.
+ * It is used wherever we return to LV, also after REC: while it is up nothing can be clicked (PLAY ...) and the camera waits.
+ * "Loading" is shown immediately (a ~1 s flash on a false episode is acceptable); the cover also covers the player Waiting state.
  *
- * Princip: odkryje PREDIKAT LV_SLOZENO (ne vlastnik) = BASE ∧ STAB ∧ REZIM(cil) ∧ ZIVE:
- *   BASE  lv, ne pauza, displej zapnuty, ne ML menu, ne lv_bounce (lb_ph), ne REC
- *   STAB  6804 a lv_dispsize beze zmeny 2 tiky po sobe (jinak pripravenost i citac zivosti od nuly)
- *   REZIM cil = co ma Crop mood bezet (ne okamzity stav ⇒ mezistav x1 pri vstupu do 1x1 neodkryje):
- *         C13 1x3 FIRE: lvfix_fire_run_ok(6) (6 plnych snimku developu v rade, 333 ms od epochy [M FX569]); C13N 1x3 bez FIRE: readout 1x3;
- *         C11A 1x1 a1: a1 ON ∧ ≥ 3 snimky (= a1c), FAULT ⇒ jen LV; C11N 1x1 Centre: x5; C33 3x3: x1 ∧ readout ne 1x3; LIVE (foto apod.): jen BASE
- *         OG (FX668) 5.8K s nahledem z RAM (og2_kryt: pozadavek Crop mood na LCD ∧ RAW video ON ∧ ne FAULT): jako C33 ∧ 1. hotovy snimek OG2 (FAULT ⇒ jen LV).
- *         User FX667: po odkryti ~1 s nativni ruzovy sum Canonu [M BOOTFIX ep 1/4/5: C33 pripraven 1,3–1,4 s / ziv 2,2–3,2 s, start OG2 az +3,30–3,36 s po zacatku krytu
- *         (settle 1,5 s)]. FX670 strop OG 9 s: start 1x3 → 5.8K ceka na OG1 mlv_lite [M FX668: OG1 +3,0 s, OG2 start +5,8 s, 1. snimek ~+6,0 s + ZIVE 0,4–0,6 s
- *         ≈ 6,6 s]; zmena fps / po REC 1. snimek 3,4–4,1 s [M FX668 ep 2–7].
- *   ZIVE  ≥ 3 zmeny (adresa | otisk 64 necache vzorku) zobrazeneho bufferu od chvile, kdy plati BASE ∧ STAB ∧ REZIM (= PC2 lvplay / LVG2)
- * KR1 (tento krok) = sluzba + AUTOMATICKE vstupy: REC (konec klipu: drzi, dokud zamek „Saving“ rr_busy = !REC_READY (RR1 FX591), pak LV_SLOZENO), LV (hrana lv 0→1 = navrat
- * z Canon MENU / PLAY), RESUME (konec pauzy LV mimo REC: powersave, CM40 odchod z ML menu se zmenou). Prehravac (lvplay PC1), Applying
- * (crop_rec cm_ov) a boot screen kryji v KR1 dal samy (migrace K2–K4): sluzba pri jejich krytu NEZACNE a pri jejich startu hned USTOUPI —
- * lvplay vola kryt_yield() pred svou izolaci palety (jinak by si ulozil nase cerne hodnoty jako originaly Canonu).
+ * Principle: the cover lifts on the predicate LV_COMPOSED (not on an owner) = BASE && STAB && MODE(target) && LIVE:
+ *   BASE  lv, not paused, display on, no ML menu, no lv_bounce (lb_ph), no REC
+ *   STAB  6804 and lv_dispsize unchanged for 2 ticks in a row (otherwise readiness and the liveness counter restart from zero)
+ *   MODE  target = what Crop mood is supposed to run (not the momentary state => the transient x1 state on entry into 1x1 does not lift it):
+ *         C13 1x3 FIRE: lvfix_fire_run_ok(6) (6 full develop frames in a row, measured 333 ms from the epoch); C13N 1x3 without FIRE: readout 1x3;
+ *         C11A 1x1 a1: a1 ON && >= 3 frames (= a1c), FAULT => LV only; C11N 1x1 Centre: x5; C33 3x3: x1 && readout not 1x3; LIVE (photo etc.): BASE only
+ *         OG 5.8K with preview from RAM (og2_kryt: Crop mood request on LCD && RAW video ON && not FAULT): as C33 && first finished OG2 frame
+ *         (FAULT => LV only). Without this, Canon's native pink noise was visible for ~1 s after lifting (measured: C33 ready 1.3-1.4 s,
+ *         live 2.2-3.2 s, OG2 start only +3.30-3.36 s after the cover began, settle 1.5 s). OG cap 9 s: 1x3 start -> 5.8K waits for
+ *         mlv_lite OG1 (measured: OG1 +3.0 s, OG2 start +5.8 s, first frame ~+6.0 s + LIVE 0.4-0.6 s ~ 6.6 s); after an fps change / after REC
+ *         the first frame comes at 3.4-4.1 s (measured).
+ *   LIVE  >= 3 changes (address | fingerprint of 64 uncached samples) of the displayed buffer since BASE && STAB && MODE hold (as PC2 lvplay / LVG2)
+ * Automatic entries: REC (end of clip: holds while the "Saving" lock rr_busy = !REC_READY is active, then LV_COMPOSED), LV (lv edge 0 -> 1 =
+ * return from Canon MENU / PLAY), RESUME (end of an LV pause outside REC: powersave, leaving the ML menu with a change). The player (lvplay),
+ * Applying (crop_rec cm_ov) and the boot screen cover the screen themselves: this service does NOT start while they cover and YIELDS as soon as
+ * one of them starts - lvplay calls kryt_yield() before its own palette isolation (otherwise it would save our black values as Canon's originals).
  *
- * Mechanika = PC1 lvplay (FX565–FX570 [M]): izolace palety (registry + tabulka Canonu LCD_Palette[3c+2], kterou Canon i jadro bmp_on nahravaji
- * pri zapnuti displeje) ⇒ kazdy index krome naseho textu KY_W/KY_G (0x1C/0x1D, Canon nepouziva) je kryci cerna — nic, co do BMP nakresli
- * ML / Canon / kdokoli, neni videt a zive LV neprosvita. Canon zmeni tabulku za krytu ⇒ prevzit jako original, znovu izolovat. Text primo do
- * zobrazene BMP (real); cela cerna jen na zacatku, po flipu (zmena real) nebo poskozeni (8 kontrolnich bodu). HDMI (izolace nekryje, jadro HF3):
- * cela BMP cerna (bs_fill) + kontrolni body. Po dobu krytu Canon gate zavreny a Global Draw VYP (jako boot screen GDI1), na konci zpet + redraw.
- * Konec: nejdriv BMP (nas text pryc), pak paleta Canonu, gate, GD, redraw.
+ * Mechanism (same as the lvplay cover): palette isolation (registers + Canon's table LCD_Palette[3c+2], which Canon and the core bmp_on reload
+ * when the display turns on) => every index except our text KY_W/KY_G (0x1C/0x1D, unused by Canon) is covering black - nothing that ML, Canon
+ * or anyone else draws into the BMP is visible and live LV does not shine through. If Canon changes the table under the cover => take it as the
+ * original and isolate again. Text goes directly into the displayed BMP (real); full black only at the start, after a flip (real changed) or
+ * damage (8 check points). HDMI (isolation does not cover it): full BMP black (bs_fill) + check points. While the cover is up the Canon gate is
+ * closed and Global Draw is OFF (as on the boot screen); at the end both are restored + redraw.
+ * End order: first the BMP (our text away), then Canon's palette, gate, GD, redraw.
  *
- * Bezpecnost: tik jen z rl_task ZA guardem vypinace (rl_task po fx_pwr_ev jen spi) a sam konci na ml_shutdown_requested ⇒ po vypinaci NIC
- * (pravidla 1, 2); zadna nova uloha, zadny patch (sloty 32/32), v hacich GUI nic — klavesy jen „return 0“ (lvfix_keypress). Vypinac neni
- * klavesa (gui-common.c ho pusti Canonu pred moduly). Log 1 radek za epizodu pres fio_ok (ne za REC, ne po vypinaci).
- * Uklid pred STABLE_14 (FX587): paka kryt_auto (.data, 1 od FX571, T2 All 97/97 FX576) ⇒ konstanta, vetev 0 (chovani FX570) pryc. */
-#define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
-#define KY_G 0x1D   /* sedy podtitul */
+ * Safety: the tick runs only from rl_task BEHIND the power-switch guard (after fx_pwr_ev rl_task only sleeps) and stops itself on
+ * ml_shutdown_requested => nothing after the power switch; no new task, no patch (slots are full), nothing in GUI hooks - keys only
+ * "return 0" (lvfix_keypress). The power switch is not a key (gui-common.c passes it to Canon before the modules).
+ * Log: 1 line per episode via fio_ok (not during REC, not after the power switch).
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#define KY_W 0x1C   /* white cover text (index unused by Canon) */
+#define KY_G 0x1D   /* grey subtitle */
 enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
-extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: sezeni / Loading / prepinani rezimu prehravacem */
-static struct semaphore *ky_sem = 0;   /* paleta: tik (rl_task) vs kryt_yield (uloha lvplay) */
+extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: session / Loading / mode switch by the player */
+static struct semaphore *ky_sem = 0;   /* palette: tick (rl_task) vs kryt_yield (lvplay task) */
 static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_fb = 0, ky_drawn = 0, ky_tgt = 0;
 static volatile uint32_t ky_t0 = 0, ky_tp = 0, ky_tok = 0, ky_real = 0, ky_ls = 0, ky_recseen = 0;
 static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_lh = 0, ky_r6 = 0, ky_ds = 0, ky_stab = 0;
 static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0;
 static volatile uint32_t ky_tmax[KE_N];
-static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* FX668 cil OG: cas 1. snimku OG2 v epizode (od ky_t0), epizod s cilem OG, z toho konec stropem (kumulativne) */
-static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
-int kryt_active(void) { return ky_st; }   /* export: kreslici ML / lvplay / lvtest (K3); v KR1 jen informace */
-/* KL1 (10.11.2026, user: „pri kazdem nasem overlayi zamek, aby se nedalo ovladat a tim padem mene zabugovat“): klavesy spolknout za KAZDEHO krytu
- * lvfix — KRYT2 (ky_st, beze zmeny), uvodni obrazovka (bs_active, strop 15 s) a cerny kryt 1x1 a1 (lvfix_a1cover, strop 5 s). Applying (crop_rec
- * CM31) a Loading / Opening player (lvplay) zamykaji samy. Mimo zamek: uvolneni tlacitek (Canon jinak „drzi“ pulstisk), za REC nic (R0: zastaveni
- * klipu nikdy neblokovat), ML menu (kryty pred nim ustupuji). Vypinac neni klavesa (gui-common.c ho pusti pred moduly). Kryty maji vlastni stropy
- * ⇒ zamek nikdy natrvalo. Export pro lvplay: tapi idle (T2 ceka na odkryti — REC testu je klavesa, jinak by ji zamek spolkl). */
-static volatile uint32_t kl_eat[3];   /* spolknuto: KRYT2 / uvodni obrazovka / a1c */
-int kryt_keylock(void) { return ky_st ? 1 : (RECORDING || gui_menu_shown()) ? 0 : bs_active ? 2 : lvfix_a1cover ? 3 : 0; }   /* 0 = volno, jinak ktery kryt */
+static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* OG target: time of the first OG2 frame in the episode (from ky_t0), episodes with target OG, of those ended by the cap (cumulative) */
+static uint32_t ky_orig[256];   /* Canon palette before isolation (1 kB .bss) */
+int kryt_active(void) { return ky_st; }   /* export: ML drawing / lvplay / lvtest; informational only here */
+/* Key lock: by design every one of our covers swallows keys, so nothing can be operated (and misused) under it. Covered here in
+ * lvfix: this cover (ky_st), the intro screen (bs_active, cap 15 s) and the black 1x1 a1 cover (lvfix_a1cover, cap 5 s). Applying (crop_rec)
+ * and Loading / Opening player (lvplay) lock by themselves. Not locked: button releases (otherwise Canon "holds" the half-shutter), anything
+ * during REC (stopping a clip must never be blocked), the ML menu (covers yield to it). The power switch is not a key (gui-common.c passes
+ * it before the modules). Every cover has its own cap => the lock is never permanent. Export for lvplay: tapi idle (T2 waits for the cover
+ * to lift - the REC test uses a key, which the lock would otherwise swallow). */
+static volatile uint32_t kl_eat[3];   /* swallowed: this cover / intro screen / a1c */
+int kryt_keylock(void) { return ky_st ? 1 : (RECORDING || gui_menu_shown()) ? 0 : bs_active ? 2 : lvfix_a1cover ? 3 : 0; }   /* 0 = free, otherwise which cover */
 static int kl_unpress(unsigned int k)
 {
     return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
         || k == MODULE_KEY_UNPRESS_FLASH_MOVIE || k == MODULE_KEY_UNPRESS_DP;
 }
 
-static uint32_t ky_val(int c) { return c == KY_W ? 0x03EB0000u : c == KY_G ? 0x03930000u : 0x03000000u; }   /* 0xAAYYUUVV: bila Y 235, seda Y 147, kryci cerna (jako PC1) */
-static int ky_tab_ok(void) { return ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }   /* tabulka Canonu (registr, -, hodnota) naplnena */
-static void ky_pal(int iso)   /* volat jen pod ky_sem; iso 1 = izolovat (prvni: ulozit originaly), 0 = originaly Canonu zpet */
+static uint32_t ky_val(int c) { return c == KY_W ? 0x03EB0000u : c == KY_G ? 0x03930000u : 0x03000000u; }   /* 0xAAYYUUVV: white Y 235, grey Y 147, covering black (as in the lvplay cover) */
+static int ky_tab_ok(void) { return ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }   /* Canon table (register, -, value) is filled */
+static void ky_pal(int iso)   /* call only under ky_sem; iso 1 = isolate (first time: save originals), 0 = restore Canon's originals */
 {
     if (!ky_tab_ok()) return;
     for (int c = 0; c < 0x100; c++) {
         if (iso && !ky_iso) ky_orig[c] = (uint32_t)LCD_Palette[3 * c + 2];
         const uint32_t v = iso ? ky_val(c) : ky_orig[c];
-        LCD_Palette[3 * c + 2] = (int)v;   /* i tabulka Canonu: znovunacteni po zapnuti displeje / jadro bmp_on nahraje totez */
+        LCD_Palette[3 * c + 2] = (int)v;   /* Canon's table too: it is reloaded when the display turns on / the core bmp_on loads the same */
         EngDrvOut(LCD_Palette[3 * c], v); EngDrvOut(LCD_Palette[3 * c + 0x300], v);
     }
     ky_iso = iso;
 }
-static void ky_keep(void)   /* izolaci drzet (z tiku): menu / HDMI ⇒ paleta Canonu; Canon zmenil tabulku / displej / pauza / prepsany stin ⇒ znovu */
+static void ky_keep(void)   /* keep the isolation (from the tick): menu / HDMI => Canon palette; Canon changed the table / display / pause / overwritten shadow => again */
 {
     static int ld = -1, lp = -1;
     if (!ky_sem || take_semaphore(ky_sem, 100) != 0) return;
-    if (!ky_st) { give_semaphore(ky_sem); return; }   /* epizodu prave ukoncil ustup (jina uloha) ⇒ uz nikdy neizolovat */
+    if (!ky_st) { give_semaphore(ky_sem); return; }   /* the episode was just ended by a yield (another task) => never isolate again */
     if (ky_hd || gui_menu_shown() || !ky_tab_ok()) { if (ky_iso) ky_pal(0); give_semaphore(ky_sem); return; }
     if (!ky_iso) { ky_pal(1); ld = display_is_on() ? 1 : 0; lp = LV_PAUSED ? 1 : 0; give_semaphore(ky_sem); return; }
     int chg = 0;
@@ -92,34 +96,34 @@ static void ky_keep(void)   /* izolaci drzet (z tiku): menu / HDMI ⇒ paleta Ca
     give_semaphore(ky_sem);
 }
 static int ky_fg(int g) { return ky_iso ? (g ? KY_G : KY_W) : (g ? COLOR_GRAY(60) : COLOR_WHITE); }
-static int ky_bad(void)   /* flip (na displeji druhy buffer bez textu) nebo poskozeni kontrolnich bodu ⇒ cele znovu */
+static int ky_bad(void)   /* flip (the other buffer without text is on screen) or damaged check points => redraw everything */
 {
     if ((uint32_t)bmp_vram_real() != ky_real) return 1;
     static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
     return 0;
 }
-static void ky_draw(int full, uint32_t now)   /* full 1 = cela cerna + podtitul, 0 = jen tecky; primo do zobrazene BMP */
+static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle, 0 = dots only; directly into the displayed BMP */
 {
-    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view" };   /* LD3 (user 10.11.): vstup do LV obecne; LD4: „Saving clip“ */
+    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK); const char *t = tx[ky_ke < KE_N ? ky_ke : 0];
-    if (full) {   /* LD2 (user 10.11.): uprostred mensi sedy text, co se deje; ikona nacitani dole uprostred */
+    if (full) {   /* by design: smaller grey text in the middle saying what happens; loading icon at the bottom centre */
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
-    BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* LD4: text + animovane tecky (bez full jen pri zmene faze) */
-    BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* sede (izolovana paleta ma jen KY_W/KY_G) */
+    BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* text + animated dots (without full only on a phase change) */
+    BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* grey (the isolated palette has only KY_W/KY_G) */
     ky_ls = now;
 }
-static int ky_target(void)   /* cil = aplikovany rezim Crop mood (lvfix_tgt13 / x5_act), ne okamzity stav LV */
+static int ky_target(void)   /* target = applied Crop mood mode (lvfix_tgt13 / x5_act), not the momentary LV state */
 {
     if (!is_movie_mode()) return KT_LIVE;
     if (lvfix_tgt13()) return lvfix_on ? KT_C13 : KT_C13N;
     const uint32_t w = x5_act();
     if (w) return x5_full(w) ? KT_C11A : KT_C11N;
-    if (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) return KT_C11N;   /* 1x1 s nahledem Centre: sada x5 neni (x5_act 0) — FX571 [M]
-                                     * „cil C33 … ds 5 … konec CAP“ 4,3 s (P25: rezim 1x1 crop_preset 3 x5 0) */
-    if (og2_kryt()) return KT_OG;   /* FX668: 5.8K s nahledem z RAM ⇒ odkryt az s obrazem OG2 */
+    if (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) return KT_C11N;   /* 1x1 with Centre preview: there is no x5 set (x5_act 0), measured: target C33 ... ds 5 ... ended by CAP after 4.3 s
+                                     * (mode 1x1 crop_preset 3, x5 0) */
+    if (og2_kryt()) return KT_OG;   /* 5.8K with preview from RAM => lift only with the OG2 image */
     return KT_C33;
 }
 static int ky_mode_ok(int t, uint32_t r6)
@@ -127,18 +131,18 @@ static int ky_mode_ok(int t, uint32_t r6)
     switch (t) {
         case KT_C13:  return lv_dispsize == 1 && IS13V(r6) && lvfix_fire_run_ok(6);
         case KT_C13N: return lv_dispsize == 1 && IS13V(r6);
-        case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= 3u) || a1a_st == A1A_FAULT);   /* FAULT: a1 nenabehne ⇒ neblokovat do stropu */
+        case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= 3u) || a1a_st == A1A_FAULT);   /* FAULT: a1 does not start => do not block until the cap */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
-        case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2;   /* FX668: 1. snimek OG2 hotov (FAULT ⇒ neblokovat do stropu) */
+        case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2;   /* first OG2 frame done (FAULT => do not block until the cap) */
         default:      return 1;
     }
 }
-int kryt_a1_tgt(void) { return ky_target() == KT_C11A; }   /* export (lvplay weak): cil 1x1 s a1 (Full / Half …) — v 1x1 Centre a1 nebezi (FX571 [M] PC2 POJISTKA) */
-int kryt_og(void) { return is_movie_mode() ? og2_kryt() : 0; }   /* export (lvplay weak) FX682: 0 = nahled z RAM nebude, 1 = bude a 1. snimek jeste ne, 2 = hotov / FAULT
-                                                                     * (navrat z prehravace do 5.8K: driv odkryti ~3,5 s pred OG2 [M FX681 PLWAIT 709 324 / OG2 start ~712 900]) */
-static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (LVG2) */
-static int ky_ready(uint32_t now)   /* LV_SLOZENO; zaroven vede casy pripravenosti a zivosti (jen cteni RAM / shamem) */
+int kryt_a1_tgt(void) { return ky_target() == KT_C11A; }   /* export (lvplay weak): target 1x1 with a1 (Full / Half ...); in 1x1 Centre a1 does not run (measured) */
+int kryt_og(void) { return is_movie_mode() ? og2_kryt() : 0; }   /* export (lvplay weak): 0 = no preview from RAM, 1 = there will be one and the first frame is not done yet, 2 = done / FAULT
+                                                                     * (player -> 5.8K: otherwise it lifted ~3.5 s before OG2) */
+static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* displayed buffer (as LVG2) */
+static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness and liveness times (only reads RAM / shamem) */
 {
     const uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), ds = (uint32_t)lv_dispsize;
     const int base = lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !lb_ph && !RECORDING;
@@ -147,7 +151,7 @@ static int ky_ready(uint32_t now)   /* LV_SLOZENO; zaroven vede casy pripravenos
     ky_r6 = r6; ky_ds = ds;
     ky_tgt = ky_target();
     if (!base || ky_stab < 2u || !ky_mode_ok(ky_tgt, r6)) { ky_rdy_t = 0; ky_ziv = 0; ky_la = 0; return 0; }
-    if (ky_tgt == KT_OG && !ky_og_t) ky_og_t = now | 1u;   /* FX668: 1. snimek OG2 v teto epizode */
+    if (ky_tgt == KT_OG && !ky_og_t) ky_og_t = now | 1u;   /* first OG2 frame in this episode */
     if (!ky_rdy_t) ky_rdy_t = now | 1u;
     const uint32_t a = ky_disp(); if (!a) return 0;
     const volatile uint32_t *q = (const volatile uint32_t *)((a & 0x1FFFFFFFu) | 0x40000000u);
@@ -156,92 +160,92 @@ static int ky_ready(uint32_t now)   /* LV_SLOZENO; zaroven vede casy pripravenos
     ky_la = a; ky_lh = h;
     return ky_ziv >= 3u;
 }
-static int ky_foreign(void)   /* jiny kryt / vlastnik obrazovky (KR1: kryji samy) */
+static int ky_foreign(void)   /* another cover / screen owner (they cover by themselves) */
 {
     return bs_active || ps.on || ps.ui_lock || (&lvplay_busy && lvplay_busy()) || MEM((uint32_t)&clrscr) == 0xE12FFF1Eu || FATAL_UP;   /* clrscr = bx lr: Applying crop_rec / Loading lvplay;
-                                     * lv_bounce (PL42 fb_by_bounce, lb_ph) NE — nekresli, jen zavira gate; obnova po REC (PL68) bezi pod krytem */
+                                     * lv_bounce (fb_by_bounce, lb_ph) is not: it only closes the gate; post-REC restore runs under the cover */
 }
-     /* radek posledni epizody ceka na zapis z tiku (ustup bezi v uloze lvplay) */
-#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)   /* FL1 D6 */
-#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)   /* FL1 D6 */
+     /* the line of the last episode waits to be written from the tick (the yield runs in the lvplay task) */
+#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)
+#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)
 static void ky_begin(int ke, uint32_t now)
 {
     ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; 
     ky_rdy_t = ky_ziv_t = ky_ziv = ky_la = ky_lh = ky_stab = ky_r6 = ky_ds = 0; ky_og_t = 0;
     ky_rd = ky_tab = ky_dsp = ky_re = ky_bmpon = ky_keys = 0; ky_drawn = 0; ky_tgt = ky_target();
     ky_hd = bs_hd(); ky_gd = 0;
-    if (&kib_global_draw_lv) ky_gd = kib_global_draw_lv(0) & 1;   /* GD VYP (jako boot screen GDI1): overlaye ML nekresli pres kryt (na HDMI by byly videt) */
-    canon_gui_disable_front_buffer(0); ky_fb = 1;   /* Canon nesklada GUI do BMP (jako PC1 / cm_ov) */
+    if (&kib_global_draw_lv) ky_gd = kib_global_draw_lv(0) & 1;   /* GD OFF (as on the boot screen): ML overlays do not draw over the cover (on HDMI they would be visible) */
+    canon_gui_disable_front_buffer(0); ky_fb = 1;   /* Canon does not compose the GUI into the BMP (as the lvplay cover / cm_ov) */
     ky_st = 1;
-    ky_keep();   /* izolace PRED prvnim kreslenim ⇒ cela obrazovka okamzite kryci cerna */
+    ky_keep();   /* isolate BEFORE the first drawing => the whole screen is covering black immediately */
     if (display_is_on() && !gui_menu_shown()) { ky_draw(1, now); ky_drawn = 1; }
 }
-static void ky_end(const char *why, uint32_t now, int cap)   /* why „USTUP“ = predani jinemu vlastnikovi: BMP, gate ani redraw nesahat (kresli on) */
+static void ky_end(const char *why, uint32_t now, int cap)   /* why "USTUP" = handover to another owner: do not touch BMP, gate or redraw (the new owner draws) */
 {
     if (!ky_st || !ky_sem) return;
     const int yield = why[0] == 'U';
-    if (!yield && !gui_menu_shown()) { BMP_LOCK( bmp_draw_to_idle(0); bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY); ) }   /* nejdriv nas text pryc (a1c v 1x1 drzi cernou dal) */
-    if (take_semaphore(ky_sem, 200) != 0) return;   /* (nenastane: drzitel jen ky_keep / ky_end, kratce) */
-    if (!ky_st) { give_semaphore(ky_sem); return; }  /* konec uz provedl druhy (tik vs ustup) */
-    ky_st = 0;                                        /* stav i paleta atomicky vuci ky_keep */
+    if (!yield && !gui_menu_shown()) { BMP_LOCK( bmp_draw_to_idle(0); bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY); ) }   /* first remove our text (a1c in 1x1 keeps the black) */
+    if (take_semaphore(ky_sem, 200) != 0) return;   /* (does not happen: only ky_keep / ky_end hold it, briefly) */
+    if (!ky_st) { give_semaphore(ky_sem); return; }  /* the other side already ended it (tick vs yield) */
+    ky_st = 0;                                        /* state and palette atomic with respect to ky_keep */
     if (ky_iso) ky_pal(0);
     give_semaphore(ky_sem);
-    if (ky_fb) { if (!yield && !fb_by_bounce && !bs_active) canon_gui_enable_front_buffer(0); ky_fb = 0; }   /* ustup: gate drzi novy vlastnik (lvplay / cm_ov ho zaviraji sami) */
+    if (ky_fb) { if (!yield && !fb_by_bounce && !bs_active) canon_gui_enable_front_buffer(0); ky_fb = 0; }   /* yield: the new owner holds the gate (lvplay / cm_ov close it themselves) */
     if (ky_gd && &kib_global_draw_lv) kib_global_draw_lv(1);
     const uint32_t d = now - ky_t0;
     if (d > ky_tmax[ky_ke]) ky_tmax[ky_ke] = d;
-    if (ky_tgt == KT_OG) { ky_ogn++; if (cap) ky_ogcap++; }   /* FX668 */
-    if (ky_ke == KE_REC) { volatile uint32_t *r = lvfix_rrs;   /* RR1: kryt po REC pro lvtest (jen RAM) */
+    if (ky_tgt == KT_OG) { ky_ogn++; if (cap) ky_ogcap++; }
+    if (ky_ke == KE_REC) { volatile uint32_t *r = lvfix_rrs;   /* REC cover result for lvtest (RAM only) */
         r[RRS_KT0] = ky_t0; r[RRS_KMS] = d ? d : 1u; r[RRS_KZIV] = ky_ziv_t ? ky_ziv_t - ky_t0 : 0u; r[RRS_KTOK] = ky_tok ? ky_tok - ky_t0 : 0u;
         r[RRS_KEND] = (uint32_t)(uint8_t)why[0]; r[RRS_KKEYS] = ky_keys; }
     ky_log(why, now); ky_gd = 0;
-    if (!yield && !gui_menu_shown() && !lvfix_a1cover) redraw();   /* overlaye ML + GUI Canonu znovu (gate otevren); a1c drzi cernou ⇒ ne (clrscr by ji smazal) */
+    if (!yield && !gui_menu_shown() && !lvfix_a1cover) redraw();   /* ML overlays + Canon GUI again (gate open); a1c keeps the black => no redraw (clrscr would erase it) */
 }
-/* export (lvplay weak): jiny vlastnik obrazovky zacina — paletu Canonu vratit HNED (synchronne, pod ky_sem), epizodu ukoncit bez kresleni */
+/* export (lvplay weak): another screen owner starts - restore Canon's palette NOW (synchronously, under ky_sem), end the episode without drawing */
 void kryt_yield(void)
 {
     if (!ky_st || fx_pwr_ev || ml_shutdown_requested) return;
     
-    ky_end("USTUP", (uint32_t)get_ms_clock(), 0);   /* paleta Canonu pod ky_sem ⇒ volajici si hned potom ulozi SPRAVNE originaly */
+    ky_end("USTUP", (uint32_t)get_ms_clock(), 0);   /* Canon palette under ky_sem => the caller saves the CORRECT originals right after */
 }
-#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
-static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) */
+#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)
+static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10x/s) */
 {
-    if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1: po vypinaci NIC (ani paleta, ani kresleni, ani log) */
+    if (fx_pwr_ev || ml_shutdown_requested) return;   /* nothing after the power switch (no palette, no drawing, no log) */
     ky_flush();
-    ky_cfg_log(now);   /* radek KRYT2 konfig (KR1) = kit */
+    ky_cfg_log(now);   /* KRYT2 config line (KR1) = kit */
     static int lv_prev = -1, pz_prev = -1;
     const int lvn = lv ? 1 : 0, pzn = LV_PAUSED ? 1 : 0;
     const int e_lv = lv_prev == 0 && lvn, e_pz = pz_prev == 1 && !pzn;
     lv_prev = lvn; pz_prev = pzn;
-    static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* FX682: hrana zavreni ML menu */
+    static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
     if (!ky_st) {
         if (!is_movie_mode() || RECORDING || gui_menu_shown() || ky_foreign()) return;
         if (e_rec) ky_begin(KE_REC, now);
         else if (e_lv) ky_begin(KE_LV, now);
         else if (e_pz) ky_begin(KE_RESUME, now);
-        else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* FX682 (user FX681 krok 7–8: po menu v 5.8K ~2 s ruzovy sum Canonu, nez OG2 znovu nabehne
-                                     * [M BOOTFIX: menu 0 ~472,5 s, OG2 start 474,1 s]): pod menu OG2 stoji ⇒ kryt do 1. snimku z RAM (cil OG, strop 9 s); FAULT / bez nahledu ⇒ nic */
+        else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* after the menu in 5.8K Canon's pink noise showed for ~2 s until OG2 started again (measured): under the menu OG2 stands still
+                                     * => cover until the first RAM frame (target OG, cap 9 s); FAULT / no preview => nothing */
         return;
     }
-    /* epizoda bezi */
-    if (RECORDING) { ky_end("REC", now, 0); return; }   /* novy klip (nahled za REC nekryt; BMP za REC = riziko ASSERT PL61) */
-    if (ky_foreign()) { kryt_yield(); return; }          /* jiny kryt prevzal obrazovku */
-    if (gui_menu_shown()) { ky_end("MENU", now, 0); return; }   /* ML menu se musi videt */
-    if (bs_hd() != ky_hd) { ky_end("VYSTUP", now, 0); return; }   /* HDMI pripojeno / odpojeno */
-    if (e_lv || e_pz || lb_ph) ky_tp = now | 1u;      /* novy rekonfiguracni podnet ⇒ strop od nej */
+    /* episode running */
+    if (RECORDING) { ky_end("REC", now, 0); return; }   /* new clip (do not cover the preview during REC; BMP drawing during REC risks an ASSERT) */
+    if (ky_foreign()) { kryt_yield(); return; }          /* another cover took over the screen */
+    if (gui_menu_shown()) { ky_end("MENU", now, 0); return; }   /* the ML menu must be visible */
+    if (bs_hd() != ky_hd) { ky_end("VYSTUP", now, 0); return; }   /* HDMI connected / disconnected */
+    if (e_lv || e_pz || lb_ph) ky_tp = now | 1u;      /* new reconfiguration trigger => cap counted from it */
     ky_keep();
     if (display_is_on()) {
-        if (!bmp_is_on()) { bmp_on(); ky_bmpon++; ky_keep(); }   /* jadro bmp_on vraci paletu Canonu ⇒ hned znovu izolovat (ky_keep pozna stin) */
+        if (!bmp_is_on()) { bmp_on(); ky_bmpon++; ky_keep(); }   /* the core bmp_on restores Canon's palette => isolate again right away (ky_keep detects the shadow) */
         if (!ky_drawn || ky_bad()) { ky_draw(1, now); ky_drawn = 1; }
         else if (now - ky_ls >= 175u) ky_draw(0, now);
     }
     const int rdy = ky_ready(now);
-    const int own = ky_ke == KE_REC ? !rr_busy(now) : 1;   /* REC: kamera neni pripravena, dokud bezi zamek „Saving“ (PL83) */
+    const int own = ky_ke == KE_REC ? !rr_busy(now) : 1;   /* REC: the camera is not ready while the "Saving" lock is active */
     if (own && !ky_tok) { ky_tok = now | 1u; if ((int32_t)(ky_tok - ky_tp) > 0) ky_tp = ky_tok; }
     if (own && rdy) { ky_end("LV", now, 0); return; }
-    const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 9000 : 4000;   /* FX670: OG 9 s (viz KT_OG nahore) */
+    const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 9000 : 4000;   /* OG 9 s (see KT_OG above) */
     if (own && (int32_t)(now - ky_tp) > cap) { ky_end("CAP", now, 1); return; }
-    if ((int32_t)(now - ky_t0) > (ky_ke == KE_REC ? 40000 : 20000)) ky_end("CAP20", now, 1);   /* sirotek: nikdy natrvalo (RR1: REC az RR_CAP_FIN_MS 35 s + 4 s LV) */
+    if ((int32_t)(now - ky_t0) > (ky_ke == KE_REC ? 40000 : 20000)) ky_end("CAP20", now, 1);   /* orphan guard: never permanent (REC: up to RR_CAP_FIN_MS 35 s + 4 s LV) */
 }
