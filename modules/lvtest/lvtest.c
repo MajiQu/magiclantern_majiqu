@@ -984,7 +984,6 @@ static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = ""
 static int cfg_span = -1;    /* raw.card_spanning z ML/SETTINGS/mlv_lite.cfg (-1 = necteno) */
 static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kroky s REC vynechat */
 static int cf_full = 0; static char cf_full_nm[16];   /* SP1: posledni KONTROLA — CF cast uplna (cisla 0..N bez mezer, mlv_lite <= N + 2 [M FX685 5/5]) ⇒ prazdna .M00 = CF stihl vse */
-extern int __attribute__((weak)) crop_mood_prev(void);   /* APO1: crop_rec — Preview usera (bity 0–7 3.3K… , 8–15 3.5K; 3 = Full) */
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
 extern int __attribute__((weak)) crop_preset_index;                    /* MX2: crop_rec — efektivni preset (log) */
@@ -1015,7 +1014,7 @@ static int mh_have = 0, mh_user = 0;   /* MH1: More hacks usera pred 1. A_MHACK 
 static void mh_restore(void) { if (mh_have) { menu_set_value_from_script("RAW video", "More hacks", mh_user); mh_have = 0; } }
 /* T2F S4: Dual ISO jako menu (crop_rec crop_qm_diso: k < 0 cist, −1 = dual_iso.mo nenacten); volba usera pred 1. A_DISO se vrati na konci i pri preruseni */
 extern int __attribute__((weak)) crop_qm_diso(int k);
-extern volatile int __attribute__((weak)) crop_diso_seen, crop_diso_n1, crop_diso_nd;   /* crop_rec DIS1: posledni CMOS[0] dual / listu jedno ISO (nahled) / dual (REC) */
+#include "../crop_rec/crop_diag.h"   /* crop_rec: crop_mood_prev (Preview usera), DIS1 crop_diso_seen / n1 / nd = makra nad crop_get_diag() */
 static int diso_user = -2, diso_on = 0; static int32_t diso_n1r = 0, diso_ndr = 0;   /* −2 = nemeneno; diso_on = test zapnul Dual ISO (radek za REC); citace pri startu REC */
 static int diso_get(void) { return &crop_qm_diso ? crop_qm_diso(-1) : -1; }
 static void diso_restore(void) { if (diso_user >= 0 && &crop_qm_diso) crop_qm_diso(diso_user); diso_user = -2; diso_on = 0; }
