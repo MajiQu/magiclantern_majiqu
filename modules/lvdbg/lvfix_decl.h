@@ -24,7 +24,7 @@ extern int __attribute__((weak)) crop_p25, __attribute__((weak)) crop_p25_req;
 #define HP_PDM_ZOOM 0x56424u   /* PathDriveMode+0x10 */
 #define HP_PDM_OUT  0x5643Cu   /* PathDriveMode+0x28 = OutputType cesty (0 LCD, 1/2 AV, 3/4 HDMI 1080, 7/8 480p/576p) */
 extern int __attribute__((weak)) crop_mood_hdmi2(void);
-#define lvfix_on (lvfix_cfg && !lvfix_hold && !lvfix_ext13 && lvfix_tgt13())
+#define lvfix_on (lvfix_cfg && !lvfix_ext13 && lvfix_tgt13())
 #define PN_DN 96
 enum { LGP_80, LGP_88, LGP_94HI, LGR_80, LGR_88, LGR_90, LGR_94 };
 #define PN_H() ((pn_94 >> 16) & 0x1FFFu)
@@ -44,12 +44,13 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
 #include <beep.h>
 #include <lens.h>
 #include <edmac.h>                     /* B1406: edmac_get_info() parsuje deskriptor */
-#include "lvfix_dbg.h"
 #include "lvfix_diag.h"   /* UK1: diag API (kit: lvdbg slot 0, lvtest slot 1) */
 #define DIAG_EV(e, t)       do { void (*const t_)(int, uint32_t) = dh_ev; if (t_) t_((e), (t)); } while (0)
 #define DIAG_STOP(f, r, w)  do { void (*const t_)(uint32_t, uint32_t, uint32_t) = dh_stop; if (t_) t_((f), (r), (w)); } while (0)
 #define DIAG_WIN()          do { void (*const t_)(void) = dh_win; if (t_) t_(); } while (0)
 #define DIAG_START(t)       do { void (*const t_)(uint32_t) = dh_start; if (t_) t_(t); } while (0)
+#define DIAG_EV2(c, a)      do { void (*const t_)(uint32_t, uint32_t) = dh_ev2; if (t_) t_((c), (a)); } while (0)
+#define DIAG_LOG(k, a, b, c) do { void (*const t_)(int, uint32_t, uint32_t, uint32_t) = dh_log; if (t_) t_((k), (a), (b), (c)); } while (0)
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_OSD, DBG_N };
 #define DBG(i) (dbg_v[(i)])
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
