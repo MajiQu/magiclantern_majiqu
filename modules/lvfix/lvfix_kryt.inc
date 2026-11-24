@@ -40,7 +40,7 @@ static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_f
 static volatile uint32_t ky_t0 = 0, ky_tp = 0, ky_tok = 0, ky_real = 0, ky_ls = 0, ky_recseen = 0;
 static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_lh = 0, ky_r6 = 0, ky_ds = 0, ky_stab = 0;
 static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0;
-static volatile uint32_t ky_cap[KE_N], ky_tmax[KE_N];
+static volatile uint32_t ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* FX668 cil OG: cas 1. snimku OG2 v epizode (od ky_t0), epizod s cilem OG, z toho konec stropem (kumulativne) */
 static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
 int kryt_active(void) { return ky_st; }   /* export: kreslici ML / lvplay / lvtest (K3); v KR1 jen informace */
@@ -190,7 +190,6 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why „USTUP“ 
     if (ky_gd && &kib_global_draw_lv) kib_global_draw_lv(1);
     const uint32_t d = now - ky_t0;
     if (d > ky_tmax[ky_ke]) ky_tmax[ky_ke] = d;
-    if (cap) ky_cap[ky_ke]++;
     if (ky_tgt == KT_OG) { ky_ogn++; if (cap) ky_ogcap++; }   /* FX668 */
     if (ky_ke == KE_REC) { volatile uint32_t *r = lvfix_rrs;   /* RR1: kryt po REC pro lvtest (jen RAM) */
         r[RRS_KT0] = ky_t0; r[RRS_KMS] = d ? d : 1u; r[RRS_KZIV] = ky_ziv_t ? ky_ziv_t - ky_t0 : 0u; r[RRS_KTOK] = ky_tok ? ky_tok - ky_t0 : 0u;

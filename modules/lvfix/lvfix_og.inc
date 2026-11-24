@@ -80,7 +80,6 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = zbrojeno; −2 IN-A neni
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0; cap_have = 0;
     e7_idx = -1; e38_cont = 0; e38_on = 0;
     e39_buf = src;
-    dc_off1b = 0; dc_ya = 0; dc_yn = 0; dc_yb = 0; dc_off3 = 0; dc_skip = 0; dc_span = 0; dc_src = 0;
     og2_rdbad = 0; og2_rdab0 = e2_rdab; og2_hn = 0; og2_hchg = 0; og2_c4s = 0; og2_c4k = 0; og2_pvs = 0;
     og2_h0 = cz0_hash(0x40000000u | ((uint32_t)src & 0x1FFFFFFFu), (uint32_t)raw_info.pitch * (uint32_t)raw_info.height);
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);

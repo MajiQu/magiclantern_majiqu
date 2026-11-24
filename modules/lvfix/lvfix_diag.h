@@ -61,10 +61,13 @@ enum {   /* druhy hooks.log (v3) */
     LVFIX_LOG_SSD,        /* ssd_hook (init LV): a0 = regs haku — kit jen cte deskriptor SSDEV (HFRR) */
     LVFIX_LOG_OG2,        /* OG2 radky (bity 8..15: 0 STOP a1 = kill, 1 NELZE a1 cpi a2 raw, 2 START NELZE a1 k a2 kod, 3 ON) */
     LVFIX_LOG_KRYT,       /* KRYT2 (bity 8..15: 0 radek epizody a0 = duvod, a1 = cas — formatuje i z ulohy lvplay pri ustupu, 1 zapis z tiku, 2 konfig KR1) */
-    LVFIX_LOG_MISC,       /* jednotlive radky (bity 8..15: 0 R1 te2 kopie, 1 LCK1, 2 FX8 EEKO orez); a0 = cas */
+    LVFIX_LOG_MISC,       /* jednotlive radky (bity 8..15: 0 R1 te2 kopie, 1 LCK1, 2 FX8 EEKO orez, 3 CM53, 4 A1 START NELZE a1 r a2 H); a0 = cas */
     LVFIX_LOG_LVG, LVFIX_LOG_C169, LVFIX_LOG_C169H, LVFIX_LOG_LADOFF, LVFIX_LOG_FX8LAD, LVFIX_LOG_O4L, LVFIX_LOG_A1ALON, LVFIX_LOG_BSREGS, LVFIX_LOG_BSREF,
                           /* D6: radky z produktovych funkci (LVG, C169, C169-H, LAD-OFF, FX8 LAD, O4L, a1 ON, BOOTFIX BE): a0..a2 = argumenty puvodni funkce,
                            * text (const char *) = retezec v .rodata lvfix (plati, dokud je lvfix nacten); u LVG bity 8..15 druhu = zdroj LVG_* */
+    LVFIX_LOG_SP,         /* souhrn sezeni prehravace (radky SP do cl->log): bity 8..15 = misto v lvfix (0 NEPROVEDENO a0 = varianta, 1 CRC pri zbrojeni,
+                           * 2 NATIV nenabehl, 3 cas konce, 4 snimek verdiktu, 5 radky verdiktu, 6 po reinitu a0 nb a1 b1, 7 2. reinit a0 b2 a1 h, 8 vysledek a0 h,
+                           * 9 DC2 a0 krok a1 row0, 10/11 NATIV vstup, 12 NATIV denik, 13 DC2 sezeni, 14 a1 zastaveno a0 t, 15 odpojeno, 16 rezervace, 17 pripojeno a0 g) */
 };
 enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */
@@ -81,6 +84,8 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* FL1 D7: recon X0 (UHD/4K/3K), FX302 R4 OB, FX297 E2, ZB1 (m0_tick / a1_ticks) */
     LVFIX_EV_HP1, LVFIX_EV_HD1,                                                                        /* FL1 D7: ho1_tick — radek HP1, recon HDMI1/HDMI2 */
     LVFIX_EV_X5H, LVFIX_EV_X5HZ,                                                                       /* FL1 D7: radky X5H / X5HZ + vypis X5HC (x5h_tick), vysledek Z-testu (x5z_ztest) */
+    LVFIX_EV_AB1,                                                                                      /* FL3: AB1 recon pomaleho sezeni (rl_task, za lvg_tick) */
+    LVFIX_EV_HF2,                                                                                      /* FL3: HF2 kruh obdelniku cropmarks (ho1_tick, po skryti cropmarks) */
     LVFIX_EV_F_REC = 0x100,
 };
 enum { LVFIX_INJ_D1 = 1 };   /* druhy inject (v3) */

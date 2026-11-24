@@ -71,3 +71,6 @@ static inline int fire_healthy(void)
 static inline int lvg_eff(void) { const int m = lvg_mode; return m == 1 ? 0 : m == 2 ? 1 : m == 3 ? 2 : (lvfix_dbgkit ? 1 : 2); }
 static inline uint32_t c169_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u + TE2_LCD_J * 0xE8u) | 0x40000000u; }
 static inline uint32_t c169h_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u) | 0x40000000u; }
+static inline uint32_t tb_80(void)   { return hg->pad(LGP_80); }
+static inline uint32_t tb_88(void)   { return hg->pad(LGP_88); }
+static inline uint32_t tb_94hi(void) { return hg->pad(LGP_94HI); }

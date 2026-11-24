@@ -153,7 +153,6 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 #define X5AB_OFF 0xB80u   /* X5T16: offset proudu B L0/L1 (Canon 0x800) */
-#define X5PR_N 48
 #define X5D_MAT_ROM 0xFF8055BCu
 #define X5D_PC_ROM  0xFF184450u
 #define X5D_EK 0x41E806F0u
@@ -229,7 +228,6 @@ extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __att
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
 #define CM_RN 24u
-#define CM_LOGMAX 80u   /* CC1: fazi do BOOTFIX (driv 20 ⇒ T2 25 min zalogoval jen prvnich ~5 min) */
 typedef struct { uint8_t post, s; uint16_t pyr, n27, wmax, hit, miss, mism, mnew, mfull, mchg, mlong, fl; } cmph_t;
 extern void AbortEDmac(unsigned int channel);
 #define HK_N 14
@@ -239,8 +237,6 @@ typedef struct { uint32_t n, canon, hk; uint32_t b[WL_N], t[WL_N], d[WL_N]; } wl
 #define PYR_BAD_SEC 3u
 #define K4_N 12u
 #define K4_Z 2u
-#define FX42_N 48
-typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb, w7, r7, wp, rp; } fx42_e;
 extern void edmac_raw_slurp(void *dst, int w, int h);
 extern void raw_lv_vsync(void);
 #define R5_TTLMAX 39500u   /* U13: paka r5_ttlmax ⇒ konstanta. FX249: REC s nahledem jen kdyz konec RD + T_c ≤ tohle (us po STOP) — FX246 [M] 16:9 3.3K rozbiti od 41,2 ms, OK ≤ 40,4 */   /* FX247: 16:9 Full REC s nahledem za REC (FX246 [M] ✗ sbernice) — jen experiment */
@@ -440,9 +436,6 @@ typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; co
 #define R7C_P43 ((16u + 486u) << 16 | 16u)
 #define R70_T1  0x08E701E6u
 #define SER_PH(...) snprintf(ser_ph, sizeof(ser_ph), __VA_ARGS__)
-#define SER_SUM_SZ 49152
-#define SP(...) do { char *b_ = sp_cl ? cl->log : ser_sum; int c_ = sp_cl ? cl->log_cap : SER_SUM_SZ, *n_ = sp_cl ? cl->log_len : &ser_sn; \
-                     if (b_ && *n_ < c_ - 2) { *n_ += snprintf(b_ + *n_, c_ - *n_, __VA_ARGS__); if (*n_ > c_ - 2) *n_ = c_ - 2; } } while (0)
 #define OT_MAX 224
 #define CAP_L0  (2368u * 512u)
 #define CAP_DEV (142u * 3808u)
@@ -455,7 +448,6 @@ extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
 extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
 extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
 extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
-#define HF2_RN 6u
 extern volatile int __attribute__((weak)) lvinfo_zoom_hide;
 extern void __attribute__((weak)) lvinfo_zoom_clear(void);
 typedef struct { int a, b, h3, hi; } p25p_t;
@@ -483,8 +475,6 @@ extern int lvplay_busy(void) __attribute__((weak));
 #define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
 #define HT_N 30
 typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;
-extern int efic_temp;
-extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 #define TSR_N 256
 typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
 #define TSR_BUF_SZ 5400
