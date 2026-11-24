@@ -1431,13 +1431,6 @@ static volatile uint32_t x5ab_sl = 0, x5ab_n = 0, x5ab_bad = 0, x5ab_skip = 0;
 static volatile uint32_t x5l1_live = 0, x5l1_sub = 0, x5l1_n = 0, x5j_all = 0;   /* X5L1: slot predany EEKO je „L1 base“ (ply_hook posouva adresy urovni) */
 static volatile uint32_t x5l1_rb[4];   /* X5L1c: readback slotu po zapisu: blok 0 +0x40 (xb), +0x60 (pady), +0x13C (wd), +0x150 (wp) */
 static volatile uint32_t x5py_adr[10], x5py_n = 0;
-/* X5L1k (FX137 [M]: vystup developu 3288 BITOVE stejny 30 s ⇒ zamrzly vstup; snimky: cmd3 vzdy sada A 0x4CE/0x4AE, zivy S SSLT vzdy sada B 0x520/0x500):
- * PASIVNI kruhy sad pyramidy — AllocateWrite (zapis SSLT) a GetRead (cteni develop) sel 7 (L0) / 8 (L1) a adresy L0/L1 ve zprave cmd3.
- * zaznam = (t ms & 0xFFFFF) << 12 | typ << 8 | sel << 4 | sada (1 = pool A 0x4AE00000, 2 = pool B 0x50000000, 3 = jiny); typ 1 AW, 2 GR, 3 cmd3 L0, 4 cmd3 L1. */
-#define X5PR_N 48
-static volatile uint32_t x5pr[X5PR_N], x5pr_n = 0;
-static inline uint32_t x5pr_set(uint32_t a) { a &= 0x1FFFFFFFu; return (a >= 0x0AE00000u && a < 0x10000000u) ? 1u : (a >= 0x10000000u && a < 0x15500000u) ? 2u : 3u; }
-static inline void x5pr_put(uint32_t typ, uint32_t sel, uint32_t set) { uint32_t i = x5pr_n; x5pr[i % X5PR_N] = ((((uint32_t)get_ms_clock()) & 0xFFFFFu) << 12) | (typ << 8) | ((sel & 0xFu) << 4) | (set & 0xFu); x5pr_n = i + 1u; }   /* X5L1d: adresy urovni L0..L4 A/B ze zpravy cmd3 (po AB, PRED posunem L1) — pro pasivni dump pyramidy v M0 */
 static volatile uint32_t x5_sl_n = 0, x5_sl_ign = 0, x5_dev_mv = 0;
 /* X5L1v (FX148, research_2026_10_14_3k3_nahled/R5_V_CHROMA.md [E+M]): SUSAN-0 „dalsi uroven“ slotu L1 = L2 196×824 (+0x17C z cerstveho slotu Canonu).
  * Jen pri initu (x5_ssd_hook — B1458: zapis sady za behu zabije develop). CZ1: varianty V0/V1 testeru (x5_vnx 1/2) pryc — archiv diag-archiv-2026-11-16. */
@@ -1605,16 +1598,6 @@ static void x5k_task(void)   /* X5AT */
     }
 }
 static void x5k_need(void) { if (!x5k_sem) { x5k_sem = create_named_semaphore("lvfix_x5k", 0); if (x5k_sem) task_create("lvfix_x5k", 0x17, 0x800, x5k_task, 0); } }
-/* X5AT sonda detektoru (krok X3, pasivni): po Canonove startu (pre-hak FF34310C) HP timer +250/500/1000/2000/4000 us: ch 0x0A bezi / adresa jina? */
-static const uint16_t x5p_d[5] = { 250u, 500u, 1000u, 2000u, 4000u };
-static volatile uint32_t x5p_on = 0, x5p_i = 0, x5p_a0 = 0, x5p_got = 0, x5p_busy0 = 0, x5p_bin[6];
-static void x5p_cb(int last_expiry, void *priv)
-{
-    (void)priv; uint32_t i = x5p_i;
-    if (!x5p_got && ((MEM(X5K_E0) & 1u) || MEM(X5K_E8) != x5p_a0)) { x5p_got = 1; x5p_bin[i]++; return; }
-    if (i + 1u < 5u) { x5p_i = i + 1u; SetHPTimerNextTick(last_expiry, x5p_d[i + 1u] - x5p_d[i], x5p_cb, x5p_cb, 0); }
-    else if (!x5p_got) x5p_bin[5]++;
-}
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* FX170 I2: crop_rec zada stop a1 / lvfix hlasi bezici a1 */
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
@@ -1891,7 +1874,6 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
                 if (x5d_trk) { x5d_ev(8u, MEM(X5D_EK + 0x38u)); x5d_trk--; }
                 if (x5d_pass) { x5d_hang++; }
                 x5d_pass = 0; x5d_job = job; x5d_h = regs[0]; x5d_t0 = (uint32_t)get_us_clock(); x5d_js++;
-                if (x5p_on && e->tile == 12u) { x5p_a0 = MEM(X5K_E8); if (MEM(X5K_E0) & 1u) x5p_busy0++; x5p_i = 0; x5p_got = 0; SetHPTimerAfterNow(x5p_d[0], x5p_cb, x5p_cb, 0); }   /* X5AT sonda */
                 return; } }
     if (e && e->at) { if (e->at == 1u && !a1t_mode && x5_cur_t <= 1u && a1t_en && x5cp_alive) x5cp_kick(); return; }   /* FX185: O4 (at 2) kopiruje z e2_hook_in */   /* FX173: pozdni kopie jen v rezimu 0 */   /* FX172 a1T: job beze zmeny; develop k-1 hotov ⇒ kopie nezapisovane pulky do bufferu k */
     if (e && e->tile == 10u) return;   /* X5T14 V0a L: job beze zmeny (cte levych 1984 px plne pyramidy) */
@@ -4512,7 +4494,6 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
     if (hz_ok()) lvfix_hz[(cnt == &pya_aw_n ? HZ_AW : HZ_GR) + (sel <= 16u ? sel : 16u)]++;   /* HZ1: ktery producent za SSLT stoji */
-    if ((sel == 7u || sel == 8u) && x5t_w) { uint32_t pl = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); x5pr_put(cnt == &pya_aw_n ? 1u : 2u, sel, pl == 0x4AE00000u ? 1u : pl == 0x50000000u ? 2u : 3u); }   /* X5L1k pasivne */
     if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* X5T9: AllocateWrite L0 pyramidy = nova sada pro SSLT ⇒ dlazdice + okno hned */
         uint32_t a = x5_act();
         if (a >= 3271u && a <= 3273u) {
@@ -7515,7 +7496,7 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         } else if (d0 == X5AB_OFF || d1 == X5AB_OFF) x5ab_skip++;
         if (x5t_w) {   /* X5L1d: jen zapamatovat adresy urovni (10 slov, zadny zapis) */
             uint32_t *mm = (uint32_t *)regs[0];
-            if (mm && !((uint32_t)mm & 3u)) { for (int k = 0; k < 10; k++) x5py_adr[k] = mm[7 + k]; x5py_n++; x5pr_put(3u, 7u, x5pr_set(mm[7])); x5pr_put(4u, 8u, x5pr_set(mm[9])); }   /* X5L1k */
+            if (mm && !((uint32_t)mm & 3u)) { for (int k = 0; k < 10; k++) x5py_adr[k] = mm[7 + k]; x5py_n++; }
         }
         if (x5l1_live) {   /* X5L1: blok 0 = L1 ⇒ adresy urovni o 1 nahoru (mm[7..8] L0 A/B ← L1, …) — i za REC (zprava kazdy snimek) */
             uint32_t *mm = (uint32_t *)regs[0];

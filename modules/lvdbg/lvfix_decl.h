@@ -153,7 +153,6 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 #define X5AB_OFF 0xB80u   /* X5T16: offset proudu B L0/L1 (Canon 0x800) */
-#define X5PR_N 48
 #define X5D_MAT_ROM 0xFF8055BCu
 #define X5D_PC_ROM  0xFF184450u
 #define X5D_EK 0x41E806F0u
