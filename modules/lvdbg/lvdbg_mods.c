@@ -126,9 +126,12 @@ static void mods_ui_init_done(void)   /* FX177: ui init (nacita se posledni) ⇒
 static struct ui_dlog mods_ui = { .ready = mods_ui_ready, .log = mods_ui_log, .init_done = mods_ui_init_done, .slots_free = -1 };
 extern struct ui_dlog *ui_dl __attribute__((weak));
 
+void lvdbg_lvplay_init(void);   /* lvdbg_lvplay.c: souhrn PnnSUM a PLWAIT prehravace */
+
 /* volano z lvdbg_init (lvdbg.c) */
 void lvdbg_mods_init(void)
 {
+    lvdbg_lvplay_init();
     if (&mlvl_rawdet_hook) mlvl_rawdet_hook = mods_rawdet;
     if (&lossless_stage_hook) lossless_stage_hook = mods_lossless_stage;
     if (&kib_gui_event_hook) kib_gui_event_hook = mods_gui_event;
