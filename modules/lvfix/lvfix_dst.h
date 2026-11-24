@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0xa66125cbu
-#define LVFIX_DST_N 1126
+#define LVFIX_DST_HASH 0x6224d165u
+#define LVFIX_DST_N 1148
 struct lvfix_dst {
     uint32_t (*a1a_alloc)(void);
     uint32_t (*a1a_hp);
@@ -540,6 +540,7 @@ struct lvfix_dst {
     volatile uint32_t (*kg_pass)[10];
     int (*kg_ret)[10];
     int (*kg_test);
+    volatile uint32_t (*kl_eat)[3];
     volatile uint32_t (*kp_cur);
     const uint32_t (*kp_hi);
     const uint32_t (*kp_lo);
@@ -550,6 +551,27 @@ struct lvfix_dst {
     volatile uint32_t (*kp_rt)[2];
     volatile uint32_t (*kp_w5)[2];
     volatile uint32_t (*kp_wmax)[2];
+    volatile uint32_t (*ky_bmpon);
+    volatile uint32_t (*ky_ds);
+    volatile uint32_t (*ky_dsp);
+    volatile uint32_t (*ky_ep);
+    volatile int (*ky_gd);
+    volatile int (*ky_hd);
+    volatile int (*ky_ke);
+    volatile uint32_t (*ky_keys);
+    volatile uint32_t (*ky_og_t);
+    volatile uint32_t (*ky_ogcap);
+    volatile uint32_t (*ky_ogn);
+    volatile uint32_t (*ky_r6);
+    volatile uint32_t (*ky_rd);
+    volatile uint32_t (*ky_rdy_t);
+    volatile uint32_t (*ky_re);
+    struct semaphore *(*ky_sem);
+    volatile uint32_t (*ky_t0);
+    volatile uint32_t (*ky_tab);
+    volatile int (*ky_tgt);
+    volatile uint32_t (*ky_tok);
+    volatile uint32_t (*ky_ziv_t);
     volatile uint32_t (*lb_n);
     volatile uint32_t (*lb_ph);
     volatile uint32_t (*lcd_out);

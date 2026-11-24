@@ -503,6 +503,9 @@ extern int mlvl_rec_state(void) __attribute__((weak));
 enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
 extern int lvplay_busy(void) __attribute__((weak));
+#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)   /* FL1 D6 */
+#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)   /* FL1 D6 */
+#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
 #define HT_N 30
 typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;
 extern int efic_temp;

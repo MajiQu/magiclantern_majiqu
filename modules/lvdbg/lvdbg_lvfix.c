@@ -7,6 +7,12 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
+static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
+static const char *const ky_ktn[7] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG" };
+static char ky_lb[400];
+static volatile int ky_ln = 0;
+static volatile uint32_t ky_llost = 0;
 static uint32_t og2_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
 #define OG2_NLOG 24u
 static char og2_b[512];
@@ -2213,7 +2219,7 @@ static void hp_log(uint32_t now); static void hd1_tick(uint32_t now);
 static void x5h_log(uint32_t now); static void x5z_zlog(uint32_t now); static void x5h_put(const char *b); static void hfrr_ssd_hook(uint32_t *regs);
 static void lvg_log_k(uint32_t now, int src, uint32_t why, const char *what); static void c169_log_k(uint32_t now, const char *what); static void c169h_log_k(uint32_t now, const char *what);   /* FL1 D6 */
 static void lad_off_log_k(uint32_t now, const char *what, uint32_t p); static void fx8_lad_log_k(uint32_t now, const char *what, uint32_t p); static void o4l_log_k(uint32_t now, uint32_t end);
-static void a1a_log_on_k(uint32_t now); static void bs_ref_save_k(void);
+static void a1a_log_on_k(uint32_t now); static void bs_ref_save_k(void); static void ky_log_k(const char *why, uint32_t now); static void ky_flush_k(void); static void ky_cfg_log_k(uint32_t now);
 static void og2_log_stop_k(uint32_t now, uint32_t kill); static void og2_log_nelze_k(uint32_t now, int cpi, int raw); static void og2_log_snelze_k(uint32_t now, uint32_t k, int r); static void og2_log_on_k(uint32_t now);
 static void dbgk_ev(int ev, uint32_t now)
 {
@@ -3362,6 +3368,29 @@ static void og2_log_on_k(uint32_t now)   /* kit: radek OG2 ON (z og2_tick, 2 s p
              (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr, (int)og2_lastfast, (int)og2_nfast);
     og2_put(og2_b);
 }
+static void ky_flush_k(void)   /* kit: zapis radku posledni epizody z tiku */
+{
+    if (!ky_ln || !(*lvdbg_lvd->fio_ok)() || fx_pwr_ev || ml_shutdown_requested) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ky_lb, (size_t)ky_ln); FIO_CloseFile(f); }
+    ky_ln = 0;
+}
+static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (bez FIO, i v uloze lvplay pri ustupu); zapise ky_flush z tiku */
+{
+    if (ky_ln) ky_llost++;
+    char *b = ky_lb;
+    const int n = snprintf(b, sizeof(ky_lb), "t=%d KRYT2 ep %d %s: kryt %d ms (vlastnik hotov +%d ms) | cil %s pripraven %d ms, ziv %d ms | konec %s | 6804 %x ds %d | prekr %d paleta %d tab %d displej %d bmp_on %d | klaves %d (KL1 uvod %d a1c %d) | hdmi %d gd %d | OG2 1. snimek %d ms (epizod OG %d, strop %d)\n",
+                           (int)now, (int)ky_ep, ky_ken[ky_ke], (int)(now - ky_t0), ky_tok ? (int)(ky_tok - ky_t0) : -1, ky_ktn[ky_tgt], ky_rdy_t ? (int)(ky_rdy_t - ky_t0) : -1,
+                           ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, (int)kl_eat[1], (int)kl_eat[2], ky_hd, ky_gd,
+                           ky_og_t ? (int)(ky_og_t - ky_t0) : -1, (int)ky_ogn, (int)ky_ogcap);   /* 24 konverzi = 24 argumentu */
+    ky_ln = n > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : n;
+}
+static void ky_cfg_log_k(uint32_t now)   /* kit: 1 radek KRYT2 konfig (KR1) po zapnuti */
+{
+    if (!ky_cfg && (*lvdbg_lvd->fio_ok)()) { ky_cfg = 1;
+        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
+                                            (int)now, (unsigned)(uint32_t)ky_sem);
+        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
+}
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
@@ -3379,6 +3408,7 @@ static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: h
     case LVFIX_LOG_CZ8:  cz8_stop(); break;   /* STOP list x5 (sw_stop_wait) */
     case LVFIX_LOG_SSD:  hfrr_ssd_hook((uint32_t *)a0); break;   /* ssd_hook (init LV): HFRR pasivni zachyt slotu SSDEV */
     case LVFIX_LOG_OG2: { const int k = (kind >> 8) & 0xFF; if (k == 0) og2_log_stop_k(a0, a1); else if (k == 1) og2_log_nelze_k(a0, (int)a1, (int)a2); else if (k == 2) og2_log_snelze_k(a0, a1, (int)a2); else og2_log_on_k(a0); } break;
+    case LVFIX_LOG_KRYT: { const int k = (kind >> 8) & 0xFF; if (k == 0) ky_log_k((const char *)a0, a1); else if (k == 1) ky_flush_k(); else ky_cfg_log_k(a0); } break;
     case LVFIX_LOG_LVG: lvg_log_k(a0, (kind >> 8) & 0xFF, a1, (const char *)a2); break;
     case LVFIX_LOG_C169: c169_log_k(a0, (const char *)a1); break;
     case LVFIX_LOG_C169H: c169h_log_k(a0, (const char *)a1); break;

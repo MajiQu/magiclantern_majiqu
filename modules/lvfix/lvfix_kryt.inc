@@ -33,15 +33,13 @@
 #define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
 #define KY_G 0x1D   /* sedy podtitul */
 enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
-static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
-static const char *const ky_ktn[7] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG" };
 extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: sezeni / Loading / prepinani rezimu prehravacem */
 static struct semaphore *ky_sem = 0;   /* paleta: tik (rl_task) vs kryt_yield (uloha lvplay) */
 static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_fb = 0, ky_drawn = 0, ky_tgt = 0;
 static volatile uint32_t ky_t0 = 0, ky_tp = 0, ky_tok = 0, ky_real = 0, ky_ls = 0, ky_recseen = 0;
 static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_lh = 0, ky_r6 = 0, ky_ds = 0, ky_stab = 0;
-static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0, ky_yield = 0, ky_cfg = 0;
+static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0, ky_yield = 0;
 static volatile uint32_t ky_n[KE_N], ky_cap[KE_N], ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* FX668 cil OG: cas 1. snimku OG2 v epizode (od ky_t0), epizod s cilem OG, z toho konec stropem (kumulativne) */
 static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
@@ -163,23 +161,9 @@ static int ky_foreign(void)   /* jiny kryt / vlastnik obrazovky (KR1: kryji samy
     return bs_active || ps.on || ps.ui_lock || (&lvplay_busy && lvplay_busy()) || MEM((uint32_t)&clrscr) == 0xE12FFF1Eu || FATAL_UP;   /* clrscr = bx lr: Applying crop_rec / Loading lvplay;
                                      * lv_bounce (PL42 fb_by_bounce, lb_ph) NE — nekresli, jen zavira gate; obnova po REC (PL68) bezi pod krytem */
 }
-static char ky_lb[400]; static volatile int ky_ln = 0; static volatile uint32_t ky_llost = 0;   /* radek posledni epizody ceka na zapis z tiku (ustup bezi v uloze lvplay) */
-static void ky_flush(void)
-{
-    if (!ky_ln || !fio_ok() || fx_pwr_ev || ml_shutdown_requested) return;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ky_lb, (size_t)ky_ln); FIO_CloseFile(f); }
-    ky_ln = 0;
-}
-static void ky_log(const char *why, uint32_t now)   /* jen naformatovat (bez FIO); zapise ky_flush z tiku */
-{
-    if (ky_ln) ky_llost++;
-    char *b = ky_lb;
-    const int n = snprintf(b, sizeof(ky_lb), "t=%d KRYT2 ep %d %s: kryt %d ms (vlastnik hotov +%d ms) | cil %s pripraven %d ms, ziv %d ms | konec %s | 6804 %x ds %d | prekr %d paleta %d tab %d displej %d bmp_on %d | klaves %d (KL1 uvod %d a1c %d) | hdmi %d gd %d | OG2 1. snimek %d ms (epizod OG %d, strop %d)\n",
-                           (int)now, (int)ky_ep, ky_ken[ky_ke], (int)(now - ky_t0), ky_tok ? (int)(ky_tok - ky_t0) : -1, ky_ktn[ky_tgt], ky_rdy_t ? (int)(ky_rdy_t - ky_t0) : -1,
-                           ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, (int)kl_eat[1], (int)kl_eat[2], ky_hd, ky_gd,
-                           ky_og_t ? (int)(ky_og_t - ky_t0) : -1, (int)ky_ogn, (int)ky_ogcap);   /* 24 konverzi = 24 argumentu */
-    ky_ln = n > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : n;
-}
+     /* radek posledni epizody ceka na zapis z tiku (ustup bezi v uloze lvplay) */
+#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)   /* FL1 D6 */
+#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)   /* FL1 D6 */
 static void ky_begin(int ke, uint32_t now)
 {
     ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; ky_n[ke]++;
@@ -221,14 +205,12 @@ void kryt_yield(void)
     ky_yield++;
     ky_end("USTUP", (uint32_t)get_ms_clock(), 0);   /* paleta Canonu pod ky_sem ⇒ volajici si hned potom ulozi SPRAVNE originaly */
 }
+#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
 static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) */
 {
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1: po vypinaci NIC (ani paleta, ani kresleni, ani log) */
     ky_flush();
-    if (!ky_cfg && fio_ok()) { ky_cfg = 1;
-        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
-                                            (int)now, (unsigned)(uint32_t)ky_sem);
-        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
+    ky_cfg_log(now);   /* radek KRYT2 konfig (KR1) = kit */
     static int lv_prev = -1, pz_prev = -1;
     const int lvn = lv ? 1 : 0, pzn = LV_PAUSED ? 1 : 0;
     const int e_lv = lv_prev == 0 && lvn, e_pz = pz_prev == 1 && !pzn;
