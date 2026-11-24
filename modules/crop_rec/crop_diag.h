@@ -1,35 +1,38 @@
-/* crop_diag.h — read-only stav a telemetrie crop_rec pro vyvojovy kit (lvdbg) a lvtest.
- * crop_rec exportuje jen funkci crop_get_diag(ver); promenne samotne jsou static. Klient zada verzi, kterou zna; NULL = crop_rec ji neumi
- * (nebo neni nacten). Struktura se jen prodluzuje (nove polozky na konec, CROP_DIAG_VER + 1).
- * Klient (bez CROP_DIAG_IMPL) dostane puvodni jmena crop_xxx jako makra nad tabulkou: bez crop_rec vraci prazdna tabulka nulove ukazatele
- * ⇒ stavajici kontroly „&crop_xxx ? crop_xxx : -1“ / „&crop_f ? crop_f() : -1“ plati beze zmeny. */
+/* crop_diag.h - read-only state and telemetry of crop_rec for the debug kit (lvdbg) and lvtest.
+ * crop_rec exports only the function crop_get_diag(ver); the variables themselves stay static. The client asks for the
+ * version it knows; NULL = crop_rec does not provide it (or is not loaded). The structure only grows (new fields at the
+ * end, CROP_DIAG_VER + 1).
+ * A client (without CROP_DIAG_IMPL) gets the original crop_xxx names as macros over the table: without crop_rec an empty
+ * table returns null pointers, so existing checks "&crop_xxx ? crop_xxx : -1" / "&crop_f ? crop_f() : -1" keep working.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #ifndef CROP_DIAG_H
 #define CROP_DIAG_H
 
 #define CROP_DIAG_VER 1
 
 struct crop_diag {
-    uint32_t ver;                          /* = CROP_DIAG_VER implementace */
-    uint32_t size;                         /* sizeof(struct crop_diag) implementace */
-    /* DIS1/DIS2 dual ISO (check_fx196 cte radky kitu) */
-    int *diso_lv, *diso_tb;                /* volby crop.diso_lv / crop.diso_tb */
-    const int *diso_3x3;                   /* konstanta 1 */
+    uint32_t ver;                          /* = CROP_DIAG_VER of the implementation */
+    uint32_t size;                         /* sizeof(struct crop_diag) of the implementation */
+    /* dual ISO line fix state (logged by the debug kit) */
+    int *diso_lv, *diso_tb;                /* menu options crop.diso_lv / crop.diso_tb */
+    const int *diso_3x3;                   /* constant 1 */
     volatile int *diso_seen, *diso_c0, *diso_prep;
     volatile int *diso_n1, *diso_nd, *diso_nk, *diso_tbn, *diso_tbv;
     volatile int *diso_hkn, *diso_tbnat;
-    /* konstanty orezu cteni (jen log) */
+    /* readout crop constants (log only) */
     const int *cut_35k, *cut_33k, *h1_13, *cut3k_169, *cut28_169, *cut25_169;
-    volatile int *pblk_n, *pblk_rst;       /* Preview black: zapisu za REC / navratu 0x7800 */
-    int *zi_ret;                           /* posledni navrat zi patche */
-    int (*mood_prev)(void);                /* Preview usera (bity 0–7 cm_fr, 8–15 cm_35p) */
-    int (*mood_legacy)(void);              /* stare menu Presets/Ratio/Bitdepth viditelne */
+    volatile int *pblk_n, *pblk_rst;       /* Preview black: writes during REC / restores of 0x7800 */
+    int *zi_ret;                           /* last return value of the zoom indicator patch */
+    int (*mood_prev)(void);                /* user Preview setting (bits 0-7 cm_fr, 8-15 cm_35p) */
+    int (*mood_legacy)(void);              /* legacy menu Presets/Ratio/Bitdepth visible */
 };
 
 #ifndef CROP_DIAG_IMPL
 extern const struct crop_diag *crop_get_diag(int ver) __attribute__((weak));
 static inline const struct crop_diag *crop_dg(void)
 {
-    static const struct crop_diag none;   /* bez crop_rec: vsechny ukazatele 0 */
+    static const struct crop_diag none;   /* without crop_rec: all pointers 0 */
     const struct crop_diag *d = &crop_get_diag ? crop_get_diag(CROP_DIAG_VER) : 0;
     return d ? d : &none;
 }
