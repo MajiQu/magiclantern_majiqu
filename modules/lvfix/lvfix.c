@@ -3223,8 +3223,6 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
 /* SER1 (02.10.) — SERIE TESTU PREHRAVANI v jednom zapnuti (spec PLAN_SERIE_TESTU_PREHRAVANI_2026_10_02). Mimo serii ser_on = 0 ⇒ PLAY43. */
 #define SV_NO_CH4AB 8u   /* T3: bez abortu ch4 (raw OFF) — jen pocitat, kdyz ch4 bezi */
 #define SV_NO_870   16u  /* T1b: 38870/3887C nepsat (kopie A→B) — SER1: zkoseni 0 */
-#define SV_TA      256u  /* SER15 T-A: zdroj = pamet → ctecka 085D0 (RD 0x2A na RCon8) → prepro → Shrek IN-A (nativni LV topologie) */
-#define TA_ON() (ser_on && (ser_fl & SV_TA))
 #define SV_TB     1024u  /* SER17 TA2-1: recept S0 (DSUNPACK 08060, port 2), jen Shrek IN-B → IN-A (3801C=0x22, pad do A) */
 #define TB_ON() (ser_on && (ser_fl & SV_TB))
 #define SV_SEQ    4096u  /* SER24: zdroj = sekvence dekodovanych snimku (ser_seq[e3_done % ser_seq_n]) */
@@ -3238,8 +3236,6 @@ static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hol
 /* SER29/PL1: stav sezeni prehravace (zdroj displeje ps.show = posledni dekodovany snimek, nekesovana adresa) — sdileny s lvplay */
 static struct lvfix_play_state ps;
 static const struct lvfix_client *cl = 0;   /* registrovany prehravac (lvplay) */
-#define SV_TA2     512u  /* SER16 TA2: + crossbar C0F370xx foto hodnoty (37070=0x1C12, 37078=0x4181205, 3707C=0x12, 37074=0x180012) */
-static uint32_t ta2_save[4];  /* SER13 T-C: RD ve 2 polovinach s mezerou 5 ms */  /* SER9 T2: zdroj s rozteci 4096 B (RD off1b 456) */
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
 static volatile uint32_t ser_on = 0, ser_fl = 0, ser_alt_sub = 0, ser_ch4_seen = 0, ser_conn1_bad = 0;
 static volatile uint32_t ser_cf = 0, ser_cs = 0;
@@ -3590,22 +3586,6 @@ static uint32_t e12_map(uint32_t r, uint32_t v)
             case 0xC0F37000u: case 0xC0F37004u: case 0xC0F37008u: return 0u;
             case 0xC0F3702Cu: return (v & ~0x3Fu) | 1u;
             case 0xC0F37074u: return (v & ~0x3F00u) | 0xE00u;
-        }
-        return v;
-    }
-    if (TA_ON()) {   /* SER15 T-A: pad IN-A jako foto cesta, SHAD (vstup senzoru) vypnout; IN-B mapovani NE */
-        switch (r) {
-            case 0xC0F38088u: return 0x00020130u;
-            case 0xC0F38080u: return 0x08E80002u;
-            case 0xC0F38090u: return 0x00030000u;
-            case 0xC0F38094u: return 0x08EB0000u;
-            case 0xC0F08020u: return v == 1u ? 0x80000000u : v;
-        }
-        if (ser_fl & SV_TA2) switch (r) {
-            case 0xC0F37070u: return 0x00001C12u;
-            case 0xC0F37078u: return 0x04181205u;
-            case 0xC0F3707Cu: return 0x00000012u;
-            case 0xC0F37074u: return 0x00180012u;
         }
         return v;
     }
@@ -7808,11 +7788,6 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
         }
         if (v1_ts) { uint32_t d = tn - v1_ts; if (d > 3500u) a1_late++; if (d > a1_latemax) a1_latemax = d; if (d > r4a_latmax) r4a_latmax = d; }   /* R4a: max za fazi */
     }
-    if (TA_ON()) {   /* SER15 T-A: jen pad IN-A; IN-B, 37xxx, p1/p2 beze zmeny (LV uz IN-A pouziva) */
-        W(0xC0F38088u, 0x00020130u); W(0xC0F38080u, 0x08E80002u); W(0xC0F38090u, 0x00030000u); W(0xC0F38094u, 0x08EB0000u);
-        e3_route = 1; e2_arm = 3;
-        return;
-    }
     static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0, 0xA4,
                                     0x3D0, 0x3D4, 0x3D8, 0x3DC,
                                     /* PLAY26 (agent 10: EEKO FUN_01e0d8a8 = blok zpracovani IN-B 0x830..0x858 + 0xBC0..0xBCC): zisky 3C/40, klip 50/54, 5C */
@@ -7989,18 +7964,12 @@ static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) 
     if (r5_keep && RECORDING) { const uint32_t a = e2_src & 0x1FFFFFFFu; uint32_t k = 0; while (k < R5S_N && r5s_a[k] && r5s_a[k] != a) k++; if (k < R5S_N) { r5s_a[k] = a; r5s_c[k]++; } else r5s_x++; }   /* FX325 sonda */
     if (run13) e11_ok++; else e11_to++;
     if (d4_n < 48u) e11_w[d4_n] = (now - e11_t) | (run13 ? 0 : 0x80000000u);
-    if (TA_ON()) {   /* SER15 T-A: nejdriv RD, pak ctecka 085D0=1 (poradi foto cesty ff3a98bc) */
-        e2_t0 = (uint32_t)get_us_clock();
-        StartEDmac(E18_CH, 2);
-        W(0xC0F085D0u, 1);
-    } else {
     if (a0_fb == 9u) { W(0xC0F08BB8u, 0u); W(0xC0F08BB8u, 1u); }   /* FX222 B3: poradi EEKO — 08BB8 0→1 pred startem IN-B */
     if (!TB_ON()) { W(0xC0F38804u, 1); W(0xC0F38860u, 1); W(0xC0F38808u, 1); }   /* SER1: pres denik; SER17: IN-B nestartovat */
     if (a0_fb) { if (a0_fb != 9u) { W(0xC0F08BB8u, 0u); W(0xC0F08BB8u, 1u); } W(0xC0F08070u, 1u); }   /* A0 B: poradi EEKO start — 08BB8 0→1, UNPACK24 pred RD (B3: 08BB8 uz pred IN-B) */
     else { W(0xC0F37270u, 1); W(0xC0F08060u, 1); }
     e2_t0 = (uint32_t)get_us_clock();
     StartEDmac(E18_CH, 2);
-    }
     if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3; FX232: za REC ch4 = zaznam ⇒ nikdy abort */
     CZ9_EV(rd);
     if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2, 0); } }   /* PLAY38 (PLAY40: jediny timer); FX154 F1: a1_fast bez e38 */
@@ -8105,20 +8074,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* mimo RAM ⇒ 1 prazdny snimek + normalni uklid (jako X5A / PLAY40) */
     }
     sp_half = 0;
-    if (TA_ON()) {   /* SER15 T-A: ctecka 085D0 + retez DEFM jako foto, RD 0x2A na RCon8, 2312 r. od zacatku bufferu */
-        static const uint32_t ch[8] = { 0x80010900u, 0x80030F00u, 0x80040F00u, 0x80050F00u, 0x80060F00u, 0, 0, 0 };
-        for (int k = 0; k < 8; k++) W(0xC0F08D70u + 4u * (uint32_t)k, ch[k]);
-        W(0xC0F085D4u, 2u); W(0xC0F085D8u, 0x09050207u); W(0xC0F085DCu, 0u); W(0xC0F08D3Cu, 1u);
-        if (ser_fl & SV_TA2) { W(0xC0F37070u, 0x00001C12u); W(0xC0F37078u, 0x04181205u); W(0xC0F3707Cu, 0x12u); W(0xC0F37074u, 0x00180012u); }
-        inf.xb = 3640u; inf.off1b = 0u; inf.yb = 2311u; sp_half = 0;
-        ConnectReadEDmac(E18_CH, 8u);
-        SetEDmac(E18_CH, (void *)src, &inf, 0x1000);
-        e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC;   /* FX256 recon */
-        e2_state = 2;   /* FX256: PRED armovanim (viz hlavni cesta) */
-        hpk_arm(50, e11_tick, 0, (void *)e11_gen);
-        e7_regs(e7_st, d4_n);
-        return;
-    }
     og2_cpend = 0u;   /* OG5: priznak jen pro retez e11 tohoto snimku */
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* FX234: za REC pripojit conn 1 az pri startu RD, jen kdyz TTL nebezi (e11_tick) */
     else if (og2_rec && RECORDING) og2_cpend = 1u;   /* OG5: tataz zasada pro OG2 za REC (e11_tick) */
@@ -8194,12 +8149,6 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
         return;
     }
     if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* SER17; PL87 nativ = ulozene */
-    if (TA_ON()) {   /* SER15 T-A: ctecku stop; na poslednim snimku RCon8 zpet na RD 0x0B (jinak DEFM bez tabulky ⇒ zamrznuti jako PLAY19) */
-        W(0xC0F085D0u, 0x80000000u); W(0xC0F08D3Cu, 0u);
-        if (e3_left <= 1u && (ser_fl & SV_TA2)) { W(0xC0F37070u, ta2_save[0]); W(0xC0F37078u, ta2_save[1]); W(0xC0F3707Cu, ta2_save[2]); W(0xC0F37074u, ta2_save[3]); }
-        if (e3_left <= 1u) { ConnectReadEDmac(0x0Bu, 8u);
-            W(0xC0F38088u, 0x00020030u); W(0xC0F38080u, 0x08E50002u); W(0xC0F38090u, 0u); W(0xC0F38094u, 0x08E80000u); }
-    }
     /* PLAY6: abort-only (PLAY4d) nahrazen previnutim ch13/14 na zastaveni SSLT (e6_rewind) */
     if (a0_fb == 5u || a0_fb == 7u) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); if (a0_70sv == 1u) W(0xC0F37070u, a0_37070); 
         if (a0_fb == 7u) { W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); } }   /* B7: + UNPACK24 necinny a conn 0 odpojeny jako A (dalsi snimek e2_hookA + ConnectRead znovu) */   /* A0 B5: stop seznam UNPACK24 (ROM FFA203A4) pred 08070 stop; e2_hookA ho dalsi snimek znovu nastavi */
@@ -8351,9 +8300,6 @@ static void ser_emergency(void)   /* test nedobehl ⇒ uklid z tasku (poradi: za
     e2_arm = 0; e3_left = 0;
     if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);
     if (TB_ON()) { hw_w(0xC0F3801Cu, 0x21u); hw_w(0xC0F38088u, tbr_88()); hw_w(0xC0F38080u, tbr_80()); hw_w(0xC0F38090u, tbr_90()); hw_w(0xC0F38094u, tbr_94()); }
-    if (TA_ON() && (ser_fl & SV_TA2)) { hw_w(0xC0F37070u, ta2_save[0]); hw_w(0xC0F37078u, ta2_save[1]); hw_w(0xC0F3707Cu, ta2_save[2]); hw_w(0xC0F37074u, ta2_save[3]); }
-    if (TA_ON()) { hw_w(0xC0F085D0u, 0x80000000u); hw_w(0xC0F08D3Cu, 0u); ConnectReadEDmac(0x0Bu, 8u);
-        hw_w(0xC0F38088u, 0x00020030u); hw_w(0xC0F38080u, 0x08E50002u); hw_w(0xC0F38090u, 0u); hw_w(0xC0F38094u, 0x08E80000u); }
     hw_w(0xC0F08060u, 0x80000000u); hw_w(0xC0F37270u, 0x80000000u); hw_w(0xC0F08070u, 0x80000000u);
     hw_w(0xC0F38808u, 0); hw_w(0xC0F38804u, 0x80000000u); hw_w(0xC0F38860u, 0);
     e2_finish();
