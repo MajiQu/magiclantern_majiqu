@@ -64,10 +64,6 @@ static void mods_lossless_stage(int stage, uint32_t arg)   /* compress_task: jen
     }
 }
 
-/* ── jadro FC0 (cas kresleni False color) odstraneno z jadra (FC1/FC2 rozhodnuto, FW1). lvdbg_lvfix.c kib_ov_tick konci hned, kdyz &kib_fc == 0,
- * a tim by zmizely i radky HG1 a KEY1 ⇒ nulove pole tady (radek FC0 ukaze nuly). Smazat spolu s blokem FC0 a podminkou `!&kib_fc` v lvdbg_lvfix.c. */
-volatile uint32_t kib_fc[8] = { 0 };
-
 /* ── jadro KEY1: kruh poslednich 64 GUI udalosti VSECH typu (moduly vidi jen typ 0), driv primo v jadre (gui.c). Jadro vola hak z GUI ulohy
  * ⇒ jen ulozit (pravidlo 4). Ctenar beze zmeny: lvdbg_lvfix.c kib_ov_tick (radky KEY1 pri otevreni ML menu, tools/check_ui2.py) — weak
  * odkazy kib_evr / kib_evn se vazi sem. Kruh plni hak az od initu lvdbg (driv od startu GUI ulohy; KEY1 vypisuje udalosti pred ML menu). */

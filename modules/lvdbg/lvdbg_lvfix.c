@@ -155,8 +155,7 @@ static volatile uint32_t gd1_sn = 0, gd1_sgd = 0, gd1_sset = 0, gd1_szsr = 0, gd
 extern volatile uint32_t __attribute__((weak)) mlvl_gd[6];   /* FX299: mlv_lite [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 extern volatile int __attribute__((weak)) crop_cm_2kp_v;    /* FX299: crop_rec volba Preview 2K (0 Full K5 / 1 1:1) */
 static void gd1_tick(uint32_t now);   /* FX299 (definice u lvfix_native_preview) */
-static void kib_ov_tick(uint32_t now);   /* KIB FC0/HG1/KEY1 (definice u dbg_osd_step) */
-extern volatile uint32_t kib_fc[] __attribute__((weak));            /* FC0: kresleni, us posl, us max, zapisy palety, vsync ok, vsync timeout */
+static void kib_ov_tick(uint32_t now);   /* KIB HG1/KEY1 (definice u dbg_osd_step) */
 extern volatile uint32_t kib_hg[] __attribute__((weak));            /* HG1: rup pokusu, uspechu, zmen bufferu, ms zmeny, adresa, CBR */
 struct kib_ev { int ms, type, param, obj, arg; };
 extern struct kib_ev kib_evr[] __attribute__((weak));               /* KEY1: kruh 64 GUI udalosti vsech typu (gui.c) */
@@ -170,7 +169,6 @@ extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Prev
 extern int crop_mood_pblk(void) __attribute__((weak));   /* PBLK1: crop_rec — zvyseni cerne nahledu za REC (jednotky registru, 0 = Off) */
 extern int crop_mood_pushdec(void) __attribute__((weak));   /* PUSH1: crop_rec — snizeni pushe nahledu za REC 10/12 b o N EV (0 = Auto) */
 extern int crop_mood_legacy(void) __attribute__((weak));   /* LEG1: crop_rec — stare menu Presets/Ratio/Bitdepth 1 viditelne, 0 schovane (Crop mood OFF = nativ) */
-extern int sd_overclock __attribute__((weak));   /* FX353 SDU2: sd_uhs preset (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
 static volatile uint32_t lat_n = 0;
 static char lat_task[11];
 extern volatile uint32_t __attribute__((weak)) crop_sio_nrec;   /* K2: crop_rec SIO haky za REC bez prace navic (RC13 konstanta) — pocet REC od zapnuti */
@@ -1354,7 +1352,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), 5.8K nahled z RAM (konstanta od UK40)");
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
+    r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", menu_get_value_from_script("Movie", "SD Overclock"));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | BUF1 paka %d (konstanta 1 = vzdy pri kompresi, UK14; readback init %d) | mlv_lite Small hacks %d More hacks %d (readback 0 0 0 = init mlv_lite jeste neprobehl, plati radek BUF1 klipu)",
                   &mlvl_bst[0] ? 1 : -1, &mlvl_bst[0] ? (int)(mlvl_bst[1] & 0xFFu) : -1, &mlvl_bst[0] ? (int)((mlvl_bst[1] >> 8) & 0xFFu) : -1, &mlvl_bst[0] ? (int)((mlvl_bst[1] >> 16) & 0xFFu) : -1);   /* 4 konverze = 4 argumenty */
@@ -1798,8 +1796,6 @@ static void gd1_tick(uint32_t now)   /* rl_task (a1_ticks): vzorky 10×/s, 1 rad
                      (int)hf1_state, (int)hf1_on_n, kib_hdmi_full_on(), kib_hdmi_full_count(), os.x0, os.y0, os.x_ex, os.y_ex, (unsigned)kib_cropmarks_cfg(), kib_menu_hdmi_fit_count());
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     /* KIB HF2 diag: prechod sady (tiky), zdroj obdelniku lvfix, posledni zmeny obdelniku jadra (t:x1..x2,y1..y2 os x0/w z zdroj+16·HF1) */
-    n += snprintf(b + n, sizeof(b) - n, " | UI rb_tick %d uif vzorek %d pokus %d zapis %d | linky nalez %d skryto %d bez ucinku %d hid %d",
-                  (int)lvfix_ui_hb[0], (int)lvfix_ui_hb[1], (int)lvfix_ui_hb[2], (int)lvfix_ui_hb[3], (int)lvfix_ui_hb[4], (int)lvfix_ui_hb[5], (int)lvfix_ui_hb[6], (int)lvfix_ui_hb[7]);
     {   /* KEY6 (ui): co za REC prislo na klavesy a kolikrat se akce zahodila (musi platit „za REC zadne tlacitko krome REC a vypinace“) */
         extern volatile uint32_t ui_k6_n __attribute__((weak)), ui_k6_act __attribute__((weak)), ui_k6_eat __attribute__((weak)), ui_k6_code[] __attribute__((weak)), ui_k6_cnt[] __attribute__((weak));
         extern volatile uint32_t pl_c2_take __attribute__((weak));
@@ -1892,28 +1888,15 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
     return n1 + snprintf(b + n1, (size_t)(n - n1), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
                          x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
 }
-/* KIB FC0 / HG1 / KEY1 (28.10., research_2026_10_27_noc R2/R5 + project_TODO_GD_ON_histogram): pasivni zapis citacu jadra, nic nemeni.
- * FC0: radek za 10 s, kdyz kresli False color (strop 20). HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
+/* KIB HG1 / KEY1 (28.10., research_2026_10_27_noc R2/R5 + project_TODO_GD_ON_histogram): pasivni zapis citacu jadra, nic nemeni.
+ * HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
  * + citace raw (strop 4). KEY1: pri otevreni ML menu nove GUI udalosti z kruhu jadra, 16 na radek (strop 12 radku). Zapis jen fio_append. */
 static void kib_ov_tick(uint32_t now)
 {
-    static uint32_t fc_t = 0, fc_l = 0, f0[6], hg_t = 0, hg_l = 0, h0[6], key_l = 0, key_n = 0;
+    static uint32_t hg_t = 0, hg_l = 0, h0[6], key_l = 0, key_n = 0;
     static int hg_prev = 0, menu_prev = 0;
-    if (fx_pwr_ev || !&kib_fc || !&kib_hg || !&kib_evr || !&kib_evn) return;
+    if (fx_pwr_ev || !&kib_hg || !&kib_evr || !&kib_evn) return;
     static char b[1100];
-    /* FC0 */
-    if (falsecolor_draw && lv && !gui_menu_shown()) {
-        if (!fc_t) { fc_t = now | 1u; for (int i = 0; i < 6; i++) f0[i] = kib_fc[i]; kib_fc[2] = 0; }
-        else if ((int32_t)(now - fc_t) >= 10000 && fc_l < 20u) {
-            const uint32_t ms = now - fc_t, n = kib_fc[0] - f0[0];
-            const int r = snprintf(b, sizeof(b), "t=%d FC0 %s: paleta %d obnova %d | kresleni %d za %d ms (x10/s %d) | us posl %d max %d plny %d zmeny %d | zapisy palety %d | vsync ok %d timeout %d | gd %d\n",
-                                   (int)now, LVFIX_BUILD, falsecolor_palette, &falsecolor_rate ? falsecolor_rate : -1, (int)n, (int)ms, (int)(n * 10000u / ms),
-                                   (int)kib_fc[1], (int)kib_fc[2], (int)kib_fc[6], (int)kib_fc[7], (int)(kib_fc[3] - f0[3]), (int)(kib_fc[4] - f0[4]), (int)(kib_fc[5] - f0[5]), get_global_draw());
-            FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
-            if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); fc_l++; }
-            fc_t = now | 1u; for (int i = 0; i < 6; i++) f0[i] = kib_fc[i]; kib_fc[2] = 0;
-        }
-    } else fc_t = 0;
     /* HG1 */
     const int h = hist_draw ? 1 : 0;
     if (h && !hg_prev && lv && !hg_t && hg_l < 4u) { hg_t = now | 1u; for (int i = 0; i < 6; i++) h0[i] = kib_hg[i]; }
