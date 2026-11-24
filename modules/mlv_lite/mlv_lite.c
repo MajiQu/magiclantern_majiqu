@@ -416,15 +416,13 @@ struct frame_slot
     int payload_size;   /* size effectively used by image data */
     int frame_number;   /* from 0 to n */
     int is_meta;        /* when used by some other module and does not contain VIDF, disables consistency checks used for video frame slots */
-    int pool_meta;      /* SND1: 1 = slot z meta-poolu (mimo valid_slot_count, po zapisu zpet SLOT_META) */
     enum {
         SLOT_FREE,          /* available for image capture */
         SLOT_RESERVED,      /* it may become available when resizing the previous slots */
         SLOT_CAPTURING,     /* in progress */
         SLOT_LOCKED,        /* locked by some other module */
         SLOT_FULL,          /* contains fully captured image data */
-        SLOT_WRITING,       /* it's being saved to card */
-        SLOT_META           /* SND1: volny slot meta-poolu (chunk < max_frame_size), jen pro mlv_rec_get_free_slot; nikdy se neslucuje s video sloty */
+        SLOT_WRITING        /* it's being saved to card */
     } status;
 };
 
@@ -491,15 +489,6 @@ volatile uint32_t mlvl_blk[3] = { 0 };
 /* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
  * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white zapsany do RAWI (v BPP), [4] output_format */
 volatile uint32_t mlvl_bits[5] = { 0 };
-/* SND1 (16.11., memory research_2026_11_16_delka_hdmi_full G §5 krok 2): mlv_snd drzi 2 video sloty × max_frame_size po cely REC (~17,5 MiB C ve 2031 [M]) ⇒ paka
- * mlvl_sndmeta 1: chunky mensi nez slot (dnes nevyuzite) = meta-pool SLOT_META; mlv_rec_get_free_slot bere nejdriv z nej, pak video slot jako dnes; mlv_snd beze zmeny.
- * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu); vychozi 0 (pravidlo 12); prepina lvtest cast „SND1 ABAB“.
- * (HUF1 Huffman T6 odstranen FX647: T6 tabulka z ROM ⇒ koder JP57 nevyda nic, Compression error -2, ASSERT + ERR70 [M FX646, DEAD_ENDS].) */
-volatile int mlvl_sndmeta = 0;   /* FX664 test SND1 = 1 ⇒ ERR70 pri start 5.8K → 1x3 (1/1, pricina neoverena) ⇒ zpet 0; 5.8K resi SND2 (bez zvuku) */
-static int sm_act = 0, sm_n = 0, configured_sndmeta = -1;
-#define SM_MIN (1 << 20)
-#define SM_MAX 4
-volatile uint32_t mlvl_snd[6] = { 0 };   /* SND1: [0] paka pri stavbe, [1] meta slotu, [2] KiB meta, [3] vydano z meta (klip), [4] vydano z videa (klip), [5] vraceno do meta (klip) */
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D a novejsi maji pevnou cernou) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
@@ -736,19 +725,6 @@ int32_t mlv_rec_get_free_slot()
 {
     int32_t ret = -1;
 
-    for (int i = 0; (i < total_slot_count) && (ret == -1); i++)   /* SND1: nejdriv meta-pool (je jen pri mlvl_sndmeta) */
-    {
-        uint32_t old_int = cli();
-        if (slots[i].status == SLOT_META)
-        {
-            slots[i].status = SLOT_LOCKED;
-            ret = i;
-            mlvl_snd[3]++;
-        }
-        sei(old_int);
-    }
-    if (ret != -1) return ret;
-
     for (int i = 0; (i < total_slot_count) && (ret == -1); i++)
     {
         uint32_t old_int = cli();
@@ -759,7 +735,6 @@ int32_t mlv_rec_get_free_slot()
         }
         sei(old_int);
     }
-    if (ret != -1) mlvl_snd[4]++;
 
     return ret;
 }
@@ -783,7 +758,7 @@ void mlv_rec_release_slot(int32_t slot, uint32_t write)
     }
     else
     {
-        slots[slot].status = slots[slot].pool_meta ? SLOT_META : SLOT_FREE;   /* SND1 */
+        slots[slot].status = SLOT_FREE;
     }
 }
 
@@ -1705,7 +1680,6 @@ void add_reserved_slots(void * ptr, int n)
         slots[total_slot_count].ptr = ptr;
         slots[total_slot_count].size = 0;
         slots[total_slot_count].status = SLOT_RESERVED;
-        slots[total_slot_count].pool_meta = 0;
         total_slot_count++;
     }
 }
@@ -1721,7 +1695,6 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
         {
             int size = GetSizeOfMemoryChunk(chunk);
             intptr_t ptr = (intptr_t) GetMemoryAddressOfMemoryChunk(chunk);
-            const int sm_t0 = total_slot_count;   /* SND1: chunk bez video slotu ⇒ kandidat meta-poolu */
             {   const uint32_t k = mlvl_bst[7]++;   /* BUF1 pasivne: velikost chunku KiB (prvnich 16, 2 na slovo) */
                 if (k < 16u) mlvl_bst[8 + k / 2u] |= ((uint32_t)(size >> 10) & 0xFFFFu) << (16u * (k & 1u)); }
 
@@ -1744,8 +1717,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
             {
                 slots[total_slot_count].ptr = (void*) ptr;
                 slots[total_slot_count].status = SLOT_FREE;
-                slots[total_slot_count].pool_meta = 0;
-                slots[total_slot_count].size = max_frame_size;
+                        slots[total_slot_count].size = max_frame_size;
 
                 /* fixme: duplicate code (shrink_slot, frame_size_uncompressed etc) */
                 slots[total_slot_count].payload_size = 
@@ -1773,20 +1745,6 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                     size -= 64;
                     group_size = 0;
                 }
-            }
-
-            if (sm_act && total_slot_count == sm_t0 && size >= SM_MIN && sm_n < SM_MAX && total_slot_count < COUNT(slots))
-            {   /* SND1: cely chunk < slot = 1 meta slot (zarovnany 64 B, delka na 512 B) */
-                const int s = size & ~511;
-                slots[total_slot_count].ptr = (void*) ptr;
-                slots[total_slot_count].size = s;
-                slots[total_slot_count].payload_size = 0;
-                slots[total_slot_count].is_meta = 0;
-                slots[total_slot_count].pool_meta = 1;
-                slots[total_slot_count].status = SLOT_META;
-                total_slot_count++;
-                sm_n++; mlvl_snd[1] = (uint32_t)sm_n; mlvl_snd[2] += (uint32_t)s >> 10;
-                size -= s;
             }
 
             /* BUF1: ocas chunku (< slot, zaokrouhleny na 512 B) = 1. rezervovany slot skupiny, dalsi rezervovane s nulovou velikosti az za nim
@@ -1817,7 +1775,6 @@ int setup_slots(int fullres_buf_size, int want)
     total_slot_count = 0;
     valid_slot_count = 0;
     buf1_act = want;
-    sm_act = mlvl_sndmeta ? 1 : 0; sm_n = 0; mlvl_snd[0] = (uint32_t)sm_act; mlvl_snd[1] = mlvl_snd[2] = 0;   /* SND1 latch */
     for (int k = 3; k < 16; k++) mlvl_bst[k] = 0;
     buf1_cfg(); mlvl_bst[0] = (uint32_t)want; mlvl_bst[24] = (uint32_t)max_frame_size;
 
@@ -1939,8 +1896,7 @@ int setup_buffers()
 
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
-        configured_pre_recording_settings == pre_recording_settings &&
-        configured_sndmeta == mlvl_sndmeta)   /* SND1: zmena paky ⇒ sloty znovu */
+        configured_pre_recording_settings == pre_recording_settings)
     {
         /* current configuration still valid, nothing to do */
         if (configured_buf1 == want) return 2;
@@ -2021,7 +1977,6 @@ int setup_buffers()
     configured_max_frame_size = max_frame_size;
     configured_fullres_buf_size = fullres_buf_size;
     configured_pre_recording_settings = pre_recording_settings;
-    configured_sndmeta = mlvl_sndmeta;   /* SND1 */
     return 1;
 }
 
@@ -2966,14 +2921,6 @@ void free_slot(int slot_index)
     uint32_t old_int = cli();
 
     int i = slot_index;
-
-    if (slots[i].pool_meta)   /* SND1: meta slot zpet do poolu — mimo valid_slot_count, bez slucovani s video sloty */
-    {
-        slots[i].status = SLOT_META;
-        mlvl_snd[5]++;
-        sei(old_int);
-        return;
-    }
 
     slots[i].status = SLOT_RESERVED;
     valid_slot_count--;
@@ -4049,8 +3996,6 @@ void raw_video_rec_task(uint32_t thread)
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
         for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* SLOT1: klip */
-        mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu — FX664: tady (PREPARING), ne v init_mlv_chunk_headers: ta bezi AZ PO STARTING cbr,
-                                                        * kde mlv_snd sloty bere ⇒ citace vzdy 0 (16.11. zaver „zvuk nebere sloty“ = artefakt) */
         for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
         mlvl_bst[2]++;   /* BUF1 pasivne: klipu od zapnuti */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
