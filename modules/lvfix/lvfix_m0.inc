@@ -85,7 +85,7 @@ static void x5ta_apply(void)   /* jen z nativniho 1/1 (jinak nesahat a pocitat) 
 static void x5_vnx_apply(uint32_t d)
 {
     MEM(d + 0x178u) = (196u << 16) | 824u; MEM(d + 0x17Cu) = x5_vnx_o17c;
-    x5_vnx_rb[0] = MEM(d + 0x178u); x5_vnx_rb[1] = MEM(d + 0x17Cu); x5_vnx_ap++;
+    x5_vnx_rb[0] = MEM(d + 0x178u); x5_vnx_rb[1] = MEM(d + 0x17Cu); 
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
@@ -433,7 +433,7 @@ static void x5_te2_tick(void)
                 if (k5_lcdv == 1u) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 2u * MEM(rw + 0x40u)); }
                 else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, vn); te2_w(rw + 0x44u, vd); k5_vup_n++; k5_vup_nd = vn << 16 | vd; }   /* FX264 */
                 else { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 1u); te2_w(rw + 0x44u, 1u); }
-                k5_lcdv_n++; }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
+                }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             if (zz) { te2_w(rw + 0x24u, zz->y0); te2_w(rw + 0x08u, zz->rows); te2_w(rw + 0x0Cu, zz->rows); te2_w(rw + 0x2Cu, zz->g.H);   /* X5HZ: orez y0'/H, cteni y0' + H */
                       te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, zz->la); te2_w(rw + 0x44u, zz->lb); }   /* LCD V frakce ⇒ LCD out [E]; inst2 = xh (zz->g, V 1/1) vyse */
             x5t_rw[x5t_n++] = rw;

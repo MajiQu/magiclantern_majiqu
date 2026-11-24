@@ -39,8 +39,8 @@ static struct semaphore *ky_sem = 0;   /* paleta: tik (rl_task) vs kryt_yield (u
 static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_fb = 0, ky_drawn = 0, ky_tgt = 0;
 static volatile uint32_t ky_t0 = 0, ky_tp = 0, ky_tok = 0, ky_real = 0, ky_ls = 0, ky_recseen = 0;
 static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_lh = 0, ky_r6 = 0, ky_ds = 0, ky_stab = 0;
-static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0, ky_yield = 0;
-static volatile uint32_t ky_n[KE_N], ky_cap[KE_N], ky_tmax[KE_N];
+static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0;
+static volatile uint32_t ky_cap[KE_N], ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* FX668 cil OG: cas 1. snimku OG2 v epizode (od ky_t0), epizod s cilem OG, z toho konec stropem (kumulativne) */
 static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
 int kryt_active(void) { return ky_st; }   /* export: kreslici ML / lvplay / lvtest (K3); v KR1 jen informace */
@@ -166,7 +166,7 @@ static int ky_foreign(void)   /* jiny kryt / vlastnik obrazovky (KR1: kryji samy
 #define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)   /* FL1 D6 */
 static void ky_begin(int ke, uint32_t now)
 {
-    ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; ky_n[ke]++;
+    ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; 
     ky_rdy_t = ky_ziv_t = ky_ziv = ky_la = ky_lh = ky_stab = ky_r6 = ky_ds = 0; ky_og_t = 0;
     ky_rd = ky_tab = ky_dsp = ky_re = ky_bmpon = ky_keys = 0; ky_drawn = 0; ky_tgt = ky_target();
     ky_hd = bs_hd(); ky_gd = 0;
@@ -202,7 +202,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why „USTUP“ 
 void kryt_yield(void)
 {
     if (!ky_st || fx_pwr_ev || ml_shutdown_requested) return;
-    ky_yield++;
+    
     ky_end("USTUP", (uint32_t)get_ms_clock(), 0);   /* paleta Canonu pod ky_sem ⇒ volajici si hned potom ulozi SPRAVNE originaly */
 }
 #define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)   /* FL1 D6 */
