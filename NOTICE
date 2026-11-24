@@ -33,7 +33,8 @@ Modified upstream modules
   modules/crop_rec/crop_rec.c      Crop mood menu and presets (1x3 5.7K / 4.1K, 1x1 3.3K and others,
                                    3x3 1080p 23.976 / 25 / 39 fps), sensor and timing register sets,
                                    HDMI geometry, interfaces used by lvfix / mlv_lite / lvplay
-  modules/crop_rec/crop_rec_tapi.h, crop_diag.h   versioned interfaces for the test and debug modules
+  modules/crop_rec/crop_rec_tapi.h versioned interface for the test module
+  modules/crop_rec/crop_diag.h     versioned interface for the debug module
   modules/crop_rec/README.rst      Crop mood section
   modules/mlv_lite/mlv_lite.c      recording for the Crop mood presets, REC preview brightness,
                                    AE/WB handling during REC, interfaces used by lvfix / lvplay
