@@ -66,9 +66,25 @@ static void mods_lossless_stage(int stage, uint32_t arg)   /* compress_task: jen
  * a tim by zmizely i radky HG1 a KEY1 ⇒ nulove pole tady (radek FC0 ukaze nuly). Smazat spolu s blokem FC0 a podminkou `!&kib_fc` v lvdbg_lvfix.c. */
 volatile uint32_t kib_fc[8] = { 0 };
 
+/* ── jadro KEY1: kruh poslednich 64 GUI udalosti VSECH typu (moduly vidi jen typ 0), driv primo v jadre (gui.c). Jadro vola hak z GUI ulohy
+ * ⇒ jen ulozit (pravidlo 4). Ctenar beze zmeny: lvdbg_lvfix.c kib_ov_tick (radky KEY1 pri otevreni ML menu, tools/check_ui2.py) — weak
+ * odkazy kib_evr / kib_evn se vazi sem. Kruh plni hak az od initu lvdbg (driv od startu GUI ulohy; KEY1 vypisuje udalosti pred ML menu). */
+struct kib_ev { int ms, type, param, obj, arg; };   /* = lvdbg_lvfix.c */
+struct kib_ev kib_evr[64] = { { 0 } };
+volatile uint32_t kib_evn = 0;
+extern void (*kib_gui_event_hook)(int type, int param, int obj, int arg) __attribute__((weak));
+static void mods_gui_event(int type, int param, int obj, int arg)
+{
+    if (type == 2 && param == 0x36) return;   /* KEY1b: typ 2 / 0x36 chodi ~16x/s (FX378 [M]) a vytlacil by vse ostatni */
+    struct kib_ev *k = &kib_evr[kib_evn & 63];
+    k->ms = get_ms_clock(); k->type = type; k->param = param; k->obj = obj; k->arg = arg;
+    kib_evn++;
+}
+
 /* volano z lvdbg_init (lvdbg.c) */
 void lvdbg_mods_init(void)
 {
     if (&mlvl_rawdet_hook) mlvl_rawdet_hook = mods_rawdet;
     if (&lossless_stage_hook) lossless_stage_hook = mods_lossless_stage;
+    if (&kib_gui_event_hook) kib_gui_event_hook = mods_gui_event;
 }
