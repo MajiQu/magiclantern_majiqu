@@ -249,8 +249,6 @@ extern void raw_lv_vsync(void);
 #define KB_TAIL 750u   /* us: ocas SW po HW konci komprese s FS5 [M FX632 „konec SW − HW“ ~0,72 ms] */
 #define KB_REZ  200u   /* us: rezerva */
 extern void (*task_dispatch_hook)();
-#define TS_N 64
-typedef struct { uint32_t t; const char *nm; } ts_e;
 #define FIRE_FULL_MIN 20u
 #define LVG_GAP_MS 5000u    /* U13: paka ⇒ konstanta; jiny zdroj nez posledni reinit (a hlidac vzdy) az po 5 s = tataz porucha se neopravuje 2× */
 #define LVG_MAX_MIN 6u      /* U13: paka ⇒ konstanta; strop reinitu / 60 s ze vsech zdroju (1..8; smycka) — dnes max bs 2 + LAD 3 nebo PR 3 */
@@ -312,14 +310,7 @@ typedef struct { uint16_t tp, pk; int16_t ee; uint8_t tq, tl, eh, ne, nl, rb; } 
 #define DUMP_W 720
 #define DUMP_H 480
 extern int get_global_draw(void);
-extern int liveview_display_idle(void);
-extern int zebra_should_run(void);
-extern int should_draw_zoom_overlay(void);
-extern int display_filter_enabled(void);
-extern int menu_active_and_not_hidden(void);
-extern int job_state_ready_to_take_pic(void);
 extern int gui_state, lv_paused, mirror_down;
-#define EK_U(a) (*(volatile uint32_t *)(0x40000000u | (a)))
 #define HW_OUT (lcd_out ? lcd_out : lm_hw_out(lm_te2))   /* 25x: vystup LCD podle te2 (= rezim dalsiho / bezici initu) */
 #define HW_W 720u
 #define SEDC_W    11u          /* p3[0..10] = presne rozsah, ktery worker cte */

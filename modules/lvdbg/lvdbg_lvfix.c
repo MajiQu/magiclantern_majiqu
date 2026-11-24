@@ -1868,6 +1868,7 @@ static void __attribute__((noinline)) c13x_tick(uint32_t now)
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
 }
+extern int zebra_should_run(void), display_filter_enabled(void), should_draw_zoom_overlay(void);   /* jadro ML (driv deklarace v lvfix u sondy jas_step) */
 static void gd1_tick(uint32_t now)   /* rl_task (a1_ticks): vzorky 10×/s, 1 radek za 10 s (GD v menu ON, jinak jen 3× za start), strop 30 */
 {
     static uint32_t lt = 0;
