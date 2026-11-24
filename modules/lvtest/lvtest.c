@@ -82,7 +82,7 @@ static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p
 enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_LEVER, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI };   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual, 3 Stock; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
- * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; na HDMI jen INFO */
+ * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
 typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
 #define W11(p) (4 | ((p) << 16))
 /* MX2: A_CMS c = rezim | radek << 8 (crop_rec crop_mood_t2set: rezim 0 OFF / 1 1x3 / 2 3x3 / 3 1x1, radek tabulky rezimu; 1x3 radek 7 = 5.7K 1.53, 1x1 radek 20 = 5.8K),
@@ -649,7 +649,7 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
  * Pro HDMI preview = Native / Same as LCD / Fill width (menu Display > External monitor > HDMI preview: menu_set_value_from_script — jadro menu.c
  * entry_find_by_name hleda i v podmenu, podmenu „External monitor“ je vlastni struct menu se jmenem rodicovske polozky; polozka bez select ⇒ prime nastaveni
  * crop_rec cm_hdmi2, readback menu + crop_mood_hdmi2): 3x3 1080p 16:9 39 (prvni = zmena rezimu ⇒ restart LV ⇒ volba plati), 1x3 5.7K 2.46, 1x3 4.1K 16:9,
- * 1x1 4K 2.71 Centre (X0 na HDMI jen Centre), 1x1 3.3K 16:9 Full + Half (v 1x1 HDMI preview nic nedela [K] — overeni, ze nic nerozbije), kazde LV 8 s + REC 3 s
+ * 1x1 4K 2.71 Centre (X0 Centre; X0 Full / Full half / Half na HDMI = cast „X0 na HDMI“, K-H1x), 1x1 3.3K 16:9 Full + Half (v 1x1 HDMI preview nic nedela [K] — overeni, ze nic nerozbije), kazde LV 8 s + REC 3 s
  * + kontrola (1x3 / 3x3 + LV po REC). lvtest meri LCD buffer — na HDMI loguje hdmi_code, os a obdelnik GD1 (radky BMP1), snimky 1920x1080 (T2v20); vizualne user.
  * Na konci HDMI preview usera zpet (hd_restore i pri preruseni) a volby Crop mood usera zpet. */
 #define T2_HDV(V, VN) \
@@ -797,7 +797,7 @@ static const tstep_t t2p_hs[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { 
     { "1x1 3K 1.60: prehrani noveho klipu + LV 8 s (PX0)", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, T2_BACK };
 /* P5X0 (FX649, user 16.11. „prehravani ze vsech 4K sad, pri pusteni prepnout na Full“): prehravac sam prepne LV do X0 Full presetu klipu (crop_rec cm_play_ovr 4,
  * cm_p5x0_ok) — z jineho X0 Full, z X0 Half, z X0 Centre, z 3.3K 16:9 Full a z 1x3; A_PLAYNEW c = ocekavana sada pri proudu (2031 4K Full ¾ / 1905 UHD Full).
- * Po kazdem prehrani vraci prehravac rezim CONFIGU (Crop mood usera s Preview z posledniho A_PREV), ne docasny rezim T2. Jen LCD (na HDMI X0 P5 neni). T2P22.TXT. */
+ * Po kazdem prehrani vraci prehravac rezim CONFIGU (Crop mood usera s Preview z posledniho A_PREV), ne docasny rezim T2. LCD; od K-H1x (24.11.) i HDMI 1080 (X0 X5HC). T2P22.TXT. */
 static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bezicim 1x1 zrusi zivou sadu ⇒ lvplay pl_ready ceka 45 s) */
     { "1x3 5.7K 2.46: rezim + Preview X0 Full", { { A_MODE, 1 }, { A_PREV, 0x103 } } },
     { "1x1 4K 2.71: X0 Full 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
@@ -816,9 +816,36 @@ static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bez
     { "1x1 3.3K 16:9 Full: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } }, T2_BACK };
+/* K-H1x (24.11.2026, memory research_2026_11_24_hdmi_x0/NAVRH.md §4a): „X0 na HDMI“ — Full nahled X0 na HDMI 1080 (lvfix x5h_tab: radky X0 = X5HC W <= 1280,
+ * Full half mensi — strop V 45/16). Jen s HDMI (A_BLK BLK_HDMI), jinak VYNECHANO. Poradi podle [M] obalky H stupne inst2 (vstup <= 3520 px, H >= 20/51): pojistka x5h_trip
+ * (platno stoji ⇒ X5H vyp) plati do vypnuti ⇒ padla sada vypne X5H pro zbytek sezeni (dalsi kroky CHYBA „sada 0“) ⇒ trida I (uvnitr obalky: Half ×3, 3K Full) → II (3K Full half,
+ * H 0,3125) → III (UHD / 4K Full a Full half: vstup 3840 / 3968). Kazda sada: 1x3 + Preview X0 + rezim + LV 20 s (kontrola rezimu: sada jako LCD, vystup HDMI), REC 12 b 10 s
+ * + kontrola + LV po REC 8 s; 4K Full navic 2× REC 30 s (rozpocet toku); prehrani noveho klipu 3K / UHD / 4K Full (P5X0 proud v sade X0 Full i na HDMI); X0 Centre (sada 0);
+ * na konci regrese X5H na HDMI (3.3K 2.39 Full, 3.3K 16:9 Half, 3.5K 2.39 Full: LV 10 s — radky X5H lvfix beze zmeny). Snimek M 1. okna LV rezimu = cele HDMI (360x240)
+ * ⇒ /ml_5d/tools/check_kh1x.py (obraz jen v platne, tma od sloupce = mez vstupu inst2). T2P27.TXT, ~14 min, ~18 GB CF. */
+#define T2_XH(NM, P, PV, PN) \
+    { "1x1 " NM ": HDMI X0 " PN " 1x3 + Preview + rezim + LV 20 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 20 } } }, \
+    { "1x1 " NM ": HDMI X0 " PN " 12 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+#define T2_XHP(NM, S) { "1x1 " NM ": HDMI prehrani noveho klipu (P5 -> " #S ") + LV 8 s", { { A_PLAYNEW, S }, { A_LVMEAS, 8 } } }
+#define T2_XHG(NM, P, PV, PN) { "1x1 " NM ": HDMI regrese " PN " 1x3 + Preview + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
+static const tstep_t t2p_x0h[] = {
+    { "HDMI X0: zacatek (12 b; jen s HDMI)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 } } },
+    T2_XH("3K 1.60", 17, 0x102, "Half"), T2_XH("UHD 2.50", 16, 0x102, "Half"), T2_XH("4K 2.71", 15, 0x102, "Half"),   /* trida I: 1547 / 1907 / 2027 (H 20/31 = Half 1637 [M]) */
+    T2_XH("3K 1.60", 17, 0x103, "Full"), T2_XHP("3K 1.60", 1545),   /* trida I: 1545 (vstup 3072, H 20/48) */
+    T2_XH("3K 1.60", 17, 0x105, "Full half"),   /* trida II: 1549 (H 20/64) */
+    T2_XH("UHD 2.50", 16, 0x103, "Full"), T2_XHP("UHD 2.50", 1905),   /* trida III: 1905 (vstup 3840, H 20/60) */
+    T2_XH("4K 2.71", 15, 0x103, "Full"),   /* trida III: 2031 (vstup 3968, H 20/62) */
+    { "1x1 4K 2.71: HDMI X0 Full 12 b REC 30 s + kontrola + LV po REC 8 s", { { A_RECFULL, 30 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
+    { "1x1 4K 2.71: HDMI X0 Full 12 b REC 30 s + kontrola + LV po REC 8 s", { { A_RECFULL, 30 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
+    T2_XHP("4K 2.71", 2031),
+    T2_XH("UHD 2.50", 16, 0x105, "Full half"), T2_XH("4K 2.71", 15, 0x105, "Full half"),   /* trida III: 1909 / 2029 (H 20/64) */
+    { "1x1 UHD 2.50: HDMI X0 Centre 1x3 + Preview + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) }, { A_LVMEAS, 10 } } },
+    T2_XHG("3.3K 2.39", 1, 3, "Full"), T2_XHG("3.3K 16:9", 0, 2, "Half"), T2_XHG("3.5K 2.39", 3, 0x103, "Full"),   /* regrese: X5HZ / X5HC jako FX555 / FX706 [M] */
+    { "HDMI X0: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
 #define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
-#define T2P_N 27   /* UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_X0H 27   /* K-H1x: cast 27 „X0 na HDMI“ (T2P27.TXT) — index v T2P */
+#define T2P_N 28   /* K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -841,7 +868,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Matice v1.0 (MX2: vsechny rezimy Crop mood x bity 14-8)", t2p_mx2, (int)COUNT(t2p_mx2) },   /* MX2 */
     { "3x3 720p HFR (Canon 720p 50/60: 45 / 48 / 50 / 59.94)", t2p_v720, (int)COUNT(t2p_v720) },   /* MX2 */
     { "40p stres 8 b (strazce ch4 K4; 2× REC + prehrani na rezim 40p)", t2p_k40, (int)COUNT(t2p_k40) },   /* UK40: 40p stres (K4) */
-    { "40p stres HE1 (E40 + F-E + LVF1 konst, sonda HeadError v kitu; 3:2 + 16:9, 80 REC 14/12/10 b)", t2p_e40, (int)COUNT(t2p_e40) } };   /* HE1 (FX711; FX709 40p stres E40) */
+    { "40p stres HE1 (E40 + F-E + LVF1 konst, sonda HeadError v kitu; 3:2 + 16:9, 80 REC 14/12/10 b)", t2p_e40, (int)COUNT(t2p_e40) },   /* HE1 (FX711; FX709 40p stres E40) */
+    { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) } };   /* K-H1x */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2047,6 +2075,8 @@ static void t0_tick(uint32_t now)
         if (sd_abort) t0_log("   OCHRANA KARTY z casti navic (1. faze All) ⇒ kroky s REC vynechany\n");
         if (t2_run == T2P_EXT) t0_log("   T2F S5 HDMI matice (Native / Same as LCD / Fill width x 3x3 16:9 39, 1x3 5.7K, 1x3 4.1K, 4K 2.71 Centre, 3.3K Full + Half): %s | HDMI preview usera %d (0 Native 1 Same 2 Fill, -1 polozka nenalezena)\n",
                                      hdmi_code >= 5 ? "POBEZI (HDMI pripojene)" : "VYNECHANA (HDMI neni pripojene)", hd_get());
+        if (t2_run == T2P_X0H) t0_log("   K-H1x X0 na HDMI: %s | tridy I (3K / UHD / 4K Half, 3K Full) -> II (3K Full half) -> III (UHD / 4K Full, Full half), REC 12 b; pojistka x5h_trip plati do vypnuti\n",
+                                      hdmi_code >= 5 ? "POBEZI (HDMI pripojene)" : "VYNECHANA (HDMI neni pripojene)");   /* pravidlo 13 */
         if (t2_run == T2P_EXT) t0_log("   XT1 navic k vydani (%s): 1. REC od zapnuti, FS7, X0 Centre 14/12 b, 1x3 60 s | rucne (crop_rec bez T2 API): 3.5K 2.20 Preview Centre, Full-res 5.8K 3:2 / 5.7K 1.53, HDMI <-> LCD, vypnuti | odhad zaznamu ~40 GB\n",
                                      t2_chain ? "1. faze All, pak brana" : "samostatne");
         t0_log("   zamek po REC: REC_READY ze stavu (konstanta od FX594)%s\n", &lvfix_rrs[0] ? "" : " | lvfix bez RRS (stary lvfix)");   /* RR1 */
@@ -2130,10 +2160,10 @@ static void t0_tick(uint32_t now)
         act_run(now); return;
     case ST_WAIT_STREAM:
         if (s.streaming && !s.switching && s.cur_clip == seg_want) {
-            if (seg_px) {   /* P5X0: prehravac prepnul LV do X0 Full presetu klipu? (sada aplikovana crop_rec; na HDMI X0 P5 neni ⇒ jen INFO) */
+            if (seg_px) {   /* P5X0: prehravac prepnul LV do X0 Full presetu klipu? (sada aplikovana crop_rec); K-H1x (24.11.): i na HDMI 1080 (X0 X5HC) ⇒ hodnoti se na obou vystupech */
                 const int x = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5;
-                t0_log("   P5X0 proud: sada %d (ocekavano %d, vystup %s), 6804 %x\n", x, seg_px, ext ? "HDMI - jen INFO" : "LCD", (unsigned)shamem_read(0xC0F06804u));
-                if (!ext && x != seg_px) seg_bad[seg_i] |= F_MODE;
+                t0_log("   P5X0 proud: sada %d (ocekavano %d, vystup %s), 6804 %x\n", x, seg_px, ext ? "HDMI X5HC" : "LCD", (unsigned)shamem_read(0xC0F06804u));
+                if (x != seg_px) seg_bad[seg_i] |= F_MODE;
                 seg_px = 0; }
             s0 = s; seg_t = now; go(ST_RUN, now); return; }
         if (now - st_t > START_TO) {
@@ -2303,10 +2333,10 @@ static void t0_tick(uint32_t now)
                     const int s = &crop_x5_w ? crop_x5_w : -1;
                     t0_log("   X0 Centre: sada %d (ocekavano 0)\n", s);
                     if (s != 0) step_bad |= F_MODE; }
-                if ((t2_prev == 0x103 || t2_prev == 0x105 || t2_prev == 0x102) && (p == 15 || p == 16 || p == 17)) {   /* X0F5: + 4K 2.71 (2025 / 2029 / 2027) */   /* X0F1: X0 Full = sada 1905 (UHD) / 1545 (3K 1.60); X0F3: Full half 1909 / 1549; X0F4: Half 1907 / 1547; na HDMI Centre (sada 0, v1.1) = jen INFO */
+                if ((t2_prev == 0x103 || t2_prev == 0x105 || t2_prev == 0x102) && (p == 15 || p == 16 || p == 17)) {   /* X0F5: + 4K 2.71 (2025 / 2029 / 2027) */   /* X0F1: X0 Full = sada 1905 (UHD) / 1545 (3K 1.60); X0F3: Full half 1909 / 1549; X0F4: Half 1907 / 1547; K-H1x (24.11.): na HDMI 1080 tataz sada (radky X0 X5HC v lvfix x5h_tab) ⇒ CHYBA na obou vystupech (drive HDMI Centre = jen INFO) */
                     const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5, e = (p == 15 && t2_prev == 0x103) ? 2031 : ((p == 16) ? 1905 : (p == 15) ? 2025 : 1545) + (t2_prev == 0x105 ? 4 : t2_prev == 0x102 ? 2 : 0);   /* FX633: 4K Full = 2031 (K-C) */
-                    t0_log("   X0 Full: sada %d (ocekavano %d, vystup %s)\n", s, ext ? 0 : e, ext ? "HDMI - Centre, jen INFO" : "LCD");
-                    if (!ext && s != e) step_bad |= F_MODE; }
+                    t0_log("   X0 Full: sada %d (ocekavano %d, vystup %s)\n", s, e, ext ? "HDMI X5HC" : "LCD");
+                    if (s != e) step_bad |= F_MODE; }
                 if (t2_prev == 5) {   /* XT1: Full half = K9 1649 (crop_rec cm_x5req FS4 + crop_k9); na HDMI jen INFO (sada vystupu jina cesta) */
                     const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5;
                     t0_log("   Full half: sada %d (ocekavano 1649 K9, vystup %s)\n", s, ext ? "HDMI - jen INFO" : "LCD");
@@ -3232,7 +3262,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
