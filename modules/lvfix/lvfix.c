@@ -3326,25 +3326,16 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
     sk_fn(1); sk_n++; if (ab) sk_n4++; else sk_n0++;
 }
 /* SER1 (02.10.) — SERIE TESTU PREHRAVANI v jednom zapnuti (spec PLAN_SERIE_TESTU_PREHRAVANI_2026_10_02). Mimo serii ser_on = 0 ⇒ PLAY43. */
-#define SV_PAD_OFF  1u   /* T5: IN-B bez pad rezimu */
-#define SV_ALT_SRC  2u   /* T2: zdroj stridave src / src+280 B (doplnkova sachovnice) */
-#define SV_ALT_SET  4u   /* T4: adresy sad pyramidy stridave A/B po snimcich (substituce v engio/listu) */
 #define SV_NO_CH4AB 8u   /* T3: bez abortu ch4 (raw OFF) — jen pocitat, kdyz ch4 bezi */
 #define SV_NO_870   16u  /* T1b: 38870/3887C nepsat (kopie A→B) — SER1: zkoseni 0 */
-#define SV_P4096    64u
-#define SV_SPLIT   128u
 #define SV_TA      256u  /* SER15 T-A: zdroj = pamet → ctecka 085D0 (RD 0x2A na RCon8) → prepro → Shrek IN-A (nativni LV topologie) */
 #define TA_ON() (ser_on && (ser_fl & SV_TA))
 #define SV_TB     1024u  /* SER17 TA2-1: recept S0 (DSUNPACK 08060, port 2), jen Shrek IN-B → IN-A (3801C=0x22, pad do A) */
-#define SV_TBN    2048u  /* SER17: s SV_TB nechat SSLT p1/p2 nativni (jinak p1=4 port 2, p2=0x10011 IN-A) */
 #define TB_ON() (ser_on && (ser_fl & SV_TB))
 #define SV_SEQ    4096u  /* SER24: zdroj = sekvence dekodovanych snimku (ser_seq[e3_done % ser_seq_n]) */
 /* DC1 (06.10.) — SERIE D: svisla DECIMACE nahledu v ctecim deskriptoru RD 0x2A (jedina koherentni paka pred developem,
  * memory project_BUDOUCI_nahled_decimace_a_vysoke_rozliseni_2026_10_06). Geometrie Shreku/developu BEZE ZMENY (= TB1), meni se jen off1b/ya/yn/off3. */
 #define SV_LIVE   8192u   /* zdroj = ML RAW buffer od r. 0 (posledni zivy snimek, skutecne barvy) — bez sachovnice */
-#define SV_DEC3  16384u   /* off1b = 2·xb ⇒ kazdy 3. radek (lichy krok ⇒ Bayer zachovan); yb beze zmeny ⇒ cte za konec snimku */
-#define SV_DEC2  32768u   /* off1b = xb ⇒ kazdy 2. radek (KONTROLA: sudy krok ⇒ Bayer rozbity, cekame spatne barvy) */
-#define SV_DEC3S 65536u   /* DEC3 ve skupinach: ya+1 = 780 r., yn = 2, off3 skok na zacatek ⇒ 3× tentyz decimovany snimek, nic za koncem */
 static volatile uint32_t dc_rb[3] = { 0, 0, 0 };
 static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;   /* DC2: decimace sezeni prehravace (api hw_rd) */   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
 static volatile uint32_t dc_off1b = 0, dc_ya = 0, dc_yn = 0, dc_yb = 0, dc_skip = 0; static volatile int32_t dc_off3 = 0; static volatile uint32_t dc_span = 0, dc_src = 0;
@@ -3721,12 +3712,6 @@ static uint32_t e12_map(uint32_t r, uint32_t v)
             case 0xC0F3707Cu: return 0x00000012u;
             case 0xC0F37074u: return 0x00180012u;
         }
-        return v;
-    }
-    if (ser_on && (ser_fl & SV_ALT_SET) && SER_ALTREG(r)) {   /* SER1 T4: lichy snimek testu = sada B, sudy = A */
-        uint32_t u = v & ~0x40000000u;
-        if ((e3_done & 1u) && u >= 0x0B600000u && u < 0x0C580000u) { ser_alt_sub++; return v + 0x5100000u; }
-        if (!(e3_done & 1u) && u >= 0x10700000u && u < 0x11680000u) { ser_alt_sub++; return v - 0x5100000u; }
         return v;
     }
     switch (r) {
@@ -7984,15 +7969,11 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     for (unsigned i = 0; i < sizeof(blk) / 2; i++) W(0xC0F38000u + 0x800u + blk[i], (uint32_t)shamem_read(0xC0F38000u + blk[i]));   /* blok A → B */
     /* PLAY5 (agent 8): LV blok A = NE-pad rezim (38888=0x20030, 38880 H−3) — posledni radky dotlaci dalsi snimek ze senzoru; z pameti nic
      * neprijde ⇒ ch13/14 stoji na L0 r. 2271. Pad rezim (Canon pametova cesta): IN si vyrobi 3 radky navic ⇒ snimek se dokonci. */
-    if (ser_on && (ser_fl & SV_PAD_OFF)) {   /* SER1 T5: LV (ne-pad) hodnoty z rozboru agenta */
-        W(0xC0F38888u, 0x00020030u); W(0xC0F38880u, 0x08E50002u); W(0xC0F38890u, 0u); W(0xC0F38894u, 0x08E80000u);
-    } else {
     if (TB_ON()) { W(0xC0F38088u, tb_88()); W(0xC0F38080u, tb_80()); W(0xC0F38090u, 0x00030000u);
                    W(0xC0F38094u, tb_94hi() | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu)); }   /* SER17: pad do A; PL87: nativ z stinu */
     if (!(A1F() && TB_ON())) {   /* FX154 F3: pad B jen mimo a1_fast+TB */
     W(0xC0F38888u, tb_88()); W(0xC0F38880u, tb_80()); W(0xC0F38890u, 0x00030000u);
     W(0xC0F38894u, tb_94hi() | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu)); }
-    }
     if (!e13_saved) { for (int k = 0; k < 6; k++) e14_o[k] = (uint32_t)shamem_read(e14_r[k]); e13_orig = e14_o[3]; e13_saved = 1; }
     W(0xC0F37000u, 0); W(0xC0F37004u, 0); W(0xC0F37008u, 0);                              /* PLAY14: sada ARM ff512f78 v Canon poradi */
     W(0xC0F37010u, (e14_o[3] & ~0x1C0u) | 0x80u);
@@ -8045,7 +8026,7 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     /* PLAY4b (agent 7): LV per snimek ff509c6c(p1=2 port1, p2=0x10011 IN-A) ⇒ port1/IN-A bez konzumenta ⇒ backpressure ⇒ stall.
      * Canon pametova cesta: p1=4 (port2), p2=0x40002 (IN-B + zdroj vystupu A = IN-B) ⇒ prepsat SSLT stav, Canon start/stop to udela sam. */
     if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
-    if (TB_ON()) { if (!(ser_fl & SV_TBN)) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; } }   /* SER17: port 2 + IN-A */
+    if (TB_ON()) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; }   /* SER17: port 2 + IN-A */
     else { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x40002u; }
     e3_route = 1; e2_arm = 3;                                                          /* ⇒ Canon ted udela latch 380F0 0→1 */
 }
@@ -8183,7 +8164,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     src = e39_buf ? (0x40000000u | (uint32_t)e39_buf) : 0;   /* PLAY39 */
     if (ser_on && (ser_fl & SV_SEQ) && ser_seq_n) src = 0x40000000u | (uint32_t)ser_seq[(e3_done / (ser_seq_hold ? ser_seq_hold : 1u)) % ser_seq_n];   /* SER24: dalsi snimek klipu */
     if (ser_on && (ser_fl & SV_SEQ) && ps.show) { src = 0x40000000u | ps.show; ps.shown_n++; if (ps.show != ps.show_last) { ps.show_last = ps.show; ps.show_new++; } }   /* SER29: proud — posledni dekodovany snimek */
-    if (src && ser_on && (ser_fl & SV_ALT_SRC) && (e3_done & 1u)) src += 280u;   /* SER1 T2: +160 px = doplnkova sachovnice na lichych snimcich */                         /* E3: posun o 300 radku ⇒ viditelny rozdil */
     e2_src = src;
     if (!src) { e3_left = 1; e2_state = 2; return; }   /* PLAY40: bez zdroje ⇒ 1 prazdny snimek + NORMALNI uklid (stav 9 nechaval p1/p2 v pametovem rezimu ⇒ zamrznuti i po reinitu) */
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; 
@@ -8272,23 +8252,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             } else inf.off1b = 2u * p;   /* AF: plne radky 3640 B, krok 3 (DC2 tvar) */
         } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* mimo RAM ⇒ 1 prazdny snimek + normalni uklid (jako X5A / PLAY40) */
     }
-    if (src && ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) {   /* DC1: decimace jen v ctecim deskriptoru; pocet radku pro Shrek (yb+1) beze zmeny */
-        struct edmac_info d = inf;
-        if (ser_fl & SV_DEC2) d.off1b = d.xb;
-        else d.off1b = 2u * d.xb;
-        if (ser_fl & SV_DEC3S) {   /* R7 (06.10.): 3 skupiny po 780 r. + posledni 2 r. (yn=3, yb=1); po kazde skupine off3 zpet na zacatek ⇒ max. zdroj. radek 2337 */
-            d.ya = 779u; d.yn = 3u; d.yb = inf.yb - 3u * 780u;
-            d.off3 = (unsigned int)(-(int32_t)(779u * 3u * d.xb) - (int32_t)d.xb);
-        }
-        uint32_t k = (ser_fl & SV_DEC2) ? 2u : 3u, rows = (ser_fl & SV_DEC3S) ? 779u : inf.yb;   /* DEC3S: nejdelsi skupina 780 r. (posledni jen 2) */
-        uint32_t span = (rows * k + 1u) * d.xb, ph = src & 0x1FFFFFFFu;   /* nejvzdalenejsi cteny bajt od src */
-        dc_src = src; dc_span = span;
-        if (ph + span > 0x1F000000u) dc_skip++;   /* cteni by vybehlo z RAM ⇒ nechat nedecimovane */
-        else { inf = d; dc_off1b = d.off1b; dc_ya = d.ya; dc_yn = d.yn; dc_yb = d.yb; dc_off3 = (int32_t)d.off3; }
-    }
     sp_half = 0;
-    if (src && ser_on && (ser_fl & SV_SPLIT)) { sp_src2 = src + 1171u * 3640u; inf.yb = 1170u; sp_half = 1; }   /* SER13 T-C: 1. polovina, 2. z e2_rd_done + 5 ms */
-    if (ser_on && (ser_fl & SV_P4096)) inf.off1b = 456u;   /* SER9 T2: zdroj s rozteci 4096 B */   /* PLAY41: PLAY40 L0 = sachovnice, ale ch13 ~107 kB pred koncem ⇒ vice radku (PLAY21 2342 ⇒ flagy 1) */   /* PLAY36: cele radky, bez off1b (PLAY35: vzor s celymi radky OK) */   /* PLAY34: EDMAC nuluje bit0 xb/off1b (maska 0x7FFFFFFE) ⇒ sude; vstup B cte presne H=2280 r. */   /* PLAY30: IN-B sirka 1948 px (38878 W/4=487) = 3409 B; zbytek radku preskocit, vystredit +56 px */   /* 2310 r. = vstup B (38824) + PLAY4c: radky navic na vyprazdneni Shreku */
     if (TA_ON()) {   /* SER15 T-A: ctecka 085D0 + retez DEFM jako foto, RD 0x2A na RCon8, 2312 r. od zacatku bufferu */
         static const uint32_t ch[8] = { 0x80010900u, 0x80030F00u, 0x80040F00u, 0x80050F00u, 0x80060F00u, 0, 0, 0 };
         for (int k = 0; k < 8; k++) W(0xC0F08D70u + 4u * (uint32_t)k, ch[k]);
@@ -8315,7 +8279,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     if (o4l_rbq && (o4_barm || hl_barm) && --o4l_rbq == 0u) { o4l_rb[0] = shamem_read(E18_BASE + 0x10u); o4l_rb[1] = shamem_read(E18_BASE + 0x14u); o4l_rb[2] = shamem_read(E18_BASE + 0x18u); o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu); }   /* FX229 O4L readback (pravidlo 14) */
     if (a1_g8 && x5a1_on) { a1g8_rb[0] = shamem_read(E18_BASE + 0x0Cu); a1g8_rb[1] = shamem_read(E18_BASE + 0x10u); a1g8_rb[2] = shamem_read(E18_BASE + 0x14u);
                             a1g8_rb[3] = shamem_read(E18_BASE + 0x1Cu); a1g8_rb[4] = shamem_read(E18_BASE + 0x24u); a1g8_rb[5] = shamem_read(E18_BASE + 0x28u); }   /* FX160 readback */
-    if (ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) { dc_rb[0] = shamem_read(E18_BASE + 0x0Cu); dc_rb[1] = shamem_read(E18_BASE + 0x14u); dc_rb[2] = shamem_read(E18_BASE + 0x28u); }   /* R7: pasivne */
     /* PLAY33: +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = fakticky 0 (StartEDmac prepise b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_n = 0; e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC;   /* FX256 recon */
     e2_state = 2;   /* FX256 [K ROM FF9F79D8]: PRED armovanim — pri 0x15 ROM vola e11_tick synchronne; s e2_state 0 retez tise skoncil (FX252 vadny #1 navrat 0x15) */
@@ -8633,7 +8596,7 @@ static void ser_var_end(void)
        (int)fl_lo1, (int)fl_hi1, (int)n, (int)rd_ok, (int)e3_rdmin, (int)e3_rdmax, (int)set, (int)sub42, (int)alt, (int)sub12);
     SP("   zdroj %s crc %x→%x %s | abort ch4 %d (bezel bez abortu %d) | start po ch13 ok %d to %d | hd_max %d us | conn1 po %x | p1/p2 po finish %s | cap %d\n",
        have_src ? "OK" : "0!", (unsigned)crc0, (unsigned)crc1, crc0 == crc1 ? "beze zmeny" : "ZMENEN", (int)ab, (int)c4, (int)ok11, (int)to11, (int)hdm, (unsigned)c1, p_ok ? "OK" : "JINE", (int)cap_have);
-    if (v->fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S | SV_LIVE))   /* DC1: skutecne pouzity deskriptor */
+    if (v->fl & SV_LIVE)   /* DC1: skutecne pouzity deskriptor */
         SP("   DC src %x span %d B | off1b %d ya %d yn %d yb %d off3 %d | preskoceno (mimo RAM) %d | rd_us %d..%d | RB 0C %x 14 %x 28 %x\n", (unsigned)dc_src, (int)dc_span,
            (int)dc_off1b, (int)dc_ya, (int)dc_yn, (int)dc_yb, (int)dc_off3, (int)dc_skip, (int)e3_rdmin, (int)e3_rdmax, (unsigned)dc_rb[0], (unsigned)dc_rb[1], (unsigned)dc_rb[2]);
     ser_flush();
