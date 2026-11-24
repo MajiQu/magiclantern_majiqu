@@ -197,8 +197,8 @@ static void qm_log(const char *what);
 
 #define QM_PADX 6
 #define QM_GAP  4
-#define QM_CELL 32               /* QM7 (user 24.11.: „polozky stejne vysoke jako ML overlay“): bunka = vyska listy ML lvinfo (32 px); ikonka 28 + 2 px okraj;
-                                  * horni radek hodnot i spodni pruh tez 32 px; sloupec vyplnen az ke spodnimu pruhu (posledni bunka do yb) — LCD GD OFF 14 bunek, HDMI 16 */
+#define QM_CELL 32               /* QM7 (user 24.11.: „polozky stejne vysoke jako ML overlay“): roh, horni radek hodnot a spodni pruh = vyska listy ML lvinfo (32 px);
+                                  * ikonka 28; bunky sloupce QM8 rovnomerne mezi horni radek a spodni pruh (~31–34 px, viz qm_draw) */
 #define QL_MAX  80               /* QM4: cele seznamy (WB 72 hodnot) */
 static char qm_lab[QL_MAX][20];
 static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* pocet hodnot / vybrana (nepotvrzena) / aktualni */
@@ -571,7 +571,14 @@ static void qm_draw_body(int y0, int s, int yb, int hb);
 static void qm_draw(void)
 {
     const int s = QM_CELL, hb = QM_CELL, y0 = qm_y0(), yb = qm_yb(hb);   /* QM7: spodni pruh vysoky jako lista ML (drive vyska pisma + 4) */
-    int nc = (yb - y0) / s; if (nc > QI_N) nc = QI_N; if (nc < 1) nc = 1;   /* GD ON (pruhy ML) ⇒ mene bunek, zbytek dosazitelny rotaci */
+    /* QM8 (user 24.11. FX724: „posledni okynko jakoby prazdne … vyplnit od shora az dolu“): bunky sloupce pod rohem ROVNOMERNE pres celou vysku mezi horni radek
+     * a spodni pruh; pocet = zaokrouhleny podil / 32 (vejde-li se jeste jedna polozka, bunky ~31 px), ikona 28 + aspon 1 px okraj; jinak o malo vetsi bunky.
+     * LCD GD OFF 13 + roh, GD ON 11 + roh, HDMI GD OFF 15 + roh. GD ON (pruhy ML) ⇒ mene bunek, zbytek dosazitelny rotaci. */
+    const int avail = yb - y0 - s;
+    int n = avail > 0 ? (avail + s / 2) / s : 0;
+    if (n > 0 && avail / n < QIC + 2) n = avail / s;
+    if (n > QI_N - 1) n = QI_N - 1;
+    const int nc = n + 1;
     qm_cw = s;
     if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();   /* GD zapnut / vypnut / HDMI ⇒ jinde */
     qm_ncold = nc;
@@ -586,13 +593,14 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* pod BMP_LOCK (qm_dr
     const int io = (s - QIC) / 2, ox = qm_ox(), w = qm_w();   /* HQ1 */
     bmp_fill(COLOR_BLUE, ox, y0, s, s);   /* roh = vybrana polozka (barva vyberu ML menu) */
     qm_icon(qm_item, ox + io, y0 + io, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE);
-    for (int j = 1; j < qm_ncold; j++) { /* sloupec: jen ikonky, rotuje (▼ posune dalsi do rohu) */
-        const int it = (qm_item + j) % QI_N, y = y0 + s * j;
-        bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y, s, j == qm_ncold - 1 ? yb - y : s);   /* QM7: posledni bunka az ke spodnimu pruhu (zbytek < 1 bunka) */
+    const int n = qm_ncold - 1, avail = yb - y0 - s;   /* QM8: n bunek rovnomerne pres avail (zbytek po 1 px do prvnich bunek) */
+    for (int j = 1; j <= n; j++) { /* sloupec: jen ikonky, rotuje (▼ posune dalsi do rohu) */
+        const int it = (qm_item + j) % QI_N, y = y0 + s + avail * (j - 1) / n, h = y0 + s + avail * j / n - y;
+        bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y, s, h);
         if (j > 1) bmp_fill(COLOR_GRAY(30), ox + 3, y, s - 6, 1);   /* oddelovac */
-        qm_icon(it, ox + io, y + io, qm_pend(it) ? COLOR_YELLOW : COLOR_GRAY(80));
+        qm_icon(it, ox + io, y + (h - QIC) / 2, qm_pend(it) ? COLOR_YELLOW : COLOR_GRAY(80));
     }
-    if (qm_ncold == 1 && yb > y0 + s) bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y0 + s, s, yb - y0 - s);   /* QM7: i bez dalsich bunek sloupec az dolu */
+    if (n == 0 && avail > 0) bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y0 + s, s, avail);   /* QM7: i bez dalsich bunek sloupec az dolu */
     bmp_fill(COLOR_TRANSPARENT_BLACK, ox + s, y0, QM_GAP, s);
     const int xe = qm_row(ox + s + QM_GAP, y0, s);
     if (qm_drawn && xe < qm_xend) bmp_fill(COLOR_EMPTY, xe, y0, qm_xend - xe, s);   /* kratsi radek nez minule */
