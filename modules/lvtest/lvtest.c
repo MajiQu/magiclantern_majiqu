@@ -79,7 +79,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_LEVER, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI };   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual, 3 Stock; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_LEVER, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS };   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual, 3 Stock; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -842,10 +842,38 @@ static const tstep_t t2p_x0h[] = {
     { "1x1 UHD 2.50: HDMI X0 Centre 1x3 + Preview + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) }, { A_LVMEAS, 10 } } },
     T2_XHG("3.3K 2.39", 1, 3, "Full"), T2_XHG("3.3K 16:9", 0, 2, "Half"), T2_XHG("3.5K 2.39", 3, 0x103, "Full"),   /* regrese: X5HZ / X5HC jako FX555 / FX706 [M] */
     { "HDMI X0: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
+/* ZBS (24.11.2026; user 24.11.: x5 hybrid VYRESIT do v1.0): zoom bounce stres — popis u zbs_tick. Cast 28 „ZBS0“ = beh 0 (jen rameno A, pasivni overeni sondy ZB2:
+ * 100× 3x3 39 + 50× 1x3 24p + 20× prepnuti Crop mood, ~12 min), cast 29 „ZBS ABAB“ (S1 3x3 16:9 39 24 bloku po 50 lvg bounce A/B, S2 1x3 5.7K 24p 12 × 50,
+ * S3 prepnuti Crop mood 3x3 39 ↔ 1x3 8 bloku po 26 A/B; ~2 h 11 min). Logy T2P28.TXT / T2P29.TXT + sonda ML/LOGS/ZB2.TXT (PC: tools/check_zbs.py). */
+#define ZBC(n, arm, sec, blk) (((n) & 0xFF) | ((arm) << 8) | ((sec) << 12) | ((blk) << 16))
+#define ZB_CR 0x4000   /* A_ZBS bez vlastniho bounce: okno po bounce crop_rec z predchozi akce kroku (A_MODE) */
+#define T2_ZBM3 { "3x3 1080p 16:9 39: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }
+#define T2_ZBM1 { "1x3 5.7K 2.46 24p: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } }
+#define T2_ZBP0 { "ZBS: predpoklady (debug kit, ML na CF, Movie, Global Draw OFF, baterie)", { { A_ZBP, 0 } } }
+#define T2_ZBP1 { "3x3 39 ZBS: predpoklady v LV (samokontrola adres, AF Live)", { { A_ZBP, 1 } } }
+#define T2_ZB1(B, A, AN) { "3x3 39 ZBS S1: blok " #B " rameno " AN " - 50 lvg bounce", { { A_ZBS, ZBC(50, A, 1, B) } } }
+#define T2_ZB2(B, A, AN) { "1x3 24p ZBS S2: blok " #B " rameno " AN " - 50 lvg bounce", { { A_ZBS, ZBC(50, A, 2, B) } } }
+#define T2_ZB1AB(a, b) T2_ZB1(a, 0, "A"), T2_ZB1(b, 1, "B")
+#define T2_ZB2AB(a, b) T2_ZB2(a, 0, "A"), T2_ZB2(b, 1, "B")
+#define T2_ZB3P(B, A) { "3x3 39 ZBS S3: prepnuti Crop mood + okno bounce", { { A_MODE, W_CFG }, { A_ZBS, ZBC(1, A, 3, B) | ZB_CR } } }, \
+                      { "1x3 24p ZBS S3: prepnuti Crop mood + okno bounce", { { A_MODE, 1 }, { A_ZBS, ZBC(1, A, 3, B) | ZB_CR } } }
+#define T2_ZB3B(B, A, AN) { "Crop mood ZBS S3: blok " #B " rameno " AN " - 26 prepnuti 3x3 39 / 1x3", { { A_ZBG, ZBC(0, A, 3, B) } } }, T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A), T2_ZB3P(B, A)
+#define T2_ZB3S { "Crop mood ZBS S3: volby 3x3 16:9 39 (bez prepnuti)", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) } } }
+static const tstep_t t2p_zb0[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1, T2_ZB1(1, 0, "A"), T2_ZB1(2, 0, "A"), T2_ZBM1, T2_ZB2(3, 0, "A"), T2_ZB3S,
+    { "Crop mood ZBS S3: blok 4 rameno A - 20 prepnuti 3x3 39 / 1x3", { { A_ZBG, ZBC(0, 0, 3, 4) } } }, T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_BACK };
+static const tstep_t t2p_zbs[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1,
+    T2_ZB1AB(1, 2), T2_ZB1AB(3, 4), T2_ZB1AB(5, 6), T2_ZB1AB(7, 8), T2_ZB1AB(9, 10), T2_ZB1AB(11, 12),
+    T2_ZB1AB(13, 14), T2_ZB1AB(15, 16), T2_ZB1AB(17, 18), T2_ZB1AB(19, 20), T2_ZB1AB(21, 22), T2_ZB1AB(23, 24),
+    T2_ZBM1, T2_ZB2AB(25, 26), T2_ZB2AB(27, 28), T2_ZB2AB(29, 30), T2_ZB2AB(31, 32), T2_ZB2AB(33, 34), T2_ZB2AB(35, 36),
+    T2_ZB3S, T2_ZB3B(37, 0, "A"), T2_ZB3B(38, 1, "B"), T2_ZB3B(39, 0, "A"), T2_ZB3B(40, 1, "B"), T2_ZB3B(41, 0, "A"), T2_ZB3B(42, 1, "B"),
+    T2_ZB3B(43, 0, "A"), T2_ZB3B(44, 1, "B"), T2_BACK };
+#define T2P_ZB0 28   /* ZBS: cast 28 beh 0 (T2P28.TXT) */
+#define T2P_ZBS 29   /* ZBS: cast 29 ABAB (T2P29.TXT) */
+#define T2P_IS_ZBS(P) ((P) == T2P_ZB0 || (P) == T2P_ZBS)
 #define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
 #define T2P_X0H 27   /* K-H1x: cast 27 „X0 na HDMI“ (T2P27.TXT) — index v T2P */
-#define T2P_N 28   /* K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_N 30   /* ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -869,7 +897,9 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "3x3 720p HFR (Canon 720p 50/60: 45 / 48 / 50 / 59.94)", t2p_v720, (int)COUNT(t2p_v720) },   /* MX2 */
     { "40p stres 8 b (strazce ch4 K4; 2× REC + prehrani na rezim 40p)", t2p_k40, (int)COUNT(t2p_k40) },   /* UK40: 40p stres (K4) */
     { "40p stres HE1 (E40 + F-E + LVF1 konst, sonda HeadError v kitu; 3:2 + 16:9, 80 REC 14/12/10 b)", t2p_e40, (int)COUNT(t2p_e40) },   /* HE1 (FX711; FX709 40p stres E40) */
-    { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) } };   /* K-H1x */
+    { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) },   /* K-H1x */
+    { "ZBS0 zoom bounce sonda (rameno A: 100x 3x3 39 + 50x 1x3 24p + 20x Crop mood, ~12 min)", t2p_zb0, (int)COUNT(t2p_zb0) },   /* ZBS beh 0 */
+    { "ZBS zoom bounce ABAB (S1 3x3 39 24x50, S2 1x3 24p 12x50, S3 Crop mood 8x26; ~2 h 11 min)", t2p_zbs, (int)COUNT(t2p_zbs) } };   /* ZBS ABAB (ZB3 brana A 0 / B 1) */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -904,7 +934,7 @@ static int t2_from = 0, t2_to = 0;   /* RNG1: rozsah kroku T2 (0 = od zacatku / 
 static int t2_rng = 0, t2_rs = 0, t2_re = 0, t2_rlog = 0;   /* RNG1: beh s rozsahem, index startu (zacatek bloku) a konce, radek ROZSAH zapsan */
 static int t0_rounds = 1;   /* RND1 (user 13.11.): schvalne bez CONFIG — po zapnuti vzdy 1, zmena jen pro dany beh (jako t2_part); driv CONFIG_INT vychozi 2 */
 
-enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW };   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
+enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW, ST_ZBS };   /* ZBS: zoom bounce stres (zbs_tick) */   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
 static volatile int st = ST_OFF;
 static int sc = 0;                       /* scenar (SC) */
 static uint32_t st_t = 0, seg_t = 0, idle_since = 0, rec_t = 0, rec_dt = 0, rec_ms = REC_MS, rec_len = 0;   /* rec_len = zmerena delka posledniho REC (ms) */
@@ -1033,6 +1063,18 @@ extern int __attribute__((weak)) lvdbg_tk2_clip(int32_t *o, int n);   /* TK2 (lv
 extern int __attribute__((weak)) lvdbg_tk2_set(int on);   /* FX643: TK2 jen na dobu testu (vychozi VYP) */
 static int tk2_prev_en = -1;   /* stav TK2 pred testem (−1 = nemeneno) */
 static void tk2_restore(void) { if (tk2_prev_en >= 0 && &lvdbg_tk2_set) lvdbg_tk2_set(tk2_prev_en); tk2_prev_en = -1; }
+/* ZBS (24.11.): zoom bounce stres — sonda ZB2 v kitu (souhrn lvdbg_zb2_stat), brana ZB3 a bounce TEST v lvfix (exporty weak), stav casti (popis u zbs_tick) */
+#include "../lvfix/lvfix_zb.h"
+extern int __attribute__((weak)) lvdbg_zb2_stat(uint32_t *o, int n);    /* ZB2 (lvdbg): souhrn sondy (lvfix_zb.h ZS_*) */
+extern int __attribute__((weak)) lvfix_zbs_bounce(uint32_t why);        /* ZBS (lvfix): bounce zdroje TEST pres arbitr lvg_bounce */
+extern volatile uint32_t __attribute__((weak)) lvfix_zb[ZB_N];          /* ZB3 (lvfix): citace brany a bounce (lvfix_api.h ZB_*) */
+extern volatile int __attribute__((weak)) lvfix_zb_gate, lvfix_lvg_stress;   /* ZB3 paka (A 0 / B 1), test-only stres */
+void PauseLiveView(void); int ResumeLiveView(void);   /* ZB4 obnova (jen mereni v teto casti) */
+static int zb_used = 0, zb_n = 0, zb_i = 0, zb_arm = 0, zb_sec = 0, zb_blk = 0, zb_cr = 0, zb_ph = 0, zb_refuse = 0, zb_recfail = 0;
+static int zb_b6804 = 0, zb_blcd = 0, zb_bds = 0, zb_bh = 0, zb_brok = 0, zb_brf = 0, zb_bfail = 0;   /* blok: 6804 jiny, LCD stoji, ds != 1, hybridu, obnova ok / fail, blok neprobehl */
+static uint32_t zb_t0 = 0, zb_tw = 0, zb_ref = 0, zb_x1 = 0, zb_h1 = 0, zb_hs = 0, zb_tr = 0, zb_tblk = 0, zb_k[ZS_NN], zb_l[ZB_N];   /* casy; posledni snimek souhrnu kitu / lvfix */
+static int zs_b[4][2], zs_h[4][2], zs_n3[4][2], zs_pre[4][2], zs_rok = 0, zs_rfail = 0, zs_bt = 0, zs_ht = 0, zs_gok = 0, zs_gto = 0, zs_gmax = 0;   /* souhrn casti [sekce][rameno] */
+static void zbs_restore(void); static void zbs_verdict(void);
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];            /* mlv_lite BUF1: [2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC */
@@ -1582,13 +1624,14 @@ static void t0_abort(const char *why, uint32_t now)
     t2_chain = 0;   /* XT1: preruseni 1. faze All ⇒ brana se nespusti */
     t0_log("PRERUSENO: %s (stav %d, kolo %d, krok %d, akce %d)\n", why, st, round_i + 1, step_i + 1, act_i + 1);
     hfr_tab_log();   /* T2F HFR: tabulka i pri preruseni */
+    if (sc == 2 && T2P_IS_ZBS(t2_run)) zbs_verdict();   /* ZBS: souhrn i pri preruseni */
     snprintf(t0_stat, sizeof(t0_stat), "aborted: %s", why);
     snprintf(osd_msg, sizeof(osd_msg), "%s STOP: %s - power off", SC[sc].tag, why);
     osd_col = COLOR_RED; osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
-    mh_restore(); lev_restore();   /* MH1; SND1 paka na 0 */
+    mh_restore(); lev_restore(); zbs_restore();   /* MH1; SND1 paka na 0; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu) */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen */
@@ -1618,6 +1661,7 @@ static void t0_final(uint32_t now)
         t40_lbl, t40_n, t40_bad, t40_lag, t40_hv, t40_c4, &lvfix_k4[0] ? (int)lvfix_k4[0] : -1, &lvfix_k4[0] ? (int)lvfix_k4[10] : -1,
         &lvfix_k4[0] ? (int)lvfix_k4[1] : -1, &lvfix_k4[0] ? (int)lvfix_k4[2] : -1);   /* 40p stres */
     hfr_tab_log();   /* T2F HFR */
+    if (sc == 2 && T2P_IS_ZBS(t2_run)) zbs_verdict();   /* ZBS */
     t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku), s varovanim %d ⇒ %s%s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_warn,
            n_fail ? (sc == 2 && !t2_run ? "NESTABILNI" : "CHYBY") : "VSE OK", sc == 2 && t2_run ? " (cast T2, ne STABLE brana)" : "");   /* XT1: t2_run (= t2_part mimo All; v 1. fazi All = T2P_EXT) */
     const char *v = "-", *vo = "";
@@ -1668,7 +1712,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
-    mh_restore(); lev_restore();   /* MH1; SND1 paka na 0 */
+    mh_restore(); lev_restore(); zbs_restore();   /* MH1; SND1 paka na 0; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu) */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
@@ -1752,6 +1796,7 @@ static void rf_post(uint32_t now)
                rf_s1[0], rf_s1[1], rf_s1[2], rf_s0[0], rf_s0[1], rf_s0[2], sub, (unsigned)bd < 5u ? bd_nm[bd] : "?"); }
 }
 /* provest aktualni akci (prehravac je idle) */
+static void zbs_act(const act_t *a, uint32_t now);   /* ZBS (definice u zbs_tick) */
 static void act_run(uint32_t now)
 {
     const act_t *a = cur_act();
@@ -1898,6 +1943,7 @@ static void act_run(uint32_t now)
         act_next(now); return; }
     if (a->a == A_BLK) { t0_log("   blok %s: %s\n", blk_nm((int)a->c & ~1), (a->c & 1) ? "zacatek (podminka splnena)" : "konec"); act_next(now); return; }   /* T2F S4/S5 */
     if (a->a == A_IFOK) { act_next(now); return; }   /* A_IFOK: jen podminka pri startu kroku */
+    if (a->a == A_ZBP || a->a == A_ZBG || a->a == A_ZBS) { zbs_act(a, now); return; }   /* ZBS (zbs_act u zbs_tick) */
     if (a->a == A_ARM) { t40_arm = 0; t40_lbl = "stres 8 b (K4)"; act_next(now); return; }   /* 40p stres: zapne souhrn casti */
     if (a->a == A_LEVER) {   /* SND1: paka mlv_lite (c = paka << 4 | hodnota, paka 2 = sndmeta); plati od dalsi stavby slotu (polling 250 ms); na konci testu 0 */
         const int k = (int)a->c >> 4, v = (int)a->c & 15;
@@ -1951,7 +1997,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         else snprintf(rs, sizeof(rs), "REC %d/%d done", rec_no, rec_tot);
         const char *ph = (sc == 2 && t2_chain) ? " All 1/2" : (sc == 2 && !t2_run && ch_ok >= 0) ? " All 2/2" : "";   /* OSD1 (user 12.11.: „proc stable jen 30 kroku“) — faze behu All */
         static char fl[24];   /* OSD2 (user 13.11.: „jenze to zjistim az na konci“): pocet CHYB za behu; Half switch fast i pocet zamrzu */
-        if (sc == 2 && t2_run == T2P_HZ2) snprintf(fl, sizeof(fl), "  frz %d cc %d fail %d", hz2_frz, hz2_ccmis, n_fail); else snprintf(fl, sizeof(fl), "  fail %d", n_fail);
+        if (sc == 2 && t2_run == T2P_HZ2) snprintf(fl, sizeof(fl), "  frz %d cc %d fail %d", hz2_frz, hz2_ccmis, n_fail); else if (sc == 2 && T2P_IS_ZBS(t2_run)) snprintf(fl, sizeof(fl), "  b %d hyb %d fail %d", zs_bt, zs_ht, n_fail); else snprintf(fl, sizeof(fl), "  fail %d", n_fail);
         snprintf(l1, sizeof(l1), "%s%s step %d/%d  %s  %d:%02d%s", SC[sc].tag, ph, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u), fl);
         const char *nm = SC[sc].st[step_i].name; int i = 0;
         if (!strchr(nm, ':')) snprintf(md, sizeof(md), "%s", sc == 2 ? "back to start mode" : "");   /* T2v15b: dlouhy nazev se zkrati (FX341: 3x3 > 31 zn. ukazoval „back to start mode“) */
@@ -1959,7 +2005,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_RECFULL ? "REC next (until buffer full)" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
-                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : "playback";
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : "playback";
         snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
     }
     if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
@@ -2024,6 +2070,185 @@ static int x5h_tick(uint32_t now)   /* 1 = x5 hybrid nalezen, cast zastavena */
     osd_col = COLOR_YELLOW;   /* znamy problem, ne CHYBA */
     return 1;
 }
+/* ═══ ZBS (24.11.2026, user 24.11.: x5 hybrid VYRESIT do v1.0; memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md §4) — ZOOM BOUNCE STRES ═══
+ * Rameno se armuje samo (A = lvfix_zb_gate 0 = dnesnich 100 ms, B = 1 = brana ZB3; readback pre → post v logu), test-only lvfix_lvg_stress 1 zrusi strop
+ * 6 bounce / min pro zdroj TEST; na konci i pri preruseni zb_gate 1 (vychozi produktu) a stres 0 (zbs_restore). Bounce = lvfix_zbs_bounce (arbitr lvg_bounce,
+ * zdroj TEST, why = 0x5A0000 | blok << 8 | i) z ticku testu (rl_task) po 3,5 s (sonda ZB2 bere +600 / +3000 ms). Okno po bounce: ds 1, 6804 = readout x1 bloku,
+ * LCD zive (otisk zobrazovaneho bufferu +2,8 / +3,3 s). S3: bounce dela crop_rec (A_MODE = cm_lv_apply_menu), A_ZBS | ZB_CR jen hlida okno po nem.
+ * Trvaly hybrid (ds 1 && 6804 >> 16 == 0x566 >= 2 s, mimo pauzu / REC) ⇒ ZB4 OBNOVA JEN V TESTU (mereni, v produktu neni): uilock, PauseLiveView, 600 ms,
+ * ResumeLiveView, 5 s, kontrola (LV, ds 1, ne 0x566, LCD zive, GMTState 6); 2 neuspechy po sobe ⇒ cerveny STOP. Pause / Resume blokuje rl_task <= ~2 s
+ * (jako lvg_bounce). Predpoklady (A_ZBP, jinak STOP): 0 = debug kit lvdbg (sonda ZB2) + lvfix se ZB3, ML na CF, Movie, Global Draw OFF, baterie >= 70 %
+ * (nebo DR-E6); 1 (v LV 3x3) = samokontrola adres lvfix_zb.h 0, AF Live (WAKU 6/7/8). Hybrid neni CHYBA kroku (meri se); CHYBA = obnova selhala, bounce
+ * neprobehl 30 s, 6804 / ds / LCD spatne bez hybridu. Souhrny: radek ZBS BLOK po bloku, ZBS VERDIKT na konci; data po bounce = ML/LOGS/ZB2.TXT (kit). */
+static const char *const zb_secn[4] = { "-", "S1 3x3 16:9 39", "S2 1x3 5.7K 24p", "S3 Crop mood 3x3 39 / 1x3" };
+static uint32_t zb_lcdh(void)   /* otisk zobrazovaneho bufferu (64 vzorku, necache; vzor lvfix LVG2) — zmena = zivy obraz */
+{
+    const uint32_t a = disp_addr(); if (!a || (a & 3u)) return 0u;
+    const volatile uint32_t *q = (const volatile uint32_t *)((a & 0x1FFFFFFFu) | 0x40000000u);
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < 64u; i++) h = (h ^ q[i * 977u]) * 16777619u;
+    return (h ^ a) | 1u;
+}
+static void zbs_kit(uint32_t *o) { for (int k = 0; k < (int)ZS_NN; k++) o[k] = 0; if (&lvdbg_zb2_stat) lvdbg_zb2_stat(o, (int)ZS_NN); }
+static uint32_t zbs_lz(int k) { return &lvfix_zb[0] ? lvfix_zb[k] : 0u; }
+static void zbs_set(int arm, int stres)   /* paky lvfix: zapis + readback (pre → post) */
+{
+    const int g0 = &lvfix_zb_gate ? lvfix_zb_gate : -1, s0 = &lvfix_lvg_stress ? lvfix_lvg_stress : -1;
+    if (&lvfix_zb_gate) lvfix_zb_gate = arm;
+    if (&lvfix_lvg_stress) lvfix_lvg_stress = stres;
+    const int g1 = &lvfix_zb_gate ? lvfix_zb_gate : -1, s1 = &lvfix_lvg_stress ? lvfix_lvg_stress : -1, ok = g1 == arm && s1 == stres;
+    if (g0 != g1 || s0 != s1 || !ok) t0_log("   ZBS paky: zb_gate %d -> %d (chci %d), lvg_stress %d -> %d (chci %d)%s\n", g0, g1, arm, s0, s1, stres, ok ? "" : " ⇒ NEPRESLO (krok CHYBA)");
+    if (!ok) step_bad |= F_MODE;
+}
+static void zbs_restore(void)   /* konec / preruseni: paky na vychozi produktu; preruseno v pauze obnovy ⇒ LV zpet (ne po vypinaci) */
+{
+    if (zb_ph == 3 && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !ml_shutdown_requested) { ResumeLiveView(); gui_uilock(UILOCK_NONE); t0_log("   ZBS: preruseno v pauze obnovy ⇒ ResumeLiveView\n"); }
+    zb_ph = 0;
+    if (!zb_used) return;
+    zb_used = 0;
+    const int g0 = &lvfix_zb_gate ? lvfix_zb_gate : -1, s0 = &lvfix_lvg_stress ? lvfix_lvg_stress : -1;
+    if (&lvfix_zb_gate) lvfix_zb_gate = 1;
+    if (&lvfix_lvg_stress) lvfix_lvg_stress = 0;
+    t0_log("   ZBS paky zpet: zb_gate %d -> %d, lvg_stress %d -> %d (vychozi produktu 1 / 0)\n", g0, &lvfix_zb_gate ? lvfix_zb_gate : -1, s0, &lvfix_lvg_stress ? lvfix_lvg_stress : -1);
+}
+static const char *zbs_pre(int lvk)   /* A_ZBP: NULL = OK, jinak duvod STOP (anglicky, OSD) */
+{
+    if (!lvk) {
+        const struct card_info *ml = get_ml_card();
+        const int cf = ml && ml->drive_letter && ml->drive_letter[0] == 'A', bat = GetBatteryLevel(), gd = get_global_draw() ? 1 : 0;
+        const int kit = &lvdbg_zb2_stat != 0, lf = &lvfix_zbs_bounce && &lvfix_zb_gate && &lvfix_lvg_stress && &lvfix_zb[0];
+        const int v24 = video_mode_resolution == 0 && video_mode_fps == 24;   /* Crop mood 1x3 / 3x3 39 jen pri Canon 1080p 23.976 (jinak cm_fps_off ⇒ nativ) */
+        t0_log("   ZBS PREDPOKLADY: debug kit (sonda ZB2) %d, lvfix ZB3 %d, karta ML %s, Movie %d, Canon 1080p 23.976 %d, Global Draw %d, baterie %d pct | zb_gate %d lvg_stress %d\n",
+               kit, lf, ml && ml->drive_letter ? ml->drive_letter : "?", is_movie_mode() ? 1 : 0, v24, gd, bat, &lvfix_zb_gate ? lvfix_zb_gate : -1, &lvfix_lvg_stress ? lvfix_lvg_stress : -1);
+        if (!kit) return "ZBS needs the debug kit (lvdbg)";
+        if (!lf) return "lvfix without ZB3 (other build) - deploy the whole set";
+        if (!cf) return "ML card must be CF (ZBS logs on CF)";
+        if (!is_movie_mode()) return "ZBS needs Movie mode";
+        if (!v24) return "set Canon movie size 1920x1080 23.976";
+        if (gd) return "set Global Draw OFF for ZBS";
+        if (bat > 0 && bat < 70) return "battery below 70 pct - charge or use DR-E6";
+        return 0; }
+    struct zb_st s; zb_read(&s, 0); const uint32_t adr = zb_adr();
+    t0_log("   ZBS PREDPOKLADY LV: samokontrola adres %x (0 = OK), Gmt %x stav %d, WAKU %d (AF Live = 6/7/8), EVF %d, ds %d, 6804 %x\n",
+           (unsigned)adr, (unsigned)s.g, (int)s.gs, (int)s.ws, (int)s.es, lv_dispsize, lv ? (unsigned)shamem_read(0xC0F06804u) : 0u);
+    if (adr) return "ZB address self-check failed - no ABAB (Ghidra)";
+    if (s.ws < 6u || s.ws > 8u) return "AF method must be Live (not Face / tracking)";
+    return 0;
+}
+static void zbs_act(const act_t *a, uint32_t now)   /* act_run: A_ZBP / A_ZBG / A_ZBS */
+{
+    const int c = (int)a->c;
+    if (a->a == A_ZBP) {
+        if (!c) { memset(zs_b, 0, sizeof(zs_b)); memset(zs_h, 0, sizeof(zs_h)); memset(zs_n3, 0, sizeof(zs_n3)); memset(zs_pre, 0, sizeof(zs_pre));
+                  zs_rok = zs_rfail = zs_bt = zs_ht = zs_gok = zs_gto = zs_gmax = 0; zb_recfail = 0; zbs_kit(zb_k); for (int k = 0; k < (int)ZB_N; k++) zb_l[k] = zbs_lz(k); }
+        zb_used = 1;
+        const char *why = zbs_pre(c);
+        if (why) { t0_abort(why, now); return; }
+        act_next(now); return; }
+    zb_used = 1; zb_arm = (c >> 8) & 1; zb_sec = (c >> 12) & 3; zb_blk = (c >> 16) & 0xFF; zb_cr = (c & ZB_CR) ? 1 : 0; zb_n = c & 0xFF;
+    zbs_set(zb_arm, 1);
+    if (a->a == A_ZBG) { t0_log("   ZBS %s blok %d rameno %s: prepnuti Crop mood s bounce crop_rec (paka plati od dalsiho prepnuti)\n", zb_secn[zb_sec], zb_blk, zb_arm ? "B" : "A"); act_next(now); return; }
+    zb_i = 0; zb_ph = 1; zb_tw = 0; zb_ref = 0; zb_refuse = 0; zb_hs = 0; zb_h1 = 0; zb_tblk = now;
+    zb_b6804 = zb_blcd = zb_bds = zb_bh = zb_brok = zb_brf = zb_bfail = 0;
+    const uint32_t r6 = lv ? (uint32_t)shamem_read(0xC0F06804u) : 0u;
+    zb_x1 = (r6 >> 16) == 0x566u ? 0u : r6;   /* readout x1 bloku (hybrid na zacatku ⇒ nejdriv okno + obnova, x1 az po ni) */
+    if (zb_cr) {   /* okno po bounce crop_rec z A_MODE tohoto kroku: cas faze 0 posledniho bounce ze sondy */
+        uint32_t k[ZS_NN]; zbs_kit(k);
+        const int fresh = k[ZS_LT0] && now - k[ZS_LT0] < 15000u;
+        zb_t0 = fresh ? k[ZS_LT0] : now;
+        if (fresh) { zs_b[3][zb_arm]++; zs_bt++; } else t0_log("   ZBS S3: prepnuti bez bounce (rezim uz bezel / sonda bez faze 0) — okno jen kontrola\n");
+    } else {
+        t0_log("   ZBS %s blok %d rameno %s: %d bounce po 3,5 s, readout x1 %x, ds %d\n", zb_secn[zb_sec], zb_blk, zb_arm ? "B" : "A", zb_n, (unsigned)r6, lv_dispsize);
+        zb_t0 = now; if (zb_x1) zb_ph = 0;   /* bez hybridu rovnou 1. bounce */
+    }
+    go(ST_ZBS, now);
+}
+static void zbs_end(uint32_t now)   /* konec bloku (A_ZBS) / okna kroku S3: souhrn, prirazeni sekce × rameno, verdikt kroku */
+{
+    uint32_t k[ZS_NN]; zbs_kit(k);
+    const int a = zb_arm, s = zb_sec;
+    for (int r = 0; r < 2; r++) { zs_n3[s][r] += (int)(k[r ? ZS_B3 : ZS_A3] - zb_k[r ? ZS_B3 : ZS_A3]); zs_pre[s][r] += (int)(k[r ? ZS_BPRE : ZS_APRE] - zb_k[r ? ZS_BPRE : ZS_APRE]); }
+    const int d[8] = { (int)(k[ZS_A3] + k[ZS_B3] - zb_k[ZS_A3] - zb_k[ZS_B3]), (int)(k[ZS_APRE] + k[ZS_BPRE] - zb_k[ZS_APRE] - zb_k[ZS_BPRE]), (int)(k[ZS_HYB] - zb_k[ZS_HYB]),
+                       (int)(k[ZS_TOUT] - zb_k[ZS_TOUT]), (int)(k[ZS_ADR] - zb_k[ZS_ADR]), (int)(k[ZS_CUT] - zb_k[ZS_CUT]), (int)(k[ZS_LOST] - zb_k[ZS_LOST]), (int)(k[ZS_DROP] - zb_k[ZS_DROP]) };
+    const int g[6] = { (int)(zbs_lz(ZB_GOK) - zb_l[ZB_GOK]), (int)(zbs_lz(ZB_GTO) - zb_l[ZB_GTO]), (int)(zbs_lz(ZB_GAB) - zb_l[ZB_GAB]), (int)(zbs_lz(ZB_GADR) - zb_l[ZB_GADR]),
+                       (int)zbs_lz(ZB_GMAX), (int)(zbs_lz(ZB_SSUB) - zb_l[ZB_SSUB]) };
+    zs_gok += g[0]; zs_gto += g[1]; if (g[4] > zs_gmax) zs_gmax = g[4];
+    const int bad = zb_bfail || zb_b6804 || zb_blcd || zb_bds || zb_brf;
+    if (!zb_cr || bad || zb_bh || d[2] || d[3] || d[4])
+        t0_log("   ZBS BLOK %s %d %s: bounce %d/%d (odmitnuto %d), hybridu %d (obnova ok %d fail %d), 6804 jiny %d, LCD stoji %d, ds != 1 %d | sonda: faze 3 %d PRE %d HYB %d TOUT %d ADR %d CUT %d ztraceno %d zahozeno %d, posl gw %d tx1 %d | lvfix brana: ok %d strop %d preruseno %d adresy %d max %d ms | stres zruseno %d | %d s\n",
+               zb_secn[s], zb_blk, a ? "B" : "A", zb_cr ? 1 : zb_i, zb_cr ? 1 : zb_n, zb_refuse, zb_bh, zb_brok, zb_brf, zb_b6804, zb_blcd, zb_bds,
+               d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], (int)k[ZS_LGW], (int)k[ZS_LTX1], g[0], g[1], g[2], g[3], g[4], g[5], (int)((now - zb_tblk) / 1000u));   /* 29 konverzi = 29 argumentu */
+    for (int j = 0; j < (int)ZS_NN; j++) zb_k[j] = k[j];
+    for (int j = 0; j < (int)ZB_N; j++) zb_l[j] = zbs_lz(j);
+    if (zb_bfail || zb_b6804 || zb_bds || zb_brf) step_bad |= F_MODE;
+    if (zb_blcd) step_bad |= F_LCDFRZ;
+    zb_ph = 0; act_next(now);
+}
+static void zbs_tick(uint32_t now)   /* ST_ZBS (t0_tick, rl_task 10×/s) */
+{
+    const uint32_t r6 = lv ? (uint32_t)shamem_read(0xC0F06804u) : 0u;
+    const int hyb = lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && (r6 >> 16) == 0x566u;
+    switch (zb_ph) {
+    case 0:   /* pred bounce: po 3,5 s od minuleho, v zivem LV x1 */
+        if (zb_i >= zb_n) { zbs_end(now); return; }
+        if (zb_tw && now - zb_tw < 3500u) return;
+        {   const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && &lvfix_zbs_bounce;
+            const uint32_t tb = (uint32_t)get_ms_clock();
+            if (!ok || !lvfix_zbs_bounce(0x5A0000u | ((uint32_t)zb_blk << 8) | ((uint32_t)zb_i & 0xFFu))) {   /* odmitnuto (rozpocet arbitru / jiny reinit / stav LV) ⇒ zkusit pristi tik */
+                zb_refuse++; if (!zb_ref) zb_ref = now | 1u;
+                else if (now - zb_ref > 30000u) { zb_bfail = 1; t0_log("   ZBS: bounce 30 s odmitan (odmitnuti %d, lv %d pauza %d ds %d) ⇒ konec bloku (CHYBA)\n", zb_refuse, lv, LV_PAUSED ? 1 : 0, lv_dispsize); zbs_end(now); }
+                return; }
+            zb_ref = 0; zb_i++; zb_tw = tb; zb_t0 = tb; zb_h1 = 0; zb_hs = 0; zb_ph = 1; zs_b[zb_sec][zb_arm]++; zs_bt++; }
+        return;
+    case 1: {   /* okno po bounce */
+        if (hyb) { if (!zb_hs) zb_hs = now | 1u; }
+        else zb_hs = 0;
+        if (zb_hs && now - zb_hs >= 2000u) {   /* trvaly hybrid ⇒ obnova (mereni ZB4) */
+            struct zb_st s; zb_read(&s, 1);
+            zb_bh++; zs_h[zb_sec][zb_arm]++; zs_ht++;
+            t0_log("   ZBS HYBRID %d (%s blok %d rameno %s, bounce %d): ds %d 6804 %x %d ms | gs %d m %x pm %x sv %x cd %d zr %d ze %d zd %d | ws %d es %d ea %x e30 %d aw %d as %d ⇒ obnova Pause/Resume\n",
+                   zs_ht, zb_secn[zb_sec], zb_blk, zb_arm ? "B" : "A", zb_cr ? 1 : zb_i, lv_dispsize, (unsigned)r6, (int)(now - zb_hs), (int)s.gs, (unsigned)s.m, (unsigned)s.pm, (unsigned)s.sv,
+                   (int)s.cd, (int)s.zr, (int)s.ze, (int)s.zd, (int)s.ws, (int)s.es, (unsigned)s.ea, (int)s.e30, (int)s.aw, (int)s.as);   /* 22 konverzi = 22 argumentu */
+            zb_ph = 2; return; }
+        const uint32_t dt = now - zb_t0;
+        if (dt >= 2800u && !zb_h1) zb_h1 = zb_lcdh();
+        if (dt < 3300u || (zb_hs && dt < 8000u)) return;   /* kandidat hybridu ⇒ dockat 2 s */
+        if (lv_dispsize != 1) { zb_bds++; if (zb_bds <= 3) t0_log("   ZBS: po bounce ds %d (6804 %x)\n", lv_dispsize, (unsigned)r6); }
+        else if (!zb_x1) zb_x1 = r6;
+        else if (!zb_cr && r6 != zb_x1) { zb_b6804++; if (zb_b6804 <= 3) t0_log("   ZBS: po bounce 6804 %x != readout bloku %x (bounce %d)\n", (unsigned)r6, (unsigned)zb_x1, zb_i); }
+        {   const uint32_t h = zb_lcdh(); if (h && h == zb_h1) { zb_blcd++; if (zb_blcd <= 3) t0_log("   ZBS: LCD stoji +2,8..+3,3 s po bounce %d (otisk %x)\n", zb_cr ? 1 : zb_i, (unsigned)h); } }
+        if (zb_cr) { zbs_end(now); return; }
+        zb_ph = 0; return; }
+    case 2:   /* ZB4 obnova (jen test): pauza LV */
+        gui_uilock(UILOCK_EVERYTHING); PauseLiveView(); zb_tr = (uint32_t)get_ms_clock(); zb_ph = 3; return;
+    case 3:   /* 600 ms pauza, pak Resume */
+        if (now - zb_tr < 600u) return;
+        ResumeLiveView(); gui_uilock(UILOCK_NONE); zb_tr = (uint32_t)get_ms_clock(); zb_h1 = 0; zb_ph = 4; return;
+    case 4: {   /* 5 s po Resume: kontrola */
+        const uint32_t dt = now - zb_tr;
+        if (dt >= 4600u && !zb_h1) zb_h1 = zb_lcdh();
+        if (dt < 5000u) return;
+        struct zb_st s; zb_read(&s, 0); const uint32_t h = zb_lcdh();
+        const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && (r6 >> 16) != 0x566u && h && h != zb_h1 && s.gs == 6u;
+        t0_log("   ZBS OBNOVA %s (%d. pokus po sobe): lv %d pauza %d ds %d 6804 %x LCD %s gs %d m %x sv %x es %d ea %x\n", ok ? "OK" : "SELHALA", zb_recfail + 1, lv, LV_PAUSED ? 1 : 0, lv_dispsize,
+               (unsigned)r6, h && h != zb_h1 ? "zive" : "stoji", (int)s.gs, (unsigned)s.m, (unsigned)s.sv, (int)s.es, (unsigned)s.ea);   /* 11 konverzi = 11 argumentu */
+        if (ok) { zs_rok++; zb_brok++; zb_recfail = 0; if (!zb_x1) zb_x1 = r6; zb_tw = now; zb_hs = 0; if (zb_cr) { zbs_end(now); return; } zb_ph = 0; return; }
+        zs_rfail++; zb_brf++; zb_recfail++;
+        if (zb_recfail >= 2) { zb_ph = 0; t0_abort("x5 hybrid: Pause/Resume recovery failed 2x - restart camera", now); return; }
+        zb_ph = 2; return; }   /* 1. neuspech ⇒ obnova jeste jednou */
+    }
+}
+static void zbs_verdict(void)   /* t0_final / t0_abort: souhrn casti (sekce × rameno) */
+{
+    const int nA = zs_n3[1][0] + zs_n3[2][0] + zs_n3[3][0], pA = zs_pre[1][0] + zs_pre[2][0] + zs_pre[3][0], nB = zs_n3[1][1] + zs_n3[2][1] + zs_n3[3][1], pB = zs_pre[1][1] + zs_pre[2][1] + zs_pre[3][1];
+    const int hA = zs_h[1][0] + zs_h[2][0] + zs_h[3][0], hB = zs_h[1][1] + zs_h[2][1] + zs_h[3][1];
+    const char *m = !nA ? "sonda bez dat (kit / faze 3 chybi)" : !nB ? (pA * 10 >= nA * 9 ? "beh 0: PRE A >= 90 proc = model casovani sedi" : "beh 0: PRE A < 90 proc ⇒ model casovani NEPLATI (NAVRH §5.5)")
+                  : pB ? "PRE v B > 0 ⇒ ZB3 mechanicky NEFUNGUJE (NAVRH §5.5)" : pA * 10 < nA * 9 ? "PRE A < 90 proc ⇒ model casovani NEPLATI" : hB && hB * 2 >= hA ? "hybridy B ~ A ⇒ okno ML/Canon NENI pricina (ZB4)"
+                  : "PRE A >= 90 proc, B 0 = mechanismus ZB3 sedi (hybridy viz cisla)";
+    t0_log("=== ZBS VERDIKT (lvtest %s, cast %d): hybridu/bounce S1 A %d/%d B %d/%d | S2 A %d/%d B %d/%d | S3 A %d/%d B %d/%d | PRE (sonda, faze 3) A %d/%d B %d/%d | obnova ZB4 ok %d fail %d | brana ok %d strop %d max %d ms | %s ===\n",
+           LVTEST_BUILD, t2_run, zs_h[1][0], zs_b[1][0], zs_h[1][1], zs_b[1][1], zs_h[2][0], zs_b[2][0], zs_h[2][1], zs_b[2][1], zs_h[3][0], zs_b[3][0], zs_h[3][1], zs_b[3][1],
+           pA, nA, pB, nB, zs_rok, zs_rfail, zs_gok, zs_gto, zs_gmax, m);   /* 24 konverzi = 24 argumentu */
+}
 static void t0_tick(uint32_t now)
 {
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
@@ -2035,7 +2260,7 @@ static void t0_tick(uint32_t now)
         else if (now - nolv > 20000u) { nolv = 0; t0_abort("neni LiveView 20 s", now); return; } }
     struct lvplay_tstat s; T->stat(&s);
     rrs_log(now);   /* RR1 */
-    if (sc == 2 && x5h_tick(now)) return;   /* T2F S3: x5 hybrid ⇒ ZNAMY PROBLEM, STOP casti */
+    if (sc == 2 && !T2P_IS_ZBS(t2_run) && x5h_tick(now)) return;   /* T2F S3: x5 hybrid ⇒ ZNAMY PROBLEM, STOP casti; ZBS: hybrid meri cast sama (ZB4 obnova) */
     switch (st) {
     case ST_ARM:   /* po zavreni menu 3 s klid */
         if (gui_menu_shown()) { st_t = now; return; }
@@ -2441,6 +2666,7 @@ static void t0_tick(uint32_t now)
             snap_take(1); snap_write_lv(1, "L"); ag_nsnap++; snap_have[1] = 0;
             hz2_stuck = 1; act_next(now); return; }
         return; }
+    case ST_ZBS: zbs_tick(now); return;   /* ZBS */
     case ST_FIN:   /* T2v16: vysledek posledniho zaseku lvfix chodi ~8 s po bounce ⇒ max 12 s pockat, pak verdikt */
         if (lad_pending() && now - st_t < 12000u) return;
         t0_final(now); return;
@@ -3262,7 +3488,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
