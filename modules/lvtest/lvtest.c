@@ -1065,8 +1065,7 @@ static int zs_b[4][2], zs_h[4][2], zs_n3[4][2], zs_pre[4][2], zs_rok = 0, zs_rfa
 static void zbs_restore(void); static void zbs_verdict(void);
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
-extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];            /* mlv_lite BUF1: [2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC */
-extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];              /* mlv_lite FX304: [0] KiB, [1] ms ve FIO — vlakno 0 CF; [4] / [5] vlakno 1 SD (spanning) */
+#include "../mlv_lite/mlvl_diag.h"   /* mlv_lite: mlvl_bst ([2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC), mlvl_wr ([0] KiB, [1] ms ve FIO CF; [4] / [5] SD) */
 extern int __attribute__((weak)) lvfix_hflat_sub(void);                 /* lvfix: pocet nahrazeni H tabulky (Flat) — delta za klip */
 static void rf_strm(int *o);   /* metrika pruhu LCD (pv_measure, definice nize) */
 static int rf_s0[3], rf_s1[3], rf_sub0 = -1;
