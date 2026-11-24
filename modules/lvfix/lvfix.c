@@ -565,7 +565,7 @@ static volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pr
 /* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (test/diag v separe modulu);
  * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. FL2: udalosti jen tap DIAG_EV2 (kruh a cas v lvtest). */
 extern volatile int lvfix_dbgkit;
-static volatile uint32_t lvfix_hz[HZ_N] = { 0 };
+static volatile uint32_t lvfix_hz[HZ_NL] = { 0 };   /* FL2: jen citace haku; vzorky K1–K4 + hrany DS/LV dela lvtest (hooks.tick) */
 static inline int hz_ok(void) { return lvfix_dbgkit; }
 static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: tap kitu (klient jen RAM, kratke cli/sei) */
 {
@@ -1023,95 +1023,6 @@ static uint32_t evf_ctx_find(void)
 }
 #define EVF_CTX evf_ctx
 static inline uint32_t evf_ctx_ok(void) { return evf_ctx != 0u; }
-/* EVF1 (FX611, memory project_FX610_pingpong_PACE1_vyvraceno_evf_skip_2026_11_13): zamrzly LCD po Half→Half [M FX608–FX610 6/151] ma AllocateWrite PRESNE bez sad
- * 7–0xB, 0xF, 0x10 (bezi jen 0xD) = vetev FF16C240 evfReadOutDone (ctx+0x3C | r7&1 ⇒ preskok prideleni sad; research_2026_10_12_zamrz_pyramidy/R1) — hypoteza K4.
- * Pasivne jen s kitem (hz_ok), z rl_task 10×/s: cteni RAM ctx jako AB1b (ctx z tabulky VD CBR, CPU-zapsana RAM ⇒ bezny MEM), zadny zapis do ctx, zadny hak, zadne MMIO.
- * popcount(+0x2C) = preskoky v poslednich 32 snimcich; +0x3C v okamziku vzorku (jen HeadError/DeadLine ho nastavuji, C3EC ho nuluje) — pri plnem preskoku s +0x3C
- * vzdy 0 ⇒ vetev r7&1 (dispecer automatu), ne HeadError/DeadLine; +0x30 = stav (x5 [M FX140] 4). */
-static void hz_k1_tick(void)
-{
-    const uint32_t c = evf_ctx_find();
-    if (c < 0x1000u || c >= 0x1FFFFF00u) { lvfix_hz[HZ_K1X]++; return; }
-    const uint32_t h = MEM(c + 0x2Cu), f3c = MEM(c + 0x3Cu) ? 1u : 0u, f38 = MEM(c + 0x38u) ? 1u : 0u, s30 = MEM(c + 0x30u);
-    uint32_t pc = 0, v = h; while (v) { pc += v & 1u; v >>= 1; }
-    const uint32_t a = pc | (f3c << 8) | (f38 << 9) | ((s30 < 15u ? s30 : 15u) << 12);
-    lvfix_hz[HZ_K1N]++; if (pc >= 28u) lvfix_hz[HZ_K1F]++; else if (pc >= 2u) lvfix_hz[HZ_K1P]++;
-    if (f3c) lvfix_hz[HZ_K1C]++;
-    lvfix_hz[HZ_K1L] = a;
-    static int full = -1; const int fn = (pc >= 28u) ? 1 : 0;
-    if (fn != full) { if (full >= 0 || fn) hz_ev(HZE_K1, a); full = fn; }   /* hrana plneho preskoku (1. vzorek jen kdyz uz plny) */
-    /* EVF2 (FX612, memory project_FX611_zamrz_stav30_2_3rdFrame_2026_11_13): zamrz = ctx+0x30 zustane 2 („3rd Frame“ evfVdInterrupt ceka na potvrzeni 1. zobrazeni
-     * z LvGraphicController). Pasivne: rozdeleni vzorku podle stavu, hrana stavu do kruhu, posledni snimek poli GC a zadosti LastRamClear (viz lvfix_api.h HZ_K2G). */
-    lvfix_hz[HZ_K2S + (s30 < 4u ? s30 : 4u)]++;
-    static uint32_t ps30 = 0xFFu;
-    if (s30 != ps30) { if (ps30 != 0xFFu) hz_ev(HZE_S30, ((ps30 & 0xFu) << 4) | (s30 & 0xFu)); ps30 = s30; }
-    {   static const uint8_t go[16] = { 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x5C, 0x60, 0x64 };
-        const uint32_t g = MEM(0x263A4u);   /* g_LvGraphicController; podpis GC[0] == MEM(0xFF805208) overuje i Canon (FF17F38C) */
-        const int gok = g >= 0x1000u && g < 0x1FFFFF00u && !(g & 3u) && MEM(g) == MEM(0xFF805208u);
-        lvfix_hz[HZ_K2G] = gok ? g : 0u;
-        for (uint32_t i = 0; i < 16u; i++) lvfix_hz[HZ_K2G + 1u + i] = gok ? MEM(g + go[i]) : 0u;
-        for (uint32_t i = 0; i < 4u; i++) lvfix_hz[HZ_K2G + 17u + i] = MEM(0x25F20u + 4u * i);
-        lvfix_hz[HZ_K2G + 21u] = MEM(c + 0x34u); lvfix_hz[HZ_K2G + 22u] = MEM(c + 0x48u); lvfix_hz[HZ_K2G + 23u] = MEM(c + 0x4Cu); }
-    /* AEWB1 (FX617, research_2026_11_13_x5_start_readoutdone §3): pole priznaku BadFrame a handshake zmeny rezimu AEWB — jen cteni RAM (ukazatele overene rozsahem + magic) */
-#define HZ_PV(p) ((p) >= 0x1000u && (p) < 0x1FFFFF00u && !((p) & 3u))
-    {   volatile uint32_t *k = &lvfix_hz[HZ_K3];
-        const uint32_t ed = MEM(c + 0x6Cu), es = MEM(0x25F1Cu), A = MEM(0x24354u);
-        const uint32_t bf = HZ_PV(ed) ? MEM(ed + 8u) : 0xEEu;
-        uint32_t fl = 0, ast = 0xEu, d80 = 0;
-        k[1] = bf; k[2] = HZ_PV(es) ? MEM(es + 0x1Cu) : 0xEEu; k[3] = MEM(c + 0x40u);
-        if (HZ_PV(A)) {
-            const uint32_t so = MEM(A + 0xCu), D = MEM(A + 0x14u), C = MEM(A + 0x10u), CC = MEM(A + 0x24u);
-            fl |= 1u; k[7] = MEM(A + 0x50u);
-            if (HZ_PV(so)) { ast = MEM(so + 0x1Cu); k[4] = ast; }
-            if (HZ_PV(D)) { if (MEM(D) == MEM(0xFF920F3Cu)) fl |= 2u; d80 = MEM(D + 0x80u); k[5] = d80; k[6] = MEM(D + 0x84u); k[13] = MEM(D + 0xB4u); }
-            if (HZ_PV(C)) { if (MEM(C) == MEM(0xFF9514B4u)) fl |= 4u; k[14] = MEM(C + 0xA4u); k[15] = MEM(C + 0xA0u);
-                static uint32_t p70 = 0; const uint32_t v70 = MEM(C + 0x70u); if (v70 != p70) { k[26]++; p70 = v70; } k[16] = v70; k[17] = MEM(C + 0x80u); }
-            if (HZ_PV(CC)) { if (MEM(CC) == MEM(0xFF921010u)) fl |= 8u; k[8] = MEM(CC + 0x10u); k[9] = MEM(CC + 0x14u); k[10] = MEM(CC + 0x28u); k[11] = MEM(CC + 0x78u); k[12] = MEM(CC + 0xA4u); } }
-        k[0] = fl; k[18] = MEM(0x292CCu); k[19] = MEM(0x2D2E0u); k[20] = (MEM(0x318FCu) & 0xFFu) | ((MEM(0x31900u) & 0xFFu) << 8) | ((MEM(0x2934Cu) & 0xFFu) << 16); k[21] = MEM(0x25EF4u);
-        k[23]++; if (ast != 4u) k[24]++; if (d80) k[25]++;
-        static uint32_t run = 0, pbf = 0xFFu, past = 0xFFu;
-        if (bf && bf != 0xEEu) { k[22]++; if (++run > k[27]) k[27] = run; } else run = 0;
-        if ((bf ? 1u : 0u) != pbf) { if (pbf != 0xFFu) hz_ev(HZE_BF, ((bf ? 1u : 0u) << 8) | (d80 & 0xFFu)); pbf = bf ? 1u : 0u; }
-        if (ast != past) { if (past != 0xFFu) hz_ev(HZE_AST, ((past & 0xFu) << 4) | (ast & 0xFu)); past = ast; } }
-    /* CCQ1b (FX620, research_2026_11_14_cc_pricina §5.2): ktery dotaz ColorControlleru je venku a co dela lvface (FaceYuv) — popis poli u HZ_K4 v lvfix_api.h.
-     * Jen cteni RAM (ukazatele overene rozsahem + magic); buffer FaceYuv se cte toutez adresou jako Canon ve FF16F3F4 (2 slova). */
-#define HZ_PB(p) ((((p) & ~0x40000000u) >= 0x1000u) && (((p) & ~0x40000000u) < 0x1FFFFF00u) && !((p) & 3u))
-    {   volatile uint32_t *q = &lvfix_hz[HZ_K4];
-        const uint32_t A = MEM(0x24354u), sc = MEM(0x29350u), sf = MEM(0x25F94u), L = MEM(0x240F4u), now = (uint32_t)get_ms_clock();
-        uint32_t fl = 0, c14 = 0, c1c = 0, cst = 0xEu, fst = 0xEu;
-        if (HZ_PV(A)) {
-            const uint32_t C = MEM(A + 0x10u), CC = MEM(A + 0x24u);
-            if (HZ_PV(CC) && MEM(CC) == MEM(0xFF921010u)) { fl |= 1u; c14 = MEM(CC + 0x14u); c1c = MEM(CC + 0x1Cu); q[2] = c1c; q[3] = MEM(CC + 0xBC0u); q[4] = MEM(CC + 0xBC4u);
-                q[5] = MEM(CC + 0xB74u); q[6] = MEM(CC + 0x18u); q[7] = MEM(CC + 0x20u); q[8] = MEM(CC + 0x24u); }
-            if (HZ_PV(C)) { const uint32_t PS = MEM(C + 0x10u); if (HZ_PV(PS) && MEM(PS) == MEM(0xFF9515CCu)) { fl |= 2u; q[9] = MEM(PS + 0x25Cu); q[10] = MEM(PS + 0x260u); } } }
-        if (HZ_PV(sc)) { if (MEM(sc) == MEM(0x22F08u)) fl |= 8u; cst = MEM(sc + 0x1Cu); }
-        if (HZ_PV(sf)) { if (MEM(sf) == MEM(0x22F08u)) fl |= 0x10u; fst = MEM(sf + 0x1Cu); }
-        q[1] = cst; q[11] = fst; q[12] = MEM(0x25F94u + 0xCu); q[19] = MEM(0x263DCu + 0x24u); q[20] = MEM(0x26408u + 0x24u);
-        {   static uint32_t p18 = 0; const uint32_t v18 = MEM(0x25F94u + 0x18u); if (v18 > p18) q[38] += v18 - p18; p18 = v18; q[13] = v18; }
-        if (lv && !LV_PAUSED) {   /* FACE1 (FX621): co EEKO skutecne naprogramoval pro FaceYuv — vystup LESRSZ i0 C0F11410 a kanal FACE C0F04610 (nativ 0x011D01AB / 0x011D0282) */
-            const uint32_t f10 = (uint32_t)shamem_read(0xC0F11410u), f04 = (uint32_t)shamem_read(0xC0F04610u);
-            fl |= 0x20u; q[21] = f10; q[22] = f04;
-            if (lv_dispsize == 5) { q[25]++; if (f10 == 0x011D01ABu && f04 == 0x011D0282u) q[24]++; } }
-        if (HZ_PV(L) && MEM(L) == MEM(0xFF7A2F90u)) {
-            const uint32_t b = MEM(L + 0x2Cu), w = MEM(L + 0x1Cu), h = MEM(L + 0x20u);   /* W / H posledniho lvfaceRequestFace = 428×286 [M FX620] = nativ x1 i x5 [E]; tabulka LVF+0x10 mimo RAM */
-            fl |= 4u; q[14] = MEM(L + 0x56Cu); q[15] = MEM(L + 0x5ACu); q[16] = b; q[23] = MEM(L + 0x570u);
-            q[17] = (w << 16) | (h & 0xFFFFu);
-            const uint32_t len = (w * h * 3u) >> 1;
-            if (w && h && w <= 4096u && h <= 4096u && len >= 8u && !(len & 3u) && HZ_PB(b) && HZ_PB(b + len - 4u)) {
-                const uint32_t m = (MEM(b) == 0x0BADFACEu ? 1u : 0u) | (MEM(b + len - 4u) == 0x0BADFACEu ? 2u : 0u);
-                fl |= 0x40u; q[18] = m; q[41]++; if (m & 1u) q[39]++; if (m & 2u) q[40]++; } }
-        q[0] = fl;
-        q[30 + (fst < 6u ? fst : 6u)]++;
-        static uint32_t pfst = 0xFFu, pc14 = 0xFFu; static int pds = -1;
-        if (fst != pfst) { if (pfst != 0xFFu) q[37]++; pfst = fst; }
-        if (fl & 1u) { const uint32_t v = c14 ? 1u : 0u;
-            if (v != pc14) { if (pc14 != 0xFFu) { if (v) { q[26]++; q[27] = now; } else { q[28]++; q[29] = now; } hz_ev(HZE_C14, (v << 8) | ((c1c ? 1u : 0u) << 4) | (cst & 0xFu)); } pc14 = v; } }
-        {   const int ds = lv_dispsize;
-            if (ds != pds) {
-                if (ds == 5) { q[42] = cst; q[43] = (c14 & 0xFFu) | ((c1c & 0xFFu) << 8) | ((fst & 0xFFu) << 16); q[44] = q[38]; q[45] = now; }
-                else if (ds == 1) { q[46] = q[38]; q[47] = (cst & 0xFFu) | ((c14 & 0xFFu) << 8) | ((c1c & 0xFFu) << 16); }
-                pds = ds; } } }
-}
 /* FX316 aw7_dl (kazdy klip ES2 [M FX316 sude klipy AW7 40/40, vynulovano 103/140, bez zamrzu]): ve FX315 [M] dalsi snimek bez AW7 ⇔ H = ISR ch4 → Canon START ≥ ~3,7 ms (VD prisel, kdyz handler
  * jeste bezel ⇒ Blanking DeadLine nastavil +0x3C ⇒ pristi handler na C240 preskoci prideleni sad 7–0xB). V a1 cte SSLT nas RD z RAM po STARTu (ne zivy senzor) ⇒ pro
  * nasi cestu je preskoceni plane [O, vyzkum E]. Po kopii R (~16 ms po STOP, po VD, pred dalsim handlerem): +0x3C == 1, +0x38 == 0, H ≥ AW7_HMIN (DeadLine, ne HeadError
@@ -9777,12 +9688,6 @@ static void a1a_tick(uint32_t now)
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 (rl_task od vypinace stejne spi; fx_pwr_hook uz vratil smerovani) */
     r0_tick(now);   /* R0 */
-    if (hz_ok()) {   /* HZ1: hrany ds / LV bezi (vzorek 10×/s) do kruhu udalosti */
-        static int hz_ds = -1, hz_lv = -1;
-        const int ds = lv_dispsize, lr = (lv && !LV_PAUSED) ? 1 : 0;
-        if (ds != hz_ds) { hz_ds = ds; hz_ev(HZE_DS, (uint32_t)ds); }
-        if (lr != hz_lv) { hz_lv = lr; hz_ev(HZE_LV, (uint32_t)lr); }
-        hz_k1_tick(); }   /* EVF1: K4 preskok prideleni sad v evfReadOutDone */
     f10_tick(now);   /* FX171 */
     {   static uint32_t clr_on = 0;   /* FX174: 1× za LV sezeni v 1636 (nabezna hrana), jen kdyz a1 nebezi */
         const uint32_t on = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING && (x5_wm == 1636u || x5_o4(x5_wm))) ? 1u : 0u;   /* FX185: + O4 (zive faze pise jen levou pulku); CZ3: + 1799 */

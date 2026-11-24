@@ -42,7 +42,8 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
        HZ_GR = 17,       /* [17..33] MEMNAVI GetRead po sel 0..0x10 (sel 0xD = vrmProcessJob, LCD) */
        HZ_BLK5 = 34,     /* FX175 cerny start: presmerovani GetRead sel 0xD pri radku EEKO LCD (5,0) */
        HZ_BLK1,          /* … pri jinem radku EEKO (LCD jeste neni x5) — kandidat K1 */
-       HZ_FILL_US,       /* trvani posledni vyplne A1T_BLK (us) */
+       HZ_FILL_US,       /* trvani posledni vyplne A1T_BLK (us) — konec casti lvfix (lvfix_hz[HZ_NL], citace v hacich) */
+       /* FL2: od HZ_K1F pole sondy, kterou vzorkuje lvtest (hooks.tick z rl_task, jen s debug kitem) ve vlastnim poli; indexy beze zmeny formatu logu */
        /* EVF1 (FX611): K4 — preskakuje evfReadOutDone FF16C240 prideleni sad 7–0xB, 0xF, 0x10? Vzorky rl_task 10×/s, jen cteni RAM ctx (jako AB1b): */
        HZ_K1F,           /* … vzorku s popcount(ctx+0x2C) >= 28 (preskok skoro v kazdem z 32 snimku) */
        HZ_K1P,           /* … vzorku s popcount 2..27 (castecne) */
@@ -78,6 +79,7 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
                           * 39 vzorku se znackou na zacatku, 40 na konci, 41 vzorku s vyhodnocenymi znackami; snimek pri hrane lv_dispsize → 5: 42 stav ColorCalc,
                           * 43 CC+0x14 | CC+0x1C << 8 | stav lvface << 16, 44 pole 38, 45 cas (ms); pri hrane → 1: 46 pole 38, 47 stav ColorCalc | CC+0x14 << 8 | CC+0x1C << 16 */
        HZ_N = 149 };     /* FL2: kruh udalosti HZ_EV (2 × 64 slov) presunut do lvtest */
+#define HZ_NL HZ_K1F     /* FL2: delka lvfix_hz v lvfix (citace haku AW/GR/BLK/FILL) */
 #define HZ_K4N 48
 #define HZ_K2GN 24
 #define HZ_K3N 28
