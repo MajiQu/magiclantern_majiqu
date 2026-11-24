@@ -1687,7 +1687,7 @@ extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_
  *  F1 e38 (HP timer 5 kHz; in a1 SV_NO_CH4AB only counts ser_ch4_seen) OFF
  *  | F2 diagnostic MMIO reads (e7_regs/e7_block, ch13/14/RD/Shrek int, MEMNAVI, e32) OFF
  *  | F3 in TB the copy of Shrek block A->B + pad B OFF (TB: IN-B is not started, output A <- input A)
- *  | F4 e12 (PLAY12 engio + e12_list) from the 4th frame OFF (e2_hookA rewrites the whole mapped TB set at latch;
+ *  | F4 e12 (engio + e12_list) from the 4th frame OFF (e2_hookA rewrites the whole mapped TB set at latch;
  *    measured in player x1/1x3: e12 subst 1 per session). */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_fast = 0;
 #define A1F() (x5a1_on || og2_on)   /* also open gate preview (TB, live RAW): no e38/e7/e32 diagnostics, e12 from 4th frame; F1-F4 always in a1; a1_fast only logged */
@@ -1975,7 +1975,7 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
                 x5d_pass = 0; x5d_job = job; x5d_h = regs[0]; x5d_t0 = (uint32_t)get_us_clock(); x5d_js++;
                 return; } }
     if (e && e->at) { if (e->at == 1u && !a1t_mode && x5_cur_t <= 1u && a1t_en && x5cp_alive) x5cp_kick(); return; }   /* O4 (at 2) copies from e2_hook_in */   /* late copy only in mode 0 */   /* job unchanged; develop k-1 done => copy the unwritten half into buffer k */
-    if (e && e->tile == 10u) return;   /* V0a left: job unchanged (reads the left 1984 px of the full pyramid) */
+    if (e && e->tile == 10u) return;   /* single-job left tile: job unchanged (reads the left 1984 px of the full pyramid) */
     if (e && e->tile >= 6u && e->tile <= 9u) { if (e->tile == 6u) x5_fc++; if (e->tile == 9u) x5cp_kick(); return; }   /* alternation clock (1 develop job = 1 frame); job unchanged */
     if (!e || !e->tile || e->tile == 5u || (uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;   /* tile 5 = window, job unchanged */
     x5j_n++;
@@ -8030,7 +8030,7 @@ static int hv3_hdmi_active(void)
  * (x5_act 0) and outside native Centre 1x1 (3.3K / 3.5K Centre = product preview in x5, magnifier crop_zm not). */
 extern volatile int __attribute__((weak)) lvinfo_zoom_hide;   /* core (lvinfo.c) */
 extern void __attribute__((weak)) lvinfo_zoom_clear(void);     /* core: clear the bar area right away */
-/* ZM2: bars / audio meter stayed for a while in the magnifier (measured: bottom bar gone only at the 3rd sample, top bar
+/* Magnifier (zm2_*): without it the bars / audio meter stay for a while in the magnifier (measured: bottom bar gone only at the 3rd sample, top bar
  * (audio meter) for the whole magnifier); by design they disappear right after the click: magnifier press in 1x outside
  * the x5 sets => the key hook sets ONLY flags + the cropmarks rectangle (4 int reads; no blocking in a GUI hook); clearing
  * the bars, meter and Dim letterbox (outside the recorded rectangle) is done by rl_task on the next tick (<= 100 ms);
