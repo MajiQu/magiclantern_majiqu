@@ -445,12 +445,8 @@ extern int kib_global_draw_lv(int on) __attribute__((weak));
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
 extern void __attribute__((weak)) boot_screen_led(int on);
-#define PM_MON  0
-#define PM_DAY  27
-#define PM_MON2 8
-#define PM_DAY2 24
-#define PM_FILE "ML/MODULES/LVFIX.MO"
-#define PM_LEN  (720 * 480 + 4)
+#define IA_FILE "ML/MODULES/LVFIX.MO"
+#define IA_LEN  (720 * 480 + 4)
 #define BS_OG_CAP 9000u
 #define LCK_MIN_MS 10000u
 #define PLY_ADDR 0xFF511004u
