@@ -1392,9 +1392,13 @@ static void hz2_dump(const char *tag)
  * detektor bez pozitivni kontroly; LAD (ch5 stoji 2 s ⇒ bounce) musi dat >= ~2000 ms, zdravy rozjezd mene. */
 /* PSH2 (19.11., user „nas test to nezachycuje“): tma za REC se jako „tmava scena“ nehodnotila ⇒ cerny nahled analog. bitu 0/204 svetlych prosel branou.
  * Ted: jas LCD tesne pred stiskem REC (stejne body jako lw_tick); svetly pred REC (Y >= LW_LIT) a tma >= 90 % hodnoceneho okna za REC ⇒ CHYBA F_RECDARK.
- * Tmava scena (terminal, zhasly notebook) je tmava uz pred REC ⇒ nehodnoti se (FX695 kroky 345/357/1089 [M snimky]). */
+ * Tmava scena (terminal, zhasly notebook) je tmava uz pred REC ⇒ nehodnoti se (FX695 kroky 345/357/1089 [M snimky]).
+ * T2E1 (24.11.): F_RECDARK nastaveny pri STOP REC zrusi KONTROLA klipu, kdyz se velikosti RAW snimku v klipu (CF cast) lisi o >= RD_SPREAD_PM promile
+ * = scena se za REC menila (video pred fotakem), ne cerny nahled. [M] stala scena max 58 promile (n 86, FX729), tma za REC u stale sceny max 16 (n 15);
+ * falesne poplachy 95 (FX729 krok 63) a 107 (FX703 krok 12). Skutecna vada (analog. bity bez pushe) nemeni RAW v klipu ⇒ CHYBA zustava (FX705 krok 36: 4). */
 #define LW_LIT 30u
-static uint32_t rec_pre_ys = 0, rec_push0 = 0;
+#define RD_SPREAD_PM 70u
+static uint32_t rec_pre_ys = 0, rec_push0 = 0, rec_dark = 0;
 static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobrazovaneho bufferu; 0 = displej vyp / bez bufferu */
 {
     const uint32_t a = disp_addr();
@@ -1575,7 +1579,7 @@ static void snap_write_lv(int k, const char *tag)   /* T2v16: snimky okna LV (L 
     FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, snap[k], SNAP_SZ); FIO_CloseFile(f); }
 }
 /* souhrn testu pro verdikt */
-static uint32_t ag_pcut = 0, ag_bf = 0;   /* C1: klipu s buffer_full / z nich s rezem LV */
+static uint32_t ag_pcut = 0, ag_bf = 0, ag_rdscn = 0;   /* C1: klipu s buffer_full / z nich s rezem LV; T2E1: tma za REC zrusena RAW (scena) */
 static uint32_t ag_frz = 0, ag_frzs = 0, ag_rfrz = 0, ag_rfrzs = 0, ag_clips = 0, ag_part = 0, ag_dup = 0, ag_miss = 0, ag_cerr = 0, ag_img = 0, ag_pskip = 0, ag_nsnap = 0, ag_win = 0, ag_dark = 0;
 static char ag_long[96];
 static int mlv_r0 = 0, mlv_a0 = 0;   /* T2v16: mlv_lite Resolution / Aspect ratio usera pred testem (crop_rec prepis T2 je meni jako menu a ma je vratit) */
@@ -1798,7 +1802,7 @@ static void t0_final(uint32_t now)
                (int)ag_frz, (int)ag_frzs, (int)ag_rfrz, (int)ag_rfrzs, (int)ag_win, (int)ag_dark, lit ? "" : " ⇒ NEUPLNY: pustit pred fotak svetle video", (int)l, (int)ok, (int)pj, pend);
         t0_log("   zaznam: klipu %d, neuplnych (ruzovych) snimku %d (1x1, lvfix), opakovanych %d, klipu s chybejicimi snimky %d, s chybami komprese %d | dlouhy klip: %s\n",
                (int)ag_clips, (int)ag_part, (int)ag_dup, (int)ag_miss, (int)ag_cerr, ag_long[0] ? ag_long : "NEBYL");
-        t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV), neporizeno pro malloc %d | nahled za REC vynechal snimku %d (R5) | klipu s buffer full %d, z nich s rezem LV (neuplny 1 + vynechal 1) %d (C1: 0)\n", (int)ag_img, (int)ag_nsnap, (int)snap_mf, (int)ag_pskip, (int)ag_bf, (int)ag_pcut);
+        t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV), neporizeno pro malloc %d | nahled za REC vynechal snimku %d (R5) | klipu s buffer full %d, z nich s rezem LV (neuplny 1 + vynechal 1) %d (C1: 0) | tma za REC zrusena RAW (scena se menila, T2E1) %d\n", (int)ag_img, (int)ag_nsnap, (int)snap_mf, (int)ag_pskip, (int)ag_bf, (int)ag_pcut, (int)ag_rdscn);
         t0_log("   BMP1 (S2 detektor BMP vrstvy): oken %d, hodnoceno %d, CHYBA overlay pres obraz %d, CHYBA Dim mimo obraz %d | max uvnitr po rozjezdu %d promile (krok %d) | snimku BMP %d\n",
                (int)ag_bmw, (int)ag_bmev, (int)ag_bmin, (int)ag_bmdim, (int)ag_bmpm, (int)ag_bmpms, (int)ag_bmsn);   /* T2F S2 */
         t0_log("   X5 HYBRID (S3): nenalezen, prechodnych epizod (< %d ms, uprostred bounce) %d | bounce od zapnuti: lvfix LVG %d, LAD %d, LAD-OFF %d, crop_rec ZB %d\n",
@@ -2438,7 +2442,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
@@ -2623,6 +2627,14 @@ static void t0_tick(uint32_t now)
                chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", cerr,
                chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : cerr > 0 ? "ROZBITY (chyby komprese)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)"
                : pbad ? "ROZBITY (neuplne snimky)" : chk_dup ? "ROZBITY (opakovane snimky)" : chk_cpart ? "ROZBITY (castecne opakovane snimky)" : "PLNY");
+        if (rec_dark && (step_bad & F_RECDARK) && !chk_err && chk_n >= 10u && chk_min >= 1000u) {   /* T2E1: tma za REC proti RAW klipu */
+            const uint32_t spm = (chk_max - chk_min) / (chk_min / 1000u);   /* promile; 32 b (jadro neexportuje __aeabi_uldivmod) */
+            const int scn = spm >= RD_SPREAD_PM;
+            if (scn) { step_bad &= ~F_RECDARK; ag_rdscn++; }
+            t0_log("   T2E1 tma za REC proti RAW: snimky %d..%d B, rozptyl %d promile (prah %d) ⇒ %s\n", (int)chk_min, (int)chk_max, (int)spm, (int)RD_SPREAD_PM,
+                   scn ? "scena se za REC menila, CHYBA nahled za REC cerny zrusena (INFO)" : "RAW stabilni, CHYBA nahled za REC cerny plati");
+        }
+        rec_dark = 0;
         {   /* MX2: rozliseni zaznamu = tabulka Crop mood (RAW video menu ukazuje totez) + fps + bity mlv_lite pri startu REC */
             const int cw = chk_rw ? (int)chk_rw : (int)chk_clip.W, ch = chk_rh ? (int)chk_rh : (int)chk_clip.H;
             const int rbad = rec_ed && !chk_err && chk_n >= 5u && (cw != rec_ew || ch != rec_eh);
@@ -2798,6 +2810,7 @@ static void t0_tick(uint32_t now)
                    np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
             if (rdk) step_bad |= F_RECDARK;
+            rec_dark = rdk ? 1u : 0u;   /* T2E1: KONTROLA klipu ji proveri proti RAW */
             if (diso_on) t0_log("   Dual ISO za REC: listu dual +%d, jedno ISO +%d (Clean preview: dual jen za REC), dual seen %d, volba %d\n", &crop_diso_nd ? (int)(crop_diso_nd - diso_ndr) : -1,
                                 &crop_diso_n1 ? (int)(crop_diso_n1 - diso_n1r) : -1, &crop_diso_seen ? crop_diso_seen : -1, diso_get());   /* T2F S4 (INFO) */
             if (!np && rf > ag_rfrz) { ag_rfrz = rf; ag_rfrzs = (uint32_t)step_no(); }
