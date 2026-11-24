@@ -22,9 +22,10 @@ static CONFIG_INT("crop.border", cropmarks_border, 0);   /* KIB GD2 (user 28.10.
  * pruhledne jen lista pod ML overlayem“; memory project_rozhodnuti_black_bary_nesimulovat_2026_11_24): plocha mimo obdelnik zaznamu ve vychozich movie
  * cropmarks 0 Black = solid (idx 02), 1 Clear = bez barvy (jen priznak 0x80 v zrcadle: zebry/peaking jen v obraze). Dim (idx 03, KIB UI1 01.11.) pryc —
  * prekreslil se driv nez nahled ⇒ pruhledne pruhy nove geometrie pres stary obraz (16:9 → 2.46). Novy klic: stara hodnota 1 = Dim by se cetla jako Clear.
- * Obdelnik z naseho nahledu (lvfix, mlv_lite ⇒ kib_crop_rect_is_image) ma letterbox cerny primo v obraze ⇒ mimo nic nekreslit (jen maska 0x80). */
+ * Obdelnik z naseho nahledu (lvfix, mlv_lite ⇒ kib_crop_rect_is_image) ma letterbox (radky) cerny primo v obraze ⇒ tam nic (jen maska 0x80);
+ * sloupce mimo zaznam (2.46 / 16:9 bez Fit, zaznam uzsi nez obraz) Outside frame — lvfix mask_tick je s GD ON nekresli (FX299). */
 static CONFIG_INT("crop.outside.v2", cropmarks_outside, 0);
-static int kib_rect_img = 0;   /* BAR1: 1 = obdelnik zaznamu je obraz naseho nahledu (mimo nej uz je cerna v YUV) */
+static int kib_rect_img = 0;   /* BAR1: 1 = obdelnik zaznamu je z naseho nahledu (radky mimo nej jsou cerne primo v YUV) */
 static int cropmarks_outside_color() { return cropmarks_outside == 0 ? COLOR_BLACK : 0; }
 /* KIB HF1: konfigurace cropmarks do logu lvfix GD1 (bit 0 enable, 1 Record frame, 2-3 Outside frame 0 Black 1 Clear, 4 movie only, 5 obdelnik = nas nahled) */
 int kib_cropmarks_cfg(void) { return (crop_enabled ? 1 : 0) | (cropmarks_border ? 2 : 0) | ((cropmarks_outside & 3) << 2) | (cropmark_movieonly ? 16 : 0) | (kib_rect_img ? 32 : 0); }
@@ -546,7 +547,7 @@ static void FAST default_movie_cropmarks()
 
     int crop_x = cropmarks_x;
     int crop_y = cropmarks_y;
-    const int out_color = kib_rect_img ? 0 : cropmarks_outside_color();   /* BAR1: nas nahled ⇒ nic (cerna uz v obraze); jinak Black / Clear */
+    const int out_color = cropmarks_outside_color();   /* BAR1: Black / Clear (Dim pryc) */
     const int hide = kib_crop_hidden();                 /* KIB HF2: HDMI bez znameho obdelniku ⇒ nic outside (stare pixely se smazou inkrementalne) */
 
     if(crop_x == -1 || crop_y == -1)
@@ -580,7 +581,10 @@ static void FAST default_movie_cropmarks()
                 /* KIB GD2 (user 27.10.: „tenky ramecek kolem celeho obrazu“ pri GD ON = tento okraj; s GD1 je obdelnik cely nas nahled)
                  * ⇒ jen s volbou Cropmarks → Record frame (vychozi VYP) */
                 int border = cropmarks_border && (x > x1-2 && x < x2+2 && y > y1-2 && y < y2+2);
-                newcolor = border ? COLOR_GRAY(70) : out_color;
+                /* BAR1b (audit 24.11.: lvfix mask_tick s GD ON boky mimo zaznam nekresli, FX299 ⇒ spoleha na tuto plochu): obdelnik z naseho nahledu ⇒
+                 * radky nad / pod obrazem nic (letterbox je cerny primo v obraze — zadny problik pri prepnuti 16:9 ⇄ 2.46), sloupce mimo zaznam solid Black */
+                const int rows_only = kib_rect_img && !(x < x1 || x > x2);
+                newcolor = border ? COLOR_GRAY(70) : rows_only ? 0 : out_color;
             }
 
             if (outside)
