@@ -1,34 +1,38 @@
-/* lvfix_zb.h — ZB2 / ZB3 (24.11.2026): stav zoom bounce v Canonu (Gmt, WAKU, EVF, AEWB) JEN CTENIM RAM.
- * Spolecne pro opravu ZB3 (lvfix: brana x1 pozadavku), sondu ZB2 (lvdbg, debug kit) a harness ZBS (lvtest) — jedno misto adres a predikatu.
- * Zdroj: memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md §1 (ROM 5D3 1.2.3); klicove body overeny disasm 24.11. (ML/LOGS/ROM1.BIN):
- *   FF0DDCA8 / FF0DDD58  gmt = *(0x240F8) (malloc 0xBA0, 0 mimo LV); FF0DDD18–40 GMTState +0xC, WAKU +0x14
- *   FF170660–68          gmtCheckModeChangeStatus: +0x504 == 0x13 (maska hotovo EVF 0x01 | AEWB 0x02 | OICU 0x10) ⇒ FF17068C +0xAD8 = 4
- *   FF17042C–40          gmtModeChange provede zmenu jen pri +0x500 == 0x11 && +0xAD8 <= 0, jinak gmtSaveModeChangeEvent (+0xAD4 |= 1)
- *   FF171700–28          kazdy VD: +0xAD8 >= 0 ⇒ −1; pri 0 ve stavu 6 gmtIssueSavedEvent, pak −1
- *   FF16C5C0 / FF16D7D4–E8  evf +0x40 = cekajici akce (0x14 = zadna), +0x30 = 1. snimek noveho rezimu; FF2402BC aewb +0x50 = 1 (akce 4 rozpracovana)
- *   FF17B548             COM_ACT: kontext clena i = *(0x46380 + 4i), handler = *(0x463B0 + 4i) (EVF i 1, AEWB i 3)
- * Stavove objekty = struct state_object ML (matice +0x10, vstupu +0x14, stavu +0x18, stav +0x1C). Ukazatel plati jen v RAM 0x1000..0x1FFFFFFF
- * zarovnany, jinak stav 0xFF / pole 0. Nic se nezapisuje, zadny hak, zadne MMIO. Cteni bez zamku (slova, benigni zavod — hodnota muze byt o 1 prechod stara). */
+/* lvfix_zb.h - zoom bounce state of Canon's LiveView manager (Gmt, WAKU, EVF, AEWB), READ FROM RAM ONLY.
+ * Shared by the lvfix x1 request gate (lvfix_zb_gate), the ZB2 probe (lvdbg, debug kit) and the ZBS harness (lvtest):
+ * one place for the addresses and predicates. Source: ROM 5D3 1.2.3 (key points verified by disassembly):
+ *   FF0DDCA8 / FF0DDD58  gmt = *(0x240F8) (malloc 0xBA0, 0 outside LV); FF0DDD18-40 GMTState +0xC, WAKU +0x14
+ *   FF170660-68          gmtCheckModeChangeStatus: +0x504 == 0x13 (done mask EVF 0x01 | AEWB 0x02 | OICU 0x10) => FF17068C +0xAD8 = 4
+ *   FF17042C-40          gmtModeChange applies the change only when +0x500 == 0x11 && +0xAD8 <= 0, otherwise
+ *                        gmtSaveModeChangeEvent (+0xAD4 |= 1)
+ *   FF171700-28          every VD: +0xAD8 >= 0 => -1; at 0 in state 6 gmtIssueSavedEvent, then -1
+ *   FF16C5C0 / FF16D7D4-E8  evf +0x40 = pending action (0x14 = none), +0x30 = 1st frame of the new mode;
+ *                        FF2402BC aewb +0x50 = 1 (action 4 in progress)
+ *   FF17B548             COM_ACT: context of member i = *(0x46380 + 4i), handler = *(0x463B0 + 4i) (EVF i 1, AEWB i 3)
+ * State objects = ML struct state_object (matrix +0x10, inputs +0x14, states +0x18, state +0x1C). A pointer is valid only in RAM
+ * 0x1000..0x1FFFFFFF and aligned, otherwise state 0xFF / fields 0. Nothing is written: no hook, no MMIO. Reads without a lock
+ * (words, benign race - a value may be one transition old).
+ * SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef LVFIX_ZB_H
 #define LVFIX_ZB_H
 
-#define ZB_A_GMT     0x000240F8u   /* gmt objekt (LiveView manager) */
+#define ZB_A_GMT     0x000240F8u   /* gmt object (LiveView manager) */
 #define ZB_A_EVFST   0x00025F1Cu   /* EvfState (= ML EVF_STATE) */
-#define ZB_A_EVF     0x00046384u   /* objekt EVF (COM_ACT ctx[1]) */
-#define ZB_A_AEWB    0x00024354u   /* objekt AEWB (= ctx[3] 0x4638C) */
-#define ZB_M_GMT     0xFF802DD8u   /* matice GMTState 26 vstupu × 13 stavu */
-#define ZB_M_WAKU    0xFF804A1Cu   /* matice WAKU 20 × 12 */
-#define ZB_M_EVF     0xFF801E70u   /* matice EvfState 15 × 10 */
+#define ZB_A_EVF     0x00046384u   /* EVF object (COM_ACT ctx[1]) */
+#define ZB_A_AEWB    0x00024354u   /* AEWB object (= ctx[3] 0x4638C) */
+#define ZB_M_GMT     0xFF802DD8u   /* GMTState matrix, 26 inputs x 13 states */
+#define ZB_M_WAKU    0xFF804A1Cu   /* WAKU matrix 20 x 12 */
+#define ZB_M_EVF     0xFF801E70u   /* EvfState matrix 15 x 10 */
 
 struct zb_st {
-    uint32_t g;            /* objekt Gmt (0 = LV nebezi / neplatny) */
-    uint32_t gs, ws;       /* stav GMTState, WAKU (0xFF = neplatny ukazatel) */
-    uint32_t m, pm, sv;    /* +0x504 maska hotovo (cil 0x13), +0x500 povoleni (0x11), +0xAD4 ulozene udalosti (bit 0 = zoom) */
-    int32_t  cd;           /* +0xAD8 odpocet VD po zmene (−1 klid, 4..1 odklad) */
-    uint32_t zr, ze, zd;   /* zoom pozadovany +0x66C, provedeny +0xB80, doruceny property +0xA44 (zd jen full) */
-    uint32_t tix;          /* +0x110 index tabulky rezimu (jen full) */
-    uint32_t es, ea, e30;  /* stav EvfState, evf +0x40 cekajici akce (0x14 zadna), evf +0x30 1. snimek */
-    uint32_t aw, as;       /* aewb +0x50 (1 = akce 4 rozpracovana), stav AEWBState (jen full) */
+    uint32_t g;            /* Gmt object (0 = LV not running / invalid) */
+    uint32_t gs, ws;       /* GMTState, WAKU state (0xFF = invalid pointer) */
+    uint32_t m, pm, sv;    /* +0x504 done mask (target 0x13), +0x500 enable (0x11), +0xAD4 saved events (bit 0 = zoom) */
+    int32_t  cd;           /* +0xAD8 VD countdown after a change (-1 idle, 4..1 deferred) */
+    uint32_t zr, ze, zd;   /* zoom requested +0x66C, applied +0xB80, delivered by property +0xA44 (zd only with full) */
+    uint32_t tix;          /* +0x110 mode table index (only with full) */
+    uint32_t es, ea, e30;  /* EvfState, evf +0x40 pending action (0x14 none), evf +0x30 1st frame */
+    uint32_t aw, as;       /* aewb +0x50 (1 = action 4 in progress), AEWBState (only with full) */
 };
 
 static inline uint32_t zb_rd(uint32_t a) { return *(const volatile uint32_t *)a; }
@@ -38,8 +42,9 @@ static inline int zb_so_ok(uint32_t so, uint32_t mat, uint32_t ni, uint32_t ns)
 {
     return zb_okp(so) && zb_rd(so + 0x10u) == mat && zb_rd(so + 0x14u) == ni && zb_rd(so + 0x18u) == ns;
 }
-/* Samokontrola adres proti ROM (0 = vse sedi). Bity: 1 gmt neplatny (LV nebezi), 2 ctx 0x26280 != gmt, 4 ctx 0x46388 != gmt, 8 GMTState,
- * 0x10 WAKU, 0x20 EvfState (matice / rozmery), 0x40 objekt EVF, 0x80 objekt AEWB / ctx 0x4638C, 0x100 handlery COM_ACT EVF / OICU / AEWB. */
+/* Self-check of the addresses against ROM (0 = all match). Bits: 1 gmt invalid (LV not running), 2 ctx 0x26280 != gmt,
+ * 4 ctx 0x46388 != gmt, 8 GMTState, 0x10 WAKU, 0x20 EvfState (matrix / dimensions), 0x40 EVF object, 0x80 AEWB object / ctx 0x4638C,
+ * 0x100 COM_ACT handlers EVF / OICU / AEWB. */
 static inline uint32_t zb_adr(void)
 {
     const uint32_t g = zb_rd(ZB_A_GMT);
@@ -55,7 +60,7 @@ static inline uint32_t zb_adr(void)
     if (zb_rd(0x000463B4u) != 0xFF16A638u || zb_rd(0x000463B8u) != 0xFF17B53Cu || zb_rd(0x000463BCu) != 0xFF0FFBF0u) b |= 0x100u;
     return b;
 }
-/* Snimek stavu; full = 0 jen pole predikatu (produkt), 1 i zd / tix / as (sonda). */
+/* State snapshot; full = 0 only the predicate fields (product), 1 also zd / tix / as (probe). */
 static inline void zb_read(struct zb_st *s, int full)
 {
     const uint32_t g = zb_rd(ZB_A_GMT), ok = zb_okp(g);
@@ -69,23 +74,25 @@ static inline void zb_read(struct zb_st *s, int full)
         s->as = (full && zb_okp(aw)) ? zb_sst(zb_rd(aw + 0xCu)) : 0xFFu; }
     s->zd = (full && ok) ? zb_rd(g + 0xA44u) : 0u; s->tix = (full && ok) ? zb_rd(g + 0x110u) : 0u;
 }
-/* lvdbg_zb2_stat (kit lvdbg → lvtest ZBS, weak): souhrn sondy ZB2 od zapnuti (kumulativne; lvtest bere rozdil za blok). */
-enum { ZS_N = 0,   /* bounce (faze 0) */
-       ZS_S,       /* zaznamu dokonceno (radek ZB2S) */
-       ZS_A3, ZS_APRE, ZS_B3, ZS_BPRE,   /* rameno A (zb_gate 0) / B (1): bounce s fazi 3, z toho prekurzor PRE (ds 1 driv, nez Canon dokoncil x5 / spustil x1: faze 3 sv & 1 || ze != 1 || cd > 0) */
-       ZS_HYB, ZS_TOUT, ZS_ADR, ZS_CUT,  /* verdikt HYB (hybrid na +3 s nebo ZB2H), TOUT (timeout waitu / brany), ADR (samokontrola adres), CUT (faze chybi) */
-       ZS_H,       /* radku ZB2H (trvaly hybrid) */
-       ZS_DROP,    /* radku zahozeno (plny buffer, karta nesmi) */
-       ZS_LOST,    /* zaznamu prepsano pred vypisem */
-       ZS_DMV,     /* bounce s rostoucim seq DM kruhu (kruh zije) */
-       ZS_DMF,     /* souboru DMRnn.TXT */
-       ZS_LVD,     /* posledni verdikt: 0 OK 1 PRE 2 HYB 3 TOUT 4 ADR 5 CUT */
-       ZS_LGW,     /* posledni cekani brany ms */
-       ZS_LTX1,    /* posledni tx1 ms (readout x1 zpet; 0 = nezmereno) */
-       ZS_LT0,     /* cas faze 0 posledniho bounce (get_ms_clock) — okno po bounce crop_rec v lvtest */
+/* lvdbg_zb2_stat (debug kit lvdbg -> lvtest ZBS, weak): ZB2 probe summary since it was enabled (cumulative; lvtest takes the
+ * difference per block). */
+enum { ZS_N = 0,   /* bounce (phase 0) */
+       ZS_S,       /* records completed (ZB2S line) */
+       ZS_A3, ZS_APRE, ZS_B3, ZS_BPRE,   /* arm A (zb_gate 0) / B (1): bounce with phase 3, of which precursor PRE (ds 1 before Canon finished x5 / started x1: phase 3 sv & 1 || ze != 1 || cd > 0) */
+       ZS_HYB, ZS_TOUT, ZS_ADR, ZS_CUT,  /* verdict HYB (hybrid at +3 s or ZB2H), TOUT (wait / gate timeout), ADR (address self-check), CUT (phase missing) */
+       ZS_H,       /* ZB2H lines (persistent hybrid) */
+       ZS_DROP,    /* lines dropped (buffer full, card writes not allowed) */
+       ZS_LOST,    /* records overwritten before they were printed */
+       ZS_DMV,     /* bounce with a growing DM ring seq (the ring is alive) */
+       ZS_DMF,     /* DMRnn.TXT files */
+       ZS_LVD,     /* last verdict: 0 OK 1 PRE 2 HYB 3 TOUT 4 ADR 5 CUT */
+       ZS_LGW,     /* last gate wait, ms */
+       ZS_LTX1,    /* last tx1 ms (readout back to x1; 0 = not measured) */
+       ZS_LT0,     /* phase 0 time of the last bounce (get_ms_clock) - window after a crop_rec bounce in lvtest */
        ZS_NN };
-/* P_x1 (ZB3, NAVRH §3.1): Canon dokoncil x5 — Gmt klid (stav 6, maska 0x13, povoleno 0x11, odpocet hotov, nic ulozeno), WAKU prijme zoom (6/7/8),
- * zoom pozadovany = provedeny = 5, EVF s5 bez cekajici akce s 1. snimkem x5, AEWB bez rozpracovane akce ⇒ x1 pozadavek Canon provede hned (gmtModeChange). */
+/* P_x1: Canon finished x5 - Gmt idle (state 6, mask 0x13, enable 0x11, countdown done, nothing saved), WAKU accepts zoom (6/7/8),
+ * zoom requested = applied = 5, EVF s5 with no pending action and with the 1st x5 frame, AEWB with no action in progress
+ * => Canon applies an x1 request immediately (gmtModeChange). */
 static inline int zb_px1(const struct zb_st *s)
 {
     return s->g && s->gs == 6u && s->m == 0x13u && s->pm == 0x11u && s->cd <= 0 && !(s->sv & 1u) && s->ws >= 6u && s->ws <= 8u
