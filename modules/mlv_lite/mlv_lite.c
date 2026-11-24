@@ -166,7 +166,6 @@ static CONFIG_INT("raw.card_spanning", card_spanning, 0);
 static CONFIG_INT("raw.sd_require", sd_require, 0);
 static volatile int sd_go = 0;      /* SDR1: vlakno 0 ma hlavicky ⇒ SD vlakno smi zalozit chunk (1), zruseno (-1) */
 static volatile int sd_ready = 0;   /* SDR1: SD vlakno: 0 ceka, 1 chunk + hlavicka OK, -1 selhalo / zapisovac nevytvoren */
-volatile int mlvl_sdw_sim = 0;      /* SDR1 test (lvdbg, jen debug kit): pristi REC simuluje 1 = SD zapisovac nevytvoren, 2 = SD soubor nevytvoren; po pouziti 0 */
 int sd_require_cfg(void) { return sd_require; }   /* SDR1: lvfix SDW1 log (efektivni volba) */
 #define MAX_WRITER_THREADS 2
 
@@ -4191,13 +4190,12 @@ void raw_video_rec_task(uint32_t thread)
 
         get_next_chunk_file_name(raw_movie_filename, ++mlv_chunk, chunk_filename[thread], thread);
 
-        const int sim = mlvl_sdw_sim == 2; if (sim) mlvl_sdw_sim = 0;   /* SDR1 test */
-        f = sim ? 0 : FIO_CreateFile(chunk_filename[thread]);
+        f = FIO_CreateFile(chunk_filename[thread]);
         if (!f)
         {
             mlvl_sdw[3]++;   /* lvfix SDW1 */
             sd_ready = -1;
-            printf("SD chunk create error%s: %s\n", sim ? " (test)" : "", chunk_filename[thread]);
+            printf("SD chunk create error: %s\n", chunk_filename[thread]);
             if (!req) NotifyBox(5000, "File create error");
             goto cleanup;
         }
@@ -4730,14 +4728,13 @@ void raw_start_stop()
             /* 5D3: the DryOS task table is nearly full (~101/104 at boot); if the SD writer cannot be
              * created, thread 0 records everything to CF - do not let it wait for a writer that never ran */
             sd_writer_busy = 1; mlvl_sdw[0]++;   /* lvfix SDW1 */
-            const int sim = mlvl_sdw_sim == 1; if (sim) mlvl_sdw_sim = 0;   /* SDR1 test */
-            void *t1 = sim ? 0 : task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
+            void *t1 = task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
             if ((uint32_t)t1 < 0x10000u)
             {
                 sd_writer_busy = 0;
                 sd_ready = -1;   /* SDR1: vlakno 0 (Require SD card) REC nespusti */
                 mlvl_sdw[1]++; mlvl_sdw[2] = (uint32_t)t1;   /* lvfix SDW1 */
-                printf("SD writer not started (%x)%s\n", (unsigned)t1, sim ? " (test)" : "");
+                printf("SD writer not started (%x)\n", (unsigned)t1);
                 if (!sd_require) NotifyBox(3000, "SD writer not started (%x) - CF only", (unsigned)t1);
             }
         }
