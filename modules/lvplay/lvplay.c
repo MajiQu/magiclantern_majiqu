@@ -2737,7 +2737,7 @@ static void pl_rescan(void)
     if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
 static char pl_why[64] = "";
-volatile uint32_t pl_c2_take = 0;   /* PL-C2: kolikrat jsme vzali PLAY v 1x1 bez beziciho nasleho nahledu (Centre / Half na HDMI) */
+static volatile uint32_t pl_c2_take = 0;   /* PL-C2 (kit cte pres tapi .c2_take): kolikrat jsme vzali PLAY v 1x1 bez beziciho nasleho nahledu (Centre / Half na HDMI) */
 static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, ale s DUVODEM (PL1: jen „neni 1x3 LV s FIRE“) */
 {
     if (pl_ext() && !pl_hd_ok()) { snprintf(pl_why, sizeof(pl_why), "%s", !pl_hdmi ? "HDMI: player is LCD only" : "AV / HDMI 480p: player is LCD only"); return 0; }   /* HDMI H1: PLAY v LV ⇒ Canon prehravani; PH1: HDMI 1080 s pakou ano */
@@ -3675,7 +3675,7 @@ static void tapi_set_probe(const struct lvplay_tprobe *p) { pl_tprobe = p; }   /
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
     .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
-    .set_probe = tapi_set_probe, .menu = &pl_tmenu,
+    .set_probe = tapi_set_probe, .menu = &pl_tmenu, .c2_take = &pl_c2_take,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
 

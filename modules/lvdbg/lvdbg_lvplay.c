@@ -134,3 +134,8 @@ void lvdbg_lvplay_menu(void)   /* volano z lvdbg_init po menu lvdbg (stejne pora
     lp_items[7].priv = lp_m->snd; lp_items[8].priv = lp_m->loop; lp_items[10].priv = lp_m->osd;
     menu_add("Debug", lp_menu, COUNT(lp_menu));
 }
+int lvdbg_pl_c2_take(void)   /* PL-C2 citac prehravace (radek GD1 v lvdbg_lvfix.c); -1 = bez lvplay */
+{
+    const struct lvplay_tapi *t = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0;
+    return t && t->c2_take ? (int)*t->c2_take : -1;
+}
