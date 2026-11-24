@@ -6423,21 +6423,21 @@ static void c169_off(void)   /* patch pryc (FX40 duvod 7) ⇒ orez te2 zpet ⇒ 
 #define C169H_SHIFT (96u * 3808u)   /* T0: posun vstupu = 96 r. × roztec 1904 px (0x59400 B, zarovnani 32 B) */
 #define C169H_GATE  0x04370F00u     /* C0F04010 platna 1920×1080 (na (1,0) jen cilova sada; nativ 04370CA8 [M]) */
 #define C169H_NW    7
-static volatile int __attribute__((used, section(".data"))) c169h_cfg = 1;   /* paka (debug kit „3x3 16:9 on HDMI“): 0 VYP (= FX505), 1 T0, 2 T3 test; neuklada se; FX524: vychozi 1 (overeno FX507/509 [M]; drive po kazdem zapnuti 3x3 16:9 na HDMI = cely 3:2 — research_2026_11_07_hdmi_rest K1) */
-volatile uint32_t lvfix_c169h = 0;   /* export (lvplay): 1 T0 / 2 T3 = sada (1,0) zapsana a vlastnena ⇒ obraz HDMI = pas 16:9 pres celou obrazovku; 0 = nativ */
+static volatile int __attribute__((used, section(".data"))) c169h_cfg = 1;   /* paka (debug kit „3x3 16:9 on HDMI“): 0 VYP (= FX505), 1 T0; neuklada se; FX524: vychozi 1 (overeno FX507/509 [M]; drive po kazdem zapnuti 3x3 16:9 na HDMI = cely 3:2 — research_2026_11_07_hdmi_rest K1) */
+volatile uint32_t lvfix_c169h = 0;   /* export (lvplay): 1 T0 = sada (1,0) zapsana a vlastnena ⇒ obraz HDMI = pas 16:9 pres celou obrazovku; 0 = nativ */
 static volatile uint32_t c169h_own = 0, c169h_live = 0, c169h_livn = 0, c169h_dis = 0, c169h_wt0 = 0, c169h_nb = 0;
 static volatile uint32_t c169h_seen = 0, c169h_sub = 0, c169h_rb = 0, c169h_miss = 0, c169h_bad = 0, c169h_rest = 0, c169h_hookf = 0, c169h_bn = 0;
-static const uint16_t c169h_wt[C169H_NW][4] = {   /* { offset, nativ, T0, T3 } v poradi ZAPNUTI (navrat obracene) */
-    { 0xDCu,  150u,    0u,    0u },   /* x (per snimek): nativ 1620 na x 0 se vejde; zpet 150 az po nativni brane */
-    { 0x5Cu,  100u,    0u,  100u },   /* okno NV12 y: 0,0,1920,1080 ⊆ vystup inst1 1080 i 1280 r. */
-    { 0x08u, 1274u, 1080u, 1274u },   /* VIN */
-    { 0x1Cu,  637u,  640u,  637u },   /* inst1 V bypass 640/640 (citatel 640 = nativ) */
-    { 0xD0u,    0u,    0u,    3u },   /* topologie platna */
-    { 0x50u,   27u,   32u,   32u },   /* inst2 V bypass 32/32 */
-    { 0x48u,   27u,   32u,   32u } }; /* inst2 H bypass 32/32 — POSLEDNI */
+static const uint16_t c169h_wt[C169H_NW][3] = {   /* { offset, nativ, T0 } v poradi ZAPNUTI (navrat obracene) */
+    { 0xDCu,  150u,    0u },   /* x (per snimek): nativ 1620 na x 0 se vejde; zpet 150 az po nativni brane */
+    { 0x5Cu,  100u,    0u },   /* okno NV12 y: 0,0,1920,1080 ⊆ vystup inst1 1080 i 1280 r. */
+    { 0x08u, 1274u, 1080u },   /* VIN */
+    { 0x1Cu,  637u,  640u },   /* inst1 V bypass 640/640 (citatel 640 = nativ) */
+    { 0xD0u,    0u,    0u },   /* topologie platna */
+    { 0x50u,   27u,   32u },   /* inst2 V bypass 32/32 */
+    { 0x48u,   27u,   32u } }; /* inst2 H bypass 32/32 — POSLEDNI */
 static inline uint32_t c169h_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u) | 0x40000000u; }   /* radek (1,0), necachovany alias */
 static inline int c169h_row10(void) { return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == TE2_LCD_I && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u; }   /* EEKO bezi z (1,0) */
-static int c169h_is(uint32_t rw, uint32_t col)   /* slova tabulky = sloupec col (1 nativ, 2 T0, 3 T3); x se nativu nekontroluje (vraci h2y_tick) */
+static int c169h_is(uint32_t rw, uint32_t col)   /* slova tabulky = sloupec col (1 nativ, 2 T0); x se nativu nekontroluje (vraci h2y_tick) */
 {
     for (int k = col == 1u ? 1 : 0; k < C169H_NW; k++) if ((uint32_t)MEM(rw + c169h_wt[k][0]) != c169h_wt[k][col]) return 0;
     return 1;
@@ -6460,7 +6460,7 @@ static uint32_t c169h_can(void)   /* paka, HDMI 1080 bez AV, Crop mood → HDMI 
     return 1u;   /* T0 (volba T3 test odstranena) */
 }
 #define c169h_log(now, what) DIAG_LOG(LVFIX_LOG_C169H, (now), (uint32_t)(what), 0)   /* FL1 D6: radek = kit (c169h_log_k), produkt jen tap */
-static int c169h_on(uint32_t var)   /* prevzeti nativniho (1,0) ⇒ sada var (1 T0 / 2 T3) + read-back; 1 = ozbrojeno */
+static int c169h_on(uint32_t var)   /* prevzeti nativniho (1,0) ⇒ sada var (1 T0) + read-back; 1 = ozbrojeno */
 {
     const uint32_t rw = c169h_rw();
     c169h_seen++;
