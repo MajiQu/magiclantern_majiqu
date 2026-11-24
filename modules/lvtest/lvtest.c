@@ -1250,7 +1250,11 @@ static void lw_tick(uint32_t now, int eval)
  *  - mimo obdelnik (zvetseny o 4 px) a mimo listy: pocet 03 = „Dim mimo obraz“ (regrese BAR1); 02 = cerne pruhy BAR1 jen INFO.
  * Verdikt okna: od BM_GRACE ms okna uvnitr > 5 promile mrizky ⇒ CHYBA, Dim mimo > 0 ⇒ CHYBA (F_BMP); v rozjezdu jen INFO. Bez obdelniku = nehodnoceno.
  * Pri 1. CHYBE okna snimek BMP 360×240 (kazdy 2. px oblasti 720×480, 8 b index palety) ML/LOGS/<T>R<r>S<s>B.BM8 (max BM_SNAPMAX za beh) + snimek M (YUV).
+ * INFO (LCD): cerna 02 mimo obdelnik nad SVETLYM pixelem zobrazovaneho YUV (Y >= BM_YLIT) — nezavisla noha tam, kde obdelnik neni z lvfix (Centre, X0 Centre,
+ * OG2 5.8K / 5.7K 1.53, 3x3, 720p, OFF: obdelnik = geometrie RAW = tytez data, podle kterych cropmarks kresli ⇒ kontrola „uvnitr“ je tam z principu slepa).
+ * Nenulove = cerna pres obraz Canonu mimo zaznam (3x3 16:9 39 zamerne) NEBO pres zaznamovany obraz (riziko BAR1) — rozlisi oko + snimek, proto jen INFO.
  * Jen cteni; lvfix_gd_rect pri kazdem volani pricita sve diag citace (gd1_rq / gd1_rok / hf2_src) — rozdil v BOOTFIX GD1 = volani lvtest, ne zmena chovani. */
+#define BM_YLIT 40u
 #define BM_GRID 8
 #define BM_MS 200u
 #define BM_GRACE 1500u
@@ -1265,7 +1269,7 @@ extern int kib_cropmarks_cfg(void);                                             
 static uint32_t bm_t0 = 0, bm_tl = 0, bm_n = 0, bm_ne = 0, bm_nnr = 0, bm_noff = 0, bm_lockf = 0;   /* okno: start, posledni vzorek, vzorku / po rozjezdu / bez obdelniku / BMP vyp / zamek */
 static int bm_src = 0, bm_rx = 0, bm_ry = 0, bm_rw = 0, bm_rh = 0, bm_cok = 0, bm_cx1 = 0, bm_cx2 = 0, bm_cy1 = 0, bm_cy2 = 0, bm_top = -1, bm_bot = -1;
 static uint32_t bm_gin = 0, bm_gout = 0, bm_in_max = 0, bm_in_gmax = 1, bm_in_tmax = 0, bm_in_emax = 0, bm_in_egmax = 1, bm_in_last = 0, bm_in_bad = 0;
-static uint32_t bm_dim_max = 0, bm_dim_tmax = 0, bm_dim_last = 0, bm_dim_bad = 0, bm_blk_last = 0;
+static uint32_t bm_dim_max = 0, bm_dim_tmax = 0, bm_dim_last = 0, bm_dim_bad = 0, bm_blk_last = 0, bm_lit_last = 0, bm_lit_max = 0;
 static int bm_bx0 = 0, bm_by0 = 0, bm_bx1 = 0, bm_by1 = 0, bm_snaps = 0; static uint8_t *bm_snap = 0;
 static int bm_lk[8] = { -1 };   /* posledni plne zalogovany obdelnik (src x y w h cfg GD vystup) — ciste okno beze zmeny = 1 kratky radek „BMP1 OK“ */
 static uint32_t ag_bmw = 0, ag_bmev = 0, ag_bmin = 0, ag_bmdim = 0, ag_bmpm = 0, ag_bmpms = 0, ag_bmsn = 0;   /* souhrn behu (verdikt) */
@@ -1279,7 +1283,7 @@ static uint32_t x5h_t0 = 0, x5h_tr = 0, x5h_v[4], x5h_tc[4];   /* zacatek stavu,
 static void bm_reset(uint32_t now)
 {
     bm_t0 = now; bm_tl = 0; bm_n = bm_ne = bm_nnr = bm_noff = bm_lockf = 0; bm_src = 0; bm_cok = 0; bm_gin = bm_gout = 0;
-    bm_in_max = bm_in_tmax = bm_in_emax = bm_in_last = bm_in_bad = 0; bm_in_gmax = bm_in_egmax = 1; bm_dim_max = bm_dim_tmax = bm_dim_last = bm_dim_bad = bm_blk_last = 0;
+    bm_in_max = bm_in_tmax = bm_in_emax = bm_in_last = bm_in_bad = 0; bm_in_gmax = bm_in_egmax = 1; bm_dim_max = bm_dim_tmax = bm_dim_last = bm_dim_bad = bm_blk_last = bm_lit_last = bm_lit_max = 0;
     bm_bx0 = bm_by0 = bm_bx1 = bm_by1 = 0;
     if (bm_snap) { free(bm_snap); bm_snap = 0; }
 }
@@ -1300,7 +1304,8 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
     if (!bmp_is_on()) { bm_noff++; return; }   /* Clear overlays / powersave: BMP se nezobrazuje ⇒ nic nezakryva */
     const int ext = hdmi_code >= 5, X0 = ext ? BMP_W_MINUS : 0, X1 = ext ? BMP_W_PLUS : 720, Y0 = ext ? BMP_H_MINUS : 0, Y1 = ext ? BMP_H_PLUS : 480;
     const int ix0 = rx + 4, ix1 = rx + rw - 4, iy0 = ry + 4, iy1 = ry + rh - 4, ox0 = rx - 4, ox1 = rx + rw + 4, oy0 = ry - 4, oy1 = ry + rh + 4;
-    uint32_t gin = 0, gout = 0, cin = 0, cdim = 0, cblk = 0; int bx0 = 9999, by0 = 9999, bx1 = -9999, by1 = -9999;
+    uint32_t gin = 0, gout = 0, cin = 0, cdim = 0, cblk = 0, clit = 0; int bx0 = 9999, by0 = 9999, bx1 = -9999, by1 = -9999;
+    const uint32_t ya = ext ? 0u : disp_addr(); const volatile uint32_t *yp = (ya && display_is_on()) ? (const volatile uint32_t *)(ya | 0x40000000u) : 0;   /* LCD 720x480 UYVY = BMP 1:1 */
     if (!bmp_lock || AcquireRecursiveLock(bmp_lock, BM_LOCK_MS)) { bm_lockf++; return; }
     const uint8_t *b = bmp_vram_real();
     if (b) for (int y = Y0 + BM_GRID / 2; y < Y1; y += BM_GRID) {
@@ -1311,7 +1316,8 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
         for (int x = X0 + BM_GRID / 2; x < X1; x += BM_GRID) {
             const uint8_t c = b[x + y * BMPPITCH];
             if (yin && x >= ix0 && x < ix1) { gin++; if (c == COLOR_BLACK || c == COLOR_TRANSPARENT_BLACK) { cin++; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; } }
-            else if (yout || x < ox0 || x >= ox1) { gout++; if (c == COLOR_TRANSPARENT_BLACK) cdim++; else if (c == COLOR_BLACK) cblk++; }
+            else if (yout || x < ox0 || x >= ox1) { gout++; if (c == COLOR_TRANSPARENT_BLACK) cdim++;
+                else if (c == COLOR_BLACK) { cblk++; if (yp) { const uint32_t w = yp[(uint32_t)y * 360u + ((uint32_t)x >> 1)]; if (((x & 1) ? (w >> 24) : ((w >> 8) & 0xFFu)) >= BM_YLIT) clit++; } } }
         }
     }
     const int bad = ev && ((cin * 200u > gin && gin) || cdim);
@@ -1319,7 +1325,7 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
         for (uint32_t j = 0; j < BM_SH; j++) for (uint32_t i = 0; i < BM_SW; i++) bm_snap[j * BM_SW + i] = b[(int)(2u * i) + (int)(2u * j) * BMPPITCH];
     ReleaseRecursiveLock(bmp_lock);
     if (!b) { bm_lockf++; return; }
-    bm_n++; bm_gin = gin; bm_gout = gout; bm_in_last = cin; bm_dim_last = cdim; bm_blk_last = cblk;
+    bm_n++; bm_gin = gin; bm_gout = gout; bm_in_last = cin; bm_dim_last = cdim; bm_blk_last = cblk; bm_lit_last = clit; if (ev && clit > bm_lit_max) bm_lit_max = clit;
     if (cin * 1000u / (gin ? gin : 1u) >= bm_in_max * 1000u / bm_in_gmax && (cin || !bm_in_max)) { bm_in_max = cin; bm_in_gmax = gin ? gin : 1u; bm_in_tmax = dt; if (cin) { bm_bx0 = bx0; bm_by0 = by0; bm_bx1 = bx1; bm_by1 = by1; } }
     if (cdim > bm_dim_max) { bm_dim_max = cdim; bm_dim_tmax = dt; }
     if (ev) { bm_ne++; if (cin * 1000u / (gin ? gin : 1u) > bm_in_emax * 1000u / bm_in_egmax) { bm_in_emax = cin; bm_in_egmax = gin ? gin : 1u; }
@@ -1337,8 +1343,8 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
     {   const int k[8] = { bm_src, bm_rx, bm_ry, bm_rw, bm_rh, kib_cropmarks_cfg(), get_global_draw() ? 1 : 0, hdmi_code };
         int same = 1; for (int j = 0; j < 8; j++) if (k[j] != bm_lk[j]) same = 0;
         if (same && !bad && !bm_in_max && !bm_dim_max && bm_ne && !bm_nnr && !bm_noff && !bm_lockf && !ext) {   /* ciste okno, obdelnik jako minule ⇒ 1 radek (log brany) */
-            t0_log("   BMP1 OK: vzorku %d (po rozjezdu %d) | obdelnik %s x %d y %d w %d h %d (beze zmeny) | uvnitr 0 z %d, mimo Dim 0 z %d, cerna 02 %d\n", (int)bm_n, (int)bm_ne,
-                   sn[bm_src < 3 ? bm_src : 0], bm_rx, bm_ry, bm_rw, bm_rh, (int)bm_gin, (int)bm_gout, (int)bm_blk_last);
+            t0_log("   BMP1 OK: vzorku %d (po rozjezdu %d) | obdelnik %s x %d y %d w %d h %d (beze zmeny) | uvnitr 0 z %d, mimo Dim 0 z %d, cerna 02 %d (pres svetly YUV %d, max %d)\n", (int)bm_n, (int)bm_ne,
+                   sn[bm_src < 3 ? bm_src : 0], bm_rx, bm_ry, bm_rw, bm_rh, (int)bm_gin, (int)bm_gout, (int)bm_blk_last, (int)bm_lit_last, (int)bm_lit_max);
             return 0; }
         for (int j = 0; j < 8; j++) bm_lk[j] = k[j]; }
     t0_log("   BMP1 okno %d ms: vzorku %d (po rozjezdu %d ms: %d, bez obdelniku %d, BMP vyp %d, zamek / buffer %d) | obdelnik %s x %d y %d w %d h %d | cropmarks %s %d..%d x %d..%d cfg %x | GD %s listy %d / %d | vystup %s (hdmi_code %d) os %d,%d %dx%d\n",
@@ -1348,9 +1354,9 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
     const char *v = !bm_ne ? (bm_nnr ? "NEHODNOCENO (bez obdelniku zaznamu)" : "NEHODNOCENO (bez vzorku po rozjezdu)")
                   : (bm_in_bad && bm_dim_bad) ? "CHYBA: overlay pres obraz + Dim mimo obraz" : bm_in_bad ? "CHYBA: overlay pres obraz" : bm_dim_bad ? "CHYBA: Dim mimo obraz"
                   : (bm_in_max || bm_dim_max) ? "OK (v rozjezdu INFO)" : "OK";
-    t0_log("   BMP1 vysledek: uvnitr 02+03 max %d z %d (%d promile) v +%d ms, po rozjezdu max %d promile, posledni %d z %d, vzorku nad 5 promile %d, bbox %d,%d..%d,%d | mimo Dim 03 max %d v +%d ms, posledni %d z %d, vzorku nad 0 %d | mimo cerna 02 posledni %d ⇒ %s\n",
+    t0_log("   BMP1 vysledek: uvnitr 02+03 max %d z %d (%d promile) v +%d ms, po rozjezdu max %d promile, posledni %d z %d, vzorku nad 5 promile %d, bbox %d,%d..%d,%d | mimo Dim 03 max %d v +%d ms, posledni %d z %d, vzorku nad 0 %d | mimo cerna 02 posledni %d (pres svetly YUV %d, max %d) ⇒ %s\n",
            (int)bm_in_max, (int)bm_in_gmax, (int)(bm_in_max * 1000u / bm_in_gmax), (int)bm_in_tmax, (int)(bm_in_emax * 1000u / bm_in_egmax), (int)bm_in_last, (int)bm_gin, (int)bm_in_bad,
-           bm_bx0, bm_by0, bm_bx1, bm_by1, (int)bm_dim_max, (int)bm_dim_tmax, (int)bm_dim_last, (int)bm_gout, (int)bm_dim_bad, (int)bm_blk_last, v);
+           bm_bx0, bm_by0, bm_bx1, bm_by1, (int)bm_dim_max, (int)bm_dim_tmax, (int)bm_dim_last, (int)bm_gout, (int)bm_dim_bad, (int)bm_blk_last, (int)bm_lit_last, (int)bm_lit_max, v);
     if (bm_snap) {
         if (!LF || LF->fio_ok()) { char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sR%dS%dB.BM8", snap_pfx(), round_i + 1, step_i + 1);
             FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, bm_snap, BM_SW * BM_SH); FIO_CloseFile(f); bm_snaps++; ag_bmsn++; t0_log("   BMP1 snimek %s (360x240, index palety, kazdy 2. px z 720x480)\n", fn); } }
