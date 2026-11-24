@@ -1873,11 +1873,7 @@ extern int __attribute__((weak)) lvplay_takes_play(void);
 #define A1A_STOP 3u
 #define A1A_FAULT 4u
 static volatile uint32_t a1a_st = 0, a1a_kreq = 0, a1a_tk = 0, a1a_kkey = 0, a1a_why = 0, a1a_non = 0, a1a_nstop = 0, a1a_nkill = 0, a1a_nrec = 0;
-/* CZ4 (17.10., user FX204: „pink noise preskakuje s pink tintem a obcas zelena“ ve 3.5K): test 1 promenne na sezeni a1 ve 3.5K (crop_rec „3.5K test“):
- * 0 Canon = FX204 (P+H, V-tabulka = kopie Canonu), 1 Zero = P+H s NULOVOU V-tabulkou (H_HIV: nativni 3.5K ma HIV 08180 0x80000000 = vyp, 3.3K 1 [M M0]; ruzovy sum = profil HIV [M B1511]),
- * 2 Off = bez P+H (odbocka 0x10, RAW pred HIV), 3 Row+1 = jako Canon, ale r0 −74 (H_PAR: faze Bayer po radcich). Zmena ⇒ nove sezeni (duvod 4096). */
-extern volatile int __attribute__((weak)) crop_x5_hiv;
-static volatile uint32_t a1a_hv = 0, a1a_s8180 = 0, a1a_s8180n = 0;   /* a1a_kreq/tk/kkey: lvfix_keypress (jen priznaky) */
+static volatile uint32_t a1a_s8180 = 0, a1a_s8180n = 0;   /* a1a_kreq/tk/kkey: lvfix_keypress (jen priznaky); CZ4 test 3.5K (crop_x5_hiv) pryc v UK24 — crop_rec ho od CZ4 nedefinoval */
 static volatile uint32_t a1s_req = 0, a1s_ok = 0, a1s_wmiss = 0, a1s_rb0 = 0, a1s_rb1 = 0, a1s_end = 0, a1s_tarm = 0, a1s_tl = 0, a1s_te = 0, a1s_dl = 0;
 static volatile uint32_t e2_rdab = 0, a1_late = 0, a1_latemax = 0;   /* FX166: RD jeste bezi pri STOP (abort) / latch > 3,5 ms po STOP x5 */
 /* R4a (17.10., research_2026_10_17_nahled_za_rec §5, recon MIMO REC): RD a1 jen v kazdem k-tem snimku (Half 1637 / Full O4 1639) — co ukaze LCD ve snimku bez RD
@@ -9401,11 +9397,10 @@ static void a1a_begin(uint32_t now)
     for (int q = 0; q < 4; q++) o4_c4n[q / 2][q % 2] = 0;
     for (int q = 0; q < 7; q++) o4_rb[q] = 0;
     x5_cur_t = 2u; x5cp_n = 0; x5cp_to = 0; x5cp_skip = 0; x5cp_fail = 0; x5cp_stale = 0; x5cp_min = 0xFFFFFFFFu; x5cp_max = 0; x5cp_last = 0; x5cp_lk_max = 0;
-    a1a_hv = (X5_35(x5a1_wt) && &crop_x5_hiv && crop_x5_hiv >= 0 && crop_x5_hiv <= 3) ? (uint32_t)crop_x5_hiv : 0u;   /* CZ4 */
     a1a_s8180 = 0; a1a_s8180n = 0;
-    int hp = (a1h_on || a1a_hv == 2u) ? -9 : a1h_prep(a1a_hv == 1u ? 3u : 1u, (x5a1_wt == 1905u || x5a1_wt == 1909u || x5a1_wt == 1907u) ? A1H_NUHD : (x5a1_wt == 1545u || x5a1_wt == 1549u || x5a1_wt == 1547u) ? A1H_N3K : X5_4K(x5a1_wt) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* X0F1: + X0 */   /* vlastni V-tabulka H (1733 r. / CZ1 3.5K 1789 r.) jen kdyz ji hak sed prave nepouziva */
+    int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u || x5a1_wt == 1909u || x5a1_wt == 1907u) ? A1H_NUHD : (x5a1_wt == 1545u || x5a1_wt == 1549u || x5a1_wt == 1547u) ? A1H_N3K : X5_4K(x5a1_wt) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* X0F1: + X0 */   /* vlastni V-tabulka H (1733 r. / CZ1 3.5K 1789 r.) jen kdyz ji hak sed prave nepouziva */
     a1a_hp = (uint32_t)hp; a1a_jok = hp == 0 ? 1u : 0u;
-    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : X5_X0(x5a1_wt) ? o4p_of(x5a1_wt)->st : (x5a1_wt == 1643u || x5a1_wt == 1803u) ? 5u : (x5a1_wt == 1649u) ? 9u : 3u; c.r0 = (x5a1_wt == 1637u) ? 267 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : (X5_X0(x5a1_wt) || X5_X0H(x5a1_wt)) ? x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0) : (x5a1_wt == 1795u || x5a1_wt == 1799u) ? (a1a_hv == 3u ? -74 : -75) : -69;   /* X0F5: X0 r0 = zaklad x0_r0 (4K vlastni: 2025 −157, 2029 −329, 2027 105) − OB posun */   /* X0F4: X0 Half r0 117 / 237 (krok 3, DEV 0 <-> senzor 252 / 372 = DEV blok na stred zaznamu; half/HALF.md) */   /* FX191: 2K krok 1, r0 349 (DEV 0 ↔ RAW 394); CZ1 3.5K −75 (DEV 0 ↔ RAW 60 = r0 + 45·3 [O]) */ c.v1 = 1u; c.g8 = (x5a1_wt == 1636u || X5_HALF(x5a1_wt) || x5_o4(x5a1_wt) || x5a1_wt == 1641u) ? 0u : 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* plocha prepro 3744 × a1h_n: 3.3K 0x06C403A7, CZ1 3.5K 0x06FC03A7 */ c.h = a1a_jok ? (a1a_hv == 1u ? 3u : 1u) : 0u;   /* CZ4: 3 = nulova tabulka (a1p_ph chce a1h_mode == a1_h) */ c.p1s = 1u;
+    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : X5_X0(x5a1_wt) ? o4p_of(x5a1_wt)->st : (x5a1_wt == 1643u || x5a1_wt == 1803u) ? 5u : (x5a1_wt == 1649u) ? 9u : 3u; c.r0 = (x5a1_wt == 1637u) ? 267 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : (X5_X0(x5a1_wt) || X5_X0H(x5a1_wt)) ? x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0) : (x5a1_wt == 1795u || x5a1_wt == 1799u) ? -75 : -69;   /* X0F5: X0 r0 = zaklad x0_r0 (4K vlastni: 2025 −157, 2029 −329, 2027 105) − OB posun */   /* X0F4: X0 Half r0 117 / 237 (krok 3, DEV 0 <-> senzor 252 / 372 = DEV blok na stred zaznamu; half/HALF.md) */   /* FX191: 2K krok 1, r0 349 (DEV 0 ↔ RAW 394); CZ1 3.5K −75 (DEV 0 ↔ RAW 60 = r0 + 45·3 [O]) */ c.v1 = 1u; c.g8 = (x5a1_wt == 1636u || X5_HALF(x5a1_wt) || x5_o4(x5a1_wt) || x5a1_wt == 1641u) ? 0u : 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* plocha prepro 3744 × a1h_n: 3.3K 0x06C403A7, CZ1 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
     a1s_reset(); a1h_reset(); a1p_bad = 0;
     a1a_al0 = a1a_alloc();
     if (&crop_a1_live) crop_a1_live = 1;   /* PRED zbrojenim: crop_rec pred restartem LV ceka na 0 */
@@ -10089,7 +10084,6 @@ static void a1a_tick(uint32_t now)
             if (!a1a_tf && e3_done) a1a_tf = now;
             uint32_t w = ((gui_menu_shown() && !(&crop_menu_run && crop_menu_run)) ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u)   /* PLAY1 */
                        | ((x5_o4(x5a1_wt) && o4_cur == 1u && o4_unf >= 24u) ? 2048u : 0u)   /* FX185: R1 RD 24× nedojel (DC1 D3 varovani) ⇒ STOP, dalsi sezeni jen R2 */
-                       | ((X5_35(x5a1_wt) && &crop_x5_hiv && (uint32_t)crop_x5_hiv != a1a_hv) ? 4096u : 0u)   /* CZ4: jina varianta testu ⇒ nove sezeni */
                        | ((r0_hold && !r5_keep) ? 8192u : 0u)   /* R0: PREPARING klipu ⇒ a1 dolu pred raw_update_params mlv_lite (FX232: s R5 ne) */
                        | (a0_swreq ? 16384u : 0u);   /* FX222 A0: konec 10 s sezeni A/B3 ⇒ restart v druhem rezimu */
             if (w & 2048u) o4_r1bad = 1u;
@@ -10099,7 +10093,7 @@ static void a1a_tick(uint32_t now)
             else if (a1t_dump && !a1t_dumped && x5a1_wt == 1636u && e3_done >= 240u && x5_cur_t <= 1u) { a1t_dumped = 1; a1t_dump_file(); }   /* FX172: 1× za zapnuti */
             else if (h1d_on && !h1d_done && x5a1_wt == 1637u && e3_done >= 240u) { h1d_done = 1; h1d_dump(); }   /* FX183 recon: 1× za zapnuti */
             else if (o4_dump && !o4_dumped && x5a1_wt == 1639u && e3_done >= 240u && x5_cur_t == 0u) { o4_dumped = 1; o4_dump_file(); }   /* FX185: 1× za zapnuti */
-            else if (cz_dump && (x5a1_wt == 1795u || x5a1_wt == 1799u || x5a1_wt == 1635u || x5a1_wt == 1639u) && e3_done >= 240u && !(cz_dumped & cz_bit(x5a1_wt, a1a_hv))) { cz_dumped |= cz_bit(x5a1_wt, a1a_hv); cz_lcd_dump(x5a1_wt, a1a_hv); }   /* CZ3/CZ4: 1× na sadu a variantu; CZ5: + 3.3K reference */
+            else if (cz_dump && (x5a1_wt == 1795u || x5a1_wt == 1799u || x5a1_wt == 1635u || x5a1_wt == 1639u) && e3_done >= 240u && !(cz_dumped & cz_bit(x5a1_wt, 0u))) { cz_dumped |= cz_bit(x5a1_wt, 0u); cz_lcd_dump(x5a1_wt, 0u); }   /* CZ3/CZ4: 1× na sadu a variantu; CZ5: + 3.3K reference */
             else if ((x5_o4(x5a1_wt) || x5a1_wt == 1641u) && !o4_midl && e3_done >= 720u) { o4_midl = 1; DIAG_EV(LVFIX_EV_O4LOG, now); }   /* FX188: radky O4 po 30 s (i kdyz se vypne bez STOPu) */
             else if (o4_evp < o4_evn && o4_evp < 12u) { DIAG_EV(LVFIX_EV_O4EV | (int)(o4_evp << 16), now); o4_evp++; }   /* FX190: vadny snimek hned do logu */
         }

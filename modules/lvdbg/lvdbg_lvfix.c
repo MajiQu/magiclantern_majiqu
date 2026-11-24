@@ -1475,7 +1475,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R1 te2 kopie bad %d red %d kopie %x pooly pred %d/7 rb %d/7 diff %d pokusu %d", (int)r1_bad, (int)r1_red, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_try);
     r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d | CZ12 3.5K Centre/Fast/Full cteni -%d r.", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on, &crop_cz_cut ? (int)crop_cz_cut : -1);
-    r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
+    r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek on %d | A0 druhe dvere (conn0 UNPACK24 / IN-B) on %d", (int)r4a_on, (int)a0_on);
     r += snprintf(b + r, n - r, " | FX236 R5 O4 za REC (ochrana ch4 pred slurpem, RD az po slurpu %d, conn 1 jen bez TTL, RD ne z psaneho bufferu, osa REC; engio hak i za REC; Full 1639: a1 pres REC, RAW REC rezim, RD prvni, kopie 0x1D/0x21) on %d kopie %d crop_rec a1rec %d mlv_lite a38 %d | FX272 abort ch4 po cekani za REC %d", 0, 1, 1, &crop_x5_a1rec ? 1 : 0, &mlvl_a38[0] != 0 ? 1 : 0, 1);
@@ -2007,7 +2007,7 @@ static void dbg_osd_step(uint32_t now)
     const ht_t *e = &ht[(ht_n - 1u) % HT_N]; int f = FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK);
     bmp_printf(f, 8, 34, "%s%s a%d | sw %d full %d lcd %d | fz %d   ", lvfix_on ? "1x3" : "nat", eeko_crop_on ? " crop" : "", (int)pset_armed,
                e->sw, e->full, e->lcd, e->fz);
-    bmp_printf(f, 8, 48, "SSLT hang %d s13 %d s14 %d | he %d dl %d | lat n %d max %d us %s   ", (int)fx44_ep, e->s13, e->s14, e->he, e->dl, (int)lat_n, (int)lat_smax, lat_task);
+    bmp_printf(f, 8, 48, "SSLT hang %d s13 %d s14 %d | lat n %d max %d us %s   ", (int)fx44_ep, e->s13, e->s14, (int)lat_n, (int)lat_smax, lat_task);
     if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | ch4 busy %d/%d ab %d fail %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to);
     lat_smax = 0;
 }

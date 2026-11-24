@@ -188,7 +188,6 @@ extern int __attribute__((weak)) lvplay_takes_play(void);
 #define A1A_ON 2u
 #define A1A_STOP 3u
 #define A1A_FAULT 4u
-extern volatile int __attribute__((weak)) crop_x5_hiv;
 #define V1_N 400u
 typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;
 typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
@@ -249,6 +248,8 @@ extern void AbortEDmac(unsigned int channel);
 typedef struct { uint32_t n, canon, hk; uint32_t b[WL_N], t[WL_N], d[WL_N]; } wl_t;
 #define PYR_REP_MAX 3u
 #define PYR_BAD_SEC 3u
+#define K4_N 12u
+#define K4_Z 2u
 #define FX42_N 48
 typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb, w7, r7, wp, rp; } fx42_e;
 extern void edmac_raw_slurp(void *dst, int w, int h);
@@ -489,6 +490,8 @@ extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
 extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
 extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
 #define HF2_RN 6u
+extern volatile int __attribute__((weak)) lvinfo_zoom_hide;
+extern void __attribute__((weak)) lvinfo_zoom_clear(void);
 typedef struct { int a, b, h3, hi; } p25p_t;
 typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y_2, ysize_raw, y_mul; } dec_args_t;
 #define DEC_SETUP   ((void (*)(dec_args_t *, void (*)(int *), void (*)(int *), int *, int *))0xFF3D3F04u)
@@ -506,11 +509,11 @@ typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y
 extern int mlvl_rec_state(void) __attribute__((weak));
 #define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
 #define KY_G 0x1D   /* sedy podtitul */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_N };
+enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
 extern int lvplay_busy(void) __attribute__((weak));
 #define HT_N 30
-typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; uint8_t he, dl; } ht_t;
+typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;
 extern int efic_temp;
 extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 #define TSR_N 256
@@ -537,6 +540,8 @@ extern int __attribute__((weak)) crop_mood_play_now(void);
 #define X0_NV 64u
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG2_NLOG 24u
+#define OG2_CALM_MENU 300
+#define OG2_RDROWS 1350
 #define OG5_PMIN  160000u   /* us: nejkratsi perioda STOP→STOP s nahledem za REC (6 fps 166 800) */
 #define OG5_PMAX  260000u   /* us: nejdelsi (5 fps 200 200; jinak mereni periody neplatne) */
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */

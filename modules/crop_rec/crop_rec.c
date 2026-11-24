@@ -1650,7 +1650,7 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
  * ⇒ zapis jednou za hak engio_write (pred listem; Canon zapisy listu az po haku ⇒ konecny stav registru stejny, vzor L1 [M FX157 ABA]).
  * CZ1 (16.11.): jedine chovani (paka crop_l2 a zalozni per-par vetev testeru ABA pryc — archiv diag-archiv-2026-11-16). */
 /* FX469 L4/L5 (01.11., vzor L3 [M FX467: H −0,32 ms]): zapis jen kdyz se stin (shamem_read, RAM) lisi od cile — kazdy EngDrvOutLV = MMIO cteni C0400008 + zapis + lvfix hak (~4,7 us).
- * L4 = crop_0815c (mimo REC, u KAZDEHO engio seznamu, vsechny presety); L5 = crop_pblk (za REC 1x3 nizke bity). [RC5: prepinac crop_lazy2 odstranen, vzdy lazy] Test A/B FX469: crop_lazy2 (lvtest „1x3 tune“). */
+ * L4 = crop_0815c (mimo REC, u KAZDEHO engio seznamu, vsechny presety); L5 = crop_pblk (za REC 1x3 nizke bity). [RC5: prepinac crop_lazy2 odstranen, vzdy lazy] */
 /* RC5: rozhodnuto [M FX469 A/B 01.11. „1x3 tune“: paka 1 okno STOP→START 1x3 2814 us (115 s) vs 0 3027 us (173 s) = −213 us, CHYBA 0 vs 1 (-3 ×2 12 b), skip 98 %] ⇒ vzdy lazy. */
 volatile int crop_lz_skip = 0, crop_lz_wr = 0;
 static inline void lz_out(uint32_t reg, uint32_t val)
