@@ -7930,8 +7930,8 @@ static void a1a_end(uint32_t now, uint32_t kill)   /* from a task: after the hoo
 #define a1a_log_on(now) DIAG_LOG(LVFIX_LOG_A1ALON, (now), 0, 0)   /* the line is formatted by the kit (a1a_log_on_k), the product only taps */
 /* The live phase 1636 (start of an LV session, before a1 kicks in) writes only the left half (measured: left part live,
  * right part noise) => the right half of both output buffers (DEVA/DEVB + 0x2000 + 3264 B, 608 rows of 3264 B, pitch 6528)
- * is filled BLACK (UYVY Y 16, U/V 128). CPU write to uncached memory (~4 MB), from rl_task, only in 1636 outside a1. */
-static void a1t_fill_blk(void)   /* black frame for the LCD in the live phase (UYVY Y 16, U/V 128), ~4 MB uncached, from rl_task; nobody else uses the area in 3.3K */
+ * is cleared to 0x00000000 words. CPU write to uncached memory (~4 MB), from rl_task, only in 1636 outside a1. */
+static void a1t_fill_blk(void)   /* black frame for the LCD in the live phase (0x00000000 words), ~4 MB uncached, from rl_task; nobody else uses the area in 3.3K */
 {
     volatile uint32_t *p = (volatile uint32_t *)(a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK);   /* 2K: own location */
     const uint32_t hz_t0 = (uint32_t)get_us_clock(); hz_ev(HZE_FILL0, (uint32_t)lv_dispsize);   /* event: fill in the middle of a transition? */
