@@ -66,14 +66,33 @@ Structures only grow at the end. The direction of dependencies never reverses.
   (tick, engio, register lists, STOP/START lists, log events), read-only state table, configuration list,
   `fio_ok()` as the only card-write gate, an optional memory pool that exists only when a kit asks for it.
   Callback rules are in the header: no MMIO and no waiting in the engio tap, never called after the power switch.
-  `TODO(F)`: diag interface v3 (reduced tap set and state table) replaces v2 before v1.0.
+  Version 3 (`LVFIX_DIAG_VER 3`) contains:
+  * hooks a client attaches with `attach(slot, hooks)` (slot 0 = lvdbg, slot 1 = lvtest): `tick` (rl_task, ~10/s),
+    `engio` / `edo` / `rov` (register writes outside REC, RAM only), `init` (diag pool request, slot 0), `ev`
+    (log events `LVFIX_EV_*`), `stop` / `win` / `start` (STOP and START lists, hot path, RAM only), `ev2` (event with an
+    argument, RAM only) and `log` (one log line from a product function: `kind` + 3 arguments, the kit formats the text);
+  * read-only data: `build_id`, event counters `tev` (`LT_*`), hook call counts `hk`, the per-second live view record
+    `lv_sec` (last 30 s), the configuration list `cfg`, the generated state table `dst` with its hash, and `tel`
+    (counters used by the test module);
+  * actions: `fio_ok()` (the only card-write gate), `mem()` (diag pool, exists only when a kit asks for it) and
+    `inject(kind, ms)` (test intervention, only from the `tick` hook; `LVFIX_INJ_D1` = preview watchdog sees a stalled
+    develop for `ms`).
+  In lvfix every tap is a macro (`DIAG_EV`, `DIAG_STOP`, `DIAG_WIN`, `DIAG_START`, `DIAG_EV2`, `DIAG_LOG`) that loads one
+  pointer and calls it only when a kit is attached; the tap itself formats nothing and reads no MMIO or clock.
+  `DIAG_LOG` kinds carry a sub-kind in bits 8..15 (`LVFIX_LOG_x | k << 8`); the kit dispatches on `kind & 0xFF`.
+  Without a kit no tap is called, nothing is allocated, no file is written and no menu item exists.
 * **`lvplay_tapi.h`** - `lvplay_get_tapi(LVPLAY_TAPI_VER)`: lvplay -> test module. Actions are exactly the user's
   actions (play the selected clip, next clip, exit), state is read-only. Without a test module nothing is called.
 * **crop_rec / mlv_lite exports** - a few read-only globals (current preset, record size, bit depth) declared weak by
   their readers. `TODO(F)`: list them here once the F cleanup has settled the set.
 * **Generated state table** (`lvfix_dst.*`) - the table of lvfix state that the kit may read is generated from the
   lvfix source together with a hash; product and kit must come from the same source, so deploy and test always the
-  whole module set, never a single module. `TODO(F)`: document the generator once it is in this repository.
+  whole module set, never a single module. The generator is `modules/lvdbg/kitgen/kitgen.py` (see its README):
+  `gen` rebuilds the table, the kit declarations and the inline copies from the lvfix source (run after every lvfix
+  change that touches declarations; running it twice must give no change), `prune` drops names the kit no longer
+  reads, and `move F1,F2` moves diagnostic functions with their closure (functions and data used only by them) from
+  lvfix into `lvdbg_lvfix.c`, replacing the call in lvfix by a tap. A move is checked with `--dry` first: it lists
+  data the moved code writes that lvfix keeps (must be read only by the kit) and callers outside the moved set.
 
 ## 4. Safety rules
 
@@ -181,5 +200,35 @@ in this repository.
 
 ## 8. Telemetry kept in the product
 
-`TODO(F)`: table of the counters and state that remain in the product modules after the F cleanup, who reads them
-and why they are not in the kit.
+Rule: a counter or state variable stays in a product module only if the product itself reads it, or if the test
+module, a log checker or the release gate needs it and it cannot be produced in the kit from the taps. Everything
+else is either in the kit or deleted (a variable that is only written is deleted, not kept "for later").
+
+**lvfix exports read by other product modules** (weak on the reader side, the product works without them):
+
+| export | reader | purpose |
+|---|---|---|
+| `lvfix_pwr_ev` | crop_rec, mlv_lite, ui, lvtest | mirror of the first power-switch event: no card write, no hook work after it |
+| `lvfix_ext`, `lvfix_h2`, `lvfix_out_lcd` | crop_rec, lvplay, ui | external output state (HDMI / AV / hot plug), HDMI with the 1x3 preview |
+| `lvfix_c169`, `lvfix_c169_ok`, `lvfix_c169h` | crop_rec, lvplay | 16:9 LCD / HDMI preview window prepared and allowed |
+| `lvfix_te2m`, `lvfix_te2w`, `lvfix_te2rec`, `lvfix_ctl_n` | crop_rec | handshakes before a live view restart (preview tables ready, control loop ran) |
+| `lvfix_x5h`, `lvfix_x5h_ok` | lvplay, crop_rec | 1x1 preview / player allowed on HDMI for the running preset |
+| `lvfix_zb_ph`, `lvfix_zb_wait_x1` | crop_rec | zoom bounce phases and the x1 wait gate |
+| `lvfix_a1_active`, `lvfix_ld_ok`, `lvfix_og_rdspan`, `lvfix_raw_partial`, `lvfix_native_preview`, `lvfix_gd_rect` | mlv_lite | recording must not overlap the 1x1 preview read; full prepro set; preview geometry |
+| `lvfix_ttl_wait`, `lvfix_ttl_prio`, `lvfix_ttl_keep`, `lvfix_ttlm_pre`, `lvfix_ttlm_post` | mlv_lite | compression task scheduling around the preview read (`ttlm_*` are pure taps) |
+| `lvfix_a1cover`, `lvfix_raw_hold`, `lvfix_nobnc`, `lvfix_fire_run_ok`, `kryt_*` | lvplay, ui | covers and key lock, RAW hold while the player owns the REC key, skip of a redundant bounce |
+| `lvfix_dbgkit` | crop_rec, lvdbg, lvtest | 1 while the development kit is attached (Preview guard Auto = Log only with the kit) |
+
+**Read by the test module** (lvtest, through the diag interface): `tel` (`rrs` lock after REC, `hz` freeze probe hooks,
+`k4`/`k4h`/`k4r` channel 4 guard, `e40` clip counters, `hs_blk` swallowed half-shutter, `hflat_sub()`), `tev`
+(`LT_*` event counters), `lv_sec` (per-second ring: STOP lists, full frames, pyramid repeats, freeze flags, mode;
+1/s in ctl_task, also used by the product for the pyramid health criterion `pyr_rep_s`).
+
+**Read by the kit through the state table** (`lvfix_dst.names`, generated): state the product keeps for its own
+logic plus the counters the kit formats into the BOOTFIX / LVR / summary lines that the log checkers parse.
+The product never reads the kit; the kit reads this table only.
+
+`TODO(F)`: still exported only for the kit or the test module and to be moved into `tel` / the state table:
+`lvfix_cr86`, `lvfix_pz7` (player summary lines, kit only), `lvfix_x5cp_tfail`, `lvfix_zb`, `lvfix_zb_gate`,
+`lvfix_lvg_stress`, `lvfix_zbs_bounce` (zoom bounce test); audit of state-table counters that feed no checked log
+line (they are deleted, not moved).
