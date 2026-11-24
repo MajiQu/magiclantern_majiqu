@@ -50,6 +50,7 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
 #define DIAG_STOP(f, r, w)  do { void (*const t_)(uint32_t, uint32_t, uint32_t) = dh_stop; if (t_) t_((f), (r), (w)); } while (0)
 #define DIAG_WIN()          do { void (*const t_)(void) = dh_win; if (t_) t_(); } while (0)
 #define DIAG_START(t)       do { void (*const t_)(uint32_t) = dh_start; if (t_) t_(t); } while (0)
+#define DIAG_LOG(k, a, b, c) do { void (*const t_)(int, uint32_t, uint32_t, uint32_t) = dh_log; if (t_) t_((k), (a), (b), (c)); } while (0)
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_OSD, DBG_N };
 #define DBG(i) (dbg_v[(i)])
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
@@ -65,7 +66,6 @@ extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
-extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
 #define FIO_CreateFile(p)         fio_create(p)
@@ -164,12 +164,10 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define X5K_E0 0xC0F04A00u
 #define X5K_E8 0xC0F04A08u
 extern int __attribute__((weak)) crop_x5_cm(int m);
-extern volatile int __attribute__((weak)) crop_edo_n1, crop_edo_skip;
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;
 extern int GetBatteryLevel(void);
-extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;
 extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_menu_run, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
 #define A1F() (x5a1_on || og2_on)   /* OG2: i nahled open gate (TB, zivy RAW) bez e38/e7/e32 diagnostiky, e12 od 4. snimku; FX167 I0: F1–F4 natrvalo v a1 (produkt = jedine chovani, R4 §4); a1_fast jen do logu */
 #define A1H_N0   1380u
@@ -233,7 +231,6 @@ extern volatile int crop_aclive __attribute__((weak));
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));
 extern int crop_mood_hfr(int cfg) __attribute__((weak));
-extern int fps_get_current_x1000();
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
@@ -402,7 +399,6 @@ extern volatile int __attribute__((weak)) ml_fatal_state;
 #define MSK_TOP     ((int)(480u - HW_OUT) / 2)   /* 98 */
 #define MSK_H       ((int)HW_OUT)                /* 283 */
 #define RL_CROP_X0 238
-#define RLPH(n) do { rl_ph = (n); rl_ph_t = (uint32_t)get_ms_clock(); rl_ph_n++; } while (0)
 extern volatile uint32_t __attribute__((weak)) crop_hfr_run;
 extern uint32_t crop_hfr_key(uint32_t reg, uint32_t v) __attribute__((weak));
 #define NAT_HFR  1u
@@ -547,23 +543,6 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
 #define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC (7.4 fps 135 100) — jen Centre */
 #define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
-#define OGT_NLOG 100u   /* radku OGT1 na zapnuti */
-#define OGT_WN   150u   /* snimku na okno (7.4 fps 20 s, 6 fps 25 s, 5 fps 30 s); za REC okno az do konce klipu */
-#define OGT_WMIN 8u     /* kratsi okno (prechod) se zahodi */
-#define OGT_RN   12u    /* posledni snimky okna do radku „kruh“ (jen okno s vadnym snimkem) */
-#define OGT_PQ   4u     /* fronta uzavrenych oken k zapisu (okno pred REC se zapise az po STOPPED ⇒ okno klipu nesmi propadnout) */
-typedef struct { uint16_t sl, slr, rd, rdr, re, rer, is, c4, fl; } ogt_f;
-typedef struct {
-    uint32_t ctx, t0, dur, n, fps, b, h3, og, rec, menu;
-    uint32_t okn, oks, okmin, okmax, okni;           /* dopsane (ch4 v dalsim STOP stoji): slurp po STOP soucet / min / max us; dopsane bez ISR v intervalu */
-    uint32_t bdn, bds, bdmin, bdmax;                 /* nedopsane s cistym startem (ch4 pri slurpu stal) */
-    uint32_t bln, live, c4out, nsl0, nsl2, mmin, mmax;   /* nedopsane po zivem prezbrojeni; ch4 zivy pri slurpu; ch4 mimo cil; bez slurpu; 2 slurpy; chybejicich radku */
-    uint32_t slh[8];
-    uint32_t nis, nisl, rimin, rimax; int32_t tsmin, tsmax, mgmin; uint32_t mgneg;
-    uint32_t nrd, rdmin, rdmax, rdidle, rdwait, rdflow, rdbef, remin, remax, rermax;
-    uint32_t chk, chkd, chko, bh[8];
-    ogt_f r[OGT_RN]; uint32_t rn;
-} ogt_w;
 #define HO1_MAX 150u   /* HV2: 40 ⇒ FX488 log uriznut po 377 s */
 #define H4B_N 6u
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;

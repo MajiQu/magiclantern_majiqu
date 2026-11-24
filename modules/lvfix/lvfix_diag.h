@@ -40,6 +40,10 @@ struct lvfix_diag_hooks {
     void (*stop)(uint32_t fl, uint32_t r, uint32_t w);   /* v2 */
     void (*win)(void);                      /* v2 */
     void (*start)(uint32_t t_us);           /* v2 */
+    void (*log)(int kind, uint32_t a0, uint32_t a1, uint32_t a2);   /* v3 (FL1): tap s argumenty z produktovych funkci (LVFIX_LOG_*); kontext volajiciho, jen RAM / fio_ok */
+};
+enum {   /* druhy hooks.log (v3) */
+    LVFIX_LOG_TTLM = 1,   /* FX446: a0 0 = pred kompresi (compress_task), 1 = po ni (a1 = konec TTL us, a2 = vysledek komprese) */
 };
 enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */
@@ -50,6 +54,8 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_M0,                                                                                       /* M0 zaznamnik rezimu (m0_tick) */
     LVFIX_EV_DGSNAP,                                                                                   /* RC70 (FX701): snimek ch6/develop v dg_hook (uloha RscMgr — kit jen cte) */
     LVFIX_EV_ZB,                                                                                       /* ZB2: faze zoom bounce (bity 16–19 faze 0–3, 20–23 zdroj LVG_* / ZB_SRC_CR); uloha volajiciho bounce (rl_task / lvplay / shoot_task) — kit jen cte RAM, nepise */
+    LVFIX_EV_X5SESS, LVFIX_EV_F10, LVFIX_EV_APO, LVFIX_EV_HEAPW, LVFIX_EV_HM, LVFIX_EV_LVG2,               /* FL1 D3: FX168, FX171, APO2, PL37 haldy, CL2 HANG/HM2, LVG2 (ctl_task) */
+    LVFIX_EV_X5D, LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* FL1 D3: recon m0_tick X5T16 osa, X5T2b, CZ0, OG0, CZ5 */
     LVFIX_EV_F_REC = 0x100,
 };
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */

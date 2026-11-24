@@ -231,21 +231,7 @@ static void x5_bars_tick(uint32_t now)
  * (FX107: zamrz/„3D efekt“ pri 2560/3264 bez zaznamu). Jen cteni. */
 #define X5R_N 48
 typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, rhist, dmv, ssd, sl; } x5r_t;
-static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0, x5r_key = 0xFFFFFFFFu, x5r_t0 = 0, x5r_last = 0;
-static void x5r_tick(uint32_t now)
-{
-    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
-    uint32_t key = (&crop_x5_w ? (uint32_t)crop_x5_w : 0u) ^ (x5t_w << 12) ^ (x5_act() << 20) ^ ((uint32_t)lv << 31) ^ ((uint32_t)LV_PAUSED << 30);
-    if (key != x5r_key) { x5r_key = key; x5r_t0 = now; x5r_last = 0; }
-    if (!x5t0_on || now - x5r_t0 > 6000u || (x5r_last && now - x5r_last < 500u)) return;
-    x5r_last = now ? now : 1u;
-    uint32_t i = x5r_n % X5R_N, c = MEM(0x2D30Cu);
-    x5r[i].t = now; x5r[i].req = &crop_x5_w_req ? (uint32_t)crop_x5_w_req : 0u; x5r[i].apl = &crop_x5_w ? (uint32_t)crop_x5_w : 0u;
-    x5r[i].te2 = x5t_w; x5r[i].act = x5_act(); x5r[i].a08 = MEM(0xC0F04A08u); x5r[i].r1a = (uint32_t)shamem_read(0xC0F1A00Cu);
-    x5r[i].r94 = (uint32_t)shamem_read(0xC0F11394u); x5r[i].r10c0 = (uint32_t)shamem_read(0xC0F110C0u); x5r[i].r1192c = (uint32_t)shamem_read(0xC0F1192Cu);
-    x5r[i].rhist = (c >= 0x1000u && c < 0x20000000u && !(c & 3u)) ? MEM(c + 0xACu) : 0xFFFFu; x5r[i].dmv = x5_dev_mv; x5r[i].ssd = x5_ssd_sub; x5r[i].sl = x5_sl_n;
-    x5r_n++;
-}
+static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0;
 /* X5T5 — BILALUV Black_Bar: FX109 vypis developu = data jen sloupce 0..2047 pri sirce 3264. Bilal (EOSM) nastavuje C0F3B038 = C0F3B088 = 2
  * („Exceed black bar width limit“) u vsech presetu s Preview_H > ~2048, 0 u ~1916. Na 5D3 tyto registry nejsou v ARM ROM listech ani jako literal
  * v EEKO (base + offset) ⇒ zapis MMIO + stin (jako x4_force) 1 s po aktivaci 3264 a pri zmene zpet znovu (max 50×, pocita se). Jen s volbou v menu. */
@@ -572,90 +558,12 @@ static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni 
     for (uint32_t k = 0; k < 124u; k++) hfrr_ssd[k] = MEM(d + 4u * k);
     hfrr_d = d; hfrr_n++; hfrr_t = (uint32_t)get_ms_clock();
 }
-/* X5T16: osa 1-shot HNED do vlastniho souboru (M0 az za 3 s — kdyby LV mezitim zamrzlo, aspon tohle) */
-static volatile uint32_t x5d_fw = 0;
-static void x5d_file(void)
-{
-    if (!x5d_shot) { x5d_fw = 0; return; }
-    if (x5d_fw || !x5d_tl_n) return;
-    uint32_t age = (uint32_t)get_us_clock() - x5d_tl[0][0];
-    if (!(x5d_n2 || x5d_resc || age > 400000u) || RECORDING || !fio_ok()) return;
-    x5d_fw = 1;
-    FILE *f = fio_create("ML/LOGS/X5D1SHOT.TXT"); if (!f) return;
-    static char b[2048]; int m = 0;
-    m += snprintf(b + m, sizeof(b) - m, "X5T16 1-shot %s | prava %d strazce %d stari %d us r %d | dtL %d dtR %d | osa:", LVFIX_BUILD, (int)x5d_n2, (int)x5d_resc, (int)age, (int)x5d_r, (int)x5d_dl, (int)x5d_dr);
-    for (uint32_t q = 0; q < x5d_tl_n && q < 48u && m < (int)sizeof(b) - 40; q++) m += snprintf(b + m, sizeof(b) - m, " %d/%d/%x", (int)(x5d_tl[q][0] - x5d_tl[0][0]), (int)x5d_tl[q][1], (unsigned)x5d_tl[q][2]);
-    m += snprintf(b + m, sizeof(b) - m, "\npred:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ek1[k]);
-    m += snprintf(b + m, sizeof(b) - m, "\npo kicku:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ek3[k]);
-    m += snprintf(b + m, sizeof(b) - m, "\nstrazce:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ekw[k]);
-    m += snprintf(b + m, sizeof(b) - m, "\n");
-    FIO_WriteFile(f, b, m); FIO_CloseFile(f);
-}
-/* ═══ CZ0 (16.10.2026, fork 3.5K — memory research_2026_10_16_35k_nahled/SYNTEZA.md) — PASIVNI recon 3.5K (crop_rec CENTER_Z = crop_preset_index 5) pro PRESNY plny nahled ═══
- * Co a1 (RAW z RAM → HW cesta, G8 / O4) v CENTER_Z potrebuje a nikdy nebylo zmereno: RAW buffer Canonu (MEM 0x25F1C+0x34: adresa, raw_info rozmery/rozteč, kolize s DEVA/DEVB/
- * A1T_BLK/pyramidou FIRE pool A/fs0 mlv_lite), ch4 (xb/yb, adresa, bezi), HIV 26808/26810, pady IN-A 38080..94 + 3801C, STOP list x5 (x5r_ptr 0x32958), okno 383D4/DC,
- * develop/LCD registry, zaznam mlv_lite (FX193 export) a ZIVOST oblasti (hash 64 vzorku pres necache alias, 2 vzorky po 1 s: zmena = nekdo tam zapisuje).
- * NIC NEZAPISUJE do HW ani do RAM (jen MEM/shamem cteni, radky do BOOTFIX pres fio_ok). Hradlo: LV x5 (ds 5), crop_preset_index 5, ne REC, ne ML menu, ne po vypinaci;
- * 3 s klidu (1. vzorek) + 1 s (2. vzorek) ⇒ 3 radky „CZ0“; max 2 sezeni za zapnuti. Predikce cisel v README buildu, ktery CZ0 nese. */
-static uint32_t cz0_t = 0, cz0_st = 0, cz0_n = 0, cz0_h[2][7];
 static uint32_t cz0_hash(uint32_t a, uint32_t sz)
 {
     uint32_t h = 2166136261u;
     if (a < 0x40000000u || a >= 0x60000000u || sz < 4096u) return 0u;
     for (uint32_t i = 0; i < 64u; i++) h = (h ^ MEM(((a & 0x1FFFFFFFu) | 0x40000000u) + (((sz / 64u) * i) & ~3u))) * 16777619u;
     return h;
-}
-static void cz0_sample(uint32_t k, uint32_t rb, uint32_t rsz)
-{
-    cz0_h[k][0] = cz0_hash(rb, rsz);
-    cz0_h[k][1] = cz0_hash(DEVA_BASE_X5, 0x880000u);
-    cz0_h[k][2] = cz0_hash(DEVB_BASE_X5, 0x880000u);
-    cz0_h[k][3] = cz0_hash(A1T_BLK, A1T_BLK_SZ);
-    cz0_h[k][4] = cz0_hash(0x4B600000u, 0x930000u);   /* pyramida FIRE pool A L0 (pya_A[0], pya_sz[0]) */
-    cz0_h[k][5] = cz0_hash(0x50700000u, 0x930000u);   /* pyramida FIRE pool B L0 (pya_B[0]) */
-    cz0_h[k][6] = (&mlvl_fs0 && mlvl_fs0) ? cz0_hash(mlvl_fs0, &mlvl_fs0_sz ? mlvl_fs0_sz : 0u) : 0u;
-}
-static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
-{
-    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
-    int on = lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 5 && &crop_preset_index && crop_preset_index == 5;
-    if (!on) { cz0_t = 0; cz0_st = 0; return; }
-    if (cz0_st >= 3u || cz0_n >= 2u) return;
-    if (!cz0_t) { cz0_t = now ? now : 1u; cz0_st = 1; return; }
-    uint32_t rb = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu, rp = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u, rh = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u, rsz = rp * rh;
-    if (cz0_st == 1u && now - cz0_t >= 3000u) { cz0_sample(0, rb ? (rb | 0x40000000u) : 0u, rsz); cz0_st = 2; return; }
-    if (cz0_st != 2u || now - cz0_t < 4000u) return;
-    cz0_sample(1, rb ? (rb | 0x40000000u) : 0u, rsz);
-    cz0_st = 3; cz0_n++;
-    if (!fio_ok()) return;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    static char b[640]; int n;   /* FX196: 480 → 640 (radek raw az 506 zn.) + orez n */
-    n = snprintf(b, sizeof(b), "t=%d CZ0 3.5K #%d (%s) geo: 6800 %x 6804 %x 6008 %x 6014 %x 713C %x 7150 %x 08184 %x 38024 %x 383D4 %x 383DC %x 38070 %x 37A70 %x | 1A00C %x 11394 %x 04A10 %x 1192C %x 11930 %x 11934 %x 112C8 %x 11308 %x 118B0 %x\n",
-                 (int)now, (int)cz0_n, LVFIX_BUILD, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u),
-                 (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F383D4u),
-                 (unsigned)shamem_read(0xC0F383DCu), (unsigned)shamem_read(0xC0F38070u), (unsigned)shamem_read(0xC0F37A70u), (unsigned)shamem_read(0xC0F1A00Cu), (unsigned)shamem_read(0xC0F11394u),
-                 (unsigned)shamem_read(0xC0F04A10u), (unsigned)shamem_read(0xC0F1192Cu), (unsigned)shamem_read(0xC0F11930u), (unsigned)shamem_read(0xC0F11934u), (unsigned)shamem_read(0xC0F112C8u),
-                 (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F118B0u));
-    n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n);
-    {   struct edmac_info i4 = edmac_get_info(4u); uint32_t q5 = x5r_ptr(0x32958u), same = 0;
-        if (q5 >= 0xFF000000u && !(q5 & 3u)) { same = 1; for (uint32_t k = 0; k < 24u; k++) if (MEM(q5 + 4u * k) != MEM(0xFF95C360u + 4u * k)) { same = 0; break; } if (same && MEM(q5 + 96u) != 0xFFFFFFFFu) same = 0; }
-        n = snprintf(b, sizeof(b), "t=%d CZ0 raw: Canon RAW %x | raw_info buf %x %dx%d pitch %d akt %d,%d..%d,%d | ch4 bezi %d adr %x 04410 %x xb %d yb %d off1b %d | mlv_lite %dx%d @ %d,%d fs0 %x sz %d | STOP x5 %x shoda %d | pady 80 %x 88 %x 90 %x 94 %x 801C %x | HIV 26808 %x 26810 %x 329F8 %x\n",
-                     (int)now, (unsigned)rb, (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch, (int)raw_info.active_area.x1, (int)raw_info.active_area.y1,
-                     (int)raw_info.active_area.x2, (int)raw_info.active_area.y2, (int)(MEM(0xC0F04400u) & 1u), (unsigned)MEM(0xC0F04408u), (unsigned)MEM(0xC0F04410u), (int)i4.xb, (int)i4.yb, (int)i4.off1b,
-                     &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u, &mlvl_fs0_sz ? (int)mlvl_fs0_sz : -1,
-                     (unsigned)q5, (int)same, (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38088u), (unsigned)shamem_read(0xC0F38090u), (unsigned)shamem_read(0xC0F38094u),
-                     (unsigned)shamem_read(0xC0F3801Cu), (unsigned)MEM(0xC0F26808u), (unsigned)MEM(0xC0F26810u), (unsigned)MEM(0x000329F8u));
-        n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
-    {   static const char *const z[2] = { "-", "Z" }; uint32_t re = rb ? rb + rsz : 0u;   /* DryOS snprintf bez %c */
-        n = snprintf(b, sizeof(b), "t=%d CZ0 pamet: RAW %x..%x (%d B) | zivost 1 s RAW %s DEVA %s DEVB %s BLK %s pyrA %s pyrB %s fs0 %s | prekryv RAW s DEVA %d DEVB %d BLK %d pyrA %d pyrB %d | SSLT S+14 %x S+1C %x mcfg+24 %x p1 %x p2 %x o18 %x\n",
-                     (int)now, (unsigned)rb, (unsigned)re, (int)rsz, z[cz0_h[0][0] != cz0_h[1][0]], z[cz0_h[0][1] != cz0_h[1][1]], z[cz0_h[0][2] != cz0_h[1][2]], z[cz0_h[0][3] != cz0_h[1][3]],
-                     z[cz0_h[0][4] != cz0_h[1][4]], z[cz0_h[0][5] != cz0_h[1][5]], z[cz0_h[0][6] != cz0_h[1][6]],
-                     (rb && rb < (DEVA_BASE_X5 & 0x1FFFFFFFu) + 0x880000u && re > (DEVA_BASE_X5 & 0x1FFFFFFFu)) ? 1 : 0, (rb && rb < (DEVB_BASE_X5 & 0x1FFFFFFFu) + 0x880000u && re > (DEVB_BASE_X5 & 0x1FFFFFFFu)) ? 1 : 0,
-                     (rb && rb < (A1T_BLK & 0x1FFFFFFFu) + A1T_BLK_SZ && re > (A1T_BLK & 0x1FFFFFFFu)) ? 1 : 0, (rb && rb < 0x0B600000u + 0x930000u && re > 0x0B600000u) ? 1 : 0,
-                     (rb && rb < 0x10700000u + 0x930000u && re > 0x10700000u) ? 1 : 0,
-                     (unsigned)MEM(0x000567C8u + 0x14u), (unsigned)MEM(0x000567C8u + 0x1Cu), (unsigned)MEM(0x00056910u + 0x24u), (unsigned)MEM(0x0002D324u + 0x24u), (unsigned)MEM(0x0002D324u + 0x28u), (unsigned)MEM(0x0002D324u + 0x18u));
-        n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
-    FIO_CloseFile(f);
 }
 /* ═══ OG0 (29.10.2026, dev/og — memory research_2026_10_29_open_gate/SYNTEZA.md) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
  * 6804 0x0F5C02FE, 7,40 fps, RAW 5936×3930) a „anamorphic fullres“ (13, 0x0EEE011B, 15,00 fps, RAW 2080×3820) — v archivu logu 0 mereni.
@@ -710,57 +618,6 @@ static void zb1_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
     }
     if (zb1_k >= ZB1_N) { zb1_put(now); zb1_act = 0; }
 }
-static uint32_t og0_t = 0, og0_st = 0, og0_n[2] = { 0, 0 }, og0_s = 0, og0_r = 0, og0_h0 = 0, og0_bw = 0, og0_bwn = 0, og0_bwmn = 0, og0_bwmx = 0, og0_f0 = 0;
-static void og0_tick(uint32_t now)   /* rl_task (m0_tick) */
-{
-    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
-    int cpi = &crop_preset_index ? crop_preset_index : -1, k = (cpi == 12) ? 0 : (cpi == 13) ? 1 : -1;
-    int on = k >= 0 && lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 1;
-    if (!on) { og0_t = 0; og0_st = 0; return; }
-    if (og0_st >= 3u || og0_n[k] >= 2u) return;
-    if (!og0_t) { og0_t = now ? now : 1u; og0_st = 1; og0_s = 0; og0_r = 0; og0_bw = 0; og0_bwn = 0; og0_bwmn = 0xFFFFFFFFu; og0_bwmx = 0; return; }
-    if (now - og0_t < 1000u) return;
-    uint32_t rb = (uint32_t)raw_info.buffer & 0x1FFFFFFFu, rp = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u, rh = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u, rsz = rp * rh;
-    og0_s++; if (MEM(0xC0F04400u) & 1u) og0_r++;
-    if (og0_bwn < 8u && (MEM(0xC0F04400u) & 1u)) {   /* rychlost zapisu ch4: ukazatel pred/po ~1 ms (jen v ramci jednoho snimku) */
-        uint32_t a0 = MEM(0xC0F04408u), t0 = (uint32_t)get_us_clock(), t1;
-        do t1 = (uint32_t)get_us_clock(); while (t1 - t0 < 1000u && t1 - t0 < 0x80000000u);
-        uint32_t a1 = MEM(0xC0F04408u);
-        if ((MEM(0xC0F04400u) & 1u) && a1 > a0 && a1 - a0 < 2000000u && t1 - t0 >= 1000u && t1 - t0 < 3000u) {
-            uint32_t v = (a1 - a0) * 1000u / (t1 - t0); og0_bw += v; og0_bwn++; if (v < og0_bwmn) og0_bwmn = v; if (v > og0_bwmx) og0_bwmx = v; }
-    }
-    if (og0_st == 1u) { og0_h0 = cz0_hash(rb ? (rb | 0x40000000u) : 0u, rsz); og0_f0 = (uint32_t)fps_get_current_x1000(); og0_st = 2; return; }
-    if (now - og0_t < 5000u) return;
-    uint32_t h1 = cz0_hash(rb ? (rb | 0x40000000u) : 0u, rsz);
-    og0_st = 3; og0_n[k]++;
-    if (!fio_ok()) return;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    static char b[640]; int n;
-    n = snprintf(b, sizeof(b), "t=%d OG0 %s #%d (%s) fps %d/%d | geo: 6800 %x 6804 %x 6008 %x 6014 %x 713C %x 7150 %x 08184 %x 38024 %x 383D4 %x 383DC %x 38080 %x 38094 %x | 1A00C %x 11394 %x 04A10 %x\n",
-                 (int)now, k ? "ANAM-FULLRES" : "OPEN-GATE", (int)og0_n[k], LVFIX_BUILD, (int)og0_f0, fps_get_current_x1000(), (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
-                 (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F08184u),
-                 (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu), (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38094u),
-                 (unsigned)shamem_read(0xC0F1A00Cu), (unsigned)shamem_read(0xC0F11394u), (unsigned)shamem_read(0xC0F04A10u));
-    n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n);
-    {   struct edmac_info i4 = edmac_get_info(4u); static const char *const z[2] = { "-", "Z" };
-        n = snprintf(b, sizeof(b), "t=%d OG0 raw: raw_info buf %x %dx%d pitch %d bpp %d akt %d,%d..%d,%d (RAW %d B) | ch4 bezi %d/%d vzorku adr %x 04410 %x xb %d yb %d | ch4 zapis B/ms prum %d min %d max %d (n %d) | zivost RAW 4 s %s | mlv_lite %dx%d fs0 %x sz %d\n",
-                     (int)now, (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch, (int)raw_info.bits_per_pixel, (int)raw_info.active_area.x1,
-                     (int)raw_info.active_area.y1, (int)raw_info.active_area.x2, (int)raw_info.active_area.y2, (int)rsz, (int)og0_r, (int)og0_s, (unsigned)MEM(0xC0F04408u),
-                     (unsigned)shamem_read(0xC0F04410u), (int)i4.xb, (int)i4.yb, og0_bwn ? (int)(og0_bw / og0_bwn) : -1, og0_bwn ? (int)og0_bwmn : -1, (int)og0_bwmx, (int)og0_bwn,
-                     z[(og0_h0 != h1) ? 1 : 0], &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u, &mlvl_fs0_sz ? (int)mlvl_fs0_sz : -1);
-        n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
-    if (&mlvl_og1) {   /* OG1 (29.10.): mlv_lite uvolnil SRM pro RAW (scenar B: SRM drzel mlv_lite ⇒ raw.c fio_malloc 0) */
-        n = snprintf(b, sizeof(b), "t=%d OG1 pokusu %d ok %d | raw buf po pokusu %x | RAW pozadavek %d B | SRM mlv_lite %d -> %d | t posledniho %d ms\n",
-                     (int)now, (int)mlvl_og1[0], (int)mlvl_og1[1], (unsigned)mlvl_og1[2], (int)mlvl_og1[3], (int)mlvl_og1[4], (int)mlvl_og1[5], (int)mlvl_og1[6]);
-        n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
-    FIO_CloseFile(f);
-}
-/* ═══ CZ5 (17.10., user FX205: „delalo to vsude … barva preskakuje, chvili sum, pak ruzova, zelena, cely blika“; CZRAW1799_1 = sum vsude krome
- * prepaleneho okna = 14b RAW posunuty o ne-nasobek 14 B [jako FX150R 3.3K]) — PASIVNI vzorkovac sumu RAW 10×/s: 32 px RAW r. 900 od sl. 1400 (56 B, necache),
- * metrika m = Σ|p − p+2| / 30 (cisty obraz ~10–300, posun/smeti ~3000–5500). Klic stavu = rezim (cpi) × sada × a1 × menu; 1 radek BOOTFIX na klic po 64 vzorcich
- * (max 12 / zapnuti): retezec C/N (RAW Canonu) a c/n (fs0 = RAW2, kdyz aktivni) + min..max + ch4 pri STOP (16 snimku a1) + cile slurpu ML. Nic nezapisuje do HW/RAM. */
-static uint32_t cz5_key = 0xFFFFFFFFu, cz5_i = 0, cz5_nl = 0, cz5_mn = 0, cz5_mx = 0, cz5_done[12], cz5_nd = 0;
-static char cz5_s1[68], cz5_s2[68];
 static uint32_t cz5_m(uint32_t base, uint32_t pitch)
 {
     if (!base || !pitch || pitch > 8000u) return 0xFFFFFFFFu;
@@ -775,45 +632,6 @@ static uint32_t cz5_m(uint32_t base, uint32_t pitch)
     }
     uint32_t sm = 0; for (uint32_t i = 0; i < 30u; i++) sm += (px[i] > px[i + 2u]) ? px[i] - px[i + 2u] : px[i + 2u] - px[i];
     return sm / 30u;
-}
-static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
-{
-    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
-    const int cpi = &crop_preset_index ? crop_preset_index : -1;
-    if (!lv || LV_PAUSED || RECORDING || fx_pwr_ev || !(cpi == 3 || cpi == 5) || lv_dispsize != 5 || cz5_nl >= 12u) { cz5_key = 0xFFFFFFFFu; return; }
-    const uint32_t a1on = (a1a_st == A1A_ON) ? 1u : 0u, ms = gui_menu_shown() ? 1u : 0u;
-    const uint32_t key = ((uint32_t)cpi << 28) | (x5_wm << 4) | (a1on << 1) | ms;
-    if (key != cz5_key) { cz5_key = key; cz5_i = 0; cz5_mn = 0xFFFFFFFFu; cz5_mx = 0; return; }
-    for (uint32_t k = 0; k < cz5_nd; k++) if (cz5_done[k] == key) return;   /* 1 radek na klic za zapnuti */
-    const uint32_t pitch = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u;
-    const uint32_t m1 = cz5_m(MEM(0x25F1Cu + 0x34u), pitch), m2 = (r2_act && r2_fs) ? cz5_m(r2_fs, pitch) : 0xFFFFFFFFu;
-    if (cz5_i < 64u) {
-        cz5_s1[cz5_i] = (m1 == 0xFFFFFFFFu) ? '?' : (m1 >= 1500u) ? 'N' : 'C';
-        cz5_s2[cz5_i] = (m2 == 0xFFFFFFFFu) ? '-' : (m2 >= 1500u) ? 'n' : 'c';
-        if (m1 != 0xFFFFFFFFu) { if (m1 < cz5_mn) cz5_mn = m1; if (m1 > cz5_mx) cz5_mx = m1; }
-        cz5_i++;
-        if (cz5_i < 64u) return;
-    }
-    cz5_s1[64] = 0; cz5_s2[64] = 0;
-    if (cz5_nd < 12u) cz5_done[cz5_nd++] = key;
-    cz5_nl++;
-    if (!fio_ok()) return;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    static char b[2048]; int n;
-    n = snprintf(b, sizeof(b), "t=%d CZ5 RAW sum (%s) cpi %d sada %d a1 %d menu %d pitch %d | RAW %s m %d..%d | fs0 %s | ch4 STOP-baze:", (int)now, LVFIX_BUILD, cpi, (int)x5_wm, (int)a1on, (int)ms, (int)pitch,
-                 cz5_s1, cz5_mn == 0xFFFFFFFFu ? -1 : (int)cz5_mn, (int)cz5_mx, cz5_s2);
-    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (v1_son - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)v1_so[q], (v1_srun >> q) & 1u ? "b" : ""); }
-    n += snprintf(b + n, sizeof(b) - n, " | zisk 3803C %x 38040 %x 38048 %x 3804C %x 08030 %x 08024 %x 37AE4 %x 37014 %x", (unsigned)shamem_read(0xC0F3803Cu), (unsigned)shamem_read(0xC0F38040u),
-                  (unsigned)shamem_read(0xC0F38048u), (unsigned)shamem_read(0xC0F3804Cu), (unsigned)shamem_read(0xC0F08030u), (unsigned)shamem_read(0xC0F08024u), (unsigned)shamem_read(0xC0F37AE4u), (unsigned)shamem_read(0xC0F37014u));
-    n += snprintf(b + n, sizeof(b) - n, " | CZ8 ch4 pri STOP:");
-    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (cz8_n - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)cz8_so[q], (cz8_run >> q) & 1u ? "b" : ""); }
-    n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP us:");
-    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)cz8_dt[q]); }
-    n += snprintf(b + n, sizeof(b) - n, " | CZ9 osa us od STOP (sstop/latch/sstart/e2out/RD/slurp ch4):");
-    for (uint32_t k = 1; k <= 16u && n < (int)sizeof(b) - 60; k++) { const cz9_t *e = &cz9_r[(cz8_n + k) & 15u];   /* nejstarsi → nejnovejsi (posledni = rozpracovane okno) */
-        n += snprintf(b + n, sizeof(b) - n, " %d/%d/%d/%d/%d/%d:%d", (int)e->ss, (int)e->la, (int)e->st, (int)e->eo, (int)e->rd, (int)e->sl, (int)e->c4); }
-    if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
-    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
 }
 /* ═══ X0 (29.10.2026, memory research_2026_10_29_uhd/IMPLEMENTACE.md; research_2026_10_17_4k §4) — PASIVNI recon sirsiho / vyssiho CENTER_Z (crop_rec crop_czw 1 UHD / 2 4K / 3 3K vys.) ═══
  * Otazka: dava senzor v x5 platna data za sl. 3744 (UHD W 4000, 4K W 4256) a za r. 1896 (3K vys. 1980 r.)? Nikdo sirsi x5 nez 3744 nezkousel.
@@ -1049,7 +867,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     lvfix_te2rec = x5t_rec;   /* FX193 */
     x5_wm = x5_act();   /* X5T12 R2: rezim pro engio hak a kopii (10×/s) */
     x5d_watch();        /* X5T16: strazce 1-shot */
-    x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */
+    DIAG_EV(LVFIX_EV_X5D, now);   /* X5T16: osa do X5D1SHOT.TXT (kit) */
     a1_ticks();         /* a1 automat, kryt a1c, GD1, KIB, R4, FX297, FX168 */
     if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* X5AT: odlozeny kick i pri rucni volbe */
     if ((x5_wm == 3273u || x5_wm == 1636u || x5_o4(x5_wm)) && !x5cp_alive) {   /* CZ3: + 1799 */   /* FX185: + O4 */   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
@@ -1064,14 +882,13 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     } else x5cp_off_t = 0;   /* X5T10: uloha az pri 1. pouziti */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
-    x5r_tick(now);       /* X5T2b: osa prechodu */
+    DIAG_EV(LVFIX_EV_X5R, now);   /* X5T2b: osa prechodu (kit) */
     x5bb_tick(now);      /* X5T5: Bilal Black_Bar (jen s volbou) */
-    cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
+    DIAG_EV(LVFIX_EV_CZ0, now);   /* CZ0: pasivni recon 3.5K (CENTER_Z, kit) */
     og2_tick(now);       /* OG2: nahled open gate / anam. fullres (paka og2_en, lvfix_og.inc) */
-    og0_tick(now);       /* OG0: pasivni recon open gate / anam. fullres (29.10.) */
+    DIAG_EV(LVFIX_EV_OG0, now);   /* OG0: pasivni recon open gate / anam. fullres (kit) */
     zb1_tick(now);       /* ZB1: pasivni recon list pri zmene zoomu (FX673) */
-    ogt_tick(now);       /* OGT1 (FX672): osa snimku 5.8K + RAW kontrola (jen s pakou lvfix_og74) */
-    cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
+    DIAG_EV(LVFIX_EV_CZ5, now);   /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1; kit) */
     x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
     DIAG_EV(LVFIX_EV_M0, now);   /* UK8 C3b: M0 zaznamnik rezimu (DBG_M0) = kit */
 }
