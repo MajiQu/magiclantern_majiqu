@@ -306,7 +306,7 @@ static struct menu_entry vectorscope_menus[] = {
     #endif
 };
 
-/* KIB KEY4 (user 01.11.): prepnuti z tlacitka (ui, tick shoot_task) — stejna promenna jako ML menu; vraci novy stav */
+/* toggle from a button (ui module, shoot_task tick) - same variable as the ML menu; returns the new state */
 int kib_vectorscope_toggle(void)
 {
     vectorscope_draw = !vectorscope_draw;

@@ -43,11 +43,13 @@ CONFIG_INT("module.console", module_console_enabled, 0);
 CONFIG_INT("module.ignore_crashes", module_ignore_crashes, 0);
 char *module_lockfile = MODULE_PATH"LOADING.LCK";
 
-/* KIB MOD1 (user 28.10., research_2026_10_28_vecer R7): nase moduly lvfix/lvplay/ui jako core (nacteny vzdy, nezavisle na config presetu a .EN —
- * jinak novy preset = bez lvfix = rozbity nahled); mlv_play (puvodni prehravac, nahrazen lvplay) uz NE core = vypnuty, jde zapnout v Modules (.EN).
- * Ostatni upstream moduly beze zmeny (user: nechat, komunita je muze chtit). lvdbg/lvtest = debug kit pres .EN.
- * LUA1 (user 07.11.): lua (222 kB) UZ NE core = jen po zapnuti v Modules (.EN, standardni ML) — kod+data+bss vsech modulu = 1 souvisly blok
- * (CONFIG_TCC_UNLOAD); FX535 [M] blob 1 687 633 B > max blok AllocateMemory 1 691 548–1 712 052 B ⇒ shoot pamet ⇒ ERR70 hJpegMemSuite 2/2 startu. */
+/* lvfix / lvplay / ui are core modules (always loaded, independent of the config preset and .EN files - otherwise a new
+ * preset would load without lvfix and the preview would be broken). mlv_play (the original player, replaced by lvplay) is
+ * no longer core = off by default, it can be enabled in Modules (.EN). Other upstream modules unchanged. lvdbg / lvtest
+ * (debug kit) are enabled via .EN.
+ * lua (222 kB) is no longer core either = only when enabled in Modules (.EN, standard ML): code + data + bss of all modules
+ * are one contiguous block (CONFIG_TCC_UNLOAD); measured with lua: block 1 687 633 B vs. largest AllocateMemory block
+ * 1 691 548 - 1 712 052 B, it ended up in shoot memory, giving ERR70 hJpegMemSuite at 2 of 2 start-ups. */
 char *core_modules[] = {"mlv_lite", "crop_rec", "mlv_snd", "sd_uhs", "file_man", "dual_iso", "silent", "ettr", "focus_sq", "lvfix", "lvplay", "ui"};
 
 static struct msg_queue * module_mq = 0;
@@ -1776,8 +1778,9 @@ static void module_load_task(void* unused)
                 FIO_CloseFile(handle);
             }
             
-            /* KIB REL1 B6 (R4 28.10.): bez asintes first-run bloku (bez ML/FIRST zakladal ML/SETTINGS/TLAPSE.LEN = Lua autorun
-             * a 8 prazdnych slozek CM1..CM8 = config presety) — v KIB nic z toho nepouziva a Lua uloha navic pri tabulce uloh 101/104 nebyla testovana. */
+            /* asintes' first-run block removed (without ML/FIRST it created ML/SETTINGS/TLAPSE.LEN = Lua autorun and 8 empty
+             * folders CM1..CM8 = config presets): nothing in this build uses them, and an extra Lua task was never tested with
+             * the task table nearly full (101/104). */
 
             /* now load modules */
             _module_load_all(0);

@@ -405,7 +405,7 @@ PROP_HANDLER(PROP_LCD_POSITION)
 /* from powersave.c */
 extern int idle_globaldraw_disable;
 
-/* KIB KEY2 (ui.mo, tlacitko *): zapnout/vypnout Global Draw v LiveView (bit 1), vraci predchozi hodnotu; jen zapis promenne */
+/* for ui.mo (the * button): Global Draw on/off in LiveView (bit 0x1); returns the previous value; variable write only */
 int kib_global_draw_lv(int on)
 {
     const int prev = global_draw;
@@ -425,7 +425,7 @@ int get_global_draw() // menu setting, or off if
     if (!ml_started) return 0;
     if (!global_draw) return 0;
     extern volatile int ml_fatal_state;
-    if (ml_fatal_state >= 2) return 0;   /* RC3 (RC4: az kdyz je hlaska skutecne nakreslena): fatalni hlaska (debug.c) — zadne ML overlaye (zebra, histogram, ...) nesmi kreslit pres ni */
+    if (ml_fatal_state >= 2) return 0;   /* fatal error message drawn (debug.c): no ML overlays (zebra, histogram, ...) may draw over it */
     
     if (PLAY_MODE) return 1; // exception, always draw stuff in play mode
     
@@ -3478,11 +3478,11 @@ static void draw_zoom_overlay(int dirty)
             zb_y0_lv = H/2 + 50;
             break;
         case 2: // NE
-            zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* KIB HF2: x_max 840 s HF1 = 1 za cache */
+            zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* x_max 840 (full-width HDMI) is one past the cache */
             zb_y0_lv = H/2 + 50;
             break;
         case 3: // SE
-            zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* KIB HF2: x_max 840 s HF1 = 1 za cache */
+            zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* x_max 840 (full-width HDMI) is one past the cache */
             zb_y0_lv = BM2LV_Y(os.y_max) - H/2 - 50;
             break;
         case 4: // SV
@@ -4154,7 +4154,7 @@ livev_hipriority_task( void* unused )
             #ifdef FEATURE_FALSE_COLOR
             if (falsecolor_draw)
             {
-                if (k % falsecolor_div() == 0)   /* KIB FC1: ML 4 ⇒ volba Refresh (za REC vzdy 4) */
+                if (k % falsecolor_div() == 0)   /* ML: 4; now the Refresh option (always 4 during REC) */
                     BMP_LOCK( if (lv) draw_false_downsampled(); )
             }
             else
@@ -4654,10 +4654,10 @@ void peaking_benchmark()
     focus_peaking = old_peaking;
 }
 
-/* KIB KEY4 (user 01.11.: „na vyber vsechny polozky z live view — false color, cropmarks atd., dual iso, global draw“):
- * prepnout LV overlay z modulu ui (tlacitko ⇒ priznak v GUI haku, prace v ticku shoot_task — pravidlo 4).
- * Stejne promenne jako ML menu Overlay (bez select vedlejsich efektu; ulozi se s configem). Vraci novy stav 0/1, -1 = neznamy id.
- * Histogram a Magic Zoom zamerne ne: s GD ON histogram zastavi obraz, MZ nejede (project_TODO_GD_ON_histogram_zamrzne_MZ). */
+/* Toggle an LV overlay from the ui module (button -> flag in the GUI hook, the work is done in the shoot_task tick, since
+ * GUI hooks must not block). Same variables as the ML Overlay menu (without select side effects; saved with the config).
+ * Returns the new state 0/1, -1 = unknown id. Histogram and Magic Zoom deliberately not: with Global Draw ON the histogram
+ * stops the image and Magic Zoom does not work. */
 extern int kib_vectorscope_toggle(void);
 int kib_lv_toggle(int id)
 {
@@ -4666,7 +4666,7 @@ int kib_lv_toggle(int id)
         case 1: zebra_draw          = !zebra_draw;          return zebra_draw;
         case 2: focus_peaking       = !focus_peaking;       return focus_peaking;
         case 3: falsecolor_draw     = !falsecolor_draw;     return falsecolor_draw;
-        case 4: crop_enabled        = !crop_enabled;        return crop_enabled;   /* ON = bitmapa (Cropmarks > Bitmap), OFF = vychozi movie cropmarks */
+        case 4: crop_enabled        = !crop_enabled;        return crop_enabled;   /* ON = bitmap (Cropmarks > Bitmap), OFF = default movie cropmarks */
         case 5: spotmeter_draw      = !spotmeter_draw;      return spotmeter_draw;
         case 6: waveform_draw       = !waveform_draw;       return waveform_draw;
         case 7: return kib_vectorscope_toggle();

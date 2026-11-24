@@ -205,10 +205,10 @@ PROP_HANDLER(PROP_LOGICAL_CONNECT)
     vram_params_set_dirty();
 }
 
-/* KIB HF1 (user 05.11.: overlaye na HDMI „hezky fitnout“): lvfix H2 kresli obraz na HDMI 1080 az pres celou sirku 1920
- * (2.46 1920x755), ale os HDMI = Canonuv 3:2 ram 1620 (BMP -45..765) ⇒ cropmarks/zebry/listy koncily na HDMI 150/1770
- * a krajni sloupce os byly „outside“ (vlasove linky). Priznak nastavuje lvfix (rl_task, s hysterezi); vsechny vetve jen
- * pri hdmi_code >= 5 ⇒ LCD a zrcadleni (jadro hdmi_code nuluje, viz nize) beze zmeny. */
+/* lvfix H2 draws the image on HDMI 1080 across the full 1920 width (2.46: 1920x755), but the HDMI os is Canon's 3:2 frame
+ * of 1620 (BMP -45..765), so cropmarks / zebras / bars ended at HDMI 150 / 1770 and the edge columns of os counted as
+ * "outside" (hairlines). The flag is set by lvfix (rl_task, with hysteresis); every branch requires hdmi_code >= 5, so the
+ * LCD and mirroring (the core zeroes hdmi_code, see below) are unchanged. */
 static int kib_hdmi_full = 0;
 void kib_hdmi_full_set(int on)
 {
@@ -216,8 +216,8 @@ void kib_hdmi_full_set(int on)
     if (on != kib_hdmi_full) { kib_hdmi_full = on; vram_params_set_dirty(); }
 }
 int kib_hdmi_full_on(void) { return hdmi_code >= 5 && kib_hdmi_full; }
-/* KIB FX508 (user 06.11. FX507: „pls vsude at je to jako u 5.7K“): listy ML v LV na HDMI 1080 vzdy od kraje ke kraji obrazovky
- * (nezavisle na os = plose obrazu; os/HF1/cropmarks/zebry beze zmeny); LCD a HDMI 480p beze zmeny */
+/* ML info bars in LV on HDMI 1080 always span the screen edge to edge (independent of os = the image area; os, cropmarks
+ * and zebras unchanged); LCD and HDMI 480p unchanged */
 int kib_hdmi_bars_edge(void) { return hdmi_code >= 5 && lv; }
 
 void _update_vram_params()
@@ -232,7 +232,7 @@ void _update_vram_params()
     // force a redraw when you connect the external monitor
     static int prev_hdmi_code = 0;
     static int prev_EXT_MONITOR_RCA = 0;
-    static int prev_full = 0;                           /* KIB HF1: zmena os ⇒ smazat stare pixely mimo nove os */
+    static int prev_full = 0;                           /* os changed: erase old pixels outside the new os */
     const int full = kib_hdmi_full_on();
     if (prev_hdmi_code != hdmi_code || prev_EXT_MONITOR_RCA != EXT_MONITOR_RCA || prev_full != full) redraw();
     prev_hdmi_code = hdmi_code;
@@ -386,7 +386,7 @@ void _update_vram_params()
 
     vram_update_luts();
 
-    lv2hd.sx = 1024 * vram_hd.width / BM2LV_DXu(os.x_ex - bar_x * 2);   /* KIB HF2: s HF1 x_ex 960 mimo cache */
+    lv2hd.sx = 1024 * vram_hd.width / BM2LV_DXu(os.x_ex - bar_x * 2);   /* x_ex 960 (full-width HDMI) is outside the cache */
     lv2hd.sy = 1024 * vram_hd.height / BM2LV_DY(os.y_ex - bar_y * 2);
     
     // HD buffer does not contain pillarboxes, LV does

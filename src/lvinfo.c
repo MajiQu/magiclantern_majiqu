@@ -4,14 +4,14 @@
 #include <bmp.h>
 #include <lvinfo.h>
 #include <vram.h>
-#include <propvalues.h>   /* KIB HF2: hdmi_code, os */
+#include <propvalues.h>   /* hdmi_code, os */
 
 #define MAX_ITEMS 64
 #define MIN_SPACING 24
 #define TOTAL_WIDTH 720
 
-/* KIB HF1-L (user 05.11.: overlaye na HDMI fitnout): na HDMI 1080 jsou listy pres sirku os (HF2: s H2/HF1 cela BMP -120..840,
- * v nativu Canonuv ram -45..765), jinak 0..720 jako driv (LCD bit-identicke: x0 0, w 720). Zmena geometrie => prestavet layout. */
+/* On HDMI 1080 the info bars span the whole BMP in LV (-120..840) or the width of os otherwise (Canon's frame -45..765
+ * in native modes); elsewhere 0..720 as before (LCD bit-identical: x0 0, w 720). A geometry change rebuilds the layout. */
 static int lvi_x0 = 0;
 static int lvi_w = TOTAL_WIDTH;
 
@@ -412,11 +412,10 @@ void lvinfo_refresh_layout()
 static REQUIRES(lvinfo_sem)
 void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int bar_y, int bar_width, int bar_height)
 {
-    /* KIB UI1: mezery = barva plochy pod listou (cropmarks Dim = idx 03 ⇒ mezery 03, ne 0 — jinak by konce listy byly svetlejsi
-     * nez okoli); bez cropmarks (roh 0) beze zmeny: bunky 03, mezery 0 */
-    int default_bg_out = FONT_BG(default_font);   /* KIB FX509 (user 06.11. FX508 LCD: „pri zmene na 2K pozadi ML overlaye nebylo az ke stranam“, po kos/kos ano):
-                                                   * konce listy = barva bunek (03 = Dim) vzdy, LCD i HDMI; drive UI1 navzorkovany roh (0 = pruhledne, dokud se
-                                                   * cropmarks nevykreslily) a upstream 0 u COLOR_BG_DARK. Bunky = 03 vzdy (BAR1) ⇒ lista jednolita. */
+    /* the ends of the bar always use the cell colour (03 = dim), LCD and HDMI; upstream used 0 (transparent) with
+     * COLOR_BG_DARK, so after a mode change the bar background did not reach the screen edges. Cells are always 03 too,
+     * so the bar is uniform. */
+    int default_bg_out = FONT_BG(default_font);
     
     int prev_right = bar_x;
     int prev_bg = default_bg_out;
@@ -451,7 +450,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
 
         /* fill the gap between this item and previous one */
         /* the Voronoi cell associated with each item will get filled by the same background color */
-        if (now_left > prev_right)   /* KIB FX508: bez `prev_right >= 0` (upstream bar_x 0) — na HDMI bar_x −120 jinak dira vlevo od BMP x 0 (LCD bit-identicke) */
+        if (now_left > prev_right)   /* no "prev_right >= 0" check (upstream bar_x was always 0): on HDMI bar_x is -120, which would leave a hole left of BMP x 0 (LCD bit-identical) */
         {
             int gap = now_left - prev_right + 1;
             bmp_fill(prev_bg, prev_right, y0, gap/2, bar_height);
@@ -487,7 +486,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
         int now_left = bar_x + bar_width;
         int gap = now_left - prev_right;
         bmp_fill(prev_bg, prev_right, bar_y, gap / 2, bar_height);
-        bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap - gap / 2, bar_height);   /* KIB FX510 (user 06.11.: „mezi listou a stranou ~2 px prazdno“): licha mezera nechala posledni px */
+        bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap - gap / 2, bar_height);   /* gap - gap / 2: an odd gap left the last pixel unfilled */
     }
 }
 
@@ -499,8 +498,8 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     #endif
     
     /* choose a default font */
-    /* KIB BAR1 (user 24.11.: „pruhledne jen lista pod ML overlayem“): pozadi listy VZDY Dim (idx 03) — upstream / UI1 bral barvu z rohu obrazu
-     * (TOPBAR/BOTTOMBAR_BGCOLOR), tedy z plochy mimo zaznam; ta je ted cerna (solid) nebo prazdna ⇒ lista by byla kryci / jina v kazdem rezimu. */
+    /* bar background is ALWAYS dim (idx 03) - upstream took the colour from the image corner (TOPBAR/BOTTOMBAR_BGCOLOR),
+     * i.e. from the area outside the recording; that is now solid black or empty, so the bar would be opaque / different in every mode. */
     const int bg = COLOR_BG_DARK;
     default_font = FONT(default_font, COLOR_WHITE, bg);
     small_font = FONT(small_font, COLOR_WHITE, bg);
@@ -573,14 +572,14 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     #endif
 }
 
-/* KIB ZM1 (FX682, user FX681: „ML overlay bary pri zoomu nejsou potreba, idealne jen v 1x ukazovat“): 1 = lupa usera (nastavuje lvfix: zoom 5 / 10 mimo produktove
- * sady x5 a nativni 3.3K / 3.5K Centre — ty v x5 bezi normalne a listy maji) ⇒ info listy ML v LV nekreslit; jejich plochu pri prvnim volani jednou smazat (zbytek z 1x).
- * ML menu kresli listy vzdy; bez lvfix 0 = puvodni chovani. */
+/* 1 = user magnification zoom (set by lvfix: zoom x5 / x10 except the x5 presets and native 3.3K / 3.5K Centre, which run
+ * in x5 normally and keep their bars): do not draw the ML info bars in LV; erase their area once at the first call (left over
+ * from 1x). The ML menu always draws the bars; without lvfix 0 = original behaviour. */
 volatile int lvinfo_zoom_hide = 0;
 static int lvi_zh_top = 0, lvi_zh_bot = 0;
 
-/* KIB ZM2 (FX683, user FX682: „listy v lupe zustavaji jeste chvili — at zmizi hned po kliknuti“): lvfix po stisku lupy (rl_task, pod BMP_LOCK) smaze plochu listu HNED,
- * ne az pri dalsim prekresleni listu (kadence smycky zebra.c). Poradi zamku jako lvinfo_display (BMP, pak lvinfo_sem). */
+/* Called by lvfix right after the zoom button (rl_task, under BMP_LOCK) to erase the bar area IMMEDIATELY rather than at
+ * the next bar redraw (zebra.c loop cadence). Lock order as in lvinfo_display (BMP, then lvinfo_sem). */
 EXCLUDES(lvinfo_sem)
 void lvinfo_zoom_clear(void)
 {
@@ -596,10 +595,10 @@ void lvinfo_display(int top, int bottom)
 {
     take_semaphore(lvinfo_sem, 0);
 
-    /* KIB HF1-L: geometrie list (LCD / HDMI 480p: 0, 720; H2 pres celou sirku HDMI: -120, 960); zmena => layout hned
-     * KIB HF2 (user 05.11. FX491: v nativu na HDMI „overlay … je opet odsazeny“): na HDMI 1080 listy vzdy pres os = obraz
-     * (nativ / H1: Canonuv 3:2 ram -45..765 = HDMI 150..1770; s HF1 cela obrazovka); LCD (hdmi_code 0) beze zmeny. */
-    const int he = kib_hdmi_bars_edge();   /* KIB FX508: v LV na HDMI 1080 listy pres celou BMP (jako 5.7K s HF1) */
+    /* bar geometry (LCD / HDMI 480p: 0, 720; whole HDMI width: -120, 960); a change rebuilds the layout at once.
+     * On HDMI 1080 the bars span the whole BMP in LV, otherwise os = the image (native: Canon's 3:2 frame -45..765 =
+     * HDMI 150..1770); LCD (hdmi_code 0) unchanged. */
+    const int he = kib_hdmi_bars_edge();   /* in LV on HDMI 1080 the bars span the whole BMP */
     const int hd = !he && hdmi_code >= 5 && os.x0 >= BMP_W_MINUS && os.x_ex > 0 && os.x0 + os.x_ex <= BMP_W_PLUS;
     const int x0 = he ? BMP_W_MINUS : hd ? os.x0 : 0;
     const int w  = he ? BMP_TOTAL_WIDTH : hd ? os.x_ex : TOTAL_WIDTH;
@@ -617,7 +616,7 @@ void lvinfo_display(int top, int bottom)
         layout_dirty = 0;
     }
     
-    if (lvinfo_zoom_hide && lv && !gui_menu_shown())   /* KIB ZM1 */
+    if (lvinfo_zoom_hide && lv && !gui_menu_shown())   /* user zoom: no bars */
     {
         if (top && !lvi_zh_top) { bmp_fill(COLOR_EMPTY, lvi_x0, get_ml_topbar_pos(), lvi_w, 32); lvi_zh_top = 1; }
         if (bottom && !lvi_zh_bot) { bmp_fill(COLOR_EMPTY, lvi_x0, get_ml_bottombar_pos(), lvi_w, 32); lvi_zh_bot = 1; }

@@ -1,27 +1,31 @@
+/*
+ * Boot screen from core start-up: drawn right after the init functions, before config_load and before the modules,
+ * so neither Canon's live image nor the "Config: <preset>" message flashes up (previously ~1 s before lvfix loaded).
+ * Modelled on the EOS M "slim" boot_logo_show (palette = opaque black except the screen's own colours). lvfix takes
+ * the screen over (boot_screen_claim, ends it with boot_screen_end); if no module claims it, the core ends it itself.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #ifndef _boot_screen_h_
 #define _boot_screen_h_
 
-/* KIB (THE KING IS BACK, 27.10.2026): uvodni obrazovka od startu jadra — kresli se hned po init funkcich, pred config_load
- * a pred moduly ⇒ zadny problik ziveho obrazu Canonu ani hlaska „Config: <preset>“ (driv ~1 s pred nactenim lvfix).
- * Vzor: EOS M slim boot_logo_show (paleta = kryci cerna krome barev obrazovky). Obrazovku prevezme lvfix (boot_screen_claim,
- * konec boot_screen_end); kdyz ji zadny modul neprevezme, ukonci ji jadro samo. */
+#define BOOT_SCREEN_LD_Y 410   /* former y of the core "Loading..." text (the core no longer draws it; lvfix draws its loading icon at the bottom centre) */
+#define BOOT_SCREEN_LOGO_Y 96  /* logo drawn at y 98..163, 28 px above the title (y 191); logo 94x70 (scale 0.92) */
 
-#define BOOT_SCREEN_LD_Y 410   /* (drive „Loading...“ jadra; LOGO1 10.11.: jadro uz nekresli, lvfix ma ikonu nacitani dole uprostred) */
-#define BOOT_SCREEN_LOGO_Y 96  /* LOGO4 (user 10.11. „logo vic odsadit od textu“): kresba y 98..163, 28 px nad titulem (191; driv 13 px, LOGO3 111). Ikona −8 % (94×70, meritko 0.92); LOGO1/2: 86 */
-
-int  boot_screen_show(void);        /* jadro (ml_init): 1 = obrazovka zobrazena */
+int  boot_screen_show(void);        /* core (ml_init): 1 = screen shown */
 int  boot_screen_active(void);
-void boot_screen_claim(void);       /* modul prebira obrazovku a konec si ridi sam */
+void boot_screen_claim(void);       /* a module takes over the screen and ends it itself */
 int  boot_screen_claimed(void);
-void boot_screen_title(void);       /* ikona ML + nazev vydani + verze (jadro i 1. faze intra v lvfix) */
-void boot_screen_led(int on);       /* LOGO1: dioda ikony ML (1 cervena, 0 zhasnuta) — blikani z lvfix */
-void boot_screen_keep(void);        /* paleta znovu izolovat, kdyz ji Canon prepsal (z hlidace lvfix) */
-void boot_screen_end(void);         /* paleta zpet; BMP vrstvu a front buffer Canonu vraci volajici */
-void boot_screen_release(void);     /* konec bez modulu: BMP pruhledna, paleta, front buffer Canonu */
-int  boot_screen_hdmi(void);        /* KIB HF3: externi vystup HDMI ⇒ obrazovka pres celou BMP 960x540 */
-void boot_screen_fill(int c);       /* KIB HF3: vypln obrazovky (LCD 720x480, HDMI cela BMP) */
+void boot_screen_title(void);       /* ML logo + release name + version (core, and the first phase of the lvfix intro) */
+void boot_screen_led(int on);       /* LED of the ML logo (1 red, 0 off), blinked by lvfix */
+void boot_screen_keep(void);        /* re-isolate the palette if Canon overwrote it (called from the lvfix watchdog) */
+void boot_screen_end(void);         /* restore the palette; the caller restores the BMP layer and Canon's front buffer */
+void boot_screen_release(void);     /* end without a module: BMP transparent, palette and Canon's front buffer restored */
+int  boot_screen_hdmi(void);        /* external HDMI output: the screen covers the whole 960x540 BMP */
+void boot_screen_fill(int c);       /* fill the screen (LCD 720x480, HDMI the whole BMP) */
 
-extern volatile uint32_t boot_screen_t0;     /* cas zobrazeni (ms od zapnuti), 0 = nezobrazeno */
-extern volatile uint32_t boot_screen_reiso;  /* kolikrat byla paleta znovu izolovana (Canon ji prepsal) */
+extern volatile uint32_t boot_screen_t0;     /* time shown (ms since power-on), 0 = not shown */
+extern volatile uint32_t boot_screen_reiso;  /* how many times the palette was re-isolated (Canon overwrote it) */
 
 #endif

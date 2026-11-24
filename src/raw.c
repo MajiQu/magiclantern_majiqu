@@ -675,8 +675,8 @@ static void raw_lv_free_buffer()
 }
 
 /* requires raw_sem */
-/* KIB HG1 (TODO GD ON histogram zamrzne, pasivni, log lvfix): [0] raw_update_params pokusu, [1] uspechu, [2] zmen raw_lv_buffer,
- * [3] ms posledni zmeny, [4] nova adresa, [5] CBR_RAW_INFO_UPDATE */
+/* passive counters for the lvfix log (diagnosing a histogram freeze with Global Draw ON): [0] raw_update_params calls,
+ * [1] successes, [2] raw_lv_buffer changes, [3] ms of the last change, [4] new address, [5] CBR_RAW_INFO_UPDATE */
 volatile uint32_t kib_hg[6];
 
 static void raw_lv_realloc_buffer()
@@ -801,7 +801,7 @@ int raw_update_params_work()
 
         #ifdef CONFIG_EDMAC_RAW_SLURP
         {
-            void * const old = raw_lv_buffer;   /* KIB HG1: zmeni realokace buffer pod bezicim slurpem? (histogram zamrzne, hypoteza H1) */
+            void * const old = raw_lv_buffer;   /* does the reallocation move the buffer under a running slurp? (histogram freeze) */
             raw_lv_realloc_buffer();
             if (raw_lv_buffer != old) { kib_hg[2]++; kib_hg[3] = get_ms_clock(); kib_hg[4] = (uint32_t)raw_lv_buffer; }
         }
@@ -1319,7 +1319,7 @@ void raw_set_preview_rect(int x, int y, int w, int h, int obey_info_bars)
     int bottom_margin   = (obey_info_bars) ? 38 : 0;
 
     /* scaling factor: raw width should match os.x_ex, same for raw height and os.y_ex */
-    lv2raw.sx = 1024 * w / BM2LV_DXu(os.x_ex);   /* KIB HF2: s HF1 x_ex 960 mimo bm2lv_x_cache (lv2raw.sx 22) */
+    lv2raw.sx = 1024 * w / BM2LV_DXu(os.x_ex);   /* with the full-width HDMI image x_ex is 960, outside bm2lv_x_cache (lv2raw.sx was 22) */
     lv2raw.sy = 1024 * h / BM2LV_DY(os.y_ex - top_margin - bottom_margin);
 
     /* translation: raw top-left corner (x,y) should match (os.x0,os.y0) */
@@ -2783,7 +2783,7 @@ static void raw_lv_enable()
 
 #ifdef CONFIG_EDMAC_RAW_SLURP
     {
-        void * const old = raw_lv_buffer;   /* KIB HG1 */
+        void * const old = raw_lv_buffer;   /* see kib_hg */
         raw_lv_realloc_buffer();
         if (raw_lv_buffer != old) { kib_hg[2]++; kib_hg[3] = get_ms_clock(); kib_hg[4] = (uint32_t)raw_lv_buffer; }
     }
