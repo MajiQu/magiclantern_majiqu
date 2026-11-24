@@ -17,8 +17,7 @@ void _lv_vsync(int mz)
 {
     #if defined(CONFIG_DIGIC_V) || defined(CONFIG_60D)
     int msg;
-    extern volatile uint32_t kib_fc[];   /* KIB FC0: [4] vsync ok, [5] timeout 100 ms (falsecolor.c) */
-    if (msg_queue_receive(vsync_msg_queue, (struct event**)&msg, 100)) kib_fc[5]++; else kib_fc[4]++;
+    msg_queue_receive(vsync_msg_queue, (struct event**)&msg, 100);
     #else
     static int k = 0; k++;
     msleep(mz ? (k % 50 == 0 ? MIN_MSLEEP : 10) : MIN_MSLEEP);

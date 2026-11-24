@@ -46,9 +46,7 @@ void crop_set_dirty(int value)
  * cropmarks NIC nekresli — zadna plocha mimo (Dim/Black), zadny Record frame, zadny priznak 0x80 (zebry vsude); False color / black_bars_50D
  * dostanou prazdny obdelnik. Nastavuje lvfix (rl_task, jen RAM). LCD (hdmi_code 0) beze zmeny. */
 static int kib_crop_hide = 0;
-static int kib_crop_hide_n = 0;
-void kib_cropmarks_hide_set(int on) { on = !!on; if (on != kib_crop_hide) { kib_crop_hide = on; kib_crop_hide_n++; crop_set_dirty(1); } }
-int kib_cropmarks_hide_count(void) { return kib_crop_hide_n; }
+void kib_cropmarks_hide_set(int on) { on = !!on; if (on != kib_crop_hide) { kib_crop_hide = on; crop_set_dirty(1); } }
 static int kib_crop_hidden(void) { return hdmi_code >= 5 && kib_crop_hide; }
 /* KIB BAR1: mlv_lite refresh_cropmarks — 1 = obdelnik je z naseho nahledu (lvfix_gd_rect), 0 = geometrie RAW / reset; zmena ⇒ prekreslit */
 void kib_crop_rect_is_image(int on) { on = !!on; if (on != kib_rect_img) { kib_rect_img = on; crop_set_dirty(1); } }

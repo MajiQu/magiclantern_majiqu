@@ -62,6 +62,10 @@ static void mods_lossless_stage(int stage, uint32_t arg)   /* compress_task: jen
     }
 }
 
+/* ── jadro FC0 (cas kresleni False color) odstraneno z jadra (FC1/FC2 rozhodnuto, FW1). lvdbg_lvfix.c kib_ov_tick konci hned, kdyz &kib_fc == 0,
+ * a tim by zmizely i radky HG1 a KEY1 ⇒ nulove pole tady (radek FC0 ukaze nuly). Smazat spolu s blokem FC0 a podminkou `!&kib_fc` v lvdbg_lvfix.c. */
+volatile uint32_t kib_fc[8] = { 0 };
+
 /* volano z lvdbg_init (lvdbg.c) */
 void lvdbg_mods_init(void)
 {

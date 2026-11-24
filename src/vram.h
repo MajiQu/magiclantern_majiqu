@@ -68,13 +68,10 @@ void vram_params_set_dirty();
 void kib_hdmi_full_set(int on);
 int kib_hdmi_full_on(void);
 int kib_hdmi_bars_edge(void);   /* KIB FX508: listy ML na HDMI 1080 v LV od kraje (lens.c, lvinfo.c) */
-int kib_hdmi_full_count(void);
 int kib_cropmarks_cfg(void);
 
-/* KIB MF1: ML menu na HDMI 1080 zvetsene x9/8 na celou vysku (runtime paka, 0 = puvodni 720x480 uprostred) */
-extern volatile int kib_menu_hdmi_fit;
-extern int kib_menu_hdmi_fit_n;
-int kib_menu_hdmi_fit_count(void);
+/* KIB MF1: ML menu na HDMI 1080 zvetsene x9/8 na celou vysku (konstanta 1) */
+extern const int kib_menu_hdmi_fit;
 #endif
 
 /* internal; also called from bmp.c */

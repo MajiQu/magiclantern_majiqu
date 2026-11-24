@@ -470,25 +470,18 @@ void request_crash_log(int type)
     crash_log_requested = type;
 }
 
-/* lvfix FX435: tichy ML ASSERT (typ 3, TODO prod assert, user 30.10.). ML ASSERT je v praxi zotavitelny (archiv 1140 logu: REC pokracoval),
- * Canon ASSERT (typ 1, ERR70) zustava beze zmeny. Tichy = bez konzole; za REC se NEPSAL log na kartu (FIO z tohoto tasku); jen citac.
- * ml_assert_quiet = 0 (debug) vraci puvodni chovani. Runtime volatile v .data, ne #define. */
-volatile int ml_assert_quiet = 1;
-volatile int ml_assert_cnt = 0;     /* kolik ML ASSERTu od startu */
-volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) */
+/* lvfix FX435: tichy ML ASSERT (typ 3, ml_assert_handler). ML ASSERT je v praxi zotavitelny (archiv 1140 logu: REC pokracoval),
+ * Canon ASSERT (typ 1, ERR70) zustava beze zmeny. Tichy = bez konzole; za REC se NEPISE log na kartu (FIO z tohoto tasku). */
 
 /* lvfix FX436/FX437: FATALNI chyba (Canon ASSERT = Err 70, TODO prod, user 30.10.): misto holeho logu hlaska "Error - restart required" (bez auto-restartu —
  * user: Err70 nema nastat, restart zbytecny; test FX436 hlasky OK). Bezi v debug_loop_task (ne v GUI/prop hacku — pravidlo 4); selhavajici task jen nastavi
  * priznak (ml_fatal_request). Kresleni s casovym limitem na bmp_lock (selhavajici task ho muze drzet). Po vypinaci nic (pravidlo 1). */
-int ml_fatal_msg = 1;               /* hlaska misto NotifyBox s logem */
 /* PROD1 (user 03.11.: prod pri chybe = crash log + 1 radek nasi stopy): radek pripravuje modul ui predem (1× / 2 s, qmenu.c qm_trace_tick: build,
  * Crop mood, zaznam, fps, bity) — v okamziku chyby se nevola nic z modulu, jen se pripise do TEHOZ CRASH/ASSERT logu (zadny dalsi soubor). 0 = bez ui. */
 const char * volatile ml_crash_trace = 0;
 volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena, 3 restart zadan */
 volatile int ml_fatal_restart_req = 0;   /* uzivatel stiskl SET v hlasce (gui.c handle_buttons) */
 static uint32_t fatal_rst_t = 0;         /* kdy byl zadan restart (pojistka, kdyz PROP_REBOOT nic neudela) */
-volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
-volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
 static uint32_t fatal_draw_t = 0;
 static int fatal_fb_off = 0;   /* FB1 (user 01.11.: „obcas se tam zkousi propsat focus box, jednou bliknul“): Canon front buffer vypnuty NAMI po dobu hlasky v LV
                                 * (0 patchu; research_2026_11_01_canon_gui §2: zarazi i AF ramecek, spodni listu, varovani); mimo LV / v ML menu vratit */
@@ -517,7 +510,7 @@ static void fatal_info(void)
         e[j++] = c;
     }
     e[j] = 0;
-    fatal_small(352, j ? e : "Error: no details (test)");
+    fatal_small(352, j ? e : "Error: no details");
     const char *tr = ml_crash_trace;
     fatal_small(374, tr ? tr : "KIB ? (no trace)");
     if (fatal_log_no >= 0) snprintf(e, sizeof(e), "ML %s | log CRASH%02d.LOG", build_version, fatal_log_no);
@@ -549,14 +542,14 @@ static void ml_fatal_step(void)
     const uint32_t now = get_ms_clock();
     if (ml_fatal_state == 3 && fatal_rst_t && now - fatal_rst_t > 4000)   /* pojistka: PROP_REBOOT nic neudelal ⇒ hlaska znovu */
     {
-        ml_fatal_state = 2; ml_fatal_drawn = 0; fatal_draw_t = 0; fatal_rst_t = 0;
+        ml_fatal_state = 2; fatal_draw_t = 0; fatal_rst_t = 0;
     }
-    if (fatal_fb_off && !(ml_fatal_msg && lv && !gui_menu_shown()))   /* FB1: ML menu / mimo LV ⇒ Canon GUI zpet (Canon MENU musi byt videt) */
+    if (fatal_fb_off && !(lv && !gui_menu_shown()))   /* FB1: ML menu / mimo LV ⇒ Canon GUI zpet (Canon MENU musi byt videt) */
     {
         if (canon_gui_front_buffer_disabled()) canon_gui_enable_front_buffer(0);
         fatal_fb_off = 0;
     }
-    if (ml_fatal_msg && lv && !gui_menu_shown() && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC4 (user 31.10.): hlaska jen v LV, nikdy pres ML menu */   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s; RC3: kresleni je atomicke, takze nebliká */
+    if (lv && !gui_menu_shown() && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC4 (user 31.10.): hlaska jen v LV, nikdy pres ML menu */   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s; RC3: kresleni je atomicke, takze nebliká */
     {
         fatal_draw_t = now | 1;
         if (!canon_gui_front_buffer_disabled()) { canon_gui_disable_front_buffer(); fatal_fb_off = 1; }   /* FB1: Canon (focus box) uz nic neprepise */
@@ -578,10 +571,8 @@ static void ml_fatal_step(void)
             fatal_info();   /* PROD2 */
             if (idle) { bmp_idle_copy(1, 0); bmp_draw_to_idle(0); }
             ReleaseRecursiveLock(bmp_lock);
-            ml_fatal_drawn++;
             if (ml_fatal_state < 2) ml_fatal_state = 2;
         }
-        else ml_fatal_nolock++;
     }
     if (ml_fatal_restart_req)
     {
@@ -657,16 +648,9 @@ static void save_crash_log()
 
     msleep(1000);
 
-    if (crash_log_requested == 1 && ml_fatal_msg)
+    if (crash_log_requested == 1)
     {
         /* FX436: misto NotifyBox s logem hlaska "Error - restart required" (ml_fatal_step) */
-    }
-    else if (crash_log_requested == 1)
-    {
-        NotifyBox(5000, "Crash detected - log file saved.\n"
-                        "Pls send CRASH%02d.LOG to ML devs.\n"
-                        "\n"
-                        "%s", log_number, get_assert_msg());
     }
     else if (crash_log_requested == 3)
     {
@@ -685,8 +669,7 @@ static void crash_log_step()
     static int dmlog_saved = 0;
     if (crash_log_requested == 3 && (RECORDING || ml_shutdown_requested))
     {
-        /* FX435: za REC / pri vypinani zadny zapis na kartu (pravidla 1-2), jen citac */
-        ml_assert_skipped++;
+        /* FX435: za REC / pri vypinani zadny zapis na kartu (pravidla 1-2) */
         crash_log_requested = 0;
     }
     if (crash_log_requested)

@@ -102,9 +102,7 @@ static struct semaphore * menu_redraw_sem;
 static int menu_damage;
 static int menu_shown = false;
 static int menu_lv_transparent_mode; // for ISO, kelvin...
-volatile int kib_menu_hdmi_fit = 1;     /* KIB MF1: runtime paka (.data); 0 = puvodni menu 720x480 uprostred HDMI */
-int kib_menu_hdmi_fit_n = 0;            /* pocet zvetsenych prekresleni menu (log lvfix GD1) */
-int kib_menu_hdmi_fit_count(void) { return kib_menu_hdmi_fit ? kib_menu_hdmi_fit_n : -1; }   /* -1 = paka VYP */
+const int kib_menu_hdmi_fit = 1;        /* KIB MF1: ML menu na HDMI 1080 zvetsene x9/8 (rozhodnuto; export cte crop_rec — prekryv stejne jako menu) */
 static int config_dirty = 0;
 
 static int menu_flags_save_dirty = 0;
@@ -4736,7 +4734,6 @@ menu_redraw_do()
                     {
                         /* KIB MF1: HDMI 1080 ⇒ menu x9/8 na celou vysku (HDMI 150..1770 x 0..1080), boky cerne; pruhledne menu boky nemeni */
                         bmp_zoom_hdmi_fit(bmp_vram(), bmp_vram_idle(), menu_lv_transparent_mode ? -1 : COLOR_BLACK);
-                        kib_menu_hdmi_fit_n++;
                     }
                     else if (EXT_MONITOR_RCA)
                         bmp_zoom(bmp_vram(), bmp_vram_idle(),  360,  200, /* 128 div */ 135, /* 128 div */ 135);

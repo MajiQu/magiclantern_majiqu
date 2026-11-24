@@ -471,16 +471,10 @@ static void led_fade(int arg1, void * on)
 /* This runs ML initialization routines and starts user tasks.
  * Unlike init_task, from here we can do file I/O and others.
  */
-/* BT1 (29.10.2026, user: pri startu stale probliknul zivy obraz; jadro kresli intro ~1100 ms misto ~100 ms od FX378): casy ms jednotlivych kroku startu,
- * jen zapis do RAM; vypise lvfix v radku KIB: 0 vstup, 1 _mem_init, 2 _find_ml_card, 3 _load_fonts, 4 _ml_cbr_init+menu_init+debug_init, 5 call_init_funcs, 6 po 1. boot_screen_show */
-volatile uint32_t kib_bt[8];
 static void my_big_init_task()
 {
-    kib_bt[0] = get_ms_clock();
     _mem_init();
-    kib_bt[1] = get_ms_clock();
     _find_ml_card();
-    kib_bt[2] = get_ms_clock();
 
     /* should we require SET for loading ML, or not? */
     extern int _set_at_startup;
@@ -514,7 +508,6 @@ static void my_big_init_task()
     }
 
     _load_fonts();
-    kib_bt[3] = get_ms_clock();
 
 #ifdef CONFIG_HELLO_WORLD
     hello_world();
@@ -530,11 +523,8 @@ static void my_big_init_task()
     _ml_cbr_init();
     menu_init();
     debug_init();
-    kib_bt[4] = get_ms_clock();
     call_init_funcs();
-    kib_bt[5] = get_ms_clock();
     boot_screen_show();
-    kib_bt[6] = get_ms_clock();   /* KIB: uvodni obrazovka pred config_load a moduly (boot_screen.h) */
     msleep(200); // leave some time for property handlers to run
     boot_screen_show();   /* KIB: druhy pokus, kdyz BMP vrstva jeste nebyla (jinak nic) */
 
@@ -647,9 +637,7 @@ void ml_assert_handler(char* msg, char* file, int line, const char* func)
         lv, shooting_mode
     );
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
-    extern volatile int ml_assert_quiet, ml_assert_cnt;
-    ml_assert_cnt++;
-    request_crash_log(ml_assert_quiet ? 3 : 2);   /* FX435: 3 = tichy (bez konzole, za REC bez zapisu) */
+    request_crash_log(3);   /* FX435: 3 = tichy ML ASSERT (log bez konzole, za REC bez zapisu) */
 }
 
 void ml_crash_message(char* msg)

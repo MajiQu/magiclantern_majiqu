@@ -41,9 +41,6 @@ static int fc_arri_ok = 0;
 
 /* KIB: lvfix nastavi pri 1. udalosti vypinace (jen zapis promenne) ⇒ od te chvile zadne nase zapisy do HW (pravidlo 1) */
 volatile int kib_pwr_off = 0;
-/* KIB FC0 (pasivni, log lvfix): [0] kresleni, [1] posledni us, [2] max us, [3] zapisy palety, [4] vsync ok, [5] vsync timeout,
- * [6] posledni us plneho pruchodu, [7] posledni us pruchodu jen zmen (FC2) */
-volatile uint32_t kib_fc[8];
 /* KIB FC2 (FX378 [M] FC0: kresleni 49–65 ms = az ~75 % ulohy 0x18 pri Every frame): psat jen bunky, jejichz barva se zmenila (zrcadlo = nase posledni barva)
  * ⇒ staticka scena bez pristupu do BMP; clrscr maze BMP, ne zrcadlo ⇒ kazdy 4. pruchod plny (diry nejdele 4 kresleni). Paka .data: 0 = vzdy plny (ML). */
 volatile int __attribute__((used, section(".data"))) fc_dirty = 1;
@@ -88,7 +85,6 @@ static void fc_pal_keep(void)
         EngDrvOut(LCD_Palette[3 * c], fc_arri_pal[i]);
         EngDrvOut(LCD_Palette[3 * c + 0x300], fc_arri_pal[i]);
     }
-    kib_fc[3]++;
 }
 
 /* zebra.c: kreslit FC kazdou N-tou smycku (ML 4); za REC vzdy 4 (priorita komprese, HLAVNI_POZNATEK_169_Full_REC_plynule) */
@@ -140,7 +136,6 @@ void draw_false_downsampled( void )
     uint8_t * const lvram = get_yuv422_vram()->vram;
     uint8_t* fc = fc_table(falsecolor_palette);
     if (falsecolor_palette < 2) fc_pal_keep();
-    const uint32_t t0 = get_us_clock();
     static int pass = 0, pal_prev = -1;
     const int full = !fc_dirty || (pass++ & 3) == 0 || falsecolor_palette != pal_prev;   /* FC2 */
     pal_prev = falsecolor_palette;
@@ -193,9 +188,6 @@ void draw_false_downsampled( void )
             #undef MN
         }
     }
-    const uint32_t dt = get_us_clock() - t0;   /* FC0 */
-    kib_fc[0]++; kib_fc[1] = dt; if (dt > kib_fc[2]) kib_fc[2] = dt;
-    kib_fc[full ? 6 : 7] = dt;
 }
 
 char* falsecolor_palette_name()
