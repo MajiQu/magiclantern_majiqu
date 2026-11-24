@@ -3687,7 +3687,7 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
     { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "Full / 1:1" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
     /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab); nahled Full / Full half / Half / Centre (X0F1–X0F5, x5w = sada Full);
-     * prehravac P5 = X0 Full presetu klipu (FX649 P5X0: cm_p5x0_ok — jen kdyz sadu prijme vystup, tj. LCD).
+     * prehravac P5 = X0 Full presetu klipu (FX649 P5X0: cm_p5x0_ok — jen kdyz sadu prijme vystup: LCD, od K-H1x 24.11. i HDMI 1080 = radky X0 v lvfix x5h_tab).
      * Na konec tabulky (ulozene indexy cm_p11 beze zmeny; seznam Resolution radi cm_lists podle sirky). Vyska = calc_res_y oriznuta na max_res_y (hi − 62). */
     { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "Full / Full half / Half / Centre", 2 },   /* X0F5: Full = sada 2025, Full half 2029, Half 2027 (lvfix, k4/ROWS_4K.md) */   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
     { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "Full / Full half / Half / Centre", 1 },   /* X0F1: Full = sada 1905 (lvfix), Centre = nativni x5 stred */   /* U1 (12.11.): driv UHD 2.39 3840×1604 (−3, mezera 3,72 ms) ⇒ cteni 0x63E; index radku beze zmeny ⇒ ulozeny config ukaze UHD 2.50 */  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
@@ -4187,7 +4187,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1080p 23.976 - now native video.");   /* REL1 B14 */
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
-    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, crop_x5_w_req == 1637 ? "HDMI: 1x1 Half preview." : "HDMI: 1x1 Full preview.");   /* X5H; HXH1: Half = X5HC 1280 (lvfix x5h_tab) */
+    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, crop_x5_w_req == 1637 ? "HDMI: 1x1 Half preview." : "HDMI: 1x1 Full preview.");   /* X5H; HXH1: Half = X5HC 1280 (lvfix x5h_tab); K-H1x (24.11.): + sady X0 (radky X0 v x5h_tab) */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, REC OK. Full preview on the camera LCD.");   /* HDMI H1 */
     if (cm_ogc()) { cm_og_main(entry, info); return; }   /* OG3 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
@@ -5261,8 +5261,8 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
     *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649 && pw != 1637)) ? ((p->w << 16) | p->h) : 0;   /* HALF5: shodne s cm_sync (jinak po prehravaci zbytecny restart) */
 }
 /* P5X0 (FX649, user 16.11. „prehravani ze vsech 4K sad, pri pusteni prepnout na Full, to mame u vsech ostatnich“): prehravac smi X0 preset (czw) prepnout jen
- * do sady X0 Full (cm_sync pov: UHD 1905, 3K 1545, 4K Full ¾ 2031), kterou prijme vystup — tataz podminka jako cm_sync (LCD; externi vystup jen sada v lvfix x5h_tab,
- * X0 tam neni ⇒ na HDMI beze zmeny: Centre, hlaska „no 1x1 playback yet“). PLAY X0 v 2031 / 1545 [M FX647 PLWAIT START 1x1 (a1)], v 1905 neovereno. */
+ * do sady X0 Full (cm_sync pov: UHD 1905, 3K 1545, 4K Full ¾ 2031), kterou prijme vystup — tataz podminka jako cm_sync (LCD; externi vystup jen sada v lvfix x5h_tab:
+ * K-H1x 24.11. tam X0 sady jsou ⇒ i HDMI 1080, drive Centre + hlaska „no 1x1 playback yet“). PLAY X0 v 2031 / 1545 na LCD [M FX647 PLWAIT START 1x1 (a1)], v 1905 a na HDMI neovereno. */
 static int cm_p5x0_ok(int pi)
 {
     int w, rec; cm_x5req(pi, 3, 3, &w, &rec);   /* Preview Full = prepis prehravace (cm_sync pov: fr 3, p35 3) */
@@ -5275,13 +5275,13 @@ static int cm_p11_find(int w, int h, int rw, int x0)   /* X0 (czw): rozmery 4096
     for (int i = 0; i < CM_P11_N; i++) {
         const cm_p11_t *p = &cm_p11t[i];
         if (p->w != w || p->h != h || !p->x5w) continue;
-        if (p->czw) { if (x0 || cm_p5x0_ok(i)) return i; continue; }   /* FX648: galerie vzdy; P5X0 (FX649): prehravac jen kdyz vystup prijme sadu X0 Full (LCD) */
+        if (p->czw) { if (x0 || cm_p5x0_ok(i)) return i; continue; }   /* FX648: galerie vzdy; P5X0 (FX649): prehravac jen kdyz vystup prijme sadu X0 Full (LCD; K-H1x: i HDMI 1080) */
         if (rw > 0 && ((p->cp == 5) != (rw >= 3600))) continue;
         return i;
     }
     return -1;
 }
-int crop_mood_p11_find(int w, int h, int rw) { return cm_p11_find(w, h, rw, 0); }   /* prehravac P5 (P5X0: + X0 na LCD) */
+int crop_mood_p11_find(int w, int h, int rw) { return cm_p11_find(w, h, rw, 0); }   /* prehravac P5 (P5X0: + X0 na LCD; K-H1x: i na HDMI 1080) */
 int crop_mood_p11_gal(int w, int h, int rw) { return cm_p11_find(w, h, rw, 1); }   /* FX648: galerie lvplay — jmeno presetu i u X0 klipu (driv „3x3“) */
 int crop_mood_p11_now(void)
 {
