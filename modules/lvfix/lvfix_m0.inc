@@ -344,22 +344,22 @@ static const x5z_t x5z_tab[] = {
     { { 1803, 3520, 1498,  29,  63,   1,   1, 1620,  675, 150, 202 }, 4,  9,  692,  17, 300,   4,   9, 300 },   /* 3.5K 2.35 Full: brana 02A20CA8 konec +3367380, chyba 0.0 %, kopie 5.64 MB */
 };
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
-static int x5hz_on = 1;   /* paka lvdbg „1x1 HDMI zoom“ (FX517 test: vychozi ZAP; bez Z-testu OK se neozbroji) */
+static const int x5hz_on = 1;   /* X5HZ ozbrojeni (rozhodnuto: ZAP; bez Z-testu OK se neozbroji) — driv paka lvdbg „1x1 HDMI zoom“ */
 static volatile uint32_t x5z_zok = 0, x5z_zres = 0, x5z_zt = 0, x5z_act = 0, x5z_zbad[3];   /* Z-test: 0 nebezel, 1 = OK, 3 = selhal ⇒ X5HC; act = te2 se zoomem */
 static volatile uint32_t x5z_zml = 0;   /* PH5: Z-test i na ML kanalech 0x19/0x11 (kopie za prehravani 1x1 = pml): 0 nebezel, 1 OK, 3 selhal (vyuziva 05: prehravac pak X5HC) */
 /* PH5 (07.11., memory research_2026_11_07_player_hdmi/PREHRAVAC.md): prehravac 1x1 na HDMI kopiruje pres ML kanaly 0x19/0x11 (pml) — zoom tam nikdy nebezel.
  * Paka x5hz_pl (lvdbg „1x1 HDMI zoom player“): 0 = sady prehravace (crop_rec prepis 4) bez zoomu = X5HC 1280 (kopie R = cesta overena na LCD [M 36 sezeni]);
  * 1 = zoom i v prehravaci, jen kdyz Z-test ML kanalu (02) prosel (x5z_zml 1). Plati pri zapisu te2 pred restartem LV (prepnuti prehravacem = vzdy restart);
  * prehrani ve STEJNE sade jako zivy nahled restart nema ⇒ zoom zivého nahledu zustane (hold). */
-static int x5hz_pl = 1;
+static const int x5hz_pl = 1;   /* PH5 rozhodnuto: prehravac na HDMI tez 1620 (driv paka lvdbg „1x1 HDMI zoom player“) */
 extern int __attribute__((weak)) crop_mood_play_now(void);   /* crop_rec PH5: 4 = prepis prehravace 1x1 */
 static volatile uint32_t x5z_plb = 0, x5z_plbn = 0;   /* PH5: posledni vyber te2 pro prehravac zoom zablokoval / pocet takovych zapisu te2 */
 static inline int x5z_plblk(void) { return &crop_mood_play_now && crop_mood_play_now() == 4 && (!x5hz_pl || x5z_zml != 1u); }
 /* FX518: geometrie kopie se prepne az na hranici restartu (a1 nebezi — cm_a1_off pred kazdym re-initem crop_rec), ne pri zapisu te2 (EEKO te2 cte jen cmd2 = init cesty);
  * kopie navic ztroji jen pri brane C0F04010 = platno sady (lvfix.c x5cp_task, x5z_gate). FX517 [M]: zapis te2 bez restartu ⇒ EEKO 70 s se starym platnem. */
 static volatile uint32_t x5z_pend = 0, x5z_pp = 0, x5z_pq = 0, x5z_py0 = 0, x5z_pch = 0, x5z_pgate = 0, x5z_apn = 0, x5z_hold = 0;
-static int x5h_cv = 0, x5h_hdmi = 1;   /* paky (int kvuli menu lvdbg); FX514 (user 06.11.: „rovnou to zapni“): X5H na HDMI vychozi ZAP (pojistka ⇒ Centre) */
-static int x5hc_pos = 1;   /* X5HC paka (lvdbg „1x1 HDMI centre“): 1 = platno vystredit po brane (x5h_ptick), 0 = 150,0 (geometrie FX515) */
+static const int x5h_cv = 0, x5h_hdmi = 1;   /* rozhodnute paky (driv menu lvdbg); FX514 (user 06.11.: „rovnou to zapni“): X5H na HDMI vychozi ZAP (pojistka ⇒ Centre) */
+static const int x5hc_pos = 1;   /* X5HC (rozhodnuto, driv paka (lvdbg „1x1 HDMI centre“): 1 = platno vystredit po brane (x5h_ptick), 0 = 150,0 (geometrie FX515) */
 static volatile uint32_t x5h_wr = 0, x5h_wn = 0, x5h_trip = 0, x5h_set_t = 0, x5h_logq = 0, x5h_logn = 0, x5h_dump = 0, x5h_trip_dt = 0;   /* FX514: trip_dt = ms od vstupu do x5 */
 volatile uint32_t lvfix_x5h = 0;   /* export (lvplay weak): 1 = paka HDMI, bez pojistky, HDMI 1080 overeno ⇒ prehravac 1x1 smi na HDMI */
 static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t rec, uint32_t z)   /* z = 1 ⇒ nejdriv sady X5HZ (B2), jinak X5HC */

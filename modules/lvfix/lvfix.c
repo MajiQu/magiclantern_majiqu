@@ -188,7 +188,7 @@ static volatile int32_t x5a1_r0 = 0;
  * CFA2 (17.11. [M ABAB FX653]: s r0 −24 („sude = parita“) ruzovy nadech pres cely obraz = svisla faze Bayer o 1 radek vedle — R/B pozice nesly G, po WB R ×1,9 purpur;
  * o 1 radek niz barvy prirozene ⇒ −23; Centre r. 1323 ze stejneho duvodu; HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer_2026_11_17),
  * og2_c0 = bajtovy posun zacatku radku jen open gate (−296 px = −37 dlazdic po 14 B: nativ sl. 146 ↔ RAW 138). Mimo sezeni (og2_on 0) se nic nemeni. */
-static volatile int __attribute__((used, section(".data"))) og2_en = 0;
+static const int og2_en = 0;   /* OG3 rozhodnuto: 0 = Auto podle Crop mood (driv paka menu kitu) */
 static const int32_t og2_r0 = -23;   /* CFA2 */
 static const int32_t og2_c0 = -518;
 static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (dlazdice 8 z 24 px), 2 = anam. fullres (plne radky, krok 3) */
@@ -11015,7 +11015,6 @@ static const char *const dch_fix[] = { "OFF (asintes_orig)", "ON (FIRE)" };
 static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
 static const char * const c169h_choices[] = { "OFF", "ON", "T3 test" };   /* C169-H paka c169h_cfg */
-static const char * const og2_choices[] = { "Auto", "Full", "Centre", "OFF" };   /* OG2 paka; OG3: 0 = Auto (Crop mood 5.8K / 5.7K 1.53), 3 = vynutit OFF */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
       &dbg_v[DBG_LOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
@@ -11045,16 +11044,6 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &wd_test_menu, 2, 0, dch_wdt, DBG_GRP_TEST, 0, 0, 0 },
     { "1x3 zapsat hodnoty",       "SET = hned zapise LVFnn.TXT (potrebuje Log to card).", "Citace se scitaji od zapnuti fotaku.",
       0, 0, 0, 0, DBG_GRP_TEST, 0, zapis_act, zapis_info },
-    { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the HDMI canvas (X5HC, 1280 px) into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.",
-      &x5h_cv, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 1 */
-    { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre (whole frame, 1280 px wide).", "Default ON (safety falls back to Centre). K9 3.3K 16:9 Full uses K5 on HDMI; 2K Full / 2K 3:2 are 1080 px wide.",
-      &x5h_hdmi, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 2-4 */
-    { "1x1 HDMI centre",          "X5HC: centre 1x1 Full on HDMI.", "OFF = top left (FX515).",
-      &x5hc_pos, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HC umisteni */
-    { "1x1 HDMI zoom",            "X5HZ: 1x1 Full on HDMI 1620 px wide (copy repeats rows, no V upscale).", "Armed only after the EDMAC self-test passes; OFF = 1280 px (X5HC). Takes effect on the next mode change.",
-      &x5hz_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HZ / B2 */
-    { "1x1 HDMI zoom player",     "PH5: 1x1 MLV player on HDMI also 1620 px (zoom copy on ML channels). OFF = 1280 px (X5HC) in the player.", "ON needs the EDMAC self-test on ML channels (log Z-test zml 1). Playback in the same 1x1 mode as live keeps the live zoom.",
-      &x5hz_pl, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* PH5 */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
       0, 0, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },   /* UK5: jen info (DMA straz vzdy) */
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
@@ -11079,8 +11068,6 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &fit169, 1, 0, dch_fit, DBG_GRP_SET, 0, 0, 0 },
     { "1x3 16:9 record lines",    "In the 1x3 16:9 preview (Wide + lines): two vertical lines where the recorded frame ends.", 0,
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
-    { "Open gate preview (test)", "OG2: RAM preview of Crop mood 5.8K / 5.7K 1.53 (native path).", "Auto = Crop mood. Full 1/3, Centre 1:1, OFF = Canon. Not saved.",
-      (int *)&og2_en, 3, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
