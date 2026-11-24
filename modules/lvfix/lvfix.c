@@ -10455,7 +10455,7 @@ static int api_dec_paused(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint3
     dec_full = 0; *mask = dec_mask;
     return r;
 }
-static uint32_t api_lv_sec(uint32_t k, uint32_t *o, int n)   /* FX74 / T2: sekundovy zaznam LV (kruh ht z hm_lv_step) — viz lvfix_api.h */
+static uint32_t api_lv_sec(uint32_t k, uint32_t *o, int n)   /* FX74 / T2: sekundovy zaznam LV (kruh ht z hm_lv_step) — diag API lv_sec (lvfix_diag.h) */
 {
     uint32_t hn = ht_n;
     if (o && n > 0 && k + 1u < hn && hn - k <= HT_N) {   /* posledni zaznam (hn − 1) se prave muze plnit ⇒ jen starsi */
@@ -10537,7 +10537,7 @@ static const struct lvfix_api lvfix_api_v1 = {
     .stream_begin = api_stream_begin, .stream_poll = ser_var_poll, .stream_end = ser_var_end,
     .hw_status = api_hw_status, .hw_finish_soon = api_hw_finish_soon, .hw_emergency = ser_emergency, .hw_fast_stop = api_hw_fast_stop,
     .lv_check = ser_check, .lv_reinit = ser_bounce, .dec_live = ser_dec_live, .dec_paused = api_dec_paused,
-    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode, .dec_diag = api_dec_diag, .lv_sec = api_lv_sec,
+    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode, .dec_diag = api_dec_diag,
     .x5_geo = api_x5_geo, .x5_attach = api_x5_attach, .x5_poll = api_x5_poll,   /* PLAY1 */
 };
 const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }

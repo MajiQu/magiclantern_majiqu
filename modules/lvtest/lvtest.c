@@ -71,11 +71,12 @@
 
 extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 static const struct lvplay_tapi *T = 0;
-extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));   /* T2: lv_sec, fire_mode (jen cteni) */
+extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));   /* T2: fire_mode (jen cteni); lv_sec z diag API (LSEC) */
 /* FL2: citace lvfix jen pro kit cte lvtest pres diag API v3 (tel, tev) — driv weak exporty lvfix_*; makra drzi tvar weak symbolu
  * (bez lvfix = ukazatel 0 ⇒ &lvfix_x[0] == 0), TL / LTEV nastavi t0_attach. */
 static const struct lvfix_tel *TL = 0;
 static const volatile uint32_t *LTEV = 0;
+static uint32_t (*LSEC)(uint32_t k, uint32_t *o, int n) = 0;   /* T2 okno LV: sekundovy zaznam lvfix (diag API lv_sec; driv lvfix_api) */
 #define lvfix_hs_blk (*(TL ? TL->hs_blk : (const volatile uint32_t *)0))   /* RC5: kolikrat lvfix spolknul pulku spouste (nas overlay) */
 #define lvfix_tev    (LTEV)                                                 /* T2v16: citace udalosti (lvfix_api.h LT_*), kumulativne od zapnuti */
 #define lvfix_rrs    (TL ? TL->rrs : (const volatile uint32_t *)0)          /* RR1: stav posledni epizody zamku po REC (lvfix_api.h RRS_*) */
@@ -1868,12 +1869,12 @@ static void act_run(uint32_t now)
         go(ST_MODE, now); return;
     }
     if (a->a == A_LVMEAS) {   /* T2: okno mereni LV ze sekundoveho zaznamu lvfix + 2 snimky LCD */
-        if (!LF) { step_bad |= F_LVOFF; t0_log("   LV mereni: lvfix API %d chybi\n", LVFIX_API_VER); act_next(now); return; }
+        if (!LF || !LSEC) { step_bad |= F_LVOFF; t0_log("   LV mereni: lvfix API %d chybi\n", LVFIX_API_VER); act_next(now); return; }
         {   int sec = (int)a->c;   /* T2v20 (FX549 [M]: A_LVMEAS 4 s ⇒ „0 s hodnoceno“ ⇒ n < 3 ⇒ 4 falesne CHYBY „LV neni / pauza“) */
             /* T2v24 (FX559 [M]: A_LVMEAS 6 s ⇒ „2 s hodnoceno“ ⇒ 24 falesnych CHYB; 8 s ⇒ 4 s) — hodnoti se sec − MEAS_GRACE − 1 (posledni neuplna) ⇒ min. MEAS_GRACE + 4 */
             if (sec < (int)MEAS_GRACE + 4) { t0_log("   LV mereni %d s < rozjezd %d s + 1 neuplna + 3 vzorky ⇒ %d s (chyba zadani kroku, ne kamery)\n", sec, (int)MEAS_GRACE, (int)MEAS_GRACE + 4); sec = (int)MEAS_GRACE + 4; }
             ms_len = (uint32_t)sec * 1000u; }
-        ms_k0 = LF->lv_sec(0, 0, 0); ms_t0 = now; if (ms_len > 28000u) ms_len = 28000u;   /* kruh = 30 s */
+        ms_k0 = LSEC(0, 0, 0); ms_t0 = now; if (ms_len > 28000u) ms_len = 28000u;   /* kruh = 30 s */
         ms_fps = fps_get_current_x1000();   /* MX2 */
         {   const act_t *pv = act_i ? &SC[sc].st[step_i].act[act_i - 1] : 0;
             ms_ctx = !pv ? "po startu kroku" : pv->a == A_MODE ? "po prepnuti rezimu" : pv->a == A_CHECK || pv->a == A_REC || pv->a == A_RECFULL ? "po REC" : pv->a == A_MENU ? "po ML menu"
@@ -2586,14 +2587,14 @@ static void t0_tick(uint32_t now)
         if (now - st_t < ms_len) return;
         snap_take(2);
         static uint32_t o[12]; static char r[200];   /* T2b: mimo zasobnik rl_task (FX74: stack overflow) */
-        uint32_t hn = LF->lv_sec(0, 0, 0), first6804 = 0, ep0 = 0, ep1 = 0, ssw = 0, sfull = 0, slcd = 0, spyr = 0, mpyr = 0;
+        uint32_t hn = LSEC(0, 0, 0), first6804 = 0, ep0 = 0, ep1 = 0, ssw = 0, sfull = 0, slcd = 0, spyr = 0, mpyr = 0;
         int n = 0, bfps = 0, bpyr = 0, nfz = 0, nlv = 0, nmode = 0, fire = -1, lcdm = 0;
         /* T2v7 (FX328 [M]: 13 CHYB hlavne z kriterii mimo rezim): lcd jen kdyz ho lvfix meri (DIAG, o[8] bit 3); full + fz = develop FIRE ⇒ jen FIRE;
          * 1x1 (Crop mood x5) lvfix sw/full/fz nepocita ⇒ jen LV bezi, 6804 a stojici LCD */
         const int x11 = lv_dispsize > 1;
         const uint32_t fmin = (ms_fps > 1000 && (uint32_t)ms_fps * 8u / 10000u < FPS_MIN) ? (uint32_t)ms_fps * 8u / 10000u : FPS_MIN;   /* MX2: rezim pod 25 sn/s (5.8K 5–7,4, 5.7K 1.53 15) ⇒ prah 80 % fps */
         for (uint32_t k = ms_k0; k + 1u < hn; k++) {
-            memset(o, 0, sizeof(o)); LF->lv_sec(k, o, 12);
+            memset(o, 0, sizeof(o)); LSEC(k, o, 12);
             if (k == ms_k0) ep0 = o[10];
             ep1 = o[10];
             if ((int32_t)(o[0] - ms_t0) < MEAS_GRACE * 1000) continue;
@@ -3412,7 +3413,7 @@ static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i poz
 {
     if (!T) { T = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0; if (T) { T->set_tick(t0_tick); ext_attach(); } }   /* UK9: + vzorkovac obrazu PB2/PB4 (lvtest_ext.c) */
     if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!TL && &lvfix_get_diag) { const struct lvfix_diag *d = lvfix_get_diag(LVFIX_DIAG_VER); if (d) { TL = d->tel; LTEV = d->tev; } }   /* FL2: citace (driv weak exporty) i bez attach */
+    if (!TL && &lvfix_get_diag) { const struct lvfix_diag *d = lvfix_get_diag(LVFIX_DIAG_VER); if (d) { TL = d->tel; LTEV = d->tev; LSEC = d->lv_sec; } }   /* FL2: citace (driv weak exporty) i bez attach */
     if (!LD && &lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0 && LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle) != 0) LD = 0;   /* UK1 */
     return T != 0;
 }

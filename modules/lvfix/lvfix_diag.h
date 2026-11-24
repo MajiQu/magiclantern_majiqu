@@ -26,6 +26,11 @@
  *            (kratke cli/sei), zadne cekani, zadne MMIO; cas si bere klient. Vola se jen s debug kitem (jako driv hz_ev).
  *   log    — (v3) radek logu z produktove funkce: kind + 3 argumenty, text formatuje klient (lvfix nic neformatuje). Kontext volajiciho.
  *   Tapy ev2/log smi mit jen jeden slot.
+ * lv_sec   — FX74 / T2 (STABLE test, lvtest): sekundovy zaznam LV z kruhu ht (hm_lv_step v ctl_task 1×/s, 30 s zpet, bezi vzdy — i mimo 1x3).
+ *            Vraci pocet zaznamu od zapnuti (ht_n); pro k + 1 < ht_n a ht_n − k <= 30 vyplni o[]: [0] t ms, [1] sw (STOPy senzoru/s),
+ *            [2] full (cele snimky FIRE/s; v nativu 0), [3] lcd (vzdy 0), [4] pyramida 0x13 opakovana/s (lag), [5]/[6] 0 (rezerva),
+ *            [7] fz (1 zamrzle, 2 pul; jen FIRE), [8] lv | paused<<1 | REC<<2 (bit 3 vzdy 0), [9] C0F06804, [10] 0 (rezerva), [11] 0x14 stoji/s. n <= 12.
+ *            Posledni zaznam (ht_n − 1) se prave plni ⇒ cist jen starsi.
  * tel      — (v3) citace lvfix jen pro kit (driv volne exporty lvfix_*; lvdbg je cte pres dst): jen cteni, krome hflat_adj (testovaci zapis korekci).
  * inject   — (v3) testovaci zasah, jen z hooks.tick (rl_task): LVFIX_INJ_D1 = hlidac nahledu vidi „develop < 1/2 celych“ po ms (max 10 s);
  *            0 = provedeno, -1 = odmitnuto (neznamy druh, hlidac jeste neni naucen, lvfix neaktivni, po vypinaci). Bez kitu se nevola nikdy.
@@ -88,7 +93,7 @@ struct lvfix_diag {
     const char *build_id;                                             /* LVFIX_BUILD (git describe) */
     const volatile uint32_t *tev; int tev_n;                          /* citace udalosti LT_* (lvfix_api.h) */
     const volatile uint32_t *hk; int hk_n;                            /* pocty volani haku (MOD63) */
-    uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);               /* sekundovy zaznam LV (jako lvfix_api lv_sec) */
+    uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);               /* sekundovy zaznam LV pro T2 (popis nize; od FL2 jen zde, ne v lvfix_api) */
     const struct lvfix_cfg_item *cfg; int cfg_n;                      /* volby a paky (KONFIG generovany z tabulky) */
     uint32_t (*mem)(void *p, uint32_t n);                             /* v2: diag pool — p = 0 ⇒ potrebna velikost; jinak 0 = prijato (kit pamet neuvolni) */
     const struct lvfix_dst *dst; uint32_t dst_hash; int dst_n;        /* v2: tabulka stavu (jen cteni) pro diagnostiku presunutou do kitu; hash = tyz zdroj */

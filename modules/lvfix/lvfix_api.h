@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 8   /* PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
+#define LVFIX_API_VER 9   /* FL2 (24.11.): lv_sec pryc (jen diag API lvfix_diag.h); PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
 
 /* T2v16 (25.10., user: „at se na stable muzeme stoprocentne spolehnout a ty z neho mas jasna data“): citace udalosti pro lvtest —
  * globalni pole lvfix_tev[LT_N] (jako mlvl_tc v mlv_lite, lvtest ho cte weak symbolem), kumulativne od zapnuti. lvfix jen pricita na mistech,
@@ -180,12 +180,6 @@ struct lvfix_api {
      * [3] ukazatel WR po dokonceni, [4] stav WR po, [5] ukazatel RD po, [6] stav RD po, [7] maska chyb, [8] pokusu TryLock, [9] cas TryLock us. n <= 10. */
     void (*dec_diag)(uint32_t *o, int n);
 
-    /* FX74 / T2 (STABLE test, lvtest): sekundovy zaznam LV z kruhu ht (hm_lv_step v rl_task 1×/s, 30 s zpet, bezi vzdy — i mimo 1x3).
-     * Vraci pocet zaznamu od zapnuti (ht_n); pro k + 1 < ht_n a ht_n − k <= 30 vyplni o[]: [0] t ms, [1] sw (STOPy senzoru/s),
-     * [2] full (cele snimky FIRE/s; v nativu 0), [3] lcd (vzdy 0; mereni LCD odstraneno UK4), [4] pyramida 0x13 opakovana/s (lag = opakovane snimky),
-     * [5]/[6] 0 (HeadError/DeadLine — mereni FX65 odstraneno UK4, rezerva), [7] fz (1 zamrzle, 2 pul; jen FIRE — otisk develop bufferu FIRE), [8] lv | paused<<1 | REC<<2 (bit 3 vzdy 0), [9] C0F06804, [10] epizod zviseni SSLT
-     * (FX44, kumulativne), [11] 0x14 stoji/s. n <= 12. Posledni zaznam (ht_n − 1) se prave plni ⇒ cist jen starsi. */
-    uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);
 
     /* PLAY1 (FX271): prehravac 1x1 klipu v BEZICIM 1x1 nahledu Full (automat a1 lvfix, sada O4/K5/2K). Zdroj RD a1 = ps->show misto ziveho RAW;
      * slot = replika RAW bufferu (rozteč o[0], obraz klipu na cropPos), ps->show = adresa „radku 0“ RAW (o[3] radku nad nim cte RD taky).
