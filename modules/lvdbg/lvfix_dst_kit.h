@@ -703,6 +703,7 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define rg_run (*lvdbg_lvd->rg_run)
 #define rl_hist (*lvdbg_lvd->rl_hist)
 #define rl_last (*lvdbg_lvd->rl_last)
+#define rl_state (*lvdbg_lvd->rl_state)
 #define rov_hits (*lvdbg_lvd->rov_hits)
 #define rov_win (*lvdbg_lvd->rov_win)
 #define rq (*lvdbg_lvd->rq)

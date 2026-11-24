@@ -706,6 +706,7 @@ static const struct lvfix_dst lvfix_dst = {
     .rg_run = &rg_run,
     .rl_hist = &rl_hist,
     .rl_last = &rl_last,
+    .rl_state = &rl_state,
     .rov_hits = &rov_hits,
     .rov_win = &rov_win,
     .rq = (void *)&rq,

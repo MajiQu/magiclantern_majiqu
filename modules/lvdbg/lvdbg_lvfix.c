@@ -2125,6 +2125,29 @@ static void dg1_log(uint32_t now)   /* UK8 C3: FX279 DG1 (driv inline v rl_task)
                              (unsigned)dg_last_rlo, (unsigned)dg_last_rhi, (int)dg_fn, (int)dg_aborts, (unsigned)dg_mask_lo, (unsigned)dg_mask_hi, (int)dg_wait_max, (int)dg_last_lv);
             FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); } }
 }
+/* FL1 D3: automat rl_state REC logu LVR (driv konec smycky rl_task lvfix; podminky a poradi udalosti beze zmeny). Volani = kazdy tik
+ * rl_task za kontrolou vypinace (po vypinaci se nevola). rl_state zustava v lvfix (cte ho info menu kitu). */
+static void rls_step(int rec, uint32_t now)
+{
+    static int was = 0; static uint32_t t0 = 0, t_recend = 0;
+    if (rec && !was && !rl_state) {
+        t0 = now; rl_state = 1;
+        lvr_ev(LVFIX_EV_LVR_START | LVFIX_EV_F_REC, now);
+    }
+    if (was && !rec) { t_recend = now; if (rl_state) lvr_ev(LVFIX_EV_LVR_RECEND, now); }
+    was = rec;
+    if (!rl_state) return;
+    if (rl_state == 2) {   /* PL67: zapis LVR nikdy behem REC — az 3 s po konci REC, po obnove FIRE (PL68) a klipu 1x1 po STOPPED (R0) */
+        if (!rec && !pr_state && !r0_hold && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { lvr_ev(LVFIX_EV_LVR_WRITE, now); rl_state = 0; }
+        return;
+    }
+    lvr_ev(LVFIX_EV_LVR_RUN | (rec ? LVFIX_EV_F_REC : 0), now);
+    if (now - t0 >= RL_MS || !rec) {
+        lvr_ev(LVFIX_EV_LVR_END | (rec ? LVFIX_EV_F_REC : 0), now);
+        rl_state = 2;   /* PL67: jen sber, zapis po REC */
+        if (!rec && !t_recend) t_recend = now;
+    }
+}
 /* UK8 C3: dalsi logy / OSD lvfix pro kit (udalosti DIAG_EV >= LVFIX_EV_BOOTEND); tela = drivejsi kod lvfix beze zmeny */
 static void x5_sess_log(uint32_t now); static void f10_tick(uint32_t now); static void apo_tick(uint32_t now); static void heapwatch_step(uint32_t now);   /* FL1 D3 (definice nize) */
 static void hm_draw(uint32_t now); static void lvg2_tick(uint32_t now); static void x5d_file(void); static void x5r_tick(uint32_t now);
@@ -2158,6 +2181,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_CZ0:     cz0_tick(now); break;
     case LVFIX_EV_OG0:     og0_tick(now); break;
     case LVFIX_EV_CZ5:     cz5_tick(now); break;
+    case LVFIX_EV_RLS:     rls_step((ev & LVFIX_EV_F_REC) ? 1 : 0, now); break;
     }
 }
 static void x5_out1_hash(int k)

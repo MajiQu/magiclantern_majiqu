@@ -11118,7 +11118,7 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
 }
 static void rl_task(void *unused)
 {
-    int was = 0; uint32_t t0 = 0, t_recend = 0;
+    int was = 0;
     for (;;) {
         msleep(100);   /* FX68 */
         /* FX100: od vypinace rl_task JEN SPI (zadna kontrola zdravi FIRE / lv_bounce / hlidace / klient lvplay / logy / instalace hacku);
@@ -11227,28 +11227,9 @@ static void rl_task(void *unused)
                 if (sb) { *(volatile uint32_t *)0xC0F08184u = 0x525u; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = 0x525u; wd_test_n++; } }
             wd_test_menu = 0; wd_test_t = 0;
         }
-        /* UK8 C2: automat rl_state (0 ceka / 1 klip bezi do RL_MS / 2 po klipu do obnovy FIRE + R0 + 3 s) zustava v lvfix jen kvuli
-         * udalostem kitu (zamek ho od FX594 necte — TODO douklid: presun do lvdbg); sber a zapis REC logu LVR (MOD49/50/63/64, RS1, HFR1, PL72) = kit pres DIAG_EV (bez kitu nic). */
-        if (rec && !was && !rl_state) {
-            t0 = now; rl_state = 1;
-            DIAG_EV(LVFIX_EV_LVR_START | LVFIX_EV_F_REC, now);
-        }
-        if (was && !rec) { t_recend = now; rr_raw = rr_np != rr_npl ? 1u : 0u; rr_npl = rr_np; rr_recend = now ? now : 1u; if (rl_state) DIAG_EV(LVFIX_EV_LVR_RECEND, now); }   /* PL83; FX349 RS1; RR1: RAW klip = PREPARING od minuleho konce */
+        if (was && !rec) { rr_raw = rr_np != rr_npl ? 1u : 0u; rr_npl = rr_np; rr_recend = now ? now : 1u; }   /* PL83; FX349 RS1; RR1: RAW klip = PREPARING od minuleho konce */
         was = rec;
-        if (!rl_state) continue;
-        /* PL67: zapis LVR NIKDY behem REC — 04.10. kamera umirala uprostred zapisu logu (LVR useknute, „busy“, nejde stop REC
-         * ani vypnout ⇒ baterka) = soubeh nasich FIO zapisu s mlv_lite (CF+SD). Data se sesbiraji jako drive (prvnich 15 s),
-         * zapis az 3 s po konci REC; novy klip mezitim se neloguje (rl_state 2). */
-        if (rl_state == 2) {
-            if (!rec && !pr_state && !r0_hold && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { DIAG_EV(LVFIX_EV_LVR_WRITE, now); rl_state = 0; }   /* PL68: az po obnove FIRE; R0: klip 1x1 az po STOPPED */
-            continue;
-        }
-        DIAG_EV(LVFIX_EV_LVR_RUN | (rec ? LVFIX_EV_F_REC : 0), now);
-        if (now - t0 >= RL_MS || !rec) {
-            DIAG_EV(LVFIX_EV_LVR_END | (rec ? LVFIX_EV_F_REC : 0), now);
-            rl_state = 2;   /* PL67: jen sber, zapis po REC */
-            if (!rec && !t_recend) t_recend = now;
-        }
+        DIAG_EV(LVFIX_EV_RLS | (rec ? LVFIX_EV_F_REC : 0), now);   /* automat REC logu LVR (rl_state) + sber a zapis LVR = kit (bez kitu nic) */
     }
 }
 static void zapis_info(char *b, int n)

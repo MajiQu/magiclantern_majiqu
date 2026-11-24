@@ -704,6 +704,7 @@ rg
 rg_run
 rl_hist
 rl_last
+rl_state
 rov_hits
 rov_win
 rq

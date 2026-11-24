@@ -56,6 +56,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_ZB,                                                                                       /* ZB2: faze zoom bounce (bity 16–19 faze 0–3, 20–23 zdroj LVG_* / ZB_SRC_CR); uloha volajiciho bounce (rl_task / lvplay / shoot_task) — kit jen cte RAM, nepise */
     LVFIX_EV_X5SESS, LVFIX_EV_F10, LVFIX_EV_APO, LVFIX_EV_HEAPW, LVFIX_EV_HM, LVFIX_EV_LVG2,               /* FL1 D3: FX168, FX171, APO2, PL37 haldy, CL2 HANG/HM2, LVG2 (ctl_task) */
     LVFIX_EV_X5D, LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* FL1 D3: recon m0_tick X5T16 osa, X5T2b, CZ0, OG0, CZ5 */
+    LVFIX_EV_RLS,                                                                                      /* FL1 D3: konec kazdeho tiku rl_task (F_REC = bezi REC) — automat rl_state REC logu LVR v kitu */
     LVFIX_EV_F_REC = 0x100,
 };
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */
