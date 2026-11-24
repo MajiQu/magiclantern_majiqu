@@ -1,5 +1,8 @@
-/* ui — log sink of the debug kit (lvdbg). The kit sets ui_dl at its init; 0 in release = no formatting, no buffer, no file.
- * The line formats of ML/LOGS/UI.TXT ("ui", "qm1") live in the kit; ui passes the values in the format order. */
+/* ui_dlog.h -- log sink interface between the ui module and the debug kit (lvdbg).
+ * The kit sets ui_dl in its init; in a release build ui_dl stays 0: no formatting, no buffer, no file.
+ * The line formats of ML/LOGS/UI.TXT ("ui", "qm1") live in the kit; ui passes the values in the format order.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #ifndef _ui_dlog_h_
 #define _ui_dlog_h_
 
