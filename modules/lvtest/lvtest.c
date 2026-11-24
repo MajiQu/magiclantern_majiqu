@@ -539,7 +539,9 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p 59.94: dlouhy REC 20 s 14 b (zapis / buffer full) + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 20 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 /* T2F S4 (24.11.2026, audit B G5; zadani research_2026_11_24_prod/D_T2_final_spec.md): DUAL ISO — dual_iso.mo se vydava, T2 ho netestoval (posledni FX195 16.10.).
  * Crop mood > Dual ISO „Clean preview“ (crop_qm_diso 1 = jako menu: jedno ISO v LV, dual od PREPARING mlv_lite, line fix) v 1x3 5.7K 2.46 a 3x3 1080p 3:2 39:
- * rezim + LV 8 s, REC 3 s + kontrola ze souboru + LV po REC 8 s, prehrani; pak Dual ISO OFF + readback a volby Crop mood usera zpet (dalsi blok zacina A_MODE).
+ * rezim + LV 8 s, REC 3 s + kontrola ze souboru + LV po REC 8 s, prehrani; pak Dual ISO OFF + readback a navrat rezimu usera (A_MODE 0 = volby Crop mood usera zpet + LV v nich).
+ * T2D1 (24.11., T2 All FX728 [M] krok 88): samotne A_CMS -1 nechalo LV ve 3x3 39 pri volbach usera 1x3 (fire_on 1, 6804 528011b) ⇒ cekani na pripraveny
+ * prehravac („1x3 preset not active“) pred KAZDOU akci dalsiho kroku ⇒ 109 kroku CHYBA za sebou, jejich A_MODE se nespustilo; LV musi souhlasit s volbami uz na konci bloku.
  * Bez dual_iso.mo = blok VYNECHANO (A_BLK). Volbu usera vraci diso_restore (konec i preruseni). Zaklad 14 b (Dual ISO nejlepe 14 b). */
 #define T2_DISO \
     { "1x3 5.7K 2.46: Dual ISO Clean preview + rezim + LV 8 s", { { A_BLK, BLK_DISO | 1 }, { A_DISO, 1 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } }, \
@@ -548,7 +550,7 @@ static const tstep_t t1_steps[] = {
     { "3x3 1080p 3:2 39: Dual ISO rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     { "3x3 1080p 3:2 39: Dual ISO REC 3 s + kontrola + LV po REC 8 s", { { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 1080p 3:2 39: Dual ISO prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
-    { "Dual ISO OFF + readback, volby Crop mood usera zpet", { { A_DISO, 0 }, { A_CMS, -1 }, { A_BLK, BLK_DISO } } }
+    { "Dual ISO OFF + readback, volby Crop mood usera zpet", { { A_DISO, 0 }, { A_MODE, 0 }, { A_BLK, BLK_DISO } } }   /* T2D1: A_MODE 0 misto A_CMS -1 */
 static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; plne: klid / REC / po REC / menu / prehravac / REC po prehrani */
     T2_ALL13,
     T2_MODE("3x3 1080p", 2, 8),
@@ -681,7 +683,7 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
 #define T2_HDMX \
     { "HDMI matice: zacatek (14 b, HDMI preview usera se ulozi)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 0 } } }, \
     T2_HDV(0, "Native"), T2_HDV(1, "Same as LCD"), T2_HDV(2, "Fill width"), \
-    { "HDMI matice: konec - HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDMI, -1 }, { A_CMS, -1 }, { A_BLK, BLK_HDMI } } }
+    { "HDMI matice: konec - HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }   /* T2D1: A_MODE 0 (volby + LV usera), samotne A_CMS -1 = past kroku 88 T2 All FX728 */
 static const tstep_t t2p_ext[] = { T2_FIRST, T2_FS7, T2_X0("UHD 2.50", 16, 10), T2_X0("4K 2.71", 15, 30), T2_X0("3K 1.60", 17, 10), T2_X13, T2_HDMX, T2_BACK };   /* T2F S5: + HDMI matice */
 /* X0F1 (14.11.): Full nahled X0 — UHD 2.50 (sada 1905) a 3K 1.60 (1545): Preview Full rodiny CENTER_Z, pak kroky T2_X0 (klidne LV 28 s = X0 sonda + a1, REC 14 b / 12 b bez nahledu
  * = kryt 4, LV po REC), na konci Preview Centre + navrat (Preview usera vraci crop_t2_restore). ~6 min. */
@@ -922,6 +924,8 @@ static struct { const char *tag; const tstep_t *st; int n; } SC[4] = { { "T0", t
 #define START_TO 30000u   /* start / prepnuti (vcetne zmeny rezimu LV) */
 #define END_TO   30000u   /* konec sezeni + navrat LV */
 #define IDLE_TO  45000u   /* prehravac pripraven (po REC ukladani + obnova FIRE) */
+#define IDLE_TO_MAX 3     /* T2D1: tolik kroku po sobe bez pripraveneho prehravace ⇒ STOP (ne kaskada CHYBA) */
+static int idle_to_n = 0, idle_to_first = 0;
 #define IDLE_MS  2000u    /* prehravac idle tak dlouho pred akci */
 #define REC_MS   5000u    /* delka zaznamu */
 #define CHK_PER_TICK 12   /* T1c: hlavicek bloku MLV na tick (seek + 32 B z CF) */
@@ -2429,7 +2433,7 @@ static void t0_tick(uint32_t now)
             if (sc == 2 && n11 && pv >= 0 && (fr != 3 || p35 != 3) && !t2_rng) { t0_abort("Crop mood Preview not Full (3.3K / 3.5K) - set Full", now); return; } }
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }   /* FX709: kontrola VSECH tri (FX708: 3. buffer potichu chybel ⇒ 74/74 oken bez snimku) */
         snap_mf = 0; if (!snap[0] || !snap[1] || !snap[2]) t0_log("   (snimek LCD: malloc %d B selhal pro buffer %s%s%s — zkusi se znovu pri porizeni)\n", (int)SNAP_SZ, snap[0] ? "" : "A ", snap[1] ? "" : "L ", snap[2] ? "" : "M");
-        round_i = 0; step_i = (sc == 2 && t2_rng) ? t2_rs : 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0;   /* RNG1: rozsah od zacatku bloku */
+        round_i = 0; step_i = (sc == 2 && t2_rng) ? t2_rs : 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0; idle_to_n = 0;   /* RNG1: rozsah od zacatku bloku; T2D1 */
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
@@ -2479,8 +2483,13 @@ static void t0_tick(uint32_t now)
         act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; step_pyr10 = 0; tev_snap(tevS); hz_snap(hzS); hz_tS = now; go_idle(now); return; }   /* HZ1: udalosti prepnuti od startu kroku */
     case ST_IDLE_WAIT:   /* prehravac pripraven IDLE_MS v kuse, pak akce */
         if (!s.idle) { idle_since = 0;
-            if (now - st_t > IDLE_TO) { t0_log("   prehravac neni pripraven %d s: %s\n", (int)(IDLE_TO / 1000u), s.why); step_bad |= F_END; step_finish(0); next_step(now); }
+            if (now - st_t > IDLE_TO) { t0_log("   prehravac neni pripraven %d s: %s\n", (int)(IDLE_TO / 1000u), s.why); step_bad |= F_END; step_finish(0);
+                if (!idle_to_n++) idle_to_first = step_no();
+                if (idle_to_n >= IDLE_TO_MAX) {   /* T2D1: krok ceka na pripraveny prehravac PRED svou akci (i A_MODE) ⇒ stav, ktery se sam nezmeni, by shodil vsechny dalsi kroky (T2 All FX728: 109× za sebou) */
+                    static char ab[80]; snprintf(ab, sizeof(ab), "LV not ready %d steps - T2 from step %d", idle_to_n, idle_to_first); t0_abort(ab, now); return; }
+                next_step(now); }
             return; }
+        idle_to_n = 0;
         if (!idle_since) { idle_since = now | 1u; if (!(cur_act() && cur_act()->a == A_RECNOW)) return; }   /* RR1: A_RECNOW hned v 1. tiku bez krytu */
         if (now - idle_since < (cur_act() && cur_act()->a == A_RECNOW ? 0u : IDLE_MS)) return;
         act_run(now); return;
