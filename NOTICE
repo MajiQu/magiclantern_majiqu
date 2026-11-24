@@ -70,6 +70,7 @@ Build system and tools
   .gitignore                            release output, module build files
   tools/release/                        release build, checks and packaging (make release)
   tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers
+  doc/DEVELOPERS.md                     developer notes (architecture, interfaces, safety rules, build)
 
 Credits
 -------
