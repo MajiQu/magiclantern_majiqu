@@ -559,7 +559,6 @@ extern int __attribute__((weak)) crop_x5_rec_req;   /* FX193: crop_rec (w<<16 | 
 extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
-volatile uint32_t lvfix_ui_hb[8] = { 0 };   /* FX499: citace ui.mo (pise ui, jen RAM): 0 rb_tick, 1 vzorek uif, 2 pokus uif, 3 zapsano, 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
 volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
 /* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (feedback: test/diag v separe modulu);
  * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. */

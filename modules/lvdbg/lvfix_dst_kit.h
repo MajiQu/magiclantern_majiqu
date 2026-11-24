@@ -435,7 +435,6 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define lvfix_hold (*lvdbg_lvd->lvfix_hold)
 #define lvfix_ld_ok (*lvdbg_lvd->lvfix_ld_ok)
 #define lvfix_te2m (*lvdbg_lvd->lvfix_te2m)
-#define lvfix_ui_hb (*lvdbg_lvd->lvfix_ui_hb)
 #define lvg_konfig (lvdbg_lvd->lvg_konfig)
 #define mem1_free0 (*lvdbg_lvd->mem1_free0)
 #define mem1_low (lvdbg_lvd->mem1_low)

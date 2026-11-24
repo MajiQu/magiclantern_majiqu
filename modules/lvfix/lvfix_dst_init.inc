@@ -436,7 +436,6 @@ static const struct lvfix_dst lvfix_dst = {
     .lvfix_hold = &lvfix_hold,
     .lvfix_ld_ok = &lvfix_ld_ok,
     .lvfix_te2m = &lvfix_te2m,
-    .lvfix_ui_hb = &lvfix_ui_hb,
     .lvg_konfig = lvg_konfig,
     .mem1_free0 = &mem1_free0,
     .mem1_low = mem1_low,
