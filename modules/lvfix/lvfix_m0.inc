@@ -316,6 +316,18 @@ static const x5h_t x5h_tab[] = {
     { 1637, 2560, 1072,  20,  31,  29,  15, 1280,  688, 320, 196 },   /* 2.5K 2.39 Half (W 1280, V x1.93, konec +3393920) */
     { 1637, 2560, 1090,  20,  31,  60,  31, 1280,  700, 320, 190 },   /* 2.5K 2.35 Half (W 1280, V x1.94, konec +3416960) */
     { 1803, 3520, 1600,   4,  11,  73,  41, 1280,  569, 320, 255 },   /* C220 3.5K 2.20 Full (W 1280, V x1.78, konec +3163520) — memory research_2026_11_12_35k_169/skripty/x5hc_220_emu.py [E 3/3 OK, 2.39/2.35 = tabulka]; na konci tabulky (kit) */
+    /* K-H1x X0 (24.11., memory research_2026_11_24_hdmi_x0/x0hc_emu.py — postup x5hc_emu.py, vstup wt_uk24): X5HC W <= 1280, V <= 45/16, H citatel 20 (koeficient = zmereny 20/51);
+     * x/y = stred, zapis az po brane C0F04010 (R3);
+     * na konci tabulky (indexy prvnich 32 radku beze zmeny; kit = hlavicka [41] z kitgen gen, jiny kit hash LVFIX_DST_HASH nepripoji) — generovano, needitovat rucne */
+    { 2031, 4096, 1510,  20,  62,  61,  27, 1280,  478, 320, 301 },   /* 4K 2.71 Full (W 1280 · n 20, H x0.323 vstup 3968, V x2.26, konec +2990720) */
+    { 2029, 4096, 1510,  20,  64,  45,  16, 1240,  461, 340, 309 },   /* 4K 2.71 Full half (V 45/16 strop · n 20, H x0.312 vstup 3968, V x2.81, konec +2956120) */
+    { 2027, 4096, 1510,  20,  31,  29,  15, 1280,  471, 320, 304 },   /* 4K 2.71 Half (W 1280 · n 20, H x0.645 vstup 1984, V x1.93, konec +2975360) */
+    { 1905, 3840, 1536,  20,  60, 132,  79, 1280,  507, 320, 286 },   /* UHD 2.50 Full (W 1280 · n 20, H x0.333 vstup 3840, V x1.67, konec +3044480) */
+    { 1909, 3840, 1536,  20,  64,  45,  16, 1200,  472, 360, 304 },   /* UHD 2.50 Full half (V 45/16 strop · n 20, H x0.312 vstup 3840, V x2.81, konec +2979120) */
+    { 1907, 3840, 1536,  20,  31,  29,  15, 1280,  510, 320, 285 },   /* UHD 2.50 Half (W 1280 · n 20, H x0.645 vstup 1984, V x1.93, konec +3052160) */
+    { 1545, 3072, 1920,  20,  48,  25,  12, 1280,  793, 320, 143 },   /* 3K 1.60 Full (W 1280 · n 20, H x0.417 vstup 3072, V x2.08, konec +3593600) */
+    { 1549, 3072, 1920,  20,  64,  45,  16,  960,  593, 480, 243 },   /* 3K 1.60 Full half (V 45/16 strop · n 20 (W +4), H x0.312 vstup 3072, V x2.81, konec +3209280) */
+    { 1547, 3072, 1920,  20,  31,  29,  15, 1280,  800, 320, 140 },   /* 3K 1.60 Half (W 1280 · n 20, H x0.645 vstup 1984, V x1.93, konec +3608960) */
 };
 static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))

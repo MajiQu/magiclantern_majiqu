@@ -1883,7 +1883,13 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
                     x5h_hdmi, x5h_cv, X5H_N, x5hc_pos, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
                     c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0, f ? f->W : 0, f ? f->H : 0, f ? f->x : 0, f ? f->y : 0);   /* HXH1: + Half 3.3K 16:9 */
     if (n0 >= n - 1) return n0;
-    return n0 + snprintf(b + n0, (size_t)(n - n0), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
+    const x5h_t *g = x5h_find(2031u, (4096u << 16) | 1510u), *u = x5h_find(1905u, (3840u << 16) | 1536u), *k = x5h_find(1545u, (3072u << 16) | 1920u),
+                  *q = x5h_find(1549u, (3072u << 16) | 1920u);   /* K-H1x (24.11.): X0 Full na HDMI = radky X0 na konci x5h_tab */
+    const int n1 = n0 + snprintf(b + n0, (size_t)(n - n0), " | K-H1x X5H radku %d X0: 4KF %dx%d@%d,%d UHDF %dx%d@%d,%d 3KF %dx%d@%d,%d 3KFH %dx%d@%d,%d", X5H_N,
+                    g ? g->W : 0, g ? g->H : 0, g ? g->x : 0, g ? g->y : 0, u ? u->W : 0, u ? u->H : 0, u ? u->x : 0, u ? u->y : 0,
+                    k ? k->W : 0, k ? k->H : 0, k ? k->x : 0, k ? k->y : 0, q ? q->W : 0, q ? q->H : 0, q ? q->x : 0, q ? q->y : 0);
+    if (n1 >= n - 1) return n1;
+    return n1 + snprintf(b + n1, (size_t)(n - n1), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
                          x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
 }
 /* KIB FC0 / HG1 / KEY1 (28.10., research_2026_10_27_noc R2/R5 + project_TODO_GD_ON_histogram): pasivni zapis citacu jadra, nic nemeni.

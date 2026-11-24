@@ -832,7 +832,7 @@ static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 1; i < sizeof(
 static const o4p_t *volatile o4q = &o4p_tab[0];   /* sada O4 beziciho a1 sezeni (nastavi a1a_begin; te2 radky pripravuje o4p_of(volba) driv, nez sada bezi) */
 /* X0F1 (14.11., /ml_5d/analysis_x0_full/ROWS.md): Full nahled X0 (sirsi / vyssi CENTER_Z, crop_rec czw) cestou 3.5K Full REC 1803 — O4 dva bloky vedle sebe, krok RD 5, lean;
  * 1905 = UHD 2.50 (RAW 4000 × 1596, roztec 7000 [M X0 sonda]), 1545 = 3K 1.60 (3232 × 1980, roztec 5656 [M]). Za REC zatim bez nahledu (r0_np, kryt 4): mezera po HEAD3
- * UHD 5,29 / 3K 4,70 ms < 5,37 [O research_2026_11_14_full_nahled §2] ⇒ nahled za REC az s OB posunem v CENTER_Z (dalsi krok). Na HDMI Centre (bez radku X5H, v1.1). */
+ * UHD 5,29 / 3K 4,70 ms < 5,37 [O research_2026_11_14_full_nahled §2] ⇒ nahled za REC az s OB posunem v CENTER_Z (dalsi krok). Na HDMI 1080 X5HC (K-H1x 24.11.: radky X0 na konci x5h_tab, lvfix_m0.inc; drive Centre). */
 #define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u || (w) == 2025u || (w) == 2029u || (w) == 2031u)   /* X0F3: + Full half (krok 9); X0F5: + 4K Full / Full half; FX633: + 4K Full ¾ */
 /* X0F4 (14.11., /ml_5d/analysis_x0_full/half/HALF.md): X0 Preview Half = vzor 1637 (stred zaznamu 1:1, 1 pruchod developem 2032, krok RD 3, Half-lean HL1, FACE1,
  * nahled i za REC s OB posunem X0F2) — 1907 UHD 2.50 (h 400 = 1637 ⇒ SSLT/develop/LCD/FACE shodne s [M] 1637), 1547 3K 1.60 (h 448). Vyrez 1984 px na stred zaznamu,
