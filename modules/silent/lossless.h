@@ -5,7 +5,8 @@
 
 /* to be called before anything else; 1 = success */
 int lossless_init();
-/* lvfix FX321: cas HW konce posledni komprese (CBR, us | 1) a hak volany hned po TTL_Start (kontext volajici ulohy) */
+/* hardware end time of the last compression (completion callback, us | 1; 0 = none yet) and a hook called right after
+ * TTL_Start (in the context of the compressing task) */
 extern volatile uint32_t lossless_cbr_t;
 extern void (*lossless_started_hook)(void);
 /* Debug kit timing taps (set only by the lvdbg module; 0 in release): called in the compressing task at each step of a compression.
