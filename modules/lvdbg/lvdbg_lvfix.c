@@ -235,7 +235,6 @@ extern volatile uint32_t __attribute__((weak)) mlvl_aws_c[7];    /* AWS2 (FX706)
 extern volatile uint32_t __attribute__((weak)) mlvl_sl[2][19], mlvl_vs[8];   /* SLOT1/SLOT2: mlv_lite snimek slotu (popis u deklarace) */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
-extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
 extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];     /* SRM1 (17.11., mlv_lite): kruh bloku SRM — LVR; UK17: sem z generovaneho lvfix_decl.h (kitgen gen je zahodil) */
 extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];     /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
 extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;        /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
@@ -285,8 +284,6 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
 #define R4_W 6u   /* t STOP, t START, historie, VD pri START, slr_t, slurpu od predch. START | slr_b << 7 */
 static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
 static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
-extern volatile uint32_t __attribute__((weak)) lvfix_lvf1[16];   /* LVF1 (FX710; FX711 konstanta): citace predfiltru engio/edo mimo REC ve 3x3 40p (jen log) */
-extern volatile uint32_t __attribute__((weak)) lvfix_e40[20];   /* E40 (FX708; FX709 konstanta; FX711 [16] F-E): citace klipu lvfix (jen log) */
 #define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
 /* HE1 (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/B_rom.md §1/§3): PASIVNI sonda HeadError (jen kit = lvdbg). ISR HEADERROR FF4FA3C4 (IRQ 0x6C) po acku
  * typu (prymy str do C0F070E0/E8/F0/72CC/72D0) vola MEM(0x33708)(MEM(0x33724)) = NotifyHeadErrorCBR FF16AB64 (ctx+0x3C := 1 ⇒ pristi obsluha Evf bez AW7)

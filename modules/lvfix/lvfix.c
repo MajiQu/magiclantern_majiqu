@@ -71,7 +71,7 @@ static volatile uint32_t rr_recend = 0;   /* PL83: cas konce posledniho REC (zam
 /* RR1 (FX591): stav konce klipu pro REC_READY — cbr mlv_lite jen pricitaji / ulozi cas (vyhodnoti rr_why / rr_tick u rr_busy). Pocitadla misto priznaku:
  * neuspesny start (Raw detect error = PREPARING + STOPPED bez REC) ani Movie Restart (PREPARING driv nez STOPPED minuleho klipu) je nerozhodi. */
 static volatile uint32_t rr_np = 0, rr_ns = 0, rr_npl = 0, rr_raw = 0, rr_stop_t = 0, rr_m0 = 0;   /* PREPARING / STOPPED od zapnuti, rr_np pri konci REC, klip byl RAW, cas STOPPED, mlvl_mem[0] pri STOPPED */
-volatile uint32_t lvfix_rrs[RRS_N] = { 0 };   /* RR1: stav posledni epizody zamku po REC (lvfix_api.h RRS_*) — jen RAM, cte lvtest */
+static volatile uint32_t lvfix_rrs[RRS_N] = { 0 };   /* RR1: stav posledni epizody zamku po REC (lvfix_api.h RRS_*) — jen RAM, cte lvtest */
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
  * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
@@ -561,11 +561,11 @@ extern int __attribute__((weak)) crop_x5_rec_req;   /* FX193: crop_rec (w<<16 | 
 extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
-volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
+static volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
 /* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (test/diag v separe modulu);
  * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. FL2: udalosti jen tap DIAG_EV2 (kruh a cas v lvtest). */
 extern volatile int lvfix_dbgkit;
-volatile uint32_t lvfix_hz[HZ_N] = { 0 };
+static volatile uint32_t lvfix_hz[HZ_N] = { 0 };
 static inline int hz_ok(void) { return lvfix_dbgkit; }
 static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: tap kitu (klient jen RAM, kratke cli/sei) */
 {
@@ -2909,7 +2909,7 @@ static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* FX64: pyr_bad_s = se
  * lvfix_k4h: prirozene konce rad ch4 mimo FIRE delky 1–3 / 4–7 / 8–11 / (12+ = K4 a). */
 #define K4_N 12u
 #define K4_Z 2u
-volatile uint32_t lvfix_k4[12] = { 0 }, lvfix_k4h[4] = { 0 };
+static volatile uint32_t lvfix_k4[12] = { 0 }, lvfix_k4h[4] = { 0 };
 /* K4R (FX719, 23.11.2026, memory research_2026_11_23_40p_KD_robustnost/B_robustnost.md §2): mrtvy ch4 za REC = tentyz HW stav jako K4 typ 1 v LV (ch4 zbrojeny, 0 B,
  * ukazatel = adresa) vznikly na prechodu LV→REC; K4 (a/b/c) je hradlovan !RECORDING ⇒ prezije cely klip (2/1 769 klipu: FX716 LVR77, FX718 LVR82, rows 0 od STOP 0,
  * E40 ISR 0, stary obsah do komprese). Detektor (i) x1 STOP za REC v klipu E40: ch4 bezi, E40 nezbrojil, 0 radku [M 0 z ~285 000 cistych STOPu]; (ii) nasledny slurp ML:
@@ -2917,7 +2917,7 @@ volatile uint32_t lvfix_k4[12] = { 0 }, lvfix_k4h[4] = { 0 };
  * v LV za <= 2 us) PRED prezbrojenim ML ⇒ ML zbroji stojici kanal, E40 se vrati sam. Vlastni rozpocet 3/klip, >= 2 snimky mezi zasahy. KONSTANTA od FX720
  * (FX719 [M]: provokace paka 0 ⇒ 3/3 mrtve, paka 1 ⇒ 1/1 obnoveno presne dle predikce, 0 falesnych zasahu; detektor 0/285 000 cistych STOPu; K4 v LV 348/348).
  * Testova provokace FX719 (lvfix_k4c_defer / lvfix_k4c_pending, lvtest cast „40p K4R provoke“) splnila ucel ⇒ pryc v UK24. Po vypinaci nic. */
-volatile uint32_t lvfix_k4r[16] = { 0 };   /* KLIP: [0] 1 = aktivni (konstanta FX720) [1] STOP s (i) [2] slurp s (ii) [3] zasahu [4] ok [5] fail [6] max us do bit0 0 [7] zahozeno [8] pre-stav
+static volatile uint32_t lvfix_k4r[16] = { 0 };   /* KLIP: [0] 1 = aktivni (konstanta FX720) [1] STOP s (i) [2] slurp s (ii) [3] zasahu [4] ok [5] fail [6] max us do bit0 0 [7] zahozeno [8] pre-stav
                                              (bit0 | 0x34 << 8 | 4EE20 << 16) [9] snimek posl. zasahu [10] znovu-zaklineni do 8 sn. [11] rozpocet vycerpan
                                              CELKEM: [12] [13] rezerva (provokace K4R pryc v UK24) [14] klipu s (i) [15] rezerva */
 static volatile uint32_t k4r_i = 0, k4r_n = 0, k4r_last = 0, k4r_clip = 0;
@@ -3043,7 +3043,7 @@ static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !f
  * snimek ⇒ zalozni slurp ML), vsync tohoto snimku probehl (e40_vsn), ch4 stoji. Vyska = lv_raw_height Canonu = vyska proudu [K src/raw.c:643–651].
  * FX709: KONSTANTA (paka lvfix_e40_on odstranena) — FX708 ABAB [M]: fl4 1/10 293 vs 169/9 491 STOPu, komprese 0/65 vs 3/59 klipu, LCD Y 46/46
  * (memory project_40p_FX708_E40_vysledek_2026_11_20; zamek faze ½ E40 neodstranil — viz F-E nize; HeadError odstranil az K2a FX720/FX721). Citace lvfix_e40[] = read-only stav pro lvtest (REC+ E40, detektor faze ½) a lvdbg. Po vypinaci nic (fx_pwr_ev). */
-volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 konstanta (FX709) [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
+static volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 konstanta (FX709) [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
                                                [8] x1 STOPu za REC [9] STOP s nasim zbrojenim (ch4 ceka) [10] STOP se zbrojenim, ch4 stoji [11] slurp ML preskocen
                                                [12] slurp ML normalne [13] min zbrojeni po STOP (us) [14] max [15] STOP s ch4 bez naseho zbrojeni (fl 4 / 8)
                                                [16] F-E: ISR odmitnut (posledni STOP fl 4/8) [17..19] rezerva */
@@ -3092,7 +3092,7 @@ static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — ka
  * FX711: KONSTANTA (runtime paka LVF1 odstranena) — FX710 ABAB [M]: s13 0,36 → 0,08 /s, pyramida pri vstupu prum 0,42 → 0,07 (CHYBA 1 → 0), okna > 2 600 us
  * 3,2 → 1,1 /s; median STOP→START jen −49 us (K-A „hak = 0,55 ms“ ❌) — memory project_40p_FX710_LVF1_vysledek_2026_11_20.
  * Citace jen RAM (feedback_engio_hak_crop_rec_nic_necist). Po vypinaci nic (fx_pwr_ev v haku pred filtrem). */
-volatile uint32_t lvfix_lvf1[16] = { 0 };   /* [0] 1 = LVF1 konstanta (FX711) [1] act tohoto snimku [2] STOPu 3x3 40p LV zpusobilych [3] z nich s act 1
+static volatile uint32_t lvfix_lvf1[16] = { 0 };   /* [0] 1 = LVF1 konstanta (FX711) [1] act tohoto snimku [2] STOPu 3x3 40p LV zpusobilych [3] z nich s act 1
                                                [4] engio videno pri act [5] engio odfiltrovano [6] engio propusteno (4 registry) [7] edo odfiltrovano [8] act zrusen zivou podminkou
                                                [9..15] = [2..8] za usek od minuleho PREPARING do tohoto (LVR „R40F LVF1“) */
 static volatile uint32_t lvf1_act = 0;
@@ -3182,7 +3182,7 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started — po TTL_Start prior
 /* FS6 citace (klip): [0] odlozeno ve STOP, [1] a1 v latchi, [2] bez a1 v latchi (TTL bezi), [3] rezervace uvolnena v latchi, [4] SW konec − STOP max us (a1),
  * [5..9] SW konec po STOP ≤ 0,5 / ≤ 1 / ≤ 1,5 / ≤ 2 / > 2 ms (a1), [10] latch − STOP max us, [11]/[12] posl. a1: snimek / SW konec us, [13]/[14] posl. bez a1: snimek / latch us,
  * [15] readback politiky klipu (pravidlo 14; bity: 1 politika, 8 ES2, 16 FS5, 32 FS6; 2 „K5 16:9“ doplnuje kit z R0, 4 brana FX322 = 0 od UK14) */
-volatile uint32_t __attribute__((used)) r5_ltdc[16] = { 0 };   /* = { 0 }: .bss jako mlvl_cpk (FS5), ne COMMON */
+static volatile uint32_t __attribute__((used)) r5_ltdc[16] = { 0 };   /* FS6: cte kit (tabulka stavu) */
 int lvfix_ttl_prio(void)   /* FX321: mlv_lite compress_task pred cekanim na RD — priorita do TTL_Start (0 = beze zmeny); klip s politikou */
 {
     if (!r5_keep || !r5_fsc || !RECORDING || fx_pwr_ev) return 0;   /* es2_act ⇒ r5_fsc (oba z keep v PREPARING) */
@@ -10314,7 +10314,7 @@ static void ab1_step(uint32_t now)
 }
 /* RC5 (user 31.10.): Canon focus box ma byt jako v originale; nema se ukazovat jen pri NASEM overlayi (intro, cerny kryt, zmena rozliseni / restart LV, hlaska) — pak se pere s nasim obrazem.
  * Pulka spouste se v tech stavech nepusti ke Canonu (box se nenakresli); ML menu a REC netknuto (menu box nema, v REC ho original nema). Jen priznak + citac (pravidlo 4). */
-volatile uint32_t lvfix_hs_blk = 0;
+static volatile uint32_t lvfix_hs_blk = 0;
 /* CR86 (FX526; user FX524/FX525: Canon „Creative picture“ problikne pri prepinani klipu v prehravaci; memory research_2026_11_07_creative86 §4) — PASIVNI sonda.
  * Canon dialog GUI 86 jde do BMP jen pres kompozitor pri otevrenem gate MEM(0x32334+0x2C) == 0 a ROM gate nikdy neotevira [R] ⇒ otevira ho ML.
  * (1) Kazde MLEV_REDRAW (-7) v raw cbr: jadro _redraw_do uz probehlo (handle_tricky_canon_calls PRED moduly) a gate vraci na puvodni hodnotu ⇒ stav po = stav pred.
@@ -11379,13 +11379,13 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* HF
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
 }
-void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: export pro lvtest — nastavit korekce a vynutit prestavbu tabulek (mimo REC, v dalsim volani) */
+static void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: pro lvtest (diag API v3 tel) — nastavit korekce a vynutit prestavbu tabulek (mimo REC, v dalsim volani) */
 {
     hf_adj[0] = (int8_t)a0; hf_adj[1] = (int8_t)a1; hf_adj[2] = (int8_t)a2; hf_adj[3] = (int8_t)a3;
     for (uint32_t k = 0; k < HF_SL; k++) hf_bm[k] = 0xFFu;
 }
-int lvfix_rs_tear(void) { return (int)rs_tear; }   /* PVS4: roztrzene snimky klipu (lvtest) */
-int lvfix_hflat_sub(void) { return (int)(hf_sub + hf5_sub); }   /* PVS2: pocet nahrazeni (lvtest); HFLAT5: + x5 */
+static int lvfix_rs_tear(void) { return (int)rs_tear; }   /* PVS4: roztrzene snimky klipu (lvtest, tel) */
+static int lvfix_hflat_sub(void) { return (int)(hf_sub + hf5_sub); }   /* PVS2: pocet nahrazeni (lvtest, tel); HFLAT5: + x5 */
 static void hflat_sed(uint32_t *regs)
 {
     if (regs[0] != 0x18u || regs[3] != 0x40000000u) return;
@@ -11590,10 +11590,14 @@ static int diag_inject(int kind, uint32_t ms)
     wd_inj_until = (now + ms) | 1u; wd_test_n++; lvg_log(now, LVG_TEST, 1, "TEST: injekce D1 na 3 s");
     return 0;
 }
+static const struct lvfix_tel lvfix_tel_v3 = {   /* FL2: driv exporty jen pro kit */
+    .rrs = lvfix_rrs, .hz = lvfix_hz, .k4 = lvfix_k4, .k4h = lvfix_k4h, .k4r = lvfix_k4r, .e40 = lvfix_e40, .hs_blk = &lvfix_hs_blk,
+    .rs_tear = lvfix_rs_tear, .hflat_sub = lvfix_hflat_sub, .hflat_adj = lvfix_hflat_adj,
+};
 static const struct lvfix_diag lvfix_diag_v1 = {
     .ver = LVFIX_DIAG_VER, .size = (int)sizeof(struct lvfix_diag), .attach = diag_attach, .fio_ok = api_fio_ok, .build_id = LVFIX_BUILD,
     .tev = lvfix_tev, .tev_n = LT_N, .hk = hk_calls, .hk_n = HK_N, .lv_sec = api_lv_sec, .cfg = uk_cfg_tab, .cfg_n = (int)COUNT(uk_cfg_tab),
-    .mem = diag_mem, .dst = &lvfix_dst, .dst_hash = LVFIX_DST_HASH, .dst_n = LVFIX_DST_N, .inject = diag_inject,
+    .mem = diag_mem, .dst = &lvfix_dst, .dst_hash = LVFIX_DST_HASH, .dst_n = LVFIX_DST_N, .inject = diag_inject, .tel = &lvfix_tel_v3,
 };
 const struct lvfix_diag *lvfix_get_diag(int ver) { return (ver == LVFIX_DIAG_VER && !lvfix_blocked) ? &lvfix_diag_v1 : 0; }
 

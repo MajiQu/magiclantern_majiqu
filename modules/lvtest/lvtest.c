@@ -72,7 +72,21 @@
 extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 static const struct lvplay_tapi *T = 0;
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));   /* T2: lv_sec, fire_mode (jen cteni) */
-extern volatile uint32_t __attribute__((weak)) lvfix_hs_blk;   /* RC5: kolikrat lvfix spolknul pulku spouste (nas overlay) */
+/* FL2: citace lvfix jen pro kit cte lvtest pres diag API v3 (tel, tev) — driv weak exporty lvfix_*; makra drzi tvar weak symbolu
+ * (bez lvfix = ukazatel 0 ⇒ &lvfix_x[0] == 0), TL / LTEV nastavi t0_attach. */
+static const struct lvfix_tel *TL = 0;
+static const volatile uint32_t *LTEV = 0;
+#define lvfix_hs_blk (*(TL ? TL->hs_blk : (const volatile uint32_t *)0))   /* RC5: kolikrat lvfix spolknul pulku spouste (nas overlay) */
+#define lvfix_tev    (LTEV)                                                 /* T2v16: citace udalosti (lvfix_api.h LT_*), kumulativne od zapnuti */
+#define lvfix_rrs    (TL ? TL->rrs : (const volatile uint32_t *)0)          /* RR1: stav posledni epizody zamku po REC (lvfix_api.h RRS_*) */
+#define lvfix_k4r    (TL ? TL->k4r : (const volatile uint32_t *)0)          /* K4R (FX719; konstanta FX720): citace lvfix */
+#define lvfix_e40    (TL ? TL->e40 : (const volatile uint32_t *)0)          /* E40: citace klipu lvfix (REC+ E40, detektor faze ½) */
+#define lvfix_k4     (TL ? TL->k4 : (const volatile uint32_t *)0)           /* K4: strazce ch4 */
+#define lvfix_k4h    (TL ? TL->k4h : (const volatile uint32_t *)0)
+#define lvfix_hz     (TL ? TL->hz : (const volatile uint32_t *)0)           /* HZ1 (lvfix_api.h HZ_*) */
+#define lvfix_hflat_sub (TL ? TL->hflat_sub : (int (*)(void))0)             /* lvfix: pocet nahrazeni H tabulky (Flat) */
+#define lvfix_hflat_adj (TL ? TL->hflat_adj : (void (*)(int, int, int, int))0)
+#define lvfix_rs_tear   (TL ? TL->rs_tear : (int (*)(void))0)               /* lvfix: roztrzene snimky bezneho klipu (PVS4) */
 static const struct lvfix_api *LF = 0;
 extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(void);   /* T2d (FX76): pamet do logu (SD „File create error“ po FX74/75) */
 
@@ -1000,11 +1014,9 @@ extern int fps_get_current_x1000(void);                                  /* MX2:
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;            /* T2v11: lvfix — vypinac ⇒ ani OSD (pravidlo 1) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];             /* T2v12: mlv_lite — [14] chyb komprese za REC klipu (nuluje PREPARING) */
 extern volatile int __attribute__((weak)) crop_h1_cur, crop_13_h1n;     /* T2v14: crop_rec F1 — HEAD1 (VD) aktualni posun = rameno ABAB (FX340: po minutach), seznamu 1x3 (info) */
-extern volatile uint32_t __attribute__((weak)) lvfix_tev[LT_N];          /* T2v16: lvfix — citace udalosti (lvfix_api.h LT_*), kumulativne od zapnuti */
 extern void __attribute__((weak)) crop_t2_restore(void);                  /* T2v16: crop_rec — vratit mlv_lite Resolution / Aspect ratio usera (prepis T2 je nastavuje jako menu) */
 extern int display_is_on(void);
 extern volatile int __attribute__((weak)) crop_lz_skip, crop_lz_wr;   /* FX469 crop_rec L4/L5 (paka crop_lazy2 od RC5 neni — vzdy lazy) */
-extern volatile uint32_t __attribute__((weak)) lvfix_rrs[RRS_N];            /* RR1: lvfix stav posledni epizody zamku po REC (lvfix_api.h RRS_*) */
 extern int GetSizeOfMaxRegion(int *max_region);   /* FX594: Canon (stubs.S) — nejvetsi souvisly blok AllocateMemory (index prehravace pv_* chtel 208 kB souvisle) */
 static int am_max(void) { int mx = 0; return GetSizeOfMaxRegion(&mx) ? -1 : mx; }
 extern void __attribute__((weak)) crop_mood_bitset(int cfg);   /* T2v17: crop_rec — Bit depth jako menu (plati od dalsiho REC) */
@@ -1040,10 +1052,7 @@ static const char *blk_cond(int b)   /* NULL = podminka splnena, jinak duvod VYN
     if (b == BLK_HDMI) { if (hdmi_code >= 5) return 0; snprintf(w, sizeof(w), "HDMI neni pripojene (hdmi_code %d)", hdmi_code); return w; }
     return "neznamy blok";
 }
-extern volatile uint32_t __attribute__((weak)) lvfix_k4r[16];   /* K4R (FX719; konstanta FX720): citace lvfix ([12] [13] provokace — od UK24 vzdy 0) */
-extern volatile uint32_t __attribute__((weak)) lvfix_e40[20];   /* E40 (FX709 konstanta; FX711 [16] F-E): citace klipu lvfix (REC+ E40, detektor faze ½) */
 extern volatile uint32_t __attribute__((weak)) crop_zb[6];   /* ZB1 (FX708): crop_rec — vysledek posledniho zoom bounce (pasivne) */
-extern volatile uint32_t __attribute__((weak)) lvfix_k4[12], lvfix_k4h[4];   /* K4: strazce ch4 (lvfix.c) */
 static int t40_arm = -1, t40_n, t40_bad, t40_lag, t40_hv, t40_c4, t40_prev_bad = 0;   /* 40p souhrn (A_ARM zapne); t40_prev_bad pro A_IFOK */
 static const char *t40_lbl = "?";   /* 40p souhrn: popis casti */
 static uint32_t step_pyr10 = 0;   /* 40p souhrn: nejvyssi prumer pyramidy ×10 z LV mereni v kroku (tezky zasek = >= 50 = 5/s; FX688 mirne max 1,5, brana zasek 11,2 / 41,2) */
@@ -1074,7 +1083,6 @@ static void zbs_restore(void); static void zbs_verdict(void);
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];            /* mlv_lite BUF1: [2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC */
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];              /* mlv_lite FX304: [0] KiB, [1] ms ve FIO — vlakno 0 CF; [4] / [5] vlakno 1 SD (spanning) */
-extern int __attribute__((weak)) lvfix_hflat_sub(void);                 /* lvfix: pocet nahrazeni H tabulky (Flat) — delta za klip */
 static void rf_strm(int *o);   /* metrika pruhu LCD (Preview sweep pv_measure, definice nize) */
 static int rf_s0[3], rf_s1[3], rf_sub0 = -1;
 static int card_mb(int id) { const struct card_info *c = get_card(id); return c && c->cluster_size ? get_free_space_32k(c) / 32 : -1; }   /* volno MB z PROP_FREE_SPACE (−1 = karta neni) */
@@ -1174,7 +1182,6 @@ static void tev_snap(uint32_t *d) { for (int i = 0; i < LT_N; i++) d[i] = &lvfix
 static uint32_t tev_d(const uint32_t *d, int i) { return &lvfix_tev[0] ? lvfix_tev[i] - d[i] : 0u; }
 /* HZ1 (FX609): sonda zamrzleho LCD po Half→Half z lvfix (lvfix_api.h HZ_*; jen s debug kitem) — snimek pri startu kroku (udalosti prepnuti) a okna LV
  * (rozdily za okno). Loguje se v casti „Half ping-pong“ a v kazde jine casti jen u okna se stojicim LCD (log brany 128 kB). */
-extern volatile uint32_t __attribute__((weak)) lvfix_hz[HZ_N];
 /* FL2: kruh udalosti HZ1 (driv lvfix_hz[HZ_EV..], lvfix_hz[HZ_EVN]) — lvfix posila udalost tapem diag API v3 hooks.ev2 (jen s debug kitem), cas bere lvtest.
  * Vola se z haku i z uloh lvfix ⇒ jen RAM, kratke cli/sei kvuli indexu. Snimky hzS/hzW nesou pocet udalosti na indexu HZ_EVN_L. */
 #define HZ_EVK 64        /* CCQ1b: 64 (+ hrany CC+0x14) | PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku); AEWB1: 48 (+ hrany stavu AEWB a BadFrame) */
@@ -1756,7 +1763,7 @@ static void rf_pre(uint32_t now)
     t0_log("   REC+ pred (do samovolneho zastaveni, strop %d s): t od bootu %d ms | klip od zapnuti #%d (%s) | volno CF A: %d MB (cluster %d B), SD B: %d MB (cluster %d B) | logy na %s:, zaznam %s: | zapisu logu lvtest od zapnuti %d | %s, %s, Preview %d/%d, vystup %s\n",
            (int)(rec_ms / 1000u), (int)now, nb + 1, nb == 0 ? "PRVNI REC OD ZAPNUTI" : nb > 0 ? "NENI prvni REC od zapnuti" : "mlv_lite bez citace", card_mb(CARD_A), card_cl(CARD_A), card_mb(CARD_B), card_cl(CARD_B),
            ml ? ml->drive_letter : "?", sh ? sh->drive_letter : "?", (int)fl_boot, mode_name(cur_w), (unsigned)bd < 5u ? bd_nm[bd] : "?", pv & 0xFF, (pv >> 8) & 0xFF, hdmi_code >= 5 ? "HDMI" : "LCD");
-    rf_sub0 = &lvfix_hflat_sub ? lvfix_hflat_sub() : -1;
+    rf_sub0 = lvfix_hflat_sub ? lvfix_hflat_sub() : -1;
     rf_vd[0][0] = vd_reg(VD_AEWB); rf_vd[0][1] = vd_reg(VD_FACE);   /* MH1 */
     if (rf_str) { rf_strm(rf_s0); t0_log("   REC+ pruhy LCD v LV pred REC (Preview sweep str x100%s): Y %d U %d V %d\n", hdmi_code >= 5 ? ", HDMI: okno 720x480 neplati - nehodnotit" : "", rf_s0[0], rf_s0[1], rf_s0[2]); }
 }
@@ -1799,7 +1806,7 @@ static void rf_post(uint32_t now)
                             (int)k[15], (int)k[0], (int)k[1], (int)k[2], (int)k[3], (int)k[4], (int)k[5], (int)k[6], (int)k[7], (int)k[8], (int)k[9], (int)k[10], (int)k[11], (int)k[12], (int)k[13], (int)k[14]);
         else t0_log("   REC+ ulohy klipu (TK2): bez dat (%s)\n", &lvdbg_tk2_clip ? "kit TK2 vypnuty nebo bez klipu" : "bez lvdbg"); }
     if (rf_str) {   /* koordinator 12.11.: svisle pruhy 4K 12 b ve tme jen za REC? predikce: 12 b za REC >= 2x 14 b a >= 2x vlastni LV pred REC; hflat_sub za klip 0 v X0 */
-        const int bd = &crop_mood_bitget ? crop_mood_bitget() : -1, sub = (&lvfix_hflat_sub && rf_sub0 >= 0) ? lvfix_hflat_sub() - rf_sub0 : -1;
+        const int bd = &crop_mood_bitget ? crop_mood_bitget() : -1, sub = (lvfix_hflat_sub && rf_sub0 >= 0) ? lvfix_hflat_sub() - rf_sub0 : -1;
         t0_log("   REC+ pruhy LCD za REC%s: Y %d U %d V %d (LV pred REC Y %d U %d V %d) | lvfix_hflat_sub za klip %d | %s\n", rf_strd ? "" : " NEMERENO (REC skoncil pred bodem mereni)",
                rf_s1[0], rf_s1[1], rf_s1[2], rf_s0[0], rf_s0[1], rf_s0[2], sub, (unsigned)bd < 5u ? bd_nm[bd] : "?"); }
 }
@@ -2753,11 +2760,8 @@ extern void __attribute__((weak)) crop_mood_pvget(int *o);
 extern void __attribute__((weak)) crop_mood_bitset(int cfg);   /* crop_rec: bitdepth_cfg 0 14 b, 3 10 b, 4 12 b */
 extern int __attribute__((weak)) crop_mood_bitget(void);
 extern void __attribute__((weak)) crop_mood_pvraw(int en, int r, int g, int g2, int b);   /* crop_rec: zdvih cerne po kanalech (jednotky registru) */
-extern void __attribute__((weak)) lvfix_hflat_adj(int a0, int a1, int a2, int a3);
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
-extern int __attribute__((weak)) lvfix_rs_tear(void);   /* lvfix: roztrzene snimky bezneho klipu (PVS4) */
 extern int __attribute__((weak)) bitdepth;   /* crop_rec: efektivni analog bit depth (0 14 b, 1 8, 2 9, 3 10, 4 12) */
-extern int __attribute__((weak)) lvfix_hflat_sub(void);   /* lvfix: pocet nahrazeni H tabulky */
 extern volatile int __attribute__((weak)) crop_pblk_n;   /* crop_rec: zapisu Preview black za REC */
 typedef struct { const char *nm; int8_t hf, pk, pr, pb, a[4], b14; } pv_t;   /* b14 1 = referencni klip v 14 b (PVS8), 0 = bit depth ze startu sweepu */   /* hf 0 Off 1 Smooth 2 Flat; pk index G kroku (0,-8,-16,-24,-32,-48,-64); pr/pb index podilu R/B (100,66,33,0 %); a = korekce fazi tabulky */
 #define PVA(a0, a1, a2, a3) { a0, a1, a2, a3 }
@@ -3408,6 +3412,7 @@ static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i poz
 {
     if (!T) { T = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0; if (T) { T->set_tick(t0_tick); ext_attach(); } }   /* UK9: + vzorkovac obrazu PB2/PB4 (lvtest_ext.c) */
     if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!TL && &lvfix_get_diag) { const struct lvfix_diag *d = lvfix_get_diag(LVFIX_DIAG_VER); if (d) { TL = d->tel; LTEV = d->tev; } }   /* FL2: citace (driv weak exporty) i bez attach */
     if (!LD && &lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0 && LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle) != 0) LD = 0;   /* UK1 */
     return T != 0;
 }

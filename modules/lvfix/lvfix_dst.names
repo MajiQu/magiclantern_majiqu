@@ -444,10 +444,12 @@ lvfix_c169_ok
 lvfix_cfg
 lvfix_cr86
 lvfix_dbgkit
+lvfix_e40
 lvfix_ext
 lvfix_ext13
 lvfix_gd_rect
 lvfix_ld_ok
+lvfix_lvf1
 lvfix_te2m
 lvfix_tev
 lvg_konfig
@@ -645,6 +647,7 @@ r5_hws
 r5_hwsmax
 r5_keep
 r5_lskip
+r5_ltdc
 r5_rbskip
 r5_rdgive
 r5_rdlate_n

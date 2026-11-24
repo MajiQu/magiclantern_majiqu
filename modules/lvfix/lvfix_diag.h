@@ -26,6 +26,7 @@
  *            (kratke cli/sei), zadne cekani, zadne MMIO; cas si bere klient. Vola se jen s debug kitem (jako driv hz_ev).
  *   log    — (v3) radek logu z produktove funkce: kind + 3 argumenty, text formatuje klient (lvfix nic neformatuje). Kontext volajiciho.
  *   Tapy ev2/log smi mit jen jeden slot.
+ * tel      — (v3) citace lvfix jen pro kit (driv volne exporty lvfix_*; lvdbg je cte pres dst): jen cteni, krome hflat_adj (testovaci zapis korekci).
  * inject   — (v3) testovaci zasah, jen z hooks.tick (rl_task): LVFIX_INJ_D1 = hlidac nahledu vidi „develop < 1/2 celych“ po ms (max 10 s);
  *            0 = provedeno, -1 = odmitnuto (neznamy druh, hlidac jeste neni naucen, lvfix neaktivni, po vypinaci). Bez kitu se nevola nikdy.
  * Kazdy tap (engio/edo/rov) smi mit pripojen jen JEDEN slot (attach vrati -2). */
@@ -61,6 +62,17 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_F_REC = 0x100,
 };
 enum { LVFIX_INJ_D1 = 1 };   /* druhy inject (v3) */
+struct lvfix_tel {                          /* v3: citace lvfix pro lvtest (rozmery: lvfix_api.h / komentare u definic v lvfix.c) */
+    const volatile uint32_t *rrs;           /* RRS_N: epizoda zamku po REC (RR1) */
+    const volatile uint32_t *hz;            /* HZ_N: sonda HZ1 */
+    const volatile uint32_t *k4, *k4h;      /* 12, 4: strazce ch4 (K4) */
+    const volatile uint32_t *k4r;           /* 16: K4R */
+    const volatile uint32_t *e40;           /* 20: citace klipu E40 */
+    const volatile uint32_t *hs_blk;        /* 1: pulka spouste spolknuta v overlayi (RC5) */
+    int  (*rs_tear)(void);                  /* PVS4: roztrzene snimky klipu */
+    int  (*hflat_sub)(void);                /* PVS2: pocet nahrazeni H tabulky (Flat) */
+    void (*hflat_adj)(int a0, int a1, int a2, int a3);   /* PVS1: testovaci zapis korekci H tabulky (Preview sweep) */
+};
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */
 
 struct lvfix_cfg_item {             /* volba / paka lvfix pro KONFIG a menu kitu (jen cteni) */
@@ -81,6 +93,7 @@ struct lvfix_diag {
     uint32_t (*mem)(void *p, uint32_t n);                             /* v2: diag pool — p = 0 ⇒ potrebna velikost; jinak 0 = prijato (kit pamet neuvolni) */
     const struct lvfix_dst *dst; uint32_t dst_hash; int dst_n;        /* v2: tabulka stavu (jen cteni) pro diagnostiku presunutou do kitu; hash = tyz zdroj */
     int  (*inject)(int kind, uint32_t ms);                            /* v3: testovaci zasah (LVFIX_INJ_*), jen z hooks.tick */
+    const struct lvfix_tel *tel;                                      /* v3: citace jen pro kit (driv exporty) */
 };
 
 const struct lvfix_diag *lvfix_get_diag(int ver);
