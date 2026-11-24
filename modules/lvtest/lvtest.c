@@ -2074,7 +2074,8 @@ static void t0_tick(uint32_t now)
         if (miss) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (chybi klip)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; }
         {   int bk = -1; for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if (p->act[k].a == A_BLK) bk = (int)p->act[k].c;   /* T2F S4/S5: blok s podminkou */
             if (bk >= 0 && (bk & 1) && !blk_off) { const char *why = blk_cond(bk & ~1); if (why) { blk_off = bk & ~1; t0_log("BLOK %s VYNECHAN: %s\n", blk_nm(blk_off), why); } }
-            if (blk_off) { n_skip++; n_skip_blk++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (blok %s: %s)\n", step_no(), t0_rounds * SC[sc].n, p->name, blk_nm(blk_off), blk_cond(blk_off));
+            if (blk_off) { const char *why = blk_cond(blk_off); n_skip++; n_skip_blk++;   /* why NULL = podminka mezitim splnena (napr. HDMI zapojeno uprostred) — blok se presto vynecha do konce */
+                t0_log("KROK %d/%d %s ⇒ VYNECHANO (blok %s: %s)\n", step_no(), t0_rounds * SC[sc].n, p->name, blk_nm(blk_off), why ? why : "podminka na zacatku bloku nesplnena");
                 if (bk >= 0 && !(bk & 1) && (bk & ~1) == blk_off) blk_off = 0;
                 next_step(now); return; } }
         if (sc == 2 && t2_run == T2P_HZ2 && hz2_max > 0 && hz2_frz >= hz2_max && (step_has(A_HZW) || (p->act[0].a == A_REC && !hz2_stuck))) {   /* OSD2: dost zamrzu; REC jeste probehne, kdyz zamrzly stav trva (obnova pred navratem rezimu) */
