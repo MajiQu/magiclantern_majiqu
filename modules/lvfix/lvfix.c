@@ -2942,12 +2942,10 @@ volatile uint32_t lvfix_k4[12] = { 0 }, lvfix_k4h[4] = { 0 };
  * ch4 bezi a pd 0 (kriterium K4 c). Akce: snimek (i) zahodit BEZ abortu (abort ⇒ 0x34 := 3), ve (ii) sekvence K4 (zaverecna sekvence zapisoveho ISR Canonu, 348/348
  * v LV za <= 2 us) PRED prezbrojenim ML ⇒ ML zbroji stojici kanal, E40 se vrati sam. Vlastni rozpocet 3/klip, >= 2 snimky mezi zasahy. KONSTANTA od FX720
  * (FX719 [M]: provokace paka 0 ⇒ 3/3 mrtve, paka 1 ⇒ 1/1 obnoveno presne dle predikce, 0 falesnych zasahu; detektor 0/285 000 cistych STOPu; K4 v LV 348/348).
- * Test (jen lvtest): lvfix_k4c_defer = LV typ 1 neuvolnit (K4 c, a K4 a pri drzeni), lvfix_k4c_pending ⇒ lvtest hned REC; strop 8 s. Po vypinaci nic. */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_k4c_defer = 0;  /* jen lvtest „40p K4R ABAB“: provokace */
-volatile uint32_t lvfix_k4c_pending = 0;   /* ms | 1 drzeneho typu 1 v LV (lvtest ceka), 0 = zadny */
+ * Testova provokace FX719 (lvfix_k4c_defer / lvfix_k4c_pending, lvtest cast „40p K4R provoke“) splnila ucel ⇒ pryc v UK24. Po vypinaci nic. */
 volatile uint32_t lvfix_k4r[16] = { 0 };   /* KLIP: [0] 1 = aktivni (konstanta FX720) [1] STOP s (i) [2] slurp s (ii) [3] zasahu [4] ok [5] fail [6] max us do bit0 0 [7] zahozeno [8] pre-stav
                                              (bit0 | 0x34 << 8 | 4EE20 << 16) [9] snimek posl. zasahu [10] znovu-zaklineni do 8 sn. [11] rozpocet vycerpan
-                                             CELKEM: [12] provokace drzeno [13] provokace vyprsela (8 s) [14] klipu s (i) [15] rezerva */
+                                             CELKEM: [12] [13] rezerva (provokace K4R pryc v UK24) [14] klipu s (i) [15] rezerva */
 static volatile uint32_t k4r_i = 0, k4r_n = 0, k4r_last = 0, k4r_clip = 0;
 static volatile uint32_t rs_n;   /* K4R: predbezna deklarace (definice u PL65 nize) — snimek klipu pro rozpocet */
 static inline uint32_t k4_st(void) { return (MEM(0xC0F04400u) & 1u) | (((uint32_t)shamem_read(0xC0F04434u) & 0xFFu) << 8) | ((MEM(0x4EE20u) & 0xFFu) << 16); }
@@ -2973,14 +2971,6 @@ static void k4r_fix(void)   /* K4R (ii): sekvence K4 za REC (jako k4_stop, vlast
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < 200u) { }
     d = (uint32_t)get_us_clock() - t0; if (d > lvfix_k4r[6]) lvfix_k4r[6] = d;
     if (MEM(0xC0F04400u) & 1u) lvfix_k4r[5]++; else lvfix_k4r[4]++;
-}
-static int k4c_hold(void)   /* K4R test (jen lvtest): LV typ 1 neuvolnit, aby ho lvtest prenesl do REC; strop 8 s, pak K4 jako vzdy */
-{
-    if (lvfix_k4c_defer != 1u || fx_pwr_ev) return 0;
-    const uint32_t now = (uint32_t)get_ms_clock();
-    if (!lvfix_k4c_pending) { lvfix_k4c_pending = now | 1u; lvfix_k4r[12]++; return 1; }
-    if (now - lvfix_k4c_pending < 8000u) return 1;
-    lvfix_k4r[13]++; lvfix_k4c_pending = 0; return 0;
 }
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
@@ -3072,13 +3062,13 @@ static void es2_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es2_tarm = now | 1u; es2_n++;   /* es_gate: ch4 = nas cil ⇒ slurp ML preskoci; sw_rows meri vuci nemu */
 }
 static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !fx_pwr_ev) { RegisterEDmacCompleteCBR(4, es2_cbr, 0); es2_reg++; } }   /* ML ji prepise pri kazdem svem slurpu */
-/* E40 (FX708, 20.11.2026, memory project_40p_fl4_pozdni_slurp_ES2_kandidat_2026_11_20): 3x3 40p (crop_rec radek 40 = B 1512, lvfix_on 0) za REC — rozbite snimky 12/14 b
+/* E40 (FX708, 20.11.2026, memory project_40p_fl4_pozdni_slurp_ES2_kandidat_2026_11_20): 3x3 40p (crop_rec radek id 1; od FX721 39 fps K2a A 397 / B 1551, drive B 1512; lvfix_on 0) za REC — rozbite snimky 12/14 b
  * = ch4 zbrojen POZDE (slurp ML az po startu proudu: fl4 slurp med 2,65 vs 2,26 ms po STOP, nad 2,63 ms 100 % fl4 [M FX707 L0]; ocas roste s bity) ⇒ snimek bez zacatku.
  * E40 = ES2 (FX301) pro x1: ch4 na dalsi slot mlv_lite (mlvl_next_raw = cil pristiho vsyncu, double buffer) zbrojit HNED v ISR dokonceni ch4; es_gate pak slurp ML
  * preskoci. Cil i okamzik zapisu dat jako dnes (proud startuje az po STOP) — meni se jen KDY je ch4 naprogramovany. Faze: dokonceni ≥ 20 ms po x1 STOPu (jinak pozdni
  * snimek ⇒ zalozni slurp ML), vsync tohoto snimku probehl (e40_vsn), ch4 stoji. Vyska = lv_raw_height Canonu = vyska proudu [K src/raw.c:643–651].
- * FX709: KONSTANTA (paka lvfix_e40_on odstranena) — FX708 ABAB [M]: fl4 1/10 293 vs 169/9 491 STOPu, komprese 0/65 vs 3/59 klipu, faze ½ 0 vs 2, LCD Y 46/46
- * (memory project_40p_FX708_E40_vysledek_2026_11_20). Citace lvfix_e40[] = read-only stav pro lvtest (REC+ E40, detektor faze ½) a lvdbg. Po vypinaci nic (fx_pwr_ev). */
+ * FX709: KONSTANTA (paka lvfix_e40_on odstranena) — FX708 ABAB [M]: fl4 1/10 293 vs 169/9 491 STOPu, komprese 0/65 vs 3/59 klipu, LCD Y 46/46
+ * (memory project_40p_FX708_E40_vysledek_2026_11_20; zamek faze ½ E40 neodstranil — viz F-E nize; HeadError odstranil az K2a FX720/FX721). Citace lvfix_e40[] = read-only stav pro lvtest (REC+ E40, detektor faze ½) a lvdbg. Po vypinaci nic (fx_pwr_ev). */
 volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 konstanta (FX709) [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
                                                [8] x1 STOPu za REC [9] STOP s nasim zbrojenim (ch4 ceka) [10] STOP se zbrojenim, ch4 stoji [11] slurp ML preskocen
                                                [12] slurp ML normalne [13] min zbrojeni po STOP (us) [14] max [15] STOP s ch4 bez naseho zbrojeni (fl 4 / 8)
@@ -3109,7 +3099,7 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek
 static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML ji prepise pri kazdem svem slurpu */
 static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — kazdy klip 3x3 39 fps (radek id 1 = K2a A 397 / B 1551, x1, bez FIRE) */
 {
-    const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* K-D (FX719): 3x3 40p podle id radku (i se schody A), ne B == 1512 */
+    const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* FX719: 3x3 39 fps podle id radku 1 (K2a A 397 / B 1551), ne podle B */
     for (uint32_t k = 0; k < 20u; k++) lvfix_e40[k] = 0;
     lvfix_e40[13] = 0xFFFFFFFFu;
     e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0; e40_ok = 0;
@@ -3232,7 +3222,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (!RECORDING && !lvfix_on && !es_ing) {   /* K4 (c): pred prezbrojenim ML (zasah ⇒ ML pak zbroji zastaveny kanal) */
         static uint32_t z0 = 0;
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
-        if (run && !pd) { if (++z0 >= K4_Z && lv_dispsize == 1 && !ps.on && !k4c_hold()) { k4_stop(2); if (!(MEM(0xC0F04400u) & 1u)) z0 = 0; } } else { z0 = 0; lvfix_k4c_pending = 0; }   /* K4R test: drzeni typu 1 */
+        if (run && !pd) { if (++z0 >= K4_Z && lv_dispsize == 1 && !ps.on) { k4_stop(2); if (!(MEM(0xC0F04400u) & 1u)) z0 = 0; } } else z0 = 0;
     }
     if (k4r_i && RECORDING && e40_act && lv_dispsize == 1 && !ps.on && !es_ing) {   /* K4R (ii) (FX719): slurp ML po STOPu s (i) — uvolnit PRED prezbrojenim ML */
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
@@ -3839,7 +3829,7 @@ static void sw_stop_wait(uint32_t *b)
             if (lvfix_on || (RECORDING && e40_act)) c4run = 0;   /* E40: za REC ch4 pri STOP = nase zbrojeni dalsiho snimku */
             else {
                 if (++c4run == 40u) lvfix_k4[11]++;
-                if (c4run >= K4_N && lv_dispsize == 1 && !ps.on && !RECORDING && !fx_pwr_ev && !(lvfix_k4c_pending && k4c_hold())) { k4_stop(0); if (!(MEM(0xC0F04400u) & 1u)) c4run = 0; }
+                if (c4run >= K4_N && lv_dispsize == 1 && !ps.on && !RECORDING && !fx_pwr_ev) { k4_stop(0); if (!(MEM(0xC0F04400u) & 1u)) c4run = 0; }
             }
         } else { if (!lvfix_on && c4run && c4run < K4_N) lvfix_k4h[c4run < 4u ? 0 : c4run < 8u ? 1 : c4run < 12u ? 2 : 3]++; c4run = 0; }   /* K4: prirozene konce rad */
         {   static uint32_t w34 = 0;   /* K4 (b): zaklineni = stin +0x34 != 0 pri bezicim ch4 ve 3 STOPech po sobe (kdekoli mimo REC / prehravac) */
@@ -9696,11 +9686,11 @@ static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
 int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL); OG5 (A4.4): i nahled OG2 */
 /* BLK1 (24.10., TODO prod #11): FIRE 1x3 ceka na dopsani RAW jen za REC (BETA5, sw_stop_wait) ⇒ mimo REC je RAW buffer posunuty o zbytek predchoziho
  * snimku (MASTER_RAW §2, R13) ⇒ OB neplatny pro autodetekci cerne; mlv_lite ji meri pri startu REC jeste pred RECORDING ⇒ do RAWI pevnou cernou.
- * FX693: + zive 3x3 40p (crop_rec radek B 1512) — ch4 pri STOP 30–48 % [M FX692 S40] ⇒ RAW mimo REC neuplny;
+ * FX693: + zive 3x3 radek id 1 (tehdy 40p B 1512, od FX721 39 fps K2a B 1551) — ch4 pri STOP 30–48 % [M FX692 S40] ⇒ RAW mimo REC neuplny;
  * cerna RAWI 40p [M FX692] 31/45 klipu 93..8212 (14 b), FX688 9/24 6665–9128; ostatni rezimy 2047. 45–59.94 (B < 1512) nemereno ⇒ beze zmeny. */
 int lvfix_raw_partial(void)
 {
-    const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* K-D (FX719): bezici radek 40p presetu 3x3 (id, i se schody A) */
+    const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* FX719: bezici radek id 1 presetu 3x3 (39 fps K2a) */
     return (lvfix_on || r40) ? 1 : 0;
 }
 /* FX299 GD1: bezi nas HW nahled? (mlv_lite: Framing ne, kill GD za REC, ne Frozen LV). Bity duvodu: 1 FIRE 1x3, 2 sada 1x1 lvfix, 4 a1, 8 prehravac, 16 Crop mood (i 3x3 / 3.5K Centre).
@@ -11725,7 +11715,7 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &lvfix_cfg, 1, 0, dch_fix, DBG_GRP_SET, 0, 0, lvfix_info },
     { "1x3 EEKO crop patch",      "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.", "Leave ON (OFF only for troubleshooting).",
       &eekocrop_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
-    { "3x3 16:9 real crop",       "C169: Crop mood 3x3 16:9 (23.976/25/40) preview shows only the recorded rows, black above/below (same Canon LCD patch as 1x3).", "OFF = native preview + Canon 16:9 bars (Overlay option). Applies at the next LV restart. Not saved.",
+    { "3x3 16:9 real crop",       "C169: Crop mood 3x3 16:9 (23.976/25) preview shows only the recorded rows, black above/below (same Canon LCD patch as 1x3).", "OFF = native preview + Canon 16:9 bars (Overlay option). Applies at the next LV restart. Not saved.",
       (int *)&c169_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, c169_info },
     { "3x3 16:9 on HDMI",         "C169-H: 3x3 16:9 (23.976/25) on an HDMI 1080 monitor fills the whole screen (MLV player gallery + 16:9 clips; HDMI preview Same as LCD / Fill width).", "Default ON (T0). OFF = native 3:2 picture on HDMI. T3 = topology test variant. Applies at the next LV restart. Not saved.",
       (int *)&c169h_cfg, 2, 0, c169h_choices, DBG_GRP_SET, 0, 0, c169h_info },

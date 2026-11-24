@@ -291,7 +291,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_e40[20];   /* E40 (FX708; F
 /* HE1 (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/B_rom.md §1/§3): PASIVNI sonda HeadError (jen kit = lvdbg). ISR HEADERROR FF4FA3C4 (IRQ 0x6C) po acku
  * typu (prymy str do C0F070E0/E8/F0/72CC/72D0) vola MEM(0x33708)(MEM(0x33724)) = NotifyHeadErrorCBR FF16AB64 (ctx+0x3C := 1 ⇒ pristi obsluha Evf bez AW7)
  * [R overeno 20.11.: r5 = 0x336F8 (literal FF4F9FD8), FF4FA648 ldr r1,[r5,#0x10]; ldrne r0,[r5,#0x2C]; blxne r1; registrace FF4FA660 pise 0x336F8+0x10 a +0x2C].
- * Zamek faze ½ za REC = HE po kazde A-obsluze (A→S 452/452 [M]); typ a cas HE nikdy nemeren ⇒ obal: v tapu START (LV, ne za REC) jen ve 3x3 40p (x1, radek B 1512)
+ * Zamek faze ½ za REC = HE po kazde A-obsluze (A→S 452/452 [M]); typ a cas HE nikdy nemeren ⇒ obal: v tapu START (LV, ne za REC) jen ve 3x3 39 fps (x1, radek id 1)
  * a pred vypinacem — MEM(0x33708) nenulovy a ne obal ⇒ orig := ukazatel, ukazatel := obal (Canon pri LiveViewPathMode prepise ⇒ znovu); mimo 40p vrati orig.
  * Obal (kontext ISR): jen cteni RAM / MMIO do kruhu (C0F070DC zbytek po acku — blok C0F07 neni zamceny; ch4 C0F04400/08 cte lvfix bezne; Shrek 0x2D328/2C,
  * VD 0x46008, ctx+0x2C = RAM), pak orig(ctx). Po vypinaci nic nezapisuje ani neinstaluje, obal jen predava (pravidlo 1). Zapis ukazatele = slovo RAM, ISR cte
@@ -320,7 +320,7 @@ static void he_arm(void)   /* HE1: tap START mimo REC — obal jen ve 3x3 39 fps
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 */
     const uint32_t cur = MEM(0x00033708u), w = (uint32_t)&he_wrap;
-    const int want = lv_dispsize == 1 && &crop_mood_hfr && crop_mood_hfr(10) == 1;   /* K-D (FX719): id radku 40p, ne B */
+    const int want = lv_dispsize == 1 && &crop_mood_hfr && crop_mood_hfr(10) == 1;   /* FX719: id radku 1 (39 fps), ne B */
     if (want) { if (cur && cur != w) { he_orig = cur; MEM(0x00033708u) = w; he_inst++; } }
     else if (cur == w && he_orig) { MEM(0x00033708u) = he_orig; he_rest++; }
 }
@@ -1344,7 +1344,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | X0 UHD/4K/3K vys. czw %d req %d (0 3.5K 1 UHD 2 4K 3 3K) IN-A+okno %d hak %d sonda X0 1", &crop_czw ? crop_czw : -1, &crop_czw_req ? crop_czw_req : -1, &crop_czw_ina ? (int)crop_czw_ina : -1, &crop_czw_n ? (int)crop_czw_n : -1);
     if (r > n - 1) r = n - 1;
     {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
-        r += snprintf(b + r, n - r, " | FPS1 3x3 Frame rate id %d (0 23.976, 1 40, 2 25) cil %d fps x1000 (0 = Canon) bezi A %d B %d HEAD3 0x%x HEAD4 0x%x (0 = nativ) zachyceni %d SK_MODE 3x3 HFR",
+        r += snprintf(b + r, n - r, " | FPS1 3x3 Frame rate id %d (0 23.976, 1 39, 2 25) cil %d fps x1000 (0 = Canon) bezi A %d B %d HEAD3 0x%x HEAD4 0x%x (0 = nativ) zachyceni %d SK_MODE 3x3 HFR",
                       &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1, ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(4) : -1); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | "); if (r > n - 1) r = n - 1;

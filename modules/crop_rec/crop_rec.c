@@ -2308,7 +2308,7 @@ static volatile int cm_fr_latch_n = 0;                           /* FPS1: pocet 
 /* HFR60: export (weak) pro lvfix — bezici radek se zmensenou sadou (dev << 16 | r6804hi), 0 = zadny. Nastavuje update_patch() spolu s presetem
  * (= start LV / zoom), ⇒ init hooky lvfix (SSLT stin, slot SSDEV, EngDrvOut/EDO) a tento hak se nerozejdou. */
 volatile uint32_t crop_hfr_run = 0;
-static volatile uint32_t cm_hk_sub = 0, cm_hk_x4 = 0, cm_fr_fb = 0;   /* HFR60: substituci klicu v pair listech / vynucenych zapisu 4 registru / pojistka (radek dev zachycen bez te2 ⇒ 40p) — log lvfix */
+static volatile uint32_t cm_hk_sub = 0, cm_hk_x4 = 0, cm_fr_fb = 0;   /* HFR60: substituci klicu v pair listech / vynucenych zapisu 4 registru / pojistka (radek dev zachycen bez te2 ⇒ radek CM_FR_40 = 39 fps K2a) — log lvfix */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2h;   /* HFR60: lvfix — dev, pro ktery jsou te2 LCD + okno histogramu pripraveny (0 = nativ) */
 /* HFR60: HODNOTOVE KLICE (jako lvfix FIRE: nativni hodnota 1080p ⇒ hodnota radku; nase hodnoty klic nesplni ⇒ zadna smycka).
  * hi16 PSET 0x524..0x961 (nativ 0x525 i zbytek 1x3 v teze relaci), x4 08B6C 0x51E / 2E03C 0x51D, DSET pasmo 0x500..0x510 (Preview_V + 7..10).
@@ -2934,9 +2934,9 @@ static void update_patch_body(void)
         {
             const cm_fr_t * r = cm_fr_req();
             /* HFR60 POJISTKA: zmensena sada jen kdyz lvfix potvrdil te2 LCD + okno histogramu PRAVE pro tento dev (jinak develop 1274 vs LCD = cerny displej B1434,
-             * nebo sada bez te2 = stall) ⇒ jinak 40p (nativni geometrie, bezpecne) a citac; cm_change_pending pak hlasi „on LV restart“. */
+             * nebo sada bez te2 = stall) ⇒ jinak radek CM_FR_40 (39 fps K2a, nativni geometrie, bezpecne) a citac; cm_change_pending pak hlasi „on LV restart“. */
             if (r->dev && !(&lvfix_te2h && lvfix_te2h == (uint32_t)r->dev)) { r = &cm_frt[CM_FR_40]; cm_fr_fb++; }
-            cm_fr_run = r->a ? r : &cm_frt[CM_FR_40];   /* nativni radek (a 0) se do presetu 14 nedostane (cm_3x3_idx); pojistka = 40p jako drive */
+            cm_fr_run = r->a ? r : &cm_frt[CM_FR_40];   /* nativni radek (a 0) se do presetu 14 nedostane (cm_3x3_idx); pojistka = radek CM_FR_40 (39 fps K2a) */
             cm_fr_latch_n++;
         }
         crop_og_b6014 = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_brun() : 0;   /* OG3: Frame rate 5.8K zachytit pri aplikaci (jako FPS1) */
@@ -3552,7 +3552,7 @@ static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3, 3 1
 static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
 static CONFIG_INT("crop.cm_ar",     cm_ar,     0);   /* 0 2.46, 1 2.39, 2 2.35, 3 16:9; 13X: 4 2.20, 5 2:1, 6 UHD 16:9 (cm_ari) */
 static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overena) */
-static CONFIG_INT("crop.cm_hfr",    cm_hfr,    0);   /* 3x3 Frame rate = id radku cm_frt (FPS1): 0 = 23.976 nativ, 1 = 40p (HFR1), 2 = 25p */
+static CONFIG_INT("crop.cm_hfr",    cm_hfr,    0);   /* 3x3 Frame rate = id radku cm_frt (FPS1): 0 = 23.976 nativ, 1 = 39 fps (HFR1 40p, od FX721 K2a A 397 / B 1551), 2 = 25p */
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* CM54: 1x1 preset (index cm_p11t) */
 static CONFIG_INT("crop.cm_p33",    cm_p33,    0);   /* P33 (user 01.11.: „urcite jeste musime pridat 3x3 1080p 16:9“): 3x3 preset 0 = 1080p 3:2 (1920x1280), 1 = 1080p 16:9 (1920x1080)
@@ -3876,8 +3876,8 @@ int crop_mood_hfr(int cfg)
         case 6: return (int)crop_hfr_run;   /* HFR60: bezici dev << 16 | r6804hi */
         case 7: return (int)cm_hk_sub;      /* HFR60: substituci klicu v pair listech */
         case 8: return (int)cm_hk_x4;       /* HFR60: vynucenych zapisu 08B64/37AD0/08B6C/2E03C */
-        case 9: return (int)cm_fr_fb;       /* HFR60: pojistka (radek dev zachycen bez te2 ⇒ 40p) */
-        case 10: return run ? r->id : -1;   /* FX719: id BEZICIHO radku (1 = 3x3 39 fps) — lvfix/lvdbg poznavaji 3x3 40p podle nej, ne podle B */
+        case 9: return (int)cm_fr_fb;       /* HFR60: pojistka (radek dev zachycen bez te2 ⇒ radek 39 fps) */
+        case 10: return run ? r->id : -1;   /* FX719: id BEZICIHO radku (1 = 3x3 39 fps) — lvfix/lvdbg poznavaji 3x3 39 fps podle nej, ne podle B */
     }
     return 0;
 }
@@ -5496,7 +5496,8 @@ int crop_qm_diso(int k)
 }
 /* QM6 (user 02.11. FX482: „do RATE menu fps pridat … pri listovani crop moodu dole uprostred, jaky je crop“): Frame rate radku i jako menu Crop mood > Frame rate —
  * 1x1 / 1x3: 23.976 + 25 jen kdyz p25_cap (1x3 dnes VYP: p25_cap, user 29.10. FX400 pruhy + Err70 ⇒ QM nabidne totez co menu); 3x3: radky cm_frt id 0 (23.976) a 2 (25)
- * — bez 40p a HFR 45–59.94 (TEST; 40p REC rozbity, C169 jen 24/25); OG3 (TEST) jen sva fps. crop_qm_fps: k < 0 ⇒ pocet voleb, jinak fps×1000 volby k. */
+ * — bez 39 fps (id 1; drive „40p REC rozbity“, od FX721 cisty — nabidnout v RATE = rozhodnuti usera, memory research_2026_11_24_prod/C_uklid_plan §4)
+ * a HFR 45–59.94 (TEST; C169 jen 24/25); OG3 (TEST) jen sva fps. crop_qm_fps: k < 0 ⇒ pocet voleb, jinak fps×1000 volby k. */
 int crop_qm_fps(int i, int k)
 {
     int m, p;
@@ -5506,7 +5507,7 @@ int crop_qm_fps(int i, int k)
     if (p < 0) return cm_og_fps1k(m == 3 ? 1 : 2);
     return (k == 1 && n > 1) ? 25000 : 23976;
 }
-int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1); -1 = jina (3x3 40 / 45–59.94 z menu) */
+int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1); -1 = jina (3x3 39 / 45–59.94 z menu) */
 {
     int m, p;
     if (!cm_qm_at(i, &m, &p)) return -1;
