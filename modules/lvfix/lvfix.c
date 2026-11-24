@@ -562,19 +562,15 @@ extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplik
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
 volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
-/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (feedback: test/diag v separe modulu);
- * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. */
+/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (test/diag v separe modulu);
+ * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. FL2: udalosti jen tap DIAG_EV2 (kruh a cas v lvtest). */
 extern volatile int lvfix_dbgkit;
 volatile uint32_t lvfix_hz[HZ_N] = { 0 };
 static inline int hz_ok(void) { return lvfix_dbgkit; }
-static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: jen RAM, kratke cli/sei kvuli indexu */
+static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: tap kitu (klient jen RAM, kratke cli/sei) */
 {
     if (!hz_ok()) return;
-    const uint32_t t = (uint32_t)get_ms_clock();
-    const int o = cli();
-    const uint32_t i = lvfix_hz[HZ_EVN] % HZ_EVK;
-    lvfix_hz[HZ_EV + 2u * i] = t; lvfix_hz[HZ_EV + 2u * i + 1u] = (code << 16) | (arg & 0xFFFFu); lvfix_hz[HZ_EVN]++;
-    sei(o);
+    DIAG_EV2(code, arg);
 }
 /* FACE1 (14.11., memory project_FX620_CCQ1B_vysledek_zavod_ALO_lvface_x5_2026_11_14, /ml_5d/analysis_face_x5): EEKO stupen FACE (LESRSZ i0 C0F11344 + kanal C0F04600)
  * zmensuje VYSTUP developu pomery z tabulky 0x01E4C284 radku slotu (+0x20 frakce H velky/maly, V velky/maly, +0x30 decim H, +0x34 decim V) na obraz FaceYuv pro lvface.

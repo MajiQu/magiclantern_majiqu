@@ -1175,16 +1175,29 @@ static uint32_t tev_d(const uint32_t *d, int i) { return &lvfix_tev[0] ? lvfix_t
 /* HZ1 (FX609): sonda zamrzleho LCD po Half→Half z lvfix (lvfix_api.h HZ_*; jen s debug kitem) — snimek pri startu kroku (udalosti prepnuti) a okna LV
  * (rozdily za okno). Loguje se v casti „Half ping-pong“ a v kazde jine casti jen u okna se stojicim LCD (log brany 128 kB). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hz[HZ_N];
-static uint32_t hzS[HZ_N], hzW[HZ_N], hz_tS = 0, hz_alW = 0;
+/* FL2: kruh udalosti HZ1 (driv lvfix_hz[HZ_EV..], lvfix_hz[HZ_EVN]) — lvfix posila udalost tapem diag API v3 hooks.ev2 (jen s debug kitem), cas bere lvtest.
+ * Vola se z haku i z uloh lvfix ⇒ jen RAM, kratke cli/sei kvuli indexu. Snimky hzS/hzW nesou pocet udalosti na indexu HZ_EVN_L. */
+#define HZ_EVK 64        /* CCQ1b: 64 (+ hrany CC+0x14) | PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku); AEWB1: 48 (+ hrany stavu AEWB a BadFrame) */
+#define HZ_EVN_L HZ_N
+static volatile uint32_t hz_evn = 0, hz_evr[2 * HZ_EVK];
+static void hz_ev2(uint32_t code, uint32_t arg)
+{
+    const uint32_t t = (uint32_t)get_ms_clock();
+    const int o = cli();
+    const uint32_t i = hz_evn % HZ_EVK;
+    hz_evr[2u * i] = t; hz_evr[2u * i + 1u] = (code << 16) | (arg & 0xFFFFu); hz_evn++;
+    sei(o);
+}
+static uint32_t hzS[HZ_N + 1], hzW[HZ_N + 1], hz_tS = 0, hz_alW = 0;
 static uint32_t hz_alloc(void) { const uint32_t S = *(volatile uint32_t *)0x25E50u; return (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) ? *(volatile uint32_t *)(S + 0xCCu) : 0u; }   /* MEMNAVI alloc (jako lvfix a1a_alloc) */
-static void hz_snap(uint32_t *d) { for (int i = 0; i < HZ_N; i++) d[i] = &lvfix_hz[0] ? lvfix_hz[i] : 0u; }
+static void hz_snap(uint32_t *d) { for (int i = 0; i < HZ_N; i++) d[i] = &lvfix_hz[0] ? lvfix_hz[i] : 0u; d[HZ_EVN_L] = hz_evn; }
 static void t0_log(const char *fmt, ...);
 static void hz_log(uint32_t len_ms)
 {
     if (!&lvfix_hz[0] || !len_ms) return;
     static char b[480]; int n = 0; const uint32_t al = hz_alloc() - hz_alW;
     uint32_t gr = 0, aw = 0; for (int s = 0; s <= 16; s++) { gr += lvfix_hz[HZ_GR + s] - hzW[HZ_GR + s]; aw += lvfix_hz[HZ_AW + s] - hzW[HZ_AW + s]; }
-    if (!aw && !gr && lvfix_hz[HZ_EVN] == hzS[HZ_EVN]) { t0_log("   HZ1: sonda neaktivni (bez debug kitu / hz1 0)\n"); return; }
+    if (!aw && !gr && hz_evn == hzS[HZ_EVN_L]) { t0_log("   HZ1: sonda neaktivni (bez debug kitu / hz1 0)\n"); return; }
     n += snprintf(b + n, sizeof(b) - n, "   HZ1 okno %d ms: alloc %d/s | AW/s", (int)len_ms, (int)(al * 1000u / len_ms));
     for (int s = 0; s <= 16 && n < (int)sizeof(b) - 16; s++) { const uint32_t d = lvfix_hz[HZ_AW + s] - hzW[HZ_AW + s]; if (d) n += snprintf(b + n, sizeof(b) - n, " %x:%d", s, (int)(d * 1000u / len_ms)); }
     n += snprintf(b + n, sizeof(b) - n, " | GR/s 0xD %d (vse %d) | cerny x5 %d x1 %d | vypln posl %d us\n", (int)((lvfix_hz[HZ_GR + 13] - hzW[HZ_GR + 13]) * 1000u / len_ms),
@@ -1196,11 +1209,11 @@ static void hz_log(uint32_t len_ms)
         t0_log("   EVF1 okno: vzorku %d | plny preskok (popc >= 28) %d | castecny %d | +3C nastaven %d | bez ctx %d | posl popc %d 3C %d 38 %d stav30 %d\n", (int)kn, (int)kf, (int)kp, (int)kc,
                (int)kx, (int)(kl & 0xFFu), (int)((kl >> 8) & 1u), (int)((kl >> 9) & 1u), (int)((kl >> 12) & 0xFu)); }
     static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF", "S30", "AST", "BF", "C14" };   /* EVF2: S30 = hrana stavu startu Evf (arg = stary << 4 | novy) */   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
-    const uint32_t e1 = lvfix_hz[HZ_EVN], e0 = (e1 - hzS[HZ_EVN] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN];
-    n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen posledni" : "");
+    const uint32_t e1 = hz_evn, e0 = (e1 - hzS[HZ_EVN_L] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN_L];
+    n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN_L]), e1 - hzS[HZ_EVN_L] > HZ_EVK ? ", jen posledni" : "");
     for (uint32_t k = e0; k < e1; k++) {
         if (n > (int)sizeof(b) - 40) { t0_log("%s\n", b); n = snprintf(b, sizeof(b), "   HZ1 udalosti (pokr.):"); }   /* EVF1: radek t0_log max 511 znaku ⇒ zalomit */
-        const uint32_t i = k % HZ_EVK, t = lvfix_hz[HZ_EV + 2u * i], ca = lvfix_hz[HZ_EV + 2u * i + 1u], c = ca >> 16;
+        const uint32_t i = k % HZ_EVK, t = hz_evr[2u * i], ca = hz_evr[2u * i + 1u], c = ca >> 16;
         n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 19u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
     t0_log("%s\n", b);
 }
@@ -3338,8 +3351,8 @@ static void m15_rov(const uint32_t *regs)
     for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]);
 }
 static void lt_diag_tick(uint32_t now);
-static const struct lvfix_diag_hooks lt_hk_idle = { .tick = lt_diag_tick };
-static const struct lvfix_diag_hooks lt_hk_m15  = { .tick = lt_diag_tick, .engio = m15_engio, .edo = m15_edo, .rov = m15_rov };
+static const struct lvfix_diag_hooks lt_hk_idle = { .tick = lt_diag_tick, .ev2 = hz_ev2 };   /* FL2: HZ1 kruh udalosti */
+static const struct lvfix_diag_hooks lt_hk_m15  = { .tick = lt_diag_tick, .engio = m15_engio, .edo = m15_edo, .rov = m15_rov, .ev2 = hz_ev2 };
 static void m15_snap(uint32_t (*d)[1024]) { for (int b = 0; b < 3; b++) for (int k = 0; k < 1024; k++) d[b][k] = (uint32_t)shamem_read(m15_blk[b] + 4u * k); }
 static void m15_free(void) { if (m15_buf) { free(m15_buf); m15_buf = 0; } if (m15_s0) { free(m15_s0); m15_s0 = 0; m15_s1 = 0; } }
 static void m15_write(void)
