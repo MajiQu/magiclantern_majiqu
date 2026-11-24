@@ -5496,16 +5496,18 @@ int crop_qm_diso(int k)
     return cm_diso_cur();
 }
 /* QM6 (user 02.11. FX482: „do RATE menu fps pridat … pri listovani crop moodu dole uprostred, jaky je crop“): Frame rate radku i jako menu Crop mood > Frame rate —
- * 1x1 / 1x3: 23.976 + 25 jen kdyz p25_cap (1x3 dnes VYP: p25_cap, user 29.10. FX400 pruhy + Err70 ⇒ QM nabidne totez co menu); 3x3: radky cm_frt id 0 (23.976) a 2 (25)
- * — bez 39 fps (id 1; drive „40p REC rozbity“, od FX721 cisty — nabidnout v RATE = rozhodnuti usera, memory research_2026_11_24_prod/C_uklid_plan §4)
- * a HFR 45–59.94 (TEST; C169 jen 24/25); OG3 (TEST) jen sva fps. crop_qm_fps: k < 0 ⇒ pocet voleb, jinak fps×1000 volby k. */
+ * 1x1 / 1x3: 23.976 + 25 jen kdyz p25_cap (1x3 dnes VYP: p25_cap, user 29.10. FX400 pruhy + Err70 ⇒ QM nabidne totez co menu); 3x3: radky cm_frt id 0 (23.976),
+ * 2 (25) a 1 (39 = K2a 38,977; RQ39 24.11.: od FX721 REC cisty [M FX720/FX721] ⇒ RATE nabizi totez co menu) — bez HFR 45–59.94 (Canon 720p, cast T2 24);
+ * OG3 (TEST) jen sva fps. crop_qm_fps: k < 0 ⇒ pocet voleb, jinak fps×1000 volby k (3x3: 0 / 1 / 2 = id 0 / 2 / 1). */
+static int cm_qm_3x3_id(int k) { return k == 1 ? 2 : k == 2 ? 1 : 0; }   /* RQ39: volba RATE 3x3 ⇒ id radku cm_frt (23.976 / 25 / 39) */
 int crop_qm_fps(int i, int k)
 {
     int m, p;
     if (!cm_qm_at(i, &m, &p)) return 0;
-    const int n = 1 + (p >= 0 && (m == 2 || p25_cap(m, p)));
+    const int n = p < 0 ? 1 : m == 2 ? 3 : 1 + p25_cap(m, p);   /* RQ39: 3x3 23.976 / 25 / 39 */
     if (k < 0) return n;
     if (p < 0) return cm_og_fps1k(m == 3 ? 1 : 2);
+    if (m == 2) return cm_frt[cm_fr_row(cm_qm_3x3_id(k < n ? k : 0))].fps1k;
     return (k == 1 && n > 1) ? 25000 : 23976;
 }
 int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1); -1 = jina (3x3 39 / 45–59.94 z menu) */
@@ -5513,7 +5515,7 @@ int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1); -1 =
     int m, p;
     if (!cm_qm_at(i, &m, &p)) return -1;
     if (p < 0) return 0;
-    if (m == 2) return cm_hfr == 0 ? 0 : cm_hfr == 2 ? 1 : -1;
+    if (m == 2) return cm_hfr == 0 ? 0 : cm_hfr == 2 ? 1 : cm_hfr == 1 ? 2 : -1;   /* RQ39: 39 = volba 2 */
     return (cm_25p && p25_cap(m, p)) ? 1 : 0;
 }
 int crop_qm_set2(int i, int k)   /* radek i + Frame rate volba k (-1 = config beze zmeny) jednim restartem LV; config jako menu (cm_25p / cm_hfr), navrat jako crop_qm_set */
@@ -5523,9 +5525,8 @@ int crop_qm_set2(int i, int k)   /* radek i + Frame rate volba k (-1 = config be
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return -1;   /* pravidlo 1 */
     if (!lv || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_play_ovr || cm_ov_on) return -1;
     if (k >= 0 && k < crop_qm_fps(i, -1) && p >= 0) {
-        const int f25 = crop_qm_fps(i, k) == 25000;
-        if (m == 2) cm_hfr = f25 ? 2 : 0;   /* FPS1 id: 0 = 23.976 nativ, 2 = 25 */
-        else cm_25p = f25;                  /* P25: p25_code ⇒ crop_p25_req pri cm_sync (cm_pset v crop_qm_set) */
+        if (m == 2) cm_hfr = cm_qm_3x3_id(k);   /* FPS1 id: 0 = 23.976 nativ, 2 = 25, 1 = 39 (RQ39) */
+        else cm_25p = crop_qm_fps(i, k) == 25000;                  /* P25: p25_code ⇒ crop_p25_req pri cm_sync (cm_pset v crop_qm_set) */
     }
     return crop_qm_set(i);
 }
@@ -5538,7 +5539,7 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
     *sq = m == 1 ? 3 : 1;
     if (p < 0) { const cm_og_t * o = &cm_ogt[m == 3 ? 1 : 2]; *w = o->w; *h = o->h; return f; }
     if (m == 3) { *w = cm_p11t[p].w; *h = cm_p11t[p].h; return f; }
-    if (m == 2) { const int hr = cm_frt[cm_fr_row(f == 25000 ? 2 : 0)].h; *w = 1920; *h = (p == 1 && hr > 1080) ? 1080 : hr; return f; }
+    if (m == 2) { const int hr = cm_frt[cm_fr_row(cm_qm_3x3_id(k < 0 ? 0 : k))].h; *w = 1920; *h = (p == 1 && hr > 1080) ? 1080 : hr; return f; }
     const int r = cm_p13[p].ar;
     *w = cm_13w(r); *h = cm_13h(r);   /* 1x3 jen 23.976 (p25_cap) ⇒ cm_p13 / cm_57w */
     return f;

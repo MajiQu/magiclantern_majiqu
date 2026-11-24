@@ -308,8 +308,9 @@ static int qm_pend(int it)   /* polozka ma nepotvrzenou zmenu (jen Mode / Resolu
     if (it == QI_AR) return qm_prow != qm_arow;
     return 0;
 }
-static void qm_fps_lab(int f, char *t, int n)   /* fps×1000 ⇒ „23.976“ / „25“ / „7.4“ */
+static void qm_fps_lab(int f, char *t, int n)   /* fps×1000 ⇒ „23.976“ / „25“ / „7.4“; 38977 ⇒ „39“ jako menu Crop mood (RQ39, nazev usera 23.11.) */
 {
+    if (f == 38977) { snprintf(t, n, "39"); return; }
     if (f % 1000 == 0) { snprintf(t, n, "%d", f / 1000); return; }
     int fr = f % 1000, dg = 3; while (dg > 1 && fr % 10 == 0) { fr /= 10; dg--; }
     snprintf(t, n, dg == 3 ? "%d.%03d" : dg == 2 ? "%d.%02d" : "%d.%d", f / 1000, fr);
