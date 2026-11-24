@@ -33,10 +33,14 @@ Modified upstream modules
   modules/crop_rec/crop_rec.c      Crop mood menu and presets (1x3 5.7K / 4.1K, 1x1 3.3K and others,
                                    3x3 1080p 23.976 / 25 / 39 fps), sensor and timing register sets,
                                    HDMI geometry, interfaces used by lvfix / mlv_lite / lvplay
+  modules/crop_rec/crop_rec_tapi.h, crop_diag.h   versioned interfaces for the test and debug modules
+  modules/crop_rec/README.rst      Crop mood section
   modules/mlv_lite/mlv_lite.c      recording for the Crop mood presets, REC preview brightness,
                                    AE/WB handling during REC, interfaces used by lvfix / lvplay
+  modules/mlv_lite/mlvl_diag.h     versioned interface for the debug module
+  modules/mlv_lite/README.rst      5D Mark III notes
   modules/sd_uhs/sd_uhs.c          overclocked presets read at 96 MHz and write at the preset clock
-                                   (avoids the SD driver lock after a read error); line endings LF
+                                   (avoids the SD driver lock after a read error)
   modules/silent/lossless.c, .h    completion time stamp and hooks around the lossless compression
                                    (used by mlv_lite; the same file is linked into silent.mo)
 
@@ -70,6 +74,7 @@ Build system and tools
   .gitignore                            release output, module build files
   tools/release/                        release build, checks and packaging (make release)
   tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers
+  tools/ml_logo_src.png                 source image of the boot screen logo (src/boot_logo.h, scale 0.92)
   doc/DEVELOPERS.md                     developer notes (architecture, interfaces, safety rules, build)
 
 Credits
