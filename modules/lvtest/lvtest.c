@@ -575,14 +575,13 @@ static const tstep_t t2p_rrn[] = { T2_RRM("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RRP
     T2_RRM("3x3 1080p", 2, A_END, 0), T2_RRM("1x1 3.3K 2.39", W11(1), A_END, 0), T2_RRM("1x1 3.3K 16:9", W11(0), A_END, 0), T2_BACK };   /* 1x3 krok 1: Preview Full pro 1x1 (T2v19b) */
 /* K2: cast „1x3 K2 A/B“ odstranena 08.11. — K2 je v crop_rec konstanta [M FX549 ABAB: ADTG 51–55 vs 115–123 us/sn, canon 2116–2123 vs 2390–2473 us,
  * CE 0/4 vs 1/4 klipu]; cisla v memory/project_test_FX549_K2_2026_11_08.md. Blok 1x3 zustava jako cast „jen 1x3“ (t2p_13). */
-/* HFR60 (02.11.2026, memory research_2026_11_02_hfr60): cast „3x3 HFR“ — 3x3 Frame rate 23.976 → 25 → 40 → 45 → 48 → 50 → 59.94 (id cm_frt 0 2 1 3 4 5 6), u kazdeho
- * radek + rezim + LV 20 s, REC 10 s + kontrola ze souboru + LV po REC, prehrani + LV (T2F S1: radek id 1 = „39“ = K2a 38,977). Pred kazdym rychlejsim radkem brana: CHYBA v predchozim kroku ⇒ STOP
- * (radky 45–59.94 = kratsi cteni + zmensena sada, na kamere nikdy nejely; 25/40 taky ne ⇒ jdou prvni jako kontrola okna A ≈ 400). */
+/* Cast „3x3 Frame rate“ — 3x3 23.976 → 25 → 39 (id cm_frt 0 2 1; 39 = K2a 38,977), u kazdeho radek + rezim + LV 20 s, REC 10 s + kontrola ze souboru + LV po REC,
+ * prehrani + LV. Pred kazdym rychlejsim radkem brana: CHYBA v predchozim kroku ⇒ STOP. 45–59.94 (Canon 720p presety) = cast „3x3 720p HFR“. */
 #define T2_HFR(NM, ID) \
     { "3x3 " NM ": brana + radek + rezim + LV 20 s", { { A_GATE, 0 }, { A_FR, ID }, { A_MODE, 2 }, { A_LVMEAS, 20 } } }, \
     { "3x3 " NM ": REC 10 s + kontrola + LV po REC 8 s", { { A_REC, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 " NM ": prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
-static const tstep_t t2p_hfr[] = { T2_HFR("23.976", 0), T2_HFR("25", 2), T2_HFR("39", 1), T2_HFR("45", 3), T2_HFR("48", 4), T2_HFR("50", 5), T2_HFR("59.94", 6), T2_BACK };
+static const tstep_t t2p_hfr[] = { T2_HFR("23.976", 0), T2_HFR("25", 2), T2_HFR("39", 1), T2_BACK };
 static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_BACK };
 /* RC3 / ABAB rozptylu (user 31.10. „zjistit proc to kolisa“): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
  * kroky 18/21/78–82). A = klid: LV 2× 28 s bez prehravace (ms_len strop 28 s) (TODO „stav po prehravaci“: ~40 s pomalejsi LV/START +0,3 ms), pak rezim + REC 3 s + kontrola;
@@ -874,7 +873,7 @@ static const tstep_t t2p_zbs[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1,
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
-    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC (zamek REC_READY)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
+    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC (zamek REC_READY)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 Frame rate (23.976 / 25 / 39)", t2p_hfr, (int)COUNT(t2p_hfr) },
     { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
     { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) },   /* T2v19c */
     { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
@@ -1007,10 +1006,9 @@ extern volatile uint32_t __attribute__((weak)) lvfix_rrs[RRS_N];            /* R
 extern int GetSizeOfMaxRegion(int *max_region);   /* FX594: Canon (stubs.S) — nejvetsi souvisly blok AllocateMemory (index prehravace pv_* chtel 208 kB souvisle) */
 static int am_max(void) { int mx = 0; return GetSizeOfMaxRegion(&mx) ? -1 : mx; }
 extern void __attribute__((weak)) crop_mood_bitset(int cfg);   /* T2v17: crop_rec — Bit depth jako menu (plati od dalsiho REC) */
-extern void __attribute__((weak)) crop_mood_t2fr(int id);   /* HFR60: crop_rec — radek 3x3 Frame rate pro T2 prepis 3x3 */
-extern int __attribute__((weak)) crop_mood_hfr(int cfg);     /* HFR60: 0 cil fps×1000, 2 A<<16|B, 6 bezi dev<<16|cteni, 9 pojistka 40p */
-extern volatile uint32_t __attribute__((weak)) lvfix_te2h;   /* HFR60: lvfix — te2 LCD pripravena pro dev */
-static int t2_fr = -1;   /* HFR60: posledni A_FR (radek), kontrola v ST_MODE */
+extern void __attribute__((weak)) crop_mood_t2fr(int id);   /* crop_rec — radek 3x3 Frame rate pro T2 prepis 3x3 */
+extern int __attribute__((weak)) crop_mood_hfr(int cfg);     /* crop_rec: 0 cil fps×1000, 2 A<<16|B */
+static int t2_fr = -1;   /* posledni A_FR (radek), log v ST_MODE */
 extern void __attribute__((weak)) crop_mood_prevset(int fr);   /* T2v19: crop_rec — Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full), navrat crop_t2_restore */
 static int t2_prev = -1;   /* T2v19: posledni A_PREV, kontrola sady v ST_MODE */
 extern int __attribute__((weak)) crop_mood_bitget(void);
@@ -2548,11 +2546,9 @@ static void t0_tick(uint32_t now)
                     const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5;
                     t0_log("   Full half: sada %d (ocekavano 1649 K9, vystup %s)\n", s, ext ? "HDMI - jen INFO" : "LCD");
                     if (!ext && s != 1649) step_bad |= F_MODE; } }
-            if ((w & 0xFF) == 2 && t2_fr >= 0 && &crop_mood_hfr) {   /* HFR60: bezi pozadovany radek? (radek dev bez te2 ⇒ pojistka 40p = CHYBA kroku) */
-                const int run = crop_mood_hfr(6), ab = crop_mood_hfr(2);
-                t0_log("   3x3 Frame rate radek %d: cil fps x1000 %d, bezi dev %d cteni 0x%x, A %d B %d, te2h %d, pojistka 40p %d\n", t2_fr, crop_mood_hfr(0), run >> 16, run & 0xFFFF, ab >> 16, ab & 0xFFFF,
-                       &lvfix_te2h ? (int)lvfix_te2h : -1, crop_mood_hfr(9));
-                if (t2_fr >= 3 && !(run >> 16)) { step_bad |= F_MODE; t0_log("   radek s kratsim ctenim NEBEZI (nepovolen / pojistka 40p)\n"); } } }
+            if ((w & 0xFF) == 2 && t2_fr >= 0 && &crop_mood_hfr) {   /* radek Frame rate T2 (log) */
+                const int ab = crop_mood_hfr(2);
+                t0_log("   3x3 Frame rate radek %d: cil fps x1000 %d, A %d B %d\n", t2_fr, crop_mood_hfr(0), ab >> 16, ab & 0xFFFF); } }
         act_next(now); return; }
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
         {   const uint32_t da = disp_addr(); if (da != ms_dlast) { ms_dchg++; ms_dlast = da; } }   /* T2v13: Canon prepina zobrazovany buffer? (10×/s) */
@@ -3167,7 +3163,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
