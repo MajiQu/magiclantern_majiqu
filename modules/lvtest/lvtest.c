@@ -817,6 +817,7 @@ static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bez
     { "1x1 3.3K 16:9 Full: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } }, T2_BACK };
+#define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
 #define T2P_N 27   /* UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
@@ -1023,6 +1024,7 @@ static uint32_t osd_n = 0, osd_sk[5], osd_bmpoff = 0;   /* T2v18: kresleni OSD /
 static uint32_t osd_bmpoff_log = 0;   /* T2v21: osd_bmpoff pri poslednim radku OSD v logu (zmena = anomalie ⇒ radek) */
 static int rec_no = 0, rec_tot = 0;      /* REC spustenych / celkem v testu */
 static uint32_t osd_t0 = 0, osd_end = 0; static uint32_t osd_col = COLOR_YELLOW; static char osd_msg[80];
+static const char *canon_vm(void) { return video_mode_resolution == 0 ? "1920x1080" : video_mode_resolution == 1 ? "1280x720" : video_mode_resolution == 2 ? "640x480" : "?"; }   /* T2F S6: Canon Movie rec. size */
 static const char *mode_name(int w)
 {
     if ((w & 0xFF) == 4) { static char b[32]; snprintf(b, sizeof(b), "1x1 %s", &crop_mood_p11_name ? crop_mood_p11_name(w >> 16) : "?"); return b; }
@@ -1984,10 +1986,19 @@ static void t0_tick(uint32_t now)
             }
             scan_i++; return;
         }
-        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | bity usera %s ⇒ zaklad 14 b | cast %s | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | vystup %s (hdmi_code %d, platno %dx%d) | pamet malloc %d alloc %d max %d ===\n",
-               SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
+        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | bity usera %s ⇒ zaklad 14 b | cast %s | kol %d x %d kroku | Canon video %s %d fps | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | vystup %s (hdmi_code %d, platno %dx%d) | pamet malloc %d alloc %d max %d ===\n",
+               SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, canon_vm(), video_mode_fps,
+               (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
-               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
+               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());   /* T2F S6: + Canon Movie rec. size */
+        if (sc == 2) {   /* T2F S6 (zadani D_T2_final_spec.md „All vyzaduje 1080p 30“): Crop mood 1x1 / 1x3 bezi JEN pri Canon 1920x1080 23.976 (crop_rec cm_fps_off:
+                          * video_mode_fps != 24 ⇒ nativ) a brany FX706 / STABLE_13 bezely tak ⇒ All a Release extras vyzaduji 1080p 23.976 (ne 29.97), jinak STOP;
+                          * cast 3x3 720p HFR ma vlastni branu A_V720 (1280x720 50/60); ostatni casti jen radek. */
+            const int ok24 = video_mode_resolution == 0 && video_mode_fps == 24, need = t2_run == 0 || t2_run == T2P_EXT;
+            t0_log("   Canon rezim videa: %s %d fps (video_mode_resolution %d, movie mode %d) ⇒ %s\n", canon_vm(), video_mode_fps, video_mode_resolution, is_movie_mode() ? 1 : 0,
+                   t2_run == T2P_V720 ? "cast 3x3 720p HFR: brana 1280x720 50/60 v 1. kroku" : ok24 ? "1080p 23.976 = OK (Crop mood 1x1 / 1x3)" : need ? "NENI 1080p 23.976 ⇒ STOP (All / Release extras)"
+                   : "NENI 1080p 23.976 ⇒ Crop mood 1x1 / 1x3 pobezi nativne (cm_fps_off)");
+            if (need && !ok24) { t0_abort("set Canon movie size 1920x1080 23.976", now); return; } }
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
