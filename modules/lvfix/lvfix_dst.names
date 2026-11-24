@@ -164,14 +164,6 @@ d4_rd
 d8_mid13
 d8_mid14
 dbg_v
-dc_off1b
-dc_off3
-dc_skip
-dc_span
-dc_src
-dc_ya
-dc_yb
-dc_yn
 dec_x5n
 dg_aborts
 dg_calls

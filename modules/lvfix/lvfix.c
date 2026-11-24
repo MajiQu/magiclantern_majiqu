@@ -3189,7 +3189,6 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
  * memory project_BUDOUCI_nahled_decimace_a_vysoke_rozliseni_2026_10_06). Geometrie Shreku/developu BEZE ZMENY (= TB1), meni se jen off1b/ya/yn/off3. */
 #define SV_LIVE   8192u   /* zdroj = ML RAW buffer od r. 0 (posledni zivy snimek, skutecne barvy) — bez sachovnice */
 static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;   /* DC2: decimace sezeni prehravace (api hw_rd) */   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
-static volatile uint32_t dc_off1b = 0, dc_ya = 0, dc_yn = 0, dc_yb = 0, dc_skip = 0; static volatile int32_t dc_off3 = 0; static volatile uint32_t dc_span = 0, dc_src = 0;
 static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hold = 1;
 /* SER29/PL1: stav sezeni prehravace (zdroj displeje ps.show = posledni dekodovany snimek, nekesovana adresa) — sdileny s lvplay */
 static struct lvfix_play_state ps;
@@ -7552,12 +7551,6 @@ static int e2_ret = -1;
 static volatile uint32_t e2_arm = 0, e2_state = 0, e2_t0 = 0, e2_rd_t = 0, e2_rd_n = 0, e2_src = 0, e2_ch13_stop = 0, e2_ch13_act = 0, e2_rb_t = 0, e2_kick = 0;
 static volatile uint32_t e2_rows_after[4], e2_rows_i = 0;
 static uint32_t d8_mid13[48], d8_mid14[48]; static volatile uint32_t d4_n;   /* PLAY8: ch13/14 v okamziku dojeti ch08 (uprostred snimku) */
-static volatile uint32_t sp_half = 0, sp_src2 = 0;
-static void sp_tick(int last_expiry, void *priv)   /* SER13 T-C: druha polovina zdroje */
-{
-    static struct edmac_info inf2; memset(&inf2, 0, sizeof(inf2)); inf2.xb = 3640u; inf2.yb = 2341u - 1171u;
-    SetEDmac(0x2Au, (void *)sp_src2, &inf2, 0x1000); StartEDmac(0x2Au, 2); /* E18_CH */
-}
 static struct edmac_info o4_ib;   /* FX185 R2: deskriptor bloku B (= plochy blok A, jiny zdroj) */
 static uint32_t o4_hash(uint32_t b)   /* FX188: otisk RAW snimku v bufferu b (fyz.) — 24 slov r. 100..1100 × sl. L/R (ch4 je behem RD pise, pokud cte tentyz buffer) */
 {
@@ -7602,7 +7595,6 @@ static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n+
     if (O4L_SET(x5a1_wt)) { uint32_t d = e2_rd_t - e2_t0; o4l_rdn++; o4l_rdsum += d; if (d < o4l_rdmin) o4l_rdmin = d; if (d > o4l_rdmax) o4l_rdmax = d; }   /* FX229 O4L: doba RD za fazi */
     if (o4_barm) o4_cbr();   /* FX185 O4 */
     hl_barm = 0u;   /* HL1: lean RD dojel */
-    if (sp_half == 1u) { sp_half = 2; SetHPTimerAfterNow(5000, sp_tick, sp_tick, 0); }
     if (d4_n < 48u) { d8_mid13[d4_n] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31); d8_mid14[d4_n] = (MEM(0xC0F26408u) & 0x3FFFFFFFu) | ((MEM(0xC0F26400u) & 1u) << 31); } }
 /* PLAY3e — VARIANTA D (agent 6, Canon EEKO RshdShrek/RawToSsraw sada): pamet (port 2 = UNPACK24 08070) jde do VSTUPU B
  * (38804/38860, route 3881C=0x22, konfig blok B = blok A +0x800), vystup A (ch 0x13/0x14) cte vstup B pres 38120=2 (+38018=1).
@@ -7997,7 +7989,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             } else inf.off1b = 2u * p;   /* AF: plne radky 3640 B, krok 3 (DC2 tvar) */
         } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* mimo RAM ⇒ 1 prazdny snimek + normalni uklid (jako X5A / PLAY40) */
     }
-    sp_half = 0;
     og2_cpend = 0u;   /* OG5: priznak jen pro retez e11 tohoto snimku */
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* FX234: za REC pripojit conn 1 az pri startu RD, jen kdyz TTL nebezi (e11_tick) */
     else if (og2_rec && RECORDING) og2_cpend = 1u;   /* OG5: tataz zasada pro OG2 za REC (e11_tick) */
@@ -8228,7 +8219,6 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV neni pripraveno (nic ne
     if (v->fl & SV_EXT_SRC) { e39_buf = ser_ext; have_src = (ser_ext != 0); }   /* SER2 D4 */
     else if (v->fl & SV_LIVE) { e39_buf = (uint8_t *)MEM(0x25F1Cu + 0x34u); have_src = (e39_buf != 0); }   /* DC1: posledni zivy RAW snimek */
     else have_src = e39_fill();
-    dc_off1b = 0; dc_ya = 0; dc_yn = 0; dc_yb = 0; dc_off3 = 0; dc_skip = 0; dc_span = 0; dc_src = 0;
     DIAG_LOG(LVFIX_LOG_SP | (1 << 8), 0, 0, 0);   /* kit: CRC zdroje pred testem */
     pf_base_pre = pf_take(pf_pre); pf_have = 1;
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
@@ -8411,7 +8401,6 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0; cap_have = 0;
     e7_idx = -1; e38_cont = 0; e38_on = 0;   /* F1: e38 se nezbroji */
     e39_buf = src;
-    dc_off1b = 0; dc_ya = 0; dc_yn = 0; dc_yb = 0; dc_off3 = 0; dc_skip = 0; dc_span = 0; dc_src = 0;
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
     e2_rows_i = 0; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0; hd_max = 0;
     a1e_on = 1; a1e_nbeg++;

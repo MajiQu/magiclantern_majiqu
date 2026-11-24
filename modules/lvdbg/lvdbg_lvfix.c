@@ -33,7 +33,6 @@ extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 static inline int ab1_pok(uint32_t p) { return p >= 0x1000u && p < 0x1FFFFF00u && !(p & 3u); }
 static uint32_t a1a_nflog = 0, a1a_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
 #define CM_LOGMAX 80u   /* CC1: fazi do BOOTFIX (driv 20 ⇒ T2 25 min zalogoval jen prvnich ~5 min) */
-static volatile uint32_t dc_rb[3] = { 0, 0, 0 };
 /* souhrn sezeni prehravace v RAM: za sezeni s klientem (sp_cl) jde radek do souhrnu lvplay (cl->log = PnnSUM.TXT, buffer od kitu);
  * mimo sezeni nic (vlastni SnnSUM.TXT serie testu uz neexistuje — ser_sum byl vzdy 0). */
 #define SP(...) do { if (sp_cl) { char *b_ = cl->log; int c_ = cl->log_cap, *n_ = cl->log_len; \
@@ -3544,9 +3543,6 @@ static void sp_log_k(int k, uint32_t a0, uint32_t a1, uint32_t a2)   /* kit: sou
            (int)fl_lo1, (int)fl_hi1, (int)n, (int)rd_ok, (int)e3_rdmin, (int)e3_rdmax, (int)set, (int)sub42, (int)alt, (int)sub12);
         SP("   zdroj %s crc %x→%x %s | abort ch4 %d (bezel bez abortu %d) | start po ch13 ok %d to %d | hd_max %d us | conn1 po %x | p1/p2 po finish %s | cap %d\n",
            have_src ? "OK" : "0!", (unsigned)crc0, (unsigned)crc1, crc0 == crc1 ? "beze zmeny" : "ZMENEN", (int)ab, (int)c4, (int)ok11, (int)to11, (int)hdm, (unsigned)c1, p_ok ? "OK" : "JINE", (int)cap_have);
-        if (v->fl & SV_LIVE)   /* DC1: skutecne pouzity deskriptor */
-            SP("   DC src %x span %d B | off1b %d ya %d yn %d yb %d off3 %d | preskoceno (mimo RAM) %d | rd_us %d..%d | RB 0C %x 14 %x 28 %x\n", (unsigned)dc_src, (int)dc_span,
-               (int)dc_off1b, (int)dc_ya, (int)dc_yn, (int)dc_yb, (int)dc_off3, (int)dc_skip, (int)e3_rdmin, (int)e3_rdmax, (unsigned)dc_rb[0], (unsigned)dc_rb[1], (unsigned)dc_rb[2]);
         ser_flush();
         } break;
     case 6: {
