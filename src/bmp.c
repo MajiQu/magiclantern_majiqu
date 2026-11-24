@@ -1225,9 +1225,10 @@ void bmp_zoom(uint8_t* dst, uint8_t* src, int x0, int y0, int denx, int deny)
     }
 }
 
-/* KIB MF1 (user 05.11.: ML menu na HDMI „hezky fitnout“): menu 720x480 z idle bufferu zvetsit x9/8 (nejblizsi soused)
- * na 810x540 = BMP -45..765 x -30..510 = HDMI 150..1770 x 0..1080 (cela vyska, bez deformace; HW hlava HDMI umi jen x2 [R8b]).
- * side >= 0: boky (BMP -120..-46, 765..839) touto barvou; side < 0: boky nemenit (pruhledne menu). Jen pro HDMI 1080. */
+/* Fit the ML menu to HDMI 1080: scale the 720x480 menu from the idle buffer by 9/8 (nearest neighbour)
+ * to 810x540 = BMP -45..765 x -30..510 = HDMI 150..1770 x 0..1080 (full height, no distortion; the HDMI output head itself
+ * can only scale x2). side >= 0: fill the sides (BMP -120..-46, 765..839) with this colour; side < 0: leave the sides
+ * unchanged (transparent menu). HDMI 1080 only. */
 void bmp_zoom_hdmi_fit(uint8_t* dst, uint8_t* src, int side)
 {
     ASSERT(src);

@@ -108,14 +108,69 @@ static void pb2_clip_end(const struct lvplay_tframe *f)   /* driv zacatek lvplay
         PB_SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }
-static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni prehravace — nic neblokovat */
+/* ── PB1 / PB7 (driv lvplay, jen s debug kitem; tapi v11 udalosti DECODED + READ / FRAME) ──
+ * PB1 (08.10., vyzkum rychlosti prehravani: 5.7K CF dekod 49 ms, zobrazeno 16,3 sn/s ⇒ ~12 ms/snimek mimo HW dekod): casova osa — rezie volani
+ * dec_live (tt − hw), cekani dekoderu na buffer (wait), stari bufferu (age), zahozene stare / predcasne. 48 po sobe jdoucich dekodu
+ * (od 30. v realnem case) + 48 cteni, souhrn. PB7 (FX527, „klip se zastavi, zvuk jede, obraz stoji“): otisk OBSAHU dekodovaneho snimku
+ * (64 slov v prvnich 2 MB oblasti slotu, nekesovane; sum senzoru ⇒ dva ruzne snimky nikdy shodne). Radky PnnSUM pri CLIP_END, formaty beze zmeny. */
+#define TL_N 48
+#define PB1_NB 8   /* >= PL_NSB lvplay (buffery ctecky) */
+static volatile uint32_t pb1_bt[PB1_NB];   /* cas, kdy ctecka buffer dokoncila */
+static uint16_t tl_k[TL_N], tl_ck[TL_N], tl_w[TL_N], tl_tt[TL_N], tl_hw[TL_N], tl_age[TL_N], tl_fl[TL_N]; static uint32_t tl_t[TL_N], tl_n = 0;
+static uint16_t tr_k[TL_N], tr_dt[TL_N], tr_ck[TL_N]; static uint8_t tr_fi[TL_N]; static uint32_t tr_t[TL_N]; static volatile uint32_t tr_n = 0;
+static uint32_t tl_wsum = 0, tl_ovsum = 0, tl_cnt = 0; static volatile uint32_t tl_ok0 = 0;   /* dekodu v sezeni pri startu klipu */
+static uint8_t tl_lk[TL_N], tl_lkm[TL_N]; static uint32_t tl_lksum = 0, tl_lkus = 0;   /* FX67: pokusu TryLock a ms v nem (LF->dec_diag) */
+static uint32_t tl_end = 0, tl_late0 = 0, tl_early0 = 0, tl_dcw0 = 0;
+static uint32_t pb7_n = 0, pb7_same = 0, pb7_run = 0, pb7_max = 0, pb7_maxk = 0, pb7_maxt = 0, pb7_h = 0, pb7_k = 0xFFFFFFFFu, pb7_runk = 0, pb7_runt = 0;
+static void pb1_dec(const struct lvplay_tframe *f)   /* DECODED (uloha sezeni): po dec_live, zdroj jeste drzi dekoder */
+{
+    const int rec = (f->fl & 7u) == 1u && f->ok - tl_ok0 >= 30u;   /* realny cas, bez pauzy, ne 1. snimek, od 30. dekodu klipu */
+    const uint32_t tt = (uint32_t)get_ms_clock() - f->t0, wait = tl_end && rec ? f->t0 - tl_end : 0, age = f->slot < PB1_NB ? f->t0 - pb1_bt[f->slot] : 0;
+    uint32_t d[10] = { 0 }; if (LF) LF->dec_diag(d, 10);   /* FX67 */
+    if (rec) { tl_wsum += wait; tl_ovsum += tt > f->hw_us / 1000u ? tt - f->hw_us / 1000u : 0; tl_cnt++; tl_lksum += d[8]; tl_lkus += d[9];
+        if (tl_n < TL_N) { const uint32_t q = tl_n++; tl_k[q] = (uint16_t)f->k; tl_lk[q] = (uint8_t)d[8]; tl_lkm[q] = (uint8_t)(d[9] / 1000u > 255u ? 255u : d[9] / 1000u); tl_ck[q] = (uint16_t)f->ck;
+            tl_w[q] = (uint16_t)wait; tl_tt[q] = (uint16_t)tt; tl_hw[q] = (uint16_t)(f->hw_us / 1000u); tl_age[q] = (uint16_t)(age > 65535u ? 65535u : age); tl_t[q] = f->t0 - f->t_start;
+            tl_fl[q] = (uint16_t)(((f->late - tl_late0) & 0xFu) | ((f->early - tl_early0) & 0xFu) << 4 | ((f->dcw - tl_dcw0) > 255u ? 255u : (f->dcw - tl_dcw0)) << 8); } }
+    tl_end = (uint32_t)get_ms_clock(); tl_late0 = f->late; tl_early0 = f->early; tl_dcw0 = f->dcw;
+}
+static void pb1_read(const struct lvplay_tframe *f)   /* READ (uloha ctecky): buffer dokoncen */
+{
+    if (f->slot < PB1_NB) pb1_bt[f->slot] = (uint32_t)get_ms_clock();
+    if ((f->fl & 3u) == 1u && f->ok - tl_ok0 >= 30u && tr_n < TL_N) { const uint32_t q = tr_n++; tr_k[q] = (uint16_t)f->k; tr_dt[q] = (uint16_t)f->dt; tr_fi[q] = (uint8_t)f->fi; tr_t[q] = f->t0 - f->t_start; tr_ck[q] = (uint16_t)f->ck; }
+}
+static void pb7_frame(const struct lvplay_tframe *f)   /* FRAME: novy dekodovany snimek (img = necache pixel (0,0) slotu) */
+{
+    if (f->k == pb7_k) return;
+    const uint32_t u = (uint32_t)f->img; uint32_t h = 0;
+    for (uint32_t i = 0; i < 64u; i++) h = (h << 7 | h >> 25) ^ MEM((u + i * 32749u + 1024u) & ~3u);
+    if (pb7_n && h == pb7_h) { if (!pb7_run) { pb7_runk = f->k; pb7_runt = (uint32_t)get_ms_clock() - f->t_start; } pb7_run++; pb7_same++;
+        if (pb7_run > pb7_max) { pb7_max = pb7_run; pb7_maxk = pb7_runk; pb7_maxt = pb7_runt; } }
+    else pb7_run = 0;
+    pb7_n++; pb7_h = h; pb7_k = f->k;
+}
+static void pb1_sess(void) { tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = 0; pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = pb7_maxt = pb7_h = pb7_runk = pb7_runt = 0; pb7_k = 0xFFFFFFFFu; }
+static void pb1_clip_end(const struct lvplay_tframe *f)   /* driv lvplay pb1_dump: radky PB1 pred PB2 + nulovani */
+{
+    const uint32_t c = tl_cnt ? tl_cnt : 1u;
+    PB_SP("PB1 %s — %s: v realnem case (od 30. sn.) %d dekodu: rezie volani mimo HW prum %d ms, cekani mezi dekody prum %d ms | TryLock prum %d.%d pokusu, %d ms\n",
+          f->tag ? f->tag : "-", f->clip ? f->clip : "-", (int)tl_cnt, (int)(tl_ovsum / c), (int)(tl_wsum / c), (int)(tl_lksum / c), (int)(tl_lksum * 10u / c % 10u), (int)(tl_lkus / c / 1000u));
+    if (tl_n) { PB_SP("PB1 TL dekod (t ms od startu | k snimek, ck hodiny | w = od konce minuleho dekodu | tt volani | hw | age = buffer cekal | l/e/n = zahozene stare / predcasne / bez bufferu | lk = pokusu TryLock / ms):\n");
+        for (uint32_t q = 0; q < tl_n; q++) PB_SP(" %d k%d ck%d w%d tt%d hw%d age%d l%d e%d n%d lk%d/%d\n", (int)tl_t[q], tl_k[q], tl_ck[q], tl_w[q], tl_tt[q], tl_hw[q], tl_age[q], tl_fl[q] & 0xF, (tl_fl[q] >> 4) & 0xF, tl_fl[q] >> 8, tl_lk[q], tl_lkm[q]); }
+    if (tr_n) { PB_SP("PB1 TL cteni (t ms | karta | k snimek, ck hodiny pri dokonceni | dt ms):\n");
+        for (uint32_t q = 0; q < tr_n; q++) PB_SP(" %d %s k%d ck%d dt%d\n", (int)tr_t[q], tr_fi[q] ? "B" : "A", tr_k[q], tr_ck[q], tr_dt[q]); }
+    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = f->ok;
+}
+static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni prehravace (READ: uloha ctecky) — nic neblokovat */
 {
     switch (ev) {
-        case LVPLAY_TP_DECODED:  pb4_probe(f->src, f->src_sz); return 0;
+        case LVPLAY_TP_DECODED:  pb4_probe(f->src, f->src_sz); if (EXT_DBGKIT) pb1_dec(f); return 0;
         case LVPLAY_TP_SHOWN:    pb2_step(f); return 0;
-        case LVPLAY_TP_CLIP_N:   return (int)pb2_n;
-        case LVPLAY_TP_CLIP_END: pb2_clip_end(f); return 0;
-        case LVPLAY_TP_SESS:     pb2_sess_reset(); return 0;
+        case LVPLAY_TP_CLIP_N:   return (int)(pb2_n + tl_cnt + tr_n);
+        case LVPLAY_TP_CLIP_END: pb1_clip_end(f); pb2_clip_end(f);
+            PB_SP("PB7 obsah dekodu: snimku %d, shodnych s predchozim %d, nejdelsi beh %d (od k %d, t %d ms od startu proudu)\n", (int)pb7_n, (int)pb7_same, (int)pb7_max, (int)pb7_maxk, (int)pb7_maxt); return 0;
+        case LVPLAY_TP_SESS:     pb2_sess_reset(); pb1_sess(); return 0;
+        case LVPLAY_TP_READ:     if (EXT_DBGKIT) pb1_read(f); return 0;
+        case LVPLAY_TP_FRAME:    if (EXT_DBGKIT) pb7_frame(f); return 0;
     }
     return 0;
 }

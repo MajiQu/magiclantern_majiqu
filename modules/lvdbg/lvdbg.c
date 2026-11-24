@@ -6,7 +6,7 @@
  *   bez lvdbg  — lvfix bezi jako RELEASE (vsechny prepinace DBG 0: zadne logy na kartu, vypisy, hlidace, OSD),
  *   s lvdbg    — menu Debug → „1x3 debug“ (Settings / Checks & logs / Screen / Tests), hodnoty ulozene v konfiguraci lvdbg
  *                (prvni spusteni = vychozi hodnoty z lvfix, tj. dosavadni chovani dev buildu).
- * Polozky definuje lvfix (lvfix_dbg.h, tabulka dbg_items) ⇒ nova kontrola = 1 radek v lvfix, lvdbg se nemeni.
+ * Polozky jsou v kitu (lvdbg_lvfix.c, seznam KIT_ITEMS; od FL2 24.11.2026 — driv tabulka dbg_items v lvfix), hodnoty lvfix pres tabulku stavu.
  * UK8 (11.11.2026): lvdbg je i slot 0 diag API lvfix (lvfix_diag.h v2) — diagnostika lvfix (logy BOOTFIX/LVR/R0/O4/M0/E2, On-screen stats,
  * recon) zije v lvdbg_lvfix.c (presunuta doslova nastrojem kitgen/, stav lvfix cte pres tabulku lvfix_dst). Bez lvdbg = PROD: lvfix nic
  * z toho nema, nealokuje ani nepise. Zadna vlastni uloha ani hak: kod bezi z udalosti lvfix (rl_task, STOP/START list).
@@ -17,10 +17,9 @@
 #include <dryos.h>
 #include <menu.h>
 #include <config.h>
-#include "../lvfix/lvfix_dbg.h"
+#include "lvdbg_menu.h"
 #include "../lvfix/lvfix_diag.h"
 
-extern const struct lvfix_dbg *lvfix_get_dbg(int ver) __attribute__((weak));
 extern const struct lvfix_diag *lvfix_get_diag(int ver) __attribute__((weak));
 
 /* UK8 (11.11.): lvdbg = slot 0 diag API lvfix (lvfix_diag.h). Diagnostika, ktera driv zila v lvfix, se stehuje sem; lvfix bez kitu
@@ -28,6 +27,7 @@ extern const struct lvfix_diag *lvfix_get_diag(int ver) __attribute__((weak));
  * (vola ho lvfix z initu, na miste driv mem1_alloc ⇒ mereni AllocateMemory v BOOTFIX CL6 je pred poolem jako driv). */
 static const struct lvfix_diag *LD = 0;
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h);   /* lvdbg_lvfix.c (presunuta diagnostika lvfix) */
+void lvdbg_lvplay_menu(void);   /* lvdbg_lvplay.c (FM1): menu prehravace (drive v lvplay) */
 void lvdbg_mods_init(void);   /* lvdbg_mods.c (FW1): haky diagnostiky produktovych modulu (mlv_lite, lossless, jadro, ui, lvplay) */
 void lvdbg_lvfix_init(void);
 static int lvd_ok = 0;   /* tabulka stavu lvfix sedi (hash) ⇒ LVR / R0 / O4 logy z kitu */
@@ -45,14 +45,15 @@ static struct lvfix_diag_hooks kit_hooks = { .init = kit_init };
 static CONFIG_INT("lvdbg.m1", dbg_m1, -1);
 static CONFIG_INT("lvdbg.m2", dbg_m2, -1);
 #define DBG_PMAX 16
+CONFIG_INT("lvdbg.conlog", lvdbg_conlog, 1);   /* CON1 „Console log to card“ (lvdbg_lvfix.c; driv lvfix.conlog — neukladal se) */
 
-static const struct lvfix_dbg *D = 0;
+static const struct lvdbg_menu *D = 0;
 static uint32_t last_m1 = 0, last_m2 = 0;
 
 static void masks_now(uint32_t *m1, uint32_t *m2)
 {
     *m1 = *m2 = 0; int k = 0;
-    for (int i = 0; i < D->n && k < DBG_PMAX; i++) { const struct lvfix_dbg_item *it = &D->items[i];
+    for (int i = 0; i < D->n && k < DBG_PMAX; i++) { const struct lvdbg_item *it = &D->items[i];
         if (!it->persist || !it->val) continue;
         uint32_t v = (uint32_t)*it->val & 0xFu;
         if (k < 8) *m1 |= v << (4 * k); else *m2 |= v << (4 * (k - 8));
@@ -61,34 +62,32 @@ static void masks_now(uint32_t *m1, uint32_t *m2)
 static void apply_saved(void)
 {
     int k = 0;
-    for (int i = 0; i < D->n && k < DBG_PMAX; i++) { const struct lvfix_dbg_item *it = &D->items[i];
+    for (int i = 0; i < D->n && k < DBG_PMAX; i++) { const struct lvdbg_item *it = &D->items[i];
         if (!it->persist || !it->val) continue;
         int m = k < 8 ? dbg_m1 : dbg_m2, v = it->def;
         if (m != -1) v = ((uint32_t)m >> (4 * (k & 7))) & 0xFu;
         if (v > it->max) v = it->def;
         *it->val = v; k++; }
     masks_now(&last_m1, &last_m2);
-    if (D->changed) D->changed();
 }
-/* po kazde zmene v menu: ulozit masku (ML zapise konfiguraci pri vypnuti) a dat vedet lvfix */
+/* po kazde zmene v menu: ulozit masku (ML zapise konfiguraci pri vypnuti); lvfix cte prepinace DBG primo */
 static void sync_masks(void)
 {
     uint32_t m1, m2; masks_now(&m1, &m2);
     if (m1 == last_m1 && m2 == last_m2) return;
     last_m1 = m1; last_m2 = m2; dbg_m1 = (int)m1; dbg_m2 = (int)m2;
-    if (D->changed) D->changed();
 }
 
 static MENU_SELECT_FUNC(act_select)
 {
-    const struct lvfix_dbg_item *it = (const struct lvfix_dbg_item *)priv;
+    const struct lvdbg_item *it = (const struct lvdbg_item *)priv;
     if (it && it->action) it->action();
 }
 static MENU_UPDATE_FUNC(item_upd)
 {
     if (!D) return;
-    const struct lvfix_dbg_item *it = 0;
-    if (entry->select == act_select) it = (const struct lvfix_dbg_item *)entry->priv;
+    const struct lvdbg_item *it = 0;
+    if (entry->select == act_select) it = (const struct lvdbg_item *)entry->priv;
     else for (int i = 0; i < D->n; i++) if ((void *)D->items[i].val == entry->priv) { it = &D->items[i]; break; }
     if (!it) return;
     if (it->persist) sync_masks();
@@ -147,7 +146,7 @@ static int build_menu(void)
         if (!ch) return -1;
         memset(ch, 0, sizeof(struct menu_entry) * (c + 1));
         int k = 0;
-        for (int i = 0; i < D->n; i++) { const struct lvfix_dbg_item *it = &D->items[i];
+        for (int i = 0; i < D->n; i++) { const struct lvdbg_item *it = &D->items[i];
             if (it->group != g) continue;
             struct menu_entry *e = &ch[k++];
             e->name = it->name; e->help = it->help; e->help2 = it->help2; e->update = item_upd;
@@ -164,14 +163,15 @@ static int build_menu(void)
 static unsigned int lvdbg_init(void)
 {
     lvdbg_mods_init();   /* FW1 */
-    D = &lvfix_get_dbg ? lvfix_get_dbg(LVFIX_DBG_VER) : 0;
-    if (&lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0) {   /* UK8 */
+    if (&lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0) {   /* UK8; attach slotu 0 zapne lvfix_dbgkit */
         lvd_ok = lvdbg_lvfix_attach(LD, &kit_hooks) == 0;
-        if (!lvd_ok) printf("lvdbg: tabulka stavu lvfix nesedi (jiny build) => bez LVR / R0 / O4\n");
+        if (!lvd_ok) printf("lvdbg: tabulka stavu lvfix nesedi (jiny build) => bez LVR / R0 / O4 / menu\n");
         if (LD->attach(LVFIX_DIAG_SLOT_DBG, &kit_hooks) != 0) LD = 0; }
+    D = lvd_ok ? lvdbg_lvfix_menu() : 0;   /* FL2: polozky menu v kitu, ukazatele do lvfix z tabulky stavu */
     if (D) { apply_saved(); build_menu(); }
     else grp_entries[0].priv = MENU_EOL_PRIV;
     menu_add("Debug", lvdbg_menu, COUNT(lvdbg_menu));
+    lvdbg_lvplay_menu();   /* FM1 */
     return 0;
 }
 
@@ -185,4 +185,5 @@ MODULE_INFO_END()
 MODULE_CONFIGS_START()
     MODULE_CONFIG(dbg_m1)
     MODULE_CONFIG(dbg_m2)
+    MODULE_CONFIG(lvdbg_conlog)   /* FL2: Console log to card */
 MODULE_CONFIGS_END()

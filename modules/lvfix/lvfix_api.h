@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 8   /* PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
+#define LVFIX_API_VER 9   /* FL2 (24.11.): lv_sec pryc (jen diag API lvfix_diag.h); PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
 
 /* T2v16 (25.10., user: „at se na stable muzeme stoprocentne spolehnout a ty z neho mas jasna data“): citace udalosti pro lvtest —
  * globalni pole lvfix_tev[LT_N] (jako mlvl_tc v mlv_lite, lvtest ho cte weak symbolem), kumulativne od zapnuti. lvfix jen pricita na mistech,
@@ -36,14 +36,14 @@ enum { LT_LAD = 0,   /* FX8 LAD: ch5 v 1x3 stoji 2 s (po reaplikaci patche) ⇒ 
        LT_LVG_GIVEUP,/* … hlidac: strop reinitu na LV sezeni ⇒ dal nic */
        LT_N };       /* nove polozky jen PRED LT_N (lvtest cte prefix) */
 /* HZ1 (12.11.2026, FX609): LOG-ONLY sonda zamrzleho LCD po prepnuti Half→Half (FX550 / FX608 [M] 2/52; memory research_2026_11_12_half_zamrz).
- * lvfix jen pricita do lvfix_hz[HZ_N] (kumulativne od zapnuti, jen s debug kitem; UK17: paka hz_on pryc), lvtest cte weak symbolem a loguje rozdily za okno LV
- * + udalosti z kruhu. Zadne MMIO, zadne cekani; v hacich jen inkrement / zapis do RAM. */
+ * lvfix jen pricita do lvfix_hz[HZ_N] (kumulativne od zapnuti, jen s debug kitem; UK17: paka hz_on pryc), lvtest cte weak symbolem a loguje rozdily za okno LV.
+ * Udalosti HZE_* posila lvfix tapem diag API v3 hooks.ev2 (kod, arg); kruh udalosti (cas + kod) drzi lvtest (FL2). Zadne MMIO, zadne cekani; v hacich jen inkrement / zapis do RAM. */
 enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel > 0x10 ⇒ 0x10) */
        HZ_GR = 17,       /* [17..33] MEMNAVI GetRead po sel 0..0x10 (sel 0xD = vrmProcessJob, LCD) */
        HZ_BLK5 = 34,     /* FX175 cerny start: presmerovani GetRead sel 0xD pri radku EEKO LCD (5,0) */
        HZ_BLK1,          /* … pri jinem radku EEKO (LCD jeste neni x5) — kandidat K1 */
-       HZ_FILL_US,       /* trvani posledni vyplne A1T_BLK (us) */
-       HZ_EVN,           /* pocet udalosti (posledni = (EVN − 1) % HZ_EVK) */
+       HZ_FILL_US,       /* trvani posledni vyplne A1T_BLK (us) — konec casti lvfix (lvfix_hz[HZ_NL], citace v hacich) */
+       /* FL2: od HZ_K1F pole sondy, kterou vzorkuje lvtest (hooks.tick z rl_task, jen s debug kitem) ve vlastnim poli; indexy beze zmeny formatu logu */
        /* EVF1 (FX611): K4 — preskakuje evfReadOutDone FF16C240 prideleni sad 7–0xB, 0xF, 0x10? Vzorky rl_task 10×/s, jen cteni RAM ctx (jako AB1b): */
        HZ_K1F,           /* … vzorku s popcount(ctx+0x2C) >= 28 (preskok skoro v kazdem z 32 snimku) */
        HZ_K1P,           /* … vzorku s popcount 2..27 (castecne) */
@@ -78,13 +78,12 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
                           * 28 hran 1→0, 29 cas posledni, 30..36 vzorku se stavem lvface 0..6+, 37 zmen stavu lvface, 38 prirustku FS+0x18 (dokoncene detekce),
                           * 39 vzorku se znackou na zacatku, 40 na konci, 41 vzorku s vyhodnocenymi znackami; snimek pri hrane lv_dispsize → 5: 42 stav ColorCalc,
                           * 43 CC+0x14 | CC+0x1C << 8 | stav lvface << 16, 44 pole 38, 45 cas (ms); pri hrane → 1: 46 pole 38, 47 stav ColorCalc | CC+0x14 << 8 | CC+0x1C << 16 */
-       HZ_EV = 149,      /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
-       HZ_N = 149 + 2 * 64 };
+       HZ_N = 149 };     /* FL2: kruh udalosti HZ_EV (2 × 64 slov) presunut do lvtest */
+#define HZ_NL HZ_K1F     /* FL2: delka lvfix_hz v lvfix (citace haku AW/GR/BLK/FILL) */
 #define HZ_K4N 48
 #define HZ_K2GN 24
 #define HZ_K3N 28
-#define HZ_EVK 64        /* CCQ1b: 64 (+ hrany CC+0x14) | PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku); AEWB1: 48 (+ hrany stavu AEWB a BadFrame) */
-enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_task 10×/s) */
+enum { HZE_DS = 1,       /* kody udalosti hooks.ev2 (HZ1): hrana lv_dispsize (arg = nova hodnota; vzorek rl_task 10×/s) */
        HZE_LV,           /* hrana „LV bezi“ = lv && !LV_PAUSED (arg 0/1; vzorek rl_task) */
        HZE_KILL,         /* a1 ukonceno KILL (arg = a1a_why) */
        HZE_FILL0,        /* zacatek vyplne A1T_BLK (arg = lv_dispsize) */
@@ -183,12 +182,6 @@ struct lvfix_api {
      * [3] ukazatel WR po dokonceni, [4] stav WR po, [5] ukazatel RD po, [6] stav RD po, [7] maska chyb, [8] pokusu TryLock, [9] cas TryLock us. n <= 10. */
     void (*dec_diag)(uint32_t *o, int n);
 
-    /* FX74 / T2 (STABLE test, lvtest): sekundovy zaznam LV z kruhu ht (hm_lv_step v rl_task 1×/s, 30 s zpet, bezi vzdy — i mimo 1x3).
-     * Vraci pocet zaznamu od zapnuti (ht_n); pro k + 1 < ht_n a ht_n − k <= 30 vyplni o[]: [0] t ms, [1] sw (STOPy senzoru/s),
-     * [2] full (cele snimky FIRE/s; v nativu 0), [3] lcd (vzdy 0; mereni LCD odstraneno UK4), [4] pyramida 0x13 opakovana/s (lag = opakovane snimky),
-     * [5]/[6] 0 (HeadError/DeadLine — mereni FX65 odstraneno UK4, rezerva), [7] fz (1 zamrzle, 2 pul; jen FIRE — otisk develop bufferu FIRE), [8] lv | paused<<1 | REC<<2 (bit 3 vzdy 0), [9] C0F06804, [10] epizod zviseni SSLT
-     * (FX44, kumulativne), [11] 0x14 stoji/s. n <= 12. Posledni zaznam (ht_n − 1) se prave plni ⇒ cist jen starsi. */
-    uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);
 
     /* PLAY1 (FX271): prehravac 1x1 klipu v BEZICIM 1x1 nahledu Full (automat a1 lvfix, sada O4/K5/2K). Zdroj RD a1 = ps->show misto ziveho RAW;
      * slot = replika RAW bufferu (rozteč o[0], obraz klipu na cropPos), ps->show = adresa „radku 0“ RAW (o[3] radku nad nim cte RD taky).

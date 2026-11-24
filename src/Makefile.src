@@ -19,7 +19,7 @@ CFLAGS += \
 	-DCONFIG_FW_VERSION=$(FW_VERSION) \
 	-DCURRENT_CAMERA_SIGNATURE=SIG_$(MODEL)_$(FW_VERSION) \
 	-DCONFIG_RELEASE_BUILD=1
-# KIB REL1 B5 (R4 28.10.): release build = bez denniho okna 'This is a development snapshot' pri 1. otevreni ML menu (menu.c beta_should_warn)
+# release build: no daily 'This is a development snapshot' dialog when the ML menu is first opened (menu.c beta_should_warn)
 
 ifeq ($(ML_BOOT_HACK_OBJ), n)
 ML_BOOT_HACK_OBJ =
@@ -354,8 +354,8 @@ $(PLATFORM_DIR)/version.bin: FORCE
 	@echo 'Magic Lantern $(VERSION)' >> $@
 	@echo 'Camera   : $(MODEL)' >> $@
 	@echo 'Firmware : $(FW_VERSION)' >> $@
-	@echo 'Changeset: '`hg id` >> $@
-	@echo 'Built on : '`date -u "+%Y-%m-%d %H:%M:%S"`' by '`whoami`@`hostname` >> $@
+	@echo 'Changeset: '`git describe --always --dirty --tags 2>/dev/null` >> $@
+	@echo 'Built on : '`date -u "+%Y-%m-%d %H:%M:%S"`' by $(BUILD_USER)' >> $@
 	@echo '' >> $@
 #	@hg diff $(SRC_DIR)/ >> $@
 #	@hg diff $(PLATFORM_DIR)/ >> $@

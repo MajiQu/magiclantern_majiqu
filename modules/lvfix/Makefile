@@ -10,7 +10,7 @@ $(shell echo '$(LVFIX_BUILD)' | cmp -s - .build_id || echo '$(LVFIX_BUILD)' > .b
 
 include $(TOP_DIR)/modules/Makefile.modules
 
-# PM1: data intra za koncem ELF (TCC .mo nacita po sekcich ⇒ pri startu se nectou); znacka .tab = pripojeno prave jednou po kazdem linku
+# appended intro table: data after the ELF end (TCC loads the .mo by sections => never read at load); .tab marker = appended exactly once per link
 all:: lvfix.mo.tab
 lvfix.sym: lvfix.mo.tab   # pred .sym/.dep (.dep pada na python2 a make dal nepokracuje)
 lvfix.mo.tab: lvfix.mo lvfix_tab.bin

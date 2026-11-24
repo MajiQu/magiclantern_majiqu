@@ -1,5 +1,8 @@
-/* lvplay — log sink of the debug kit (lvdbg). The kit sets lvplay_dl at its init; 0 in release = no formatting, no buffer, no file.
- * The line formats of the session log (ML/LOGS/PnnSUM.TXT) and of PLWAIT.TXT live in the kit (format tables by id). */
+/* lvplay_dlog.h - log sink of the debug kit (lvdbg) for lvplay. The kit sets lvplay_dl at its init; 0 in release = no
+ * formatting, no buffer, no file. The line formats of the session log (ML/LOGS/PnnSUM.TXT) and of PLWAIT.TXT live in the
+ * kit (format tables by id).
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #ifndef _lvplay_dlog_h_
 #define _lvplay_dlog_h_
 

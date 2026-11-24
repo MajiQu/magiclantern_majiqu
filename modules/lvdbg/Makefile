@@ -11,3 +11,5 @@ $(shell echo '$(LVDBG_BUILD)' | cmp -s - .build_id || echo '$(LVDBG_BUILD)' > .b
 include $(TOP_DIR)/modules/Makefile.modules
 
 lvdbg.o lvdbg_lvfix.o lvdbg_tk2.o lvdbg_zb2.o: .build_id   # UK16: i lvdbg_lvfix.o (FX643 nesl v logu stare ID fx639-dirty — .o se neprelozil)
+lvdbg_mods.o lvdbg_lvplay.o: .build_id   # FM1: hlavicky se nesleduji (.dep bez python2) — prelozit s kazdym buildem
+lvdbg_lvplay.o: lvdbg_lvplay_fmt.h ../lvplay/lvplay_dlog.h ../lvplay/lvplay_tapi.h

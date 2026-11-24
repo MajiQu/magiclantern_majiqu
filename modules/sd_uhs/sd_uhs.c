@@ -117,11 +117,11 @@ static void WriteClock5D3(uint32_t* regs, uint32_t* stack, uint32_t pc)
 		msleep(100);
 	}
 	
-    /* SDU1 (5D3, 10.10.2026): the 160 MHz preset is write-tuned; Canon sdReadBlk has no retry and locks the driver (dev+0x50) on the
-     * first read error, after which every SD read returns 0 blocks and every write goes nowhere until restart (spanning chunk
-     * 'File create error', zero-filled appended files, shutdown never completes = red LED). Measured 10.10.: the lock reappeared
-     * every ~5 s at 160 MHz. Same hybrid as the 192/240 presets: writes at the preset clock, reads at 96 MHz (sdr50), switched
-     * by these hooks before every DMA chunk (sd_setup_mode re-applies uhs_vals per chunk). */
+    /* 5D3: the 160 MHz preset is write-tuned. Canon sdReadBlk has no retry and locks the driver (dev+0x50) on the
+     * first read error; after that every SD read returns 0 blocks and every write goes nowhere until restart (spanning chunk
+     * 'File create error', zero-filled appended files, shutdown never completes = red LED). Measured: with reads at 160 MHz
+     * the lock reappeared every ~5 s. All presets therefore use the same hybrid: writes at the preset clock, reads at 96 MHz
+     * (sdr50), switched by these hooks before every DMA chunk (sd_setup_mode re-applies uhs_vals per chunk). */
     if (sd_overclock == 1) memcpy(uhs_vals, sdr_160MHz2, sizeof(uhs_vals));
     if (sd_overclock == 2) memcpy(uhs_vals, sdr_192MHz, sizeof(uhs_vals));
 	if (sd_overclock == 3) memcpy(uhs_vals, sdr_240MHz, sizeof(uhs_vals));
@@ -134,9 +134,8 @@ static void ReadClock5D3(uint32_t* regs, uint32_t* stack, uint32_t pc)
 		msleep(100);
 	}
 	
-    /* SDU1: reads at 96 MHz (reliable), writes stay at 160 MHz.
-     * SDU2 (26.10.2026, TODO prod #14): the same for the 192 / 240 MHz presets - they used to read at 160 MHz, which fails on this
-     * slot + card (same driver lock as SDU1). Writes stay at the preset clock (192 / 240), reads at 96 MHz (sdr50). */
+    /* Any overclock preset: reads at 96 MHz (sdr50), writes stay at the preset clock (160 / 192 / 240 MHz).
+     * The 192 / 240 MHz presets used to read at 160 MHz, which fails on the 5D3 slot with the tested card (same driver lock as above). */
     if (sd_overclock >= 1) memcpy(uhs_vals, sdr50_700D, sizeof(uhs_vals));
     else memcpy(uhs_vals, sdr_160MHz2, sizeof(uhs_vals));
 }
@@ -242,7 +241,7 @@ static void sd_overclock_task()
 		
 		overclock_task_in_progress = 0; // Disable SD Overclocking task flag
 		
-		/* SDU1: the read/write clock hooks now stay for the 160 MHz preset too (reads at 96 MHz, writes at 160 MHz) */
+		/* the read/write clock hooks stay installed for the 160 MHz preset too (reads at 96 MHz, writes at 160 MHz) */
 		
 		/* CID hook isn't needed anymore */
 		unpatch_memory(CID_hook);

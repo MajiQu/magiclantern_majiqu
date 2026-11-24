@@ -339,7 +339,7 @@ static void idle_bmp_on()
     bmp_on();
 }
 
-PROP_INT(PROP_LCD_BRIGHTNESS_MODE, lcd_brightness_mode);   /* RB2 (17.11.): export pro ui.mo (REC brightness) — handler modulu na 5D3 pocatecni hodnotu nedostane (bez CONFIG_UNREGISTER_PROP), jadro ano */
+PROP_INT(PROP_LCD_BRIGHTNESS_MODE, lcd_brightness_mode);   /* exported for ui.mo (REC brightness): on the 5D3 a module prop handler does not get the initial value (no CONFIG_UNREGISTER_PROP), the core one does */
 static PROP_INT(PROP_LOGICAL_CONNECT, logical_connect); // EOS utility?
 static int old_backlight_level = 0;
 
@@ -388,8 +388,8 @@ static void black_bars_50D()
 {
     if (!get_global_draw()) return;
     if (!is_movie_mode()) return;
-    /* KIB UI2 (01.11.): upstream 50D tu kreslil krycí pruhy 16:9; plochu mimo zaznam kresli default movie cropmarks (Outside frame) ⇒ jen prekreslit.
-     * KIB BAR1 (user 24.11.: „black bary nesimulovat“): bez znameho obdelniku zaznamu NIC — zadne simulovane pruhy 16:9 / 4:3. */
+    /* upstream (50D) drew opaque 16:9 bars here; the area outside the recording is now drawn by the default movie cropmarks
+     * (Outside frame), so just request a redraw. Without a known recorded rectangle nothing - no simulated 16:9 / 4:3 bars. */
     int x1, x2, y1, y2;
     if (get_movie_cropmarks_rect(&x1, &x2, &y1, &y2)) crop_set_dirty(1);
 }

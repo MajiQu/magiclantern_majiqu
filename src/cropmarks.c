@@ -17,17 +17,18 @@ static CONFIG_INT( "crop.enable", crop_enabled, 0);  // index of crop file
 static CONFIG_INT( "crop.index", crop_index, 0); // index of crop file
 static CONFIG_INT( "crop.movieonly", cropmark_movieonly, 0);
 static CONFIG_INT("crop.playback", cropmarks_play, 0);
-static CONFIG_INT("crop.border", cropmarks_border, 0);   /* KIB GD2 (user 28.10.): sedy 1 px okraj oblasti zaznamu volitelny, vychozi VYP */
-/* KIB BAR1 (user 24.11.: „black bary bychom simulovat nemeli, obraz nastavit tak, aby nebylo potreba; kdyz preci jen potreba, tak solid cerne;
- * pruhledne jen lista pod ML overlayem“; memory project_rozhodnuti_black_bary_nesimulovat_2026_11_24): plocha mimo obdelnik zaznamu ve vychozich movie
- * cropmarks 0 Black = solid (idx 02), 1 Clear = bez barvy (jen priznak 0x80 v zrcadle: zebry/peaking jen v obraze). Dim (idx 03, KIB UI1 01.11.) pryc —
- * prekreslil se driv nez nahled ⇒ pruhledne pruhy nove geometrie pres stary obraz (16:9 → 2.46). Novy klic: stara hodnota 1 = Dim by se cetla jako Clear.
- * Obdelnik z naseho nahledu (lvfix, mlv_lite ⇒ kib_crop_rect_is_image) ma letterbox (radky) cerny primo v obraze ⇒ tam nic (jen maska 0x80);
- * sloupce mimo zaznam (2.46 / 16:9 bez Fit, zaznam uzsi nez obraz) Outside frame — lvfix mask_tick je s GD ON nekresli (FX299). */
+static CONFIG_INT("crop.border", cropmarks_border, 0);   /* optional gray 1 px border of the recorded area, default OFF */
+/* Area outside the recorded rectangle in the default movie cropmarks: 0 Black = solid (idx 02), 1 Clear = no colour
+ * (only the 0x80 flag in the mirror, so zebras / peaking stay inside the image). Black bars are not simulated; where they
+ * are needed they are solid black. No Dim (idx 03) option: it was redrawn before the preview, so transparent bars of the new
+ * geometry showed over the old image (16:9 -> 2.46). New config key, because the old value 1 (Dim) would read as Clear.
+ * A rectangle from our preview (lvfix, mlv_lite -> kib_crop_rect_is_image) has its letterbox rows black in the image itself,
+ * so nothing is drawn there (only the 0x80 mask); columns outside the recording (2.46 / 16:9 without Fit, recording narrower
+ * than the image) use Outside frame - lvfix mask_tick does not draw them with Global Draw ON. */
 static CONFIG_INT("crop.outside.v2", cropmarks_outside, 0);
-static int kib_rect_img = 0;   /* BAR1: 1 = obdelnik zaznamu je z naseho nahledu (radky mimo nej jsou cerne primo v YUV) */
+static int kib_rect_img = 0;   /* 1 = the recorded rectangle comes from our preview (rows outside it are black in the YUV image itself) */
 static int cropmarks_outside_color() { return cropmarks_outside == 0 ? COLOR_BLACK : 0; }
-/* KIB HF1: konfigurace cropmarks do logu lvfix GD1 (bit 0 enable, 1 Record frame, 2-3 Outside frame 0 Black 1 Clear, 4 movie only, 5 obdelnik = nas nahled) */
+/* cropmarks configuration for the lvfix log (bit 0 enable, 1 Record frame, 2-3 Outside frame 0 Black 1 Clear, 4 movie only, 5 rectangle = our preview) */
 int kib_cropmarks_cfg(void) { return (crop_enabled ? 1 : 0) | (cropmarks_border ? 2 : 0) | ((cropmarks_outside & 3) << 2) | (cropmark_movieonly ? 16 : 0) | (kib_rect_img ? 32 : 0); }
 
 static int cropmark_cache_dirty = 1;
@@ -41,14 +42,14 @@ void crop_set_dirty(int value)
     crop_dirty = MAX(crop_dirty, value);
 }
 
-/* KIB HF2 (user 05.11. FX491/FX492: na HDMI „vychyleny ramecek“ s kotvou vlevo nahore pri prepinani orezu; „pokud bychom ho neuměli fixnout,
- * tak dáme pryč při externím monitoru“): na HDMI 1080 bez ZNAMEHO obdelniku zaznamu (lvfix: sada H2 se prave usazuje / FX489 bez sady) default
- * cropmarks NIC nekresli — zadna plocha mimo (Dim/Black), zadny Record frame, zadny priznak 0x80 (zebry vsude); False color / black_bars_50D
- * dostanou prazdny obdelnik. Nastavuje lvfix (rl_task, jen RAM). LCD (hdmi_code 0) beze zmeny. */
+/* On HDMI the frame was drawn misplaced (anchored top-left) while switching crops. So on HDMI 1080 without a KNOWN
+ * recorded rectangle (lvfix: the H2 set is still settling, or no set at all) the default cropmarks draw NOTHING - no
+ * outside area, no Record frame, no 0x80 flag (zebras everywhere); False color / black_bars_50D get an empty rectangle.
+ * Set by lvfix (rl_task, RAM only). LCD (hdmi_code 0) unchanged. */
 static int kib_crop_hide = 0;
 void kib_cropmarks_hide_set(int on) { on = !!on; if (on != kib_crop_hide) { kib_crop_hide = on; crop_set_dirty(1); } }
 static int kib_crop_hidden(void) { return hdmi_code >= 5 && kib_crop_hide; }
-/* KIB BAR1: mlv_lite refresh_cropmarks — 1 = obdelnik je z naseho nahledu (lvfix_gd_rect), 0 = geometrie RAW / reset; zmena ⇒ prekreslit */
+/* from mlv_lite refresh_cropmarks: 1 = the rectangle comes from our preview (lvfix_gd_rect), 0 = RAW geometry / reset; a change forces a redraw */
 void kib_crop_rect_is_image(int on) { on = !!on; if (on != kib_rect_img) { kib_rect_img = on; crop_set_dirty(1); } }
 
 static int is_valid_cropmark_filename(char* filename)
@@ -257,7 +258,7 @@ static void cropmark_draw_from_cache()
             uint8_t p = B[BM(j,i)];
             uint8_t m = M[BM(j,i)];
             if (!(m & 0x80)) continue;
-            if (!(m & 0x7F)) continue;   /* KIB UI1: pruhledna cropmark (Clear) nema co kreslit — jinak by mazala pozadi ML listy (idx 03) */
+            if (!(m & 0x7F)) continue;   /* transparent cropmark (Clear) has nothing to draw - it would erase the background of the ML info bars (idx 03) */
             if (p != 0 && p != 0x14 && p != 0x3 && p != m) continue;
             B[BM(j,i)] = m & ~0x80;
             #ifdef CONFIG_500D
@@ -417,7 +418,7 @@ cropmark_draw()
 
 end:
 
-    if (!should_use_default_cropmarks() && !kib_crop_hidden())   /* KIB HF2 */
+    if (!should_use_default_cropmarks() && !kib_crop_hidden())   /* hidden on HDMI without a known rectangle */
     {
         /* bitmap cropmarks and overriden default cropmarks? show a simple rectangle */
         cropmarks_draw_frame();
@@ -442,11 +443,11 @@ static int cropmark_cache_get_signature()
         + (hdmi_code + EXT_MONITOR_RCA) * 315 +                     /* force redraw when changing display type (LCD, HDMI, SD) */
         os.x0*811 + os.y0*467 + os.x_ex*571 + os.y_ex*487 +         /* force redraw when bitmap parameters changed */
         (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765 /* force redraw when video resolution changed, or when switching between video and photo mode */
-        + cropmarks_outside * 7919                                  /* KIB UI1: prekreslit po zmene Outside frame */
-        + (hdmi_code >= 5 ? cropmarks_border * 6151 : 0)            /* KIB HF2 (user 05.11. FX491: Record frame OFF ⇒ sede cary „furt zustavaji“): volba
-                                                                     * Record frame chybela v podpisu ⇒ cache platna, kreslilo se ze stareho zrcadla. Zatim jen HDMI
-                                                                     * (LCD bit-identicke); na LCD stejna chyba — odbrzdit bez brany je samostatne rozhodnuti. */
-        + kib_crop_hidden() * 3571;                                 /* KIB HF2: skryti na HDMI (obdelnik neznamy) ⇒ prekreslit */
+        + cropmarks_outside * 7919                                  /* redraw when Outside frame changes */
+        + (hdmi_code >= 5 ? cropmarks_border * 6151 : 0)            /* Record frame was missing from the signature, so after turning
+                                                                     * it OFF the cache stayed valid and the gray lines were redrawn from the
+                                                                     * old mirror. HDMI only for now (LCD bit-identical); the LCD has the same issue. */
+        + kib_crop_hidden() * 3571;                                 /* hidden on HDMI (rectangle unknown): redraw */
     return sig;
 }
 
@@ -545,12 +546,12 @@ static void FAST default_movie_cropmarks()
 
     int crop_x = cropmarks_x;
     int crop_y = cropmarks_y;
-    const int out_color = cropmarks_outside_color();   /* BAR1: Black / Clear (Dim pryc) */
-    const int hide = kib_crop_hidden();                 /* KIB HF2: HDMI bez znameho obdelniku ⇒ nic outside (stare pixely se smazou inkrementalne) */
+    const int out_color = cropmarks_outside_color();   /* Black / Clear */
+    const int hide = kib_crop_hidden();                 /* HDMI without a known rectangle: nothing outside (old pixels are erased incrementally) */
 
     if(crop_x == -1 || crop_y == -1)
     {
-        /* BAR1: obdelnik zaznamu neznamy ⇒ zadne simulovane Canon 16:9 / 4:3 pruhy (upstream default) — cela plocha obrazu, nic mimo */
+        /* recorded rectangle unknown: no simulated Canon 16:9 / 4:3 bars (upstream default) - the whole image area, nothing outside */
         crop_x = (os.x0 << 16) | os.x_max;
         crop_y = (os.y0 << 16) | os.y_max;
     }
@@ -574,20 +575,21 @@ static void FAST default_movie_cropmarks()
             int outside = !hide && (draw || (x < x1 || x > x2));
             if (outside)
             {
-                /* default cropmarks are black (KIB UI1: Black / Dim / Clear, cropmarks_outside) */
+                /* default cropmarks are black (or clear, see cropmarks_outside) */
                 /* border pixels should be brighter, to be visible in dark */
-                /* KIB GD2 (user 27.10.: „tenky ramecek kolem celeho obrazu“ pri GD ON = tento okraj; s GD1 je obdelnik cely nas nahled)
-                 * ⇒ jen s volbou Cropmarks → Record frame (vychozi VYP) */
+                /* with Global Draw ON this border is a thin frame around the whole image (the rectangle is our whole preview),
+                 * so only with Cropmarks -> Record frame (default OFF) */
                 int border = cropmarks_border && (x > x1-2 && x < x2+2 && y > y1-2 && y < y2+2);
-                /* BAR1b (audit 24.11.: lvfix mask_tick s GD ON boky mimo zaznam nekresli, FX299 ⇒ spoleha na tuto plochu): obdelnik z naseho nahledu ⇒
-                 * radky nad / pod obrazem nic (letterbox je cerny primo v obraze — zadny problik pri prepnuti 16:9 ⇄ 2.46), sloupce mimo zaznam solid Black */
+                /* lvfix mask_tick does not draw the columns outside the recording with Global Draw ON, it relies on this area.
+                 * Rectangle from our preview: nothing in the rows above / below the image (the letterbox is black in the image
+                 * itself - no flash when switching 16:9 <-> 2.46), columns outside the recording solid Black */
                 const int rows_only = kib_rect_img && !(x < x1 || x > x2);
                 newcolor = border ? COLOR_GRAY(70) : rows_only ? 0 : out_color;
             }
 
             if (outside)
             {
-                /* prevent zebras from drawing here (KIB UI1: i pri Clear, kde newcolor = 0) */
+                /* prevent zebras from drawing here (also with Clear, where newcolor = 0) */
                 newcolor_with_flag = newcolor | 0x80;
             }
 
@@ -614,8 +616,9 @@ void set_movie_cropmarks(int x, int y, int w, int h)
 {
     if (kib_hdmi_full_on())
     {
-        /* KIB HF1: obraz H2 na HDMI az ke krajum (2.46 = BMP -120..839) ⇒ bez 1px okraje, proti BMP mezim (ne os: os se
-         * prepocita az pri dalsim get_yuv422_vram, mezitim by obdelnik oriznul do stareho os ⇒ Dim pres boky obrazu) */
+        /* lvfix H2 image on HDMI reaches the edges (2.46 = BMP -120..839): no 1 px margin, clamp to the BMP limits (not os:
+         * os is only recomputed at the next get_yuv422_vram, meanwhile the rectangle would be clipped to the old os and the
+         * outside area would cover the sides of the image) */
         x = COERCE(x, BMP_W_MINUS, BMP_W_PLUS-1);
         w = COERCE(w, 0, BMP_W_PLUS-1 - x);
     }
@@ -635,11 +638,11 @@ void reset_movie_cropmarks()
     cropmarks_x = cropmarks_y = -1;
 }
 
-/* KIB FC3 (user 28.10.: po navratu z menu „cele black bary ruzove“ = False color pres bary, dokud maska vyrezu chybi): obdelnik zaznamu pro FC;
- * 0 = neni nastaven (FC kresli jako ML pres cely obraz) */
+/* recorded rectangle for False color (otherwise, after leaving the menu, False color painted over the black bars until
+ * the crop mask was redrawn); 0 = not set (False color draws over the whole image, as in ML) */
 int get_movie_cropmarks_rect(int * x1, int * x2, int * y1, int * y2)
 {
-    if (kib_crop_hidden()) { *x1 = *x2 = os.x0; *y1 = *y2 = os.y0; return 1; }   /* KIB HF2: znamy, ale prazdny ⇒ FC nic, black_bars_50D nekresli pruhy */
+    if (kib_crop_hidden()) { *x1 = *x2 = os.x0; *y1 = *y2 = os.y0; return 1; }   /* known but empty: no False color, black_bars_50D draws no bars */
     if (cropmarks_x == -1 || cropmarks_y == -1) return 0;
     *x1 = cropmarks_x >> 16; *x2 = cropmarks_x & 0xFFFF;
     *y1 = cropmarks_y >> 16; *y2 = cropmarks_y & 0xFFFF;

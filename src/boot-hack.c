@@ -526,7 +526,7 @@ static void my_big_init_task()
     call_init_funcs();
     boot_screen_show();
     msleep(200); // leave some time for property handlers to run
-    boot_screen_show();   /* KIB: druhy pokus, kdyz BMP vrstva jeste nebyla (jinak nic) */
+    boot_screen_show();   /* second attempt if the BMP layer was not ready yet (otherwise a no-op) */
 
     #if defined(CONFIG_AUTOBACKUP_ROM)
     /* backup ROM first time to be prepared if anything goes wrong. choose low prio */
@@ -571,9 +571,10 @@ static void my_big_init_task()
     msleep(500);
     ml_started = 1;
 
-    /* KIB: scan_A5A5 (5D3: 16 MB ROM1 po slovech kvuli chybe buildu Apr04 2013) se uz nevola - ~1,6 s CPU naplno
-     * v teto uloze (0x1e) prave pri nabehu LV, s LED; FX360 [M]: dusil uvodni obrazovku i nacitani dalsich modulu.
-     * Uvodni obrazovku, kterou zadny modul neprevzal (lvfix vypnuty / moduly nenactene), ukoncit tady. */
+    /* scan_A5A5 (5D3: scans the 16 MB ROM1 word by word because of the Apr04 2013 build bug) is no longer called:
+     * it takes ~1.6 s of full CPU in this task (0x1e) right while LiveView starts, with the LED on, and was measured
+     * to stall the boot screen and the loading of further modules.
+     * A boot screen that no module has claimed (lvfix disabled / modules not loaded) is ended here. */
     for (int i = 0; i < 30 && boot_screen_active() && !boot_screen_claimed(); i++) msleep(100);
     if (!boot_screen_claimed()) boot_screen_release();
 }
@@ -616,7 +617,7 @@ static int my_assert_handler(char* msg, char* file, int line, int arg4)
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
     request_crash_log(1);
     extern void ml_fatal_request(void);
-    ml_fatal_request();   /* FX436: hlaska "Error - restart required" (+ volitelny soft restart), Canon ERR70 pokracuje */
+    ml_fatal_request();   /* show "Error - restart required" (optional soft restart); Canon's ERR70 handling continues */
     return old_assert_handler(msg, file, line, arg4);
 }
 
@@ -637,7 +638,7 @@ void ml_assert_handler(char* msg, char* file, int line, const char* func)
         lv, shooting_mode
     );
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
-    request_crash_log(3);   /* FX435: 3 = tichy ML ASSERT (log bez konzole, za REC bez zapisu) */
+    request_crash_log(3);   /* 3 = silent ML ASSERT (log without console, nothing written during REC) */
 }
 
 void ml_crash_message(char* msg)

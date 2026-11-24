@@ -1,32 +1,38 @@
 /*
- * ui — UPRAVY UI v LV pro 5D3.123 (samostatny modul od 07.10.2026; nezavisly na lvfix/lvplay).
+ * ui - live view UI tweaks for the 5D Mark III 1.2.3. Standalone module (does not depend on lvfix or lvplay;
+ * uses their exports only through weak symbols). Work runs in the CBR_SHOOT_TASK tick (rb_tick); the raw key hook
+ * only sets a request flag and returns.
  *
- * UI1: CANON 16:9 PRUHY VYP. Canon je kresli dialogem LiveViewBackground (handle MEM(0x3789C)): ramy 0x19–0x1C (cerna
- * idx 02) + linky 4 px 0x1D–0x20 (seda idx 2D). Jediny, kdo je ZOBRAZUJE, je SubMovieAspect 0xFF65AC38 (jediny volajici
- * bl na 0xFF65B738 v masteru 0xFF65B300; ve fn jen DlgItem visible 1/0 + move/resize + flush, nic jineho).
- * ⇒ vstup 0xFF65AC38 = `bx lr` (1 cache slot, index 0x420) ⇒ polozky zustanou skryte (pri vzniku dialogu skryte jsou:
- * CBAR00 — prvni ~4 s LV pruhy nejsou). Plati pro Global Draw ON i OFF, nulova cena za snimek, zadna uloha.
- * Kdyz uz Canon pruhy rozvrhl pred nactenim modulu (cache masteru 0x37898+0x14 ≠ 0), skryjeme 8 polozek jednou
- * stejne jako Canon ve vetvi HDMI (0xFF359328(dlg,item,0) + flush 0xFF453EF8).
- * Zdroj: research_canon_169_listy_kdo_kresli_2026_10_03 + ddecomp 0xFF65AC38 / 0xFF65B300 (07.10.).
+ * Canon 16:9 bars ("Canon 16:9 bars"): Canon draws them with the LiveViewBackground dialog (handle MEM(0x3789C)):
+ * frames 0x19-0x1C (black, palette 0x02) and 4 px lines 0x1D-0x20 (grey, palette 0x2D). The only code that SHOWS them is
+ * SubMovieAspect 0xFF65AC38 (single caller: bl at 0xFF65B738 in the master 0xFF65B300; the function only sets DlgItem
+ * visible 1/0, moves/resizes and flushes). Entry of 0xFF65AC38 patched to `bx lr` (1 cache slot, index 0x420) => the items
+ * stay hidden (they are created hidden; during the first ~4 s of LV there are no bars). Works with Global Draw ON and OFF,
+ * zero per-frame cost, no task. If Canon already laid the bars out before the module loaded (master cache 0x37898+0x14 != 0),
+ * the 8 items are hidden once, the same way Canon does it in its HDMI branch (0xFF359328(dlg, item, 0) + flush 0xFF453EF8).
  *
- * HS1 (01.11., user: „dole vyjizdi pri halfshutter nejake dalsi menu, to tam nechci, focus box chci“; nahrazuje UI2b 08.10.): CANON SPODNI LISTA
- * v cistem displeji (LvInfoType 3/5, INFO tlacitko). Vsech 11 setteru spodni listy a OLC blikani jde pres branu viditelnosti FUN_ff633970;
- * pro typ 3/5 vola na 0xFF633AF0 `bl 0xFF4BCE54` = vidno, kdyz OLC stav (0x2E6E4+0x3F) ∈ {2,4,7,8} (pulka spouste / `*` / AF-ON = stav 2,
- * hypoteza 3 nohy ROM + 1 [M]) NEBO bezi 3s casovac po kolecku (+0x60 ≠ 0, Judge 0xFF4B7584). Polozka „Canon bottom bar“:
- *   Canon     = bez patche;
- *   On change = `bl 0xFF4B7584` (EBFA0EA3): Judge(typ) vrati 2 jen pri casovaci a OLC stavu ≠ 2 ⇒ kolecko 3 s ano, pulka/`*`/AF-ON nic
- *               (omezeni: behem metering timeru po pulce ani kolecko — Judge stav 2 vylucuje);
- *   Never     = `mov r0,#0` (E3A00000) ⇒ v typu 3/5 nikdy.
- * Tataz adresa ⇒ 1 slot jen kdyz neni Canon; cache index 0x2E0 (volny; uvnitr FUN_ff4bce54 kolize 0x640 mlv_lite a 0x660 sd_uhs).
- * Ostatni typy INFO, Q, horni dialogy, AF ramecek, vodovaha beze zmeny. Zadny hak, nic za snimek, ucinek od dalsiho prekresleni (refresh 50 ms;
- * za REC mlv_lite 8192 ms). Zdroj: research_2026_11_01_canon_gui/SYNTEZA.md §1 [R], slova overena v ROM1.BIN.
- * (UI2b 08.10. = Judge vzdy 0 na 0xFF4B759C ⇒ kolecko bez listy — user to nechtel; UI2 = cele okno DlgLiveView — Q/INFO neviditelne.)
+ * Canon bottom bar ("Canon bottom bar") in clean display (LvInfoType 3/5, INFO button): all 11 setters of the bottom bar and
+ * the OLC blinking go through the visibility gate FUN_ff633970; for type 3/5 it calls `bl 0xFF4BCE54` at 0xFF633AF0 = visible
+ * when the OLC state (0x2E6E4+0x3F) is one of {2,4,7,8} (half-shutter / `*` / AF-ON presumably = state 2) OR the 3 s timer after
+ * a dial turn runs (+0x60 != 0, Judge 0xFF4B7584). Menu choices:
+ *   Canon     = no patch;
+ *   On change = `bl 0xFF4B7584` (EBFA0EA3): Judge(type) returns 2 only while the timer runs and the OLC state != 2 => dial
+ *               shows the bar for 3 s, half-shutter / `*` / AF-ON show nothing (limitation: while the metering timer after
+ *               half-shutter runs, the dial shows nothing either - Judge excludes state 2);
+ *   Never     = `mov r0,#0` (E3A00000) => never in type 3/5.
+ * One address => 1 patch slot only when not Canon; cache index 0x2E0 (free; inside FUN_ff4bce54 indices 0x640 and 0x660 are
+ * used by mlv_lite and sd_uhs). Other INFO types, Q, top dialogs, AF frame and level gauge are unchanged. No hook, nothing per
+ * frame; takes effect at the next redraw (refresh 50 ms; during REC with mlv_lite 8192 ms). Instruction words checked in ROM.
+ * Do not patch Judge to always 0 at 0xFF4B759C (the dial then never shows the bar) or hide the whole DlgLiveView window
+ * (Q and INFO screens become invisible).
  *
- * QM1/QM2 (02.11.): RATE v movie LV = rychle menu (qmenu.c — Mode / Resolution / Aspect / Aperture / Shutter / ISO / WB / Dual ISO / Bit depth, „L“); Prefs → Button shortcuts →
- * RATE in LiveView = Quick menu (vychozi) / Canon. Hak key_raw jen preda kod ui_qm_key (fronta), prace v rb_tick (ui_qm_tick). KEY5 akce pro RATE pryc.
+ * Quick menu: RATE in movie LV opens the quick menu (qmenu.c - Mode / Resolution / Aspect / Aperture / Shutter / ISO / WB /
+ * Dual ISO / Bit depth); Prefs -> Button shortcuts -> RATE in LiveView = Quick menu (default) / Canon. The key_raw hook only
+ * queues the code for ui_qm_key; the work runs in rb_tick (ui_qm_tick).
  *
- * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
+ * Note: ML snprintf supports only %d %x %08x %s.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include <module.h>
@@ -39,86 +45,91 @@
 #include <property.h>
 #include <propvalues.h>
 #include <tasks.h>
-#include <lens.h>                /* WHL1: lens_info (otisk expozice) */
-#include "ui_dlog.h"         /* debug kit: radky UI.TXT */
-struct ui_dlog *ui_dl = 0;    /* nastavi lvdbg; 0 = release (zadny log) */
+#include <lens.h>                /* lens_info (exposure signature) */
+#include "ui_dlog.h"         /* debug kit: UI.TXT lines */
+#define UI_DIAG_IMPL
+#include "ui_diag.h"          /* debug kit: telemetry (ui_get_diag) */
+struct ui_dlog *ui_dl = 0;    /* set by lvdbg; 0 = release (no log) */
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
 #endif
 
-#define CB_FN       0xFF65AC38u   /* SubMovieAspect: rozmisti a zobrazi ramy/linky */
+#define CB_FN       0xFF65AC38u   /* SubMovieAspect: lays out and shows frames/lines */
 #define CB_FN_ORIG  0xE92D4FFFu   /* push {r0-r11,lr} */
 #define CB_BXLR     0xE12FFF1Eu
-#define CB_DLG      0x0003789Cu   /* MEM = handle dialogu LiveViewBackground (0 = neni) */
-#define CB_LAID     0x000378ACu   /* 0x37898+0x14: cache masteru (≠ 0 = rozvrzeno) */
+#define CB_DLG      0x0003789Cu   /* MEM = handle of the LiveViewBackground dialog (0 = none) */
+#define CB_LAID     0x000378ACu   /* 0x37898+0x14: master cache (!= 0 = laid out) */
 #define CB_SHOW     0xFF359328u   /* (dlg, item, on) = DlgItem prop 1 */
-#define CB_FLUSH    0xFF453EF8u   /* (dlg) = flush dirty obdelniku */
+#define CB_FLUSH    0xFF453EF8u   /* (dlg) = flush dirty rectangles */
 
-static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 = Canon */
-/* HF3 (user 05.11. FX490–FX493 na HDMI: svetle fialovy tenky obdelnik, „neni z cropmarks“, kotveny vlevo nahore / svisle cary na HDMI 150 a 1770):
- * = linky LiveViewBackground 0x1D–0x20 (4 px, paleta 0x2D). Master 0xFF65B300 vola bud SubMovieAspect 0xFF65AC38 (patch UI1), NEBO podle
- * 0xFF65C9EC vetev 0xFF65A3A0 (multi-aspect), ktera linky ukaze taky [R ROM sken volani SHOW/MOVE/RESIZE] — na HDMI je dialog 960x540 od
- * pocatku BMP (0xFF659F04), takze prava/spodni linka plochy 720x480 = HDMI x 1440 / y 960, plochy 1620x1080 @150 = svisle HDMI 142..150 a
- * 1770..1778 [M foto IMG_5675 / IMG_5676]. Na externim vystupu proto patch master (1 slot misto SubMovieAspect; cache 0x37898+0x14.. cte jen
- * kod dialogu [R research_canon_169_listy]); na LCD beze zmeny (bit-identicke). Externi vystup = lvfix_ext (HPD) nebo hdmi_code >= 5,
- * jednou za zapnuti (kabel se meni jen pri vypnutem fotaku). */
-#define CB_MASTER      0xFF65B300u   /* master ram/linek: VramArea + VisibleArea ⇒ 0xFF65AC38 nebo 0xFF65A3A0 */
+static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 bars hidden, 0 = Canon */
+/* External output (HDMI): a thin light purple rectangle anchored top-left / vertical lines at HDMI x 150 and 1770
+ * = LiveViewBackground lines 0x1D-0x20 (4 px, palette 0x2D). The master 0xFF65B300 calls either SubMovieAspect 0xFF65AC38
+ * (patched above) OR, via 0xFF65C9EC, the multi-aspect branch 0xFF65A3A0, which shows the lines too (ROM scan of the
+ * SHOW/MOVE/RESIZE calls). On HDMI the dialog is 960x540 from the BMP origin (0xFF659F04), so the right/bottom line of the
+ * 720x480 area lands at HDMI x 1440 / y 960, of the 1620x1080 @150 area at vertical HDMI 142..150 and 1770..1778 (measured).
+ * On the external output the master is patched instead (1 slot instead of SubMovieAspect; the cache 0x37898+0x14.. is read
+ * only by the dialog code); LCD unchanged (bit-identical). External output = lvfix_ext (HPD) or hdmi_code >= 5, checked once
+ * per power-on (the cable changes only with the camera off). */
+#define CB_MASTER      0xFF65B300u   /* bars/lines master: VramArea + VisibleArea => 0xFF65AC38 or 0xFF65A3A0 */
 #define CB_MASTER_ORIG 0xE92D4FF0u   /* push {r4-r11,lr} */
-extern volatile uint32_t __attribute__((weak)) lvfix_ext;   /* lvfix HP1: != 0 = externi vystup (HPD HDMI / AV) */
-static uint32_t cb_at = CB_FN;                /* HF3: kde je patch (CB_FN na LCD, CB_MASTER na externim vystupu) */
-static int cb_ext = 0, cb_mfail = 0;         /* HF3: externi vystup viden (do vypnuti) / patch master selhal (zaloha SubMovieAspect) */
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;   /* lvfix: != 0 = external output (HPD HDMI / AV) */
+static uint32_t cb_at = CB_FN;                /* where the patch is (CB_FN on LCD, CB_MASTER on external output) */
+static int cb_ext = 0, cb_mfail = 0;         /* external output seen (until power off) / master patch failed (fallback SubMovieAspect) */
 
-#define HS_ADDR     0xFF633AF0u   /* brana FUN_ff633970, typ 3/5: bl 0xFF4BCE54 */
-#define HS_ORIG     0xEBFA24D7u   /* bl 0xFF4BCE54 (OLC stav ∈ {2,4,7,8} || +0x60) */
+#define HS_ADDR     0xFF633AF0u   /* gate FUN_ff633970, type 3/5: bl 0xFF4BCE54 */
+#define HS_ORIG     0xEBFA24D7u   /* bl 0xFF4BCE54 (OLC state in {2,4,7,8} || +0x60) */
 static const uint32_t hs_new[3] = { 0, 0xEBFA0EA3u /* bl Judge 0xFF4B7584 */, 0xE3A00000u /* mov r0,#0 */ };
-#define LI_DLG      0x0003326Cu   /* MEM = handle dialogu DlgLiveView (0 = neni) — jen log */
-#define LI_DISP     (0x00033268u + 0x74u)   /* stav Disp (1) / Undisp (0) — jen log */
-static CONFIG_INT("ui.bbar", hs_mode, 0);    /* HS1: 0 Canon, 1 On change, 2 Never (stary klic ui.lvinfo3 = UI2b se uz necte) */
-static int hs_ret = -99, hs_cur = 0;         /* navrat patch_instruction (0 = aktivni) + prave aplikovany rezim */
+#define LI_DLG      0x0003326Cu   /* MEM = handle of the DlgLiveView dialog (0 = none) - log only */
+#define LI_DISP     (0x00033268u + 0x74u)   /* state Disp (1) / Undisp (0) - log only */
+static CONFIG_INT("ui.bbar", hs_mode, 0);    /* 0 Canon, 1 On change, 2 Never (old key ui.lvinfo3 is no longer read) */
+static int hs_ret = -99, hs_cur = 0;         /* patch_instruction result (0 = active) + mode applied now */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
-/* HS1 pasivni sonda (§1c: prechody OLC stavu 0x2E6E4+0x3F a casovace listy 0x33268+0x60) odstranena UK6 11.11. — funkce HS1 bezi od 01.11. */
-static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
+static int cb_ret = -99;                     /* patch_instruction result (0 = active) */
 
 static int cb_hid = 0;
-                       /* kolikrat jsme skryli uz zobrazene polozky */
+                       /* how many times we hid already shown items */
 
-/* RB1 (user 28.10.: „pri REC se obrazovka zesvetli“): podsviceni LCD = PROP_LCD_BRIGHTNESS 1..7 (totez jako Canon menu „LCD brightness“; jadro
- * set_backlight_level / backlight_level, jako ML powersave „dim“). Tick CBR_SHOOT_TASK: 0,7 s po startu REC zvysit (+1 / +2 / 7), 1 s po konci REC
- * vratit; zadny zapis v GUI/prop haku (pravidlo 4), po vypinaci nic (pravidlo 1). Jen pri rucnim jasu (PROP_LCD_BRIGHTNESS_MODE 1; v Auto ho ML neumi
- * vratit, powersave.c). Nastaveni je trvale v Canonu ⇒ vypnuti za REC (navrat nesmi bezet) by nechalo zvyseny jas ⇒ uzivatelska uroven v cfg
- * (ui.rb_user, uklada ML pri zavreni menu) a ≥ 8 s po startu mimo REC navrat, kdyz backlight_level == zvysena hodnota z rb_user a != rb_user. */
+/* REC brightness: the LCD gets brighter during REC. LCD backlight = PROP_LCD_BRIGHTNESS 1..7 (same as the Canon menu
+ * "LCD brightness"; core set_backlight_level / backlight_level, as ML powersave "dim"). Tick CBR_SHOOT_TASK: 0.7 s after REC
+ * starts raise it (+1 / +2 / 7), 1 s after REC ends restore it; no write from a GUI/prop hook, nothing after the power switch.
+ * Only with manual brightness (PROP_LCD_BRIGHTNESS_MODE 1; in Auto ML cannot restore it, see powersave.c). The setting
+ * persists in Canon => powering off during REC (the restore cannot run) would leave it raised => the user level is kept in
+ * the config (ui.rb_user, saved by ML when the menu closes) and >= 8 s after start, outside REC, it is restored when
+ * backlight_level == the raised value derived from rb_user and != rb_user. */
 static CONFIG_INT("ui.recbright", rb_mode, 0);   /* 0 OFF, 1 +1, 2 +2, 3 Max (7) */
-static CONFIG_INT("ui.rb_user", rb_user, 0);     /* posledni uzivatelska uroven mimo REC (0 = nevime) */
+static CONFIG_INT("ui.rb_user", rb_user, 0);     /* last user level outside REC (0 = unknown) */
 extern int backlight_level;
 extern void set_backlight_level(int level);
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace / Auto power off */
-/* RB2 (17.11., [M] 1134 radku UI.TXT od 28.10.: lcdmode vzdy -1, zvyseni vzdy 0 ⇒ RB1 nikdy nezvysil): vlastni PROP_HANDLER modulu na 5D3 nedostane
- * pocatecni hodnotu (module.c prop_update_registration bez CONFIG_UNREGISTER_PROP Canon slave znovu neregistruje) ⇒ rezim jasu bere z jadra
- * (powersave.c lcd_brightness_mode, plnen pri startu i pri kazde zmene). Bez exportu (starsi jadro) -1 = nevime ⇒ jen varovani v menu. */
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st power switch / Auto power off event */
+/* A module PROP_HANDLER on the 5D3 does not get the initial value (module.c prop_update_registration does not re-register
+ * the Canon slave without CONFIG_UNREGISTER_PROP); measured: lcdmode always -1, the brightness never raised. So the brightness
+ * mode comes from the core (powersave.c lcd_brightness_mode, set at start and on every change). Without the export (older
+ * core) -1 = unknown => only a menu warning. */
 extern volatile uint32_t __attribute__((weak)) lcd_brightness_mode;
-static int rb_lcdmode(void) { return &lcd_brightness_mode ? (int)lcd_brightness_mode : -1; }   /* 0 auto, 1 manual, -1 nevime */
-static int rb_on = 0, rb_lvl = 0, rb_boot = 0;   /* zvyseno nami / uroven pred zvysenim / kontrola po startu hotova */
-static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po REC, navrat po startu */
+static int rb_lcdmode(void) { return &lcd_brightness_mode ? (int)lcd_brightness_mode : -1; }   /* 0 auto, 1 manual, -1 unknown */
+static int rb_on = 0, rb_lvl = 0, rb_boot = 0;   /* raised by us / level before raising / post-start check done */
+static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* counters: raises, restores after REC, restore after start */
 static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
 static void key_step(uint32_t now);
-static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* QM1: 0 = Quick menu (vychozi), 1 = Canon (RATE jako drive: jadro arrow shortcuts) */
+static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* 0 = Quick menu (default), 1 = Canon (RATE as before: core arrow shortcuts) */
 extern int ui_qm_key(int p, int on);             /* qmenu.c */
 extern void ui_qm_tick(uint32_t now, int on);
 extern int ui_qm_items(void);
 extern int ui_qm_presets(void);
-extern int ui_qm_busy(uint32_t now);             /* QM3: QM bezi nebo zavreno < 500 ms ⇒ KEY5 nic */
+extern int ui_qm_busy(uint32_t now);             /* quick menu running or closed < 500 ms ago => no button action */
 extern int crop_qm_info(int cfg) __attribute__((weak));
-static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* HF3: z rb_tick */
-static void cb_relaid_tick(uint32_t now);   /* HF5 */
-static int cb_det_n, cb_det_hide, cb_det_miss;   /* HV9 (definice u cb_relaid_tick) */
+static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* called from rb_tick */
+static void cb_relaid_tick(uint32_t now);
+static int cb_det_n, cb_det_hide, cb_det_miss;   /* defined at cb_relaid_tick */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
-    if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* HF3: Canon linky pozadi i z vetve multi-aspect pryc (jednou za zapnuti) */
-    cb_relaid_tick((uint32_t)get_ms_clock());   /* HF5: linky LiveViewBackground pryc i v kazde NOVE instanci dialogu (externi vystup) */
-    key_step((uint32_t)get_ms_clock());   /* KEY4 */
-    ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
+    if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* external output: hide the background lines from the multi-aspect branch too (once per power-on) */
+    cb_relaid_tick((uint32_t)get_ms_clock());   /* external output: hide the LiveViewBackground lines in every NEW instance of the dialog */
+    key_step((uint32_t)get_ms_clock());   /* button shortcuts */
+    ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* quick menu */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -138,57 +149,66 @@ static unsigned int rb_tick(unsigned int ctx)
     return CBR_RET_CONTINUE;
 }
 
-/* KEY4 (user 01.11.: „dej tam na vyber vsechny polozky z live view — false color, cropmarks atd., dual iso, global draw; Creative dnes
- * default“; nahrazuje KEY2 28.10. = jen Q → False color). 4 tlacitka v LV = volitelna akce (Prefs → Button shortcuts), vychozi Canon.
- * Akce: prepnout LV polozku (jadro kib_lv_toggle = stejne promenne jako ML menu Overlay), Global Draw (prohlednout obraz bez overlayu),
- * Dual ISO (dual_iso.mo; nahled dal podle Crop mood > Dual ISO). Crop mood preset zamerne ne (user: patri do RATE menu).
- * Histogram a Magic Zoom ne (GD ON: histogram zastavi obraz, MZ nejede — project_TODO_GD_ON_histogram_zamrzne_MZ_2026_10_27).
- * Surove kody (CBR_KEYPRESS_RAW typ 0, research_2026_10_28_vecer R8 §5 [R]): Q 0x1D; M-Fn 0x18 (MPU ho posle jen mimo mereni);
- * LIGHT 0x20 (jen stisk; MPU horni LCD rozsviti sam); Creative photo 0x23 pri stisku I pusteni ⇒ akce na 1., 2. do 1,5 s jen spolknout
- * (jinak Canon otevre Picture Style; lvplay AU3 [M]). `*` / AF-ON nejdou (MPU je posila jako „metering start“ 0x4E = pulka spouste, R8).
- * V LV bez Canon dialogu (liveview_display_idle — v prehravaci lvplay GUI rezim 86 ⇒ neplati), mimo ML menu a REC: v haku jen priznak
- * a spolknout (pravidlo 4), prace v rb_tick (CBR_SHOOT_TASK). Overlay zapnuty s GD VYP zapne GD v LV; jeho vypnuti tlacitkem GD vrati.
- * Zpetna vazba: kratka hlaska nahore uprostred kreslena opakovane 1,2 s (NotifyBox v 1x1 Full neni videt — feedback_notifybox). */
-/* KEY5 (02.11., FX471 [M]: M-Fn 0x18 a LIGHT 0x20 v LV 0× — research_2026_11_01_noc_tlacitka [R]: MPU je v GUI stavu IDLE neposle, hlasi jen
- * „nejake tlacitko“ 0x52 bez parametru, spolecne pro M-Fn / LIGHT / vyber AF bodu ⇒ samostatne nejdou): tlacitka Q 0x1D, RATE 0x21 (jen stisk,
- * [M] KEY1 3× 0x52+0x21, v LV Canon nic), Creative 0x23 a virtualni „M-Fn / LIGHT ×2“ = dve OSAMOCENE 0x52 (zadna jina udalost typu 0 krome OLC 0x67
- * v ±200 ms) do 500 ms (princip upstream zoom tricku tweaks.c, „not reliable“ ⇒ dvojklik). `*` / AF-ON = pulka spouste (DEAD END pres udalosti). */
+/* Button shortcuts: buttons in LV with a selectable action (Prefs -> Button shortcuts), default Canon.
+ * Actions: toggle an LV overlay (core kib_lv_toggle = the same variables as the ML Overlay menu), Global Draw (view the image
+ * without overlays), Dual ISO (dual_iso.mo; preview as set in Crop mood > Dual ISO). Crop mood presets are not offered here
+ * (they belong to the RATE quick menu). Histogram and Magic Zoom are not offered (with GD ON the histogram freezes the image
+ * and Magic Zoom does not work).
+ * Raw codes (CBR_KEYPRESS_RAW type 0): Q 0x1D; M-Fn 0x18 (the MPU sends it only outside metering); LIGHT 0x20 (press only;
+ * the MPU lights the top LCD itself); Creative photo 0x23 on press AND release => act on the 1st, swallow the 2nd within
+ * 1.5 s (otherwise Canon opens Picture Style). `*` / AF-ON cannot be used (the MPU sends them as "metering start" 0x4E =
+ * half-shutter). Active in LV without a Canon dialog (liveview_display_idle - not in the lvplay player, GUI mode 86), outside
+ * the ML menu and REC: the hook only sets a flag and swallows the key, the work runs in rb_tick (CBR_SHOOT_TASK). An overlay
+ * enabled with GD OFF turns GD on in LV; turning it off by the button restores GD.
+ * Feedback: a short message at the top centre redrawn for 1.2 s (NotifyBox is not visible in 1x1 Full). */
+/* In LV the MPU does not send M-Fn 0x18 and LIGHT 0x20 in the GUI IDLE state (measured 0 events); it reports only a generic
+ * "some button" 0x52 without a parameter, shared by M-Fn / LIGHT / AF point selection => they cannot be told apart.
+ * Buttons: Q 0x1D, RATE 0x21 (press only, Canon does nothing with it in LV), Creative 0x23, and a virtual "M-Fn / LIGHT x2"
+ * = two ISOLATED 0x52 (no other type-0 event except OLC 0x67 within +-200 ms) within 500 ms (same idea as the upstream
+ * zoom trick in tweaks.c, "not reliable" => double press). `*` / AF-ON = half-shutter (not usable through events). */
 #define KEY_N 4
 enum { K_Q, K_RATE, K_CRE, K_DBL };
-static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL nema kod (rozhoduje tick) */
-static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color (= KEY2), 2.. viz act_name */
-static int rtb_mode = 0;                         /* QM1: RATE uz bez akce KEY5 (stary klic ui.ratebtn se necte) — jen pasivni citac key_seen */
+static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL has no code (decided by the tick) */
+static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color, 2.. see act_name */
+static int rtb_mode = 0;                         /* RATE has no button action (old key ui.ratebtn is not read) - only the passive key_seen counter */
 static CONFIG_INT("ui.crebtn", crb_mode, 0);
 static CONFIG_INT("ui.dblbtn", dbb_mode, 0);
 static int * const key_mode[KEY_N] = { &qb_mode, &rtb_mode, &crb_mode, &dbb_mode };
-static volatile uint32_t kd_t1 = 0, kd_t2 = 0, kd_oth = 0;   /* KEY5: casy poslednich dvou 0x52 a posledni jine udalosti typu 0 */
-static volatile int kd_b1 = 0, kd_b2 = 0;                     /* KEY5: 0x52 neosamocene (jina udalost v ±200 ms) */
-static int kd_hit = 0, kd_miss = 0;                           /* KEY5: dvojklik rozpoznan / zahozen (pasivne i v rezimu Canon) */
-/* WHL1 (02.11., agent QM3 [M]: kolecka v movie LV posila MPU jen jako osamocene 0x52 ⇒ toceni = falesny dvojklik M-Fn / LIGHT ⇒ Global Draw):
- * kolecko meni expozici Canonu (cas / clona / ISO), M-Fn ani LIGHT ne ⇒ otisk expozice pri 1. 0x52 paru vs pri rozhodnuti; zmena = kolecko, ne dvojklik. */
+static volatile uint32_t kd_t1 = 0, kd_t2 = 0, kd_oth = 0;   /* times of the last two 0x52 and of the last other type-0 event */
+static volatile int kd_b1 = 0, kd_b2 = 0;                     /* 0x52 not isolated (another event within +-200 ms) */
+static int kd_hit = 0, kd_miss = 0;                           /* double press recognised / rejected (counted also in Canon mode) */
+/* In movie LV the MPU sends dial turns only as isolated 0x52 => turning a dial looks like an M-Fn / LIGHT double press
+ * (measured). A dial changes the Canon exposure (shutter / aperture / ISO), M-Fn and LIGHT do not => compare an exposure
+ * signature at the 1st 0x52 of the pair with the one at decision time; a change = dial, not a double press. */
 static volatile uint32_t kd_s1 = 0, kd_s2 = 0; static int kd_whl = 0;
-static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }   /* jen cteni RAM */
-static volatile int kd_qm = 0;                                /* QM3: 0x52 / akce KEY5 ignorovany, protoze bezelo QM (kolecko = 0x52, FX479) */
+static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }   /* RAM read only */
+static volatile int kd_qm = 0;                                /* 0x52 / button actions ignored because the quick menu was running (dial = 0x52) */
 enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_N };
 static const char * const act_name[A_N] = { "Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter",
                                             "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO" };
-static const int act_kib[A_N] = { 0, 3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 0 };   /* id pro kib_lv_toggle (zebra.c) */
+static const int act_kib[A_N] = { 0, 3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 0 };   /* id for kib_lv_toggle (zebra.c) */
 extern int kib_global_draw_lv(int on);
 extern int kib_lv_toggle(int id);
 extern int liveview_display_idle(void);
 extern void redraw(void);
 extern WEAK_FUNC(ret_0) int dual_iso_set_enabled(bool enabled);
 extern WEAK_FUNC(ret_0) int dual_iso_is_enabled(void);
-static volatile int key_req = -1;                 /* index tlacitka k provedeni (rb_tick) */
-/* KEY6 (user 08.11. pri brane: „behem REC zadne jine tlacitko krome REC a vypinace nesmi vyfungovat; chci to potvrzene vsude“).
- * Dira [K]: hak key_raw sice akci za REC nepripusti, ale VYKONAVATEL v rb_tick kontrolu RECORDING nemel ⇒ stisk tesne pred startem REC
- * (key_req uz nastaveno, REC zacne driv nez tik) se provedl za REC — presne cesta k „Q zaplo dual ISO“ (A_DISO nize).
- * Oprava: druha brana ve vykonavateli (zahodit a spocitat). Dukaz: ui_k6_n = surove udalosti za REC po kodech, ui_k6_act = kolikrat
- * byla akce zahozena (musi byt > 0 jen kdyz user opravdu mackal) — lvfix je tiskne do BOOTFIX/LVR.
- * Tvrde spolknuti VSECH klaves za REC zatim NE: neznam surovy kod tlacitka REC (KEY1 ring v logu k nemu nesaha) a spolknout ho
- * by znamenalo nejde zastavit nahravka. Allowlist az z dat, ktera tahle vrstva prinese. */
+static volatile int key_req = -1;                 /* index of the button to execute (rb_tick) */
+/* During REC no button other than REC and the power switch may trigger anything. The key_raw hook does not allow an action
+ * during REC, but the executor in rb_tick must check RECORDING too: a press just before REC starts (key_req already set, REC
+ * starts before the tick) would otherwise run during REC (e.g. Q toggling Dual ISO, A_DISO below). Hence a second gate in
+ * the executor (drop and count). Evidence for the debug kit: ui_k6_n = raw events during REC per code, ui_k6_act = how many
+ * actions were dropped (> 0 only if a button was really pressed); lvdbg prints them via ui_get_diag.
+ * Swallowing ALL keys during REC is not done: the raw code of the REC button is unknown, and swallowing it would make it
+ * impossible to stop recording. */
 #define K6_N 6
-volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_eat = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
+static volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_eat = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
+/* Telemetry for the debug kit: a single exported function instead of loose globals (see ui_diag.h). */
+static const struct ui_diag ui_diag_tab = {
+    .ver = UI_DIAG_VER, .size = sizeof(struct ui_diag),
+    .k6_n = &ui_k6_n, .k6_act = &ui_k6_act, .k6_eat = &ui_k6_eat, .k6_code = ui_k6_code, .k6_cnt = ui_k6_cnt, .k6_len = K6_N,
+};
+const struct ui_diag *ui_get_diag(int ver) { return (ver >= 1 && ver <= UI_DIAG_VER) ? &ui_diag_tab : 0; }
 static void k6_note(uint32_t code)
 {
     ui_k6_n++;
@@ -197,33 +217,31 @@ static void k6_note(uint32_t code)
         if (!ui_k6_cnt[i]) { ui_k6_code[i] = code; ui_k6_cnt[i] = 1; return; }
     }
 }
-static volatile uint32_t key_cre_t = 0;           /* cas 1. udalosti Creative (0 = zadna) */
-static volatile int key_seen[KEY_N], key_act[KEY_N];   /* citace: surova udalost videna / provedena akce */
-static int key_gd_btn = 0;                        /* GD v LV zapnulo tlacitko (pri vypnuti overlaye ho vratit) */
-static int key_last = -1, key_last_on = -1;       /* posledni akce + vysledek (log) */
+static volatile uint32_t key_cre_t = 0;           /* time of the 1st Creative event (0 = none) */
+static volatile int key_seen[KEY_N], key_act[KEY_N];   /* counters: raw event seen / action executed */
+static int key_gd_btn = 0;                        /* GD in LV was turned on by a button (restore it when the overlay is turned off) */
+static int key_last = -1, key_last_on = -1;       /* last action + result (log) */
 static char toast_s[40]; static uint32_t toast_t = 0; static int toast_up = 0;
 static void ui_log(const char *what);
-/* UI2 sonda KEY5 (kruh poslednich 32 udalosti typu 0 + radek „ui2“) odstranena UK6 11.11. — otazka zodpovezena FX471 [M]: M-Fn 0x18 a LIGHT 0x20
- * v LV nedojdou (0×), Q 22×, Creative 4× ⇒ dvojklik pres osamocene 0x52 (KEY5). Citace dvojkliku kd_* jsou v radku „ui“. */
 static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
     if (!e || e->type != 0) return 1;
-    if (RECORDING && e->param != 0x67) {   /* KEY6: dukaz, co za REC prislo (0x67 = OLC, interni) */
+    if (RECORDING && e->param != 0x67) {   /* record what arrived during REC (0x67 = OLC, internal) */
         k6_note((uint32_t)e->param);
-        /* KEY6b (08.11. po FX552 [M]: `KEY6 za REC udalosti 7 ... 1d x1` = Q doslo za REC, nase akce 0, a PRESTO se klip zastavil ⇒ stopuje ho Canon,
-         * kteremu jsme klavesu poslali dal). Spolknout proto za REC klavesy, u kterych VIME, co jsou, a ktere za nahravani nemaji co delat:
-         * Q 0x1D, RATE 0x21, Creative 0x23. Vsechno ostatni jde dal — tlacitko REC (jeho surovy kod zatim neznam) se nesmi spolknout, jinak
-         * by nesla zastavit nahravka. Dalsi kody pridam, az je KEY6 ukaze. */
+        /* Measured: Q arrived during REC, our action was 0, and the clip still stopped => Canon stops it, because the key was passed
+         * on. So during REC swallow the keys we know and that have nothing to do while recording: Q 0x1D, RATE 0x21,
+         * Creative 0x23. Everything else is passed on - the REC button (raw code unknown) must never be swallowed, otherwise
+         * recording could not be stopped. */
         if (e->param == 0x1D || e->param == 0x21 || e->param == 0x23) { ui_k6_eat++; return 0; }
     }
     if (e->param != 0x67) {
         const uint32_t tn = (uint32_t)get_ms_clock();
-        if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* QM3: kolecko pri QM ≠ dvojklik M-Fn / LIGHT (0x52 jde dal Canonu) */
-        if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_s1 = kd_s2; kd_t2 = tn ? tn : 1; kd_s2 = kd_sig(); kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* KEY5: 0x52 nikdy nespolknout; WHL1 otisk */
+        if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* dial while the quick menu runs != M-Fn / LIGHT double press (0x52 still goes to Canon) */
+        if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_s1 = kd_s2; kd_t2 = tn ? tn : 1; kd_s2 = kd_sig(); kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* never swallow 0x52; record the exposure signature */
         kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
     }
-    if (!ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* QM1: jen fronta (pravidlo 4) */
+    if (!ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* only queues the key (no work in the GUI hook) */
     int k = 0;
     while (k < KEY_N && key_code[k] != (int)e->param) k++;
     if (k >= KEY_N) return 1;
@@ -231,8 +249,8 @@ static unsigned int key_raw(unsigned int ctx)
     if (!*key_mode[k] || *key_mode[k] >= A_N) return 1;
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return 1;
     const uint32_t now = (uint32_t)get_ms_clock();
-    if (k == K_CRE && key_cre_t) { const int dup = now - key_cre_t < 1500u; key_cre_t = 0; if (dup) return 0; }   /* pusteni Creative */
-    if (ui_qm_busy(now)) { kd_qm++; return 1; }   /* QM3: pri QM zadna akce KEY5 (klavesa Canonu / QM ji zavrel) */
+    if (k == K_CRE && key_cre_t) { const int dup = now - key_cre_t < 1500u; key_cre_t = 0; if (dup) return 0; }   /* Creative release */
+    if (ui_qm_busy(now)) { kd_qm++; return 1; }   /* quick menu running => no button action (Canon key / the quick menu closed it) */
     if (!lv || gui_menu_shown() || RECORDING || !liveview_display_idle()) return 1;
     if (k == K_CRE) key_cre_t = now ? now : 1;
     key_req = k;
@@ -240,8 +258,8 @@ static unsigned int key_raw(unsigned int ctx)
 }
 static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 {
-    if (kd_t2 && now - kd_t2 >= 300u) {   /* KEY5: po 0x52 300 ms ticha ⇒ rozhodnout dvojklik (vzdy pocitat, akce jen kdyz neni Canon) */
-        const uint32_t t1 = kd_t1, t2 = kd_t2; const int whl = t1 && kd_sig() != kd_s1;   /* WHL1: expozice se od 1. 0x52 zmenila ⇒ kolecko */
+    if (kd_t2 && now - kd_t2 >= 300u) {   /* after 0x52, 300 ms of silence => decide the double press (always counted, action only when not Canon) */
+        const uint32_t t1 = kd_t1, t2 = kd_t2; const int whl = t1 && kd_sig() != kd_s1;   /* exposure changed since the 1st 0x52 => dial */
         const int ok = t1 && !kd_b1 && !kd_b2 && !whl && t2 - t1 >= 60u && t2 - t1 <= 500u;
         if (whl) kd_whl++;
         kd_t1 = kd_t2 = 0; kd_b1 = kd_b2 = 0;
@@ -252,7 +270,7 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
     const int k = key_req;
     if (k >= 0) {
         key_req = -1;
-        if (RECORDING) { ui_k6_act++; return; }   /* KEY6: za REC zadna akce tlacitka (i kdyz pozadavek vznikl tesne pred startem) */
+        if (RECORDING) { ui_k6_act++; return; }   /* no button action during REC (even if the request was made just before REC started) */
         const int a = *key_mode[k];
         int on = -1;
         if (a == A_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); on = !(p & 1); key_gd_btn = 0; }
@@ -269,20 +287,22 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         redraw();
         ui_log("key");
     }
-    static int seen_prev = 0; static uint32_t seen_t = 0;   /* pasivne: dorazi M-Fn / LIGHT / Creative v LV? (i v rezimu Canon) */
-    const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
-    if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
-    else if (seen_t && now - seen_t >= 3000u && !RECORDING) { seen_t = 0; ui_log("keys"); }
+    static int seen_prev = 0; static uint32_t seen_t = 0;   /* passive: do M-Fn / LIGHT / Creative arrive in LV? (also in Canon mode) - only for the log line, nothing without the kit */
+    if (ui_dl) {
+        const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
+        if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
+        else if (seen_t && now - seen_t >= 3000u && !RECORDING) { seen_t = 0; ui_log("keys"); }
+    }
     if (!toast_up) return;
     if (now - toast_t >= 1200u || !lv || gui_menu_shown() || RECORDING) { toast_up = 0; redraw(); return; }
     const int f = FONT(FONT_LARGE, COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
-    bmp_printf(f, 360 - bmp_string_width(f, toast_s) / 2, 56, "%s", toast_s);   /* y 56: v hornim pruhu 2.46; mimo testovaci body krytu lvfix */
+    bmp_printf(f, 360 - bmp_string_width(f, toast_s) / 2, 56, "%s", toast_s);   /* y 56: inside the top black bar of the 2.46:1 preview; away from the lvfix cover test points */
 }
 
 static void ui_log(const char *what)
 {
-    /* Radek „ui“ do UI.TXT formatuje a zapisuje debug kit (lvdbg, ui_dlog.h) — jen kdyz je pripojen a smi psat (brana lvfix fio_ok, pravidlo 2).
-     * Bez kitu zadna prace (argumenty se nevyhodnoti). */
+    /* The "ui" line of UI.TXT is formatted and written by the debug kit (lvdbg, ui_dlog.h) - only when it is attached and may
+     * write (lvfix card-write gate fio_ok). Without the kit no work is done (the arguments are not evaluated). */
     struct ui_dlog *const d = ui_dl;
     if (!d || !d->ready()) return;
     d->log(UI_DL_UI, UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID),
@@ -294,7 +314,7 @@ static void ui_log(const char *what)
            ui_qm_presets(), (int)get_ms_clock());
 }
 
-/* skryt 8 polozek jako Canon ve vetvi HDMI (0xFF65AC38: par ram+linka, flush) */
+/* hide the 8 items like Canon does in its HDMI branch (0xFF65AC38: frame + line pairs, flush) */
 static void cb_hide_now(void)
 {
     uint32_t dlg = MEM(CB_DLG);
@@ -309,33 +329,35 @@ static void cb_hide_now(void)
 
 static void cb_apply(void)
 {
-    const uint32_t fn = cb_ext ? CB_MASTER : CB_FN;   /* HF3 */
-    if (cb_ret == 0 && cb_at != fn) { unpatch_memory(cb_at); cb_ret = -99; }   /* HF3: LCD → externi vystup: slot uvolnit, pak master */
+    const uint32_t fn = cb_ext ? CB_MASTER : CB_FN;   /* LCD: SubMovieAspect, external output: master */
+    if (cb_ret == 0 && cb_at != fn) { unpatch_memory(cb_at); cb_ret = -99; }   /* LCD -> external output: release the slot, then patch the master */
     if (cb_hide && cb_ret != 0) {
         cb_ret = patch_instruction(fn, fn == CB_MASTER ? CB_MASTER_ORIG : CB_FN_ORIG, CB_BXLR, "ui: Canon 16:9 bars off");
-        if (cb_ret != 0 && fn == CB_MASTER) {   /* HF3: master nejde (slot / cache index) ⇒ zpet SubMovieAspect jako drive */
+        if (cb_ret != 0 && fn == CB_MASTER) {   /* master patch failed (slot / cache index) => fall back to SubMovieAspect */
             cb_mfail++;
             cb_ret = patch_instruction(CB_FN, CB_FN_ORIG, CB_BXLR, "ui: Canon 16:9 bars off");
             if (cb_ret == 0) cb_at = CB_FN;
         } else if (cb_ret == 0) cb_at = fn;
-        if (cb_ret == 0) cb_hide_now();   /* uz zobrazene ramy/linky skryt jednou (HDMI: i linky z vetve 0xFF65A3A0) */
+        if (cb_ret == 0) cb_hide_now();   /* hide frames/lines that are already shown, once (HDMI: also the lines from branch 0xFF65A3A0) */
     } else if (!cb_hide && cb_ret == 0) {
-        unpatch_memory(cb_at);   /* pruhy se vrati pri dalsim rozvrzeni Canonu (start LV, DISP, zoom) */
+        unpatch_memory(cb_at);   /* the bars come back at the next Canon layout (LV start, DISP, zoom) */
         cb_ret = -99;
     }
 }
-static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5; }   /* HF3: jen cteni RAM */
-/* HF5 (FX495 [M] sonda uif: fialovy obdelnik = 4px linky palety 0x2D v BMP real i idle na BMP x 600..603 / y 450..453 = HDMI 1440 / 960 =
- * linky LiveViewBackground 0x1D–0x20 ve VYCHOZIM rozvrzeni 720x480 od pocatku BMP; objevi se az po nove instanci dialogu (0x3789C 0x008828c4 →
- * 0x008b6dd0 pri prepnuti rezimu, t 193–197 s) — patch masteru (HF3) zabrani jen prepoctu, cb_hide_now probehl jen jednou pri startu).
- * Na externim vystupu proto po kazde zmene handle dialogu (a rozvrzeni) linky skryt znovu: 300 ms a 1,5 s po zmene. LCD beze zmeny (cb_ext 0). */
+static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5; }   /* RAM read only */
+/* External output: the purple rectangle = 4 px lines of palette 0x2D in BMP real and idle at BMP x 600..603 / y 450..453
+ * = HDMI 1440 / 960 = LiveViewBackground lines 0x1D-0x20 in the DEFAULT 720x480 layout from the BMP origin (measured). They
+ * appear after a new instance of the dialog is created (the handle at 0x3789C changes on a mode switch) - the master patch
+ * only prevents the re-layout, and cb_hide_now ran only once at start. So on the external output hide the lines again after
+ * every change of the dialog handle (and of the layout): 300 ms and 1.5 s after the change. LCD unchanged (cb_ext 0). */
 static uint32_t cb_dlg_seen = 0, cb_dlg_t = 0, cb_rh_step = 0;
-/* HV9 (FX497 [M user]: fialovy ramecek po PREPNUTI ROZLISENI zpet — FX496 prepinani netestoval; re-hide jen pri zmene handle nestaci): linky jsou
- * v BMP paleta 0x2D, 4 px [M FX495 uif: real y150 x 600..603, real x100 y 450..453] ⇒ kazdych 500 ms levny sken radku y150 a sloupcu x100/x700
- * (jako sonda uif) na tenky beh 0x2D (1..8 px) ⇒ cb_hide_now. Pojistka proti falesnemu nalezu (ML seda ~GRAY(18) = 0x2D): 3× po sobe bez ucinku
- * ⇒ dal jen 1× za 10 s. Jen RAM cteni BMP, Canon GUI volani jen tamtez co dosud (cb_hide_now z rb_tick). */
-static int cb_det_n = 0, cb_det_hide = 0, cb_det_miss = 0;   /* nalezy linek / skryti po nalezu / skryti bez ucinku po sobe */
-static int cb_thin(const uint8_t *v, int fixed, int horiz)   /* 1 = tenky beh palety 0x2D (1..8 px) napric radkem/sloupcem BMP */
+/* Re-hiding only on a handle change is not enough: the purple frame returns after a resolution switch. The lines are
+ * palette 0x2D in BMP, 4 px (measured: real y150 x 600..603, real x100 y 450..453) => every 500 ms a cheap scan of row y150
+ * and columns x100/x700 for a thin run of 0x2D (1..8 px) => cb_hide_now. Guard against false hits (ML grey ~GRAY(18) =
+ * 0x2D): after 3 hides in a row without effect, only once per 10 s. Only RAM reads of the BMP; the only Canon GUI calls are
+ * the existing ones (cb_hide_now from rb_tick). */
+static int cb_det_n = 0, cb_det_hide = 0, cb_det_miss = 0;   /* lines found / hides after a find / consecutive hides without effect */
+static int cb_thin(const uint8_t *v, int fixed, int horiz)   /* 1 = thin run of palette 0x2D (1..8 px) across a BMP row/column */
 {
     if (!v) return 0;
     const int n0 = horiz ? BMP_W_MINUS : BMP_H_MINUS, n1 = horiz ? BMP_W_PLUS : BMP_H_PLUS;
@@ -362,16 +384,12 @@ static void cb_relaid_tick(uint32_t now)   /* rb_tick */
     if (!(cb_thin(v, 150, 1) || cb_thin(v, 100, 0) || cb_thin(v, 700, 0))) { cb_det_miss = 0; return; }
     cb_det_n++;
     if (now - thide < (cb_det_miss >= 3 ? 10000u : 500u)) return;
-    if (thide && now - thide < 1500u) cb_det_miss++;   /* nalez hned po predchozim skryti ⇒ skryti nezabralo (nebo neni Canon) */
+    if (thide && now - thide < 1500u) cb_det_miss++;   /* found right after the previous hide => the hide did not work (or it is not Canon's line) */
     thide = now; cb_hide_now(); cb_det_hide++;
 }
 
 
-/* HF4 sonda (fialovy obdelnik HDMI, FX494–FX495: sken BMP real/idle + YUV HDMI, radek „uif“) odstranena UK6 11.11. — zdroj = linky LiveViewBackground,
- * opraveno HF5/HV9 (cb_relaid_tick). */
-/* RC13 (03.11.): test „Hide BUSY (test)“ (BZ1, B1 StroboBusy / B2 LV memory busy) odstranen — na kamere bez ucinku (FX473 cast I, memory
- * project_test_FX473_cast_I_2026_11_02); ROM podklady v research_2026_11_01_noc_tlacitka §4 (v1.1: BUSY pri pulce). */
-/* HS1: 1 instrukce na 0xFF633AF0; prepnuti = unpatch + patch; ucinek od dalsiho prekresleni spodni listy */
+/* Canon bottom bar: 1 instruction at 0xFF633AF0; mode change = unpatch + patch; takes effect at the next redraw of the bar */
 static void hs_apply(void)
 {
     const int m = (hs_mode >= 0 && hs_mode <= 2) ? hs_mode : 0;
@@ -391,7 +409,7 @@ static MENU_SELECT_FUNC(hs_select)
 
 static MENU_UPDATE_FUNC(hs_update)
 {
-    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UI.TXT vznika jen s kitem */
+    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UI.TXT exists only with the debug kit */
     else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the bars are gone.");
 }
 
@@ -435,7 +453,7 @@ static struct menu_entry qb_menu[] = {
         .children = (struct menu_entry[]) {
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
-            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* QM1: dice = 0 neni „OFF“ */
+            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* dice: choice 0 is not "OFF" */
               .help = "Quick menu (movie LV): Mode, Resolution, exposure, WB, Dual ISO...",
               .help2 = "Joystick: ^v item, <> value. SET applies. RATE/MENU closes." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
@@ -471,15 +489,15 @@ static struct menu_entry ui_menu[] = {
 
 static unsigned int ui_init(void)
 {
-    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF633AF0) jen pro 5D3 1.2.3 */
-    cb_ext = cb_ext_now();   /* HF3: HDMI uz pri nacteni ⇒ rovnou patch master */
+    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* ROM patches (0xFF65AC38, 0xFF633AF0) are valid only for the 5D3 1.2.3 */
+    cb_ext = cb_ext_now();   /* HDMI already at load => patch the master directly */
     cb_apply();
-    hs_apply();   /* HS1 */
-    if (ui_dl) ui_dl->init_done();   /* FX177: kit zmeri volne sloty tabulky patchu (ui se nacita posledni) — bez kitu zadny patch/unpatch navic */
+    hs_apply();   /* Canon bottom bar */
+    if (ui_dl) ui_dl->init_done();   /* the kit measures the free patch table slots (ui loads last) - without the kit no extra patch/unpatch */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
-    menu_add("Display", rb_menu, COUNT(rb_menu));   /* RB1; MNU1: z Movie do Display (jas LCD) */
-    menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* KEY2 */
+    menu_add("Display", rb_menu, COUNT(rb_menu));   /* REC brightness (LCD) */
+    menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* button shortcuts */
     return 0;
 }
 
@@ -488,8 +506,8 @@ MODULE_INFO_START()
 MODULE_INFO_END()
 
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* KEY4: Q / M-Fn / LIGHT / Creative = volitelna akce */
-    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 + KEY4 */
+    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* Q / RATE / Creative / M-Fn-LIGHT double press = selectable action */
+    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* REC brightness + button shortcuts */
 MODULE_CBRS_END()
 
 

@@ -335,12 +335,11 @@ int FAST get_ml_topbar_pos()
     {
         return (hdmi_code >= 5) ? 40 : 2; // force it at the top of menu
     }
-    else if (kib_hdmi_bars_edge())   /* KIB FX508: drive kib_hdmi_full_on() (jen s HF1) — ted kazdy rezim LV na HDMI 1080 */
+    else if (kib_hdmi_bars_edge())   /* any LV mode on HDMI 1080 */
     {
-        /* KIB HF4 (user 05.11. noc: „ML text / overlay v LV by mohl byt trochu bliz k horni a spodni strane“): s HF1 (platno H2/Fill na HDMI)
-         * horni lista uplne nahore (HDMI 0..63) — nad platnem 2.46 je cerny pas (plátno od HDMI 162), u Fill 16:9 / UHD prekryje mene nez
-         * dosavadni rozlozeni. LCD a HDMI bez HF1 beze zmeny. */
-        return BMP_H_MINUS + 3;   /* HF5 (user 05.11.: „malinko odsadit“) 6 px; FX510 (user 06.11.: „malinko by to slo prisadit“) 3 px: HDMI 6..69 */
+        /* top bar at the very top of the screen: above a 2.46 image there is a black band (image from HDMI line 162),
+         * with Fill 16:9 / UHD it covers less of the image than the default layout. LCD unchanged. */
+        return BMP_H_MINUS + 3;   /* 3 px margin: HDMI lines 6..69 */
     }
     else
     {
@@ -374,9 +373,9 @@ int FAST get_ml_bottombar_pos()
     {
         return 480 + (hdmi_code >= 5 ? 40 : 0) - bar_height; // force it at the bottom of menu
     }
-    else if (kib_hdmi_bars_edge())   /* KIB FX508: drive kib_hdmi_full_on() (jen s HF1) — ted kazdy rezim LV na HDMI 1080 */
+    else if (kib_hdmi_bars_edge())   /* any LV mode on HDMI 1080 */
     {
-        return BMP_H_PLUS - bar_height - 3;   /* KIB HF4/HF5/FX510: spodni lista dole s odsazenim 3 px (HDMI 1010..1073) */
+        return BMP_H_PLUS - bar_height - 3;   /* bottom bar at the bottom with a 3 px margin (HDMI 1010..1073) */
     }
     else
     {

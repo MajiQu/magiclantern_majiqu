@@ -1,33 +1,40 @@
 /*
- * qmenu.c — QM1/QM2: RYCHLE MENU NA TLACITKU RATE v movie LV (modul ui, 02.11.2026).
+ * qmenu.c -- Quick menu on the RATE button in movie live view (part of the ui module).
  *
- * User 01.11.: „Crop mood preset bych nechal do menu RATE. Rate menu bude vertikalni: mody, WB, cas, ISO, dual ISO, pripadne dalsi.“
- * User 02.11. (rozlozeni „L“): „Svisle vlevo bude menu polozek, a nastaveni pak bude nahore, vzdy vybrana polozka bude jakoby vlevo v rohu,
- * aby bylo videt na obraz, menu bude sloupec a menu polozek radek.“
- * User 02.11. po FX478 (QM2): „chybi clona, ISO 2000, mod po vypnuti zpet (4.1K ⇒ 5.7K), resolution a aspect ratio zvlast, ikonky vlevo, lepe vizualne.“
- * Memory project_RATE_menu_QM1_plan_2026_11_01, research_2026_10_27_noc/R1_RATE_MENU.md, research_2026_11_02_qm1/QM1_IMPLEMENTACE.md (sekce QM2).
- *
- * Kresleni (BMP, pozadi COLOR_TRANSPARENT_BLACK, stred obrazu volny; barvy jako ML menu):
- *   - levy horni roh = VZDY vybrana polozka: ikonka + jmeno bile na modrem pruhu (MENU_BAR_COLOR ML menu = COLOR_BLUE);
- *   - pod rohem uzky sloupec ostatnich polozek (ikonka + jmeno, tenke sede oddelovace; rotace: ▼ posune dalsi do rohu); polozka s nepotvrzenou zmenou zlute;
- *   - horni pruh vpravo od rohu (1 radek FONT_MED) = hodnoty vybrane polozky: ostatni svetle sede, aktualni bile v bilem ramecku, nepotvrzena (Mode /
- *     Resolution / Aspect) zlute ve zlutem ramecku; vpravo „SET to apply“, dokud je neco nepotvrzene; radek se posouva, aby vybrana hodnota byla videt.
- *   - y0 = 4 (nad obrazem 3.3K 16:9 y 40+, v cernem pruhu 2.46 y 0–98); s Global Draw a ML horni listou nahore (y < 40) tesne pod ni.
- *   - ikonky 14×14 = ASCII art qm_ico (bmp_fill po behu; zadny soubor na karte); nahled research_2026_11_02_qm1/qm_preview.py cte tuto tabulku.
- * Ovladani (hak CBR_KEYPRESS_RAW v ui.c, typ 0): RATE 0x21 otevre/zavre; joystick ▲ 0x36 / ▼ 0x3D polozka, ◀ 0x3A / ▶ 0x39 hodnota; SET 4 / stred 0x3E
- *   = aplikace nepotvrzeneho Mode/Resolution/Aspect (jeden restart LV); MENU 6 / PLAY 0xB / Q 0x1D / INFO 7 zavre a propusti; sikme smery, uvolneni (0x35, 5)
- *   spolknout; ostatni propustit. RATE v movie LV (Quick menu) se spolkne vzdy (jinak jadro tweaks.c prepne arrow shortcuts); za REC se neotevre.
- *   Zavreni bez SET = nepotvrzena volba zahozena (config beze zmeny).
- * Polozky: Mode (1x1 / 1x3 / 3x3), Resolution, Aspect (jen kombinace z crop_qm_* = overene presety Crop mood), Aperture (aperture_toggle; bez elektronickeho
- *   objektivu „--“), Shutter (shutter_toggle, Canon 1/3 EV), ISO (Canon 1/3 EV: 100 125 160 … 2000 … 12800 pres lens_set_rawiso = PROP_ISO, tataz vlastnost
- *   jako Canon menu), WB (kelvin_toggle), Dual ISO (crop_qm_diso), Bit depth (crop_mood_bitset).
- * Ulozeni (QM2, pricina [K] u ui_qm_cfg_tick): zmena configu (Mode/Res/Aspect, Dual ISO, Bit depth) ⇒ config_save() 1,5 s po zavreni QM1 — tataz funkce, kterou
- *   vola menu_task po zavreni ML menu se zmenou; za stejnych podminek (config_autosave, ne REC, ne vypinani) + brana lvfix fio_ok + ne po vypinaci.
- * Pravidla: v haku jen fronta + shoot_task_redraw (pravidlo 4); props, Mode (crop_qm_set, restart LV), config_save a kresleni jen z ui rb_tick = CBR_SHOOT_TASK
- *   (zadna nova uloha); po vypinaci nic (rb_tick konci driv); nekreslit pod kryty lvfix (a1 kryt, cerne kryty pres celou obrazovku — kontrolni body uvodni
- *   obrazovky (620,240) + (360,440)), fatalni hlaskou, prehravacem, ML menu, zhasnutym displejem; zadny patch.
- * Log (UI.TXT, formatuje a zapisuje debug kit pres ui_dlog.h): radek „qm1“ pri zavreni / aplikaci / ulozeni configu / kontrole zdravi 3 a 8 s po aplikaci.
- * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf: jen %d %x %s (zadne %u, %c, %%, %-Ns); 1 snprintf = 1 radek.
+ * Layout ("L" shape; BMP overlay on COLOR_TRANSPARENT_BLACK, the centre of the image stays free; colours as in the ML menu):
+ *   - top-left corner = ALWAYS the selected item: its icon on a blue cell (MENU_BAR_COLOR of the ML menu = COLOR_BLUE);
+ *   - below the corner a narrow column with the icons of the other items (thin grey separators; it rotates: DOWN moves the
+ *     next item into the corner); an item with an unconfirmed change is drawn yellow;
+ *   - top row right of the corner = values of the selected item: other values light grey, the current one white in a white
+ *     frame, an unconfirmed one (Mode / Resolution / Aspect / Frame rate) yellow in a yellow frame; the row scrolls so the
+ *     selected value stays visible;
+ *   - bottom bar over the full width: name of the selected item, the resulting recording format for Mode..Frame rate, and the
+ *     controls when needed (arrows, yellow "SET apply" while something is unconfirmed);
+ *   - cell height 32 px = height of the ML lvinfo bars; top row at y 2 (the 3.3K 16:9 image starts at y 40), with Global Draw
+ *     and the ML top bar at the top just below it; on HDMI the whole BMP (960x540) is used in all modes;
+ *   - icons 28x28 = bitmaps in qm_ico, drawn with one bmp_fill per run (no file on the card).
+ * Keys (CBR_KEYPRESS_RAW hook in ui.c, type 0): RATE 0x21 opens / closes; joystick UP 0x36 / DOWN 0x3D = item, LEFT 0x3A /
+ *   RIGHT 0x39 = value; SET 4 / joystick centre 0x3E = apply the unconfirmed Mode / Resolution / Aspect / Frame rate (one LV
+ *   restart); MENU 6 / PLAY 0xB / Q 0x1D / INFO 7 close the menu and are passed on; diagonals and releases (0x35, 5, ...) are
+ *   swallowed; everything else is passed on. RATE in movie LV is always swallowed (otherwise the core tweaks.c toggles the arrow
+ *   shortcuts); the menu does not open during REC. Closing without SET drops the unconfirmed choice (config unchanged).
+ * Items: Mode (1x1 / 1x3 / 3x3), Resolution, Aspect (only combinations from crop_qm_* = verified Crop mood presets), Frame rate
+ *   (crop_qm_fps), Aperture (aperture_toggle; "--" without an electronic lens), Shutter (shutter_toggle, Canon 1/3 EV steps),
+ *   ISO (Canon 1/3 EV steps 100 ... 12800 via lens_set_rawiso = PROP_ISO, the same property as the Canon menu), WB
+ *   (kelvin_toggle), Dual ISO (crop_qm_diso), Bit depth (crop_mood_bitset) and the LV overlays Global Draw, Zebras, Focus peak,
+ *   False color, Histogram, Cropmarks.
+ * Saving: a config change (Mode / Resolution / Aspect / Frame rate, Dual ISO, Bit depth, overlays) => config_save() 1.5 s after
+ *   the menu closes -- the same function menu_task calls after the ML menu closes with a change, under the same conditions
+ *   (config_autosave, not REC, not shutting down) plus the lvfix card-write gate fio_ok and never after the power switch.
+ *   See ui_qm_cfg_tick for why the menu has to save by itself.
+ * Constraints: the key hook only queues the key and calls shoot_task_redraw (a Canon GUI task must never block); props, mode
+ *   changes (crop_qm_set2, LV restart), config_save and drawing run only from ui rb_tick = CBR_SHOOT_TASK (no new task);
+ *   nothing after the power switch (rb_tick stops earlier); no drawing under lvfix covers (a1 cover, full-screen black covers --
+ *   probe pixels (620,240) + (360,440)), the fatal error screen, the player, the ML menu or a blanked display; no patch.
+ * Log (UI.TXT, formatted and written by the debug kit via ui_dlog.h): line "qm1" on close / apply / config save / health check
+ *   3 s and 8 s after an apply.
+ * ML snprintf supports only %d %x %s (no %u, %c, %%, %-Ns); one snprintf = one line.
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include <module.h>
@@ -39,7 +46,7 @@
 #include <lens.h>
 #include <fps.h>
 #include "../lvfix/lvfix_api.h"
-#include "ui_dlog.h"         /* debug kit: radek qm1 */
+#include "ui_dlog.h"         /* debug kit: qm1 log line */
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
@@ -55,7 +62,7 @@ extern int crop_qm_mode(int i) __attribute__((weak));
 extern int crop_qm_get(void) __attribute__((weak));
 extern int crop_qm_set(int i) __attribute__((weak));
 extern int crop_qm_modrow(int m) __attribute__((weak));
-extern int crop_qm_fps(int i, int k) __attribute__((weak));        /* QM6 */
+extern int crop_qm_fps(int i, int k) __attribute__((weak));        /* Frame rate choices of a row */
 extern int crop_qm_fpscur(int i) __attribute__((weak));
 extern int crop_qm_set2(int i, int k) __attribute__((weak));
 extern int crop_qm_dims(int i, int k, int *w, int *h, int *sq) __attribute__((weak));
@@ -76,14 +83,14 @@ extern int config_autosave;
 extern void config_save(void);
 extern int kib_global_draw_lv(int on);
 extern int kib_lv_toggle(int id);
-extern int hist_draw;                              /* QM5: histogram.c CONFIG_INT „hist.draw“ (export) */
+extern int hist_draw;                              /* histogram.c CONFIG_INT "hist.draw" (exported) */
 extern int get_global_draw_setting(void);
 extern int menu_get_value_from_script(const char* name, const char* entry_name);
 
-enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QM4: + LV overlaye; QM5: + Histogram, Cropmarks */
+enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QI_GD..QI_CROP = LV overlays */
 static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Frame rate", "Aperture", "Shutter", "ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
-#define QIC 28   /* QM7 (user 24.11.: polozky vysoke jako listy ML): ikony 28×28 v bunce 32 px, cary 2 px, generuje research_2026_11_02_qm1/qm_icons.py 28 — zadny soubor na karte */
-static const uint32_t qm_ico[QI_N][QIC] = {   /* QM6: generovano qm_icons.py 28 (28x28, cary 2 px; bit 31 = levy pixel) */
+#define QIC 28   /* icons 28x28 in a 32 px cell (items as high as the ML bars), 2 px lines; built into the module, no file on the card */
+static const uint32_t qm_ico[QI_N][QIC] = {   /* 28x28 bitmaps, 2 px lines; bit 31 = leftmost pixel */
     { 0x00000000, 0x00000000, 0x00000000, 0x00C63000, 0x00C63000, 0x00C63000, 0x00C63000, 0x03FFFC00, 0x07FFFE00, 0x06000600,
       0x06000600, 0x067FE600, 0x067FE600, 0x06606600, 0x06606600, 0x067FE600, 0x067FE600, 0x06000600, 0x06000600, 0x06000600,
       0x07FFFE00, 0x03FFFC00, 0x00C63000, 0x00C63000, 0x00C63000, 0x00000000, 0x00000000, 0x00000000 },   /* Mode */
@@ -134,30 +141,30 @@ static const uint32_t qm_ico[QI_N][QIC] = {   /* QM6: generovano qm_icons.py 28 
       0x302040C0, 0x302040C0, 0x3FFFFFC0, 0x1FFFFF80, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Cropmarks */
 };
 enum { QK_RATE = 1, QK_UP, QK_DOWN, QK_LEFT, QK_RIGHT, QK_SET, QK_MENU, QK_PLAY, QK_Q, QK_INFO };
-enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CFG, QC_N };   /* duvod zavreni (log) */
+enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CFG, QC_N };   /* close reason (log) */
 
-/* ── hak (GUI uloha): jen fronta ─────────────────────────────────────────────────────────────────────── */
-static volatile int qm_want = 0;                       /* klavesy patri QM1 (hak: RATE otevre / zavre, MENU/PLAY/Q/INFO nuluje; tick pri vynucenem zavreni) */
+/* -- key hook (Canon GUI task): queue only --------------------------------------------------------------------------- */
+static volatile int qm_want = 0;                       /* keys belong to the Quick menu (hook: RATE opens / closes, MENU/PLAY/Q/INFO clear it; tick on a forced close) */
 static volatile uint8_t qm_q[16];
-static volatile uint32_t qm_qw = 0, qm_qr = 0;         /* 1 zapisovatel (hak) / 1 ctenar (tick) */
-static volatile uint32_t qm_nkey = 0, qm_nrej = 0, qm_nqdrop = 0;   /* spolknuto pri otevrenem / RATE spolknuto bez otevreni (REC, dialog) / fronta plna */
-static volatile uint32_t qm_close_t = 0;               /* QM3: cas zavreni (hak i tick) ⇒ ui_qm_busy jeste 500 ms (KEY5 akce / detektor ×2 nic) */
+static volatile uint32_t qm_qw = 0, qm_qr = 0;         /* 1 writer (hook) / 1 reader (tick) */
+static volatile uint32_t qm_nkey = 0, qm_nrej = 0, qm_nqdrop = 0;   /* swallowed while open / RATE swallowed without opening (REC, dialog) / queue full */
+static volatile uint32_t qm_close_t = 0;               /* close time (hook and tick) => ui_qm_busy stays 1 for another 500 ms (no shortcut action, no x2 detection) */
 static void qm_push(int k)
 {
     if (qm_qw - qm_qr >= 16u) { qm_nqdrop++; return; }
     qm_q[qm_qw & 15u] = (uint8_t)k;
     qm_qw = qm_qw + 1;
 }
-/* navrat 0 = spolknout, 1 = propustit; on = volba Prefs → Button shortcuts → RATE in LiveView je Quick menu */
+/* returns 0 = swallow, 1 = pass on; on = Prefs -> Button shortcuts -> RATE in LiveView is Quick menu */
 int ui_qm_key(int p, int on)
 {
     if (!on) return 1;
-    if (ml_shutdown_requested) return 1;               /* pravidlo 1 (lvfix_pwr_ev kontroluje ui.c pred volanim) */
+    if (ml_shutdown_requested) return 1;               /* nothing after the power switch (ui.c checks lvfix_pwr_ev before calling) */
     if (!qm_want) {
         if (p != 0x21 || !lv || gui_menu_shown() || !is_movie_mode()) return 1;
         if (!RECORDING && liveview_display_idle()) { qm_want = 1; qm_push(QK_RATE); shoot_task_redraw(); }
         else qm_nrej++;
-        return 0;                                      /* RATE v movie LV vzdy spolknout (jinak jadro: arrow shortcuts) */
+        return 0;                                      /* always swallow RATE in movie LV (otherwise the core toggles the arrow shortcuts) */
     }
     int k = 0, pass = 0;
     switch (p) {
@@ -167,7 +174,7 @@ int ui_qm_key(int p, int on)
         case 0x3A: k = QK_LEFT; break;
         case 0x39: k = QK_RIGHT; break;
         case 0x04: case 0x3E: k = QK_SET; break;
-        case 0x05: case 0x35: case 0x37: case 0x38: case 0x3B: case 0x3C: break;   /* uvolneni SET / joysticku, sikme smery */
+        case 0x05: case 0x35: case 0x37: case 0x38: case 0x3B: case 0x3C: break;   /* release of SET / joystick, diagonals */
         case 0x06: k = QK_MENU; pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
         case 0x0B: k = QK_PLAY; pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
         case 0x1D: k = QK_Q;    pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
@@ -179,70 +186,70 @@ int ui_qm_key(int p, int on)
     return pass;
 }
 
-/* ── stav (jen tick = CBR_SHOOT_TASK) ───────────────────────────────────────────────────────────────── */
+/* -- state (tick only = CBR_SHOOT_TASK) ------------------------------------------------------------------------------- */
 static int qm_open = 0, qm_item = QI_MODE, qm_dirty = 0, qm_drawn = 0, qm_cov = 0;
-/* QM3 (FX479 [M]: kolecko pri otevrenem QM zapinalo/vypinalo Global Draw): kolecka v movie LV posila MPU jen jako anonymni 0x52 (zadny kod 0–3 v keyringu) ⇒
- * detektor KEY5 „M-Fn / LIGHT x2“ (dve osamocene 0x52 do 500 ms) bral otaceni kolecka jako dvojklik ⇒ akce usera (x2 = Global Draw). ui.c: dokud QM bezi a 500 ms
- * po zavreni, 0x52 se do detektoru nezapisuje a KEY5 akce (Q, Creative, x2) se nespousti (klavesa jde dal Canonu). Volano z haku (jen cteni) i z ticku. */
+/* In movie LV the MPU reports the scroll wheels only as an anonymous 0x52 event (no code 0-3 in the key ring), so the
+ * "M-Fn / LIGHT x2" shortcut detector in ui.c (two isolated 0x52 within 500 ms) took wheel turns while the Quick menu was open
+ * as a double press and ran the shortcut action (x2 = Global Draw toggled, observed). Therefore, while the menu runs and for
+ * 500 ms after it closes, ui.c does not feed 0x52 into the detector and runs no shortcut action (Q, Creative, x2); the key
+ * still goes on to Canon. Called from the hook (read only) and from the tick. */
 int ui_qm_busy(uint32_t now) { return qm_want || qm_open || (qm_close_t && now - qm_close_t < 500u); }
 static uint32_t qm_lost_t = 0, qm_chk_t = 0, qm_hchk_t = 0, qm_hchk2_t = 0, qm_sig_last = 0;
-static int qm_y0d = 0, qm_rhd = 0, qm_cw = 0, qm_xend = 0, qm_ybd = 0, qm_hbd = 0, qm_oxd = 0, qm_wd = 720;   /* + HQ1 vodorovny pocatek / sirka */   /* geometrie posledniho kresleni (horni pruh + sloupec, spodni pruh) */
-static int qm_spx[3] = { 0, 0, 0 }, qm_spy[3] = { 0, 0, 0 }, qm_spc[3] = { -1, -1, -1 };   /* kontrolni pixely (roh, ramecek hodnoty, spodni pruh) + ocekavana barva */
+static int qm_y0d = 0, qm_rhd = 0, qm_cw = 0, qm_xend = 0, qm_ybd = 0, qm_hbd = 0, qm_oxd = 0, qm_wd = 720;   /* + horizontal origin / width (HDMI) */   /* geometry of the last draw (top row + column, bottom bar) */
+static int qm_spx[3] = { 0, 0, 0 }, qm_spy[3] = { 0, 0, 0 }, qm_spc[3] = { -1, -1, -1 };   /* probe pixels (corner, value frame, bottom bar) + expected colour */
 static int qm_nopen = 0, qm_nclose[QC_N], qm_nchg[QI_N], qm_nset = 0, qm_nset0 = 0, qm_napply = 0, qm_napply0 = 0, qm_napplyerr = 0;
 static int qm_ndraw = 0, qm_nerase = 0, qm_ncov = 0;
 static int qm_last_row = -1, qm_last_ret = -99, qm_last_ms = 0;
-static int qm_cfg_dirty = 0, qm_nsave = 0, qm_save_ms = 0, qm_nsave_skip = 0;   /* QM2: config k ulozeni / ulozeni / doba / odlozeno (REC, menu, fio) */
+static int qm_cfg_dirty = 0, qm_nsave = 0, qm_save_ms = 0, qm_nsave_skip = 0;   /* config to save / saves / duration / postponed (REC, menu, fio) */
 static uint32_t qm_cfg_t = 0;
 static void qm_log(const char *what);
 
 #define QM_PADX 6
 #define QM_GAP  4
-#define QM_CELL 32               /* QM7 (user 24.11.: „polozky stejne vysoke jako ML overlay“): roh, horni radek hodnot a spodni pruh = vyska listy ML lvinfo (32 px);
-                                  * ikonka 28; bunky sloupce QM8 rovnomerne mezi horni radek a spodni pruh (~31–34 px, viz qm_draw) */
-#define QL_MAX  80               /* QM4: cele seznamy (WB 72 hodnot) */
+#define QM_CELL 32               /* corner, top value row and bottom bar = height of the ML lvinfo bars (32 px), so the items match the ML overlay;
+                                  * icon 28; column cells spread evenly between top row and bottom bar (~31-34 px, see qm_draw) */
+#define QL_MAX  80               /* full value lists (WB has 72 values) */
 static char qm_lab[QL_MAX][20];
-static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* pocet hodnot / vybrana (nepotvrzena) / aktualni */
+static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* number of values / selected (unconfirmed) / current */
 
-/* radky Mode/Resolution/Aspect z crop_rec (jen overene presety; TEST jen s cm_qm_test v crop_rec): rezim, rozliseni, pomer, sirka pro razeni */
+/* Mode/Resolution/Aspect rows from crop_rec (verified presets only; TEST presets only with cm_qm_test in crop_rec): mode, resolution, ratio, width for sorting */
 #define QR_MAX 32
 static int qr_n = 0, qr_m[QR_MAX], qr_w[QR_MAX];
 static char qr_res[QR_MAX][8], qr_ar[QR_MAX][10];
-static int qm_prow = -1, qm_arow = -1;                 /* nepotvrzeny / bezici (config) radek */
-static int qm_pfk = -1, qm_fps_want = 0;               /* QM6: nepotvrzena volba Frame rate (crop_qm_fps; -1 = config beze zmeny) / fps×1000 zvolene userem (0 = zadne) */
-static char qm_want_ar[10] = "";                       /* naposledy zvoleny pomer (jako cm_want v Crop mood: pruchod rozlisenim bez nej ho neztrati) */
-static const int qm_modes[3] = { 3, 1, 2 };            /* poradi jako menu Crop mood: 1x1, 1x3, 3x3 */
+static int qm_prow = -1, qm_arow = -1;                 /* unconfirmed / running (config) row */
+static int qm_pfk = -1, qm_fps_want = 0;               /* unconfirmed Frame rate choice (crop_qm_fps; -1 = config unchanged) / fps x1000 chosen by the user (0 = none) */
+static char qm_want_ar[10] = "";                       /* last chosen ratio (like cm_want in Crop mood: stepping through resolutions without it does not lose it) */
+static const int qm_modes[3] = { 3, 1, 2 };            /* order as in the Crop mood menu: 1x1, 1x3, 3x3 */
 static const char * const qm_mode_lab[4] = { "OFF", "1x3", "3x3", "1x1" };
 
-static const int qm_b_ui2cfg[5] = { 0, 4, 3, 2, 1 };    /* poradi 14/12/10/9/8 bit ↔ bitdepth_cfg (jako crop_rec cm_b_ui2cfg) */
+static const int qm_b_ui2cfg[5] = { 0, 4, 3, 2, 1 };    /* order 14/12/10/9/8 bit <-> bitdepth_cfg (same as cm_b_ui2cfg in crop_rec) */
 static const char * const qm_bits_lab[5] = { "14 bit", "12 bit", "10 bit", "9 bit", "8 bit" };
 static const char * const qm_diso_lab[4] = { "OFF", "Clean preview", "Always dual", "Stock" };
 
-static int qm_covered(void)   /* cizi obrazovka drzi BMP ⇒ nekreslit, nemazat */
+static int qm_covered(void)   /* another screen owns the BMP => do not draw, do not erase */
 {
     if (&ml_fatal_state && ml_fatal_state) return 1;
     if (&lvfix_a1cover && lvfix_a1cover) return 1;
     if (!display_is_on()) return 1;
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf && (lf->ps->on || lf->ps->ui_lock || lf->fb_bounce())) return 1;
-    return bmp_getpixel(620, 240) == COLOR_BLACK && bmp_getpixel(360, 440) == COLOR_BLACK;   /* cerny kryt pres celou obrazovku (intro, a1, „Applying“, r0) */
+    return bmp_getpixel(620, 240) == COLOR_BLACK && bmp_getpixel(360, 440) == COLOR_BLACK;   /* full-screen black cover (intro, a1, "Applying", r0) */
 }
-/* HQ1 (user 05.11. FX499 na HDMI: „RATE je posunuty na puvodni hranici, neni uplne na strane, zasahuje o par px do horniho pole“): s HF1 (os ML pres
- * celou HDMI: BMP −120..840 × −30..510) kreslit od leveho kraje os pres celou sirku os a pod horni listu ML (HDMI −24..8 BMP); LCD beze zmeny (0, 720). */
-/* FX529 (user 07.11.: „RATE je ve vsech modech u strany?“): HQ1 bral geometrii jen s HF1 (obraz pres celou sirku = 1x3 / 3x3); v 1x1 se zoomem je HF1 vyp
- * a os = obraz 1620 px (−45..765) [M FX524–527 GD1] ⇒ qm_hd 0 ⇒ RATE v geometrii LCD = na monitoru od x 240, spodek y 1020 (ne u kraje).
- * Na HDMI 1080 je BMP 960×540 vzdy cela obrazovka ⇒ RATE od leveho kraje BMP pres celou sirku a vysku ve VSECH rezimech
- * (v 1x3 / 3x3 totez co driv os s HF1: −120,−30 960×540 [M]); LCD (hdmi_code < 5) beze zmeny 0..720 × 0..480. */
+/* Geometry: on HDMI 1080 the BMP (960x540) always covers the whole screen, so the menu is drawn from the left BMP edge over the
+ * full width and height in all modes (BMP -120,-30, 960x540), below the ML top bar. Tying this to the full-width image of 1x3 /
+ * 3x3 was not enough: in 1x1 with zoom the overlay area is only the 1620 px image (-45..765), which put the menu at x 240 /
+ * bottom y 1020 of the monitor instead of the screen edge. LCD (hdmi_code < 5): unchanged 0..720 x 0..480. */
 static int qm_hd(void) { return hdmi_code >= 5; }
 static int qm_ox(void) { return qm_hd() ? BMP_W_MINUS : 0; }
 static int qm_w(void)  { return qm_hd() ? BMP_TOTAL_WIDTH : 720; }
 static int qm_y0(void)
 {
     if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= (qm_hd() ? BMP_H_MINUS : 0) && t < 40) return t + 34; }
-    return qm_hd() ? BMP_H_MINUS + 2 : 2;   /* QM4: horni pruh y 2–36 (3.3K 16:9 obraz od y 40) */
+    return qm_hd() ? BMP_H_MINUS + 2 : 2;   /* top row y 2-36 (the 3.3K 16:9 image starts at y 40) */
 }
 static int qm_api(void) { return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow && &crop_qm_fps && &crop_qm_fpscur && &crop_qm_set2 && &crop_qm_dims; }
 static int qm_mn(void) { return qm_api() ? crop_qm_count() : 0; }
-static int qm_resw(const char *r)   /* „5.7K“ ⇒ 57, „3K“ ⇒ 30, „UHD“ ⇒ 38, „1080p“ ⇒ 19 (razeni rozliseni od nejsirsiho jako menu) */
+static int qm_resw(const char *r)   /* "5.7K" => 57, "3K" => 30, "UHD" => 38, "1080p" => 19 (resolutions sorted widest first, as in the menu) */
 {
     if (r[0] == 'U') return 38;
     int v = 0, f = -1;
@@ -254,7 +261,7 @@ static int qm_resw(const char *r)   /* „5.7K“ ⇒ 57, „3K“ ⇒ 30, „UH
     }
     return 0;
 }
-static void qm_rows(void)   /* „2.8K 2.39“ ⇒ rozliseni „2.8K“ + pomer „2.39:1“ */
+static void qm_rows(void)   /* "2.8K 2.39" => resolution "2.8K" + ratio "2.39:1" */
 {
     qr_n = 0;
     const int n = qm_mn();
@@ -275,12 +282,12 @@ static void qm_rows(void)   /* „2.8K 2.39“ ⇒ rozliseni „2.8K“ + pomer 
         qr_n++;
     }
 }
-static int qm_find(int m, const char *res, const char *ar)   /* radek (rezim, rozliseni, pomer); ar 0 = prvni s rozlisenim */
+static int qm_find(int m, const char *res, const char *ar)   /* row (mode, resolution, ratio); ar 0 = first row with that resolution */
 {
     for (int i = 0; i < qr_n; i++) if (qr_m[i] == m && !strcmp(qr_res[i], res) && (!ar || !strcmp(qr_ar[i], ar))) return i;
     return -1;
 }
-static int qm_res_list(int m, int *out)   /* indexy radku s ruznym rozlisenim rezimu m, od nejsirsiho */
+static int qm_res_list(int m, int *out)   /* row indices with distinct resolutions of mode m, widest first */
 {
     int n = 0;
     for (int i = 0; i < qr_n && n < QL_MAX; i++) {
@@ -291,31 +298,31 @@ static int qm_res_list(int m, int *out)   /* indexy radku s ruznym rozlisenim re
     for (int k = 1; k < n; k++) for (int j = k; j > 0 && qr_w[out[j]] > qr_w[out[j - 1]]; j--) { const int t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }
     return n;
 }
-static int qm_ar_list(int m, const char *res, int *out)   /* radky (m, res) v poradi tabulky = pomery */
+static int qm_ar_list(int m, const char *res, int *out)   /* rows (m, res) in table order = ratios */
 {
     int n = 0;
     for (int i = 0; i < qr_n && n < QL_MAX; i++) if (qr_m[i] == m && !strcmp(qr_res[i], res)) out[n++] = i;
     return n;
 }
 static int qm_mode_ok(int m) { for (int i = 0; i < qr_n; i++) if (qr_m[i] == m) return 1; return 0; }
-static int qm_pend(int it)   /* polozka ma nepotvrzenou zmenu (jen Mode / Resolution / Aspect) */
+static int qm_pend(int it)   /* item has an unconfirmed change (Mode / Resolution / Aspect / Frame rate only) */
 {
     if (qm_prow < 0 || qm_prow >= qr_n) return 0;
-    if (it == QI_FR) return qm_pfk >= 0 && qm_pfk != crop_qm_fpscur(qm_prow);   /* QM6 */
+    if (it == QI_FR) return qm_pfk >= 0 && qm_pfk != crop_qm_fpscur(qm_prow);
     if (qm_arow < 0 || qm_arow >= qr_n) return it == QI_MODE || it == QI_RES || it == QI_AR;
     if (it == QI_MODE) return qr_m[qm_prow] != qr_m[qm_arow];
     if (it == QI_RES) return qr_m[qm_prow] != qr_m[qm_arow] || strcmp(qr_res[qm_prow], qr_res[qm_arow]);
     if (it == QI_AR) return qm_prow != qm_arow;
     return 0;
 }
-static void qm_fps_lab(int f, char *t, int n)   /* fps×1000 ⇒ „23.976“ / „25“ / „7.4“; 38977 ⇒ „39“ jako menu Crop mood (RQ39, nazev usera 23.11.) */
+static void qm_fps_lab(int f, char *t, int n)   /* fps x1000 => "23.976" / "25" / "7.4"; 38977 => "39" as in the Crop mood menu */
 {
     if (f == 38977) { snprintf(t, n, "39"); return; }
     if (f % 1000 == 0) { snprintf(t, n, "%d", f / 1000); return; }
     int fr = f % 1000, dg = 3; while (dg > 1 && fr % 10 == 0) { fr /= 10; dg--; }
     snprintf(t, n, dg == 3 ? "%d.%03d" : dg == 2 ? "%d.%02d" : "%d.%d", f / 1000, fr);
 }
-static void qm_pfk_fix(void)   /* QM6: po zmene radku: volba usera, kdyz ji radek ma, jinak config pro radek */
+static void qm_pfk_fix(void)   /* after a row change: keep the user's choice if the row offers it, otherwise the row's config */
 {
     if (!qm_api() || qm_prow < 0) { qm_pfk = -1; return; }
     const int n = crop_qm_fps(qm_prow, -1);
@@ -328,7 +335,7 @@ static int qm_bits_ui(void)
     for (int u = 0; u < 5; u++) if (qm_b_ui2cfg[u] == c) return u;
     return -1;
 }
-static int qm_wb_k(void)   /* teplota, od ktere krokuje kelvin_toggle (shoot.c) */
+static int qm_wb_k(void)   /* temperature from which kelvin_toggle (shoot.c) steps */
 {
     switch (lens_info.wb_mode) {
         case WB_SUNNY: return 5200;
@@ -340,21 +347,21 @@ static int qm_wb_k(void)   /* teplota, od ktere krokuje kelvin_toggle (shoot.c) 
     }
     return (int)lens_info.kelvin;
 }
-static int qm_wb_step(int k, int s)   /* = kelvin_toggle((void*)-1, s) bez zapisu */
+static int qm_wb_step(int k, int s)   /* = kelvin_toggle((void*)-1, s) without writing */
 {
     int step = KELVIN_STEP;
     if (k + s * step > 7000) step *= 5;
     k = (k / step) * step;
     return COERCE(k + s * step, KELVIN_MIN, KELVIN_MAX);
 }
-static int qm_third(int c) { const int r = c & 7; return r == 0 || r == 3 || r == 5; }   /* Canon kod v kroku 1/3 EV (shutter, ISO, clona) */
+static int qm_third(int c) { const int r = c & 7; return r == 0 || r == 3 || r == 5; }   /* Canon code on a 1/3 EV step (shutter, ISO, aperture) */
 static int qm_sh_ok(int c) { return c >= SHUTTER_1_25 && c <= SHUTTER_MAX && qm_third(c); }
-static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }   /* QM2: ISO 100 … 12800 po 1/3 EV jako Canon (125, 250, 500, 1000, 2000, 4000 …) */
+static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }   /* ISO 100 ... 12800 in 1/3 EV steps like Canon (125, 250, 500, 1000, 2000, 4000 ...) */
 static int qm_av_ok(int c) { return c >= (int)lens_info.raw_aperture_min && c <= (int)lens_info.raw_aperture_max && (qm_third(c) || c == (int)lens_info.raw_aperture_min || c == (int)lens_info.raw_aperture_max); }
-static void qm_iso_step(int d)   /* QM2: dalsi kod ISO po 1/3 EV; lens_set_rawiso = prop_request_change_wait(PROP_ISO) jako Canon; odmitnuty ⇒ zkusit dalsi (max 3) */
+static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = prop_request_change_wait(PROP_ISO) like Canon; rejected => try the next one (max 3) */
 {
     int c = lens_info.raw_iso;
-    if (!c) { if (d > 0) lens_set_rawiso(72); return; }   /* Auto ⇒ ▶ ISO 100, ◀ nic */
+    if (!c) { if (d > 0) lens_set_rawiso(72); return; }   /* Auto => RIGHT gives ISO 100, LEFT nothing */
     for (int k = 0; k < 3; k++) {
         do c += d; while (c >= 72 && c <= MAX_ISO && !qm_iso_ok(c));
         if (!qm_iso_ok(c)) return;
@@ -363,7 +370,7 @@ static void qm_iso_step(int d)   /* QM2: dalsi kod ISO po 1/3 EV; lens_set_rawis
 }
 static void qm_lab_add(const char *s) { if (qm_ln < QL_MAX) { snprintf(qm_lab[qm_ln], sizeof(qm_lab[0]), "%s", s); qm_ln++; } }
 
-/* QM4: seznam hodnot = kandidati vzestupne, aktualni (s vlastnim popiskem) vlozena na sve misto; stejny kandidat ji nenahradi dvakrat */
+/* value list = candidates ascending, the current value (with its own label) inserted at its place; an equal candidate does not add it twice */
 static int qm_ins = 0, qm_curv = 0;
 static void qm_lab_begin(int cur) { qm_ins = 0; qm_curv = cur; }
 static void qm_lab_val(int v, const char *lab, const char *curlab)
@@ -372,25 +379,25 @@ static void qm_lab_val(int v, const char *lab, const char *curlab)
     qm_lab_add(lab);
 }
 static void qm_lab_end(const char *curlab) { if (!qm_ins) { qm_lact = qm_lsel = qm_ln; qm_lab_add(curlab); qm_ins = 1; } }
-/* QM4: LV overlaye — cteni stavu skriptovym API menu (zebra_draw / focus_peaking jsou v jadru static), zapis jako KEY5 (kib_lv_toggle, kib_global_draw_lv) */
+/* LV overlays: state read via the menu script API (zebra_draw / focus_peaking are static in the core), written like the button shortcuts (kib_lv_toggle, kib_global_draw_lv) */
 static const char * const qm_ovl_ent[QI_N] = { [QI_ZEB] = "Zebras", [QI_PEAK] = "Focus Peak", [QI_FC] = "False color", [QI_HIST] = "Histogram", [QI_CROP] = "Cropmarks" };
-static const int qm_ovl_kib[QI_N] = { [QI_ZEB] = 1, [QI_PEAK] = 2, [QI_FC] = 3, [QI_CROP] = 4 };   /* id pro kib_lv_toggle (zebra.c; 4 = crop_enabled: ON bitmapa, OFF vychozi movie cropmarks) */
-static int qm_ovl_get(int it)   /* 1 ON, 0 OFF, -1 nezname */
+static const int qm_ovl_kib[QI_N] = { [QI_ZEB] = 1, [QI_PEAK] = 2, [QI_FC] = 3, [QI_CROP] = 4 };   /* id for kib_lv_toggle (zebra.c; 4 = crop_enabled: ON bitmap, OFF default movie cropmarks) */
+static int qm_ovl_get(int it)   /* 1 ON, 0 OFF, -1 unknown */
 {
     if (it == QI_GD) return (get_global_draw_setting() & 1) ? 1 : 0;
     if (it < 0 || it >= QI_N || !qm_ovl_ent[it]) return -1;
     const int v = menu_get_value_from_script("Overlay", qm_ovl_ent[it]);
-    return v == (int)0x80000000 ? -1 : v ? 1 : 0;   /* INT_MIN = polozka nenalezena */
+    return v == (int)0x80000000 ? -1 : v ? 1 : 0;   /* INT_MIN = item not found */
 }
-static void qm_ovl_toggle(int it)   /* jen z ulohy (pravidlo 4); overlay ZAP s GD VYP zapne GD v LV (jako KEY5) */
+static void qm_ovl_toggle(int it)   /* task context only (never from a GUI hook); an overlay turned ON with GD OFF turns GD on in LV (like the button shortcuts) */
 {
     if (it == QI_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); }
-    else if (it == QI_HIST) { hist_draw = !hist_draw; if (hist_draw && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }   /* QM5: hist_draw (histogram.c, export) — typ RAW/YUV beze zmeny */
+    else if (it == QI_HIST) { hist_draw = !hist_draw; if (hist_draw && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }   /* hist_draw (histogram.c, exported); RAW/YUV type unchanged */
     else if (qm_ovl_kib[it]) { const int on = kib_lv_toggle(qm_ovl_kib[it]); if (on == 1 && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }
-    redraw();   /* jako KEY5: stare pixely overlaye pryc; QM se prekresli po kontrole smazani */
+    redraw();   /* like the button shortcuts: removes stale overlay pixels; the Quick menu redraws after the erase check */
 }
 
-/* hodnoty vybrane polozky ⇒ qm_lab (aktualni = qm_lact, nepotvrzena = qm_lsel) */
+/* values of the selected item => qm_lab (current = qm_lact, unconfirmed = qm_lsel) */
 static void qm_labels(void)
 {
     char t[24];
@@ -423,17 +430,17 @@ static void qm_labels(void)
             }
         }
         return; }
-    case QI_FR: {   /* QM6: volby podle nepotvrzeneho Mode / Resolution / Aspect (crop_qm_fps) */
+    case QI_FR: {   /* choices for the unconfirmed Mode / Resolution / Aspect (crop_qm_fps) */
         if (!qm_api() || qm_prow < 0) { qm_lab_add("no crop_rec"); return; }
         const int n = crop_qm_fps(qm_prow, -1);
         for (int k = 0; k < n; k++) { qm_fps_lab(crop_qm_fps(qm_prow, k), t, sizeof(t)); qm_lab_add(t); }
         qm_lact = (qm_prow == qm_arow) ? crop_qm_fpscur(qm_arow) : -1;
         qm_lsel = qm_pfk;
         return; }
-    case QI_AV: {   /* QM4: CELY seznam (driv okno ±3 kolem aktualni ⇒ u kraje rozsahu 3 hodnoty, pri ▶ pribyvaly) */
+    case QI_AV: {   /* the WHOLE list (a window of +-3 around the current value showed only 3 values at the end of the range) */
         const int a = lens_info.raw_aperture;
-        if (!lens_info.lens_exists || !a) { qm_lact = qm_lsel = 0; qm_lab_add("--"); return; }   /* manualni / bez elektroniky: nic se nemeni */
-        char cl[20]; snprintf(cl, sizeof(cl), "%s", lens_format_aperture(a));   /* lens_format_aperture vraci staticky buffer */
+        if (!lens_info.lens_exists || !a) { qm_lact = qm_lsel = 0; qm_lab_add("--"); return; }   /* manual lens / no electronics: nothing changes */
+        char cl[20]; snprintf(cl, sizeof(cl), "%s", lens_format_aperture(a));   /* lens_format_aperture returns a static buffer */
         qm_lab_begin(a);
         for (int c = (int)lens_info.raw_aperture_min; c <= (int)lens_info.raw_aperture_max; c++) if (qm_av_ok(c)) qm_lab_val(c, lens_format_aperture(c), cl);
         qm_lab_end(cl);
@@ -454,7 +461,7 @@ static void qm_labels(void)
         const int raw = lens_info.raw_iso;
         char cl[20];
         if (raw) snprintf(cl, sizeof(cl), "ISO %d", raw2iso(raw)); else snprintf(cl, sizeof(cl), "ISO Auto");
-        qm_lab_begin(raw);   /* Auto (0) ⇒ prvni */
+        qm_lab_begin(raw);   /* Auto (0) => first */
         for (int c = 72; c <= MAX_ISO; c++) if (qm_iso_ok(c)) { snprintf(t, sizeof(t), "%d", raw2iso(c)); qm_lab_val(c, t, cl); }
         qm_lab_end(cl);
         return; }
@@ -465,7 +472,7 @@ static void qm_labels(void)
         if (wm == WB_KELVIN) snprintf(cl, sizeof(cl), "%dK", (int)lens_info.kelvin);
         else if (wm >= 0 && wm < 9) snprintf(cl, sizeof(cl), "%s", wbn[wm]);
         else snprintf(cl, sizeof(cl), "WB %d", wm);
-        qm_lab_begin(qm_wb_k());   /* Canon preset ⇒ na miste teploty, od ktere krokuje kelvin_toggle */
+        qm_lab_begin(qm_wb_k());   /* Canon preset => placed at the temperature from which kelvin_toggle steps */
         for (int k = KELVIN_MIN; k <= KELVIN_MAX; k += (k < 7000 ? KELVIN_STEP : 5 * KELVIN_STEP)) { snprintf(t, sizeof(t), "%dK", k); qm_lab_val(k, t, cl); }
         qm_lab_end(cl);
         return; }
@@ -481,7 +488,7 @@ static void qm_labels(void)
         for (int j = 0; j < 5; j++) qm_lab_add(qm_bits_lab[j]);
         qm_lact = qm_lsel = u;
         return; }
-    case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: {   /* QM4/QM5: LV overlaye OFF / ON */
+    case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: {   /* LV overlays OFF / ON */
         const int v = qm_ovl_get(qm_item);
         if (v < 0) { qm_lab_add("n/a"); return; }
         qm_lab_add("OFF"); qm_lab_add("ON");
@@ -490,7 +497,7 @@ static void qm_labels(void)
     }
 }
 
-static void qm_icon(int i, int x, int y, int c)   /* QM4: ikonka z masek 30×30 (bit 31 = levy pixel): kazdy beh = 1 bmp_fill */
+static void qm_icon(int i, int x, int y, int c)   /* icon from the QIC x QIC masks (bit 31 = leftmost pixel): one bmp_fill per run */
 {
     for (int r = 0; r < QIC; r++) {
         const uint32_t m = qm_ico[i][r];
@@ -503,14 +510,14 @@ static void qm_icon(int i, int x, int y, int c)   /* QM4: ikonka z masek 30×30 
     }
 }
 static const char * const qm_arr[15] = { ".......#", "......##", ".....###", "....####", "...#####", "..######", ".#######", "########",
-                                         ".#######", "..######", "...#####", "....####", ".....###", "......##", ".......#" };   /* ◀ 8×15 (▶ zrcadlove) */
+                                         ".#######", "..######", "...#####", "....####", ".....###", "......##", ".......#" };   /* LEFT arrow 8x15 (RIGHT mirrored) */
 static void qm_arrow(int x, int y, int right, int c)
 {
     for (int r = 0; r < 15; r++) for (int k = 0; k < 8; k++) if (qm_arr[r][right ? 7 - k : k] == '#') { int e = k; while (e < 8 && qm_arr[r][right ? 7 - e : e] == '#') e++; bmp_fill(c, x + k, y + r, e - k, 1); k = e - 1; }
 }
-static void qm_frame(int c, int x, int y, int w, int h) { bmp_draw_rect(c, x, y, w, h); bmp_draw_rect(c, x + 1, y + 1, w - 2, h - 2); }   /* ramecek 2 px */
+static void qm_frame(int c, int x, int y, int w, int h) { bmp_draw_rect(c, x, y, w, h); bmp_draw_rect(c, x + 1, y + 1, w - 2, h - 2); }   /* 2 px frame */
 
-/* horni radek hodnot od x0 (vyska rh); navrat konec kresleni (x) */
+/* top value row from x0 (height rh); returns the x where drawing ended */
 static int qm_row(int x0, int y0, int rh)
 {
     const int fn = FONT(FONT_MED, COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ty = y0 + (rh - (int)fontspec_height(fn)) / 2;
@@ -518,9 +525,9 @@ static int qm_row(int x0, int y0, int rh)
     for (int i = 0; i < qm_ln; i++) w[i] = bmp_string_width(fn, qm_lab[i]) + 2 * QM_PADX;
     int s = qm_lsel >= 0 ? qm_lsel : qm_lact >= 0 ? qm_lact : 0;
     if (s >= qm_ln) s = qm_ln - 1;
-    const int xmax = qm_ox() + qm_w() - 2, avail = xmax - x0;   /* HQ1 */
-    /* QM4: okno [f, l] kolem vybrane, stridave doleva / doprava (vybrana uprostred); u kraje seznamu se pridava na druhou stranu ⇒ radek vzdy plny,
-     * stejny pocet hodnot (podle sirky textu) — zadne „pribyvani“ u kraje rozsahu */
+    const int xmax = qm_ox() + qm_w() - 2, avail = xmax - x0;
+    /* window [f, l] around the selected value, growing alternately left / right (selected in the middle); at the end of the list it
+     * grows on the other side => the row is always full and shows the same number of values (by text width) */
     int f = s, l = s, sum = w[s] + QM_GAP;
     for (;;) {
         const int left_first = (s - f) <= (l - s);
@@ -546,24 +553,25 @@ static int qm_row(int x0, int y0, int rh)
     }
     return x;
 }
-/* QM4 (user: „spodni listu pls fakt az na spodek“): spodni pruh pres celou sirku y 480 − hb … 479. Canon spodni lista (pas pod obrazem ≈ y 443–480, 3 s po zmene)
- * ho muze prekreslit ⇒ QM ma prednost jen kdyz je otevrene (kontrola smazani ⇒ prekresleni ≤ 1× za 200 ms), po zavreni redraw. S GD ON nad ML lvinfo spodni listou
- * (get_ml_bottombar_pos, vychozi layout ≈ y 446, lens.c 362–390; lvinfo se prekresluje periodicky ⇒ jinak by se praly). */
+/* Bottom bar over the full width, y 480 - hb ... 479. The Canon bottom bar (strip below the image, ~y 443-480, shown for 3 s
+ * after a change) may paint over it, so the Quick menu wins only while it is open (erase check => redraw at most once per 200 ms);
+ * after closing, redraw(). With GD ON it sits above the ML lvinfo bottom bar (get_ml_bottombar_pos, default layout ~y 446, lens.c);
+ * lvinfo redraws periodically, so overlapping it would make the two fight. */
 static int qm_yb(int hb)
 {
-    int yb = (qm_hd() ? BMP_H_PLUS : 480) - hb;   /* HQ1/FX529: na HDMI spodni okraj BMP (510) */
+    int yb = (qm_hd() ? BMP_H_PLUS : 480) - hb;   /* on HDMI the bottom BMP edge (510) */
     if (get_global_draw()) { const int b = get_ml_bottombar_pos(); if (b > 240 && b < yb + hb) yb = b - hb - 2; }
     return yb;
 }
-static int qm_ncold = 1;   /* QM4: bunek sloupce vcetne rohu (vejde se mezi horni a spodni pruh) */
-static void qm_erase(void)   /* smazat nase obdelniky (jen kdyz BMP nedrzi cizi kryt / menu) */
+static int qm_ncold = 1;   /* column cells including the corner (fit between the top row and the bottom bar) */
+static void qm_erase(void)   /* erase our rectangles (only when no foreign cover / menu owns the BMP) */
 {
     if (!qm_drawn) return;
     qm_drawn = 0;
     if (qm_covered() || gui_menu_shown()) return;
     BMP_LOCK(
         bmp_fill(COLOR_EMPTY, qm_oxd, qm_y0d, qm_xend - qm_oxd, qm_rhd);
-        bmp_fill(COLOR_EMPTY, qm_oxd, qm_y0d + qm_rhd, qm_cw, qm_ybd - qm_y0d - qm_rhd);   /* QM7: sloupec az ke spodnimu pruhu */
+        bmp_fill(COLOR_EMPTY, qm_oxd, qm_y0d + qm_rhd, qm_cw, qm_ybd - qm_y0d - qm_rhd);   /* column down to the bottom bar */
         bmp_fill(COLOR_EMPTY, qm_oxd, qm_ybd, qm_wd, qm_hbd);
     )
 }
@@ -571,17 +579,18 @@ static int qm_any_pend(void) { return qm_pend(QI_MODE) || qm_pend(QI_RES) || qm_
 static void qm_draw_body(int y0, int s, int yb, int hb);
 static void qm_draw(void)
 {
-    const int s = QM_CELL, hb = QM_CELL, y0 = qm_y0(), yb = qm_yb(hb);   /* QM7: spodni pruh vysoky jako lista ML (drive vyska pisma + 4) */
-    /* QM8 (user 24.11. FX724: „posledni okynko jakoby prazdne … vyplnit od shora az dolu“): bunky sloupce pod rohem ROVNOMERNE pres celou vysku mezi horni radek
-     * a spodni pruh; pocet = zaokrouhleny podil / 32 (vejde-li se jeste jedna polozka, bunky ~31 px), ikona 28 + aspon 1 px okraj; jinak o malo vetsi bunky.
-     * LCD GD OFF 13 + roh, GD ON 11 + roh, HDMI GD OFF 15 + roh. GD ON (pruhy ML) ⇒ mene bunek, zbytek dosazitelny rotaci. */
+    const int s = QM_CELL, hb = QM_CELL, y0 = qm_y0(), yb = qm_yb(hb);   /* bottom bar as high as an ML bar */
+    /* The column cells below the corner are spread EVENLY over the whole height between the top row and the bottom bar, so no
+     * half-empty last cell remains; count = rounded quotient / 32 (if one more item fits, cells are ~31 px), icon 28 + at least
+     * 1 px margin; otherwise slightly larger cells. LCD GD OFF 13 + corner, GD ON 11 + corner, HDMI GD OFF 15 + corner.
+     * With GD ON (ML bars) there are fewer cells; the rest is reachable by rotation. */
     const int avail = yb - y0 - s;
     int n = avail > 0 ? (avail + s / 2) / s : 0;
     if (n > 0 && avail / n < QIC + 2) n = avail / s;
     if (n > QI_N - 1) n = QI_N - 1;
     const int nc = n + 1;
     qm_cw = s;
-    if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();   /* GD zapnut / vypnut / HDMI ⇒ jinde */
+    if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();   /* GD switched on / off / HDMI => drawn elsewhere */
     qm_ncold = nc;
     qm_labels();
     BMP_LOCK( qm_draw_body(y0, s, yb, hb); )
@@ -589,30 +598,30 @@ static void qm_draw(void)
     qm_spx[0] = qm_oxd + 1; qm_spy[0] = y0 + 1; qm_spc[0] = COLOR_BLUE;
     qm_spx[2] = qm_oxd + 2; qm_spy[2] = yb; qm_spc[2] = COLOR_GRAY(30);
 }
-static void qm_draw_body(int y0, int s, int yb, int hb)   /* pod BMP_LOCK (qm_draw) */
+static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_draw) */
 {
-    const int io = (s - QIC) / 2, ox = qm_ox(), w = qm_w();   /* HQ1 */
-    bmp_fill(COLOR_BLUE, ox, y0, s, s);   /* roh = vybrana polozka (barva vyberu ML menu) */
+    const int io = (s - QIC) / 2, ox = qm_ox(), w = qm_w();
+    bmp_fill(COLOR_BLUE, ox, y0, s, s);   /* corner = selected item (selection colour of the ML menu) */
     qm_icon(qm_item, ox + io, y0 + io, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE);
-    const int n = qm_ncold - 1, avail = yb - y0 - s;   /* QM8: n bunek rovnomerne pres avail (zbytek po 1 px do prvnich bunek) */
-    for (int j = 1; j <= n; j++) { /* sloupec: jen ikonky, rotuje (▼ posune dalsi do rohu) */
+    const int n = qm_ncold - 1, avail = yb - y0 - s;   /* n cells spread evenly over avail (remainder 1 px each into the first cells) */
+    for (int j = 1; j <= n; j++) { /* column: icons only, rotating (DOWN moves the next item into the corner) */
         const int it = (qm_item + j) % QI_N, y = y0 + s + avail * (j - 1) / n, h = y0 + s + avail * j / n - y;
         bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y, s, h);
-        if (j > 1) bmp_fill(COLOR_GRAY(30), ox + 3, y, s - 6, 1);   /* oddelovac */
+        if (j > 1) bmp_fill(COLOR_GRAY(30), ox + 3, y, s - 6, 1);   /* separator */
         qm_icon(it, ox + io, y + (h - QIC) / 2, qm_pend(it) ? COLOR_YELLOW : COLOR_GRAY(80));
     }
-    if (n == 0 && avail > 0) bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y0 + s, s, avail);   /* QM7: i bez dalsich bunek sloupec az dolu */
+    if (n == 0 && avail > 0) bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y0 + s, s, avail);   /* column down to the bottom even without further cells */
     bmp_fill(COLOR_TRANSPARENT_BLACK, ox + s, y0, QM_GAP, s);
     const int xe = qm_row(ox + s + QM_GAP, y0, s);
-    if (qm_drawn && xe < qm_xend) bmp_fill(COLOR_EMPTY, xe, y0, qm_xend - xe, s);   /* kratsi radek nez minule */
+    if (qm_drawn && xe < qm_xend) bmp_fill(COLOR_EMPTY, xe, y0, qm_xend - xe, s);   /* row shorter than last time */
     qm_xend = xe;
-    /* spodni pruh: vlevo jmeno vybrane polozky, vpravo ovladani jen kdyz je potreba (◀ ▶ pri vic hodnotach, zlute „SET apply“ pri nepotvrzenem Mode/Res/Aspect) */
+    /* bottom bar: name of the selected item on the left, controls on the right only when needed (arrows with more values, yellow "SET apply" for an unconfirmed Mode/Res/Aspect) */
     bmp_fill(COLOR_TRANSPARENT_BLACK, ox, yb, w, hb);
     bmp_fill(COLOR_GRAY(30), ox, yb, w, 1);
-    const int fy = yb + (hb - (int)fontspec_height(FONT(FONT_MED, COLOR_WHITE, COLOR_TRANSPARENT_BLACK))) / 2;   /* QM7: text svisle na stred pruhu */
+    const int fy = yb + (hb - (int)fontspec_height(FONT(FONT_MED, COLOR_WHITE, COLOR_TRANSPARENT_BLACK))) / 2;   /* text vertically centred in the bar */
     bmp_printf(FONT(FONT_MED, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ox + 8, fy, "%s", qi_name[qm_item]);
-    if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* QM6: vysledny zaznam (nepotvrzene) kombinace dole uprostred */
-        int rw = 0, rh = 0, sq = 1; char ft[12], ct[48];   /* HQ3: drive „w“ zastinilo sirku menu (HQ1) ⇒ text u sirsich rozliseni vpravo / zalomeny (i LCD) */
+    if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* resulting recording format of the (unconfirmed) combination, bottom centre */
+        int rw = 0, rh = 0, sq = 1; char ft[12], ct[48];   /* rw/rh, not w: a local w would shadow the menu width (text of wide resolutions ended up shifted right / wrapped) */
         const int f = crop_qm_dims(qm_prow, qm_pfk, &rw, &rh, &sq);
         qm_fps_lab(f, ft, sizeof(ft));
         if (sq > 1) snprintf(ct, sizeof(ct), "%dx%d -> %dx%d  %s", rw, rh, rw * sq, rh, ft); else snprintf(ct, sizeof(ct), "%dx%d  %s", rw, rh, ft);
@@ -632,12 +641,12 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* pod BMP_LOCK (qm_dr
         qm_arrow(x - 28, ay, 0, COLOR_WHITE);
     }
 }
-static int qm_erased(void)   /* kontrolni pixely (modry roh, ramecek hodnoty, sedy okraj spodniho pruhu — cropmarks prepisuji jen 0 / 0x14 / 0x03) */
+static int qm_erased(void)   /* probe pixels (blue corner, value frame, grey edge of the bottom bar -- cropmarks only overwrite 0 / 0x14 / 0x03) */
 {
     for (int k = 0; k < 3; k++) if (qm_spc[k] >= 0 && bmp_getpixel(qm_spx[k], qm_spy[k]) != qm_spc[k]) return 1;
     return 0;
 }
-static uint32_t qm_sig(void)   /* zmena ⇒ prekreslit (kolecko Canonu, jina uloha, GD) */
+static uint32_t qm_sig(void)   /* change => redraw (Canon wheel, another task, GD) */
 {
     uint32_t h = (uint32_t)qm_y0() * 512u + (uint32_t)qm_yb(qm_hbd ? qm_hbd : 27);
     h = h * 31u + (uint32_t)lens_info.raw_iso; h = h * 31u + (uint32_t)lens_info.raw_shutter; h = h * 31u + (uint32_t)lens_info.raw_aperture;
@@ -645,7 +654,7 @@ static uint32_t qm_sig(void)   /* zmena ⇒ prekreslit (kolecko Canonu, jina ulo
     h = h * 31u + (uint32_t)(qm_api() ? crop_qm_get() : -1);
     h = h * 31u + (uint32_t)(&crop_qm_diso ? crop_qm_diso(-1) : -1);
     h = h * 31u + (uint32_t)qm_bits_ui();
-    for (int it = QI_GD; it <= QI_CROP; it++) h = h * 3u + (uint32_t)(qm_ovl_get(it) + 1);   /* QM4: overlaye zmenene jinde (ML menu, KEY5) */
+    for (int it = QI_GD; it <= QI_CROP; it++) h = h * 3u + (uint32_t)(qm_ovl_get(it) + 1);   /* overlays changed elsewhere (ML menu, button shortcuts) */
     if (qm_item == QI_TV) h = h * 31u + (uint32_t)get_current_shutter_reciprocal_x1000();
     return h;
 }
@@ -654,11 +663,11 @@ static void qm_close(int why, int redraw_after)
     if (!qm_open) return;
     qm_open = 0; qm_want = 0; qm_lost_t = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u;
     if ((unsigned)why < QC_N) qm_nclose[why]++;
-    if (why == QC_MODE && qm_last_ret > 0) qm_drawn = 0;   /* restart LV: „Applying“ (cm_ov_stop) uz BMP vycistil */
+    if (why == QC_MODE && qm_last_ret > 0) qm_drawn = 0;   /* LV restart: "Applying" (cm_ov_stop) has already cleared the BMP */
     else {
         const int was = qm_drawn;
         qm_erase();
-        if (was && redraw_after && !RECORDING && !gui_menu_shown()) redraw();   /* cropmarks / lvinfo pod sloupcem zpet (jako KEY4 toast) */
+        if (was && redraw_after && !RECORDING && !gui_menu_shown()) redraw();   /* cropmarks / lvinfo under the column come back (like the button-shortcut toast) */
     }
     qm_log(why == QC_RATE ? "zavreno rate" : why == QC_MENU ? "zavreno menu" : why == QC_PLAY ? "zavreno play" : why == QC_Q ? "zavreno q" : why == QC_INFO ? "zavreno info"
            : why == QC_REC ? "zavreno rec" : why == QC_LOST ? "zavreno lost" : why == QC_MODE ? "zavreno mode" : "zavreno cfg");
@@ -669,14 +678,14 @@ static void qm_try_open(void)
     qm_open = 1; qm_nopen++; qm_dirty = 1; qm_drawn = 0; qm_lost_t = 0; qm_chk_t = 0; qm_cov = 0;
     qm_rows();
     qm_arow = qm_api() ? crop_qm_get() : -1;
-    qm_prow = qm_arow >= 0 ? qm_arow : (qm_api() ? crop_qm_modrow(1) : -1);   /* Crop mood OFF ⇒ nabidnout ulozeny 1x3 */
+    qm_prow = qm_arow >= 0 ? qm_arow : (qm_api() ? crop_qm_modrow(1) : -1);   /* Crop mood OFF => offer the saved 1x3 */
     if (qm_prow >= qr_n) qm_prow = qr_n ? 0 : -1;
     if (qm_prow >= 0) snprintf(qm_want_ar, sizeof(qm_want_ar), "%s", qr_ar[qm_prow]);
-    qm_fps_want = 0; qm_pfk_fix();   /* QM6 */
+    qm_fps_want = 0; qm_pfk_fix();
     qm_sig_last = qm_sig();
 }
 static void qm_pick2(int d);
-static void qm_pick(int d)   /* QM6: obal — po zmene radku prepocitat nepotvrzenou volbu Frame rate */
+static void qm_pick(int d)   /* wrapper: after a row change recompute the unconfirmed Frame rate choice */
 {
     if (qm_item == QI_FR) {
         const int n = qm_api() && qm_prow >= 0 ? crop_qm_fps(qm_prow, -1) : 0;
@@ -688,7 +697,7 @@ static void qm_pick(int d)   /* QM6: obal — po zmene radku prepocitat nepotvrz
     qm_pick2(d);
     qm_pfk_fix();
 }
-static void qm_pick2(int d)   /* ◀▶ na Mode / Resolution / Aspect: jen vyber (zlute), config a LV beze zmeny do SET */
+static void qm_pick2(int d)   /* LEFT/RIGHT on Mode / Resolution / Aspect: selection only (yellow), config and LV unchanged until SET */
 {
     if (qm_prow < 0 || qm_prow >= qr_n) return;
     int ix[QL_MAX], n, k;
@@ -698,7 +707,7 @@ static void qm_pick2(int d)   /* ◀▶ na Mode / Resolution / Aspect: jen vyber
         for (int t = 1; t <= 3; t++) {
             const int m = qm_modes[(cur + d * t + 9) % 3];
             if (!qm_mode_ok(m)) continue;
-            const int r = (m == (qm_arow >= 0 ? qr_m[qm_arow] : -1)) ? qm_arow : crop_qm_modrow(m);   /* jako menu: rezim si drzi svuj preset */
+            const int r = (m == (qm_arow >= 0 ? qr_m[qm_arow] : -1)) ? qm_arow : crop_qm_modrow(m);   /* like the menu: each mode keeps its own preset */
             qm_prow = (r >= 0 && r < qr_n) ? r : qm_find(m, qr_res[qm_prow], 0) >= 0 ? qm_find(m, qr_res[qm_prow], 0) : qm_prow;
             break;
         }
@@ -721,33 +730,33 @@ static void qm_pick2(int d)   /* ◀▶ na Mode / Resolution / Aspect: jen vyber
     qm_prow = ix[(k + d + n) % n];
     snprintf(qm_want_ar, sizeof(qm_want_ar), "%s", qr_ar[qm_prow]);
 }
-static void qm_value(int d)   /* ◀▶: Mode/Res/Aspect jen vyber, ostatni aplikuje hned (props jen tady v uloze, pravidlo 4) */
+static void qm_value(int d)   /* LEFT/RIGHT: Mode/Res/Aspect only select, the rest applies at once (props only here in the task, never in the GUI hook) */
 {
     switch (qm_item) {
         case QI_MODE: case QI_RES: case QI_AR: case QI_FR: qm_pick(d); break;
-        case QI_AV:   aperture_toggle((void*)-1, d); break;   /* bez elektronickeho objektivu se vrati hned (lens_exists / raw_aperture 0) */
+        case QI_AV:   aperture_toggle((void*)-1, d); break;   /* returns at once without an electronic lens (lens_exists / raw_aperture 0) */
         case QI_TV:   shutter_toggle((void*)-1, d); break;
         case QI_ISO:  qm_iso_step(d); break;
         case QI_WB:   kelvin_toggle((void*)-1, d); break;
         case QI_DISO: { const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1; if (k >= 0) { crop_qm_diso((k + d + 4) % 4); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
         case QI_BITS: { const int u = qm_bits_ui(); if (u >= 0 && &crop_mood_bitset) { crop_mood_bitset(qm_b_ui2cfg[(u + d + 5) % 5]); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
-        case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: if (qm_ovl_get(qm_item) >= 0) { qm_ovl_toggle(qm_item); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break;   /* QM4: magic.cfg */
+        case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: if (qm_ovl_get(qm_item) >= 0) { qm_ovl_toggle(qm_item); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break;   /* saved to magic.cfg */
     }
     qm_nchg[qm_item]++; qm_dirty = 1;
 }
-static void qm_apply(void)   /* SET: nepotvrzeny Mode/Resolution/Aspect ⇒ crop_rec (prekryv „Applying“, 1 restart LV), pak zavrit; jinak nic */
+static void qm_apply(void)   /* SET: unconfirmed Mode/Resolution/Aspect => crop_rec ("Applying" overlay, 1 LV restart), then close; otherwise nothing */
 {
     if (!qm_api() || qm_prow < 0) return;
     qm_arow = crop_qm_get();
     if (qm_prow == qm_arow && !qm_pend(QI_FR)) { qm_nset0++; return; }
     qm_nset++;
     const uint32_t t0 = (uint32_t)get_ms_clock();
-    const int r = crop_qm_set2(qm_prow, qm_pfk);   /* QM6: radek + Frame rate jednim restartem */
+    const int r = crop_qm_set2(qm_prow, qm_pfk);   /* row + Frame rate in one restart */
     qm_last_row = qm_prow; qm_last_ret = r; qm_last_ms = (int)((uint32_t)get_ms_clock() - t0);
     if (r > 0) qm_napply++; else if (r == 0) qm_napply0++; else qm_napplyerr++;
-    if (r >= 0) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }   /* QM2: config Crop mood + mlv_lite zmenen ⇒ ulozit (ui_qm_cfg_tick) */
-    if (r > 0) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; qm_close(QC_MODE, 0); }   /* BMP vycistil „Applying“ (cm_ov_stop + redraw) */
-    else if (r == 0) qm_close(QC_MODE, 1);                                             /* bez restartu (jen volby mlv_lite): smazat + prekreslit */
+    if (r >= 0) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }   /* Crop mood + mlv_lite config changed => save (ui_qm_cfg_tick) */
+    if (r > 0) { if (ui_dl) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; } qm_close(QC_MODE, 0); }   /* health check = log line only (kit) */   /* "Applying" cleared the BMP (cm_ov_stop + redraw) */
+    else if (r == 0) qm_close(QC_MODE, 1);                                             /* no restart (mlv_lite options only): erase + redraw */
     else { qm_dirty = 1; qm_log("mode nelze"); }
 }
 static void qm_do(int k)
@@ -765,27 +774,31 @@ static void qm_do(int k)
         case QK_SET:   if (qm_open) qm_apply(); break;
     }
 }
-/* QM2 — PRICINA neulozeni [K] (FX478: 4.1K z QM1 po vypnuti zpet 5.7K): lvfix FX94 (lvfix.c ~9698–9701, fx_pwr_nofs 1) pri 1. udalosti vypinace nastavi
- * config_autosave = 0 ⇒ config_save_at_shutdown (config.c 932–941, vola tasks.c ml_shutdown pri PROP_TERMINATE_SHUT_REQ) neulozi nic (zamerne: FIO pri SHUT_REQ
- * = dioda). Config modulu (crop.cm_*, crop.bitdepth, crop.diso_*, isoless.hdr, raw.res_x / raw.aspect.ratio mlv_lite) se tedy uklada JEN v menu_task po zavreni
- * ML menu, kdyz menu_entry_select nastavil config_dirty (menu.c 4456, 5605–5612: config_autosave && config_dirty && NOT_RECORDING && !ml_shutdown_requested
- * ⇒ config_save()). QM1 menilo config mimo menu ⇒ config_dirty 0 ⇒ nikdy ulozeno. Oprava: po zmene configu z QM tataz config_save() (config_dirty je static
- * v menu.c), za tychz podminek + fio_ok lvfix + ne po vypinaci, 1,5 s po posledni zmene a jen se zavrenym QM a ML menu. Canon props (ISO, cas, clona, WB) uklada Canon. */
+/* Why the Quick menu saves the config itself: at the first power-switch event lvfix sets config_autosave = 0, so
+ * config_save_at_shutdown (config.c, called by ml_shutdown in tasks.c on PROP_TERMINATE_SHUT_REQ) saves nothing (on purpose:
+ * file I/O during SHUT_REQ leaves the card LED on and hangs the camera). Module config (crop.cm_*, crop.bitdepth, crop.diso_*,
+ * isoless.hdr, raw.res_x / raw.aspect.ratio of mlv_lite) is therefore saved ONLY by menu_task after the ML menu closes, when
+ * menu_entry_select has set config_dirty (menu.c: config_autosave && config_dirty && NOT_RECORDING && !ml_shutdown_requested
+ * => config_save()). Changes made from the Quick menu bypass the ML menu, config_dirty stays 0 and they were never saved
+ * (observed: 4.1K chosen here came back as 5.7K after a power cycle). Fix: after a config change call the same config_save()
+ * (config_dirty is static in menu.c) under the same conditions + lvfix fio_ok + not after the power switch, 1.5 s after the
+ * last change and only with both the Quick menu and the ML menu closed. Canon props (ISO, shutter, aperture, WB) are saved by Canon. */
 static void ui_qm_cfg_tick(uint32_t now)
 {
     if (!qm_cfg_dirty || qm_open || now - qm_cfg_t < 1500u) return;
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (!config_autosave || RECORDING || gui_menu_shown() || ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev) || (lf && !lf->fio_ok())) {
-        qm_nsave_skip++; qm_cfg_t = now; return;       /* znovu za 1,5 s (po REC, po zavreni menu — tam uklada menu_task samo) */
+        qm_nsave_skip++; qm_cfg_t = now; return;       /* retry in 1.5 s (after REC; after the ML menu closes, menu_task saves by itself) */
     }
     const uint32_t t0 = (uint32_t)get_ms_clock();
     config_save();
     qm_cfg_dirty = 0; qm_nsave++; qm_save_ms = (int)((uint32_t)get_ms_clock() - t0);
     qm_log("config ulozen");
 }
-/* rb_tick (CBR_SHOOT_TASK; po vypinaci se nevola). on = volba Quick menu. */
-/* PROD1 (user 03.11.: prod pri chybe = crash log + 1 radek stopy): radek pro crash log jadra (debug.c save_crash_log cte ml_crash_trace).
- * Pripravuje se predem v ulohe ui (1× / 2 s, i za REC — jen RAM, zadny zapis), dva buffery na stridacku ⇒ jadro vzdy cte cely radek. */
+/* rb_tick (CBR_SHOOT_TASK; not called after the power switch). on = Quick menu option. */
+/* State line for the core crash log (debug.c save_crash_log reads ml_crash_trace): on an error the release writes the crash
+ * log plus this one line. Prepared in advance in the ui task (once per 2 s, also during REC -- RAM only, no card write); two
+ * buffers used alternately, so the core always reads a complete line. */
 extern const char * volatile ml_crash_trace __attribute__((weak));
 static char qm_trace[2][128];
 static void qm_trace_tick(uint32_t now)
@@ -804,7 +817,7 @@ static void qm_trace_tick(uint32_t now)
 }
 void ui_qm_tick(uint32_t now, int on)
 {
-    qm_trace_tick(now);   /* PROD1 */
+    qm_trace_tick(now);
     while (qm_qr != qm_qw) { const int k = qm_q[qm_qr & 15u]; qm_qr = qm_qr + 1; qm_do(k); }
     if (qm_hchk_t && now - qm_hchk_t >= 3000u) { qm_hchk_t = 0; qm_log("zdravi 3 s po aplikaci"); }
     if (qm_hchk2_t && now - qm_hchk2_t >= 8000u) { qm_hchk2_t = 0; qm_log("zdravi 8 s po aplikaci"); }
@@ -815,7 +828,7 @@ void ui_qm_tick(uint32_t now, int on)
     if (!lv || gui_menu_shown() || !is_movie_mode()) { qm_close(QC_LOST, 0); return; }
     if (!liveview_display_idle()) { if (!qm_lost_t) qm_lost_t = now | 1u; else if (now - qm_lost_t >= 400u) { qm_close(QC_LOST, 0); return; } }
     else qm_lost_t = 0;
-    if (qm_covered()) { if (!qm_cov) { qm_cov = 1; qm_ncov++; } qm_drawn = 0; return; }   /* kryt BMP smaze sam; po nem znovu cele */
+    if (qm_covered()) { if (!qm_cov) { qm_cov = 1; qm_ncov++; } qm_drawn = 0; return; }   /* the cover erases the BMP itself; draw everything again after it */
     if (qm_cov) { qm_cov = 0; qm_dirty = 1; }
     if (!qm_drawn) qm_dirty = 1;
     if (!qm_dirty && now - qm_chk_t >= 200u) {
@@ -831,7 +844,7 @@ int ui_qm_presets(void) { return qm_mn() > 0 ? qm_mn() : -1; }
 
 static void qm_log(const char *what)
 {
-    /* radek „qm1“ do UI.TXT formatuje a zapisuje debug kit (ui_dlog.h); bez kitu zadna prace */
+    /* the "qm1" line of UI.TXT is formatted and written by the debug kit (ui_dlog.h); no work without the kit */
     struct ui_dlog *const d = ui_dl;
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (!d || !lf || !d->ready()) return;

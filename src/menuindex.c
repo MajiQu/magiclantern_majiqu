@@ -11,7 +11,7 @@ static void menu_nav_help_open(void* priv, int delta)
     menu_help_go_to_label("Magic Lantern menu", 0);
 }
 
-/* KIB MNU2: About rovnou na stranu 1 (stranka verze z menuhelp.c) — bez ML/doc by menu_help_go_to_label ukazal „Help files not found“ */
+/* About goes straight to page 1 (the version page from menuhelp.c) - without ML/doc, menu_help_go_to_label would show "Help files not found" */
 static void menu_help_about(void* priv, int delta)
 {
     menu_help_go_to_page(1);

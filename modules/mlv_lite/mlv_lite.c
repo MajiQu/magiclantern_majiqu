@@ -76,6 +76,8 @@
 #include "../silent/lossless.h"
 #include "ml-cbr.h"
 #include "mlv_lite.h"
+#define MLVL_DIAG_IMPL
+#include "mlvl_diag.h"
 
 THREAD_ROLE(RawRecTask);            /* our raw recording task */
 THREAD_ROLE(ShootTask);             /* polling CBR */
@@ -141,16 +143,16 @@ extern int WEAK_FUNC(crop_presets) crop_preset_index;
 static int isoau = 0; /* coming from crop_rec.c */
 extern int WEAK_FUNC(isoau) isoauto;
 
-/* BPP1 (16.10.2026, research_2026_10_16_bitdepth): lvfix hlasi plnou sadu prepro FIRE 1x3 (plocha 37A70/37B8C/37AD0 + Hiv 08184 = cela vyska RAW)
- * ⇒ odbocka 0x12 (digitalni zisk) nese cely snimek i nad heuristikou 2080 r. (FX165 [M] tentyz mechanismus v x5) */
+/* lvfix reports the full prepro set for the full-scene 1x3 mode (area 37A70/37B8C/37AD0 + Hiv 08184 = full RAW height)
+ * => the 0x12 tap (digital gain) carries the whole frame even above the 2080-row heuristic (same mechanism measured in x5) */
 static int ldok0 = 0;
 extern int WEAK_FUNC(ldok0) lvfix_ld_ok;
 /* debug kit (lvdbg) hook: raw detection needed retries or failed (ok, attempts, start ms); 0 = nothing (release) */
 void (*mlvl_rawdet_hook)(int ok, int tries, int t0_ms) = 0;
-/* BPP1: 1x1 Crop mood (crop_rec) ⇒ fullsize_buffers[0] vzdy pro 14 b — lvfix O4 (RAW2) do nej slurpuje mimo REC v 14 b i pri formatu 12/10 b */
+/* 1x1 Crop mood (crop_rec) => fullsize_buffers[0] always sized for 14 bit - lvfix slurps RAW into it outside REC in 14 bit even with the 12/10-bit format */
 static int cmnr0 = 0;
 extern int WEAK_FUNC(cmnr0) crop_cm_norec;
-/* BPP1: Crop mood 3x3 „Bit depth“ (crop_rec bez presetu ⇒ analogove snizeni nejde) = digitalni zisk teto hloubky (8/9/10/12, 0 = beze zmeny) */
+/* Crop mood 3x3 "Bit depth" (crop_rec without a preset => no analog reduction) = digital gain to this depth (8/9/10/12, 0 = unchanged) */
 static int cmld0 = 0;
 extern int WEAK_FUNC(cmld0) crop_cm_ldbits;
 
@@ -159,12 +161,13 @@ static CONFIG_INT("raw.killgd", kill_gd, 0);
 
 /* Card spanning */
 static CONFIG_INT("raw.card_spanning", card_spanning, 0);
-/* SDR1 (user 07.11.: „obcas se spusti REC jen na CF i pres spanning; dalsi REC jede normalne“ — FX541 klip 5): Require SD card = SD vlakno zalozi
- * svuj chunk (.M00 + hlavicka) jeste pred startem zaznamu a vlakno 0 na nej ceka (max 2 s); SD nepripravena ⇒ REC se nespusti (nic na kartach) + hlaska */
+/* Require SD card: with card spanning the SD writer thread creates its chunk (.M00 + header) before recording starts and
+ * thread 0 waits for it (max 2 s). Without this a recording could occasionally start on CF only. SD not ready => REC does
+ * not start (nothing is written to either card) + message. */
 static CONFIG_INT("raw.sd_require", sd_require, 0);
-static volatile int sd_go = 0;      /* SDR1: vlakno 0 ma hlavicky ⇒ SD vlakno smi zalozit chunk (1), zruseno (-1) */
-static volatile int sd_ready = 0;   /* SDR1: SD vlakno: 0 ceka, 1 chunk + hlavicka OK, -1 selhalo / zapisovac nevytvoren */
-int sd_require_cfg(void) { return sd_require; }   /* SDR1: lvfix SDW1 log (efektivni volba) */
+static volatile int sd_go = 0;      /* thread 0 has written the headers => the SD thread may create its chunk (1), cancelled (-1) */
+static volatile int sd_ready = 0;   /* SD thread: 0 waiting, 1 chunk + header OK, -1 failed / writer not created */
+int sd_require_cfg(void) { return sd_require; }   /* effective setting, for the lvfix log */
 #define MAX_WRITER_THREADS 2
 
 /* Preferred card */
@@ -194,9 +197,9 @@ static CONFIG_INT("raw.dolly", dolly_mode, 0);
 static CONFIG_INT("raw.movie_restart", movie_restart, 0);
 static CONFIG_INT("raw.CropRecPreview", prevmode, 1);
 
-/* MOD1 (user 28.10.: puvodni nahled a prehravac „v buildu nechat, jen vypnout“; research_2026_10_28_vecer R7: v 100 sezenich GD1 hradlo zachytilo
- * 100 % volani raw_rec_should_preview, Framing/Frozen 0 ⇒ ve vsech nasich rezimech se nepouzije): 0 = polozky Preview / Crop rec preview /
- * Framed preview / Playback v menu RAW video skryte; 1 = jako upstream. Hodnoty z konfigurace se nemeni. */
+/* 0 = the upstream Preview / Crop rec preview / Framed preview / Playback items of the RAW video menu are hidden: in all our
+ * modes the preview comes from lvfix and the Framing/Frozen paths of raw_rec_should_preview are never used (measured).
+ * 1 = as upstream. The code stays in the build; config values are not changed. */
 #define MLVL_OLD_PREVIEW_MENU 0
 static CONFIG_INT("raw.preview", preview_mode, 2);
 #define PREVIEW_AUTO   (preview_mode == 0)
@@ -215,12 +218,12 @@ static CONFIG_INT("raw.framed-preview-statistics", framed_preview_statistics, FR
 static CONFIG_INT("raw.warm.up", warm_up, 0);
 static CONFIG_INT("raw.use.srm.memory", use_srm_memory, 1);
 static CONFIG_INT("raw.small.hacks", small_hacks, 1);
-static CONFIG_INT("raw.more.hacks", more_hacks, 2);   /* MH2 (user 16.11.: More hacks z vychozi ZAP) — lvface + aewb za REC pryc = zapis +11…+14 MiB/s [M]; ulozena jina hodnota v cfg ma prednost */
+static CONFIG_INT("raw.more.hacks", more_hacks, 2);   /* More hacks on by default: lvface + aewb off during REC = +11..+14 MiB/s write speed (measured); a value saved in the config wins */
 static CONFIG_INT("raw.one.more.hack", one_more_hack, 0);
 
 static CONFIG_INT("raw.h264.proxy", h264_proxy_menu, 0);
-static CONFIG_INT("raw.sync_beep", sync_beep, 0);   /* SB1 (10.11.2026): vychozi 0 — se zvukem OFF (Crop mood Sound) pipalo pri kazdem startu REC
-                                                        * (is_safe_to_beep: bez zvuku dovoleno); synchronizace s externim zvukem = RAW video > Sync beep */
+static CONFIG_INT("raw.sync_beep", sync_beep, 0);   /* default 0: with sound OFF (Crop mood Sound) it beeped at every REC start
+                                                        * (is_safe_to_beep allows a beep without audio); sync with external audio = RAW video > Sync beep */
 
 static CONFIG_INT("raw.output_format", output_format, 3);
 #define OUTPUT_14BIT_NATIVE 0
@@ -229,12 +232,12 @@ static CONFIG_INT("raw.output_format", output_format, 3);
 #define OUTPUT_14BIT_LOSSLESS 3
 #define OUTPUT_12BIT_LOSSLESS 4
 #define OUTPUT_AUTO_BIT_LOSSLESS 5
-#define OUTPUT_11BIT_LOSSLESS 6      /* BPP1: pevne 11/10/9/8 b lossless (6..9) = signal / 8 / 16 / 32 / 64 */
+#define OUTPUT_11BIT_LOSSLESS 6      /* fixed 11/10/9/8-bit lossless (6..9) = signal / 8 / 16 / 32 / 64 */
 #define OUTPUT_FORMAT_MAX 9
 #define OUTPUT_COMPRESSION (output_format>2)
 
 /* container BPP (variable for uncompressed, always 14 for lossless JPEG) */
-static const int bpp_container[] = { 14, 12, 10, 14, 14, 14, 14, 14, 14, 14 };   /* BPP1: + 8L (index 9) */
+static const int bpp_container[] = { 14, 12, 10, 14, 14, 14, 14, 14, 14, 14 };   /* + 8-bit lossless (index 9) */
 
 /* "fake" lower bit depths using digital gain (for lossless JPEG) */
 //static const int bpp_digi_gain[] = { 14, 14, 14, 14, 12, 11, 10,  9,  8 };
@@ -246,13 +249,13 @@ static int bpp_digital_gain()
 {
     if (crop_cm_ldbits >= 8 && crop_cm_ldbits <= 12 && output_format >= OUTPUT_14BIT_LOSSLESS)
     {
-        /* BPP1: Crop mood 3x3 Bit depth ma prednost pred 14-bit lossless / auto */
+        /* Crop mood 3x3 Bit depth takes precedence over 14-bit lossless / auto */
         return crop_cm_ldbits;
     }
 
     if (output_format >= OUTPUT_11BIT_LOSSLESS && output_format <= OUTPUT_FORMAT_MAX)
     {
-        /* BPP1: pevna hloubka 11/10/9/8 b */
+        /* fixed depth 11/10/9/8 bit */
         return 11 - (output_format - OUTPUT_11BIT_LOSSLESS);
     }
 
@@ -312,13 +315,13 @@ static int raw_digital_gain_ok()
 {
     if (bitdepth && crop_preset_index && output_format > OUTPUT_14BIT_LOSSLESS)
     {
-        /* BPP1: crop_rec Bit depth (analogove snizeni za REC) + digitalni zisk = dvoji snizeni, white level nesedi ⇒ jen analogove */
+        /* crop_rec Bit depth (analog reduction during REC) + digital gain = reduced twice, white level would not match => analog only */
         return 0;
     }
 
     if (output_format > OUTPUT_14BIT_LOSSLESS && lvfix_ld_ok && lv_dispsize == 1)
     {
-        /* BPP1: 1x3 FIRE — plocha prepro a Hiv na celou vysku RAW (lvfix pset) ⇒ odbocka 0x12 cela */
+        /* full-scene 1x3: prepro area and Hiv cover the full RAW height (lvfix preset) => the 0x12 tap carries the whole frame */
         return 1;
     }
 
@@ -384,16 +387,16 @@ static GUARDED_BY(GuiMainTask)  int frame_offset_delta_y = 0;
 
 static volatile int raw_recording_state = RAW_IDLE;
 
-/* 5D3 fix (05.10.2026): card spanning end of recording. The SD writer (thread 1) used to run the
+/* 5D3 fix: card spanning end of recording. The SD writer (thread 1) used to run the
  * main thread's finishing code too: when it finished AFTER thread 0 had already cleaned up, it
  * locked the UI again (gui_uilock EVERYTHING, never released) and left the state in RAW_FINISHING
  * forever => "Busy", REC cannot be stopped/started, camera cannot be turned off; a late INT_MIN to the
  * compression task also raced measure_compression_ratio (ASSERT RAW_IS_IDLE, shoot_task stuck).
  * Now only thread 0 owns the state/UI lock, and it waits for the SD writer before freeing buffers. */
 static volatile int sd_writer_busy = 0;
-/* RV1 (16.11.2026, revize C1): chyba zapisu SD vlakna (karta plna / zapis selhal) driv zahodila CELOU frontu a vlakno 1 skoncilo,
- * ale RAW_FINISHING nastavuje jen vlakno 0 (c04c63f0) ⇒ REC jel dal jen na CF s dirou 10–26 sn. a sloty zustaly FULL.
- * Ted: vlakno 1 frontu nechá, nastavi priznak a skonci tise; vlakno 0 klip ukonci (hlaska + pipnuti jako upstream) a frontu dozapise na CF. */
+/* SD thread write error (card full / write failed): dropping the WHOLE queue and ending thread 1 is not enough, because
+ * only thread 0 sets RAW_FINISHING => REC went on on CF only with a 10-26 frame gap and the slots stayed FULL.
+ * So thread 1 keeps the queue, sets a flag and exits quietly; thread 0 ends the clip (message + beep as upstream) and writes the rest of the queue to CF. */
 static volatile int sd_writer_failed = 0;
 
 #define RAW_IS_IDLE      (raw_recording_state == RAW_IDLE)
@@ -427,23 +430,23 @@ static GUARDED_BY(settings_sem) struct memSuite * shoot_mem_suite = 0;  /* memor
 static GUARDED_BY(settings_sem) struct memSuite * srm_mem_suite = 0;
 
 static GUARDED_BY(settings_sem) void * fullsize_buffers[2];         /* original image, before cropping, double-buffered */
-/* lvfix FX187 RAW2 (5D3 O4 3.3K): pasivni export fullsize_buffers[0] (mimo REC necinny) — lvfix v O4 a1 strida cil RAW slurpu mimo REC; mlv_lite beze zmeny chovani.
- * fs0 = 0 kdyz neexistuje nebo = raw_info.buffer (single buffering); gen++ pri kazde zmene. */
+/* Passive export of fullsize_buffers[0] (idle outside REC) for lvfix: in the 3.3K mode lvfix alternates the RAW slurp target outside REC;
+ * mlv_lite behaviour unchanged. fs0 = 0 when it does not exist or equals raw_info.buffer (single buffering); gen++ on every change. */
 volatile uint32_t mlvl_fs0 = 0, mlvl_fs0_sz = 0, mlvl_fs0_gen = 0;
-volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* lvfix FX193: pasivni export ramovani zaznamu (res_x/res_y, orez (skip_x + 7) & ~7 / skip_y & ~1) — kontrola presneho nahledu v logu */
-/* lvfix R0 (17.10., REC 1x1, pasivni): T_c = cas lossless komprese snimku [us] + velikost; [0..3] menu (mereni pomeru v pohotovosti) n/posledni/min/max,
- * [4..9] klip n/soucet/min/max/nad 41,7 ms/soucet kB, [10] mereni v menu vynechano (bezi nahled a1 lvfix = RD na read conn 1 jako TTL), [11] snimku klipu,
- * [12] buffer_full na konci, [13] posledni velikost B, [14] chyb komprese za REC. Nuluje se v PREPARING (krome menu). */
+volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* passive export of the recording framing (res_x/res_y, crop (skip_x + 7) & ~7 / skip_y & ~1) - lets lvfix log whether the preview matches exactly */
+/* lvfix telemetry (REC 1x1, passive): T_c = lossless compression time per frame [us] + size; [0..3] menu (ratio measurement in standby) n/last/min/max,
+ * [4..9] clip n/sum/min/max/over 41.7 ms/sum kB, [10] menu measurement skipped (lvfix a1 preview running = RD on read conn 1, same resource as TTL), [11] frames in clip,
+ * [12] buffer_full at the end, [13] last size B, [14] compression errors during REC. Reset in PREPARING (except menu). */
 volatile uint32_t mlvl_tc[16] = { 0 };
-/* lvfix MEM1 (23.10., FX328 [M]: po T2 bez pameti ⇒ REC bez slotu = prazdny klip + mlv_snd „fatal: no buffers“): [0] realloc_buffers, [1] z toho bez pameti,
- * [2] bity stavu (prev ^ cur) posledni realokace ze zmeny stavu, [3] uvolneni po REC, [4] uvolneni pri RAW vyp, [5] obnova bez pameti v klidu,
- * [6] REC bez bufferu ⇒ realokace pri startu, [7] REC odmitnut (ani pak pamet), [8]/[9] shoot/SRM MB pri poslednim startu REC, [10] ted drzi (1 shoot | 2 SRM — cte lvplay pri sve alokaci). Kumulativni od zapnuti. */
+/* lvfix telemetry (without memory a REC gets no slots = empty clip + mlv_snd "fatal: no buffers"): [0] realloc_buffers, [1] of which out of memory,
+ * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without memory,
+ * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
 volatile uint32_t mlvl_mem[11] = { 0 };
-/* SRM1 (17.11., user „5.8K REC dele drive, oprav to“; memory project_5_8K_REC_SRM_blok_ztracen_2026_11_17): pasivni recon — 5.8K REC dlouhy jen se SRM 78 MB
- * (2 bloky ⇒ 5. slot) [M 04.11. / fx646], jinak 39 MB; po OG1 („SRM 3 -> 2“) se mezi realokacemi blok ztraci. Kruh 6 udalosti × 6 slov: [0] pocet,
- * pak { t ms | duvod << 28 (1 alokace, 2 OG1, 3 start REC, 4 pred uvolnenim), pocet bloku SRM suite, adresa 1. a 2. bloku, raw_info.buffer, fullsize_buffers[0] }.
- * Jen RAM, zadne cteni HW, vypisuje lvdbg do LVR (debug kit). Chovani mlv_lite beze zmeny. */
-volatile uint32_t mlvl_srm[1 + 6 * 6] = { 0 };
+/* Passive recon of SRM blocks: 5.8K REC is long only with 78 MB of SRM
+ * (2 blocks => 5th slot), otherwise 39 MB; after og1_tick ("SRM 3 -> 2") a block can get lost between reallocs. Ring of 6 events x 6 words: [0] count,
+ * then { t ms | reason << 28 (1 allocation, 2 og1_tick, 3 REC start, 4 before release), number of SRM suite blocks, address of block 1 and 2, raw_info.buffer, fullsize_buffers[0] }.
+ * RAM only, no HW reads, printed by lvdbg (debug kit). mlv_lite behaviour unchanged. */
+static volatile uint32_t mlvl_srm[1 + 6 * 6] = { 0 };
 static void srm1_rec(uint32_t why)
 {
     uint32_t n = 0, a0 = 0, a1 = 0;
@@ -454,39 +457,39 @@ static void srm1_rec(uint32_t why)
     mlvl_srm[o + 4] = (uint32_t)raw_info.buffer; mlvl_srm[o + 5] = (uint32_t)fullsize_buffers[0];
     mlvl_srm[0]++;
 }
-/* lvfix RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready): stav pro zamek REC po klipu v lvfix (REC_READY), JEN CTENI — chovani mlv_lite beze zmeny.
- * Bity: 0–2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD zapisovac (spanning) bezi (po 30s timeoutu konce klipu
- * i po STOPPED), 16 Movie Restart ceka, 32 realokace pameti ceka (polling ShootTask — REC driv = MEM1 + 2. realokace v PREPARING, R1), 64 pamet drzi (shoot | SRM). */
-static volatile int mlvl_rlc = 0;   /* kopie `realloc` z raw_rec_polling_cbr (jen pro export) */
+/* State for the lvfix REC lock after a clip (REC_READY), READ ONLY - mlv_lite behaviour unchanged.
+ * Bits: 0-2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD writer (spanning) running (after the 30 s end-of-clip timeout
+ * also after STOPPED), 16 Movie Restart pending, 32 memory realloc pending (polling in ShootTask - REC earlier = realloc at start + 2nd realloc in PREPARING), 64 memory held (shoot | SRM). */
+static volatile int mlvl_rlc = 0;   /* copy of `realloc` from raw_rec_polling_cbr (export only) */
 int mlvl_rec_state(void)
 {
     return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0);
 }
-/* lvfix OG1 (29.10., dev/og2 — memory research_2026_10_29_open_gate/SYNTEZA.md §4 + OG2_PLAN_NAHLED_ZA_REC.md): [0] pokusu, [1] z toho RAW buffer ziskan,
- * [2] raw_info.buffer po pokusu, [3] RAW pozadavek B (w·h·14/8 ze stinu 6800/6804), [4] SRM bufferu mlv_lite pred, [5] po, [6] ms posledniho pokusu (kumulativni od zapnuti) */
+/* og1_tick (RAW buffer for modes larger than the default buffer): [0] attempts, [1] of which RAW buffer obtained,
+ * [2] raw_info.buffer after the attempt, [3] RAW request B (w*h*14/8 from shadow 6800/6804), [4] mlv_lite SRM buffers before, [5] after, [6] ms of the last attempt (cumulative since power-on) */
 volatile uint32_t mlvl_og1[7] = { 0 };
-/* SRM2 (17.11., [K src/exmem.c srm_alloc_internal + M SRM1 FX655]): jadro si od Canonu vezme vsechny bloky SRM a 1. UVOLNI; znovu ho pouzije (use-after-free)
- * JEN kdyz je prave alokovana cela shoot pamet (shoot_full_suite), jinak ho zahodi. V 5.8K / 5.7K 1.53 si RAW buffer (raw.c fio_malloc = 1 blok SRM) SRM
- * alokuje sam — pri startu LV nebo po uvolneni pameti mlv_lite po REC (shoot nikdo nedrzi) ⇒ zbudou 2 bloky: RAW 1 + mlv_lite 1 ⇒ 4 sloty ⇒ REC 5.8K 10–13 sn.
- * [M 7 klipu 17.11.]. Kdyz SRM alokuje mlv_lite s celou shoot pameti (OG1 3 -> 2), ma mlv_lite 2 ⇒ 5 slotu ⇒ 153 / 154 sn. [M 04.11. / fx646].
- * Oprava: tyz postup jako OG1 (uvolnit SRM mlv_lite, RAW release + request, SRM znovu) i kdyz RAW buffer UZ je, ale mlv_lite drzi < 2 bloky a drzi celou shoot
- * pamet; 1× za alokaci mlv_lite (mlvl_mem[0]), strop 8 za zapnuti. [0] pokusu, [1] bloku SRM mlv_lite po poslednim. */
-volatile uint32_t mlvl_og1b[2] = { 0 };
-/* SLOT1 (17.11., FX662 [M]: 5.8K spatny klip = komprese zdrava (115 ms, nikdy nevisi), ale vsync po ~3 snimcich nenajde volny slot ⇒ buffer_full):
- * pasivni snimek slotu (jen cteni RAM ve vsync) — mlvl_sl[0] pri 1. snimku klipu (pred vyberem slotu), mlvl_sl[1] pri 1. selhani vyberu slotu.
- * slovo slotu = stav (4 b: 0 FREE 1 RESERVED 2 CAPTURING 3 LOCKED 4 FULL 5 WRITING 6 META) | velikost v 64 KiB << 4 (12 b) | (ptr >> 16) << 16; 0xFFFFFFFF = slot neni.
- * [16] total_slot_count, [17] valid_slot_count, [18] capture_slot. mlvl_vs: [0] vsync za REC, [1] snimku odeslano kompresi, [2] navrat buffer_full,
- * [3] nastaveni neplatne (FINISHING), [4] bez slotu, [5] frame_count pri 1. selhani (0..5 za klip); [6] SLOT2 slot 0 vracen po mereni v menu (od zapnuti). */
+/* The core (src/exmem.c srm_alloc_internal) takes all SRM blocks from Canon and FREES the 1st one; it reuses it (use-after-free)
+ * ONLY when the whole shoot memory is allocated at that moment (shoot_full_suite), otherwise it drops it. In 5.8K / 5.7K 1.53 the RAW buffer (raw.c fio_malloc = 1 SRM block)
+ * allocates SRM by itself - at LV start or after mlv_lite released its memory after REC (nobody holds shoot) => 2 blocks remain: RAW 1 + mlv_lite 1 => 4 slots => 5.8K REC 10-13 frames
+ * (measured). When mlv_lite allocates SRM while holding the whole shoot memory (og1_tick 3 -> 2), mlv_lite gets 2 => 5 slots => 153 / 154 frames (measured).
+ * Fix: same procedure as og1_tick (free mlv_lite SRM, RAW release + request, SRM again) also when the RAW buffer ALREADY exists, but mlv_lite holds < 2 blocks and holds the whole shoot
+ * memory; once per mlv_lite allocation (mlvl_mem[0]), at most 8 per power-on. [0] attempts, [1] mlv_lite SRM blocks after the last one. */
+static volatile uint32_t mlvl_og1b[2] = { 0 };
+/* 5.8K short clips: compression is healthy (115 ms, never stuck), but after ~3 frames vsync finds no free slot => buffer_full (measured).
+ * Passive slot snapshot (RAM reads only, in vsync) - mlvl_sl[0] at the 1st frame of the clip (before slot selection), mlvl_sl[1] at the 1st slot selection failure.
+ * slot word = state (4 b: 0 FREE 1 RESERVED 2 CAPTURING 3 LOCKED 4 FULL 5 WRITING 6 META) | size in 64 KiB << 4 (12 b) | (ptr >> 16) << 16; 0xFFFFFFFF = no slot.
+ * [16] total_slot_count, [17] valid_slot_count, [18] capture_slot. mlvl_vs: [0] vsync during REC, [1] frames sent to compression, [2] buffer_full returns,
+ * [3] invalid settings (FINISHING), [4] no slot, [5] frame_count at the 1st failure (0..5 per clip); [6] slot 0 returned after the menu measurement (since power-on). */
 #define SL1_N 16
-volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
-volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] SND2: klipu 5.8K bez zvuku (od zapnuti) */
-volatile uint32_t mlvl_fb1x = 0;   /* FB1X: free_buffers s RAW bufferem jinym nez fullsize_buffers[1] (driv ASSERT) — lvdbg radek SRM1 */
-/* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
-volatile uint32_t mlvl_blk[3] = { 0 };
-/* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
- * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white zapsany do RAWI (v BPP), [4] output_format */
+static volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
+static volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] 5.8K clips without sound (since power-on) */
+static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer other than fullsize_buffers[1] (used to ASSERT) - lvdbg line SRM1 */
+/* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
+static volatile uint32_t mlvl_blk[3] = { 0 };
+/* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
+ * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white written to RAWI (in BPP), [4] output_format */
 volatile uint32_t mlvl_bits[5] = { 0 };
-#define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D a novejsi maji pevnou cernou) */
+#define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D and newer have a fixed black level) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
     if (RAW_IS_IDLE) { mlvl_tc[0]++; mlvl_tc[1] = us; if (!mlvl_tc[2] || us < mlvl_tc[2]) mlvl_tc[2] = us; if (us > mlvl_tc[3]) mlvl_tc[3] = us; mlvl_tc[13] = sz > 0 ? (uint32_t)sz : 0; return; }
@@ -494,67 +497,66 @@ static void mlvl_tc_note(uint32_t us, int sz)
     mlvl_tc[4]++; mlvl_tc[5] += us; if (!mlvl_tc[6] || us < mlvl_tc[6]) mlvl_tc[6] = us; if (us > mlvl_tc[7]) mlvl_tc[7] = us; if (us > 41708u) mlvl_tc[8]++;
     if (sz > 0) { mlvl_tc[9] += (uint32_t)sz >> 10; mlvl_tc[13] = (uint32_t)sz; }
 }
-/* lvfix R0: REC 1x1 zapisuje na CF (samotnou, nebo spanning CF+SD — user 17.10.), NE jen na SD? (logika get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
+/* lvfix: does REC 1x1 write to CF (alone, or CF+SD spanning), NOT to SD only? (logic of get_cf_dcim_dir; variables only, no FIO - called from a key handler) */
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
-extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec FX243/FX244: radku cteni mene DOLE navic (3.3K / 3.5K Full REC), 0 = beze zmeny */
-extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
-extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer mimo REC neuplny (FIRE 1x3) ⇒ autodetekce cerne z nej neplatna */
-/* FX299 GD1 (memory research_2026_10_22_release/GD_ON_NAVRH.md): Global Draw ON = nas HW nahled lvfix + ML overlaye. lvfix_native_preview != 0 ⇒ zadny Framing
- * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
+extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec: extra readout rows removed at the BOTTOM (3.3K / 3.5K Full REC), 0 = unchanged */
+extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix: the a1 preview is running (RD from RAM on read conn 1) */
+extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix: RAW buffer incomplete outside REC (full-scene 1x3) => black level autodetection from it is invalid */
+/* Global Draw ON = our lvfix HW preview + ML overlays. lvfix_native_preview != 0 => no Framing
+ * (CPU preview = lag), overlays off during REC (only with GD in menu), no Frozen LV; lvfix_gd_rect = recording rectangle on the LCD for ML cropmarks. Without lvfix (WEAK) = original behaviour. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
 extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
-extern WEAK_FUNC(ret_0) void kib_crop_rect_is_image(int on);   /* jadro BAR1 (24.11.): obdelnik = nas nahled ⇒ mimo nej cropmarks nic nekresli */
-extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
-extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* crop_rec FX684: rozliseni zaznamu zvoleneho Crop mood, dokud ho zive LV neukaze */
-/* FX683 / FX684 (user: „rozliseni v RAW video se meni az po chvili / az po vstupu do LV a zpet; at se meni pokazde, co uzivatel potvrdi“): zive raw_info
- * pod menu jeste neni rezim zaznamu — 5.8K / 5.7K 1.53 bez RAW bufferu (vznika az OG1, ~1–2,5 s [M FX682]), 1x1 po potvrzeni v menu v x1 (x5 az po zavreni menu)
- * ⇒ menu ukaze rozliseni ZAZNAMU zvoleneho rezimu z crop_rec. Jen ZOBRAZENI; nastaveni, buffery a zaznam pocita mlv_lite dal z raw_info. 1 = prevzato z crop_rec. */
+extern WEAK_FUNC(ret_0) void kib_crop_rect_is_image(int on);   /* core: the rectangle is our preview => cropmarks draw nothing outside it */
+extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix: length of the RD ANAM read from the start of the RAW buffer (setup_buffers: zeroed reserve after the frame) */
+extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* crop_rec: recording resolution of the selected Crop mood, until the live LV shows it */
+/* The live raw_info under the menu does not reflect the recording mode yet - 5.8K / 5.7K 1.53 has no RAW buffer (it is created only by og1_tick,
+ * ~1-2.5 s, measured), 1x1 after confirming in the menu in x1 (x5 only after the menu is closed) => the RAW video resolution would update late.
+ * So the menu shows the RECORDING resolution of the selected mode from crop_rec. DISPLAY only; settings, buffers and recording still use raw_info. 1 = taken from crop_rec. */
 static int menu_res(int *w, int *h) { *w = res_x; *h = res_y; return crop_mood_rec_res(w, h, raw_info.buffer ? 1 : 0); }
 extern int get_global_draw_setting(void);
-volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
-static const int gd1_kill = 1;   /* FX299 (UK24 konstanta; 0 bylo = overlaye za REC jako FX298, kill_gd jen z menu) */
-extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix FX446: mereni TTL vs STOP (jen cteni promennych, task) */
+static volatile uint32_t mlvl_gd[6] = { 0 };   /* for the lvfix log: [0] should_preview queries, [1] returned 0 by the gate, [2] Framing drawn, [3] cropmarks from lvfix, [4] GD killed during REC, [5] Frozen LV skipped */
+static const int gd1_kill = 1;   /* overlays off during REC (0 = overlays stay during REC, kill_gd only from the menu) */
+extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix: TTL vs STOP timing measurement (variable reads only, task context) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
-extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix FS5: klip REC s nahledem (politika lvfix) ⇒ po TTL_Start prioritu nevracet */
-extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix FX321: priorita compress_task od cekani na RD do TTL_Start (0 = beze zmeny) */
-extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
-/* lvfix C1 (FX227) sonda konfliktu read conn 1 (mlvl_c1_probe / mlvl_c1 / zprava MLVL_C1_MSG) odstranena UK6 11.11. — zmereno FX227 [M], lvfix c1_on 0 od FX228. */
-volatile uint32_t mlvl_a38[16] = { 0 };
-volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6 MB, Centre po ~12 MB): per vlakno [0..3] zapisu s 1/2/3/4+ snimky, [4..7] kB, [8..11] ms ve FIO,
-                                               * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
-volatile uint32_t mlvl_sdw[7] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
-                                         * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1, [6] RV1 zapis SD selhal za REC — jen RAM */
-volatile uint32_t mlvl_wbusy[2] = { 0 };   /* RB1 (15.11.): write_frames prave bezi (0 = CF, 1 = SD pri spanning) — lvfix STOP hak, „REC dan“ [B §5.4] */
-volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
-/* BUF1 (12.11.2026, memory research_2026_11_12_delka_rec/SYNTEZA.md §5 + SIM_BUF1.md): rozvrzeni slotu pro KOMPRIMOVANY vystup. Delka REC = C / deficit,
- * C = co se vejde do bufferu [M 3.3K 16:9: 119–141 MiB = ~26 sn. z 280 MB]: ocas chunku (< max_frame_size) lezel ladem a skupina se delila na 32 MiB mezerou 64 B.
- * BUF1: skupina = cely chunk (strop jednoho zapisu 0xFFFE*512 B hlida zapisovac) + ocas do 1. rezervovaneho slotu skupiny, dalsi rezervovane za nim s nulovou
- * velikosti (= invariant, ktery uz vytvari free_slot) ⇒ shrink_slot ocas pripoji a z ocasu + uspory komprese vznikne dalsi volny slot.
- * BUF1 vzdy pri OUTPUT_COMPRESSION (bez komprese puvodni rozvrzeni ML); paka mlvl_buf1 (FX603–FX605 ABAB po klipech) ⇒ konstanta v UK14. */
-/* BUF1 pasivne (jen RAM): [0] BUF1 v rozvrzeni posledni stavby, [1] 1 (driv paka) | small_hacks << 8 | more_hacks << 16 (readback pri initu a stavbe),
- * [2] klipu (PREPARING) od zapnuti, [3] volnych slotu pri stavbe, [4] KiB ve volnych slotech, [5] ocasy vyuzite KiB, [6] ocasy nevyuzite KiB (vc. chunku < slot),
- * [7] chunku, [8..15] velikosti chunku KiB (2 na slovo: lo sudy, hi lichy; prvnich 16), [16] snimku ve fronte pri konci REC, [17] KiB v bufferu pri konci REC
- * (sloty CAPTURING/FULL/WRITING), [18] min. volnych slotu za klip (0xFFFFFFFF = nemereno), [19]/[20] max. doba jednoho zapisu CF / SD ms,
- * [21] max. komprimovany snimek B, [22] zapisu > 0xFFFE*512 B (musi 0), [23] skupin ukoncenych stropem 0xFFFE*512 B, [24] max_frame_size B. [16..23] nuluje PREPARING. */
-volatile uint32_t mlvl_bst[25] = { 0 };
-/* MHC2 (FX703, 19.11.2026; memory project_err70_FX702_MHC1_vysledek_2026_11_19.md): ukonceni lvface pri startu REC (More hacks >= 1, 5D3 1.2.3)
- * Canonovou cestou (COM_ACT 0xC do fronty LVFACE) — jen read-only citace pro lvdbg: [0] post OK, [1] post chyba (fronta plna ⇒ lvface za REC bezi
- * nativne jako s More hacks 0), [2] bez platneho objektu LVFACE (nic se nevola). Nuluje jen zapnuti. */
-volatile uint32_t mlvl_lvf[3] = { 0 };
-/* AWS2 (FX706, 19.11.2026; memory project_rec_cpu_uvolneni_TK2_2026_11_19.md, research_2026_11_16_nativni_ulohy/A §4, §7): suspend AEWB pri startu REC (More hacks 2,
- * 5D3 1.2.3) Canonovou cestou jako member cb AEWB FF0FFBF0: TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354) ⇒ aewbLvComAct 0xC (WriteMovieGeroData
- * = pole v RAM, ResetFaceAEL = priznaky AEL) → IN 5 → aewbSuspend se spravnym ctx → st9 [R FF240B94]; poradi Canonova multicastu (AEWB clen 3 PRED LVFACE clen 4).
- * Nahrazuje upstream primy aewbSuspend FF23FF10 s ctx MEM(0x25F94) = objekt lvface („Invalid Handle“, ucinna jen odregistrace tiku AEWB; stav „ctx“ 2/10 by zapsal 0
- * do lvface +0x28 a tik nechal) [R]. [M FX705 ABAB 24 + 24 REC]: st9 24/24 hned po postu i za REC, CPU beze zmeny (353 vs 352 promile), AeWb po REC obnoven v obou
- * (~88 ms/s), push 8 b 7 EV 12/12. Jen pri Gmt st6 a AEWB st4/5, jinak a pri chybe postu upstream primy aewbSuspend (citac). Navrat restartem LV po REC [R A §0.5].
- * Read-only: [0] post OK, [1] post chyba ⇒ primy, [2] straz (Gmt != st6 / AEWB mimo st4/5 / objekt) ⇒ primy, [3] stav AEWB pred (posledni REC),
- * [4] stav AEWB hned po postu (posledni), [5] po postu st9 (kumul.), [6] stav Gmt pred (posledni). Nuluje jen zapnuti. */
-volatile uint32_t mlvl_aws_c[7] = { 0 };
-#define BUF1_WMAX (0xFFFE * 512)   /* CFDMA max. FFFF sektoru najednou (puvodne deleni skupin v add_mem_suite) */
-static int buf1_act = 0;           /* rozvrzeni prave stavenych slotu (add_mem_suite) */
-static int configured_buf1 = -1;   /* rozvrzeni aktualnich slotu (zmena vystupu s / bez komprese pri stejnych velikostech ⇒ sloty znovu) */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix: REC clip with preview (lvfix policy) => do not restore the priority after TTL_Start */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix: compress_task priority from waiting for RD until TTL_Start (0 = unchanged) */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix: RD x TTL handshake on read conn 1 */
+static volatile uint32_t mlvl_a38[16] = { 0 };
+static volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix telemetry (Full writes ~6 MB at a time, Centre ~12 MB): per thread [0..3] writes with 1/2/3/4+ frames, [4..7] kB, [8..11] ms in FIO,
+                                               * [12] group ended: frame not ready, [13] non-contiguous, [14] end of queue, [15] cut short before overflow (frame_limit) */
+static volatile uint32_t mlvl_sdw[7] = { 0 };   /* lvfix telemetry (a clip went to CF only, SD without .M00): since power-on [0] REC starts with spanning, [1] SD writer not created (task_create),
+                                         * [2] task_create code of the last failure, [3] SD file not created (File create error), [4] SD header not written, [5] REC stopped by Require SD card, [6] SD write failed during REC - RAM only */
+volatile uint32_t mlvl_wbusy[2] = { 0 };   /* write_frames running now (0 = CF, 1 = SD with spanning) - read by the lvfix STOP hook */
+static volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix telemetry (buffer_full 3.3K 16:9 Full vs Centre): writes per thread (0 = CF, 1 = SD with spanning) - [4t] kB, [4t+1] ms in FIO_WriteFile, [4t+2] ms outside writes, [4t+3] writes */
+/* BUF1: slot layout for COMPRESSED output. REC length = C / deficit,
+ * C = what fits in the buffer (measured 3.3K 16:9: 119-141 MiB = ~26 frames of 280 MB): the chunk tail (< max_frame_size) stayed unused and the group was split at 32 MiB by a 64 B gap.
+ * BUF1: group = whole chunk (the writer enforces the per-write limit 0xFFFE*512 B) + the tail goes into the 1st reserved slot of the group, further reserved ones after it with zero
+ * size (= the invariant free_slot already creates) => shrink_slot appends the tail, and the tail + compression savings form another free slot.
+ * BUF1 always with OUTPUT_COMPRESSION (without compression the original ML layout). */
+/* BUF1 passive stats (RAM only): [0] BUF1 in the layout of the last build, [1] 1 | small_hacks << 8 | more_hacks << 16 (readback at init and build),
+ * [2] clips (PREPARING) since power-on, [3] free slots at build, [4] KiB in free slots, [5] used tails KiB, [6] unused tails KiB (incl. chunks < slot),
+ * [7] chunks, [8..15] chunk sizes KiB (2 per word: lo even, hi odd; first 16), [16] frames queued at REC end, [17] KiB in buffer at REC end
+ * (slots CAPTURING/FULL/WRITING), [18] min. free slots per clip (0xFFFFFFFF = not measured), [19]/[20] max. duration of one write CF / SD ms,
+ * [21] max. compressed frame B, [22] writes > 0xFFFE*512 B (must be 0), [23] groups ended by the 0xFFFE*512 B limit, [24] max_frame_size B. [16..23] reset in PREPARING. */
+static volatile uint32_t mlvl_bst[25] = { 0 };
+/* lvface is stopped at REC start (More hacks >= 1, 5D3 1.2.3)
+ * the Canon way (COM_ACT 0xC into the LVFACE queue) - read-only counters for lvdbg: [0] post OK, [1] post error (queue full => lvface keeps running during REC
+ * natively, as with More hacks 0), [2] no valid LVFACE object (nothing called). Reset only at power-on. */
+static volatile uint32_t mlvl_lvf[3] = { 0 };
+/* Suspend AEWB at REC start (More hacks 2, 5D3 1.2.3) the Canon way, as the AEWB member cb FF0FFBF0 does:
+ * TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354) => aewbLvComAct 0xC (WriteMovieGeroData
+ * = array in RAM, ResetFaceAEL = AEL flags) -> IN 5 -> aewbSuspend with the right ctx -> st9 (ROM FF240B94); order of Canon's multicast (AEWB member 3 BEFORE LVFACE member 4).
+ * Replaces the upstream direct aewbSuspend FF23FF10 with ctx MEM(0x25F94) = the lvface object ("Invalid Handle"; only unregistering the AEWB tick takes effect; state "ctx" 2/10 would write 0
+ * to lvface +0x28 and keep the tick). Measured A/B over 24 + 24 REC: st9 24/24 right after the post and during REC, CPU unchanged (353 vs 352 per mille), AeWb restored after REC in both
+ * (~88 ms/s), analog bit-depth push (8 b, 7 EV) 12/12. Only with Gmt st6 and AEWB st4/5, otherwise and on post error the upstream direct aewbSuspend (counter). Undone by the LV restart after REC.
+ * Read-only: [0] post OK, [1] post error => direct, [2] guard (Gmt != st6 / AEWB not in st4/5 / object) => direct, [3] AEWB state before (last REC),
+ * [4] AEWB state right after the post (last), [5] st9 after the post (cumulative), [6] Gmt state before (last). Reset only at power-on. */
+static volatile uint32_t mlvl_aws_c[7] = { 0 };
+#define BUF1_WMAX (0xFFFE * 512)   /* CFDMA: max. FFFF sectors at once (originally the group split in add_mem_suite) */
+static int buf1_act = 0;           /* layout of the slots being built now (add_mem_suite) */
+static int configured_buf1 = -1;   /* layout of the current slots (output change with / without compression at the same sizes => rebuild the slots) */
 static void buf1_cfg(void) { mlvl_bst[1] = 1u | ((uint32_t)(small_hacks & 0xFF) << 8) | ((uint32_t)(more_hacks & 0xFF) << 16); }
-volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
+volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix: [0] TTL (lossless) running now, [1] start us, [2] end us, [3] count - lvfix does not attach RD to read conn 1 while TTL runs */   /* lvfix: 1st VIDF frameNumber mismatch (ASSERT 3803) - [0] count, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/neighbours/fs */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -791,9 +793,9 @@ static inline int pre_recorded_frames()
 
 static void refresh_cropmarks()
 {
-    {   int x, y, w, h;   /* FX299 GD1: nas nahled ⇒ obdelnik zaznamu z lvfix (zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze; BAR1: mimo nic, cerna je v obraze); s GD OFF ML nekresli */
+    {   int x, y, w, h;   /* our preview => recording rectangle from lvfix (mirror 0x80 => zebras/peaking/FC only inside the image; nothing outside it, the black is inside the image); with GD OFF ML draws nothing */
         if (lvfix_gd_rect(&x, &y, &w, &h)) { mlvl_gd[3]++; kib_crop_rect_is_image(1); set_movie_cropmarks(x, y, w, h); return; } }
-    kib_crop_rect_is_image(0);   /* BAR1: geometrie RAW / reset ⇒ mimo obdelnik Outside frame (Black / Clear), neznamy ⇒ nic */
+    kib_crop_rect_is_image(0);   /* RAW geometry / reset => outside the rectangle per Outside frame (Black / Clear); unknown => nothing */
     if (lv_dispsize > 1 || raw_rec_should_preview() || !raw_video_enabled)
     {
         reset_movie_cropmarks();
@@ -860,7 +862,7 @@ void update_cropping_offsets()
 
     int sx = left_margin + (max_res_x - res_x) / 2;
     int sy = top_margin  + (max_res_y - res_y) / 2;
-    { const int yc = crop_rec_ycut(); if (yc > 0) sy = COERCE(sy + yc / 2, top_margin, raw_info.active_area.y2 - res_y); }   /* FX243: FX242 [M] sy 234 = o cut/2 vys nez ramecek nahledu (x5rc 2.39 294, 2.35 284) */
+    { const int yc = crop_rec_ycut(); if (yc > 0) sy = COERCE(sy + yc / 2, top_margin, raw_info.active_area.y2 - res_y); }   /* keep the crop centred on the rows actually read: without it sy (234) was measured cut/2 above the preview frame (x5rc 2.39 294, 2.35 284) */
 
     if (FRAMING_PANNING)
     {
@@ -881,7 +883,7 @@ void update_cropping_offsets()
 
     skip_x = sx;
     skip_y = sy;
-    mlvl_rx = res_x; mlvl_ry = res_y; mlvl_sx = (skip_x + 7) & ~7; mlvl_sy = skip_y & ~1;   /* lvfix FX193 (pasivne; mv640crop nize se na 5D3 1x1 nepouziva) */
+    mlvl_rx = res_x; mlvl_ry = res_y; mlvl_sx = (skip_x + 7) & ~7; mlvl_sy = skip_y & ~1;   /* passive export for lvfix (mv640crop below is not used on 5D3 1x1) */
     
     refresh_cropmarks();
     
@@ -1043,7 +1045,7 @@ static int get_estimated_compression_ratio()
             return 60;
         case OUTPUT_12BIT_LOSSLESS:
             return 52;
-        /* BPP1: odhad (pomery k 14b lossless 0,74 / 0,66 / 0,59 / 0,53 — research_2026_10_16_1x1_rec) */
+        /* estimate (ratios to 14-bit lossless 0.74 / 0.66 / 0.59 / 0.53, measured) */
         case OUTPUT_11BIT_LOSSLESS:
             return 44;
         case OUTPUT_11BIT_LOSSLESS + 1:
@@ -1201,7 +1203,7 @@ static void measure_compression_ratio()
     ASSERT(slots[0].ptr);
     ASSERT(fullsize_buffers[0]);
 
-    /* lvfix R0: nahled a1 (1x1) cte RAW z RAM pres read conn 1 = tentyz prostredek jako lossless TTL ⇒ soubezne nekomprimovat */
+    /* lvfix: the a1 preview (1x1) reads RAW from RAM via read conn 1 = the same resource as the lossless TTL => do not compress at the same time */
     if (lvfix_a1_active()) { mlvl_tc[10]++; return; }
 
     slots[0].status = SLOT_CAPTURING;
@@ -1216,10 +1218,11 @@ static void measure_compression_ratio()
         msleep(10);
     }
 
-    /* SLOT2 (17.11., memory project_5_8K_REC_SRM_blok_ztracen_2026_11_17): compress_task oznaci i zkusebni snimek SLOT_FULL a upstream ho nikdy nevrati.
-     * Start REC bez prestavby slotu (setup_buffers vrati 2 = konfigurace plati) pak ma slot 0 trvale FULL — neni ve fronte zapisu, nikdo ho neuvolni
-     * a blokuje slucovani sousedu ⇒ v 5.8K buffer_full po ~3 snimcich [M FX662 5 fps: klip po mereni v menu 3 sn., bez mereni 4/4 dlouhe].
-     * V klidu se slot nezmensuje (shrink_slot jen za REC) ⇒ velikost = max_frame_size, staci vratit stav. */
+    /* compress_task also marks the test frame SLOT_FULL and upstream never returns it.
+     * A REC start without rebuilding the slots (setup_buffers returns 2 = configuration still valid) then has slot 0 permanently FULL - it is not
+     * in the write queue, nobody frees it, and it blocks merging of neighbours => in 5.8K buffer_full after ~3 frames (measured: clip after the
+     * menu measurement 3 frames, without the measurement 4/4 long). Outside REC the slot does not shrink (shrink_slot only during REC)
+     * => size = max_frame_size, restoring the status is enough. */
     if (slots[0].status == SLOT_FULL) { slots[0].status = SLOT_FREE; mlvl_vs[6]++; }
 
     /* fixme: may not succeed from the first try (allow some retries) */
@@ -1257,7 +1260,7 @@ void refresh_raw_settings(int force)
             setup_bit_depth_digital_gain(0);
 
             /* update compression ratio once every 2 seconds - only while the ML menu is shown (where the ratio is displayed).
-             * 5D3 1x3 (lvfix FX54, 08.10.): in LiveView this test frame (shoot_task ~2 ms + compress_task prio 0x0F ~1.7 ms)
+             * 5D3 1x3: in LiveView this test frame (shoot_task ~2 ms + compress_task prio 0x0F ~1.7 ms)
              * delayed Canon's Evf end-of-frame (STOP) by ~1 ms every 2 s => pyramid ch 0x13/0x14 cut short => preview hang. */
             if (OUTPUT_COMPRESSION && compress_mq && gui_menu_shown() && should_run_polling_action(2000, &aux2))
             {
@@ -1296,9 +1299,9 @@ static MENU_UPDATE_FUNC(raw_main_update)
     }
     else
     {
-        int vw, vh; const int cm = menu_res(&vw, &vh);   /* FX683 / FX684 */
+        int vw, vh; const int cm = menu_res(&vw, &vh);   /* recording size of the selected Crop mood */
         MENU_SET_VALUE("ON, %dx%d", vw, vh);
-        int crop_factor = cm ? 0 : calc_crop_factor();   /* FX684: z ziveho cteni by byl faktor jineho rezimu */
+        int crop_factor = cm ? 0 : calc_crop_factor();   /* the live readout would give the factor of a different mode */
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
         if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
     }
@@ -1340,9 +1343,9 @@ static MENU_UPDATE_FUNC(resolution_update)
     
     refresh_raw_settings(1);
 
-    int vw, vh; const int cm = menu_res(&vw, &vh);   /* FX683 / FX684 */
+    int vw, vh; const int cm = menu_res(&vw, &vh);   /* recording size of the selected Crop mood */
     MENU_SET_VALUE("%dx%d", vw, vh);
-    if (cm) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; }   /* FX684: max_res_x / pomer z ziveho cteni = jiny rezim */
+    if (cm) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; }   /* max_res_x / ratio from the live readout = a different mode */
     int crop_factor = calc_crop_factor();
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
     if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
@@ -1416,7 +1419,7 @@ static MENU_UPDATE_FUNC(aspect_ratio_update)
     
     refresh_raw_settings(0);
 
-    {   int vw, vh; if (menu_res(&vw, &vh)) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; } }   /* FX684: „Could not get“ z ziveho cteni jineho rezimu ne */
+    {   int vw, vh; if (menu_res(&vw, &vh)) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; } }   /* no "Could not get" from the live readout of a different mode */
     int num = aspect_ratio_presets_num[aspect_ratio_index];
     int den = aspect_ratio_presets_den[aspect_ratio_index];
     int selected_y = calc_res_y(res_x, max_res_y, num, den, squeeze_factor);
@@ -1453,13 +1456,13 @@ static MENU_UPDATE_FUNC(output_format_update)
             break;
     }
 
-    if (output_format > OUTPUT_14BIT_LOSSLESS || (output_format == OUTPUT_14BIT_LOSSLESS && BPP_D != 14))   /* BPP1: + Crop mood 3x3 Bit depth */
+    if (output_format > OUTPUT_14BIT_LOSSLESS || (output_format == OUTPUT_14BIT_LOSSLESS && BPP_D != 14))   /* + Crop mood 3x3 Bit depth */
     {
         MENU_SET_VALUE("%d-bit lossless", BPP_D);
 
         if (!raw_digital_gain_ok())
         {
-            if (bitdepth && crop_preset_index)   /* BPP1 */
+            if (bitdepth && crop_preset_index)
                 MENU_SET_WARNING(MENU_WARN_INFO, "Crop mood Bit depth (analog, %s) is used instead - 14-bit container.", OUTPUT_8BIT ? "8-bit" : OUTPUT_9BIT ? "9-bit" : OUTPUT_10BIT ? "10-bit" : "12-bit");
             else
                 MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Lossless 8...12-bit not working in video modes with increased resolution.");
@@ -1692,7 +1695,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
         {
             int size = GetSizeOfMemoryChunk(chunk);
             intptr_t ptr = (intptr_t) GetMemoryAddressOfMemoryChunk(chunk);
-            {   const uint32_t k = mlvl_bst[7]++;   /* BUF1 pasivne: velikost chunku KiB (prvnich 16, 2 na slovo) */
+            {   const uint32_t k = mlvl_bst[7]++;   /* BUF1 passive: chunk size KiB (first 16, 2 per word) */
                 if (k < 16u) mlvl_bst[8 + k / 2u] |= ((uint32_t)(size >> 10) & 0xFFFFu) << (16u * (k & 1u)); }
 
             /* already used for a full-size buffer? */
@@ -1734,7 +1737,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 /* (after this number, write speed decreases) */
                 /* (CFDMA can write up to FFFF sectors at once) */
                 /* (FFFE just in case) */
-                if (!buf1_act && group_size + max_frame_size > BUF1_WMAX)   /* BUF1: skupina = cely chunk, strop zapisu hlida zapisovac */
+                if (!buf1_act && group_size + max_frame_size > BUF1_WMAX)   /* BUF1: group = whole chunk, the writer enforces the write limit */
                 {
                     /* insert a small gap to split the group here */
                     add_reserved_slots((void*)ptr, group_size / max_frame_size);
@@ -1744,8 +1747,8 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 }
             }
 
-            /* BUF1: ocas chunku (< slot, zaokrouhleny na 512 B) = 1. rezervovany slot skupiny, dalsi rezervovane s nulovou velikosti az za nim
-             * (retez ptr + size jako po free_slot) ⇒ shrink_slot ho pripoji k usporam komprese; +1 rezervovany na snimek navic */
+            /* BUF1: chunk tail (< slot, rounded to 512 B) = 1st reserved slot of the group, further reserved ones with zero size after it
+             * (ptr + size chain as after free_slot) => shrink_slot appends it to the compression savings; +1 reserved for an extra frame */
             const int tail = (buf1_act && group_size > 0 && size > 0 && size < max_frame_size) ? (size & ~511) : 0;
             const int r0 = total_slot_count;
             add_reserved_slots((void*)ptr, group_size / max_frame_size + (tail ? 1 : 0));
@@ -1755,7 +1758,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 for (int k = r0 + 1; k < total_slot_count; k++) slots[k].ptr = (void*)(ptr + tail);
             }
             mlvl_bst[5] += (uint32_t)tail >> 10;
-            if (size > tail) mlvl_bst[6] += (uint32_t)(size - tail) >> 10;   /* nevyuzito: ocas bez BUF1, chunk mensi nez slot */
+            if (size > tail) mlvl_bst[6] += (uint32_t)(size - tail) >> 10;   /* unused: tail without BUF1, chunk smaller than a slot */
 
             /* next chunk */
             chunk = GetNextMemoryChunk(mem_suite, chunk);
@@ -1765,7 +1768,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
     return chunk_index;
 }
 
-/* sloty z obou suite (puvodne cast setup_buffers); BUF1: rozvrzeni podle want + pasivni statistika stavby. 1 = aspon 2 sloty. */
+/* slots from both suites (originally part of setup_buffers); BUF1: layout per `want` + passive build statistics. 1 = at least 2 slots. */
 static REQUIRES(settings_sem)
 int setup_slots(int fullres_buf_size, int want)
 {
@@ -1826,10 +1829,11 @@ void free_buffers()
 
     /* this buffer is allocated from one of the suites -> nothing to do */
     fullsize_buffers[0] = 0;
-    mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* lvfix FX187 */
+    mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* export for lvfix */
 
-    /* FB1X (17.11. [M ASSERT00.LOG FX646]: ASSERT tady pri prepnuti 5.8K → 5.7K po REC, nasledne CERVENA DIODA pri vypnuti): fullsize_buffers[1] = Canonuv RAW buffer
-     * (mlv_lite ho nevlastni ani neuvolnuje); raw.c ho pri zmene rezimu / OG1 / SRM2 smi realokovat DRIV, nez sem dojdeme ⇒ nesoulad je neskodny ⇒ jen citac. */
+    /* fullsize_buffers[1] = Canon's RAW buffer
+     * (mlv_lite neither owns nor frees it); raw.c may reallocate it on a mode change / in og1_tick BEFORE we get here => a mismatch is
+     * harmless => counter only (an ASSERT here, on switching 5.8K -> 5.7K after REC, was followed by a card LED hang at power-off). */
     if (fullsize_buffers[1] && raw_info.buffer && fullsize_buffers[1] != UNCACHEABLE(raw_info.buffer)) mlvl_fb1x++;
     fullsize_buffers[1] = 0;
 
@@ -1840,11 +1844,11 @@ void free_buffers()
     }
     if (srm_mem_suite)
     {
-        srm1_rec(4);   /* SRM1 */
+        srm1_rec(4);
         srm_free_suite(srm_mem_suite);
         srm_mem_suite = 0;
     }
-    mlvl_mem[10] = 0;   /* lvfix MEM1 */
+    mlvl_mem[10] = 0;
 }
 
 static REQUIRES(settings_sem)
@@ -1860,8 +1864,8 @@ void realloc_buffers()
     shoot_mem_suite = shoot_malloc_suite(0);
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
     info_led_off();
-    mlvl_mem[0]++; if (!shoot_mem_suite && !srm_mem_suite) mlvl_mem[1]++; mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);   /* lvfix MEM1 */
-    srm1_rec(1);   /* SRM1 */
+    mlvl_mem[0]++; if (!shoot_mem_suite && !srm_mem_suite) mlvl_mem[1]++; mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
+    srm1_rec(1);
 
     printf("Shoot memory: %s\n", shoot_mem_suite ? format_memory_size(shoot_mem_suite->size) : "N/A");
     printf("SRM memory: %s\n", srm_mem_suite ? format_memory_size(srm_mem_suite->size) : "N/A");
@@ -1880,16 +1884,16 @@ int setup_buffers()
      * depending on how the EDMAC size was interpreted back then
      * todo: double-check (for now, allocate a bit more, just in case)
      */
-    /* BPP1: v 1x1 Crop mood vzdy 14 b — lvfix O4 RAW2 slurpuje do fullsize_buffers[0] mimo REC (PACK32 14 b); s 12/10 b by byl kratsi
-     * (3424 × 1898 × 12/8 = 9 748 128 < 11 372 816) ⇒ lvfix RAW2 vypne ⇒ trhlina O4 zpet. Za REC se pouzije jen cast (pitch × vyska). */
+    /* 1x1 Crop mood: always 14 bit - lvfix slurps RAW into fullsize_buffers[0] outside REC (PACK32 14 b); with 12/10 b it would be shorter
+     * (3424 x 1898 x 12/8 = 9 748 128 < 11 372 816) => lvfix would disable that slurp => the 3.3K preview tear comes back. During REC only a part is used (pitch x height). */
     int fullres_buf_size = raw_info.width * (raw_info.height + 2) * (crop_cm_norec ? 14 : BPP)/8;
-    /* FX682 (lvfix OG ANAM, 5.7K 1.53 nahled z RAM za REC): RD cte az lvfix_og_rdspan() B od zacatku RAW bufferu (za koncem snimku) ⇒ fullres buffer o tolik delsi,
-     * rezerva za snimkem vynulovana (nize) — jinak RD cte zacatek slotu, ktery za bufferem lezi (bily sum dole, kazdy druhy snimek [M FX681]). 0 = beze zmeny. */
+    /* lvfix 5.7K 1.53 preview from RAM during REC: RD reads up to lvfix_og_rdspan() B from the start of the RAW buffer (past the end of the frame) => fullres buffer that much longer,
+     * reserve after the frame zeroed (below) - otherwise RD reads the start of the slot lying after the buffer (white noise at the bottom, every other frame, measured). 0 = unchanged. */
     const int og_span = (int)lvfix_og_rdspan();
     if (og_span > fullres_buf_size) fullres_buf_size = (og_span + 63) & ~63;
 
     int pre_recording_settings = pre_record | (rec_trigger << 8);
-    const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 jen pri komprimovanem vystupu */
+    const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 only with compressed output */
 
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
@@ -1898,10 +1902,10 @@ int setup_buffers()
         /* current configuration still valid, nothing to do */
         if (configured_buf1 == want) return 2;
 
-        /* BUF1: jine jen rozvrzeni slotu (vystup s / bez komprese) ⇒ fullres buffery beze zmeny, sloty znovu (jen v klidu / PREPARING, sloty nikdo nepouziva) */
+        /* BUF1: only the slot layout differs (output with / without compression) => fullres buffers unchanged, slots rebuilt (only when idle / PREPARING, nobody uses the slots) */
         if (!setup_slots(fullres_buf_size, want))
         {
-            configured_max_frame_size = 0;   /* pristi volani postavi vse znovu */
+            configured_max_frame_size = 0;   /* the next call rebuilds everything */
             return 0;
         }
         configured_buf1 = want;
@@ -1919,7 +1923,7 @@ int setup_buffers()
 
     /* discard old full-size buffers */
     fullsize_buffers[0] = fullsize_buffers[1] = 0;
-    mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* lvfix FX187 */
+    mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* export for lvfix */
 
     if (fullres_buf_size > 20 * 1024 * 1024 - 1024 && !OUTPUT_COMPRESSION)
     {
@@ -1956,8 +1960,8 @@ int setup_buffers()
         printf("Could not allocate full-size buffers.\n");
         return 0;
     }
-    if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* lvfix FX187: jen skutecny 2. buffer */
-    {   const int fs_raw = raw_info.height * raw_info.pitch;   /* FX682: slurp pise jen snimek (pitch × vyska); rezervu za nim jednou vynulovat (nikdo do ni nepise) */
+    if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* export for lvfix: only a real 2nd buffer */
+    {   const int fs_raw = raw_info.height * raw_info.pitch;   /* the slurp writes only the frame (pitch x height); zero the reserve after it once (nobody writes there) */
         if (og_span > fs_raw && fullres_buf_size > fs_raw && fullsize_buffers[0] != fullsize_buffers[1])
         {
             memset(UNCACHEABLE((uint8_t *)fullsize_buffers[0] + fs_raw), 0, fullres_buf_size - fs_raw);
@@ -1965,7 +1969,7 @@ int setup_buffers()
         } }
 
     /* allocate frame slots from the two memory suites */
-    if (!setup_slots(fullres_buf_size, want))   /* BUF1: puvodni kod presunut do setup_slots (beze zmeny poradi) */
+    if (!setup_slots(fullres_buf_size, want))   /* BUF1: original code moved to setup_slots (order unchanged) */
     {
         return 0;
     }
@@ -2291,7 +2295,7 @@ void show_recording_status()
                 int len = strlen(status);
                 snprintf(status + len, sizeof(status) - len, "               ");
 
-                /* DOT1 (user 27.10.): misto ikony kamery jen tecka v barve stavu (mene prekazi v obraze); text a MB/s beze zmeny */
+                /* a dot in the state colour instead of the camera icon (less obtrusive in the image); text and MB/s unchanged */
                 fill_circle(rl_x + 7, rl_y + 5 + font_med.height / 2, 6, rl_color);
                 rl_icon_width = 14;
 
@@ -2323,62 +2327,63 @@ void show_recording_status()
     }
 }
 
-/* OG1 (29.10., dev/og2 — memory research_2026_10_29_open_gate/SYNTEZA.md §4, OG2_PLAN_NAHLED_ZA_REC.md §2) — RAW LV buffer pro open gate / anam. fullres.
- * [K raw.c:686-740, exmem.c _srm_malloc] RAW pozadavek w·h·14/8 > vychozi buffer 13 524 992 B (raw.c:110: 0x4E000000 − 0x4D31A000; open gate 40,8 MB, anam. fullres
- * 13,9 MB) ⇒ raw.c fio_malloc(0x2727000) = cely 1 SRM buffer. Kdyz SRM drzi mlv_lite (srm_malloc_suite(0) = vsechny volne, „Use SRM memory“ ON, alokace pri startu LV
- * v jinem rezimu a pak prepnuti presetu = scenar B), fio_malloc vrati 0, raw_lv_buffer_size se presto nastavi ⇒ raw.c to uz nezkusi (raw.c:723) ⇒ RAW null, zadny slurp.
- * Oprava v modulu (jadro beze zmeny): v klidu (RAW idle, GUI idle, bez menu, LV x1 bez pauzy, stav 1 s ustaleny) pri RAW null + pozadavku > vychozi + drzenem SRM:
- * 1) uvolnit JEN SRM suite mlv_lite (shoot zustava; sloty a fullres buffer zneplatnit — setup_buffers je postavi znovu), 2) RAW pozadavek release → request
- * (citac 1 → 0 ⇒ raw_lv_disable vynuluje velikost; 0 → 1 ⇒ raw_lv_enable alokuje SRM; mlv_lite pozadavek drzi vzdy, kdyz RAW video bezi ⇒ par je bilancni),
- * 3) SRM suite znovu (zbytek). Max 3 pokusy za zapnuti; mimo rezimy s RAW > vychozi se nikdy nespusti (podminka = presne podminka alokace v raw.c). */
-static uint32_t og1_need(void)   /* RAW pozadavek v B (0 = vejde se do vychoziho bufferu) — stejny vzorec jako raw_lv_get_resolution (sloupce × 8) */
+/* og1_tick: RAW LV buffer for open gate / anamorphic full-res.
+ * (raw.c:686-740, exmem.c _srm_malloc) RAW request w*h*14/8 > default buffer 13 524 992 B (raw.c:110: 0x4E000000 - 0x4D31A000; open gate 40.8 MB, anam. full-res
+ * 13.9 MB) => raw.c fio_malloc(0x2727000) = one whole SRM buffer. When mlv_lite holds SRM (srm_malloc_suite(0) = all free ones, "Use SRM memory" ON, allocated at LV start
+ * in another mode and then the preset switched), fio_malloc returns 0, raw_lv_buffer_size is set anyway => raw.c never retries (raw.c:723) => RAW null, no slurp.
+ * Fix in the module (core unchanged): when idle (RAW idle, GUI idle or ML menu, LV x1 not paused, state stable for 1 s) with RAW null + request > default + SRM held:
+ * 1) free ONLY the mlv_lite SRM suite (shoot stays; invalidate slots and fullres buffer - setup_buffers rebuilds them), 2) RAW request release -> request
+ * (counter 1 -> 0 => raw_lv_disable zeroes the size; 0 -> 1 => raw_lv_enable allocates SRM; mlv_lite always holds a request while RAW video runs => the pair is balanced),
+ * 3) SRM suite again (the rest). Max 3 attempts per entry into such a mode; never runs outside modes with RAW > default (condition = exactly the allocation condition in raw.c). */
+static uint32_t og1_need(void)   /* RAW request in B (0 = fits the default buffer) - same formula as raw_lv_get_resolution (columns x 8) */
 {
     const uint32_t tl = shamem_read(0xC0F06800), br = shamem_read(0xC0F06804);
     const uint32_t w = (((br & 0xFFFF) > (tl & 0xFFFF)) ? ((br & 0xFFFF) - (tl & 0xFFFF)) : 0) * 8, h = ((br >> 16) > (tl >> 16)) ? (br >> 16) - (tl >> 16) : 0;
     const uint32_t need = w * h / 8 * 14;
     return (w <= 8000 && h <= 4000 && need > 13524992) ? need : 0;
 }
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace (pravidlo 1: po vypinaci zadna alokace) */
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st power switch event (no allocation after the power switch) */
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)
-void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW video aktivni */
+void og1_tick(void)   /* from raw_rec_polling_cbr (ShootTask) after realloc, only with RAW video active */
 {
-    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* OG1b: po vypinaci nic */
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* nothing after the power switch */
     static uint32_t t0 = 0, key = 0;
     const uint32_t now = get_ms_clock(), need = og1_need();
     const int base = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && srm_mem_suite, menu = gui_menu_shown() ? 1 : 0;
-    const int idle = base && gui_state == GUISTATE_IDLE && !menu;   /* SRM2 (b) jen mimo menu */
-    /* FX682 (user FX681: „pri prepnuti na 5.8K se rozliseni v RAW video menu hned neaktualizuje, jinde ano“): bez RAW bufferu raw_update_params selze ⇒ RAW video
-     * drzi res_x / res_y minuleho rezimu, dokud OG1 buffer nealokuje — a OG1 driv cekal na zavreni menu (+ ~5 s). (a) proto i v otevrenem ML menu (klid jako jadro
-     * gui-common.c: menu || GUISTATE_IDLE; soubeh s apply crop_rec vylouci ShootTask). Strop 3 pokusy na VSTUP do rezimu (driv za zapnuti: dalsi vstup = RAW null natrvalo). */
+    const int idle = base && gui_state == GUISTATE_IDLE && !menu;   /* case (b) only outside the menu */
+    /* Without a RAW buffer raw_update_params fails => RAW video
+     * keeps res_x / res_y of the previous mode until og1_tick allocates the buffer; waiting for the menu to close added ~5 s. So case (a) also runs in the open ML menu
+     * (idle as in the core gui-common.c: menu || GUISTATE_IDLE; running in ShootTask excludes a race with the crop_rec apply). Limit 3 attempts per ENTRY into the mode
+     * (a per-power-on limit left RAW null for good on the next entry). */
     const int idle_a = base && (gui_state == GUISTATE_IDLE || menu);
     static uint32_t need_prev = 0, tries = 0;
     if (need && !need_prev) tries = 0;
     need_prev = need;
-    static uint32_t og1b_gen = 0xFFFFFFFFu;   /* SRM2: alokace mlv_lite (mlvl_mem[0]), pro kterou uz pokus probehl */
-    const int a = idle_a && !raw_info.buffer && tries < 3;   /* OG1: RAW buffer chybi (SRM drzi mlv_lite) */
-    const int b = !a && idle && raw_info.buffer && shoot_mem_suite && srm_mem_suite->num_chunks < 2 && og1b_gen != mlvl_mem[0] && mlvl_og1b[0] < 8u;   /* SRM2 */
+    static uint32_t og1b_gen = 0xFFFFFFFFu;   /* mlv_lite allocation (mlvl_mem[0]) for which case (b) already ran */
+    const int a = idle_a && !raw_info.buffer && tries < 3;   /* (a) RAW buffer missing (mlv_lite holds the SRM) */
+    const int b = !a && idle && raw_info.buffer && shoot_mem_suite && srm_mem_suite->num_chunks < 2 && og1b_gen != mlvl_mem[0] && mlvl_og1b[0] < 8u;   /* (b) mlv_lite holds < 2 SRM blocks, see mlvl_og1b */
     const int ok = a || b;
     if (!ok) { t0 = 0; return; }
     const uint32_t k = shamem_read(0xC0F06804);
     if (!t0 || k != key) { t0 = now | 1; key = k; return; }
-    if ((int32_t)(now - t0) < (menu ? 400 : 1000)) return;   /* stav 1 s ustaleny (casova razitka se znamenkem); FX683: v menu 400 ms (LV uz po SET restartovane, crop_rec v ShootTask) */
+    if ((int32_t)(now - t0) < (menu ? 400 : 1000)) return;   /* state stable for 1 s (signed timestamps); 400 ms in the menu (LV already restarted after SET, crop_rec runs in ShootTask) */
     t0 = 0;
-    if (b) { og1b_gen = mlvl_mem[0]; mlvl_og1b[0]++; }   /* SRM2: nespotrebuje 3 pokusy OG1 */
-    else { mlvl_og1[0]++; tries++; }   /* mlvl_og1[0] = pokusu od zapnuti (log), tries = na vstup do rezimu (strop) */
+    if (b) { og1b_gen = mlvl_mem[0]; mlvl_og1b[0]++; }   /* (b) does not use up the 3 attempts of (a) */
+    else { mlvl_og1[0]++; tries++; }   /* mlvl_og1[0] = attempts since power-on (log), tries = per entry into the mode (limit) */
     mlvl_og1[3] = need; mlvl_og1[6] = now;
     mlvl_og1[4] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
     gui_uilock(UILOCK_EVERYTHING);
     take_semaphore(settings_sem, 0);
-    configured_max_frame_size = 0; configured_fullres_buf_size = 0; configured_pre_recording_settings = 0;   /* setup_buffers postavi sloty znovu */
+    configured_max_frame_size = 0; configured_fullres_buf_size = 0; configured_pre_recording_settings = 0;   /* setup_buffers rebuilds the slots */
     total_slot_count = 0; valid_slot_count = 0;
     fullsize_buffers[0] = 0; fullsize_buffers[1] = 0; mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;
     srm_free_suite(srm_mem_suite); srm_mem_suite = 0;
-    raw_lv_release();   /* 1 → 0: raw_lv_disable ⇒ raw_lv_free_buffer (velikost 0) */
-    raw_lv_request();   /* 0 → 1: raw_lv_enable ⇒ raw_lv_realloc_buffer ⇒ fio_malloc = volny SRM buffer */
+    raw_lv_release();   /* 1 -> 0: raw_lv_disable => raw_lv_free_buffer (size 0) */
+    raw_lv_request();   /* 0 -> 1: raw_lv_enable => raw_lv_realloc_buffer => fio_malloc = free SRM buffer */
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
     mlvl_og1[5] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
-    srm1_rec(2);   /* SRM1 */
-    if (b) mlvl_og1b[1] = mlvl_og1[5];   /* SRM2 */
+    srm1_rec(2);
+    if (b) mlvl_og1b[1] = mlvl_og1[5];
     mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
     give_semaphore(settings_sem);
     gui_uilock(UILOCK_NONE);
@@ -2392,8 +2397,9 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 {
     if (!compress_mq) return 0;
 
-    /* FX677 (user FX676 + lvfix ZB1 [M]: po zmene zoomu / rezimu kreslilo jadro cropmarks Dim se STARYM obdelnikem ~0,4–0,5 s, dokud se neprepocitalo rozliseni):
-     * v klidu obdelnik zaznamu (refresh_cropmarks: lvfix GD1 / geometrie RAW) prepocitat nejpozdeji po 50 ms; jadro (cropmark_step) zmenu prekresli do 100 ms. Za REC beze zmeny. */
+    /* After a zoom / mode change the core drew Dim cropmarks with the OLD rectangle for ~0.4-0.5 s until the resolution was recomputed:
+     * when idle, recompute the recording rectangle (refresh_cropmarks: lvfix rectangle / RAW geometry) at least every 50 ms; the core (cropmark_step)
+     * redraws a change within 100 ms. Unchanged during REC. */
     {   static uint32_t cm_t = 0; const uint32_t now = (uint32_t)get_ms_clock();
         if (RAW_IS_IDLE && lv && (now - cm_t) >= 50u) { cm_t = now; refresh_cropmarks(); } }
 
@@ -2419,10 +2425,10 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     current_state ^= (video_mode_fps << 16);
     current_state ^= (video_mode_crop << 24);
 
-    /* OG1z (04.11.2026, TEST_V10 C2 + E0 [M]): po odchodu z rezimu s RAW > vychozi (5.8K / 5.7K 1.53) jadro vrati velky RAW buffer do SRM
-     * (raw.c „back to default“), ale suite mlv_lite zustane z doby rezimu (C2: 1x3 2.46 po 5.7K 1.53 jen SRM 39 MB ⇒ buffer full po 24 s;
-     * po cistem startu SRM 117 MB ⇒ 60 s bez preteceni). Odchod (ustaleny 1 s) = zmena stavu ⇒ realokace jako pri zmene rezimu Canonu.
-     * Vstup do rezimu beze zmeny (resi og1_tick). Bit 3 v MEM1 „bity stavu posledni“. */
+    /* After leaving a mode with RAW > default (5.8K / 5.7K 1.53) the core returns the big RAW buffer to SRM
+     * (raw.c "back to default"), but the mlv_lite suite stays as it was in that mode (e.g. 1x3 2.46 after 5.7K 1.53 only 39 MB SRM => buffer full after 24 s;
+     * after a clean start 117 MB SRM => 60 s without overflow, measured). Leaving (stable for 1 s) = state change => realloc as on a Canon mode change.
+     * Entering the mode is unchanged (handled by og1_tick). Bit 3 in mlvl_mem[2] (state bits of the last realloc). */
     {
         static int og_st = 0, og_left = 0; static uint32_t og_t = 0;
         const int n = og1_need() ? 1 : 0;
@@ -2435,7 +2441,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     if (current_state != prev_state)
     {
         realloc = 1;
-        mlvl_mem[2] = (uint32_t)(current_state ^ prev_state);   /* lvfix MEM1 */
+        mlvl_mem[2] = (uint32_t)(current_state ^ prev_state);
     }
     prev_state = current_state;
 
@@ -2449,16 +2455,16 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
             gui_uilock(UILOCK_EVERYTHING);
             take_semaphore(settings_sem, 0);
             free_buffers();
-            mlvl_mem[4]++;   /* lvfix MEM1 */
+            mlvl_mem[4]++;
             give_semaphore(settings_sem);
             gui_uilock(UILOCK_NONE);
         }
         return 0;
     }
 
-    /* lvfix MEM1: RAW video aktivni a v klidu, ale bez pameti (uvolnena po REC) a zadna zmena stavu realokaci nespusti
-     * (FX328 [M]: po T2 = REC a hned prepnuti rezimu 16× „No memory suites“, stejne 04.–10.10.) ⇒ po 2 s realokovat;
-     * kdyz ani to pamet neda, dal az pri startu REC (raw_video_rec_task), at UI nezamyka kazde 2 s */
+    /* RAW video active and idle, but without memory (released after REC) and no state change triggers a realloc
+     * (seen after a test series: REC and an immediate mode switch gave "No memory suites" repeatedly) => realloc after 2 s;
+     * if even that gives no memory, retry only at REC start (raw_video_rec_task), so the UI is not locked every 2 s */
     static uint32_t nomem_t = 0;
     static int heal_fail = 0;
     if (shoot_mem_suite || srm_mem_suite || realloc || !RAW_IS_IDLE) nomem_t = 0;
@@ -2477,8 +2483,8 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         gui_uilock(UILOCK_NONE);
     }
 
-    mlvl_rlc = realloc;   /* lvfix RR1: realokace ceka (export mlvl_rec_state) */
-    og1_tick();   /* OG1: RAW LV buffer open gate / anam. fullres (SRM) — jen pri RAW null v rezimu s pozadavkem > vychozi */
+    mlvl_rlc = realloc;   /* realloc pending (export for mlvl_rec_state) */
+    og1_tick();   /* RAW LV buffer for open gate / anam. full-res (SRM) - only with RAW null in a mode requesting more than the default */
 
     /* update settings when changing video modes (outside menu) */
     if (RAW_IS_IDLE && !gui_menu_shown())
@@ -2508,7 +2514,7 @@ else
 }
 */
         
-    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && lvfix_native_preview()) mlvl_gd[5]++;   /* FX299: Frozen LV by umlcel EDMAC LV/HD = nas LCD */
+    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && lvfix_native_preview()) mlvl_gd[5]++;   /* Frozen LV would silence the LV/HD EDMAC = our LCD image */
     if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && !lvfix_native_preview())
     {
         for (int channel = 0; channel < 32; channel++)
@@ -2527,7 +2533,7 @@ else
      * so undoing this hack is no longer needed */
 }
 
-static MENU_UPDATE_FUNC(one_more_hack_update)   /* HK1: na 5D3 nedostupne (viz hack_liveview_more) */
+static MENU_UPDATE_FUNC(one_more_hack_update)   /* not available on 5D3 (see hack_liveview_more) */
 {
     if (!cam_5d3) return;
     one_more_hack = 0; MENU_SET_VALUE("OFF");
@@ -2545,22 +2551,23 @@ int AeWbTask_Disabled()
     return WillSuspendAeWbTask;
 }
 
-/* GD4 (user 28.10.: „s false color REC → error; FC se ma za REC vypnout, nahrat musi jit“): overlaye v nasem nahledu VYP uz od RAW_PREPARING —
- * driv az v hack_liveview po alokaci bufferu a raw detect ⇒ FC/histogram kreslily celou pripravu (BMP_LOCK 8–25 ms v uloze 0x18 nad ulohami lvfix).
- * Tentyz citac idle_globaldraw a tataz podminka jako hack_liveview; vyvazene i pri chybe pred hack_liveview (cleanup). */
+/* Overlays in our preview are OFF from RAW_PREPARING on (false color during REC start caused a recording error; FC must be off during REC
+ * so recording works) - previously only in hack_liveview after buffer allocation and raw detect => FC/histogram drew during the whole preparation
+ * (BMP_LOCK 8-25 ms in task 0x18 above the lvfix tasks).
+ * Same idle_globaldraw counter and same condition as hack_liveview; balanced also on an error before hack_liveview (cleanup). */
 static int gd_early = 0;
 static int gd1_kill_now(void) { return kill_gd || (gd1_kill && get_global_draw_setting() && lvfix_native_preview()); }
 
 static REQUIRES(RawRecTask)
 void hack_liveview(int unhack)
 {
-    static int kgd = 0;   /* FX299 GD1: rozhodnuti pri startu REC plati i pro unhack (idle_globaldraw dis/en je citac ⇒ vyvazene) */
-    if (!unhack) { kgd = gd_early || gd1_kill_now(); if (kgd && !kill_gd) mlvl_gd[4]++; }   /* overlaye za REC v nasem nahledu az po mereni (PL61 ASSERT 2828) */
+    static int kgd = 0;   /* the decision at REC start also applies to unhack (idle_globaldraw dis/en is a counter => balanced) */
+    if (!unhack) { kgd = gd_early || gd1_kill_now(); if (kgd && !kill_gd) mlvl_gd[4]++; }   /* overlays during REC in our preview only after the measurement (cf. ASSERT 2828) */
     if (kgd)
     {
         if (!unhack)
         {
-            if (!gd_early) { idle_globaldraw_dis(); clrscr(); }   /* GD4: jinak uz od PREPARING */
+            if (!gd_early) { idle_globaldraw_dis(); clrscr(); }   /* otherwise already done from PREPARING */
         }
         else
         {
@@ -2637,16 +2644,16 @@ void hack_liveview(int unhack)
     }
 }
 
-/* MHC2 (FX703): ukonceni lvface pri startu REC jako Canonuv member cb LVFACE FF0DD4C0 pri kazdem stopu LV [R]: TryPostEvent 0x17D54(MEM(B+4), B, 14, 0, 0xC),
- * B = MEM(0x240F4), jen bez jeho assertu pri plne fronte ⇒ uloha LVFACE: LvComAct 0xC → IN 2 → automat sam zvoli lvfaceEnd (st2/3/4/6) / lvfaceStopEnd (st5:
- * DetectFace_StopInDRAM = Fencing_DisablePath + Fencing_Stop) → st1; pri stopu LV po REC st1 + IN 2 = lvfaceEmergencyEnd (neskodne).
- * Nahrazuje primy lvfaceEnd FF16E318 z raw_rec_task (upstream): ten automat LVFACE NEZASTAVI (st2–5 108/108) a pusti zamky, zatimco pruchod Fencing
- * na ch6 bezi dal (6/108); Canonova cesta st1 108/108, pruchod v letu po volani 0/108 [M FX702]. Vraci ctx pro aewbSuspend = MEM(0x25F94) jako drive
- * navrat primeho lvfaceEnd (AEWB beze zmeny, TK2 aewb 4 216/216 [M FX702]). */
+/* Stop lvface at REC start the way Canon's LVFACE member cb FF0DD4C0 does at every LV stop (ROM): TryPostEvent 0x17D54(MEM(B+4), B, 14, 0, 0xC),
+ * B = MEM(0x240F4), only without its assert on a full queue => LVFACE task: LvComAct 0xC -> IN 2 -> the state machine itself picks lvfaceEnd (st2/3/4/6) / lvfaceStopEnd (st5:
+ * DetectFace_StopInDRAM = Fencing_DisablePath + Fencing_Stop) -> st1; at the LV stop after REC st1 + IN 2 = lvfaceEmergencyEnd (harmless).
+ * Replaces the direct lvfaceEnd FF16E318 from raw_rec_task (upstream): that does NOT stop the LVFACE state machine (st2-5 108/108) and releases the locks while the Fencing pass
+ * on ch6 keeps running (6/108); the Canon path: st1 108/108, pass in flight after the call 0/108 (measured). Returns ctx for aewbSuspend = MEM(0x25F94) like the former
+ * return value of the direct lvfaceEnd (AEWB unchanged, aewb 4 216/216 measured). */
 static uint32_t lvface_end_canon(void)
 {
     const uint32_t b = MEM(0x240F4u);
-    const uint32_t so = (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) ? MEM(b + 0xCu) : 0u;   /* stavovy objekt automatu (trida MEM(0x22F08)) */
+    const uint32_t so = (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) ? MEM(b + 0xCu) : 0u;   /* state machine object (class MEM(0x22F08)) */
     if (so >= 0x1000u && so < 0x20000000u && !(so & 3u) && MEM(so) == MEM(0x22F08u) && MEM(b + 4u) != 0u)
     {
         int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;
@@ -2656,23 +2663,23 @@ static uint32_t lvface_end_canon(void)
     return MEM(0x25F94u);
 }
 
-static int sm_state(uint32_t x)   /* AWS2: stav automatu Canonu objektu X (jako lvdbg TK2 SMS1 tk2_sost(x, 1)): so = MEM(X+0xC) tridy MEM(0x22F08), stav so+0x1C; -1 neplatny */
+static int sm_state(uint32_t x)   /* state of Canon's state machine of object X (as lvdbg tk2_sost(x, 1)): so = MEM(X+0xC) of class MEM(0x22F08), state so+0x1C; -1 invalid */
 {
     if (x < 0x1000u || x >= 0x20000000u || (x & 3u)) return -1;
     const uint32_t so = MEM(x + 0xCu);
     if (so < 0x1000u || so >= 0x20000000u || (so & 3u) || MEM(so) != MEM(0x22F08u)) return -1;
     return (int)MEM(so + 0x1Cu);
 }
-static int aewb_suspend_canon(void)   /* AWS2: 1 = AEWB suspendovan Canonovou cestou, 0 = volajici pouzije upstream primy aewbSuspend (straz / chyba postu) */
+static int aewb_suspend_canon(void)   /* 1 = AEWB suspended the Canon way, 0 = the caller uses the upstream direct aewbSuspend (guard / post error) */
 {
     const uint32_t a = MEM(0x24354u);
     const int sg = sm_state(MEM(0x26280u)), sa = sm_state(a);
     mlvl_aws_c[3] = (uint32_t)sa; mlvl_aws_c[6] = (uint32_t)sg;
     if (sg != 6 || (sa != 4 && sa != 5) || MEM(a + 4u) == 0u) { mlvl_aws_c[2]++; return 0; }
-    int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;   /* jako member cb AEWB FF0FFBF0, jen bez jeho assertu */
+    int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;   /* as the AEWB member cb FF0FFBF0, only without its assert */
     if (TryPostEvent(MEM(a + 4u), a, 14, 0, 0xC) & 1) { mlvl_aws_c[1]++; return 0; }
     mlvl_aws_c[0]++;
-    const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;   /* uloha AeWb (0x13) nad raw_rec_task (0x19) ⇒ obvykle zpracovano hned */
+    const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;   /* AeWb task (0x13) is above raw_rec_task (0x19) => usually processed immediately */
     return 1;
 }
 
@@ -2681,37 +2688,38 @@ void hack_liveview_more()
 {
     if (more_hacks && shamem_read(0xc0f383d4) != 0x4f0010) /* excludes mcm mode on eosm */
     {
-        void (*aewbSuspend)(uint32_t) =   /* FF23FF10 cte jen param_1 (ctx; 0 = assert) */
+        void (*aewbSuspend)(uint32_t) =   /* FF23FF10 reads only param_1 (ctx; 0 = assert) */
         cam_eos_m ? 0xff2606f4 :
         cam_5d3_113 ? 0xff23bc60 :
         cam_5d3_123 ? 0xff23ff10 :
         0;
 
-        uint32_t (*lvfaceEnd)() =   /* vraci MEM(0x25F94) (5D3 1.2.3 FF16E318); na 5D3 1.2.3 se nevola (MHC2 lvface_end_canon) */
+        uint32_t (*lvfaceEnd)() =   /* returns MEM(0x25F94) (5D3 1.2.3 FF16E318); not called on 5D3 1.2.3 (see lvface_end_canon) */
         cam_eos_m ? 0xff177ff8 :
         cam_5d3_113 ? 0xff16d77c :
         cam_5d3_123 ? 0xff16e318 :
         0;
 
-        /* MH1 (16.11.2026, ROM 5D3 1.2.3 [R]; aewbSuspend beze zmeny proti upstreamu / asintes_orig, lvface na 5D3 1.2.3 od FX703 viz lvface_end_canon): obe funkce jsou handlery Canonu volane bez argumentu.
-         * lvfaceEnd (r2 nahodne → FF17B4F0(4, r2)) vrati MEM(0x25F94) = stavovy objekt lvface; ten dostane aewbSuspend jako ctx (spravne by byl
-         * MEM(0x24354), ctx+0xC = automat AEWB) ⇒ AF_CTRL_Stop / AEWB_CTRL_Suspend odmitnou „Invalid Handle“ a ucinna cast je nejspis jen
-         * UnregisterVDInterruptCBR AEWB (handle globalni MEM(0x292CC) [R agent A]) ⇒ tik AE/WB pryc, automat AEWB zustane st4; Small hacks (aewb_enableaewb 0) AE/WB jen ZAMKNE, vypocet AeWb bezi dal; Canonuv suspend = COM_ACT 0xC (TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354)) — research_2026_11_16_nativni_ulohy/A §4, §7.
-         * Obnova: Pause/ResumeLiveView na konci kazdeho REC = restart LV, Canon pri startu LV sam vola aewbInit/aewbStart* + lvfaceStart. */
+        /* ROM 5D3 1.2.3 (aewbSuspend unchanged vs upstream; lvface on 5D3 1.2.3: see lvface_end_canon): both functions are Canon handlers called without arguments.
+         * lvfaceEnd (r2 random -> FF17B4F0(4, r2)) returns MEM(0x25F94) = the lvface state object; aewbSuspend gets it as ctx (correct would be
+         * MEM(0x24354), ctx+0xC = AEWB state machine) => AF_CTRL_Stop / AEWB_CTRL_Suspend reject it with "Invalid Handle" and the effective part is most likely only
+         * UnregisterVDInterruptCBR of AEWB (global handle MEM(0x292CC)) => the AE/WB tick is gone, the AEWB state machine stays in st4; Small hacks (aewb_enableaewb 0)
+         * only LOCKS AE/WB, the AeWb computation keeps running; Canon's suspend = COM_ACT 0xC (TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354)).
+         * Restore: Pause/ResumeLiveView at the end of every REC = LV restart, at LV start Canon itself calls aewbInit/aewbStart* + lvfaceStart. */
         WillSuspendAeWbTask = 1; // we are going to suspend AeWb task (check code around shutter_blanking_idle in crop_rec.c)
         msleep(20);
 
-        const int aws = (cam_5d3_123 && more_hacks == 2) ? aewb_suspend_canon() : 0;   /* AWS2: AEWB Canonovou cestou PRED lvface (poradi Canonu) */
-        const uint32_t ctx = cam_5d3_123 ? lvface_end_canon() : lvfaceEnd();   /* MHC2 (FX703): 5D3 1.2.3 Canonovou cestou, ostatni jako upstream */
+        const int aws = (cam_5d3_123 && more_hacks == 2) ? aewb_suspend_canon() : 0;   /* AEWB the Canon way BEFORE lvface (Canon's order) */
+        const uint32_t ctx = cam_5d3_123 ? lvface_end_canon() : lvfaceEnd();   /* 5D3 1.2.3 the Canon way, others as upstream */
 
         if (more_hacks == 2 && !aws)
         {
-            aewbSuspend(ctx);   /* jine kamery / straz / chyba postu: jako upstream (ctx = objekt lvface, viz AWS2 u mlvl_aws_c) */
+            aewbSuspend(ctx);   /* other cameras / guard / post error: as upstream (ctx = lvface object, see mlvl_aws_c) */
         }
     }
     
 // Causes freeze on eosm
-    /* HK1 (10.11.2026): na 5D3 vypnuto — CartridgeCancel rusi LV zpracovani Canonu pod nahledem Crop mood (lvfix) a RAW z PACK32; nikdy netestovano */
+    /* disabled on 5D3 - CartridgeCancel cancels Canon's LV processing under the Crop mood preview (lvfix) and RAW from PACK32; never tested */
     if (one_more_hack && !cam_5d3)
     {
         void (*CartridgeCancel)() =
@@ -2789,53 +2797,62 @@ int choose_next_capture_slot()
     return best_index;
 }
 
-/* lvfix FX308 [M FX307 r4ob6]: 3.3K 16:9 Full s nahledem — komprese snimku k ceka na RD nahledu (lvfix_ttl_wait) a konci az PO vsyncu k+1, ktery uz
- * slot k+1 vzal (SLOT_CAPTURING) ⇒ shrink_slot(k) neprisune zbytek ⇒ ~3 MB dira mezi snimky ⇒ skupiny zapisu konci „nesouvisly“ (CF 38/41, SD 27/30),
- * zapisuje se po 1 snimku (CF 1 sn 66 MiB/s vs Centre 4+ sn 80) a buffer se drobi (RESERVED). Slot CAPTURING jeste nebyl komprimovan (jedina uloha
- * komprese, poradi fronty) a v nem je jen VIDF hlavicka (vsync) + 2 hlidace frame_add_checks ⇒ lze ho posunout: hlavicku presunout, hlidace znovu.
- * Paka mlvl_linkcap (0 = puvodni ML chovani). */
-const int mlvl_linkcap = 1;   /* UK24: konstanta (export pro log kitu) */
-/* lvfix FX310 E3 (memory research_2026_10_22_lehci_full_rec/B_CASOVANI_RD_KOMPRESE.md) [M FX306–FX309]: v ustalenem REC startuje RD nahledu ~0,8 ms pozdeji (3,3 vs 2,5 ms
- * po STOP) — Evf (START list) je zdrzene; compress_task mel stejnou prioritu 0x0F jako Evf a DryOS neprepina podle casu ⇒ komprese o stupen niz (0x10), Evf ji predbehne.
- * Paka mlvl_cprio (plati pri nacteni modulu; 0x0F = puvodni ML). */
-const int mlvl_cprio = 0x10;   /* UK24: konstanta (export pro log kitu) */
-/* lvfix FX321 (memory research_2026_10_22_lehci_full_rec/FX320_VYSLEDEK.md) [M FX320: TTL start 1,0–1,1 ms po konci RD (min 0,4; FX317 0,5–0,6) ⇒ v 3.3K 16:9 Full
- * konec komprese > ~40,75 ms po STOP u 8/8 udalosti, u 0/116 ostatnich ⇒ dalsi snimek bez nahledu]: compress_task (0x10) po give z konce RD ceka na Evf (0x0F).
- * Jen kdyz lvfix vrati prioritu (lvfix_ttl_prio, klip ES2): od cekani na RD do TTL_Start compress_task nad Evf, hned po TTL_Start (lossless_started_hook) zpet
- * na mlvl_cprio — dokonceni komprese (TTL_Stop/Finish) dal pod Evf, okno ISR→START beze zmeny. DryOS ChangeTaskPriority(id, prio) = jadro v RAM 0x8D5C
- * (ROM 0xFF9F951C) [R: volajici s retezcem „ChangeTaskPriority failed“ 0xFF2BF5D8, 0xFF2C6074 pres obal 0x17F54; 0 ok, 3 spatna priorita, 7 spatne id];
- * pred 1. volanim podpis 2 instrukci. Jine id nez vlastni uloha nelze zasahnout: jadro porovna cele taskId, jinak vrati 7. */
+/* 3.3K 16:9 Full with preview: compression of frame k waits for the preview RD (lvfix_ttl_wait) and ends only AFTER vsync k+1, which has already
+ * taken slot k+1 (SLOT_CAPTURING) => shrink_slot(k) does not move the rest => ~3 MB hole between frames => write groups end as "non-contiguous" (CF 38/41, SD 27/30),
+ * writes go 1 frame at a time (CF 1 frame 66 MiB/s vs Centre 4+ frames 80) and the buffer fragments (RESERVED); measured. The CAPTURING slot has not been
+ * compressed yet (single compression task, queue order) and holds only the VIDF header (vsync) + 2 frame_add_checks guards => it can be moved: move the header,
+ * set the guards again. mlvl_linkcap (0 = original ML behaviour). */
+static const int mlvl_linkcap = 1;   /* constant (the kit reads it via mlvl_get_diag) */
+/* In steady REC the preview RD starts ~0.8 ms later (3.3 vs 2.5 ms
+ * after STOP, measured) - Evf (START list) is delayed; compress_task had the same priority 0x0F as Evf and DryOS does not time-slice => compression one step lower (0x10), Evf preempts it.
+ * mlvl_cprio (applies at module load; 0x0F = original ML). */
+static const int mlvl_cprio = 0x10;   /* constant (the kit reads it via mlvl_get_diag) */
+/* Measured: TTL starts 1.0-1.1 ms after the end of RD (min 0.4) => in 3.3K 16:9 Full
+ * the compression ends > ~40.75 ms after STOP in 8/8 events, in 0/116 others => next frame without preview. Cause: compress_task (0x10) waits for Evf (0x0F) after the give at the end of RD.
+ * Only when lvfix returns a priority (lvfix_ttl_prio): from waiting for RD until TTL_Start compress_task runs above Evf, right after TTL_Start (lossless_started_hook) back
+ * to mlvl_cprio - finishing the compression (TTL_Stop/Finish) stays below Evf, the ISR->START window is unchanged. DryOS ChangeTaskPriority(id, prio) = kernel in RAM 0x8D5C
+ * (ROM 0xFF9F951C; callers with the string "ChangeTaskPriority failed" 0xFF2BF5D8, 0xFF2C6074 via wrapper 0x17F54; 0 ok, 3 bad priority, 7 bad id);
+ * a 2-instruction signature is checked before the 1st call. No other id than the own task can be hit: the kernel compares the whole taskId, otherwise returns 7. */
 #define CTP_ADDR 0x8D5Cu
-volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix FX321: [0] zvyseni, [1] navraty, [2] chyb (podpis/jadro), [3] posledni navratovy kod, [4] run_prio pred / [5] po zvyseni (posledni) */
-static int cprio_up = 0;   /* compress_task prave bezi s prioritou od lvfix (do TTL_Start) */
+static volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix telemetry: [0] raises, [1] restores, [2] errors (signature/kernel), [3] last return code, [4] run_prio before / [5] after the raise (last) */
+static int cprio_up = 0;   /* compress_task is running with the priority from lvfix now (until TTL_Start) */
 static int cprio_ctp(int prio)
 {
     static int ok = -1;
     if (ok < 0) ok = (is_camera("5D3", "1.2.3") && MEM(CTP_ADDR) == 0xE2002001u && MEM(CTP_ADDR + 4u) == 0xE2422001u) ? 1 : 0;
     if (!ok) { mlvl_cpb[2]++; return -1; }
-    const int r = ((int (*)(int, int))CTP_ADDR)((int)(current_task->taskId << 1), prio);   /* id = taskId·2: jadro (id >> 1) hleda ulohu a overi [task+0x40] == taskId (0xDCBC) */
+    const int r = ((int (*)(int, int))CTP_ADDR)((int)(current_task->taskId << 1), prio);   /* id = taskId*2: the kernel (id >> 1) looks up the task and checks [task+0x40] == taskId (0xDCBC) */
     mlvl_cpb[3] = (uint32_t)r; if (r) mlvl_cpb[2]++;
     return r;
 }
-static void cprio_restore(void)   /* lossless_started_hook: hned po TTL_Start; v compress_task i jako pojistka po kompresi */
+static void cprio_restore(void)   /* lossless_started_hook: right after TTL_Start; also in compress_task as a fallback after the compression */
 {
     if (!cprio_up) return;
     cprio_up = 0;
     if (!cprio_ctp(mlvl_cprio)) mlvl_cpb[1]++;
 }
-/* FS5 (11.11., memory research_2026_11_11_fs1/SYNTEZA_PLYNULY.md TS1): v klipu REC s nahledem (lvfix_ttl_keep, od FS7 vsechny 1x1) hook po TTL_Start prioritu NEvraci — ocas komprese
- * (TTL_Stop/Finish) bezi nad Evf a skonci pred dalsim STOP; navrat dela pojistka po kompresi. Pravidlo 9 proti HLAVNI_POZNATEK 23.10. bod 4 („dokonceni
- * komprese nezvysovat“ — riziko RD po ISR ≥ 5,1 ms = ztrata radku): varovani stalo na odvozeni; [M FX597] RD po ISR max 4,22 z 4,8 ms, hlida FX317/FX326,
- * neuplne > 0 ⇒ zpet. mlvl_cpk: [0] hook bez navratu, [1] po kompresi run_prio = zvysena (readback), [2] komprese s keep,
- * [3..6] konec SW − HW (mlvl_ttl[2] − lossless_cbr_t) pro vsechny komprese za REC: n, soucet us, max us, > 1 ms. */
+/* In a REC clip with preview (lvfix_ttl_keep, all 1x1 modes) the hook does NOT restore the priority after TTL_Start - the compression tail
+ * (TTL_Stop/Finish) runs above Evf and ends before the next STOP; the fallback after the compression restores it. The earlier warning "do not raise the finishing
+ * of the compression" (risk: RD after ISR >= 5.1 ms = lost rows) was derived, not measured; measured RD after ISR max 4.22 of 4.8 ms, watched by lvfix,
+ * incomplete > 0 => revert. mlvl_cpk: [0] hook without restore, [1] after compression run_prio = raised (readback), [2] compressions with keep,
+ * [3..6] end SW - HW (mlvl_ttl[2] - lossless_cbr_t) for all compressions during REC: n, sum us, max us, > 1 ms. */
 volatile uint32_t mlvl_cpk[7] = { 0 };
 static uint32_t cprio_val = 0;
-static void cprio_started(void)   /* lossless_started_hook: hned po TTL_Start */
+static void cprio_started(void)   /* lossless_started_hook: right after TTL_Start */
 {
-    if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[0]++; return; }   /* FS5: ocas nad Evf */
+    if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[0]++; return; }   /* compression tail above Evf */
     cprio_restore();
 }
-volatile uint32_t mlvl_linkcap_n = 0;
+static volatile uint32_t mlvl_linkcap_n = 0;
+/* Telemetry for the development kit: a single exported function instead of loose globals (fields described in mlvl_diag.h). */
+typedef char mlvl_sl_w_chk[(SL1_N + 3 == MLVL_DIAG_SL_W) ? 1 : -1];
+static const struct mlvl_diag mlvl_diag_tab = {
+    .ver = MLVL_DIAG_VER, .size = sizeof(struct mlvl_diag),
+    .srm = mlvl_srm, .og1b = mlvl_og1b, .sl = mlvl_sl, .vs = mlvl_vs, .fb1x = &mlvl_fb1x, .blk = mlvl_blk, .gd = mlvl_gd, .a38 = mlvl_a38,
+    .wg = mlvl_wg, .sdw = mlvl_sdw, .wr = mlvl_wr, .bst = mlvl_bst, .lvf = mlvl_lvf, .aws_c = mlvl_aws_c, .linkcap_n = &mlvl_linkcap_n, .linkcap = &mlvl_linkcap,
+    .cpb = mlvl_cpb, .cprio = &mlvl_cprio,
+};
+const struct mlvl_diag *mlvl_get_diag(int ver) { return (ver >= 1 && ver <= MLVL_DIAG_VER) ? &mlvl_diag_tab : 0; }
 static void frame_add_checks(int slot_index);
 
 static NO_THREAD_SAFETY_ANALYSIS    /* fixme */
@@ -2865,7 +2882,7 @@ void shrink_slot(int slot_index, int new_frame_size)
     ((mlv_vidf_hdr_t*)slots[i].ptr)->blockSize
         = slots[i].size;
 
-    const int cap =   /* lvfix FX308: dalsi slot uz vzal vsync, ale jeste se nekomprimoval */
+    const int cap =   /* the next slot was already taken by vsync but not compressed yet */
         mlvl_linkcap && (i+1 < total_slot_count) && slots[i+1].status == SLOT_CAPTURING && slots[i+1].size == max_frame_size;
 
     int linked =
@@ -2875,7 +2892,7 @@ void shrink_slot(int slot_index, int new_frame_size)
 
     if (linked)
     {
-        if (cap)   /* lvfix FX308: VIDF hlavicka (64 B, zapsana ve vsync) jde s ukazatelem; cil lezi niz ⇒ kopie vzestupne */
+        if (cap)   /* the VIDF header (64 B, written in vsync) moves with the pointer; the target lies lower => ascending copy */
         {
             volatile uint32_t * src = (volatile uint32_t *) slots[i+1].ptr;
             volatile uint32_t * dst = (volatile uint32_t *) (slots[i+1].ptr - dif_size);
@@ -2900,12 +2917,12 @@ void shrink_slot(int slot_index, int new_frame_size)
             {
                 /* existing free slots will get shifted, without changing their size */
                 ASSERT(slots[i+1].size - dif_size == max_frame_size);
-                ASSERT(slots[i+1].status == SLOT_FREE || (cap && slots[i+1].status == SLOT_CAPTURING));   /* lvfix FX308 */
+                ASSERT(slots[i+1].status == SLOT_FREE || (cap && slots[i+1].status == SLOT_CAPTURING));   /* cap: the next slot may still be CAPTURING */
             }
             shrink_slot(i+1, max_frame_size - VIDF_HDR_SIZE - 4);
             ASSERT(slots[i+1].size == max_frame_size);
         }
-        if (cap) frame_add_checks(i+1);   /* lvfix FX308: hlidace na nove misto az po dorovnani velikosti (stare lezi v datech dalsiho slotu) */
+        if (cap) frame_add_checks(i+1);   /* guards at the new place only after the size is adjusted (the old ones lie in the data of the next slot) */
     }
 
     sei(old_int);
@@ -3261,7 +3278,7 @@ static void compress_task()
         if (msg == (uint32_t) INT_MAX)
         {
             /* start recording */
-            for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* lvfix FX321: citace za klip */
+            for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* compress_task priority counters: per clip */
 
             if (OUTPUT_COMPRESSION == 0)
             {
@@ -3312,33 +3329,33 @@ static void compress_task()
             ASSERT(outSuite);
 
             if (!RAW_IS_IDLE) {
-                const int bp = lvfix_ttl_prio();   /* lvfix FX321: nad Evf jen do TTL_Start */
+                const int bp = lvfix_ttl_prio();   /* compress_task above Evf only until TTL_Start */
                 if (bp) { mlvl_cpb[4] = current_task->run_prio; if (!cprio_ctp(bp)) { cprio_up = 1; mlvl_cpb[0]++; mlvl_cpb[5] = current_task->run_prio; cprio_val = (uint32_t)current_task->run_prio; } }
-                lvfix_ttl_wait(8);   /* lvfix R4b1: za REC pockat na RD nahledu (dnes fiktivni 6 ms), termin 8 ms — nahravani ma prednost */
-                lvfix_ttlm_pre();   /* lvfix FX446 */
+                lvfix_ttl_wait(8);   /* during REC wait for the preview RD pass, deadline 8 ms -- recording has priority */
+                lvfix_ttlm_pre();   /* lvfix: TTL vs STOP timing measurement */
             }
-            uint32_t tc0 = (uint32_t)get_us_clock();   /* lvfix R0: T_c */
-            { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* lvfix FX234: od ted je read conn 1 TTL (lvfix RD nepripoji) */
+            uint32_t tc0 = (uint32_t)get_us_clock();   /* T_c start */
+            { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* from now on read connection 1 belongs to TTL (the lvfix RD does not attach) */
             int compressed_size = lossless_compress_raw_rectangle(
                 outSuite, fullSizeBuffer,
                 raw_info.width, (skip_x + 7) & ~7, skip_y & ~1,
                 res_x, res_y
             );
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
-            if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* FS5: readback ocasu */
-            if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
-            cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: v klipu s nahledem bezny navrat */
-            mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* FS7: T_c do konce komprese (pred cprio_restore — FS5 navrat priority pusti Evf a merilo by ho pricetlo, FX600 36,2 vs R5T 33,3 ms) */
-            if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* BUF1: max. snimek klipu */
-            lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix FX446 */
+            if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* readback of the priority kept for the compression tail */
+            if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* compression end: software return minus hardware completion (lossless_cbr_t) */
+            cprio_restore();   /* fallback (error before TTL_Start); in a REC clip with preview this is the normal restore */
+            mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* T_c up to the end of compression, taken before cprio_restore: restoring the priority lets Evf run and the measurement would include it (36.2 vs 33.3 ms measured) */
+            if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* buffer telemetry: largest frame of the clip */
+            lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix: TTL vs STOP timing measurement */
 
             /* only report compression errors while recording
              * some of them appear during video mode switches
              * unlikely to cause actual trouble - silence them for now */
             if (compressed_size < 0 && !RAW_IS_IDLE)
             {
-                /* lvfix FX434: zotavitelne — snimek se zmensi na prazdnou hlavicku (shrink_slot dole), REC jede dal; pocita mlvl_tc[14].
-                 * ASSERT(0) zbytecne psal ASSERTnn.LOG na kartu za REC (FIO z debug tasku) a ukazoval konzoli (TODO prod assert, user 30.10.) */
+                /* lvfix: recoverable -- the frame shrinks to an empty header (shrink_slot below), REC goes on; counted in mlvl_tc[14].
+                 * ASSERT(0) here would write ASSERTnn.LOG to the card during REC (FIO from the debug task) and show the console. */
                 printf("Compression error %d at frame %d\n", compressed_size, frame_count-1);
             }
 
@@ -3393,7 +3410,7 @@ static void compress_task()
     }
 }
 
-static FAST void sl1_snap(int k)   /* SLOT1: vsync, jen cteni RAM */
+static FAST void sl1_snap(int k)   /* slot snapshot at vsync, RAM reads only */
 {
     volatile uint32_t *s = mlvl_sl[k];
     for (int i = 0; i < SL1_N; i++)
@@ -3435,7 +3452,7 @@ void process_frame(int next_fullsize_buffer_pos)
     pre_record_vsync_step();
     
     /* where to save the next frame? */
-    if (!mlvl_vs[1] && !mlvl_vs[4]) sl1_snap(0);   /* SLOT1: rozvrzeni pred 1. snimkem klipu */
+    if (!mlvl_vs[1] && !mlvl_vs[4]) sl1_snap(0);   /* slot layout before the first frame of the clip */
     capture_slot = choose_next_capture_slot(capture_slot);
 
     if (capture_slot < 0 && raw_recording_state == RAW_PRE_RECORDING)
@@ -3474,7 +3491,7 @@ void process_frame(int next_fullsize_buffer_pos)
     else
     {
         /* card too slow */
-        if (!mlvl_vs[4]++) { mlvl_vs[5] = (uint32_t)frame_count; sl1_snap(1); }   /* SLOT1 */
+        if (!mlvl_vs[4]++) { mlvl_vs[5] = (uint32_t)frame_count; sl1_snap(1); }   /* slot telemetry */
         buffer_full = 1;
         return;
     }
@@ -3495,7 +3512,7 @@ void process_frame(int next_fullsize_buffer_pos)
     /* let's delegate it to another task */
     ASSERT(compress_mq);
     msg_queue_post(compress_mq, capture_slot | (next_fullsize_buffer_pos << 16));
-    mlvl_vs[1]++;   /* SLOT1 */
+    mlvl_vs[1]++;   /* slot telemetry */
 
     /* advance to next frame */
     frame_count++;
@@ -3516,7 +3533,7 @@ unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     panning_update();
 
     if (!RAW_IS_RECORDING) return 0;
-    mlvl_vs[0]++;   /* SLOT1 */
+    mlvl_vs[0]++;   /* slot telemetry */
     if (!raw_lv_settings_still_valid()) { mlvl_vs[3]++; raw_recording_state = RAW_FINISHING; return 0; }
     if (buffer_full) { mlvl_vs[2]++; return 0; }
     
@@ -3533,7 +3550,7 @@ unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     return 0;
 }
 
-uint32_t mlvl_next_raw(void)   /* lvfix FX246 ES: cil pristiho slurpu za REC (= presmerovani v raw_rec_vsync_cbr), 0 = ML slurpne jinam */
+uint32_t mlvl_next_raw(void)   /* lvfix: target of the next slurp during REC (= redirect in raw_rec_vsync_cbr), 0 = ML slurps elsewhere */
 {
     if (!raw_video_enabled || !compress_mq || !RAW_IS_RECORDING || buffer_full) return 0;
     return (uint32_t)CACHEABLE(fullsize_buffers[fullsize_buffer_pos % 2]);
@@ -3640,7 +3657,7 @@ static ml_cbr_action h264_proxy_snd_rec_cbr (const char *event, void *data)
     return ML_CBR_CONTINUE;
 }
 
-/* GUID klipu: dolní slovo z mlv_generate_guid, horní = kontrolní slovo dolního (xorshift32) */
+/* clip GUID: low word from mlv_generate_guid, high word = check word of the low word (xorshift32) */
 static uint64_t mlvl_file_guid(void)
 {
     uint32_t lo = (uint32_t) mlv_generate_guid();
@@ -3710,15 +3727,17 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     int black14 = rawi_hdr.raw_info.black_level;
     int white14 = rawi_hdr.raw_info.white_level;
 
-    /* lvfix BLK1 (24.10., TODO prod #11): FIRE 1x3 mimo REC neceka na dopsani RAW ⇒ buffer posunuty o zbytek predchoziho snimku ⇒ raw.c pri startu REC
-     * (jeste NOT_RECORDING) meri cernou z posunutych dat (2157..8108 misto 2047 [M 9/18 klipu 1x3, ostatni rezimy 2047]) ⇒ pevna cerna 5D3
-     * = raw.c BLACK_LEVEL (asintes_orig ji zmeri a zaokrouhli na ni). Zmereno/zapsano pro log lvfix. */
+    /* lvfix: the 1x3 preview outside REC does not wait for the RAW readout to finish => the buffer is shifted by the rest of
+     * the previous frame => raw.c at REC start (still NOT_RECORDING) measures the black level from shifted data (2157..8108
+     * instead of 2047, measured in 9/18 1x3 clips; all other modes 2047) => use the fixed 5D3 black level = raw.c BLACK_LEVEL
+     * (the upstream build measures it and rounds to that value). The measured value is kept for the lvfix log. */
     mlvl_blk[0] = (uint32_t)black14;
     if ((cam_5d3_113 || cam_5d3_123) && lvfix_raw_partial()) { black14 = BLACK14_5D3; mlvl_blk[2]++; }
     mlvl_blk[1] = (uint32_t)black14;
 
-    /* BPP1: white level analogoveho snizeni (crop_rec Bit depth) je v 14b jednotkach ⇒ nastavit PRED prepoctem na BPP (driv po nem ⇒ 12/10 b
-     * nekomprimovane mely white 16200/6000 v 12/10b datech); s digitalnim ziskem (BPP_D < 14) plati white z raw.c (get_default_white_level) ⇒ neprepisovat */
+    /* White level of the analog bit depth reduction (crop_rec Bit depth) is in 14-bit units => set it BEFORE rescaling to BPP
+     * (setting it after the rescale gave uncompressed 12/10-bit clips white 16200/6000 in 12/10-bit data); with digital gain
+     * (BPP_D < 14) the white level from raw.c (get_default_white_level) applies => do not overwrite it. */
     if ((cam_5d3_113 || cam_5d3_123) && crop_preset_index && BPP_D == 14)
     {
         if (OUTPUT_8BIT) white14 = 2250;
@@ -3731,13 +3750,13 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     int bpp_scaling = (1 << (14 - BPP));
     rawi_hdr.raw_info.black_level = (black14 + bpp_scaling/2) / bpp_scaling;
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
-    mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* FX348 BIT1 */
+    mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* bit depth telemetry */
     mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
 
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
 if (cam_5d3_113 || cam_5d3_123)
 {
-    /* BPP1: white level analogoveho snizeni presunut nahoru (pred prepocet na BPP) */
+    /* the white level of the analog bit depth reduction is set above, before the BPP rescale */
 
 /* Set corrected iso when selected max iso preset in crop_rec.c */
     if (lens_info.raw_iso == 0x0) 
@@ -3882,7 +3901,7 @@ int write_frames(FILE** pf, void* ptr, int group_size, int num_frames, int threa
         {
             printf("Failed before 4GB limit. Card full?\n");
             /* don't try and write the remaining frames, the card is full */
-            if (thread == 0)   /* RV1: SD vlakno (1) frontu nezahazuje — dozapise ji vlakno 0 na CF pri konci klipu */
+            if (thread == 0)   /* the SD thread (1) does not drop its queue -- thread 0 writes it to CF at the end of the clip */
             {
                 if (card_spanning) take_semaphore(queue_sem, 0);
                 writing_queue_head = writing_queue_tail;
@@ -3976,9 +3995,9 @@ void raw_video_rec_task(uint32_t thread)
     written_total[thread] = 0; /* in bytes */
     writing_time[thread] = 0;
     idle_time[thread] = 0;
-    for (int k = 0; k < 4; k++) mlvl_wr[4 * thread + k] = 0;   /* lvfix FX304 */
-    for (int k = 0; k < 16; k++) mlvl_wg[16 * thread + k] = 0;   /* lvfix FX307 */
-    if (!thread) mlvl_linkcap_n = 0;   /* lvfix FX308 */
+    for (int k = 0; k < 4; k++) mlvl_wr[4 * thread + k] = 0;   /* per-thread write telemetry: per clip */
+    for (int k = 0; k < 16; k++) mlvl_wg[16 * thread + k] = 0;   /* write-group telemetry: per clip */
+    if (!thread) mlvl_linkcap_n = 0;   /* moved CAPTURING slots: per clip */
     measured_write_speed_thread[thread] = 0;
 
     if (thread == 0)
@@ -3991,15 +4010,15 @@ void raw_video_rec_task(uint32_t thread)
         raw_recording_state = RAW_PREPARING;
         give_semaphore(settings_sem);
 
-        for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
-        for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* SLOT1: klip */
+        for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix: per-clip compression statistics */
+        for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* slot telemetry: per clip */
         for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
-        mlvl_bst[2]++;   /* BUF1 pasivne: klipu od zapnuti */
+        mlvl_bst[2]++;   /* buffer telemetry (passive): clips since power-on */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
         mlvl_bst[18] = 0xFFFFFFFFu;
-        for (int q = 0; q < 16; q++) mlvl_a38[q] = 0;   /* lvfix FX232 R5-0 */
+        for (int q = 0; q < 16; q++) mlvl_a38[q] = 0;   /* first VIDF frameNumber mismatch: per clip */
         mlv_rec_call_cbr(MLV_REC_EVENT_PREPARING, NULL);
-        if (gd1_kill_now()) { idle_globaldraw_dis(); clrscr(); gd_early = 1; }   /* GD4: overlaye VYP od PREPARING */
+        if (gd1_kill_now()) { idle_globaldraw_dis(); clrscr(); gd_early = 1; }   /* overlays OFF from PREPARING */
 
         /* globals - updated by vsync hook */
         NO_THREAD_SAFETY_CALL(init_vsync_vars)();
@@ -4046,8 +4065,8 @@ void raw_video_rec_task(uint32_t thread)
         wait_lv_frames(2);
         
         /* detect raw parameters (geometry, black level etc) */
-        /* 5D3 MLVFIX5 (08.10., user: "Raw detect error" right after switching to 1x3 5.7K): raw_update_params fails while the
-         * LiveView raw geometry is still changing (Crop mood restarts LV; core retries only 3 frames) => keep retrying up to 2 s,
+        /* 5D3: raw_update_params fails while the LiveView raw geometry is still changing ("Raw detect error" right after
+         * switching to 1x3 5.7K: Crop mood restarts LV; the core retries only 3 frames) => keep retrying up to 2 s,
          * and report every attempt that was not first-time OK to the debug kit (it logs why it failed). */
         raw_set_dirty();
         int rd_ok = raw_update_params(), rd_n = 1;
@@ -4074,13 +4093,13 @@ void raw_video_rec_task(uint32_t thread)
         int buf_ok = setup_buffers();
         if (!buf_ok)
         {
-            /* lvfix MEM1: bez pameti / slotu (napr. po prepnuti rezimu hned po REC) by REC jel bez bufferu = prazdny klip ⇒ realokovat tady */
+            /* lvfix: without memory / slots (e.g. after a mode switch right after REC) REC would run without buffers = empty clip => reallocate here */
             mlvl_mem[6]++;
             realloc_buffers();
             buf_ok = setup_buffers();
         }
         mlvl_mem[8] = shoot_mem_suite ? (uint32_t)shoot_mem_suite->size >> 20 : 0; mlvl_mem[9] = srm_mem_suite ? (uint32_t)srm_mem_suite->size >> 20 : 0;
-        srm1_rec(3);   /* SRM1 */
+        srm1_rec(3);   /* SRM block telemetry */
         setup_bit_depth();
         give_semaphore(settings_sem);
         if (!buf_ok)
@@ -4101,9 +4120,10 @@ void raw_video_rec_task(uint32_t thread)
         }
 
         /* Need to start the recording of audio before the init of the mlv chunk */
-        /* SND2 (17.11., user „pokud to prida stabilitu, vypnout“): v 5.8K (crop_presets 12, open gate) zvuk NE — STARTING posloucha jen mlv_snd
-         * (dual_iso/crop_rec/lvfix PREPARING/STOPPED), bez nej zustane IDLE ⇒ nezamkne 2 cele video sloty (5.8K: 2 × 32 MB z 5 [M FX663 SLOT1 6/6]),
-         * nespusti ASIF ani skip_frames. Totez dela puvodni asintes: REC Full-res LV se hned zastavi [M user ORIG_58K 17.11.]. */
+        /* 5.8K (crop_presets 12, open gate) records without sound, for stability: only mlv_snd listens to STARTING
+         * (dual_iso/crop_rec/lvfix use PREPARING/STOPPED); without it mlv_snd stays IDLE => it does not lock 2 whole video
+         * slots (5.8K: 2 x 32 MB out of 5, measured) and does not start ASIF or skip_frames. In the upstream build REC in this
+         * Full-res LV mode stops right away. */
         if (crop_preset_index == 12) mlvl_vs[7]++;
         else mlv_rec_call_cbr(MLV_REC_EVENT_STARTING, NULL);
 
@@ -4115,7 +4135,7 @@ void raw_video_rec_task(uint32_t thread)
             goto cleanup;
         }
 
-        if (card_spanning && sd_require)   /* SDR1: SD vlakno zalozi chunk az po init_mlv_chunk_headers (hlavicky .M00 jsou z nich) */
+        if (card_spanning && sd_require)   /* the SD thread creates its chunk only after init_mlv_chunk_headers (the .M00 headers come from them) */
         {
             sd_go = 1;
             const int tw = get_ms_clock();
@@ -4125,9 +4145,9 @@ void raw_video_rec_task(uint32_t thread)
                 sd_go = -1;
                 mlvl_sdw[5]++;
                 printf("SD card not ready (%d) - REC stopped\n", sd_ready);
-                written_total[thread] = 0;   /* cleanup smaze tento (jen hlavicky) klip na CF — jako „Card Full“ */
-                /* SDR2 (user 08.11. pri brane: „hlaska tam byla, ale byla i mimo obrazovku“ — kreslila se 2x: NotifyBox (v 1x1 neni videt, FX349)
-                 * A bmp_printf od x=30 dlouhym textem, ktery se na 720 px nevesel. Ted JEDEN vycentrovany text ve 2 radcich, sirka z bmp_string_width. */
+                written_total[thread] = 0;   /* cleanup deletes this (headers only) clip on CF -- like "Card Full" */
+                /* One centered message in 2 lines, width from bmp_string_width: NotifyBox is not visible in 1x1 modes and a long
+                 * bmp_printf from x=30 did not fit into 720 px. */
                 {   const char *l1 = "SD card not ready - REC stopped", *l2 = "Press REC again";
                     int w1 = bmp_string_width(FONT_MED, l1), w2 = bmp_string_width(FONT_MED, l2);
                     int x1 = (720 - w1) / 2, x2 = (720 - w2) / 2;
@@ -4164,7 +4184,7 @@ void raw_video_rec_task(uint32_t thread)
     else if (thread == 1)
     {
         /* In this case we are the SD card thread, so wait for the main one to prepare everything */
-        const int req = sd_require;   /* SDR1: plati volba z okamziku startu */
+        const int req = sd_require;   /* the option as it was at REC start applies */
         while (raw_recording_state == RAW_PREPARING && !(req && sd_go))
         {
             msleep(10);
@@ -4180,7 +4200,7 @@ void raw_video_rec_task(uint32_t thread)
         f = FIO_CreateFile(chunk_filename[thread]);
         if (!f)
         {
-            mlvl_sdw[3]++;   /* lvfix SDW1 */
+            mlvl_sdw[3]++;   /* lvfix: SD writer telemetry */
             sd_ready = -1;
             printf("SD chunk create error: %s\n", chunk_filename[thread]);
             if (!req) NotifyBox(5000, "File create error");
@@ -4188,7 +4208,7 @@ void raw_video_rec_task(uint32_t thread)
         }
 
         written_total[thread] = written_chunk[thread] = write_mlv_chunk_headers(f, mlv_chunk, thread);
-        if (!written_chunk[thread])   /* SDR1: hlavicka nezapsana ⇒ bez SD casti (driv vlakno psalo snimky do .M00 bez hlavicky); cleanup soubor smaze */
+        if (!written_chunk[thread])   /* header not written => no SD part (otherwise the thread would write frames into a .M00 without header); cleanup deletes the file */
         {
             mlvl_sdw[4]++;
             sd_ready = -1;
@@ -4199,7 +4219,7 @@ void raw_video_rec_task(uint32_t thread)
         {
             sd_ready = 1;
             while (raw_recording_state == RAW_PREPARING) msleep(10);
-            if (!RAW_IS_RECORDING) { written_total[thread] = 0; goto cleanup; }   /* vlakno 0 nezacalo ⇒ prazdny chunk smazat */
+            if (!RAW_IS_RECORDING) { written_total[thread] = 0; goto cleanup; }   /* thread 0 did not start => delete the empty chunk */
         }
     }
     
@@ -4211,7 +4231,7 @@ void raw_video_rec_task(uint32_t thread)
             goto abort_and_check_early_stop;
         }
 
-        if (thread == 0 && sd_writer_failed)   /* RV1: SD vlakno selhalo ⇒ klip ukonci vlakno 0 (stav vlastni jen ono, c04c63f0) */
+        if (thread == 0 && sd_writer_failed)   /* SD thread failed => thread 0 ends the clip (only it owns the recording state) */
         {
             goto abort;
         }
@@ -4272,7 +4292,7 @@ void raw_video_rec_task(uint32_t thread)
         
         int group_size = 0;
         int meta_slots = 0;
-        int gwhy = 14;   /* lvfix FX307: duvod konce skupiny (index v mlvl_wg) */
+        int gwhy = 14;   /* lvfix: reason the write group ended (index into mlvl_wg) */
         for (int i = w_head; i != w_tail; INC_MOD(i, COUNT(writing_queue)))
         {
             int slot_index = writing_queue[i];
@@ -4289,7 +4309,7 @@ void raw_video_rec_task(uint32_t thread)
             if (!slots[slot_index].is_meta)
             {
                 ASSERT(((mlv_vidf_hdr_t*)slots[slot_index].ptr)->blockSize == (uint32_t) slots[slot_index].size);
-                {   mlv_vidf_hdr_t *vh = (mlv_vidf_hdr_t*)slots[slot_index].ptr;   /* lvfix FX232 R5-0: zaznam 1. neshody PRED ASSERT (pasivne) */
+                {   mlv_vidf_hdr_t *vh = (mlv_vidf_hdr_t*)slots[slot_index].ptr;   /* lvfix: record the first mismatch BEFORE the ASSERT (passive) */
                     if (vh->frameNumber != (uint32_t) slots[slot_index].frame_number - 1 && !mlvl_a38[0]++) {
                         const int pi = slot_index > 0 ? slot_index - 1 : slot_index, ni = slot_index + 1 < total_slot_count ? slot_index + 1 : slot_index;
                         mlvl_a38[1] = (uint32_t)slot_index; mlvl_a38[2] = (uint32_t)slots[slot_index].ptr; mlvl_a38[3] = (uint32_t)slots[slot_index].size; mlvl_a38[4] = (uint32_t)slots[slot_index].status;
@@ -4317,7 +4337,7 @@ void raw_video_rec_task(uint32_t thread)
                 last_grouped = i;
             else
             {
-                if (slots[slot_index].ptr == slots[first_slot].ptr + group_size) mlvl_bst[23]++;   /* BUF1: souvisle, ale strop jednoho zapisu (driv hlidalo deleni skupin v add_mem_suite) */
+                if (slots[slot_index].ptr == slots[first_slot].ptr + group_size) mlvl_bst[23]++;   /* buffer telemetry: contiguous, but at the single-write limit */
                 gwhy = 13;
                 break;
             }
@@ -4329,7 +4349,7 @@ void raw_video_rec_task(uint32_t thread)
         int num_frames = MOD(last_grouped - w_head + 1, COUNT(writing_queue));
 
         int free_slots = count_free_slots();
-        if ((uint32_t)free_slots < mlvl_bst[18]) mlvl_bst[18] = (uint32_t)free_slots;   /* BUF1 pasivne: min. volnych slotu za klip */
+        if ((uint32_t)free_slots < mlvl_bst[18]) mlvl_bst[18] = (uint32_t)free_slots;   /* buffer telemetry (passive): min. free slots per clip */
 
         /* if we are about to overflow, save a smaller number of frames, so they can be freed quicker */
         if (measured_write_speed_thread[thread])
@@ -4345,10 +4365,10 @@ void raw_video_rec_task(uint32_t thread)
             {
                 //printf("will overflow in %d.%d seconds; writing %d/%d frames\n", overflow_time/10, overflow_time%10, frame_limit, num_frames);
                 num_frames = MAX(1, frame_limit);
-                mlvl_wg[16 * thread + 15]++;   /* lvfix FX307 */
+                mlvl_wg[16 * thread + 15]++;   /* lvfix: write-group telemetry */
             }
         }
-        mlvl_wg[16 * thread + gwhy]++;   /* lvfix FX307 */
+        mlvl_wg[16 * thread + gwhy]++;   /* lvfix: write-group telemetry */
         
         int after_last_grouped = MOD(w_head + num_frames, COUNT(writing_queue));
 
@@ -4394,12 +4414,12 @@ void raw_video_rec_task(uint32_t thread)
         int t0 = get_ms_clock();
         if (!last_write_timestamp) last_write_timestamp = t0;
         idle_time[thread] += t0 - last_write_timestamp;
-        if (group_size > BUF1_WMAX) mlvl_bst[22]++;   /* BUF1 kontrola: zapis nad strop CFDMA (musi 0) */
+        if (group_size > BUF1_WMAX) mlvl_bst[22]++;   /* buffer check: write above the CFDMA limit (must stay 0) */
 
         /* save a group of frames and measure execution time */
-        if (thread < 2) mlvl_wbusy[thread] = 1u;   /* RB1 */
+        if (thread < 2) mlvl_wbusy[thread] = 1u;   /* write_frames running (read by the lvfix STOP hook) */
         const int wok = write_frames(&f, ptr, group_size, num_frames - meta_slots, thread);
-        if (thread < 2) mlvl_wbusy[thread] = 0u;   /* RB1 */
+        if (thread < 2) mlvl_wbusy[thread] = 0u;   /* write_frames done */
         if (!wok)
         {
             goto abort;
@@ -4407,9 +4427,9 @@ void raw_video_rec_task(uint32_t thread)
         
         last_write_timestamp = get_ms_clock();
         writing_time[thread] += last_write_timestamp - t0;
-        if (thread < 2 && (uint32_t)(last_write_timestamp - t0) > mlvl_bst[19 + thread]) mlvl_bst[19 + thread] = (uint32_t)(last_write_timestamp - t0);   /* BUF1 pasivne: max. zapis CF / SD ms */
-        mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10); mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread]; mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread]; mlvl_wr[4 * thread + 3]++;   /* lvfix FX304 */
-        {   const int nv = num_frames - meta_slots, b = nv <= 1 ? 0 : nv >= 4 ? 3 : nv - 1;   /* lvfix FX307: rychlost podle velikosti zapisu */
+        if (thread < 2 && (uint32_t)(last_write_timestamp - t0) > mlvl_bst[19 + thread]) mlvl_bst[19 + thread] = (uint32_t)(last_write_timestamp - t0);   /* buffer telemetry (passive): max. CF / SD write ms */
+        mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10); mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread]; mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread]; mlvl_wr[4 * thread + 3]++;   /* lvfix: per-thread write telemetry */
+        {   const int nv = num_frames - meta_slots, b = nv <= 1 ? 0 : nv >= 4 ? 3 : nv - 1;   /* lvfix: write speed by write size */
             mlvl_wg[16 * thread + b]++; mlvl_wg[16 * thread + 4 + b] += (uint32_t)group_size >> 10; mlvl_wg[16 * thread + 8 + b] += (uint32_t)(last_write_timestamp - t0); }
 
         /* for detecting early stops */
@@ -4461,13 +4481,13 @@ void raw_video_rec_task(uint32_t thread)
         {
 abort:
             last_block_size = 0; /* ignore early stop check */
-            if (thread == 1) { sd_writer_failed = 1; mlvl_sdw[6]++; break; }   /* RV1: SD vlakno jen priznak; hlaska, pipnuti a restart z vlakna 0 */
+            if (thread == 1) { sd_writer_failed = 1; mlvl_sdw[6]++; break; }   /* SD thread only sets a flag; message, beep and restart come from thread 0 */
 
 abort_and_check_early_stop:
 
-            /* C1 (16.11.2026, memory research_2026_11_15_optimalizace/C_STABILITA.md §1): bez casne PauseLiveView (upstream „faster writing“ / 100D).
-             * Pauza za RECORDING urizla cteni snimku po buffer_full (lvfix: neuplny 1 + nahled vynechal 1 v 18/18 bf klipu [M], do MLV se nedostane)
-             * a LCD stal 0,6–0,8 s. LV pauzne spolecna cesta nize az po NOT_RECORDING — stejne jako stop klavesou. */
+            /* No early PauseLiveView here (upstream "faster writing" / 100D). Pausing during RECORDING cut off frame reading after
+             * buffer_full (one incomplete frame + one skipped preview frame in 18/18 measured buffer_full clips; it does not reach
+             * the MLV) and the LCD froze for 0.6-0.8 s. LV is paused by the common path below only after NOT_RECORDING -- same as a stop by key. */
             if (last_block_size > 3)
             {
                 bmp_printf( FONT_MED, 30, 90,
@@ -4498,7 +4518,7 @@ abort_and_check_early_stop:
         /* make sure the user doesn't rush to turn off the camera or something */
         gui_uilock(UILOCK_EVERYTHING);
 
-        {   /* BUF1 pasivne: stav bufferu pri konci REC (pred dozapisem fronty) = C pri buffer_full; jen cteni RAM */
+        {   /* buffer telemetry (passive): buffer state at the end of REC (before the queue is flushed) = state at buffer_full; RAM reads only */
             uint32_t kb = 0;
             for (int i = 0; i < total_slot_count; i++)
                 if (slots[i].status == SLOT_CAPTURING || slots[i].status == SLOT_FULL || slots[i].status == SLOT_WRITING) kb += (uint32_t)slots[i].size >> 10;
@@ -4534,7 +4554,7 @@ abort_and_check_early_stop:
     
     /* write all queued blocks, if any */
     uint32_t msg_count = 0;
-    if (!(thread == 1 && sd_writer_failed)) msg_queue_count(mlv_block_queue, &msg_count);   /* RV1: po chybe SD bloky zapise vlakno 0 */
+    if (!(thread == 1 && sd_writer_failed)) msg_queue_count(mlv_block_queue, &msg_count);   /* after an SD error thread 0 writes the blocks */
     
     for(uint32_t msg = 0; msg < msg_count; msg++)
     {
@@ -4650,7 +4670,7 @@ cleanup:
     {
         take_semaphore(settings_sem, 0);
         free_buffers();
-        mlvl_mem[3]++;   /* lvfix MEM1 */
+        mlvl_mem[3]++;   /* lvfix: memory telemetry */
         restore_bit_depth();
         give_semaphore(settings_sem);
 
@@ -4662,7 +4682,7 @@ cleanup:
             hack_liveview(1);
             if (WillSuspendAeWbTask) WillSuspendAeWbTask = 0;
         }
-        else if (gd_early) { idle_globaldraw_en(); gd_early = 0; }   /* GD4: chyba pred hack_liveview (Raw detect / pamet / soubor) */
+        else if (gd_early) { idle_globaldraw_en(); gd_early = 0; }   /* error before hack_liveview (Raw detect / memory / file) */
         
         /* re-enable powersaving  */
         powersave_permit();
@@ -4687,7 +4707,7 @@ cleanup:
             raw_start_stop();
         }
         
-        mlvl_tc[11] = (uint32_t)frame_count; mlvl_tc[12] = (uint32_t)buffer_full;   /* lvfix R0 */
+        mlvl_tc[11] = (uint32_t)frame_count; mlvl_tc[12] = (uint32_t)buffer_full;   /* lvfix: per-clip statistics */
         mlv_rec_call_cbr(MLV_REC_EVENT_STOPPED, NULL);
     }
 }
@@ -4704,7 +4724,7 @@ void raw_start_stop()
     else
     {
         printf("Starting raw recording...\n");
-        sd_go = 0; sd_ready = 0; sd_writer_failed = 0;   /* RV1 */   /* SDR1: pred vytvorenim vlakna 0 (to na sd_ready ceka) */
+        sd_go = 0; sd_ready = 0; sd_writer_failed = 0;   /* reset the SD writer state */   /* before thread 0 is created (it waits on sd_ready) */
         /* raw_rec_task will change state to RAW_PREPARING */
         gui_stop_menu();
         task_create("raw_rec_task", 0x19, 0x1000, raw_video_rec_task, (void*)0);
@@ -4714,13 +4734,13 @@ void raw_start_stop()
         {
             /* 5D3: the DryOS task table is nearly full (~101/104 at boot); if the SD writer cannot be
              * created, thread 0 records everything to CF - do not let it wait for a writer that never ran */
-            sd_writer_busy = 1; mlvl_sdw[0]++;   /* lvfix SDW1 */
+            sd_writer_busy = 1; mlvl_sdw[0]++;   /* lvfix: SD writer telemetry */
             void *t1 = task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
             if ((uint32_t)t1 < 0x10000u)
             {
                 sd_writer_busy = 0;
-                sd_ready = -1;   /* SDR1: vlakno 0 (Require SD card) REC nespusti */
-                mlvl_sdw[1]++; mlvl_sdw[2] = (uint32_t)t1;   /* lvfix SDW1 */
+                sd_ready = -1;   /* thread 0 (Require SD card) does not start REC */
+                mlvl_sdw[1]++; mlvl_sdw[2] = (uint32_t)t1;   /* lvfix: SD writer telemetry */
                 printf("SD writer not started (%x)\n", (unsigned)t1);
                 if (!sd_require) NotifyBox(3000, "SD writer not started (%x) - CF only", (unsigned)t1);
             }
@@ -4728,7 +4748,7 @@ void raw_start_stop()
     }
 }
 
-static MENU_UPDATE_FUNC(sd_require_update)   /* SDR1 */
+static MENU_UPDATE_FUNC(sd_require_update)   /* Require SD card */
 {
     if (!card_spanning) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only with Card Spanning ON.");
 }
@@ -4786,7 +4806,7 @@ static struct menu_entry raw_video_menu[] =
                 },
                 {.name = "Data format",
                  .priv = &output_format,
-                 .max = OUTPUT_FORMAT_MAX,   /* BPP1: + pevne 11/10/9/8-bit lossless */
+                 .max = OUTPUT_FORMAT_MAX,   /* + fixed 11/10/9/8-bit lossless */
                  .update = output_format_update,
                  .choices = CHOICES(
                      "14-bit",
@@ -4810,7 +4830,7 @@ static struct menu_entry raw_video_menu[] =
                           "Signal divided by 16 before compression (10-bit), fixed.\n"
                           "Signal divided by 32 before compression (9-bit), fixed.\n"
                           "Signal divided by 64 before compression (8-bit), fixed.\n"},
-#if MLVL_OLD_PREVIEW_MENU   /* MOD1: puvodni vykreslovany nahled ML (nahrazen nasim FIRE/O4 nahledem) — v menu skryty, kod a hodnoty beze zmeny */
+#if MLVL_OLD_PREVIEW_MENU   /* original ML rendered preview (replaced by our hardware preview) -- hidden in the menu, code and values unchanged */
                 {
                     .name = "Preview",
                     .priv = &preview_mode,
@@ -4997,7 +5017,7 @@ static struct menu_entry raw_video_menu[] =
                     .priv = &one_more_hack,
                     .choices = CHOICES("OFF", "ON"),
                     .max = 1,
-                    .update = one_more_hack_update,   /* HK1 */
+                    .update = one_more_hack_update,   /* not available on 5D3 */
                     .help = "CartridgeCancel.",
                     .advanced = 1,
                 },
@@ -5024,7 +5044,7 @@ static struct menu_entry raw_video_menu[] =
                     .help2 = "If green (RD) is always above red (WR), it's safe to use single-buffering.",
                     .advanced = 1,
                 },
-#if MLVL_OLD_PREVIEW_MENU   /* MOD1: Playback = puvodni prehravac mlv_play (nahrazen lvplay; mlv_play uz neni core modul) */
+#if MLVL_OLD_PREVIEW_MENU   /* Playback = original mlv_play player (replaced by lvplay; mlv_play is no longer a core module) */
                 {
                     .name = "Playback",
                     .select = raw_playback_start,
@@ -5230,7 +5250,7 @@ static int raw_rec_should_preview(void)
         if (raw_active_height < 1300 && raw_active_width < 2000 && RAW_IS_IDLE) preview_mode = 1;
     }
     mlvl_gd[0]++;
-    if (lvfix_native_preview()) { mlvl_gd[1]++; return 0; }   /* FX299 GD1: nas HW nahled = nativni zobrazeni i s GD ON (Framing CPU = lag); za automatem ⇒ config preview_mode beze zmeny */
+    if (lvfix_native_preview()) { mlvl_gd[1]++; return 0; }   /* our hardware preview = native display even with GD ON (Framing on the CPU = lag); behind the automatic path => config preview_mode unchanged */
 
     int prefer_framing_preview = 
         (res_x < max_res_x * 80/100) ? 1 :  /* prefer correct framing instead of large black bars */
@@ -5316,7 +5336,7 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
         }
         return enabled;
     }
-    mlvl_gd[2]++;   /* FX299 GD1: Framing skutecne kresli (s hradlem v nasem nahledu 0) */
+    mlvl_gd[2]++;   /* Framing actually draws (stays 0 while our preview gate is active) */
 
     /* only consider speed when the recorder is actually busy */
     int queued_frames = MOD(writing_queue_tail - writing_queue_head, COUNT(writing_queue));
@@ -5405,7 +5425,7 @@ static struct lvinfo_item info_items[] = {
 
 static unsigned int raw_rec_init()
 {
-    buf1_cfg();   /* BUF1: hacks do KONFIG (lvdbg) */
+    buf1_cfg();   /* buffer config: hacks into the KONFIG line (lvdbg) */
     cam_eos_m = is_camera("EOSM", "2.0.2");
     cam_5d2   = is_camera("5D2",  "2.1.2");
     cam_50d   = is_camera("50D",  "1.0.9");
@@ -5441,7 +5461,7 @@ static unsigned int raw_rec_init()
             card_spanning = 0; /* Just to make sure */
         }
 
-        if (!cam_dualcard && streq(e->name, "Require SD card") ) e->shidden = 1;   /* SDR1 */
+        if (!cam_dualcard && streq(e->name, "Require SD card") ) e->shidden = 1;   /* Require SD card */
 
         if (!cam_dualcard && streq(e->name, "Preferred card") )
         {
@@ -5488,8 +5508,8 @@ static unsigned int raw_rec_init()
     settings_sem = create_named_semaphore(0, 1);
     if (cam_dualcard) queue_sem = create_named_semaphore("queue_sem", 1);
 
-    lossless_started_hook = cprio_started;   /* lvfix FX321; FS5 */
-    ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);   /* lvfix FX310 E3 */
+    lossless_started_hook = cprio_started;   /* lvfix: compress_task priority restore after TTL_Start */
+    ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);   /* lvfix: compress_task priority mlvl_cprio (one below Evf) */
 
     // reinject previously saved preview default values:
     set_framed_preview_param(FRAMED_PREVIEW_PARAM__ENGINE, framed_preview_engine);

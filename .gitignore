@@ -116,3 +116,5 @@ developer_guide/developer_guide.html
 developer_guide/developer_guide.pdf
 !modules/focus_sq/readme.assets/*.jpg
 syntax: regexp
+# release packages (make release)
+/release/

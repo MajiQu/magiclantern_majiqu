@@ -24,7 +24,7 @@ extern int __attribute__((weak)) crop_p25, __attribute__((weak)) crop_p25_req;
 #define HP_PDM_ZOOM 0x56424u   /* PathDriveMode+0x10 */
 #define HP_PDM_OUT  0x5643Cu   /* PathDriveMode+0x28 = OutputType cesty (0 LCD, 1/2 AV, 3/4 HDMI 1080, 7/8 480p/576p) */
 extern int __attribute__((weak)) crop_mood_hdmi2(void);
-#define lvfix_on (lvfix_cfg && !lvfix_hold && !lvfix_ext13 && lvfix_tgt13())
+#define lvfix_on (lvfix_cfg && !lvfix_ext13 && lvfix_tgt13())
 #define PN_DN 96
 enum { LGP_80, LGP_88, LGP_94HI, LGR_80, LGR_88, LGR_90, LGR_94 };
 #define PN_H() ((pn_94 >> 16) & 0x1FFFu)
@@ -44,12 +44,12 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
 #include <beep.h>
 #include <lens.h>
 #include <edmac.h>                     /* B1406: edmac_get_info() parsuje deskriptor */
-#include "lvfix_dbg.h"
 #include "lvfix_diag.h"   /* UK1: diag API (kit: lvdbg slot 0, lvtest slot 1) */
 #define DIAG_EV(e, t)       do { void (*const t_)(int, uint32_t) = dh_ev; if (t_) t_((e), (t)); } while (0)
 #define DIAG_STOP(f, r, w)  do { void (*const t_)(uint32_t, uint32_t, uint32_t) = dh_stop; if (t_) t_((f), (r), (w)); } while (0)
 #define DIAG_WIN()          do { void (*const t_)(void) = dh_win; if (t_) t_(); } while (0)
 #define DIAG_START(t)       do { void (*const t_)(uint32_t) = dh_start; if (t_) t_(t); } while (0)
+#define DIAG_EV2(c, a)      do { void (*const t_)(uint32_t, uint32_t) = dh_ev2; if (t_) t_((c), (a)); } while (0)
 #define DIAG_LOG(k, a, b, c) do { void (*const t_)(int, uint32_t, uint32_t, uint32_t) = dh_log; if (t_) t_((k), (a), (b), (c)); } while (0)
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_OSD, DBG_N };
 #define DBG(i) (dbg_v[(i)])
@@ -268,23 +268,14 @@ extern WEAK_FUNC(ret_0) uint32_t * crop_rec_sio_stats(void);
 #define RG_N   450u
 #define RG_CH  7u
 typedef struct { uint32_t kind, fi, trig, end, tot; uint32_t dt[RG_N]; uint32_t p[RG_N][RG_CH + 1]; uint8_t a[RG_N]; } rg_t;
-#define SV_PAD_OFF  1u   /* T5: IN-B bez pad rezimu */
-#define SV_ALT_SRC  2u   /* T2: zdroj stridave src / src+280 B (doplnkova sachovnice) */
-#define SV_ALT_SET  4u   /* T4: adresy sad pyramidy stridave A/B po snimcich (substituce v engio/listu) */
 #define SV_NO_CH4AB 8u   /* T3: bez abortu ch4 (raw OFF) — jen pocitat, kdyz ch4 bezi */
 #define SV_NO_870   16u  /* T1b: 38870/3887C nepsat (kopie A→B) — SER1: zkoseni 0 */
-#define SV_P4096    64u
-#define SV_SPLIT   128u
 #define SV_TA      256u  /* SER15 T-A: zdroj = pamet → ctecka 085D0 (RD 0x2A na RCon8) → prepro → Shrek IN-A (nativni LV topologie) */
 #define TA_ON() (ser_on && (ser_fl & SV_TA))
 #define SV_TB     1024u  /* SER17 TA2-1: recept S0 (DSUNPACK 08060, port 2), jen Shrek IN-B → IN-A (3801C=0x22, pad do A) */
-#define SV_TBN    2048u  /* SER17: s SV_TB nechat SSLT p1/p2 nativni (jinak p1=4 port 2, p2=0x10011 IN-A) */
 #define TB_ON() (ser_on && (ser_fl & SV_TB))
 #define SV_SEQ    4096u  /* SER24: zdroj = sekvence dekodovanych snimku (ser_seq[e3_done % ser_seq_n]) */
 #define SV_LIVE   8192u   /* zdroj = ML RAW buffer od r. 0 (posledni zivy snimek, skutecne barvy) — bez sachovnice */
-#define SV_DEC3  16384u   /* off1b = 2·xb ⇒ kazdy 3. radek (lichy krok ⇒ Bayer zachovan); yb beze zmeny ⇒ cte za konec snimku */
-#define SV_DEC2  32768u   /* off1b = xb ⇒ kazdy 2. radek (KONTROLA: sudy krok ⇒ Bayer rozbity, cekame spatne barvy) */
-#define SV_DEC3S 65536u   /* DEC3 ve skupinach: ya+1 = 780 r., yn = 2, off3 skok na zacatek ⇒ 3× tentyz decimovany snimek, nic za koncem */
 #define SV_TA2     512u  /* SER16 TA2: + crossbar C0F370xx foto hodnoty (37070=0x1C12, 37078=0x4181205, 3707C=0x12, 37074=0x180012) */
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
 #define SER_ALTREG(r) ((r) == 0xC0F3845Cu || (r) == 0xC0F3847Cu || (r) == 0xC0F3848Cu || (r) == 0xC0F384ACu || (r) == 0xC0F384BCu || \
@@ -429,12 +420,8 @@ extern int kib_global_draw_lv(int on) __attribute__((weak));
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
 extern void __attribute__((weak)) boot_screen_led(int on);
-#define PM_MON  0
-#define PM_DAY  27
-#define PM_MON2 8
-#define PM_DAY2 24
-#define PM_FILE "ML/MODULES/LVFIX.MO"
-#define PM_LEN  (720 * 480 + 4)
+#define IA_FILE "ML/MODULES/LVFIX.MO"
+#define IA_LEN  (720 * 480 + 4)
 #define BS_OG_CAP 9000u
 #define LCK_MIN_MS 10000u
 #define PLY_ADDR 0xFF511004u
