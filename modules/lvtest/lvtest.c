@@ -2407,9 +2407,13 @@ static void t0_tick(uint32_t now)
                           * video_mode_fps != 24 ⇒ nativ) a brany FX706 / STABLE_13 bezely tak ⇒ All a Release extras vyzaduji 1080p 23.976 (ne 29.97), jinak STOP;
                           * cast 3x3 720p HFR ma vlastni branu A_V720 (1280x720 50/60); ostatni casti jen radek. */
             const int ok24 = video_mode_resolution == 0 && video_mode_fps == 24, need = t2_run == 0 || t2_run == T2P_EXT;
+            /* T2G (25.11. [M] T2P28 fx738: Canon zustal 1280x720 60 po HFR => 3x 45 s „prehravac neni pripraven“ => PRERUSENO, hlaska A_ZBP se nezobrazila):
+             * Canon 720p jen pro cast HFR a cast HFR jen v 720p - jinak STOP hned na zacatku s jasnou hlaskou (pred 1. ST_IDLE_WAIT) */
+            const int is720 = video_mode_resolution == 1, hfr = t2_run == T2P_V720, bad720 = hfr ? !is720 : is720;
             t0_log("   Canon rezim videa: %s %d fps (video_mode_resolution %d, movie mode %d) ⇒ %s\n", canon_vm(), video_mode_fps, video_mode_resolution, is_movie_mode() ? 1 : 0,
-                   t2_run == T2P_V720 ? "cast 3x3 720p HFR: brana 1280x720 50/60 v 1. kroku" : ok24 ? "1080p 23.976 = OK (Crop mood 1x1 / 1x3)" : need ? "NENI 1080p 23.976 ⇒ STOP (All / Release extras)"
-                   : "NENI 1080p 23.976 ⇒ Crop mood 1x1 / 1x3 pobezi nativne (cm_fps_off)");
+                   hfr ? (is720 ? "cast 3x3 720p HFR: brana 1280x720 50/60 v 1. kroku" : "NENI 1280x720 ⇒ STOP (cast 3x3 720p HFR)") : is720 ? "Canon 720p ⇒ STOP (720p jen cast 3x3 720p HFR)"
+                   : ok24 ? "1080p 23.976 = OK (Crop mood 1x1 / 1x3)" : need ? "NENI 1080p 23.976 ⇒ STOP (All / Release extras)" : "NENI 1080p 23.976 ⇒ Crop mood 1x1 / 1x3 pobezi nativne (cm_fps_off)");
+            if (bad720) { t0_abort(hfr ? "set Canon movie size 1280x720 50/60" : "set Canon movie size 1920x1080 23.976", now); return; }
             if (need && !ok24) { t0_abort("set Canon movie size 1920x1080 23.976", now); return; } }
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
@@ -2428,7 +2432,12 @@ static void t0_tick(uint32_t now)
         t0_log("   zamek po REC: REC_READY ze stavu (konstanta od FX594)%s\n", &lvfix_rrs[0] ? "" : " | lvfix bez RRS (stary lvfix)");   /* RR1 */
         {   int nd = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_DISO) nd++;   /* T2F S4 */
             if (sc == 2) t0_log("   Dual ISO usera %d (0 OFF, 1 Clean preview, 2 Always dual, 3 Stock, -1 dual_iso.mo nenacten) | akci Dual ISO v casti %d%s\n", diso_get(), nd,
-                                nd && diso_get() < 0 ? " ⇒ blok Dual ISO bude VYNECHAN (MEZERA v pokryti)" : ""); }
+                                nd && diso_get() < 0 ? " ⇒ blok Dual ISO bude VYNECHAN (MEZERA v pokryti)" : "");
+            /* T2G (25.11. [M] T2P24 fx738 „Dual ISO usera 1“ - cast HFR bezela s Clean preview usera => zkreslene vysledky): kazda cast T2 bezi s Dual ISO OFF;
+             * volba usera se ulozi do diso_user (A_DISO ji pak neprepise) a vrati diso_restore na konci i pri preruseni; bloky T2_DISO si Dual ISO zapinaji samy (A_DISO 1 / 0) */
+            const int du = sc == 2 ? diso_get() : -1;
+            if (du > 0) { diso_user = du; const int r = crop_qm_diso(0); diso_on = 0;
+                t0_log("   Dual ISO usera %d ⇒ po dobu testu OFF (vraceno na konci), readback %d%s\n", du, r, r == 0 ? "" : " ⇒ NEPRESLO"); } }
         t0_log("   spanning (%s): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfgp, cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "cfg nejde cist");
         sd_log("start");
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
