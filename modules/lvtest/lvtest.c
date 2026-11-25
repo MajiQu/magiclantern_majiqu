@@ -1075,6 +1075,10 @@ static int zb_used = 0, zb_n = 0, zb_i = 0, zb_arm = 0, zb_sec = 0, zb_blk = 0, 
 static int zb_b6804 = 0, zb_blcd = 0, zb_bds = 0, zb_bh = 0, zb_brok = 0, zb_brf = 0, zb_bfail = 0;   /* blok: 6804 jiny, LCD stoji, ds != 1, hybridu, obnova ok / fail, blok neprobehl */
 static uint32_t zb_t0 = 0, zb_tw = 0, zb_ref = 0, zb_x1 = 0, zb_h1 = 0, zb_hs = 0, zb_tr = 0, zb_tblk = 0, zb_k[ZS_NN], zb_l[ZB_N];   /* casy; posledni snimek souhrnu kitu / lvfix */
 static int zs_b[4][2], zs_h[4][2], zs_n3[4][2], zs_pre[4][2], zs_rok = 0, zs_rfail = 0, zs_bt = 0, zs_ht = 0, zs_gok = 0, zs_gto = 0, zs_gmax = 0;   /* souhrn casti [sekce][rameno] */
+/* ZBL1 (25.11. [M] T2P28 fx740: 9× F_LCDFRZ jen v S3 s cilem 1x3 — okno zivosti +2,8..+3,3 s po bounce padalo do prechodu pod krytem lvfix, kde LCD stoji
+ * zamerne): S3 okno zacina az prvnim tikem s LV pripravenym a bez krytu (zb_krdy), nejdriv +2,8 s. Souhrn konce prechodu [0 jiny cil, 1 FIRE 1x3]:
+ * pocet, posledni, max ms po bounce; zl_late = kryt / LV nehotovo do 8 s (= CHYBA LCD). */
+static uint32_t zb_krdy = 0, zl_n[2], zl_last[2], zl_max[2], zl_late = 0;
 static void zbs_restore(void); static void zbs_verdict(void);
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
@@ -2261,7 +2265,7 @@ static void zbs_act(const act_t *a, uint32_t now)   /* act_run: A_ZBP / A_ZBG / 
     const int c = (int)a->c;
     if (a->a == A_ZBP) {
         if (!c) { memset(zs_b, 0, sizeof(zs_b)); memset(zs_h, 0, sizeof(zs_h)); memset(zs_n3, 0, sizeof(zs_n3)); memset(zs_pre, 0, sizeof(zs_pre));
-                  zs_rok = zs_rfail = zs_bt = zs_ht = zs_gok = zs_gto = zs_gmax = 0; zb_recfail = 0; zbs_kit(zb_k); for (int k = 0; k < (int)ZB_N; k++) zb_l[k] = zbs_lz(k); }
+                  zs_rok = zs_rfail = zs_bt = zs_ht = zs_gok = zs_gto = zs_gmax = 0; zb_recfail = 0; memset(zl_n, 0, sizeof(zl_n)); memset(zl_last, 0, sizeof(zl_last)); memset(zl_max, 0, sizeof(zl_max)); zl_late = 0; zbs_kit(zb_k); for (int k = 0; k < (int)ZB_N; k++) zb_l[k] = zbs_lz(k); }
         zb_used = 1;
         const char *why = zbs_pre(c);
         if (why) { t0_abort(why, now); return; }
@@ -2269,7 +2273,7 @@ static void zbs_act(const act_t *a, uint32_t now)   /* act_run: A_ZBP / A_ZBG / 
     zb_used = 1; zb_arm = (c >> 8) & 1; zb_sec = (c >> 12) & 3; zb_blk = (c >> 16) & 0xFF; zb_cr = (c & ZB_CR) ? 1 : 0; zb_n = c & 0xFF;
     zbs_set(zb_arm, 1);
     if (a->a == A_ZBG) { t0_log("   ZBS %s blok %d rameno %s: prepnuti Crop mood s bounce crop_rec (paka plati od dalsiho prepnuti)\n", zb_secn[zb_sec], zb_blk, zb_arm ? "B" : "A"); act_next(now); return; }
-    zb_i = 0; zb_ph = 1; zb_tw = 0; zb_ref = 0; zb_refuse = 0; zb_hs = 0; zb_h1 = 0; zb_tblk = now;
+    zb_i = 0; zb_ph = 1; zb_tw = 0; zb_ref = 0; zb_refuse = 0; zb_hs = 0; zb_h1 = 0; zb_tblk = now; zb_krdy = 0;
     zb_b6804 = zb_blcd = zb_bds = zb_bh = zb_brok = zb_brf = zb_bfail = 0;
     const uint32_t r6 = lv ? (uint32_t)shamem_read(0xC0F06804u) : 0u;
     zb_x1 = (r6 >> 16) == 0x566u ? 0u : r6;   /* readout x1 bloku (hybrid na zacatku ⇒ nejdriv okno + obnova, x1 az po ni) */
@@ -2332,12 +2336,29 @@ static void zbs_tick(uint32_t now)   /* ST_ZBS (t0_tick, rl_task 10×/s) */
                    (int)s.cd, (int)s.zr, (int)s.ze, (int)s.zd, (int)s.ws, (int)s.es, (unsigned)s.ea, (int)s.e30, (int)s.aw, (int)s.as);   /* 22 konverzi = 22 argumentu */
             zb_ph = 2; return; }
         const uint32_t dt = now - zb_t0;
-        if (dt >= 2800u && !zb_h1) zb_h1 = zb_lcdh();
-        if (dt < 3300u || (zb_hs && dt < 8000u)) return;   /* kandidat hybridu ⇒ dockat 2 s */
+        if (zb_cr) {   /* ZBL1: S3 — zivost LCD az po konci prechodu (kryt lvfix + LV pripraveno), hybrid vyse beze zmeny */
+            if (!zb_krdy) {
+                const int kl = &kryt_keylock ? kryt_keylock() : 0, rdy = lv && !LV_PAUSED && lv_dispsize == 1 && !kl;
+                if (rdy) {
+                    const int f = LF && LF->fire_mode(r6) ? 1 : 0;
+                    zb_krdy = now | 1u; zl_n[f]++; zl_last[f] = dt; if (dt > zl_max[f]) zl_max[f] = dt;
+                    if (dt > 4000u) t0_log("   ZBS S3: konec prechodu az +%d ms po bounce (FIRE %d, 6804 %x)\n", (int)dt, f, (unsigned)r6);
+                } else if (dt >= 8000u) {
+                    zb_krdy = now | 1u; zb_h1 = 0xFFFFFFFFu; zb_blcd++; zl_late++;   /* zb_h1 sentinel: porovnani LCD niz uz nepocita podruhe */
+                    t0_log("   ZBS S3: LCD/kryt nezmizel do 8 s po bounce (kryt %d, lv %d pauza %d ds %d, 6804 %x)\n", kl, lv ? 1 : 0, LV_PAUSED ? 1 : 0, lv_dispsize, (unsigned)r6);
+                }
+            }
+            const uint32_t t1 = !zb_krdy ? 0xFFFFFFFFu : zb_krdy - zb_t0 > 2800u ? zb_krdy - zb_t0 : 2800u;   /* zacatek okna: max(+2,8 s, konec prechodu) */
+            if (zb_krdy && dt >= t1 && !zb_h1) zb_h1 = zb_lcdh();
+            if (!zb_krdy || dt < t1 + 500u || (zb_hs && dt < 8000u)) return;
+        } else {
+            if (dt >= 2800u && !zb_h1) zb_h1 = zb_lcdh();
+            if (dt < 3300u || (zb_hs && dt < 8000u)) return;   /* kandidat hybridu ⇒ dockat 2 s */
+        }
         if (lv_dispsize != 1) { zb_bds++; if (zb_bds <= 3) t0_log("   ZBS: po bounce ds %d (6804 %x)\n", lv_dispsize, (unsigned)r6); }
         else if (!zb_x1) zb_x1 = r6;
         else if (!zb_cr && r6 != zb_x1) { zb_b6804++; if (zb_b6804 <= 3) t0_log("   ZBS: po bounce 6804 %x != readout bloku %x (bounce %d)\n", (unsigned)r6, (unsigned)zb_x1, zb_i); }
-        {   const uint32_t h = zb_lcdh(); if (h && h == zb_h1) { zb_blcd++; if (zb_blcd <= 3) t0_log("   ZBS: LCD stoji +2,8..+3,3 s po bounce %d (otisk %x)\n", zb_cr ? 1 : zb_i, (unsigned)h); } }
+        {   const uint32_t h = zb_lcdh(); if (h && h == zb_h1) { zb_blcd++; if (zb_blcd <= 3) t0_log("   ZBS: LCD stoji %s po bounce %d (otisk %x)\n", zb_cr ? "500 ms po konci prechodu" : "+2,8..+3,3 s", zb_cr ? 1 : zb_i, (unsigned)h); } }
         if (zb_cr) { zbs_end(now); return; }
         zb_ph = 0; return; }
     case 2:   /* ZB4 obnova (jen test): pauza LV */
@@ -2369,6 +2390,9 @@ static void zbs_verdict(void)   /* t0_final / t0_abort: souhrn casti (sekce × r
     t0_log("=== ZBS VERDIKT (lvtest %s, cast %d): hybridu/bounce S1 A %d/%d B %d/%d | S2 A %d/%d B %d/%d | S3 A %d/%d B %d/%d | PRE (sonda, faze 3) A %d/%d B %d/%d | obnova ZB4 ok %d fail %d | brana ok %d strop %d max %d ms | %s ===\n",
            LVTEST_BUILD, t2_run, zs_h[1][0], zs_b[1][0], zs_h[1][1], zs_b[1][1], zs_h[2][0], zs_b[2][0], zs_h[2][1], zs_b[2][1], zs_h[3][0], zs_b[3][0], zs_h[3][1], zs_b[3][1],
            pA, nA, pB, nB, zs_rok, zs_rfail, zs_gok, zs_gto, zs_gmax, m);   /* 24 konverzi = 24 argumentu */
+    if (zl_n[0] || zl_n[1] || zl_late)
+        t0_log("   ZBS S3 konec prechodu (kryt lvfix + LV, ms po bounce): FIRE 1x3 n %d posl %d max %d | jiny cil n %d posl %d max %d | nehotovo do 8 s %d\n",
+               (int)zl_n[1], (int)zl_last[1], (int)zl_max[1], (int)zl_n[0], (int)zl_last[0], (int)zl_max[0], (int)zl_late);   /* 7 konverzi = 7 argumentu */
 }
 static void t0_tick(uint32_t now)
 {
