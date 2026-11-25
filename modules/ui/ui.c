@@ -495,7 +495,7 @@ static unsigned int ui_init(void)
     hs_apply();   /* Canon bottom bar */
     if (ui_dl) ui_dl->init_done();   /* the kit measures the free patch table slots (ui loads last) - without the kit no extra patch/unpatch */
     ui_log("init");
-    menu_add("Overlay", ui_menu, COUNT(ui_menu));
+    menu_add("Prefs", ui_menu, COUNT(ui_menu));     /* Canon 16:9 bars, Canon bottom bar: Canon UI settings, not an overlay (user 25.11.) */
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* REC brightness (LCD) */
     menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* button shortcuts */
     return 0;
