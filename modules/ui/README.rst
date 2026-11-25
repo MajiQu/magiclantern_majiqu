@@ -19,5 +19,10 @@ lvplay; it patches a few Canon GUI routines (only on 5D3 1.2.3) and adds menu it
   (false color, zebras, focus peaking, ...); RATE in LiveView opens the quick menu (qmenu.c: Mode,
   Resolution, Aspect, exposure, WB, Dual ISO, bit depth). Joystick up / down = item, left / right =
   value, SET applies, RATE or MENU closes.
+- RATE -> Recovery ISO (shown only while Dual ISO is on, right below ISO): the second Dual ISO value in
+  full stops 100 ... 6400 (= Expo -> Dual ISO -> Recovery ISO); both ISOs can be changed from RATE.
+- RATE -> Dual ISO -> SET = Dual ISO setup: 1/2 choose the ISO for the highlights live, SET; 2/2 the ISO
+  for the shadows, SET. The lower one becomes the Canon ISO, the higher one the Recovery ISO, and Dual ISO
+  is switched on (Clean preview if it was OFF). RATE or MENU before the 2nd SET cancels (ISO as before).
 
 Logs (ML/LOGS/UI.TXT) are written only with the debug kit (lvdbg) loaded.
