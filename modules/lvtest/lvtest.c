@@ -862,7 +862,7 @@ static const tstep_t t2p_x0h[] = {
 #define ZB_CR 0x4000   /* A_ZBS bez vlastniho bounce: okno po bounce crop_rec z predchozi akce kroku (A_MODE) */
 #define T2_ZBM3 { "3x3 1080p 16:9 39: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }
 #define T2_ZBM1 { "1x3 5.7K 2.46 24p: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } }
-#define T2_ZBP0 { "ZBS: predpoklady (debug kit, ML na CF, Movie, Global Draw OFF, baterie)", { { A_ZBP, 0 } } }
+#define T2_ZBP0 { "ZBS: predpoklady (debug kit, Movie, Global Draw OFF, baterie)", { { A_ZBP, 0 } } }
 #define T2_ZBP1 { "3x3 39 ZBS: predpoklady v LV (samokontrola adres, AF Live)", { { A_ZBP, 1 } } }
 #define T2_ZB1(B, A, AN) { "3x3 39 ZBS S1: blok " #B " rameno " AN " - 50 lvg bounce", { { A_ZBS, ZBC(50, A, 1, B) } } }
 #define T2_ZB2(B, A, AN) { "1x3 24p ZBS S2: blok " #B " rameno " AN " - 50 lvg bounce", { { A_ZBS, ZBC(50, A, 2, B) } } }
@@ -2199,7 +2199,7 @@ static int x5h_tick(uint32_t now)   /* 1 = x5 hybrid nalezen, cast zastavena */
  * LCD zive (otisk zobrazovaneho bufferu +2,8 / +3,3 s). S3: bounce dela crop_rec (A_MODE = cm_lv_apply_menu), A_ZBS | ZB_CR jen hlida okno po nem.
  * Trvaly hybrid (ds 1 && 6804 >> 16 == 0x566 >= 2 s, mimo pauzu / REC) ⇒ ZB4 OBNOVA JEN V TESTU (mereni, v produktu neni): uilock, PauseLiveView, 600 ms,
  * ResumeLiveView, 5 s, kontrola (LV, ds 1, ne 0x566, LCD zive, GMTState 6); 2 neuspechy po sobe ⇒ cerveny STOP. Pause / Resume blokuje rl_task <= ~2 s
- * (jako lvg_bounce). Predpoklady (A_ZBP, jinak STOP): 0 = debug kit lvdbg (sonda ZB2) + lvfix se ZB3, ML na CF, Movie, Global Draw OFF, baterie >= 70 %
+ * (jako lvg_bounce). Predpoklady (A_ZBP, jinak STOP): 0 = debug kit lvdbg (sonda ZB2) + lvfix se ZB3, Movie, Global Draw OFF, baterie >= 70 %
  * (nebo DR-E6); 1 (v LV 3x3) = samokontrola adres lvfix_zb.h 0, AF Live (WAKU 6/7/8). Hybrid neni CHYBA kroku (meri se); CHYBA = obnova selhala, bounce
  * neprobehl 30 s, 6804 / ds / LCD spatne bez hybridu. Souhrny: radek ZBS BLOK po bloku, ZBS VERDIKT na konci; data po bounce = ML/LOGS/ZB2.TXT (kit). */
 static const char *const zb_secn[4] = { "-", "S1 3x3 16:9 39", "S2 1x3 5.7K 24p", "S3 Crop mood 3x3 39 / 1x3" };
@@ -2237,14 +2237,13 @@ static const char *zbs_pre(int lvk)   /* A_ZBP: NULL = OK, jinak duvod STOP (ang
 {
     if (!lvk) {
         const struct card_info *ml = get_ml_card();
-        const int cf = ml && ml->drive_letter && ml->drive_letter[0] == 'A', bat = GetBatteryLevel(), gd = get_global_draw() ? 1 : 0;
+        const int bat = GetBatteryLevel(), gd = get_global_draw() ? 1 : 0;   /* ZBC1 (25.11. [M] T2P28 fx736 „karta ML B“): predpoklad „ML na CF“ zrusen — ML usera bezi ze SD, logy vsech casti T2 (i ZB2) jdou na kartu ML pres fio_ok; pismeno jen v logu */
         const int kit = &lvdbg_zb2_stat != 0, lf = &lvfix_zbs_bounce && &lvfix_zb_gate && &lvfix_lvg_stress && &lvfix_zb[0];
         const int v24 = video_mode_resolution == 0 && video_mode_fps == 24;   /* Crop mood 1x3 / 3x3 39 jen pri Canon 1080p 23.976 (jinak cm_fps_off ⇒ nativ) */
         t0_log("   ZBS PREDPOKLADY: debug kit (sonda ZB2) %d, lvfix ZB3 %d, karta ML %s, Movie %d, Canon 1080p 23.976 %d, Global Draw %d, baterie %d pct | zb_gate %d lvg_stress %d\n",
                kit, lf, ml && ml->drive_letter ? ml->drive_letter : "?", is_movie_mode() ? 1 : 0, v24, gd, bat, &lvfix_zb_gate ? lvfix_zb_gate : -1, &lvfix_lvg_stress ? lvfix_lvg_stress : -1);
         if (!kit) return "ZBS needs the debug kit (lvdbg)";
         if (!lf) return "lvfix without ZB3 (other build) - deploy the whole set";
-        if (!cf) return "ML card must be CF (ZBS logs on CF)";
         if (!is_movie_mode()) return "ZBS needs Movie mode";
         if (!v24) return "set Canon movie size 1920x1080 23.976";
         if (gd) return "set Global Draw OFF for ZBS";
