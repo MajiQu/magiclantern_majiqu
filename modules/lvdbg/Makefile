@@ -1,6 +1,6 @@
 TOP_DIR=../..
 MODULE_NAME=lvdbg
-MODULE_OBJS=lvdbg.o lvdbg_lvfix.o lvdbg_tk2.o lvdbg_zb2.o lvdbg_mods.o lvdbg_lvplay.o   # UK8: lvdbg_lvfix.c = diagnostika presunuta z lvfix (kitgen); TK2: ulohy a CPU za REC; ZB2: sonda zoom bounce; FW1: lvdbg_mods.c = haky produktovych modulu, lvdbg_lvplay.c = logy prehravace (PnnSUM, PLWAIT)
+MODULE_OBJS=lvdbg.o lvdbg_lvfix.o lvdbg_tk2.o lvdbg_zb2.o lvdbg_hf7.o lvdbg_mods.o lvdbg_lvplay.o   # UK8: lvdbg_lvfix.c = diagnostika presunuta z lvfix (kitgen); TK2: ulohy a CPU za REC; ZB2: sonda zoom bounce; FW1: lvdbg_mods.c = haky produktovych modulu, lvdbg_lvplay.c = logy prehravace (PnnSUM, PLWAIT)
 
 # ID buildu = `git describe` (jako lvfix/ui)
 LVDBG_BUILD := $(shell git describe --always --dirty --tags 2>/dev/null || echo dev)
@@ -10,6 +10,6 @@ $(shell echo '$(LVDBG_BUILD)' | cmp -s - .build_id || echo '$(LVDBG_BUILD)' > .b
 
 include $(TOP_DIR)/modules/Makefile.modules
 
-lvdbg.o lvdbg_lvfix.o lvdbg_tk2.o lvdbg_zb2.o: .build_id   # UK16: i lvdbg_lvfix.o (FX643 nesl v logu stare ID fx639-dirty — .o se neprelozil)
+lvdbg.o lvdbg_lvfix.o lvdbg_tk2.o lvdbg_zb2.o lvdbg_hf7.o: .build_id   # UK16: i lvdbg_lvfix.o (FX643 nesl v logu stare ID fx639-dirty — .o se neprelozil)
 lvdbg_mods.o lvdbg_lvplay.o: .build_id   # FM1: hlavicky se nesleduji (.dep bez python2) — prelozit s kazdym buildem
 lvdbg_lvplay.o: lvdbg_lvplay_fmt.h ../lvplay/lvplay_dlog.h ../lvplay/lvplay_tapi.h
