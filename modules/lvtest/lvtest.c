@@ -522,16 +522,18 @@ static const tstep_t t1_steps[] = {
  * T2F HFR (24.11.2026, user: „testy na HFR jako jedna separatni polozka, kterou vyzkousime stranou, ale provede vse, co je potreba otestovat v HFR (prvne
  * manualne prepnu na 720p 60 fps v Canonu)“; zadani research_2026_11_24_prod/D_T2_final_spec.md): cast 24, mimo branu STABLE. Na radek: rezim (Crop mood
  * jako menu) + LV 8 s; bity 14 / 12 / 10 / 9 / 8 — REC 5 s (do samovolneho zastaveni) + kontrola ze souboru (rozmer MLV, fps MLVI, chyby komprese)
- * + LV po REC 8 s; prehrani 8 b klipu + LV 8 s; REC po prehravaci (14 b + rezim + REC 3 s + kontrola); ML menu otevrit / zavrit + LV 8 s; u 59.94 navic dlouhy
+ * + LV po REC 8 s; ML menu otevrit / zavrit + LV 8 s; u 59.94 navic dlouhy
  * REC 20 s 14 b (zapis / buffer full, radky REC+). S2 (BMP1) a S3 (x5 hybrid) jako vsude. Souhrn casti = tabulka radek × bity (radky HFR TAB: rozmer, fps MLV,
  * ocekavane fps crop_rec, komprese, KONTROLA, nahled za REC stal; obdelnik nahledu radku = pozorovani pro usera, LCD ukazuje jen horni cast obrazu [M 04.11.]).
- * Rozmery 48 / 59.94 = MERENI (crop_mood_rec_dims 0 ⇒ nehodnoceno; otazka 1040 / 800 vs 1.85 / 2.50). Na konci T2_BACK + hlaska „HFR done - set Canon 1080p 23.976“. */
+ * Rozmery 48 / 59.94 = MERENI (crop_mood_rec_dims 0 ⇒ nehodnoceno; otazka 1040 / 800 vs 1.85 / 2.50). Na konci T2_BACK + hlaska „HFR done - set Canon 1080p 23.976“.
+ * HFR1 (25.11.2026, [M] T2P24 lvtest fx732: pred krokem 1 cekani 45 s „needs 1x3 or 1080p LiveView (crop OFF)“ 3× ⇒ PRERUSENO): prehravac lvplay se
+ * v Canon 720p nespusti nikdy (lvplay pl_ready: bez FIRE a 6804 ≠ nativni 1080p) ⇒ radky „prehrani 8 b klipu“ a „REC po prehravaci“ pryc (39 ⇒ 31 kroku),
+ * cast ceka na klidne LV bez prehravace (t2_idle) a sw lvfix (STOP seznam x1 0xFF95C360, lvfix sw_n) hodnoti jen, kdyz ho lvfix v rezimu pocita.
+ * Prehrani HFR klipu = rucne z 1080p (PLAY ⇒ galerie). */
 #define T2_V7B(NM, B, CFG) { "3x3 720p " NM ": " B " REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, CFG }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_V7R(NM, ID) \
     { "3x3 720p " NM ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     T2_V7B(NM, "14 b", 0), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3), T2_V7B(NM, "9 b", 2), T2_V7B(NM, "8 b", 1), \
-    { "3x3 720p " NM ": prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 720p " NM ": REC po prehravaci (14 b + rezim + REC 3 s + kontrola)", { { A_BITS, 0 }, { A_MODE, W_CFG }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }
 #define T2_V720 \
     { "3x3 720p: brana Canon 1280x720 50/60 fps", { { A_V720, 0 } } }, \
@@ -1143,6 +1145,17 @@ static void t0_rmparts(void)   /* MX2: dily logu minuleho behu teze casti pryc (
 static void go(int s, uint32_t now) { st = s; st_t = now; }
 static void go_end(uint32_t now) { idle_since = 0; go(ST_WAIT_END, now); }    /* konec sezeni + navrat LV */
 static void go_idle(uint32_t now) { idle_since = 0; go(ST_IDLE_WAIT, now); }  /* pockat na pripraveny prehravac, pak dalsi akce */
+extern int kryt_keylock(void) __attribute__((weak));   /* lvfix: kryt aktivni, polyka klavesy (jako lvplay tapi_stat) */
+/* HFR1: pripraveno pro dalsi akci. Cast 3x3 720p HFR: prehravac se v Canon 720p nespusti (pl_ready) ⇒ jen klidne LV bez prehravace;
+ * ostatni casti beze zmeny = s.idle (prehravac by sel spustit). why = duvod, kdyz ne. */
+static int t2_idle(const struct lvplay_tstat *s, const char **why)
+{
+    if (!(sc == 2 && t2_run == T2P_V720)) { *why = s->why; return s->idle; }
+    const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : gui_menu_shown() ? "menu open" :
+                    lv_dispsize != 1 ? "zoom x5/x10" : (s->on || s->req || s->switching) ? "player busy" : (&kryt_keylock && kryt_keylock()) ? "lvfix cover" : 0;
+    *why = w ? w : "";
+    return w == 0;
+}
 
 /* snimek LCD: kazdy 2. radek, kazda 2. dvojice pixelu (UYVY 4 B, chroma int8) ⇒ 360×240 */
 static void snap_take(int k)
@@ -2485,9 +2498,10 @@ static void t0_tick(uint32_t now)
         t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
         powersave_prohibit();   /* APO1: mlv_lite po REC povoli Auto power off ⇒ znovu zakazat */
         act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; step_pyr10 = 0; tev_snap(tevS); hz_snap(hzS); hz_tS = now; go_idle(now); return; }   /* HZ1: udalosti prepnuti od startu kroku */
-    case ST_IDLE_WAIT:   /* prehravac pripraven IDLE_MS v kuse, pak akce */
-        if (!s.idle) { idle_since = 0;
-            if (now - st_t > IDLE_TO) { t0_log("   prehravac neni pripraven %d s: %s\n", (int)(IDLE_TO / 1000u), s.why); step_bad |= F_END; step_finish(0);
+    case ST_IDLE_WAIT: {   /* prehravac pripraven IDLE_MS v kuse, pak akce (HFR1: cast HFR = LV bez prehravace, t2_idle) */
+        const char *why; const int rdy = t2_idle(&s, &why);
+        if (!rdy) { idle_since = 0;
+            if (now - st_t > IDLE_TO) { t0_log("   %s neni pripraven %d s: %s\n", sc == 2 && t2_run == T2P_V720 ? "LV (HFR, bez prehravace)" : "prehravac", (int)(IDLE_TO / 1000u), why); step_bad |= F_END; step_finish(0);
                 if (!idle_to_n++) idle_to_first = step_no();
                 if (idle_to_n >= IDLE_TO_MAX) {   /* T2D1: krok ceka na pripraveny prehravac PRED svou akci (i A_MODE) ⇒ stav, ktery se sam nezmeni, by shodil vsechny dalsi kroky (T2 All FX728: 109× za sebou) */
                     static char ab[80]; snprintf(ab, sizeof(ab), "LV not ready %d steps - T2 from step %d", idle_to_n, idle_to_first); t0_abort(ab, now); return; }
@@ -2496,7 +2510,7 @@ static void t0_tick(uint32_t now)
         idle_to_n = 0;
         if (!idle_since) { idle_since = now | 1u; if (!(cur_act() && cur_act()->a == A_RECNOW)) return; }   /* RR1: A_RECNOW hned v 1. tiku bez krytu */
         if (now - idle_since < (cur_act() && cur_act()->a == A_RECNOW ? 0u : IDLE_MS)) return;
-        act_run(now); return;
+        act_run(now); return; }
     case ST_WAIT_STREAM:
         if (s.streaming && !s.switching && s.cur_clip == seg_want) {
             if (seg_px) {   /* P5X0: prehravac prepnul LV do X0 Full presetu klipu? (sada aplikovana crop_rec); K-H1x (24.11.): i na HDMI 1080 (X0 X5HC) ⇒ hodnoti se na obou vystupech */
@@ -2520,11 +2534,12 @@ static void t0_tick(uint32_t now)
         {   const act_t *nx = act_i < 3 ? &SC[sc].st[step_i].act[act_i + 1] : 0;
             if (nx && nx->a == A_GOTO) { act_i++; act_run(now); return; } }   /* prepnuti za proudu */
         T->quit(); go_end(now); return;
-    case ST_WAIT_END:   /* idle souvisle 500 ms = sezeni skoncilo a rezim LV je vracen */
-        if (!s.idle) idle_since = 0; else if (!idle_since) idle_since = now | 1u;
+    case ST_WAIT_END: {   /* idle souvisle 500 ms = sezeni skoncilo a rezim LV je vracen (HFR1: t2_idle) */
+        const char *why; const int rdy = t2_idle(&s, &why);
+        if (!rdy) idle_since = 0; else if (!idle_since) idle_since = now | 1u;
         if (idle_since && now - idle_since >= 500u) { sd_log("po sezeni prehravace"); act_next(now); return; }
-        if (now - st_t > END_TO) { t0_log("   konec: LV se nevratilo do %d s: %s (on %d req %d)\n", (int)(END_TO / 1000u), s.why, s.on, s.req); step_finish(F_END); next_step(now); }
-        return;
+        if (now - st_t > END_TO) { t0_log("   konec: LV se nevratilo do %d s: %s (on %d req %d)\n", (int)(END_TO / 1000u), why, s.on, s.req); step_finish(F_END); next_step(now); }
+        return; }
     case ST_REC_ON:   /* REC se rozbehl? */
         if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
                                              rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0); go(ST_REC_RUN, now); return; }
@@ -2705,6 +2720,8 @@ static void t0_tick(uint32_t now)
         /* T2v7 (FX328 [M]: 13 CHYB hlavne z kriterii mimo rezim): lcd jen kdyz ho lvfix meri (DIAG, o[8] bit 3); full + fz = develop FIRE ⇒ jen FIRE;
          * 1x1 (Crop mood x5) lvfix sw/full/fz nepocita ⇒ jen LV bezi, 6804 a stojici LCD */
         const int x11 = lv_dispsize > 1;
+        const int x720 = sc == 2 && t2_run == T2P_V720;   /* HFR1: sw (lvfix STOP x1 0xFF95C360) v Canon 720p nemeren ⇒ hodnotit jen pri ssw > 0 */
+        int bsw720 = 0;
         const uint32_t fmin = (ms_fps > 1000 && (uint32_t)ms_fps * 8u / 10000u < FPS_MIN) ? (uint32_t)ms_fps * 8u / 10000u : FPS_MIN;   /* MX2: rezim pod 25 sn/s (5.8K 5–7,4, 5.7K 1.53 15) ⇒ prah 80 % fps */
         for (uint32_t k = ms_k0; k + 1u < hn; k++) {
             memset(o, 0, sizeof(o)); LSEC(k, o, 12);
@@ -2715,7 +2732,8 @@ static void t0_tick(uint32_t now)
             if (o[8] & 8u) lcdm = 1;
             n++; ssw += o[1]; sfull += o[2]; slcd += o[3]; spyr += o[4];
             if (o[4] > mpyr) mpyr = o[4];
-            if ((!x11 && o[1] < fmin) || ((o[8] & 8u) && o[3] < fmin) || (fire && !x11 && o[2] < fmin)) bfps++;
+            if ((!x11 && !x720 && o[1] < fmin) || ((o[8] & 8u) && o[3] < fmin) || (fire && !x11 && o[2] < fmin)) bfps++;
+            if (x720 && !x11 && o[1] < fmin) bsw720++;
             if (o[4] > PYR_MAX) bpyr++;
             if (o[7] && fire && !x11) nfz++;
             if (!(o[8] & 1u) || (o[8] & 2u)) nlv++;
@@ -2726,6 +2744,7 @@ static void t0_tick(uint32_t now)
         int bad = 0;
         if (n < 3) bad |= F_LVOFF;
         if (n && bfps * 10 > n) bad |= F_LVFPS;
+        if (n && x720 && ssw && bsw720 * 10 > n) bad |= F_LVFPS;   /* HFR1: lvfix sw v rezimu pocita ⇒ plati prah jako jinde */
         if (n && (spyr > (uint32_t)n || bpyr * 10 > n)) bad |= F_LVLAG;
         if (n && spyr * 10u / (uint32_t)n > step_pyr10) step_pyr10 = spyr * 10u / (uint32_t)n;   /* 40p souhrn */
         if (nfz) bad |= F_LVFZ;
@@ -2751,7 +2770,7 @@ static void t0_tick(uint32_t now)
         uint32_t d = n ? (uint32_t)n : 1u; reasons(bad, r, sizeof(r));
         t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x%s%s): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s (zobrazovany buffer zmen %d, vram %x %x, disp %x %x) | HEAD1 %d (shadow %d, seznamu 1x3 %d) ⇒ %s%s\n",
                ms_ctx, (int)(ms_len / 1000u), n, x11 ? "1x1" : fire > 0 ? "FIRE" : fire == 0 ? "nativ" : "?", (unsigned)first6804,
-               x11 ? ", sw/full/fz lvfix nepocita" : fire > 0 ? "" : ", full/fz jen FIRE", lcdm ? "" : ", lcd nemereno (DIAG 0)",
+               x11 ? ", sw/full/fz lvfix nepocita" : (x720 && !ssw) ? ", sw lvfix v 720p nepocita - nehodnoceno" : fire > 0 ? "" : ", full/fz jen FIRE", lcdm ? "" : ", lcd nemereno (DIAG 0)",
                (int)(ssw / d), (int)(ssw * 10u / d % 10u), (int)(sfull / d), (int)(sfull * 10u / d % 10u), (int)(slcd / d), (int)(slcd * 10u / d % 10u),
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr,
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
