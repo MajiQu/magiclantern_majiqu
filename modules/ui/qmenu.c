@@ -20,9 +20,10 @@
  *   shortcuts); the menu does not open during REC. Closing without SET drops the unconfirmed choice (config unchanged).
  * Items: Mode (1x1 / 1x3 / 3x3), Resolution, Aspect (only combinations from crop_qm_* = verified Crop mood presets), Frame rate
  *   (crop_qm_fps), Aperture (aperture_toggle; "--" without an electronic lens), Shutter (shutter_toggle, Canon 1/3 EV steps),
- *   ISO (Canon 1/3 EV steps 100 ... 12800 via lens_set_rawiso = PROP_ISO, the same property as the Canon menu), WB
- *   (kelvin_toggle), Dual ISO (crop_qm_diso), Bit depth (crop_mood_bitset) and the LV overlays Global Draw, Zebras, Focus peak,
- *   False color, Histogram, Cropmarks.
+ *   ISO (Canon 1/3 EV steps 100 ... 12800 via lens_set_rawiso = PROP_ISO, the same property as the Canon menu), Recovery ISO
+ *   (only while Dual ISO is on: Expo > Dual ISO > Recovery ISO, full stops 100 ... 6400), WB (kelvin_toggle), Dual ISO
+ *   (crop_qm_diso; SET on this row = Dual ISO setup, see qd_start), Bit depth (crop_mood_bitset) and the LV overlays Global Draw,
+ *   Zebras, Focus peak, False color, Histogram, Cropmarks.
  * Saving: a config change (Mode / Resolution / Aspect / Frame rate, Dual ISO, Bit depth, overlays) => config_save() 1.5 s after
  *   the menu closes -- the same function menu_task calls after the ML menu closes with a change, under the same conditions
  *   (config_autosave, not REC, not shutting down) plus the lvfix card-write gate fio_ok and never after the power switch.
@@ -87,8 +88,8 @@ extern int hist_draw;                              /* histogram.c CONFIG_INT "hi
 extern int get_global_draw_setting(void);
 extern int menu_get_value_from_script(const char* name, const char* entry_name);
 
-enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QI_GD..QI_CROP = LV overlays */
-static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Frame rate", "Aperture", "Shutter", "ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
+enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_RISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QI_GD..QI_CROP = LV overlays */
+static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Frame rate", "Aperture", "Shutter", "ISO", "Recovery ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
 #define QIC 28   /* icons 28x28 in a 32 px cell (items as high as the ML bars), 2 px lines; built into the module, no file on the card */
 static const uint32_t qm_ico[QI_N][QIC] = {   /* 28x28 bitmaps, 2 px lines; bit 31 = leftmost pixel */
     { 0x00000000, 0x00000000, 0x00000000, 0x00C63000, 0x00C63000, 0x00C63000, 0x00C63000, 0x03FFFC00, 0x07FFFE00, 0x06000600,
@@ -112,6 +113,9 @@ static const uint32_t qm_ico[QI_N][QIC] = {   /* 28x28 bitmaps, 2 px lines; bit 
     { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x7E7F0F80, 0x7E7F1FC0, 0x18603060,
       0x18603060, 0x18603060, 0x18603060, 0x18603060, 0x187FB060, 0x187FB060, 0x1801B060, 0x1801B060, 0x18FFB060, 0x18FF9FC0,
       0x7E000F80, 0x7E000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* ISO */
+    { 0x00000000, 0x00060000, 0x000F0000, 0x001F8000, 0x003FC000, 0x007FE000, 0x00000000, 0x7E7F0F80, 0x7E7F1FC0, 0x18603060,
+      0x18603060, 0x18603060, 0x18603060, 0x18603060, 0x187FB060, 0x187FB060, 0x1801B060, 0x1801B060, 0x18FFB060, 0x18FF9FC0,
+      0x7E000F80, 0x7E000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Recovery ISO (ISO + arrow up) */
     { 0x00000000, 0x00060000, 0x00060000, 0x00060000, 0x04060000, 0x0E060400, 0x07000E00, 0x03801C00, 0x010F3800, 0x003FD000,
       0x0070E000, 0x00606000, 0x00C03000, 0x7CC03000, 0x7CC033E0, 0x00C033E0, 0x00606000, 0x0070E000, 0x00BFC000, 0x01CF0800,
       0x03801C00, 0x07000E00, 0x02030700, 0x00030200, 0x00030000, 0x00030000, 0x00030000, 0x00000000 },   /* WB */
@@ -368,6 +372,82 @@ static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = p
         if (lens_set_rawiso(c) && lens_info.raw_iso == c) return;
     }
 }
+/* Recovery ISO = dual_iso item Expo > Dual ISO > Recovery ISO (isoless.iso). It is a numeric item without .select, so the menu
+ * script API reads / writes the variable directly with the menu range -12..6: 0..6 = absolute ISO 100 ... 6400 (full stops),
+ * -12..-1 = relative to the Canon ISO (-12..-7 = -6..-1 EV, -6..-1 = +1..+6 EV; dual_iso.c isoless_recovery_iso_index). The quick
+ * menu shows the effective ISO and always writes an absolute value. dual_iso_set_recovery_iso() is not used: it works only while
+ * dual ISO is already active (enabled_lv), i.e. not right after switching it on. */
+#define QD_LO 72    /* ISO 100 */
+#define QD_HI 120   /* ISO 6400 = Recovery ISO menu limit (absolute index 6) */
+#define QD_NONE ((int)0x80000000)   /* menu script API: item not found (dual_iso.mo not loaded) */
+static int qd_riso_get(void)   /* without dual_iso.mo crop_qm_diso is -1: no lookup (it would print "Menu not found" every 200 ms) */
+{
+    if (!&crop_qm_diso || crop_qm_diso(-1) < 0) return QD_NONE;
+    return menu_get_value_from_script("Dual ISO", "Recovery ISO");
+}
+static int qd_rel_ev(int v) { return v < -6 ? v + 6 : v + 7; }   /* relative value => EV (-6..-1, +1..+6) */
+static int qd_riso_eff(int v)   /* effective recovery ISO code, computed like dual_iso */
+{
+    if (v >= 0) return QD_LO + 8 * (v > 6 ? 6 : v);
+    if (!lens_info.raw_iso) return QD_LO;   /* relative + Auto ISO => dual_iso falls back to ISO 100 */
+    return QD_LO + 8 * COERCE(((int)lens_info.iso_analog_raw - QD_LO) / 8 + qd_rel_ev(v), 0, 8);   /* 5D3 LV up to ISO 25600 */
+}
+static int qd_riso_set(int c) { return menu_set_value_from_script("Dual ISO", "Recovery ISO", (COERCE(c, QD_LO, QD_HI) - QD_LO) / 8) == 1; }
+static int qm_riso_vis(void) { return &crop_qm_diso && crop_qm_diso(-1) > 0 && qd_riso_get() != QD_NONE; }   /* Recovery ISO row only while Dual ISO is on */
+static int qd_snap(int c) { c = c < QD_LO ? QD_LO : QD_LO + (c - QD_LO + 4) / 8 * 8; return c > QD_HI ? QD_HI : c; }   /* nearest full stop 100 ... 6400 (Auto => 100) */
+static void qd_iso(int c) { if ((int)lens_info.raw_iso != c) lens_set_rawiso(c); }
+static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: full stops; a relative value becomes the absolute neighbour */
+{
+    const int v = qd_riso_get();
+    if (v == QD_NONE) return;
+    const int e = qd_riso_eff(v), c = COERCE(e + 8 * d, QD_LO, QD_HI);
+    if (v >= 0 && c == e) return;   /* end of the range */
+    if (qd_riso_set(c)) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }
+}
+/* Dual ISO setup (SET on the Dual ISO row with nothing unconfirmed): 1/2 = choose the ISO for the highlights live (LEFT/RIGHT, full
+ * stops 100 ... 6400), SET; 2/2 = the ISO for the shadows, SET => Canon ISO = the lower, Recovery ISO = the higher (absolute),
+ * Crop mood Dual ISO mode OFF => Clean preview, otherwise the mode stays. While choosing, dual ISO is off, so the preview shows
+ * what that one ISO does to the scene. Closing the menu (RATE, MENU, REC, ...) cancels: Canon ISO and the Dual ISO mode as
+ * before, Recovery ISO unchanged. Task context only (props via lens_set_rawiso like the ISO row). */
+static int qd_step = 0, qd_iso0 = 0, qd_k0 = 0, qd_iso1 = 0;
+static uint32_t qd_msg_t = 0;   /* "Same ISO twice" shown for 2 s */
+static void qd_start(void)
+{
+    const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1;
+    if (k < 0 || qd_riso_get() == QD_NONE) return;   /* no dual_iso.mo */
+    qd_iso0 = (int)lens_info.raw_iso; qd_k0 = k; qd_msg_t = 0;
+    if (k > 0) crop_qm_diso(0);
+    qd_iso(qd_snap(qd_iso0));
+    qd_step = 1; qm_dirty = 1;
+    qm_log("diso setup start");
+}
+static void qd_cancel(void)
+{
+    if (!qd_step) return;
+    qd_step = 0; qd_msg_t = 0;
+    qd_iso(qd_iso0);
+    if (qd_k0 > 0 && &crop_qm_diso) crop_qm_diso(qd_k0);
+    qm_log("diso setup zrusen");
+}
+static void qd_step_iso(int d) { const int c = qd_snap((int)lens_info.raw_iso) + 8 * d; if (c >= QD_LO && c <= QD_HI) qd_iso(c); qd_msg_t = 0; }
+static void qd_set(void)   /* SET during the setup */
+{
+    const int c = qd_snap((int)lens_info.raw_iso);
+    if (qd_step == 1) {
+        qd_iso1 = c; qd_step = 2; qd_msg_t = 0;
+        qd_iso(c + 24 <= QD_HI ? c + 24 : c - 24);   /* the 2nd ISO starts 3 EV away (100 => 800) */
+        qm_dirty = 1;
+        return;
+    }
+    if (c == qd_iso1) { qd_msg_t = (uint32_t)get_ms_clock() | 1u; qm_dirty = 1; return; }
+    const int lo = c < qd_iso1 ? c : qd_iso1, hi = c < qd_iso1 ? qd_iso1 : c;
+    qd_step = 0; qd_msg_t = 0; qm_dirty = 1;
+    if (!qd_riso_set(hi)) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup chyba"); return; }
+    qd_iso(lo);
+    crop_qm_diso(qd_k0 > 0 ? qd_k0 : 1);
+    qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); qm_nchg[QI_DISO]++;
+    qm_log("diso setup ok");
+}
 static void qm_lab_add(const char *s) { if (qm_ln < QL_MAX) { snprintf(qm_lab[qm_ln], sizeof(qm_lab[0]), "%s", s); qm_ln++; } }
 
 /* value list = candidates ascending, the current value (with its own label) inserted at its place; an equal candidate does not add it twice */
@@ -476,7 +556,27 @@ static void qm_labels(void)
         for (int k = KELVIN_MIN; k <= KELVIN_MAX; k += (k < 7000 ? KELVIN_STEP : 5 * KELVIN_STEP)) { snprintf(t, sizeof(t), "%dK", k); qm_lab_val(k, t, cl); }
         qm_lab_end(cl);
         return; }
+    case QI_RISO: {
+        const int v = qd_riso_get();
+        if (v == QD_NONE) { qm_lab_add("no dual_iso.mo"); return; }
+        const int e = qd_riso_eff(v), r = qd_rel_ev(v);
+        char cl[24];
+        if (v >= 0) snprintf(cl, sizeof(cl), "ISO %d", raw2iso(e));
+        else snprintf(cl, sizeof(cl), "ISO %d (%s%d EV)", raw2iso(e), r < 0 ? "-" : "+", r < 0 ? -r : r);   /* relative value from the ML menu */
+        qm_lab_begin(e);
+        for (int c = QD_LO; c <= QD_HI; c += 8) { snprintf(t, sizeof(t), "%d", raw2iso(c)); qm_lab_val(c, t, cl); }
+        qm_lab_end(cl);
+        return; }
     case QI_DISO: {
+        if (qd_step) {   /* setup: full stops, current Canon ISO = selected; in step 2 the 1st ISO keeps the white frame */
+            const int c = qd_snap((int)lens_info.raw_iso);
+            for (int i = QD_LO; i <= QD_HI; i += 8) {
+                if (i == c) qm_lsel = qm_ln;
+                if (i == (qd_step == 2 ? qd_iso1 : c)) qm_lact = qm_ln;
+                snprintf(t, sizeof(t), "%d", raw2iso(i)); qm_lab_add(t);
+            }
+            return;
+        }
         const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1;
         if (k < 0) { qm_lab_add("no dual_iso.mo"); return; }
         for (int j = 0; j < 4; j++) qm_lab_add(qm_diso_lab[j]);
@@ -564,6 +664,7 @@ static int qm_yb(int hb)
     return yb;
 }
 static int qm_ncold = 1;   /* column cells including the corner (fit between the top row and the bottom bar) */
+static int qm_rvd = 0;     /* Recovery ISO row visible at the last draw */
 static void qm_erase(void)   /* erase our rectangles (only when no foreign cover / menu owns the BMP) */
 {
     if (!qm_drawn) return;
@@ -587,7 +688,9 @@ static void qm_draw(void)
     const int avail = yb - y0 - s;
     int n = avail > 0 ? (avail + s / 2) / s : 0;
     if (n > 0 && avail / n < QIC + 2) n = avail / s;
-    if (n > QI_N - 1) n = QI_N - 1;
+    qm_rvd = qm_riso_vis();
+    const int nv = QI_N - (qm_rvd ? 0 : 1);   /* visible items (Recovery ISO only with Dual ISO on) */
+    if (n > nv - 1) n = nv - 1;
     const int nc = n + 1;
     qm_cw = s;
     if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();   /* GD switched on / off / HDMI => drawn elsewhere */
@@ -604,8 +707,10 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
     bmp_fill(COLOR_BLUE, ox, y0, s, s);   /* corner = selected item (selection colour of the ML menu) */
     qm_icon(qm_item, ox + io, y0 + io, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE);
     const int n = qm_ncold - 1, avail = yb - y0 - s;   /* n cells spread evenly over avail (remainder 1 px each into the first cells) */
-    for (int j = 1; j <= n; j++) { /* column: icons only, rotating (DOWN moves the next item into the corner) */
-        const int it = (qm_item + j) % QI_N, y = y0 + s + avail * (j - 1) / n, h = y0 + s + avail * j / n - y;
+    int it = qm_item;
+    for (int j = 1; j <= n; j++) { /* column: icons only, rotating (DOWN moves the next item into the corner); hidden rows skipped */
+        do it = (it + 1) % QI_N; while (it == QI_RISO && !qm_rvd);
+        const int y = y0 + s + avail * (j - 1) / n, h = y0 + s + avail * j / n - y;
         bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y, s, h);
         if (j > 1) bmp_fill(COLOR_GRAY(30), ox + 3, y, s - 6, 1);   /* separator */
         qm_icon(it, ox + io, y + (h - QIC) / 2, qm_pend(it) ? COLOR_YELLOW : COLOR_GRAY(80));
@@ -619,7 +724,9 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
     bmp_fill(COLOR_TRANSPARENT_BLACK, ox, yb, w, hb);
     bmp_fill(COLOR_GRAY(30), ox, yb, w, 1);
     const int fy = yb + (hb - (int)fontspec_height(FONT(FONT_MED, COLOR_WHITE, COLOR_TRANSPARENT_BLACK))) / 2;   /* text vertically centred in the bar */
-    bmp_printf(FONT(FONT_MED, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ox + 8, fy, "%s", qi_name[qm_item]);
+    const int qds = qd_step && qm_item == QI_DISO, qdm = qds && qd_msg_t;
+    const char *nm = qdm ? "Same ISO twice - choose another" : !qds ? qi_name[qm_item] : qd_step == 1 ? "Dual ISO 1/2: ISO for highlights" : "Dual ISO 2/2: ISO for shadows";
+    bmp_printf(FONT(FONT_MED, qm_pend(qm_item) || qdm ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ox + 8, fy, "%s", nm);
     if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* resulting recording format of the (unconfirmed) combination, bottom centre */
         int rw = 0, rh = 0, sq = 1; char ft[12], ct[48];   /* rw/rh, not w: a local w would shadow the menu width (text of wide resolutions ended up shifted right / wrapped) */
         const int f = crop_qm_dims(qm_prow, qm_pfk, &rw, &rh, &sq);
@@ -629,10 +736,11 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
         bmp_printf(fc, ox + w / 2 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
     }
     int x = ox + w - 8;
-    if (qm_any_pend()) {
-        const int f = FONT(FONT_MED, COLOR_YELLOW, COLOR_TRANSPARENT_BLACK);
-        x -= bmp_string_width(f, "SET apply");
-        bmp_printf(f, x, fy, "SET apply");
+    const char *sh = qds ? (qd_step == 1 ? "SET next" : "SET apply") : qm_any_pend() ? "SET apply" : (qm_item == QI_DISO && qm_ln > 1) ? "SET setup" : 0;
+    if (sh) {
+        const int f = FONT(FONT_MED, qds || qm_any_pend() ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
+        x -= bmp_string_width(f, sh);
+        bmp_printf(f, x, fy, "%s", sh);
         x -= 18;
     }
     if (qm_ln > 1) {
@@ -653,6 +761,7 @@ static uint32_t qm_sig(void)   /* change => redraw (Canon wheel, another task, G
     h = h * 31u + (uint32_t)lens_info.kelvin; h = h * 31u + (uint32_t)lens_info.wb_mode;
     h = h * 31u + (uint32_t)(qm_api() ? crop_qm_get() : -1);
     h = h * 31u + (uint32_t)(&crop_qm_diso ? crop_qm_diso(-1) : -1);
+    h = h * 31u + (uint32_t)qd_riso_get();   /* Recovery ISO changed in the ML menu */
     h = h * 31u + (uint32_t)qm_bits_ui();
     for (int it = QI_GD; it <= QI_CROP; it++) h = h * 3u + (uint32_t)(qm_ovl_get(it) + 1);   /* overlays changed elsewhere (ML menu, button shortcuts) */
     if (qm_item == QI_TV) h = h * 31u + (uint32_t)get_current_shutter_reciprocal_x1000();
@@ -661,6 +770,7 @@ static uint32_t qm_sig(void)   /* change => redraw (Canon wheel, another task, G
 static void qm_close(int why, int redraw_after)
 {
     if (!qm_open) return;
+    qd_cancel();   /* Dual ISO setup not finished => Canon ISO and Dual ISO mode as before */
     qm_open = 0; qm_want = 0; qm_lost_t = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u;
     if ((unsigned)why < QC_N) qm_nclose[why]++;
     if (why == QC_MODE && qm_last_ret > 0) qm_drawn = 0;   /* LV restart: "Applying" (cm_ov_stop) has already cleared the BMP */
@@ -675,7 +785,8 @@ static void qm_close(int why, int redraw_after)
 static void qm_try_open(void)
 {
     if (!lv || RECORDING || gui_menu_shown() || !is_movie_mode() || !liveview_display_idle()) { qm_want = 0; qm_nrej++; return; }
-    qm_open = 1; qm_nopen++; qm_dirty = 1; qm_drawn = 0; qm_lost_t = 0; qm_chk_t = 0; qm_cov = 0;
+    qm_open = 1; qm_nopen++; qm_dirty = 1; qm_drawn = 0; qm_lost_t = 0; qm_chk_t = 0; qm_cov = 0; qd_step = 0;
+    if (qm_item == QI_RISO && !qm_riso_vis()) qm_item = QI_ISO;
     qm_rows();
     qm_arow = qm_api() ? crop_qm_get() : -1;
     qm_prow = qm_arow >= 0 ? qm_arow : (qm_api() ? crop_qm_modrow(1) : -1);   /* Crop mood OFF => offer the saved 1x3 */
@@ -732,11 +843,13 @@ static void qm_pick2(int d)   /* LEFT/RIGHT on Mode / Resolution / Aspect: selec
 }
 static void qm_value(int d)   /* LEFT/RIGHT: Mode/Res/Aspect only select, the rest applies at once (props only here in the task, never in the GUI hook) */
 {
+    if (qd_step) { if (qm_item == QI_DISO) qd_step_iso(d); qm_dirty = 1; return; }   /* Dual ISO setup: Canon ISO in full stops */
     switch (qm_item) {
         case QI_MODE: case QI_RES: case QI_AR: case QI_FR: qm_pick(d); break;
         case QI_AV:   aperture_toggle((void*)-1, d); break;   /* returns at once without an electronic lens (lens_exists / raw_aperture 0) */
         case QI_TV:   shutter_toggle((void*)-1, d); break;
         case QI_ISO:  qm_iso_step(d); break;
+        case QI_RISO: qd_riso_step(d); break;
         case QI_WB:   kelvin_toggle((void*)-1, d); break;
         case QI_DISO: { const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1; if (k >= 0) { crop_qm_diso((k + d + 4) % 4); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
         case QI_BITS: { const int u = qm_bits_ui(); if (u >= 0 && &crop_mood_bitset) { crop_mood_bitset(qm_b_ui2cfg[(u + d + 5) % 5]); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
@@ -767,11 +880,15 @@ static void qm_do(int k)
         case QK_PLAY:  qm_close(QC_PLAY, 0); break;
         case QK_Q:     qm_close(QC_Q, 0); break;
         case QK_INFO:  qm_close(QC_INFO, 0); break;
-        case QK_UP:    if (qm_open) { qm_item = (qm_item + QI_N - 1) % QI_N; qm_dirty = 1; } break;
-        case QK_DOWN:  if (qm_open) { qm_item = (qm_item + 1) % QI_N; qm_dirty = 1; } break;
+        case QK_UP:    if (qm_open && !qd_step) { const int rv = qm_riso_vis(); do qm_item = (qm_item + QI_N - 1) % QI_N; while (qm_item == QI_RISO && !rv); qm_dirty = 1; } break;
+        case QK_DOWN:  if (qm_open && !qd_step) { const int rv = qm_riso_vis(); do qm_item = (qm_item + 1) % QI_N; while (qm_item == QI_RISO && !rv); qm_dirty = 1; } break;
         case QK_LEFT:  if (qm_open) qm_value(-1); break;
         case QK_RIGHT: if (qm_open) qm_value(1); break;
-        case QK_SET:   if (qm_open) qm_apply(); break;
+        case QK_SET:   if (!qm_open) break;
+                       if (qd_step) qd_set();
+                       else if (qm_item == QI_DISO && !qm_any_pend()) qd_start();   /* nothing unconfirmed: SET on Dual ISO = setup (before: no-op) */
+                       else qm_apply();
+                       break;
     }
 }
 /* Why the Quick menu saves the config itself: at the first power-switch event lvfix sets config_autosave = 0, so
@@ -837,6 +954,8 @@ void ui_qm_tick(uint32_t now, int on)
         if (s != qm_sig_last) qm_dirty = 1;
         else if (qm_erased()) { qm_nerase++; qm_dirty = 1; }
     }
+    if (qm_item == QI_RISO && !qm_riso_vis()) { qm_item = QI_ISO; qm_dirty = 1; }   /* Dual ISO switched off elsewhere */
+    if (qd_msg_t && now - qd_msg_t >= 2000u) { qd_msg_t = 0; qm_dirty = 1; }
     if (qm_dirty) { qm_sig_last = qm_sig(); qm_draw(); }
 }
 int ui_qm_items(void) { return QI_N; }
