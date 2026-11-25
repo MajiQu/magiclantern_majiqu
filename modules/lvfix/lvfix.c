@@ -213,7 +213,8 @@ static volatile uint32_t og2_slw = 0, og2_slwab = 0;
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
-/* Preview from RAM also DURING REC -- only 5.8K open gate (og2_k 1), period >= OG5_PMIN (5 / 6 fps).
+/* Preview from RAM also DURING REC -- 5.8K open gate (og2_k 1) at 5 / 6 fps (period >= OG5_PMIN), at 7.4 fps Centre only
+ * (OG5_PMINC, og2_rec_prep), and 5.7K 1.53 at 15 fps (og2_k 2, OG5_PMIN_AF).
  * The session runs through REC (og2_rec = clip in this mode). Measured at 5 fps: STOPs 131 / reservations 131 / RD end 130 /
  * compression 128, errors 0.
  * RD and TTL compression share read conn 1 => SERIAL (same pattern as x5): native STOP list (og2_nstop) = reservation r4b_pend + deadline

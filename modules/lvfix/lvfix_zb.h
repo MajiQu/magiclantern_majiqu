@@ -6,7 +6,9 @@
  *   FF17042C-40          gmtModeChange applies the change only when +0x500 == 0x11 && +0xAD8 <= 0, otherwise
  *                        gmtSaveModeChangeEvent (+0xAD4 |= 1)
  *   FF171700-28          every VD: +0xAD8 >= 0 => -1; at 0 in state 6 gmtIssueSavedEvent, then -1
- *   FF16C5C0 / FF16D7D4-E8  evf +0x40 = pending action (0x14 = none), +0x30 = 1st frame of the new mode;
+ *   FF16C5C0 / FF16D7D4-E8  evf +0x40 = pending action (0x14 = none), +0x30 = frame state 0..4: 0 after a mode change
+ *                        (FF16D2F4 / FF16D7E4), 1 = 1st frame (one VD), then 4 (FF16D8A0) or 2, 3, 4 via PBSync (LV handler
+ *                        evfVdInterrupt FF16B588: FF16BDD8 / FF16BDF4-BF38); 4 stays from the previous mode;
  *                        FF2402BC aewb +0x50 = 1 (action 4 in progress)
  *   FF17B548             COM_ACT: context of member i = *(0x46380 + 4i), handler = *(0x463B0 + 4i) (EVF i 1, AEWB i 3)
  * State objects = ML struct state_object (matrix +0x10, inputs +0x14, states +0x18, state +0x1C). A pointer is valid only in RAM
@@ -31,7 +33,7 @@ struct zb_st {
     int32_t  cd;           /* +0xAD8 VD countdown after a change (-1 idle, 4..1 deferred) */
     uint32_t zr, ze, zd;   /* zoom requested +0x66C, applied +0xB80, delivered by property +0xA44 (zd only with full) */
     uint32_t tix;          /* +0x110 mode table index (only with full) */
-    uint32_t es, ea, e30;  /* EvfState, evf +0x40 pending action (0x14 none), evf +0x30 frame state: 0 none, 1 = 1st frame (one VD only), 4 = 2nd frame on (ROM FF16D878 / FF16D8A0) */
+    uint32_t es, ea, e30;  /* EvfState, evf +0x40 pending action (0x14 none), evf +0x30 frame state 0..4 (0 after a change, 1 = 1st frame for one VD, 2/3 PBSync, 4 = settled, also left over) */
     uint32_t aw, as;       /* aewb +0x50 (1 = action 4 in progress), AEWBState (only with full) */
 };
 
@@ -91,8 +93,9 @@ enum { ZS_N = 0,   /* bounce (phase 0) */
        ZS_LT0,     /* phase 0 time of the last bounce (get_ms_clock) - window after a crop_rec bounce in lvtest */
        ZS_NN };
 /* P_x1: Canon finished x5 - Gmt idle (state 6, mask 0x13, enable 0x11, countdown done, nothing saved), WAKU accepts zoom (6/7/8),
- * zoom requested = applied = 5, EVF s5 with no pending action and past the 2nd x5 frame (e30 4: 1 lasts one VD only, polling
- * never saw it - measured fx728: e30 4 in 169/169 gate waits => every wait hit the 1000 ms cap), AEWB with no action in progress
+ * zoom requested = applied = 5, EVF s5 with no pending action and settled (e30 4; 1 lasts one VD only, polling never saw it -
+ * fx728 with e30 == 1: every wait hit the 1000 ms cap). e30 4 alone is no proof of x5 (it stays from x1); the proof is ze 5 +
+ * mask 0x13 + countdown done (gmtModeChange clears the mask FF17045C before it writes ze FF1704E0), AEWB with no action in progress
  * => Canon applies an x1 request immediately (gmtModeChange). */
 static inline int zb_px1(const struct zb_st *s)
 {
