@@ -3680,6 +3680,7 @@ static void hf2_ring_k(uint32_t now)   /* kit: kruh zmen obdelniku cropmarks jad
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
 void zb2_bind(int (*fok)(void), const volatile uint32_t *pwr, const volatile uint32_t *lbph, int (*mem_ok)(uint32_t));
+void hf7_tick(uint32_t now); void hf7_bind(int (*fok)(void), const volatile uint32_t *pwr);   /* HF7P0 (lvdbg_hf7.c): pasivni recon HFR L2 (slot, SSLT, platno 04A08) */
 static void kit_ev(int ev, uint32_t now)   /* hooks.ev: C2 udalosti LVR/R0/O4 (lvr_ev), C3 >= LVFIX_EV_BOOTEND (dbgk_ev) */
 {
     if ((ev & 0xFF) == LVFIX_EV_ZB) zb2_ev(ev, now);   /* ZB2: faze bounce (uloha volajiciho — jen cteni RAM) */
@@ -3720,12 +3721,13 @@ static void wdt_tick(uint32_t now)
     if (wdt_menu && wdt_t && (int32_t)(now - wdt_t) >= 8000 && lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown()
         && kit_inject && kit_inject(LVFIX_INJ_D1, 3000u) == 0) { wdt_menu = 0; wdt_t = 0; }
 }
-static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); zb2_tick(now); wdt_tick(now); }   /* RC70: kruh ch6; ZB2: sonda zoom bounce */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
+static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); zb2_tick(now); hf7_tick(now); wdt_tick(now); }   /* RC70: kruh ch6; ZB2: sonda zoom bounce */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h)
 {
     if (!d || !d->dst || d->dst_hash != LVFIX_DST_HASH || d->dst_n != LVFIX_DST_N) return -1;
     lvdbg_lvd = d->dst; kit_inject = d->inject;
     zb2_bind(d->fio_ok, &fx_pwr_ev, &lb_ph, mem1_low);   /* ZB2: brana zapisu, vypinac, faze lv_bounce lvfix, kontrola haldy (pres tabulku stavu) */
+    hf7_bind(d->fio_ok, &fx_pwr_ev);   /* HF7P0: brana zapisu, vypinac */
     h->ev = kit_ev; h->stop = lvr_stop; h->win = lvr_win; h->start = lvr_start; h->log = kit_log;
     h->tick = kit_tick;   /* TK2 */
     return 0;
