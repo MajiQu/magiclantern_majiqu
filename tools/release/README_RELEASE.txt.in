@@ -18,6 +18,12 @@ MODES (Movie -> Crop mood)
  - Bit depth 14 / 12 / 10 / 9 / 8, in-camera MLV player and gallery (PLAY), Dual ISO, RATE quick menu, HDMI monitor.
  For longer clips turn on Movie -> RAW video -> Card Spanning and Movie -> SD Overclock 160MHz (both OFF by default).
 
+CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
+ CM1 5.7K 2.46, CM2 5.4K 2.39, CM3 4.1K 16:9 (1x3) - CM4 3.3K 16:9, CM5 4K 2.71, CM6 5.8K 3:2 5 fps (1x1)
+ - CM7 1080p 16:9 23.976, CM8 1080p 16:9 39 fps (3x3); all 14 bit. Each CM keeps its own settings (saved at power off);
+ OFF = the main settings. To rename a CM on a computer: set Custom modes to OFF first, then rename the folder
+ ML/SETTINGS/CMn (max 11 characters, no space at the end).
+
 MODULES
  Loaded automatically: lvfix, crop_rec, mlv_lite, lvplay, ui, sd_uhs, mlv_snd, file_man, dual_iso, silent, ettr, focus_sq.
  Lua (lua.mo) is included but loads only when enabled (ML menu -> Modules, then restart); it needs about 220 kB of memory.
