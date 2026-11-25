@@ -2501,7 +2501,7 @@ static void t0_tick(uint32_t now)
     case ST_IDLE_WAIT: {   /* prehravac pripraven IDLE_MS v kuse, pak akce (HFR1: cast HFR = LV bez prehravace, t2_idle) */
         const char *why; const int rdy = t2_idle(&s, &why);
         if (!rdy) { idle_since = 0;
-            if (now - st_t > IDLE_TO) { t0_log("   %s neni pripraven %d s: %s\n", t2_run == T2P_V720 ? "LV (HFR, bez prehravace)" : "prehravac", (int)(IDLE_TO / 1000u), why); step_bad |= F_END; step_finish(0);
+            if (now - st_t > IDLE_TO) { t0_log("   %s neni pripraven %d s: %s\n", sc == 2 && t2_run == T2P_V720 ? "LV (HFR, bez prehravace)" : "prehravac", (int)(IDLE_TO / 1000u), why); step_bad |= F_END; step_finish(0);
                 if (!idle_to_n++) idle_to_first = step_no();
                 if (idle_to_n >= IDLE_TO_MAX) {   /* T2D1: krok ceka na pripraveny prehravac PRED svou akci (i A_MODE) ⇒ stav, ktery se sam nezmeni, by shodil vsechny dalsi kroky (T2 All FX728: 109× za sebou) */
                     static char ab[80]; snprintf(ab, sizeof(ab), "LV not ready %d steps - T2 from step %d", idle_to_n, idle_to_first); t0_abort(ab, now); return; }
@@ -2720,7 +2720,7 @@ static void t0_tick(uint32_t now)
         /* T2v7 (FX328 [M]: 13 CHYB hlavne z kriterii mimo rezim): lcd jen kdyz ho lvfix meri (DIAG, o[8] bit 3); full + fz = develop FIRE ⇒ jen FIRE;
          * 1x1 (Crop mood x5) lvfix sw/full/fz nepocita ⇒ jen LV bezi, 6804 a stojici LCD */
         const int x11 = lv_dispsize > 1;
-        const int x720 = t2_run == T2P_V720;   /* HFR1: sw (lvfix STOP x1 0xFF95C360) v Canon 720p nemeren ⇒ hodnotit jen pri ssw > 0 */
+        const int x720 = sc == 2 && t2_run == T2P_V720;   /* HFR1: sw (lvfix STOP x1 0xFF95C360) v Canon 720p nemeren ⇒ hodnotit jen pri ssw > 0 */
         int bsw720 = 0;
         const uint32_t fmin = (ms_fps > 1000 && (uint32_t)ms_fps * 8u / 10000u < FPS_MIN) ? (uint32_t)ms_fps * 8u / 10000u : FPS_MIN;   /* MX2: rezim pod 25 sn/s (5.8K 5–7,4, 5.7K 1.53 15) ⇒ prah 80 % fps */
         for (uint32_t k = ms_k0; k + 1u < hn; k++) {
