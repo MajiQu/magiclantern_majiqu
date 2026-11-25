@@ -3542,7 +3542,7 @@ static void cm_menu_vis(void);   /* defined after cm_menu */
 static CONFIG_INT("crop.cm_og",    cm_og,    0);
 static CONFIG_INT("crop.cm_ogfps", cm_ogfps, 2);   /* 5.8K Frame rate: 0 = 7.4, 1 = 6, 2 = 5 (default 5: 6 fps at 14 bit needs ~132-137 MB/s, beyond the ~121 MB/s of CF+SD, measured) */
 static CONFIG_INT("crop.cm_ogp",   cm_ogp,   0);   /* 5.8K Preview: 0 Full (whole frame, 1/3), 1 Centre (centre 1:1 = focus check) */
-typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;   /* sw = width on the sensor (1x3 after desqueeze) */
+typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;   /* sw = width on the sensor (1x3 after desqueeze); pv = preview named in the help only when the RAM preview is off (HDMI: Canon preview, cm_og_help) */
 static const cm_og_t cm_ogt[3] = {
     { "-", 0, 0, 0, 0, 1, "-", "-" },
     { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "Canon" },   /* longer labels push the Resolution help text over 100 B (truncated) */   /* mlv_lite 5796 => max_res_x 5784, 3:2 => 3857 => even 3856 (RAW 5936x3930, active 138..5934 x 60..3930) */
@@ -4286,7 +4286,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* no "TEST" in UI texts */
         if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");
-        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording.");
+        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording (7.4 fps: Centre only).");   /* lvfix og2_rec_prep: Full RD does not fit the 7.4 fps REC deadline => Centre during REC */
         return;
     }
     if (cm_mode == 3 && CM_P11.x5w == 1641) {   /* 2K - 2 choices (list via cm_pick2) */
@@ -4384,7 +4384,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
         entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;
         MENU_SET_VALUE("15");
         MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-        MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps).");   /* not verified on the camera yet */
+        MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps).");   /* verified on the camera: LV, REC 8-14 bit and playback (T2 All 24.11.2026) */
         return;
     }
     const int fi = cm_ogfi();
@@ -4394,7 +4394,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
     MENU_SET_HELP("%s", fi == 0 ? "7.4 fps: 14-bit ~155 MB/s > card write (~145): REC may stop."   /* measured at 7.4 fps 14 bit: frame ~21.5 MB, CF+SD wrote ~146 MB/s */
                       : fi == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
-                                       : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* 6 / 5 fps not verified on the camera yet */
+                                       : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* 7.4 / 6 / 5 fps verified on the camera: Full + Centre, REC 8-14 bit, playback (T2 All 24.11.2026) */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
 {

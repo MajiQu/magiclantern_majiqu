@@ -183,7 +183,12 @@ Before a release also run `tools/release/notice_check.sh` (every file changed ag
 * A release candidate goes through a camera test gate: automated passes over all Crop mood presets x bit depths
   (live view, REC, playback, HDMI where relevant) using the development kit, then a run of the exact release package
   on a clean card without the kit (fresh `ML/SETTINGS`).
-* `TODO(F)`: description of the automated test parts and the gate criteria, once the F cleanup is finished.
+* Gate criteria used for a release: the full automated pass (every Crop mood preset x bit depth: live view, REC with a
+  check of the recorded clip, playback, Dual ISO, HDMI matrix) with no error except documented false alarms and no
+  crash or assert; targeted parts for the zoom bounce, X0 on HDMI, the release extras and the 720p high frame rates;
+  then the release package alone on a clean card (no new files in `ML/LOGS`, REC, player via PLAY, power switch in
+  live view and during playback with the card LED going off), five starts with power off. The development kit that
+  runs the automated parts is not part of the release package.
 
 ## 7. Proving "no change"
 
@@ -228,7 +233,7 @@ else is either in the kit or deleted (a variable that is only written is deleted
 logic plus the counters the kit formats into the BOOTFIX / LVR / summary lines that the log checkers parse.
 The product never reads the kit; the kit reads this table only.
 
-`TODO(F)`: still exported only for the kit or the test module and to be moved into `tel` / the state table:
+Still plain exports in v1.0, read only by the kit or the test module (candidates for `tel` / the state table later):
 `lvfix_cr86`, `lvfix_pz7` (player summary lines, kit only), `lvfix_x5cp_tfail`, `lvfix_zb`, `lvfix_zb_gate`,
-`lvfix_lvg_stress`, `lvfix_zbs_bounce` (zoom bounce test); audit of state-table counters that feed no checked log
-line (they are deleted, not moved).
+`lvfix_lvg_stress`, `lvfix_zbs_bounce` (zoom bounce test). State-table counters that feed no checked log line are
+deleted, not moved.
