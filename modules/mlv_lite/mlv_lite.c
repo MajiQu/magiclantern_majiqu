@@ -484,6 +484,15 @@ static volatile uint32_t mlvl_og1b[2] = { 0 };
 static volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
 static volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] 5.8K clips without sound (since power-on) */
 static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer other than fullsize_buffers[1] (used to ASSERT) - lvdbg line SRM1 */
+/* HFR7C (25.11.2026, EXPERIMENT; [M] fx738/fx739 T2 cast 24: Canon 720p 3x3 HFR presety ~25-30 % klipu „Compression error -3“ na KAZDEM sudem snimku = buffer[1]
+ * = Canon RAW buffer MEM(0x25f1c+0x34) 0x4d31a000, jehoz velikost raw.c jen predpoklada podle rozlozeni 1080p; v 1080p 0/225 klipu). Hypoteza H1': v Canon 720p
+ * nekdo pise do te oblasti behem komprese. Paka mlvl_hfr_srm2 (runtime .data, VYCHOZI 0): jen v Canon 720p (video_mode_resolution 1) je buffer[1] dalsi chunk
+ * z pametovych sad (sloty ho preskoci) misto Canon bufferu. Pasivne (jen v Canon 720p, bez ohledu na paku): 8 vzorku bufferu pred / po kompresi = cizi zapis behem
+ * komprese + udaje pri -3. Mimo Canon 720p beze zmeny chovani. */
+volatile int __attribute__((used, section(".data"))) mlvl_hfr_srm2 = 0;
+volatile uint32_t mlvl_h7[16];   /* kit (lvtest / lvdbg): [0] setupu v 720p, [1] z nich buffer[1] ze sady, [2] paka pri setupu, [3] buffer[1], [4]/[5] komprese b0/b1,
+                                  * [6]/[7] cizi zapis behem komprese b0/b1, [8]/[9] maska vzorku b0/b1, [10]/[11] -3 b0/b1, [12] snimek posledni -3, [13] 1. slovo vystupu, [14] buffer, [15] buffer[0] */
+static int hfr2_cfg = 0, configured_hfr2 = -1;   /* buffer[1] ze sady v aktualni konfiguraci / pro jakou paku plati konfigurace */
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
@@ -1628,7 +1637,7 @@ static inline int use_h264_proxy()
     return 1;
 }
 
-static void * alloc_fullsize_buffer(struct memSuite * mem_suite, int fullres_buf_size)
+static void * alloc_fullsize_buffer(struct memSuite * mem_suite, int fullres_buf_size, void * exclude)   /* exclude = chunk, ktery uz nese jiny full-size buffer (HFR7C), 0 = zadny */
 {
     void * best_buffer = 0;
     int min_wasted_space = INT_MAX;
@@ -1643,7 +1652,7 @@ static void * alloc_fullsize_buffer(struct memSuite * mem_suite, int fullres_buf
             intptr_t ptr = (intptr_t) GetMemoryAddressOfMemoryChunk(chunk);
 
             /* pick the buffer with the least amount of wasted space */
-            if (size >= fullres_buf_size)
+            if (size >= fullres_buf_size && (void *)ptr != exclude)
             {
                 int wasted = (size - fullres_buf_size - 64) % max_frame_size;
                 if (wasted < min_wasted_space)
@@ -1699,7 +1708,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 if (k < 16u) mlvl_bst[8 + k / 2u] |= ((uint32_t)(size >> 10) & 0xFFFFu) << (16u * (k & 1u)); }
 
             /* already used for a full-size buffer? */
-            if ((void*)ptr == fullsize_buffers[0])
+            if ((void*)ptr == fullsize_buffers[0] || (hfr2_cfg && (void*)ptr == fullsize_buffers[1]))   /* HFR7C: i buffer[1] ze sady */
             {
                 ptr += fullres_buf_size;
                 size -= fullres_buf_size;
@@ -1834,8 +1843,9 @@ void free_buffers()
     /* fullsize_buffers[1] = Canon's RAW buffer
      * (mlv_lite neither owns nor frees it); raw.c may reallocate it on a mode change / in og1_tick BEFORE we get here => a mismatch is
      * harmless => counter only (an ASSERT here, on switching 5.8K -> 5.7K after REC, was followed by a card LED hang at power-off). */
-    if (fullsize_buffers[1] && raw_info.buffer && fullsize_buffers[1] != UNCACHEABLE(raw_info.buffer)) mlvl_fb1x++;
+    if (!hfr2_cfg && fullsize_buffers[1] && raw_info.buffer && fullsize_buffers[1] != UNCACHEABLE(raw_info.buffer)) mlvl_fb1x++;   /* HFR7C: buffer[1] ze sady neni Canon RAW */
     fullsize_buffers[1] = 0;
+    hfr2_cfg = 0; configured_hfr2 = -1;   /* HFR7C: buffer[1] ze sady se uvolni se sadou */
 
     if (shoot_mem_suite)
     {
@@ -1894,10 +1904,12 @@ int setup_buffers()
 
     int pre_recording_settings = pre_record | (rec_trigger << 8);
     const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 only with compressed output */
+    const int h2 = (mlvl_hfr_srm2 && video_mode_resolution == 1) ? 1 : 0;   /* HFR7C: buffer[1] ze sady jen v Canon 720p s pakou */
 
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
-        configured_pre_recording_settings == pre_recording_settings)
+        configured_pre_recording_settings == pre_recording_settings &&
+        configured_hfr2 == h2)
     {
         /* current configuration still valid, nothing to do */
         if (configured_buf1 == want) return 2;
@@ -1923,6 +1935,7 @@ int setup_buffers()
 
     /* discard old full-size buffers */
     fullsize_buffers[0] = fullsize_buffers[1] = 0;
+    hfr2_cfg = 0;   /* HFR7C */
     mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* export for lvfix */
 
     if (fullres_buf_size > 20 * 1024 * 1024 - 1024 && !OUTPUT_COMPRESSION)
@@ -1936,12 +1949,12 @@ int setup_buffers()
     if (!fullsize_buffers[0])
     {
         printf("Trying double buffering (shoot, full size %s)...\n", format_memory_size(fullres_buf_size));
-        fullsize_buffers[0] = alloc_fullsize_buffer(shoot_mem_suite, fullres_buf_size);
+        fullsize_buffers[0] = alloc_fullsize_buffer(shoot_mem_suite, fullres_buf_size, 0);
     }
     if (!fullsize_buffers[0])
     {
         printf("Trying double buffering (SRM)...\n");
-        fullsize_buffers[0] = alloc_fullsize_buffer(srm_mem_suite, fullres_buf_size);
+        fullsize_buffers[0] = alloc_fullsize_buffer(srm_mem_suite, fullres_buf_size, 0);
     }
     if (!fullsize_buffers[0])
     {
@@ -1952,6 +1965,16 @@ int setup_buffers()
 
     /* reuse Canon's buffer */
     fullsize_buffers[1] = UNCACHEABLE(raw_info.buffer);
+
+    /* HFR7C (experiment, paka 0 = beze zmeny): Canon 720p + paka => buffer[1] = dalsi chunk ze sady (ne Canon RAW buffer); bez volneho chunku zustava Canon */
+    if (video_mode_resolution == 1) mlvl_h7[0]++;
+    if (h2 && fullsize_buffers[0] && fullsize_buffers[0] != fullsize_buffers[1])
+    {
+        void * b1 = alloc_fullsize_buffer(shoot_mem_suite, fullres_buf_size, fullsize_buffers[0]);
+        if (!b1) b1 = alloc_fullsize_buffer(srm_mem_suite, fullres_buf_size, fullsize_buffers[0]);
+        if (b1) { fullsize_buffers[1] = b1; hfr2_cfg = 1; mlvl_h7[1]++; }
+    }
+    mlvl_h7[2] = (uint32_t)mlvl_hfr_srm2; mlvl_h7[3] = (uint32_t)fullsize_buffers[1]; mlvl_h7[15] = (uint32_t)fullsize_buffers[0];
 
     /* anything wrong? */
     if(fullsize_buffers[0] == 0 || fullsize_buffers[1] == 0)
@@ -1975,6 +1998,7 @@ int setup_buffers()
     }
 
     configured_buf1 = want;
+    configured_hfr2 = h2;   /* HFR7C */
     configured_max_frame_size = max_frame_size;
     configured_fullres_buf_size = fullres_buf_size;
     configured_pre_recording_settings = pre_recording_settings;
@@ -3260,6 +3284,26 @@ static void edmac_cbr_w(void *ctx)
     edmac_copy_rectangle_adv_cleanup();
 }
 
+/* HFR7C pasivne (jen Canon 720p): 8 vzorku po 16 B pres snimek v bufferu pred / po kompresi; zmena = cizi zapis behem komprese (komprese jen cte, slurp ML pise do druheho bufferu) */
+static void h7_sample(const void * buf, uint32_t * s)
+{
+    const uint32_t fs = (uint32_t)raw_info.pitch * (uint32_t)raw_info.height;
+    for (int k = 0; k < 8; k++)
+    {
+        const volatile uint32_t * w = (const volatile uint32_t *)UNCACHEABLE((uint32_t)buf + (((fs / 8u) * (uint32_t)k + 64u) & ~63u));
+        s[k] = w[0] ^ (w[1] << 7 | w[1] >> 25) ^ (w[2] << 13 | w[2] >> 19) ^ (w[3] << 21 | w[3] >> 11);
+    }
+}
+static void h7_note(int bi, const void * buf, const uint32_t * s0, int cs, const void * out, uint32_t fno)
+{
+    uint32_t s1[8]; h7_sample(buf, s1);
+    uint32_t m = 0; for (int k = 0; k < 8; k++) if (s1[k] != s0[k]) m |= 1u << k;
+    const int b = bi & 1;
+    mlvl_h7[4 + b]++;
+    if (m) { mlvl_h7[6 + b]++; mlvl_h7[8 + b] |= m; }
+    if (cs == -3) { mlvl_h7[10 + b]++; mlvl_h7[12] = fno; mlvl_h7[13] = *(const volatile uint32_t *)UNCACHEABLE(out); mlvl_h7[14] = (uint32_t)buf; }
+}
+
 static void compress_task()
 {
     ASSERT(compress_mq == 0);
@@ -3334,6 +3378,8 @@ static void compress_task()
                 lvfix_ttl_wait(8);   /* during REC wait for the preview RD pass, deadline 8 ms -- recording has priority */
                 lvfix_ttlm_pre();   /* lvfix: TTL vs STOP timing measurement */
             }
+            const int h7 = video_mode_resolution == 1 && !RAW_IS_IDLE;   /* HFR7C pasivne jen v Canon 720p za REC */
+            uint32_t h7s[8]; if (h7) h7_sample(fullSizeBuffer, h7s);
             uint32_t tc0 = (uint32_t)get_us_clock();   /* T_c start */
             { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* from now on read connection 1 belongs to TTL (the lvfix RD does not attach) */
             int compressed_size = lossless_compress_raw_rectangle(
@@ -3358,6 +3404,7 @@ static void compress_task()
                  * ASSERT(0) here would write ASSERTnn.LOG to the card during REC (FIO from the debug task) and show the console. */
                 printf("Compression error %d at frame %d\n", compressed_size, frame_count-1);
             }
+            if (h7) h7_note(fullsize_index, fullSizeBuffer, h7s, compressed_size, out_ptr, (uint32_t)slots[slot_index].frame_number);   /* HFR7C */
 
             DeleteMemorySuite(outSuite);
 
@@ -4012,6 +4059,7 @@ void raw_video_rec_task(uint32_t thread)
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix: per-clip compression statistics */
         for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* slot telemetry: per clip */
+        for (int q = 4; q < 15; q++) mlvl_h7[q] = 0;   /* HFR7C: per klip */
         for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
         mlvl_bst[2]++;   /* buffer telemetry (passive): clips since power-on */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;

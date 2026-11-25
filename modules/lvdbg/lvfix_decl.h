@@ -65,6 +65,8 @@ extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
+extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];   /* HFR7C: pasivni sonda mlv_lite v Canon 720p (radek LVR „HFR7C klip“) */
+extern volatile int __attribute__((weak)) mlvl_hfr_srm2;   /* HFR7C: paka mlv_lite (experiment, vychozi 0) */
 #define FIO_CreateFile(p)         fio_create(p)
 #define FIO_CreateFileOrAppend(p) fio_append(p)
 #define FIO_RemoveFile(p)         fio_remove(p)

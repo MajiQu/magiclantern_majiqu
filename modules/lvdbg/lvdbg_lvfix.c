@@ -706,6 +706,11 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d | FPS1 radek A %d B %d HEAD3 0x%x HEAD4 0x%x\n",
                  rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk, rl_ab >> 16, rl_ab & 0xFFFF, rl_h34 >> 16, rl_h34 & 0xFFFF);
     rl_app(b, n);
+    if (&mlvl_h7[0] != 0 && video_mode_resolution == 1) {   /* HFR7C: paka + pasivni sonda mlv_lite (jen Canon 720p) */
+        n = snprintf(b, sizeof(b), "HFR7C klip: paka %d (pri setupu %d) | setupu 720p %d, buffer[1] ze sady %d | buffer[0] %x buffer[1] %x | komprese b0 %d b1 %d | cizi zapis behem komprese b0 %d (maska %x) b1 %d (maska %x) | -3 b0 %d b1 %d, posl. sn %d slovo %x buf %x\n",
+                     &mlvl_hfr_srm2 ? mlvl_hfr_srm2 : -1, (int)mlvl_h7[2], (int)mlvl_h7[0], (int)mlvl_h7[1], (unsigned)mlvl_h7[15], (unsigned)mlvl_h7[3], (int)mlvl_h7[4], (int)mlvl_h7[5],
+                     (int)mlvl_h7[6], (unsigned)mlvl_h7[8], (int)mlvl_h7[7], (unsigned)mlvl_h7[9], (int)mlvl_h7[10], (int)mlvl_h7[11], (int)mlvl_h7[12], (unsigned)mlvl_h7[13], (unsigned)mlvl_h7[14]);
+        rl_app(b, n); }
     if (rl_cpi == 12 || rl_cpi == 13) {   /* OG3: klip Crop mood 5.8K / 5.7K 1.53 (nebo starych Presets 12/13) */
         n = snprintf(b, sizeof(b), "OG3 klip: rezim %d (cfg %d) | fps cil x1000 %d, B %d, hak reg %d | zaznam mlv_lite %dx%d | raw_info %dx%d roztec %d buf %x | OG2 sezeni %d, start selhal %d, stav %d (0 OFF 1 ON 2 STOP 3 FAULT)\n",
                      &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
