@@ -955,6 +955,7 @@ static int idle_to_n = 0, idle_to_first = 0;
 
 static int t2_from = 0, t2_to = 0;   /* RNG1: rozsah kroku T2 (0 = od zacatku / do konce), po 10, schvalne bez CONFIG */
 static int t2_rng = 0, t2_rs = 0, t2_re = 0, t2_rlog = 0;   /* RNG1: beh s rozsahem, index startu (zacatek bloku) a konce, radek ROZSAH zapsan */
+static int t2_zpre[4], t2_zpn = 0, t2_zpi = 0;   /* ZBR1: ZBS cast s rozsahem — pripravne kroky (indexy) pred t2_rs, jejich pocet, pozice; jinde t2_zpn 0 */
 static int t0_rounds = 1;   /* RND1 (user 13.11.): schvalne bez CONFIG — po zapnuti vzdy 1, zmena jen pro dany beh (jako t2_part); driv CONFIG_INT vychozi 2 */
 
 enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW, ST_ZBS };   /* ZBS: zoom bounce stres (zbs_tick) */   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
@@ -1784,6 +1785,7 @@ static void t0_abort(const char *why, uint32_t now)
 }
 static void next_step(uint32_t now)
 {
+    if (t2_zpi < t2_zpn) { step_i = ++t2_zpi < t2_zpn ? t2_zpre[t2_zpi] : t2_rs; go(ST_STEP, now); return; }   /* ZBR1: ZBS rozsah — pripravne kroky, pak t2_rs (jen 1. kolo) */
     step_i++;
     if (sc == 2 && t2_rng && step_i > t2_re && step_i < SC[sc].n - 1) step_i = SC[sc].n - 1;   /* RNG1: po konci rozsahu jen navrat (posledni krok seznamu = T2_BACK) */
     if (step_i >= SC[sc].n) { step_i = t2_rng && sc == 2 ? t2_rs : 0; round_i++; }
@@ -2490,7 +2492,7 @@ static void t0_tick(uint32_t now)
             if (sc == 2 && n11 && pv >= 0 && (fr != 3 || p35 != 3) && !t2_rng) { t0_abort("Crop mood Preview not Full (3.3K / 3.5K) - set Full", now); return; } }
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }   /* FX709: kontrola VSECH tri (FX708: 3. buffer potichu chybel ⇒ 74/74 oken bez snimku) */
         snap_mf = 0; if (!snap[0] || !snap[1] || !snap[2]) t0_log("   (snimek LCD: malloc %d B selhal pro buffer %s%s%s — zkusi se znovu pri porizeni)\n", (int)SNAP_SZ, snap[0] ? "" : "A ", snap[1] ? "" : "L ", snap[2] ? "" : "M");
-        round_i = 0; step_i = (sc == 2 && t2_rng) ? t2_rs : 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0; idle_to_n = 0;   /* RNG1: rozsah od zacatku bloku; T2D1 */
+        round_i = 0; step_i = (sc == 2 && t2_rng) ? (t2_zpn ? t2_zpre[0] : t2_rs) : 0; t2_zpi = 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0; idle_to_n = 0;   /* RNG1: rozsah od zacatku bloku; T2D1 */
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
@@ -2531,7 +2533,9 @@ static void t0_tick(uint32_t now)
             if (bat > 0 && bat < BAT_MIN) { static char ab[96]; snprintf(ab, sizeof(ab), "baterie %d pct pod %d - vymenit baterii, zbytek: T2 from step = cislo kroku", bat, BAT_MIN); t0_abort(ab, now); return; }
             if (step_no() % 10 == 1) t0_log("   PODMINKY: baterie %d pct, teplota EFIC %d, volno CF %d MB\n", bat, efic_temp, get_free_space_32k(get_shooting_card()) / 32); }
         if (sc == 2 && t2_rng && !t2_rlog) { t2_rlog = 1; t0_log("=== ROZSAH (RNG1): kroky %d-%d z %d (volba od %d do %d; jen cele bloky v rozsahu), cast %s | stav pred startem: Preview %d / CENTER_Z %d, bity %d ===\n",
-            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1); }
+            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1);
+            if (t2_zpn > 3) t0_log("   ZBS rozsah: priprava kroky 1,2,3,%d + kroky %d-%d z %d (pak navrat)\n", t2_zpre[3] + 1, t2_rs + 1, t2_re + 1, SC[sc].n);
+            else if (t2_zpn) t0_log("   ZBS rozsah: priprava kroky 1,2,3 + kroky %d-%d z %d (pak navrat)\n", t2_rs + 1, t2_re + 1, SC[sc].n); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
         /* T2v21 (FX557): radek OSD jen v 1. kroku a pri anomalii (BMP vypnuta, GD / BMP OFF) — za krok ~170 B = 16 kB z 128 kB logu ⇒ T2 All 08.11. [M] „LOG PLNY“ v kroku 96; souhrn OSD je ve verdiktu */
         if (sc == 2 && (step_no() == 1 || osd_bmpoff != osd_bmpoff_log || !get_global_draw() || !bmp_is_on())) { osd_bmpoff_log = osd_bmpoff; t0_log("   OSD: osd_t0 %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_t0, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF"); }
@@ -3300,6 +3304,12 @@ static int rng_last(const tstep_t *L, int n, int w, int a)
     if (j < a) { j = a; while (j + 1 < n && !st_has(&L[j + 1], A_MODE)) j++; }
     return j;
 }
+/* ZBR1 (25.11.): ZBS casti (28–30) — rozsah po 1 kroku, start presne (uvnitr bloku S3 zpet na hlavicku A_ZBG), konec presne; pred startem vzdy pripravne
+ * kroky 1–3 (ZBP0 nuluje souhrn + baseline sondy, ZBM3, ZBP1) a posledni setup krok sekce (ZBM1 pro S2, ZB3S pro S3). Jine casti: rng_first / rng_last beze zmeny. */
+static int zbr_cr(const tstep_t *p) { for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if (p->act[k].a == A_ZBS && (p->act[k].c & ZB_CR)) return 1; return 0; }
+static int zbr_first(const tstep_t *L, int n, int v) { if (v <= 3) return 0; int a = v - 1 < n - 1 ? v - 1 : n - 1; while (a > 3 && zbr_cr(&L[a])) a--; return a; }
+static int rng_a(int p, int v) { return T2P_IS_ZBS(p) ? zbr_first(T2P[p].st, T2P[p].n, v) : rng_first(T2P[p].st, T2P[p].n, v); }
+static int rng_z(int p, int w, int a) { const int n = T2P[p].n; if (!T2P_IS_ZBS(p)) return rng_last(T2P[p].st, n, w, a); return w <= 0 || w >= n ? n - 1 : w - 1 < a ? a : w - 1; }
 static void t_start(int which)
 {
     if (!t0_attach()) { snprintf(t0_stat, sizeof(t0_stat), "needs lvplay (tapi v%d)", LVPLAY_TAPI_VER); return; }
@@ -3312,16 +3322,18 @@ static void t_start(int which)
         t2_chain = !t2_part && !t2_rng; ch_ok = -1; sd_abort_keep = 0;   /* XT1: „All“ = 1. faze cast navic (T2P12.TXT; 1. REC od zapnuti), pak brana (t0_final ⇒ T2SUM.TXT) */
         const int p = t2_chain ? T2P_EXT : t2_part; SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p; }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
-    t2_prev = -1;   /* T2v19 */
+    t2_prev = -1; t2_zpn = 0; t2_zpi = 0;   /* T2v19; ZBR1: pripravne kroky nastavi jen ZBS rozsah */
     t40_arm = -1; t40_prev_bad = 0; t40_lbl = "?"; step_pyr10 = 0; t40_n = t40_bad = t40_lag = t40_hv = t40_c4 = 0;   /* 40p souhrn */
     bd_user = -1; if (which == 2 && &crop_mood_bitget && &crop_mood_bitset) { bd_user = crop_mood_bitget(); if (bd_user != 0) crop_mood_bitset(0); }   /* T2v17: zaklad T2 vzdy 14 b (urcity stav), Bit depth usera se vrati */
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
     t0_rmparts();   /* MX2: dily minuleho behu */
     if (which == 2 && t2_rng) {   /* RNG2: start = 1. blok od kroku >= from + stav Preview / bity / HFR z kroku pred nim */
-        const tstep_t *L = SC[2].st; const int n = SC[2].n;
-        const int a = rng_first(L, n, t2_from);   /* RNG2: jen cele bloky uvnitr from..to */
-        t2_rs = a; t2_re = rng_last(L, n, t2_to, a); t2_rlog = 0;
+        const tstep_t *L = SC[2].st;
+        const int a = rng_a(t2_run, t2_from);   /* RNG2: jen cele bloky uvnitr from..to; ZBR1: ZBS presne */
+        t2_rs = a; t2_re = rng_z(t2_run, t2_to, a); t2_rlog = 0;
+        if (T2P_IS_ZBS(t2_run) && a > 0) { t2_zpre[0] = 0; t2_zpre[1] = 1; t2_zpre[2] = 2; t2_zpn = 3;   /* ZBR1: pripravne kroky 1–3 + setup sekce */
+            for (int i = a - 1; i >= 3; i--) if (!st_has(&L[i], A_ZBS) && !st_has(&L[i], A_ZBG)) { t2_zpre[t2_zpn++] = i; break; } }
         int p3 = -1, pz = -1, bd = -1, fr = -2;
         for (int i = 0; i < a; i++) for (int k = 0; k < 4 && L[i].act[k].a != A_END; k++) {
             const act_t *q = &L[i].act[k];
@@ -3332,19 +3344,20 @@ static void t_start(int which)
         if (bd >= 0 && &crop_mood_bitset) crop_mood_bitset(bd);
         if (fr > -2 && CT) CT->t2fr(fr);
         t2_prev = pz >= 0 ? pz : p3;   /* kontrola sady ST_MODE jako v celem behu */
-        step_i = a;
+        step_i = t2_zpn ? t2_zpre[0] : a;
         snprintf(t0_stat, sizeof(t0_stat), "T2 steps %d-%d starting...", a + 1, t2_re + 1); }
     go(ST_ARM, (uint32_t)get_ms_clock());
     gui_stop_menu();
 }
 static int rng_step(int v, int delta, int n) { int m = (n - 1) / 10 * 10; v = v - v % 10 + (delta < 0 ? -10 : 10); return v < 0 ? m : v > m ? 0 : v; }   /* RNG1: 0 (start / end), 10, 20 … < n, dokola */
-static MENU_SELECT_FUNC(t2_from_sel) { t2_from = rng_step(t2_from, delta, T2P[t2_part].n); }
-static MENU_SELECT_FUNC(t2_to_sel) { t2_to = rng_step(t2_to, delta, T2P[t2_part].n); }
+static int rng_step1(int v, int delta, int n) { v += delta < 0 ? -1 : 1; return v < 0 ? n - 1 : v > n - 1 ? 0 : v; }   /* ZBR1: ZBS casti po 1 kroku (0 = start / end), dokola */
+static MENU_SELECT_FUNC(t2_from_sel) { t2_from = T2P_IS_ZBS(t2_part) ? rng_step1(t2_from, delta, T2P[t2_part].n) : rng_step(t2_from, delta, T2P[t2_part].n); }
+static MENU_SELECT_FUNC(t2_to_sel) { t2_to = T2P_IS_ZBS(t2_part) ? rng_step1(t2_to, delta, T2P[t2_part].n) : rng_step(t2_to, delta, T2P[t2_part].n); }
 static int rng_ok(void) { return t2_part >= 0 && t2_part < T2P_N; }
 static MENU_UPDATE_FUNC(t2_from_upd) { if (t2_from) MENU_SET_VALUE("%d", t2_from); else MENU_SET_VALUE("start");
-    if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_first(T2P[t2_part].st, T2P[t2_part].n, t2_from) + 1, T2P[t2_part].n); }   /* RNG2: skutecny 1. krok */
+    if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_a(t2_part, t2_from) + 1, T2P[t2_part].n); }   /* RNG2: skutecny 1. krok */
 static MENU_UPDATE_FUNC(t2_to_upd) { if (t2_to) MENU_SET_VALUE("%d", t2_to); else MENU_SET_VALUE("end");
-    if (rng_ok()) { const tstep_t *L = T2P[t2_part].st; const int n = T2P[t2_part].n; MENU_SET_RINFO("-> %d of %d", rng_last(L, n, t2_to, rng_first(L, n, t2_from)) + 1, n); } }   /* RNG2: skutecny posledni krok */
+    if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_z(t2_part, t2_to, rng_a(t2_part, t2_from)) + 1, T2P[t2_part].n); }   /* RNG2: skutecny posledni krok */
 static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
 static MENU_SELECT_FUNC(t1_run_sel) { t_start(1); }
 static MENU_SELECT_FUNC(t2_run_sel) { t_start(2); }
@@ -3389,7 +3402,7 @@ static struct menu_entry lvtest_menu[] = {
           .help = "ON in LiveView, then turn LV off (photo + viewfinder), multiple exposure, take 2 photos. Log ML/LOGS/LVMnn.TXT.",
           .help2 = "Recording ends 15 s after the last register write. Read only (moved from the lvfix debug menu)." },
         { .name = "T2 from step", .priv = &t2_from, .select = t2_from_sel, .update = t2_from_upd,
-          .help = "Run part of T2 (All = gate list). Steps by 10, whole blocks.",
+          .help = "Run part of T2. By 10, whole blocks (Zoom bounce: by 1, exact).",
           .help2 = "First block starting at/after it (see ->). Resets at power on." },
         { .name = "T2 to step", .priv = &t2_to, .select = t2_to_sel, .update = t2_to_upd,
           .help = "Ends with the last whole block up to this step (see ->).",
