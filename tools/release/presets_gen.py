@@ -20,17 +20,18 @@ import os
 import re
 import sys
 
-# name, crop_rec keys, note.  cm_mode: 1 = 1x3, 2 = 3x3, 3 = 1x1 (src: crop_rec.c "crop.cm_mode").
+# name, crop_rec keys, note. Names CM1..CM8 as in the asintes package (user 25.11.: renaming in the camera = v1.1).
+#  cm_mode: 1 = 1x3, 2 = 3x3, 3 = 1x1 (src: crop_rec.c "crop.cm_mode").
 # mlv_lite keys are NOT listed here: they are derived from the Crop mood choice (cm_mlv_set rules) by mlv_for().
 PRESETS = [
-    ("5.7K2.46", dict(cm_mode=1, cm_preset=0, cm_ar=0), "1x3 anamorphic 5.7K 2.46:1 (FIRE)"),
-    ("5.4K2.39", dict(cm_mode=1, cm_preset=1, cm_ar=1), "1x3 anamorphic 5.4K 2.39:1"),
-    ("4.1K16.9", dict(cm_mode=1, cm_preset=5, cm_ar=3), "1x3 anamorphic 4.1K 16:9"),
-    ("3.3K16.9", dict(cm_mode=3, cm_p11=0, cm_fr=3), "1x1 3.3K 16:9, Preview Full"),
-    ("4K2.71",   dict(cm_mode=3, cm_p11=15, cm_35p=3), "1x1 4K 2.71 (X0), Preview Full"),
-    ("5.8K3.2",  dict(cm_mode=3, cm_og=1, cm_ogfps=2, cm_ogp=0), "1x1 5.8K 3:2 full sensor, 5 fps"),
-    ("FHD16.9",  dict(cm_mode=2, cm_p33=1, cm_hfr=0), "3x3 1080p 16:9 23.976 (native readout)"),
-    ("FHD39",    dict(cm_mode=2, cm_p33=1, cm_hfr=1), "3x3 1080p 16:9 39 fps"),
+    ("CM1",      dict(cm_mode=1, cm_preset=0, cm_ar=0), "1x3 anamorphic 5.7K 2.46:1 (FIRE)"),
+    ("CM2",      dict(cm_mode=1, cm_preset=1, cm_ar=1), "1x3 anamorphic 5.4K 2.39:1"),
+    ("CM3",      dict(cm_mode=1, cm_preset=5, cm_ar=3), "1x3 anamorphic 4.1K 16:9"),
+    ("CM4",      dict(cm_mode=3, cm_p11=0, cm_fr=3), "1x1 3.3K 16:9, Preview Full"),
+    ("CM5",      dict(cm_mode=3, cm_p11=15, cm_35p=3), "1x1 4K 2.71 (X0), Preview Full"),
+    ("CM6",      dict(cm_mode=3, cm_og=1, cm_ogfps=2, cm_ogp=0), "1x1 5.8K 3:2 full sensor, 5 fps"),
+    ("CM7",      dict(cm_mode=2, cm_p33=1, cm_hfr=0), "3x3 1080p 16:9 23.976 (native readout)"),
+    ("CM8",      dict(cm_mode=2, cm_p33=1, cm_hfr=1), "3x3 1080p 16:9 39 fps"),
 ]
 COMMON = dict(bitdepth=0)   # crop.bitdepth 0 = 14 bit (Crop mood > Bit depth)
 
