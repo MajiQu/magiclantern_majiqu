@@ -73,7 +73,9 @@ def main():
             errors.append('%s.mo: compiled by gcc %s, expected only %s' % (m, ','.join(sorted(v)) or '?', a.gcc))
     if a.core_elf:
         prebuilt = set()
-        for lib in glob.glob(os.path.join(a.platform, '*.a')):
+        # platform/*.a exist only after a core build (copies); a clean tree (e.g. --prebuilt packaging) has just the
+        # tracked archives in src/libs - same newlib / dietlibc compilers (4.6.2 / 4.7.3, measured with readelf)
+        for lib in glob.glob(os.path.join(a.platform, '*.a')) + glob.glob(os.path.join(a.source, 'src', 'libs', '*', '*.a')):
             prebuilt |= gcc_versions(lib)
         v = gcc_versions(a.core_elf)
         extra = v - {a.gcc} - prebuilt
