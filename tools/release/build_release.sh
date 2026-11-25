@@ -103,6 +103,12 @@ cp "$TOP/doc/README.user" "$STAGE/ML/README"
 cp "$TOP/COPYING" "$STAGE/ML/doc/COPYING"
 cp "$TOP/NOTICE" "$STAGE/ML/doc/NOTICE"            # GPL v2 2(a): changed files, period, credits
 touch "$STAGE/ML/SETTINGS/.keep" "$STAGE/ML/LOGS/.keep"
+# default config presets (Movie > Custom modes): data only, generated + checked against the source by presets_gen.py;
+# no CURRENT.SET => the camera starts with the root config, a preset is used only after the user picks it (restart)
+if [ -d "$TOP/data/settings" ]; then
+    python3 -I "$TOP/tools/release/presets_gen.py" check --top "$TOP" || { echo "build_release: presets check failed" >&2; exit 1; }
+    for d in "$TOP"/data/settings/*/; do cp -r "${d%/}" "$STAGE/ML/SETTINGS/"; done
+fi
 sed -e "s|@VERSION@|$VERSION|g" -e "s|@BUILD_ID@|$BUILD_ID|g" "$TOP/tools/release/README_RELEASE.txt.in" \
     > "$STAGE/README_${RELEASE_NAME:-THE_KING_IS_BACK}.txt"
 
