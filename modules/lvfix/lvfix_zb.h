@@ -31,7 +31,7 @@ struct zb_st {
     int32_t  cd;           /* +0xAD8 VD countdown after a change (-1 idle, 4..1 deferred) */
     uint32_t zr, ze, zd;   /* zoom requested +0x66C, applied +0xB80, delivered by property +0xA44 (zd only with full) */
     uint32_t tix;          /* +0x110 mode table index (only with full) */
-    uint32_t es, ea, e30;  /* EvfState, evf +0x40 pending action (0x14 none), evf +0x30 1st frame */
+    uint32_t es, ea, e30;  /* EvfState, evf +0x40 pending action (0x14 none), evf +0x30 frame state: 0 none, 1 = 1st frame (one VD only), 4 = 2nd frame on (ROM FF16D878 / FF16D8A0) */
     uint32_t aw, as;       /* aewb +0x50 (1 = action 4 in progress), AEWBState (only with full) */
 };
 
@@ -91,11 +91,12 @@ enum { ZS_N = 0,   /* bounce (phase 0) */
        ZS_LT0,     /* phase 0 time of the last bounce (get_ms_clock) - window after a crop_rec bounce in lvtest */
        ZS_NN };
 /* P_x1: Canon finished x5 - Gmt idle (state 6, mask 0x13, enable 0x11, countdown done, nothing saved), WAKU accepts zoom (6/7/8),
- * zoom requested = applied = 5, EVF s5 with no pending action and with the 1st x5 frame, AEWB with no action in progress
+ * zoom requested = applied = 5, EVF s5 with no pending action and past the 2nd x5 frame (e30 4: 1 lasts one VD only, polling
+ * never saw it - measured fx728: e30 4 in 169/169 gate waits => every wait hit the 1000 ms cap), AEWB with no action in progress
  * => Canon applies an x1 request immediately (gmtModeChange). */
 static inline int zb_px1(const struct zb_st *s)
 {
     return s->g && s->gs == 6u && s->m == 0x13u && s->pm == 0x11u && s->cd <= 0 && !(s->sv & 1u) && s->ws >= 6u && s->ws <= 8u
-        && s->zr == 5u && s->ze == 5u && s->es == 5u && s->ea == 0x14u && s->e30 == 1u && s->aw == 0u;
+        && s->zr == 5u && s->ze == 5u && s->es == 5u && s->ea == 0x14u && s->e30 == 4u && s->aw == 0u;
 }
 #endif
