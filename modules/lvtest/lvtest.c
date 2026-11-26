@@ -934,6 +934,8 @@ static const tstep_t t2p_dsw3[] = {
  * napr. po startu s ulozenym Always dual), pak OFF 8 s, Always dual 40 s (+ snimky), Clean 8 s, Always dual 40 s; hlidac registru C0Fxxxxx (1024). Jen cteni. */
 static const tstep_t t2p_dswu[] = {
     { "DSWU stav usera beze zmeny: hlidac ON, LV 8 s se snimky + sonda 8 s", { { A_BLK, BLK_DISO | 1 }, { A_DSWA, 1 }, { A_LVMEAS, 8 }, { A_DSWP, 8 } } },
+    { "DSWU ML menu otevrit + zavrit (jako 2x kos)", { { A_MENU, 0 } } },   /* FX754: H6 — restart nahledu FIRE pri otevreni ML menu */
+    { "DSWU po ML menu: LV 8 s se snimky + sonda 20 s", { { A_LVMEAS, 8 }, { A_DSWP, 20 } } },
     { "DSWU Dual ISO OFF sonda 8 s", { { A_DISO, 0 }, { A_DSWP, 8 } } },
     { "DSWU Always dual sonda 40 s", { { A_DISO, 2 }, { A_DSWP, 40 } } },
     { "DSWU Always dual LV 8 s se snimky", { { A_LVMEAS, 8 } } },
