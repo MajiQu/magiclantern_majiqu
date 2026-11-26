@@ -2401,6 +2401,9 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * 20 s phase: seconds, pyramid repeats, windows > 2.7 ms, max window, hits / full computations / check mismatches + reasons
  * for the full computations => LVR (last 12) + BOOTFIX in pairs. */
 extern volatile int crop_aclive __attribute__((weak));
+/* ACOFF (26.11., EXPERIMENT, default 0): keep crop_aclive = 0 (crop_rec ADTG cache outside REC off) — test of the Dual ISO magenta in 1x3; armed only by lvtest. */
+static volatile int lvfix_acoff_arm = 0;
+int lvfix_acoff(int on) { if (on >= 0) lvfix_acoff_arm = on ? 1 : 0; return lvfix_acoff_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
                                                            * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
@@ -6502,7 +6505,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit) {   /* crop_rec live counters, outside REC in 1x3 */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
-                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
+                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev || lvfix_acoff_arm) { if (crop_aclive) crop_aclive = 0;   /* ACOFF: test gate */ if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
                 else {
                     if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = 1;
                                  for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i); }
