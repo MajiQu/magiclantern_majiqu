@@ -1602,7 +1602,7 @@ volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac
  * => lvfix log); only with the debug kit (mism was always 0 in measurements; without the check fewer full computations in the window). */
 /* SIOW (26.11., recon): the DSW3 watcher also records ADTG and CMOS writes (only while lvtest arms it, default off). Synthetic keys in the same table:
  * ADTG 0xAD0cRRRR = Canon input (chip c, register RRRR), 0xAE0cRRRR = output after this hook (what goes to the sensor); CMOS 0xC300000r input, 0xC400000r output.
- * Reason [M FX759]: at the Dual ISO magenta onset the RAW black jumps (left OB +15 DN, top +23 DN, bottom +0.6 DN) ~10.5 s after every FIRE start => look for the write. */
+ * Reason [M FX759]: at the Dual ISO magenta onset the RAW black jumps (left OB +2 => +152 DN, top +96 => +233 DN, bottom +44 => +51 DN) ~10.5 s after every FIRE start => look for the write. */
 static struct crop_dsw crop_dsw_tab;   /* tentative (defined again below at crop_dsw_scan) */
 static volatile int crop_dsw_on;
 static void FAST crop_dsw_put(uint32_t r, uint32_t v)
