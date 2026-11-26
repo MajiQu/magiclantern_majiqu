@@ -1600,8 +1600,24 @@ volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac
  * REC <-> outside REC = empty cache.
  * Check: every 128th hit outside REC does a full computation and compares it with the stored output (ac_mism = mismatches
  * => lvfix log); only with the debug kit (mism was always 0 in measurements; without the check fewer full computations in the window). */
+/* SIOW (26.11., recon): the DSW3 watcher also records ADTG and CMOS writes (only while lvtest arms it, default off). Synthetic keys in the same table:
+ * ADTG 0xAD0cRRRR = Canon input (chip c, register RRRR), 0xAE0cRRRR = output after this hook (what goes to the sensor); CMOS 0xC300000r input, 0xC400000r output.
+ * Reason [M FX759]: at the Dual ISO magenta onset the RAW black jumps (left OB +15 DN, top +23 DN, bottom +0.6 DN) ~10.5 s after every FIRE start => look for the write. */
+static struct crop_dsw crop_dsw_tab;   /* tentative (defined again below at crop_dsw_scan) */
+static volatile int crop_dsw_on;
+static void FAST crop_dsw_put(uint32_t r, uint32_t v)
+{
+    uint32_t h = (r * 2654435761u) >> 22;   /* 1024 slots, whole key (also the synthetic ADTG / CMOS keys) */
+    for (int k = 0; k < 8; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
+        if (crop_dsw_tab.reg[h] == r) { if (crop_dsw_tab.val[h] != v) { crop_dsw_tab.val[h] = v; crop_dsw_tab.nchg[h]++; } return; }
+        if (!crop_dsw_tab.reg[h]) { crop_dsw_tab.val[h] = v; crop_dsw_tab.reg[h] = r; crop_dsw_tab.n++; return; }
+    }
+    crop_dsw_tab.full++;
+}
+static void FAST crop_sio_adtg(uint32_t cs, const uint32_t *b, uint32_t pfx) { for (int n = 0; b && *b != 0xFFFFFFFF && n < 256; b++, n++) crop_dsw_put(pfx | ((cs & 0xFu) << 16) | (*b >> 16), *b & 0xFFFFu); }
+static void FAST crop_sio_cmos(const uint16_t *b, uint32_t pfx) { for (int n = 0; b && *b != 0xFFFF && n < 64; b++, n++) crop_dsw_put(pfx | (uint32_t)(*b >> 12), *b & 0xFFFu); }
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
-static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING && !ac_live) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
     int vk = -1;
@@ -1646,7 +1662,12 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
     if (dk) { sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * (RECORDING ? 16u : 1u); sio_st[0]++; }
 }
-static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
+{
+    if (!crop_dsw_on) { adtg_hook_c(regs, stack, pc); return; }
+    crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAD000000u); adtg_hook_c(regs, stack, pc); crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAE000000u);
+}
+static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING || !CR_DBGKIT) { cmos_hook_body(regs, stack, pc); return; }   /* measurement only with the debug kit */
     const uint32_t mul = 16u;   /* time + diagnostic hash only every 16th call during REC (counters x16) */
@@ -1658,6 +1679,11 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
       for (; b && *b != 0xFFFF && n < 256; b++, n++) h = (h ^ *b) * 16777619u;
       sio_st[6] += n * mul;
       for (int k = 0; k < 32; k++) { if (sio_key[k] == key) { if (sio_sum[k] == h) sio_st[7] += mul; else sio_st[8] += mul; sio_sum[k] = h; break; } if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; break; } } }
+}
+static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
+{
+    if (!crop_dsw_on) { cmos_hook_c(regs, stack, pc); return; }
+    crop_sio_cmos((const uint16_t *)regs[0], 0xC3000000u); cmos_hook_c(regs, stack, pc); crop_sio_cmos((const uint16_t *)regs[0], 0xC4000000u);
 }
 
 /* changing bits */
@@ -2776,16 +2802,7 @@ static void crop_dsw_arm(int on) { crop_dsw_on = 0; if (on) { memset(&crop_dsw_t
 static void FAST crop_dsw_scan(const uint32_t *b)
 {
     crop_dsw_tab.lists++;
-    for (; *b != 0xFFFFFFFF; b += 2) {
-        const uint32_t r = b[0], v = b[1];
-        if ((r >> 20) != 0xC0Fu) continue;
-        uint32_t h = ((r >> 2) * 2654435761u) >> 22;   /* 1024 slots */
-        for (int k = 0; k < 8; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
-            if (crop_dsw_tab.reg[h] == r) { if (crop_dsw_tab.val[h] != v) { crop_dsw_tab.val[h] = v; crop_dsw_tab.nchg[h]++; } break; }
-            if (!crop_dsw_tab.reg[h]) { crop_dsw_tab.val[h] = v; crop_dsw_tab.reg[h] = r; crop_dsw_tab.n++; break; }
-            if (k == 7) crop_dsw_tab.full++;
-        }
-    }
+    for (; *b != 0xFFFFFFFF; b += 2) if ((b[0] >> 20) == 0xC0Fu) crop_dsw_put(b[0], b[1]);   /* SIOW: shared insert (crop_dsw_put) */
 }
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
