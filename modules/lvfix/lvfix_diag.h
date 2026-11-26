@@ -109,6 +109,10 @@ struct lvfix_tel {                          /* v3: lvfix counters for lvtest (di
     const volatile uint32_t *hfs;           /* v4 (26.11. DSW4): Hivshd H table watch, 10 words: seen, new contents (slots), new contents without a slot,
                                              * slots, last built table median even / odd, min, max, ms of the last new content, substitutions (lvfix.c hflat_sed) */
 };
+/* SEDW (26.11., recon): content watch of every buffer / table passed to SetEDmac (lvfix sed_hook), filled only while lvtest arms it (lvfix_sedw, default 0).
+ * Key = channel + descriptor + flags; signature of the first 32 words of the source; up to 4 recent signatures (A/B buffers alternating = no change). */
+#define LVFIX_SEDW_N 32
+struct lvfix_sedw { uint32_t ch, desc, flags, adr, ncall, nnew, tnew, sig[4], nsig, head[4]; };
 struct lvfix_dst;   /* lvfix_dst.h (generated) */
 
 struct lvfix_cfg_item {             /* lvfix option / switch for KONFIG and the kit menu (read only) */

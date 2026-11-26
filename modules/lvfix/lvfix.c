@@ -9573,7 +9573,30 @@ static void hflat_sed(uint32_t *regs)
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
     lvfix_hfs[9] = hf_sub + hf5_sub;   /* DSW5 */
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed: HIV V table, before the M0 record */
+/* SEDW (26.11., recon, default off): see lvfix_diag.h; armed / read by lvtest (weak lvfix_sedw / lvfix_sedw_get). Reads 32 words of the source per call while armed. */
+static struct lvfix_sedw sedw_tab[LVFIX_SEDW_N];
+static volatile uint32_t sedw_n = 0, sedw_ovf = 0;
+static volatile int sedw_arm = 0;
+int lvfix_sedw(int on) { if (on > 0 && !sedw_arm) { memset(sedw_tab, 0, sizeof(sedw_tab)); sedw_n = 0; sedw_ovf = 0; } if (on >= 0) sedw_arm = on ? 1 : 0; return sedw_arm; }
+const struct lvfix_sedw *lvfix_sedw_get(int *n, int *ovf) { if (n) *n = (int)sedw_n; if (ovf) *ovf = (int)sedw_ovf; return sedw_tab; }
+static void sedw_watch(const uint32_t *regs)
+{
+    const uint32_t ch = regs[0], adr = regs[1] & ~0x40000000u, desc = regs[2], fl = regs[3];
+    if (adr < 0x1000u || adr >= 0x20000000u) return;   /* RAM only (512 MB, uncached alias) */
+    uint32_t k = 0; while (k < sedw_n && !(sedw_tab[k].ch == ch && sedw_tab[k].desc == desc && sedw_tab[k].flags == fl)) k++;
+    if (k == sedw_n) { if (k >= LVFIX_SEDW_N) { sedw_ovf++; return; } sedw_tab[k].ch = ch; sedw_tab[k].desc = desc; sedw_tab[k].flags = fl; sedw_n = k + 1u; }
+    struct lvfix_sedw *e = &sedw_tab[k];
+    const volatile uint32_t *s = (const volatile uint32_t *)(adr | 0x40000000u);
+    uint32_t sig = 0; for (int i = 0; i < 32; i++) sig = sig * 31u + s[i];
+    e->ncall++; e->adr = adr;
+    uint32_t j = 0; while (j < e->nsig && e->sig[j] != sig) j++;
+    if (j == e->nsig) {   /* new content */
+        if (e->nsig < 4u) e->nsig++; else { for (uint32_t i = 0; i < 3u; i++) e->sig[i] = e->sig[i + 1u]; }
+        e->sig[e->nsig - 1u] = sig; e->nnew++; e->tnew = (uint32_t)get_ms_clock();
+        for (int i = 0; i < 4; i++) e->head[i] = s[i];
+    }
+}
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; if (sedw_arm) sedw_watch(regs); hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed: HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
