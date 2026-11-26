@@ -1704,12 +1704,13 @@ static volatile uint32_t crop_push_n = 0;   /* number of RECs with the push (RAM
  * fell below the black threshold. Other bit depths unchanged. */
 static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
 static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
+static volatile uint32_t psh_chg = 0;   /* DSW2 (26.11.): how often Canon's value changed (read-only for lvtest via crop_diag; AeWb hypothesis H2) */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
     /* only apply bit reducing while recording, not while idle */
     const int rec = RECORDING;
-    if (reg == 0xC0F42744 && !rec) psh_nat = old_val;   /* Canon's native value (taken from the list, no MMIO read) */
+    if (reg == 0xC0F42744 && !rec) { if (old_val != psh_nat) psh_chg++; psh_nat = old_val; }   /* Canon's native value (taken from the list, no MMIO read); DSW2: count changes */
     if (rec && is_5D3 && bitdepth)
     {
         /* Upstream wrote 0x7F6 here ("black level issues with analog gain") => red veil in the 1x3 preview during REC (black
@@ -5310,6 +5311,7 @@ static const struct crop_diag crop_diag_v1 = {
     .diso_hkn = &crop_diso_hkn, .diso_tbnat = &crop_diso_tbnat,
     .cut_35k = &crop_35k_cut, .cut_33k = &crop_33k_cut, .h1_13 = &crop_13_h1, .cut3k_169 = &crop_169_cut3k, .cut28_169 = &crop_169_cut28, .cut25_169 = &crop_169_cut25,
     .pblk_n = &crop_pblk_n, .pblk_rst = &crop_pblk_rst, .zi_ret = &crop_zi_ret, .mood_prev = crop_mood_prev, .mood_legacy = crop_mood_legacy,
+    .psh_nat = &psh_nat, .psh_chg = &psh_chg,
 };
 const struct crop_diag *crop_get_diag(int ver) { return ver == CROP_DIAG_VER ? &crop_diag_v1 : 0; }
 int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
