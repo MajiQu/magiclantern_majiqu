@@ -185,7 +185,7 @@ static void x5_hist_tick(void)
     if (x5t_w && e) {
         if (c != x5h_ctx) { x5h_ctx = c; x5h_have = 0; }
         if (hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == y1) return;
-        if (!x5h_have && hw[2] == 0x2D0u && hw[3] <= 480u) { for (int i = 0; i < 4; i++) x5h_orig[i] = hw[i]; x5h_have = 1; }
+        if (!x5h_have && hw_canon_lcd(hw)) { for (int i = 0; i < 4; i++) x5h_orig[i] = hw[i]; x5h_have = 1; }   /* only Canon's window (HWO1) */
         hw[0] = 0u; hw[1] = 0u; hw[2] = 720u; hw[3] = y1; x5h_fix++;
     } else if (x5h_have && c == x5h_ctx && hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] < 480u) {
         for (int i = 0; i < 4; i++) hw[i] = x5h_orig[i];

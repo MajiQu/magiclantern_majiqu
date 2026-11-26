@@ -228,7 +228,8 @@ static const char * const qm_mode_lab[4] = { "OFF", "1x3", "3x3", "1x1" };
 
 static const int qm_b_ui2cfg[5] = { 0, 4, 3, 2, 1 };    /* order 14/12/10/9/8 bit <-> bitdepth_cfg (same as cm_b_ui2cfg in crop_rec) */
 static const char * const qm_bits_lab[5] = { "14 bit", "12 bit", "10 bit", "9 bit", "8 bit" };
-static const char * const qm_diso_lab[4] = { "OFF", "Clean preview", "Always dual", "Stock" };
+#define QM_DISO_N 3   /* as Crop mood > Dual ISO (crop_qm_diso 0..2) */
+static const char * const qm_diso_lab[QM_DISO_N] = { "OFF", "Clean preview", "Always dual" };
 
 static int qm_covered(void)   /* another screen owns the BMP => do not draw, do not erase */
 {
@@ -579,7 +580,7 @@ static void qm_labels(void)
         }
         const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1;
         if (k < 0) { qm_lab_add("no dual_iso.mo"); return; }
-        for (int j = 0; j < 4; j++) qm_lab_add(qm_diso_lab[j]);
+        for (int j = 0; j < QM_DISO_N; j++) qm_lab_add(qm_diso_lab[j]);
         qm_lact = qm_lsel = k;
         return; }
     case QI_BITS: {
@@ -851,7 +852,7 @@ static void qm_value(int d)   /* LEFT/RIGHT: Mode/Res/Aspect only select, the re
         case QI_ISO:  qm_iso_step(d); break;
         case QI_RISO: qd_riso_step(d); break;
         case QI_WB:   kelvin_toggle((void*)-1, d); break;
-        case QI_DISO: { const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1; if (k >= 0) { crop_qm_diso((k + d + 4) % 4); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
+        case QI_DISO: { const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1; if (k >= 0) { crop_qm_diso((k + d + QM_DISO_N) % QM_DISO_N); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
         case QI_BITS: { const int u = qm_bits_ui(); if (u >= 0 && &crop_mood_bitset) { crop_mood_bitset(qm_b_ui2cfg[(u + d + 5) % 5]); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
         case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: if (qm_ovl_get(qm_item) >= 0) { qm_ovl_toggle(qm_item); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break;   /* saved to magic.cfg */
     }

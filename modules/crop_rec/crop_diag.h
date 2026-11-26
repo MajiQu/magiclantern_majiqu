@@ -15,8 +15,9 @@ struct crop_diag {
     uint32_t ver;                          /* = CROP_DIAG_VER of the implementation */
     uint32_t size;                         /* sizeof(struct crop_diag) of the implementation */
     /* dual ISO line fix state (logged by the debug kit) */
-    int *diso_lv, *diso_tb;                /* menu options crop.diso_lv / crop.diso_tb */
-    const int *diso_3x3;                   /* constant 1 */
+    int *diso_lv;                          /* menu option crop.diso_lv (Clean preview 0 / Always dual 1) */
+    const int *diso_tb;                    /* line fix: constant 1 (26.11.) */
+    const int *diso_3x3;                   /* Prefs > Dual ISO 3x3 fix (crop.diso_3x3) */
     volatile int *diso_seen, *diso_c0, *diso_prep;
     volatile int *diso_n1, *diso_nd, *diso_nk, *diso_tbn, *diso_tbv;
     volatile int *diso_hkn, *diso_tbnat;

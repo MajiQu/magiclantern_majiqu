@@ -4009,6 +4009,13 @@ static volatile uint32_t hw_orig[4], hw_have, hw_set, hw_bad, hw_now[4], hw_hdmi
  * The HDMI window is NEVER saved as the original (only the LCD window is restored) - the HDMI window on the LCD stalls it.
  * When switching back to HDMI, Canon rewrites it itself (ssdevInit). */
 static uint32_t lcd_h_run(void);   /* LCD height of the running set (LM) in te2 geometry (0 = desqueeze); defined next to te2_geom */
+/* HWO1 (26.11. [M] FX743 part 27 X0 on HDMI): hw_orig was saved as 0,0,720,449 = OUR x5 window (set 1547) taken for Canon's => every exit
+ * from FIRE restored 449, and for set 1909 (x5 output 283 = FIRE 1x3 LCD 283) hist_win_tick(0) and x5_hist_tick fought over the window
+ * (20x / 10x per s, the log sampled 449). lvfix windows (FIRE and x5) are always 0,0,720,out-1 with out <= 450; Canon's LCD windows are
+ * 0,37,720,405 (1x3) and 0,0,720,480 (new ctx) [R comment above; M logs 20.-25.11.] => only a Canon window is saved as an original
+ * (here and in x5_hist_tick), and while x5 holds the window (x5t_w) FIRE does not restore it (one owner). Not saving is the safe
+ * direction: our window stays, and it always lies inside the output (no stall). */
+static int hw_canon_lcd(const volatile uint32_t *w) { return w[2] == 0x2D0u && w[3] <= 480u && !(w[0] == 0u && w[1] == 0u && w[3] < 480u); }
 static void hist_win_tick(int want)
 {
     if (!lvfix_on) want = 0;   /* master switch */
@@ -4030,13 +4037,13 @@ static void hist_win_tick(int want)
             const int lcdw = (w[2] == 0x2D0u && w[3] <= 480u);   /* Canon okno LCD */
             if (!hw_have && !lcdw && !hd) { hw_bad++; }
             else {
-                if (!hw_have && lcdw) { for (int i = 0; i < 4; i++) hw_orig[i] = w[i]; hw_have = 1; }   /* save the original only for the LCD window, once (HDMI never) */
+                if (!hw_have && hw_canon_lcd(w)) { for (int i = 0; i < 4; i++) hw_orig[i] = w[i]; hw_have = 1; }   /* save the original only from Canon's LCD window, once (HDMI / ours never) */
                 if (hd && !lcdw) hw_hdmi++;
                 for (int i = 0; i < 4; i++) w[i] = nw[i];
                 hw_set++;
             }
         }
-    } else if (ours && hw_have) {
+    } else if (ours && hw_have && !x5t_w) {   /* x5 holds the window => x5_hist_tick owns it (HWO1) */
         for (int i = 0; i < 4; i++) w[i] = hw_orig[i];
         
     }

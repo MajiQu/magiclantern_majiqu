@@ -62,16 +62,18 @@ static CONFIG_INT("crop.frameburst", frameburst, 0);
  * crop_diso_lv 0 (default) = preview with ONE ISO (iso1 = iso2 = Canon ISO) outside recording, dual from mlv_lite PREPARING
  * until STOPPED (black level in PREPARING and all recorded frames are dual as with stock); 1 = always dual (stock).
  * crop_diso_tb 1 = Timer B = 3 mod 4 (frame rows = TimerB+1 divisible by 4 => the 2+2 line pattern does not shift between
- * frames; Bilal 116abc38c, a1ex: 5D3 25p OK), only for presets that write Timer B themselves, not in Crop mood 1x1 (REC blocked). */
+ * frames; Bilal 116abc38c, a1ex: 5D3 25p OK), only for presets that write Timer B themselves, not in Crop mood 1x1 (REC blocked).
+ * Line fix is always on (26.11.: the "Stock" choice was removed; stock behaviour in 3x3 = Prefs > Dual ISO 3x3 fix OFF). */
 static CONFIG_INT("crop.diso_lv", crop_diso_lv, 0);   /* read by the debug kit via crop_get_diag */
-static CONFIG_INT("crop.diso_tb", crop_diso_tb, 1);
+static const int crop_diso_tb = 1;   /* constant (the old config key crop.diso_tb is ignored) */
 static volatile int crop_diso_seen = 0, crop_diso_c0 = -1, crop_diso_prep = 0, crop_diso_prep_t = 0;   /* seen = the last CMOS[0] has iso1 != iso2 and flag 3 (dual_iso active) */
 static volatile int crop_diso_n1 = 0, crop_diso_nd = 0, crop_diso_nk = 0, crop_diso_tbn = 0, crop_diso_tbv = 0;   /* counters: lists with a single ISO (preview), dual (REC), recovery ISO restored after isoauto/isoclimb; Timer B adjusted + last value */
 extern volatile int crop_cm_norec;   /* defined at cm_sync */
 /* Crop mood 3x3 / OFF (crop_rec without a preset => no hooks): with Dual ISO enabled only the CMOS hook (CMOS[0] single ISO
- * outside recording) and the ENGIO hook (native Timer B = 3 mod 4) are installed, not ADTG. crop_diso_3x3: 1 = yes (default),
- * 0 = stock behaviour (stock dual ISO, striped preview, native Timer B). patch_active 2 = only these 2 hooks. */
-static const int crop_diso_3x3 = 1;   /* constant (reported to the kit log via crop_get_diag) */
+ * outside recording) and the ENGIO hook (native Timer B = 3 mod 4) are installed, not ADTG. crop_diso_3x3 (Prefs > Dual ISO 3x3 fix):
+ * 1 = yes (default), 0 = stock behaviour (stock dual ISO, striped preview, native Timer B). patch_active 2 = only these 2 hooks;
+ * switching it in LV is picked up by the polling (update_patch, like Dual ISO on/off). */
+static CONFIG_INT("crop.diso_3x3", crop_diso_3x3, 1);   /* reported to the kit log via crop_get_diag */
 extern WEAK_FUNC(ret_0) int dual_iso_is_enabled();
 static volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0, crop_diso_hkerr = 0;   /* hkerr = hook install error */   /* counters: 3x3 dual ISO hook installs, native Timer B adjusted */
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
@@ -2839,7 +2841,7 @@ static int patch_active = 0;   /* 0 no hook, 1 preset, 2 dual ISO only, 3 engio 
 
 static int crop_diso_hk(void)   /* hooks only for dual ISO (preset OFF = Crop mood 3x3 / OFF) */
 {
-    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled() && (!crop_diso_lv || crop_diso_tb);   /* Always dual + line fix OFF = stock (no hook); switch in the menu */
+    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled();   /* 3x3 fix OFF (Prefs) = stock (no hook) */
 }
 static volatile int up_busy = 0, up_t = 0;   /* update_patch is running (PropMgr / polling) + time of its last run */
 static void update_patch_body(void);
@@ -4544,44 +4546,42 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; 0 without the module) - declared at the top.
- * One Crop mood item "Dual ISO" combines dual ISO and the line fix:
+ * One Crop mood item "Dual ISO" (26.11.: 3 choices, "Stock" removed; stock 3x3 = Prefs > Dual ISO 3x3 fix OFF):
  *   OFF            Expo > Dual ISO off (dual_iso_set_enabled 0)
- *   Clean preview  dual ISO only during REC (from PREPARING), single ISO in the preview; line fix ON (crop_diso_lv 0, crop_diso_tb 1) - recommended
- *   Always dual    dual also in the preview (stripes); line fix ON (lv 1, tb 1)
- *   Stock          original module without our changes: always dual, no line fix, 3x3 without the hook (lv 1, tb 0)
+ *   Clean preview  dual ISO only during REC (from PREPARING), single ISO in the preview (crop_diso_lv 0) - recommended
+ *   Always dual    dual also in the preview (stripes) (crop_diso_lv 1)
  * Line fix = Timer B chosen so that the frame line count is a multiple of 4 => the ISO A/B line pairs fall on the same lines in
  * every frame (3x3 1080p24 23.976 -> 23.965 fps; 1x3 5.7K 24p already complies; 1x1 unchanged) - hypothesis from Bilal/a1ex,
- * not verified on the camera. Keys crop.diso_lv / crop.diso_tb / isoless.hdr unchanged (lvfix logs them). Recovery ISO stays in
+ * not verified on the camera. Keys crop.diso_lv / isoless.hdr unchanged (the debug kit logs them). Recovery ISO stays in
  * Expo > Dual ISO. */
 extern WEAK_FUNC(ret_0) int dual_iso_set_enabled(bool enabled);
 static int cm_ui_diso = 0;
 static int cm_diso_mod(void) { return dual_iso_set_enabled(dual_iso_is_enabled() ? 1 : 0); }   /* state unchanged; 1 = module loaded (ret_0 = 0) */
-static int cm_diso_cur(void) { return !dual_iso_is_enabled() ? 0 : !crop_diso_lv ? 1 : crop_diso_tb ? 2 : 3; }
+static int cm_diso_cur(void) { return !dual_iso_is_enabled() ? 0 : !crop_diso_lv ? 1 : 2; }
+static void cm_diso_set(int k) { if (!k) dual_iso_set_enabled(0); else { crop_diso_lv = (k == 2) ? 1 : 0; dual_iso_set_enabled(1); } }   /* k 0..2 */
 static MENU_SELECT_FUNC(cm_diso_select)
 {
     (void)priv;
     if (!cm_diso_mod()) return;
     int k = cm_diso_cur() + (delta < 0 ? -1 : 1);
-    while (k < 0) k += 4;
-    while (k > 3) k -= 4;
-    if (!k) dual_iso_set_enabled(0);
-    else { crop_diso_lv = (k >= 2) ? 1 : 0; crop_diso_tb = (k == 3) ? 0 : 1; dual_iso_set_enabled(1); }
+    while (k < 0) k += 3;
+    while (k > 2) k -= 3;
+    cm_diso_set(k);
     cm_ui_diso = k;
 }
 static MENU_UPDATE_FUNC(cm_diso_update)   /* one item for dual ISO + line fix */
 {
-    static const char * dh[4] = { "Dual ISO off (Expo > Dual ISO). Dual ISO = alternate ISO every 2 rows, more DR in post.",
+    static const char * dh[3] = { "Dual ISO off (Expo > Dual ISO). Dual ISO = alternate ISO every 2 rows, more DR in post.",
                                   "Clean preview: one ISO in LiveView, dual ISO only while recording. Line fix on.",
-                                  "Always dual: dual ISO also in LiveView (striped preview). Line fix on.",
-                                  "Stock: original Dual ISO module, no Crop mood fixes (striped preview, no line fix)." };
+                                  "Always dual: dual ISO also in LiveView (striped preview). Line fix on." };
     if (!cm_diso_mod()) { MENU_SET_VALUE("OFF"); MENU_SET_RINFO("no module"); MENU_SET_ENABLED(0); entry->max = 0; MENU_SET_HELP("dual_iso.mo is not loaded."); return; }
-    entry->max = 3;
+    entry->max = 2;
     cm_ui_diso = cm_diso_cur();
     MENU_SET_HELP("%s", dh[cm_ui_diso]);
     if (!cm_ui_diso) { MENU_SET_ICON(MNI_OFF, 0); return; }
-    if (!crop_diso_lv && !crop_diso_tb) MENU_SET_RINFO("no line fix");   /* only from the old item "Dual ISO line fix" */
-    else MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
+    MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
     if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
+    else if (!crop_diso_3x3 && cm_mode == 2) MENU_SET_WARNING(MENU_WARN_ADVICE, "3x3: stock Dual ISO (Prefs > Dual ISO 3x3 fix OFF).");
 }
 static MENU_UPDATE_FUNC(cm_rec_update)   /* exact recording size + MP (shown instead of Summary) */
 {
@@ -4684,10 +4684,10 @@ static struct menu_entry cm_menu[] =
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* index 0..4 = 14/12/10/9/8 bit */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
               .help = "Applied while recording." },   /* replaces the separate Bitdepth menu */
-            { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* one item for all Dual ISO modes */
-              .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
+            { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 2, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* one item for all Dual ISO modes */
+              .choices = CHOICES("OFF", "Clean preview", "Always dual"),
               .help = "Dual ISO in alternating row pairs. Clean preview: dual only in REC.",
-              .help2 = "Line fix: ISO rows keep their lines. Recovery ISO: Expo > Dual ISO." },
+              .help2 = "Recovery ISO: Expo > Dual ISO. 3x3 fix: Prefs > Dual ISO 3x3 fix." },
             { .name = "Preview",      .priv = &cm_ui_prv, .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
               .choices = cm_prv1,   /* the update function sets the choices per preset (cm_2kch for 2K, cm_prv1 for 3.5K / 5.8K, cm_prv3 with Half) */
               .help = "Full: whole frame, preview stays on while recording.",
@@ -4753,11 +4753,19 @@ static MENU_SELECT_FUNC(cm_style_select)   /* Crop mood <-> Original (coherently
     cm_sync();   /* -> cm_legacy_sync -> cm_menu_vis + reset of the hidden switches */
     cm_mlv_set();
 }
-static struct menu_entry cm_prefs_menu[] =   /* Movie menu style (Crop mood / Original) */
+static MENU_UPDATE_FUNC(cm_d3x3_update)   /* Prefs > Dual ISO 3x3 fix (crop_diso_3x3) */
+{
+    if (!cm_diso_mod()) { MENU_SET_RINFO("no module"); MENU_SET_ENABLED(0); MENU_SET_HELP("dual_iso.mo is not loaded."); return; }
+    if (crop_diso_hkerr) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Hook not installed (patch slots full) - stock Dual ISO.");
+}
+static struct menu_entry cm_prefs_menu[] =   /* Movie menu style (Crop mood / Original); Dual ISO 3x3 fix */
 {
     { .name = "Movie menu", .priv = &cm_legacy, .max = 1, .choices = CHOICES("Crop mood", "Original"), .select = cm_style_select, .icon_type = IT_DICE,
       .help = "Crop mood: this build's REC menu. Original: crop_rec Presets etc.",
       .help2 = "One at a time. Original = Crop mood OFF; back restores its mode." },
+    { .name = "Dual ISO 3x3 fix", .priv = &crop_diso_3x3, .max = 1, .choices = CHOICES("OFF", "ON"), .update = cm_d3x3_update, .icon_type = IT_DICE,
+      .help = "ON: our 3x3 Dual ISO hook - clean preview and line fix.",
+      .help2 = "OFF: stock Dual ISO in 3x3 (striped preview, native timing)." },
 };
 static struct menu_entry cm_disp_menu[] =   /* External monitor lives in the Display menu (next to ML "Force HDMI-VGA"); applies in Crop mood and Original */
 {
@@ -5482,14 +5490,13 @@ int crop_qm_set(int i)
     cm_qm_n++; cm_qm_ms = (uint32_t)get_ms_clock() - t0;
     return 1;
 }
-/* Dual ISO as Crop mood > Dual ISO (cm_diso_select): k < 0 = read only (0 OFF, 1 Clean preview, 2 Always dual,
- * 3 Stock; -1 = dual_iso.mo not loaded), otherwise set. */
+/* Dual ISO as Crop mood > Dual ISO (cm_diso_select): k < 0 = read only (0 OFF, 1 Clean preview, 2 Always dual;
+ * -1 = dual_iso.mo not loaded), otherwise set. */
 int crop_qm_diso(int k)
 {
     if (!cm_diso_mod()) return -1;
-    if (k < 0 || k > 3) return cm_diso_cur();
-    if (!k) dual_iso_set_enabled(0);
-    else { crop_diso_lv = (k >= 2) ? 1 : 0; crop_diso_tb = (k == 3) ? 0 : 1; dual_iso_set_enabled(1); }
+    if (k < 0 || k > 2) return cm_diso_cur();
+    cm_diso_set(k);
     cm_ui_diso = k;
     return cm_diso_cur();
 }
@@ -6206,8 +6213,8 @@ MODULE_CONFIG(isoaverage)
 MODULE_CONFIG(isoauto)
 MODULE_CONFIG(isoclimb)
 MODULE_CONFIG(zoomaid)
-MODULE_CONFIG(crop_diso_lv)   /* dual ISO line fix options */
-MODULE_CONFIG(crop_diso_tb)
+MODULE_CONFIG(crop_diso_lv)   /* Dual ISO: Clean preview 0 / Always dual 1 */
+MODULE_CONFIG(crop_diso_3x3)   /* Prefs > Dual ISO 3x3 fix */
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
