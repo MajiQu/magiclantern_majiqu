@@ -545,6 +545,11 @@ static const char *cs_nm[CS_NV + 14] = { "engio_calls","h3_seen","h3_sub","h4_es
 static int rs1_text(char *b, int n);   /* RS1 (FX349, definice u r0_rec_cbr) */
 static int p25_rec_text(char *b, int n);   /* P25 (definice za ob_tick) */
 #define LVR_MAX 1000   /* LV1K (user 19.11.: T2 All FX694 [M] LVR00..99 plne od ~33. min, klip s CHYBOU krok 277 bez LVR): LVR00..LVR99, pak LVR100..LVR999 (8.3 OK) */
+/* LVN1 (26.11., All fx745 [M]): ❌ „LVR%02d“ pro i >= 100 DryOS NEvypise 3 cifry — desitky bere z tabulky znaku: 100 ⇒ „LVR“ (NUL, bez pripony), 110–169 ⇒ a0–f9,
+ * 170 „!“, 180 mezera, 190 „R“, 200 „O“, od 210 znak, ktery FAT odmitne ⇒ „Zapis logu selhal“ u KAZDEHO dalsiho klipu. ⇒ i >= 100 jen „%d“ bez sirky (LVR100.TXT = 8.3).
+ * rl_dead: po 1. chybe vytvoreni / zapisu LVR uz do restartu nic (pravidlo 3: po chybe zapisu stop). */
+static void lvr_name(char *fn, int n, int i) { if (i < 100) snprintf(fn, n, "ML/LOGS/LVR%02d.TXT", i); else snprintf(fn, n, "ML/LOGS/LVR%d.TXT", i); }
+static int rl_dead = 0;
 static int rl_next = 0;   /* LV1K: od tohoto cisla hledat volne jmeno (za zapnuti jen roste) — ne ~1000 FIO_GetFileSize od 0 po kazdem klipu */
 static int r4_d20(uint32_t a, uint32_t b) { int d = (int)((a - b) & 0xFFFFFu); return d >= 0x80000 ? d - 0x100000 : d; }   /* R40F: a − b v 20bit us */
 static int r4_pc8(uint32_t h) { int c = 0; for (int k = 0; k < 8; k++) c += (int)((h >> k) & 1u); return c; }
@@ -632,10 +637,10 @@ static void __attribute__((noinline)) r4_text(void)   /* R40F: z rl_write (rl_ta
 }
 static void rl_write(uint32_t t0)
 {
-    if (fx_pwr_ev) return;   /* LV1K: pravidlo 1 — po vypinaci ani hledani jmena na karte */
+    if (fx_pwr_ev || rl_dead) return;   /* LV1K: pravidlo 1 — po vypinaci ani hledani jmena na karte; LVN1: po chybe zapisu LVR uz nic */
     int lvr_tall, lvr_tml; tasks_count(&lvr_tall, &lvr_tml);   /* CL6 */
     char fn[32]; uint32_t sz; int i;
-    for (i = rl_next; i < LVR_MAX; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVR%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
+    for (i = rl_next; i < LVR_MAX; i++) { lvr_name(fn, sizeof(fn), i); if (FIO_GetFileSize(fn, &sz) != 0) break; }   /* LVN1 */
     if (i >= LVR_MAX) { NotifyBox(4000, "LVR00..999 plne - smaz ML/LOGS/LVR*"); return; }
     if (!rl_buf) { NotifyBox(4000, "LVR: bez bufferu"); return; }
     rl_len = 0;
@@ -916,8 +921,8 @@ static void rl_write(uint32_t t0)
     }
     if (!(*lvdbg_lvd->fio_ok)()) { NotifyBox(3000, "LVR odlozen (REC / karta)"); return; }   /* LV1K: zapis jen pres fio_ok (pravidlo 2; zahrnuje RECORDING — driv jen ta) */
     f = FIO_CreateFile(fn);
-    if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
-    { int wr = FIO_WriteFile(f, rl_buf, rl_len); FIO_CloseFile(f); if (wr != (int)rl_len) NotifyBox(4000, "LVR zapis %d/%d", wr, (int)rl_len); }
+    if (!f) { rl_dead = 1; NotifyBox(4000, "Zapis logu selhal - LVR vypnuto do restartu"); return; }   /* LVN1 */
+    { int wr = FIO_WriteFile(f, rl_buf, rl_len); FIO_CloseFile(f); if (wr != (int)rl_len) { rl_dead = 1; NotifyBox(4000, "LVR zapis %d/%d - LVR vypnuto do restartu", wr, (int)rl_len); return; } }
     rl_last = i; rl_next = i + 1;   /* SB2: bez beep() (Sound OFF ⇒ pipalo ~3 s po kazdem klipu); LV1K: dalsi hledani od i + 1 */
     NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);
 }
@@ -3427,7 +3432,7 @@ static MENU_SELECT_FUNC(lvfix_zapis)
 static void zapis_info(char *b, int n)
 {
     if ((*lvdbg_lvd->rl_state)) snprintf(b, n, "REC log running...");
-    else if (rl_last >= 0) snprintf(b, n, "REC log LVR%02d", rl_last);
+    else if (rl_last >= 0) { if (rl_last < 100) snprintf(b, n, "REC log LVR%02d", rl_last); else snprintf(b, n, "REC log LVR%d", rl_last); }   /* LVN1 */
     else if (zap_last >= 0) snprintf(b, n, "last LVF%02d", zap_last);
     else snprintf(b, n, "to%d br%d zh%d", (int)sw_to, (int)sw_low, (int)hd_skip);
 }
