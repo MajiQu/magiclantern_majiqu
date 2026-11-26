@@ -13,7 +13,7 @@
 #define CROP_TAPI_VER 2   /* 2 (26.11. DSW3): + dsw_arm / dsw */
 
 /* DSW3 (26.11.): watcher of C0Fxxxxx values written through Canon's engio lists (hunt for the Always dual preview jump); filled only while armed */
-#define CROP_DSW_N 256
+#define CROP_DSW_N 1024   /* FX753: 256 overflowed (FX751 [M] 4 830+ registers did not fit) */
 struct crop_dsw { uint32_t reg[CROP_DSW_N], val[CROP_DSW_N], nchg[CROP_DSW_N]; uint32_t n, full, lists; };
 
 struct crop_tapi {

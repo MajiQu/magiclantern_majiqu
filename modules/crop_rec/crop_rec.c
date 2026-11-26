@@ -2779,7 +2779,7 @@ static void FAST crop_dsw_scan(const uint32_t *b)
     for (; *b != 0xFFFFFFFF; b += 2) {
         const uint32_t r = b[0], v = b[1];
         if ((r >> 20) != 0xC0Fu) continue;
-        uint32_t h = ((r >> 2) * 2654435761u) >> 24;
+        uint32_t h = ((r >> 2) * 2654435761u) >> 22;   /* 1024 slots */
         for (int k = 0; k < 8; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
             if (crop_dsw_tab.reg[h] == r) { if (crop_dsw_tab.val[h] != v) { crop_dsw_tab.val[h] = v; crop_dsw_tab.nchg[h]++; } break; }
             if (!crop_dsw_tab.reg[h]) { crop_dsw_tab.val[h] = v; crop_dsw_tab.reg[h] = r; crop_dsw_tab.n++; break; }
