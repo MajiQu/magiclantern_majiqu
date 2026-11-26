@@ -9494,8 +9494,12 @@ static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
 static inline uint16_t *hf_slot(uint32_t k) { return hf_kind == 5u ? (uint16_t *)hf_buf + k * HF_N5 : hf_buf[k]; }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
 static uint16_t hf_tmp[HF_N5 / 2u];
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
-static volatile uint32_t lvfix_hfs[9] = { 0 };   /* DSW4 (26.11.): read-only watch for lvtest (lvfix_tel v4 hfs): 0 seen, 1 new contents, 2 new without a slot, 3 slots,
-                                                 * 4/5 median even/odd of the last built table, 6 min, 7 max, 8 ms of the last new content */
+static volatile uint32_t lvfix_hfs[10] = { 0 };   /* DSW4 (26.11.): read-only watch for lvtest (lvfix_tel v4 hfs): 0 seen, 1 new contents, 2 new without a slot, 3 slots,
+                                                 * 4/5 median even/odd of the last built table, 6 min, 7 max, 8 ms of the last new content, 9 substitutions */
+/* DSW5 / HFD (26.11., EXPERIMENT): runtime gate — substitute the H table (the configured Flat) also OUTSIDE REC and without analog bits; armed only by lvtest
+ * (lvfix_hfd), default 0, reset at the end / abort of the test. Test of the history analogue (29.10.: Hivshd H + gain ⇒ stripes) for the Dual ISO magenta. */
+static volatile int lvfix_hfd_arm = 0;
+int lvfix_hfd(int on) { if (on >= 0) lvfix_hfd_arm = on ? 1 : 0; return lvfix_hfd_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
@@ -9562,10 +9566,12 @@ static void hflat_sed(uint32_t *regs)
         lvfix_hfs[1] = hf_chg; lvfix_hfs[3] = hf_nsl; lvfix_hfs[4] = hf_med[k][0]; lvfix_hfs[5] = hf_med[k][1]; lvfix_hfs[6] = hf_min[k]; lvfix_hfs[7] = hf_max[k];
         lvfix_hfs[8] = (uint32_t)get_ms_clock(); }   /* DSW4 */
     else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode, n); hf_chg++; }   /* mode changed in the menu (outside REC) => rebuild */
-    const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
-        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
+    const int act = (&crop_mood_hflat && crop_mood_hflat() && RECORDING
+        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k])   /* preset already checked above */
+        || (lvfix_hfd_arm && hf_max[k] != hf_min[k]);   /* DSW5 / HFD experiment gate (lvtest, default 0) */
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
+    lvfix_hfs[9] = hf_sub + hf5_sub;   /* DSW5 */
 }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed: HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */

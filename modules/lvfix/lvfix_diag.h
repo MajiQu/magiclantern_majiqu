@@ -106,8 +106,8 @@ struct lvfix_tel {                          /* v3: lvfix counters for lvtest (di
     const volatile uint32_t *e40;           /* 20: E40 clip counters */
     const volatile uint32_t *hs_blk;        /* 1: half-shutter swallowed in the overlay (RC5) */
     int  (*hflat_sub)(void);                /* number of H table substitutions (Flat) */
-    const volatile uint32_t *hfs;           /* v4 (26.11. DSW4): Hivshd H table watch, 9 words: seen, new contents (slots), new contents without a slot,
-                                             * slots, last built table median even / odd, min, max, ms of the last new content (lvfix.c hflat_sed) */
+    const volatile uint32_t *hfs;           /* v4 (26.11. DSW4): Hivshd H table watch, 10 words: seen, new contents (slots), new contents without a slot,
+                                             * slots, last built table median even / odd, min, max, ms of the last new content, substitutions (lvfix.c hflat_sed) */
 };
 struct lvfix_dst;   /* lvfix_dst.h (generated) */
 
