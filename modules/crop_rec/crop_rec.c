@@ -1607,8 +1607,8 @@ static struct crop_dsw crop_dsw_tab;   /* tentative (defined again below at crop
 static volatile int crop_dsw_on;
 static void FAST crop_dsw_put(uint32_t r, uint32_t v)
 {
-    uint32_t h = (r * 2654435761u) >> 22;   /* 1024 slots, whole key (also the synthetic ADTG / CMOS keys) */
-    for (int k = 0; k < 8; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
+    uint32_t h = (r * 2654435761u) >> 21;   /* 2048 slots (FX761), whole key (also the synthetic ADTG / CMOS keys) */
+    for (int k = 0; k < 16; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
         if (crop_dsw_tab.reg[h] == r) { if (crop_dsw_tab.val[h] != v) { crop_dsw_tab.val[h] = v; crop_dsw_tab.nchg[h]++; } return; }
         if (!crop_dsw_tab.reg[h]) { crop_dsw_tab.val[h] = v; crop_dsw_tab.reg[h] = r; crop_dsw_tab.n++; return; }
     }
@@ -1665,7 +1665,7 @@ static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
 {
     if (!crop_dsw_on) { adtg_hook_c(regs, stack, pc); return; }
-    crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAD000000u); adtg_hook_c(regs, stack, pc); crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAE000000u);
+    adtg_hook_c(regs, stack, pc); crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAE000000u);   /* FX761: output only (FX760 input + output overflowed the table) */
 }
 static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -1683,7 +1683,7 @@ static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
 {
     if (!crop_dsw_on) { cmos_hook_c(regs, stack, pc); return; }
-    crop_sio_cmos((const uint16_t *)regs[0], 0xC3000000u); cmos_hook_c(regs, stack, pc); crop_sio_cmos((const uint16_t *)regs[0], 0xC4000000u);
+    cmos_hook_c(regs, stack, pc); crop_sio_cmos((const uint16_t *)regs[0], 0xC4000000u);   /* FX761: output only */
 }
 
 /* changing bits */
