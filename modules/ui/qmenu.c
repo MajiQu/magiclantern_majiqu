@@ -22,7 +22,7 @@
  *   (crop_qm_fps), Aperture (aperture_toggle; "--" without an electronic lens), Shutter (shutter_toggle, Canon 1/3 EV steps),
  *   ISO (Canon 1/3 EV steps 100 ... 12800 via lens_set_rawiso = PROP_ISO, the same property as the Canon menu), Recovery ISO
  *   (only while Dual ISO is on: Expo > Dual ISO > Recovery ISO, full stops 100 ... 6400), WB (kelvin_toggle), Dual ISO
- *   (crop_qm_diso; SET on this row = Dual ISO setup, see qd_start), Bit depth (crop_mood_bitset) and the LV overlays Global Draw,
+ *   (crop_qm_diso; Q on this row = Dual ISO setup while Dual ISO is on, see qd_start; SET there does nothing), Bit depth (crop_mood_bitset) and the LV overlays Global Draw,
  *   Zebras, Focus peak, False color, Histogram, Cropmarks.
  * Saving: a config change (Mode / Resolution / Aspect / Frame rate, Dual ISO, Bit depth, overlays) => config_save() 1.5 s after
  *   the menu closes -- the same function menu_task calls after the ML menu closes with a change, under the same conditions
@@ -144,11 +144,12 @@ static const uint32_t qm_ico[QI_N][QIC] = {   /* 28x28 bitmaps, 2 px lines; bit 
       0x3FFFFFC0, 0x302040C0, 0x302040C0, 0x302040C0, 0x302040C0, 0x302040C0, 0x302040C0, 0x3FFFFFC0, 0x302040C0, 0x302040C0,
       0x302040C0, 0x302040C0, 0x3FFFFFC0, 0x1FFFFF80, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Cropmarks */
 };
-enum { QK_RATE = 1, QK_UP, QK_DOWN, QK_LEFT, QK_RIGHT, QK_SET, QK_MENU, QK_PLAY, QK_Q, QK_INFO };
+enum { QK_RATE = 1, QK_UP, QK_DOWN, QK_LEFT, QK_RIGHT, QK_SET, QK_MENU, QK_PLAY, QK_Q, QK_INFO, QK_QSET };   /* QK_QSET = Q on the Dual ISO row (setup) */
 enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CFG, QC_N };   /* close reason (log) */
 
 /* -- key hook (Canon GUI task): queue only --------------------------------------------------------------------------- */
 static volatile int qm_want = 0;                       /* keys belong to the Quick menu (hook: RATE opens / closes, MENU/PLAY/Q/INFO clear it; tick on a forced close) */
+static volatile int qm_qsetup = 0;                     /* QS1: Dual ISO row selected, Dual ISO on, no setup running (set by the tick, read by the hook) => Q = setup */
 static volatile uint8_t qm_q[16];
 static volatile uint32_t qm_qw = 0, qm_qr = 0;         /* 1 writer (hook) / 1 reader (tick) */
 static volatile uint32_t qm_nkey = 0, qm_nrej = 0, qm_nqdrop = 0;   /* swallowed while open / RATE swallowed without opening (REC, dialog) / queue full */
@@ -181,7 +182,8 @@ int ui_qm_key(int p, int on)
         case 0x05: case 0x35: case 0x37: case 0x38: case 0x3B: case 0x3C: break;   /* release of SET / joystick, diagonals */
         case 0x06: k = QK_MENU; pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
         case 0x0B: k = QK_PLAY; pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
-        case 0x1D: k = QK_Q;    pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
+        case 0x1D: if (qm_qsetup) { k = QK_QSET; break; }   /* QS1: Q on the Dual ISO row = setup (swallowed, the menu stays open) */
+                   k = QK_Q;    pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
         case 0x07: k = QK_INFO; pass = 1; qm_want = 0; qm_close_t = (uint32_t)get_ms_clock() | 1u; break;
         default: return 1;
     }
@@ -405,9 +407,10 @@ static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: full stops; a r
     if (v >= 0 && c == e) return;   /* end of the range */
     if (qd_riso_set(c)) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }
 }
-/* Dual ISO setup (SET on the Dual ISO row with nothing unconfirmed): 1/2 = choose the ISO for the highlights live (LEFT/RIGHT, full
+/* Dual ISO setup (QS1 26.11.: Q on the Dual ISO row while Dual ISO is on; SET on that row does nothing, so OFF stays OFF and changing
+ * the mode does not ask for the ISOs again): 1/2 = choose the ISO for the highlights live (LEFT/RIGHT, full
  * stops 100 ... 6400), SET; 2/2 = the ISO for the shadows, SET => Canon ISO = the lower, Recovery ISO = the higher (absolute),
- * Crop mood Dual ISO mode OFF => Clean preview, otherwise the mode stays. While choosing, dual ISO is off, so the preview shows
+ * the Crop mood Dual ISO mode stays. While choosing, dual ISO is off, so the preview shows
  * what that one ISO does to the scene. Closing the menu (RATE, MENU, REC, ...) cancels: Canon ISO and the Dual ISO mode as
  * before, Recovery ISO unchanged. Task context only (props via lens_set_rawiso like the ISO row). */
 static int qd_step = 0, qd_iso0 = 0, qd_k0 = 0, qd_iso1 = 0;
@@ -415,7 +418,7 @@ static uint32_t qd_msg_t = 0;   /* "Same ISO twice" shown for 2 s */
 static void qd_start(void)
 {
     const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1;
-    if (k < 0 || qd_riso_get() == QD_NONE) return;   /* no dual_iso.mo */
+    if (k <= 0 || qd_riso_get() == QD_NONE) return;   /* no dual_iso.mo, or Dual ISO OFF (setup only for Clean preview / Always dual) */
     qd_iso0 = (int)lens_info.raw_iso; qd_k0 = k; qd_msg_t = 0;
     if (k > 0) crop_qm_diso(0);
     qd_iso(qd_snap(qd_iso0));
@@ -445,7 +448,7 @@ static void qd_set(void)   /* SET during the setup */
     qd_step = 0; qd_msg_t = 0; qm_dirty = 1;
     if (!qd_riso_set(hi)) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup chyba"); return; }
     qd_iso(lo);
-    crop_qm_diso(qd_k0 > 0 ? qd_k0 : 1);
+    crop_qm_diso(qd_k0);   /* qd_k0 > 0 (qd_start) */
     qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); qm_nchg[QI_DISO]++;
     qm_log("diso setup ok");
 }
@@ -737,7 +740,7 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
         bmp_printf(fc, ox + w / 2 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
     }
     int x = ox + w - 8;
-    const char *sh = qds ? (qd_step == 1 ? "SET next" : "SET apply") : qm_any_pend() ? "SET apply" : (qm_item == QI_DISO && qm_ln > 1) ? "SET setup" : 0;
+    const char *sh = qds ? (qd_step == 1 ? "SET next" : "SET apply") : qm_any_pend() ? "SET apply" : (qm_item == QI_DISO && qm_qsetup) ? "Q setup" : 0;
     if (sh) {
         const int f = FONT(FONT_MED, qds || qm_any_pend() ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
         x -= bmp_string_width(f, sh);
@@ -887,9 +890,9 @@ static void qm_do(int k)
         case QK_RIGHT: if (qm_open) qm_value(1); break;
         case QK_SET:   if (!qm_open) break;
                        if (qd_step) qd_set();
-                       else if (qm_item == QI_DISO && !qm_any_pend()) qd_start();   /* nothing unconfirmed: SET on Dual ISO = setup (before: no-op) */
-                       else qm_apply();
+                       else qm_apply();   /* QS1: SET on the Dual ISO row = nothing (the value applies on LEFT/RIGHT) */
                        break;
+        case QK_QSET:  if (qm_open && !qd_step && qm_item == QI_DISO) qd_start(); break;
     }
 }
 /* Why the Quick menu saves the config itself: at the first power-switch event lvfix sets config_autosave = 0, so
@@ -937,6 +940,7 @@ void ui_qm_tick(uint32_t now, int on)
 {
     qm_trace_tick(now);
     while (qm_qr != qm_qw) { const int k = qm_q[qm_qr & 15u]; qm_qr = qm_qr + 1; qm_do(k); }
+    qm_qsetup = qm_open && !qd_step && qm_item == QI_DISO && &crop_qm_diso && crop_qm_diso(-1) > 0;   /* QS1: for the hook (Q) and the hint */
     if (qm_hchk_t && now - qm_hchk_t >= 3000u) { qm_hchk_t = 0; qm_log("zdravi 3 s po aplikaci"); }
     if (qm_hchk2_t && now - qm_hchk2_t >= 8000u) { qm_hchk2_t = 0; qm_log("zdravi 8 s po aplikaci"); }
     ui_qm_cfg_tick(now);
