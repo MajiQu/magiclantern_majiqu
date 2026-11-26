@@ -1258,15 +1258,7 @@ static int adjust_shutter_blanking(int old)
 extern void fps_override_shutter_blanking();
 static int shutter_blanking_idle;
 
-/* PSC1 (26.11., EXPERIMENT, default 0): PowerSave OFF (0x8179 / 0x8197) by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10 - 1 = the analog
- * chain wakes 36000 TG clocks (~1.5 ms) before the frame; the block below (upstream) uses fps_timer_b - 5 (~80 us in 1x3). Test of the Dual ISO magenta in 1x3
- * [M FX759-763]: the RAW black jumps at the top 10.5 s after every LV start (cold sensor) without any register value change. The PowerSave lists go out only at
- * LV start (cmd 4) => the lever acts from the next LV start. FX763 [M]: ON = 0 (PSW1) = sensor asleep during readout (black image) => replaced by this.
- * Armed only by lvtest (crop_psw), crop_psw_sub = real substitutions of 8179 / 8197, crop_psw_off = OFF line used; the ADTG cache key includes the lever. */
-static volatile int crop_psw_arm = 0;
-volatile uint32_t crop_psw_sub = 0;
-volatile int crop_psw_off = -1;
-int crop_psw(int on) { if (on >= 0) crop_psw_arm = on ? 1 : 0; return crop_psw_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
+volatile int crop_ps_off = -1;   /* PSFIX: PowerSave OFF line of the last mode list (read-only for logs) */
 static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!is_supported_mode() || !cmos_vidmode_ok)
@@ -1526,8 +1518,20 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         adtg_new[6]  = (struct adtg_new) {6, 0x8196, nrzi_encode(readout_end + 1 + reg_timing1) }; /* PowerSaveTiming ON (5D3) */
         
         adtg_new[7]  = (struct adtg_new) {6, 0x8173, nrzi_encode(fps_timer_b - 5 + reg_timing3) }; /* PowerSaveTiming OFF (6D/700D) */
-        adtg_new[8]  = (struct adtg_new) {6, 0x8179, nrzi_encode(fps_timer_b - 5 + reg_timing2) }; /* PowerSaveTiming OFF (5D3/6D/700D) */
-        adtg_new[9]  = (struct adtg_new) {6, 0x8197, nrzi_encode(fps_timer_b - 5 + reg_timing2) }; /* PowerSaveTiming OFF (5D3) */
+        /* PSFIX (27.11.): PowerSave OFF = wake-up of the sensor's analog chain. In the 1x3 family by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10 - 1
+         * = 36000 TG clocks (~1.5 ms) before the frame. Upstream fps_timer_b - 5 (~80 us in 1x3) left the black unsettled at the top of the frame: 10.5 s after every LV
+         * start with a cold sensor the RAW black of the top rows (left OB too) jumped by +150 DN, with Dual ISO a magenta preview [M FX764 ABAB: Canon rule 3/3 clean
+         * (OB -5..-9 DN, 30 s), fps_timer_b - 5 2/2 jump +143 / +161 DN]. Only the repaired mode (1x3 / anamorphic); other presets keep fps_timer_b - 5; if the power-save
+         * window would be shorter than 8 lines (readout too close to the frame), fps_timer_b - 5 stays. The lists go out only at LV start (Canon cmd 4). */
+        int ps_off = fps_timer_b - 5;
+        if (crop_preset == CROP_PRESET_1x3 || crop_preset == CROP_PRESET_anamorph_fullres) {
+            const int ta = (int)(shamem_read(0xC0F06008) & 0xFFFF) + 1;   /* timer A (385 in 5.7K 1x3) */
+            const int c = fps_timer_b - (360000 / (ta > 0 ? ta : 1)) / 10 - 1;
+            if (c > readout_end + 1 + reg_timing1 + 8) ps_off = c;
+        }
+        crop_ps_off = ps_off + reg_timing2;
+        adtg_new[8]  = (struct adtg_new) {6, 0x8179, nrzi_encode(ps_off + reg_timing2) }; /* PowerSaveTiming OFF (5D3/6D/700D) */
+        adtg_new[9]  = (struct adtg_new) {6, 0x8197, nrzi_encode(ps_off + reg_timing2) }; /* PowerSaveTiming OFF (5D3) */
         
         adtg_new[10] = (struct adtg_new) {6, 0x82B6, nrzi_encode(readout_end - 1 + reg_timing6) }; /* PowerSaveTiming ON? (700D); 2 units below the "ON" timing from above */
         
@@ -1535,10 +1539,6 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         /* these shouldn't be 0, as they affect the image */
         adtg_new[11] = (struct adtg_new) {6, 0x82F8, nrzi_encode(readout_end + 1 + reg_timing4) }; /* ReadOutTiming */
         adtg_new[12] = (struct adtg_new) {6, 0x82F9, nrzi_encode(fps_timer_b - 1 + reg_timing4) }; /* ReadOutTiming end? */
-        if (crop_psw_arm) {   /* PSC1 experiment (lvtest, default 0): PowerSave OFF by Canon's native rule */
-            const int ta = (int)(shamem_read(0xC0F06008) & 0xFFFF) + 1;   /* timer A (385 in 5.7K 1x3) */
-            const int off = fps_timer_b - (360000 / (ta > 0 ? ta : 1)) / 10 - 1 + reg_timing2;
-            adtg_new[8].val = nrzi_encode(off); adtg_new[9].val = nrzi_encode(off); crop_psw_off = off; }
     }
     
     while(*data_buf != 0xFFFFFFFF)
@@ -1552,7 +1552,6 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 int new_value = adtg_new[i].val;
                 dbg_printf("ADTG%x[%x] = %x\n", dst, reg, new_value);
                 *(uint16_t*)copy_ptr = new_value;
-                if (crop_psw_arm && (reg == 0x8179 || reg == 0x8197)) crop_psw_sub++;   /* PSC1: real substitutions */
                 
                 if (reg == blanking_reg_zoom || reg == blanking_reg_nozoom)
                 {
@@ -1638,7 +1637,7 @@ static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
     const uint32_t cap = RECORDING ? 16u : AC_N;   /* capacity: 16 during REC, AC_N outside REC */
     if (!RECORDING) {
         uint32_t now_ms = get_ms_clock(), gap = now_ms - ac_last_ms; ac_last_ms = now_ms;
-        uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24) ^ ((uint32_t)crop_psw_arm << 30);   /* PSW1: lever in the key */
+        uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24);
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* new REC => empty cache */
