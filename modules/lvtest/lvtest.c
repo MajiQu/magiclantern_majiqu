@@ -92,7 +92,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_DSWP };   /* DSW2 (26.11.): A_DSWP c = sekund sondy po 250 ms (AeWb push C0F42744 + LCD pasy) */   /* DIS4 (26.11.): A_DRISO c 1 = Recovery ISO testu (Canon ISO ± 3 EV) pro blok Dual ISO, c 0 = volba usera zpet */   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_DSWP, A_DSWA, A_DSWR };   /* DSW3 (26.11.): A_DSWA c = hlidac registru crop_rec 1 / 0; A_DSWR c = sonda i za REC 1 / 0 */   /* DSW2 (26.11.): A_DSWP c = sekund sondy po 250 ms (AeWb push C0F42744 + LCD pasy) */   /* DIS4 (26.11.): A_DRISO c 1 = Recovery ISO testu (Canon ISO ± 3 EV) pro blok Dual ISO, c 0 = volba usera zpet */   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -915,6 +915,20 @@ static const tstep_t t2p_dsw2[] = {
     { "DSW2 C2 Clean preview sonda 8 s", { { A_DISO, 1 }, { A_DSWP, 8 } } },
     { "DSW2 konec: Recovery ISO + Dual ISO usera zpet, volby Crop mood usera", { { A_DRISO, 0 }, { A_DISO, 0 }, { A_MODE, 0 }, { A_BLK, BLK_DISO } } },
     T2_BACK };
+/* DSW3 (26.11., recon): cast 34 — hlidac registru C0Fxxxxx v engio seznamech (crop_rec, jen po dobu casti) + sonda LCD po 250 ms; Always dual 2× 25 s
+ * a REC 30 s v Clean preview se sondou za REC (je skok i za delsim REC?). Udalost = registr zmeneny po >= 1 s klidu (radek „DSW3“). Jen cteni. */
+static const tstep_t t2p_dsw3[] = {
+    { "DSW3 1x3 5.7K 2.46: Dual ISO OFF + Recovery testu + rezim", { { A_BLK, BLK_DISO | 1 }, { A_DISO, 0 }, { A_DRISO, 1 }, { A_MODE, 1 } } },
+    { "DSW3 hlidac ON + OFF sonda 4 s", { { A_DSWA, 1 }, { A_DSWP, 4 } } },
+    { "DSW3 A1 Always dual sonda 25 s", { { A_DISO, 2 }, { A_DSWP, 25 } } },
+    { "DSW3 O1 OFF sonda 6 s", { { A_DISO, 0 }, { A_DSWP, 6 } } },
+    { "DSW3 A2 Always dual sonda 25 s", { { A_DISO, 2 }, { A_DSWP, 25 } } },
+    { "DSW3 C Clean preview sonda 4 s", { { A_DISO, 1 }, { A_DSWP, 4 } } },
+    { "DSW3 C Clean preview REC 30 s se sondou + kontrola", { { A_DSWR, 1 }, { A_RECFULL, 30 }, { A_DSWR, 0 }, { A_CHECK, 0 } } },
+    { "DSW3 C Clean preview po REC sonda 6 s", { { A_DSWP, 6 } } },
+    { "DSW3 konec: hlidac OFF, Recovery ISO + Dual ISO usera zpet, volby Crop mood usera", { { A_DSWA, 0 }, { A_DRISO, 0 }, { A_DISO, 0 }, { A_MODE, 0 } } },
+    { "DSW3 konec bloku Dual ISO", { { A_BLK, BLK_DISO } } },
+    T2_BACK };
 static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok Dual ISO samostatne (T2P31.TXT, ~4 min) — doplneni pokryti, kdyz ho All prosel naprazdno */
 #define T2P_ZB0 28   /* ZBS: cast 28 beh 0 (T2P28.TXT) */
 #define T2P_ZBS 29   /* ZBS: cast 29 ABAB (T2P29.TXT) */
@@ -924,7 +938,7 @@ static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
 #define T2P_DSW 32   /* DSW1: cast 32 „Dual ISO switch“ (T2P32.TXT) — snimky L + M v kazdem okne */
 #define T2P_X0H 27   /* K-H1x: cast 27 „X0 na HDMI“ (T2P27.TXT) — index v T2P */
-#define T2P_N 34   /* DSW2 (26.11.): + 33 Dual ISO AeWb probe (T2P33.TXT); DSW1 (26.11.): + 32 Dual ISO switch (T2P32.TXT, mereni); DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_N 35   /* DSW3 (26.11.): + 34 Dual ISO event probe (T2P34.TXT); DSW2 (26.11.): + 33 Dual ISO AeWb probe (T2P33.TXT); DSW1 (26.11.): + 32 Dual ISO switch (T2P32.TXT, mereni); DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -954,7 +968,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "ZBS zoom bounce ABAB kratka (S2 1x3 24p 6x50, S3 Crop mood 8x26; ~55 min)", t2p_zbk, (int)COUNT(t2p_zbk) },   /* ZBK1: bez S1 */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "Dual ISO switch (DSW1 mereni: Always dual 24/48/24/8 s, pak OFF / Clean preview, LV okna 8 s se snimky L+M)", t2p_dsw, (int)COUNT(t2p_dsw) },   /* DSW1 */
-    { "Dual ISO AeWb probe (DSW2: push C0F42744 + LCD pasy po 250 ms; Always dual 16 s, OFF 8 s, Always 16 s, Clean 8 s)", t2p_dsw2, (int)COUNT(t2p_dsw2) } };   /* DSW2 */
+    { "Dual ISO AeWb probe (DSW2: push C0F42744 + LCD pasy po 250 ms; Always dual 16 s, OFF 8 s, Always 16 s, Clean 8 s)", t2p_dsw2, (int)COUNT(t2p_dsw2) },   /* DSW2 */
+    { "Dual ISO event probe (DSW3: hlidac registru C0Fxxxxx v engio + LCD po 250 ms; Always dual 2x 25 s, Clean REC 30 s)", t2p_dsw3, (int)COUNT(t2p_dsw3) } };   /* DSW3 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1489,6 +1504,26 @@ static void dsw_band(const volatile uint32_t *p, uint32_t r0, int *y, int *u, in
     int32_t sd = 0, m = 0;
     for (uint32_t x = 4; x + 4u < 360u; x++) { int32_t a = 0; for (uint32_t k = x - 4u; k <= x + 4u; k++) a += dsw_col[k]; const int32_t d = dsw_col[x] * 9 - a; sd += d < 0 ? -d : d; m++; }
     *st = m ? (int)(sd * 100 / (m * 9 * 20)) : -1;   /* 10 radku × 2 px na sloupec = /20 ⇒ prumer na pixel ×100 */
+}
+/* DSW3: udalosti v tabulce crop_rec — registr, ktery se zmenil po >= 4 vzorcich (1 s) klidu; rusne registry jen pocet. */
+static uint32_t dsw_prev[CROP_DSW_N], dsw_pval[CROP_DSW_N]; static uint8_t dsw_quiet[CROP_DSW_N]; static int dsw_have = 0, dsw_recp = 0; static uint32_t dsw_sum_t = 0;
+static void dsw_events(uint32_t now)
+{
+    const struct crop_dsw *t = CT ? CT->dsw : 0;
+    if (!t) return;
+    int nev = 0, busy = 0;
+    for (int k = 0; k < CROP_DSW_N; k++) {
+        const uint32_t r = t->reg[k]; if (!r) continue;
+        const uint32_t c = t->nchg[k], v = t->val[k], d = dsw_have ? c - dsw_prev[k] : 0u;
+        if (d) {
+            if (dsw_quiet[k] >= 4) { if (nev < 12) t0_log("   DSW3 %d ms: reg %x %x -> %x (zmen +%d, celkem %d)\n", (int)(now - dsw_t0), (unsigned)r, (unsigned)dsw_pval[k], (unsigned)v, (int)d, (int)c); nev++; }
+            else busy++;
+            dsw_quiet[k] = 0;
+        } else if (dsw_quiet[k] < 255u) dsw_quiet[k]++;
+        dsw_prev[k] = c; dsw_pval[k] = v;
+    }
+    dsw_have = 1;
+    if (nev || now - dsw_sum_t >= 4000u) { dsw_sum_t = now; t0_log("   DSW3 %d ms: udalosti %d, rusnych %d | registru %d, nevesl %d, seznamu %d\n", (int)(now - dsw_t0), nev, busy, (int)t->n, (int)t->full, (int)t->lists); }
 }
 static void dsw_sample(uint32_t now)
 {
@@ -2140,6 +2175,15 @@ static void act_run(uint32_t now)
                r == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)", diso_user, &crop_diso_seen ? crop_diso_seen : -1, &crop_diso_n1 ? crop_diso_n1 : -1, &crop_diso_nd ? crop_diso_nd : -1);
         if (r != (int)a->c) step_bad |= F_MODE;
         act_next(now); return; }
+    if (a->a == A_DSWA) {   /* DSW3: hlidac registru v crop_rec */
+        const int ok = CT && CT->dsw_arm;
+        if (ok) CT->dsw_arm(a->c ? 1 : 0);
+        dsw_have = 0; for (int k = 0; k < CROP_DSW_N; k++) dsw_quiet[k] = 0;
+        t0_log("   DSW3 hlidac %s%s\n", a->c ? "ON" : "OFF", ok ? "" : " — crop_rec bez tapi v2 (nic)");
+        act_next(now); return; }
+    if (a->a == A_DSWR) {   /* DSW3: sonda i za REC (ST_REC_RUN), cas od teto akce */
+        dsw_recp = a->c ? 1 : 0; dsw_t0 = dsw_next = now;
+        act_next(now); return; }
     if (a->a == A_DSWP) {   /* DSW2: sonda po 250 ms po dobu c s (ST_DSWP) */
         dsw_t0 = dsw_next = now; dsw_end = now + (uint32_t)a->c * 1000u;
         t0_log("   DSW2 sonda %d s: crop_diag %s | Dual ISO %d, Recovery ISO menu %d, Canon ISO analog raw %d\n", (int)a->c, &crop_psh_nat ? "v2" : "BEZ psh (stary crop_rec)",
@@ -2682,6 +2726,7 @@ static void t0_tick(uint32_t now)
             else { step_bad |= F_REC; t0_log("   REC skoncil sam po %d ms\n", (int)(now - rec_t)); }
             rec_dt = 0; go(ST_REC_OFF, now); return; }
         lw_tick(now, now - rec_t >= REC_GRACE);   /* T2v16: nahled za REC zije? */
+        if (dsw_recp && (int32_t)(now - dsw_next) >= 0) { dsw_sample(now); dsw_events(now); dsw_next += 250u; }   /* DSW3: sonda za REC */
         if (rf_str && !rf_strd && now - rec_t >= (rec_ms / 2u < 4000u ? rec_ms / 2u : 4000u)) { rf_strd = 1; rf_strm(rf_s1); }
         if (rec_full && !rf_vdd && now - rec_t >= 3000u) { rf_vdd = 1; rf_vd[1][0] = vd_reg(VD_AEWB); rf_vd[1][1] = vd_reg(VD_FACE); }   /* MH1: tik VD za REC (hack_liveview_more probehl pri startu) */   /* XT1: pruhy za REC (pulka klipu, max 4 s — 4K 14 b buffer_full od 6 s) */
         if (now - rec_t < rec_ms) return;
@@ -2940,7 +2985,7 @@ static void t0_tick(uint32_t now)
         if (lad_pending() && now - st_t < 12000u) return;
         t0_final(now); return;
     case ST_DSWP:   /* DSW2 */
-        if ((int32_t)(now - dsw_next) >= 0) { dsw_sample(now); dsw_next += 250u; }
+        if ((int32_t)(now - dsw_next) >= 0) { dsw_sample(now); dsw_events(now); dsw_next += 250u; }
         if ((int32_t)(now - dsw_end) >= 0) act_next(now);
         return;
     case ST_BITS:   /* T2v17: po zmene Bit depth 3,5 s pauza (bez REC) */
@@ -3474,7 +3519,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB", "Zoom bounce ABAB short", "Dual ISO", "Dual ISO switch", "Dual ISO AeWb probe"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB", "Zoom bounce ABAB short", "Dual ISO", "Dual ISO switch", "Dual ISO AeWb probe", "Dual ISO event probe"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

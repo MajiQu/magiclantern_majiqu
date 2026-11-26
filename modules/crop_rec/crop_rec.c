@@ -2768,12 +2768,32 @@ static void FAST crop_diso_tb_native(uint32_t *regs)
 }
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: ISO push for 12/10/9/8-bit clips during playback (0 = none) */
 volatile int crop_push_seen = 0, crop_push_sub = 0;   /* C0F42744 seen in the engio list during playback / replaced (read by lvplay for its log) */
+/* DSW3 (26.11., recon): value watcher of C0Fxxxxx registers in Canon's engio lists, only while lvtest arms it (default off); reads the list only.
+ * Open addressing, 256 slots, 8 probes; full = registers that did not fit. */
+static struct crop_dsw crop_dsw_tab;
+static volatile int crop_dsw_on = 0;
+static void crop_dsw_arm(int on) { crop_dsw_on = 0; if (on) { memset(&crop_dsw_tab, 0, sizeof(crop_dsw_tab)); crop_dsw_on = 1; } }
+static void FAST crop_dsw_scan(const uint32_t *b)
+{
+    crop_dsw_tab.lists++;
+    for (; *b != 0xFFFFFFFF; b += 2) {
+        const uint32_t r = b[0], v = b[1];
+        if ((r >> 20) != 0xC0Fu) continue;
+        uint32_t h = ((r >> 2) * 2654435761u) >> 24;
+        for (int k = 0; k < 8; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
+            if (crop_dsw_tab.reg[h] == r) { if (crop_dsw_tab.val[h] != v) { crop_dsw_tab.val[h] = v; crop_dsw_tab.nchg[h]++; } break; }
+            if (!crop_dsw_tab.reg[h]) { crop_dsw_tab.val[h] = v; crop_dsw_tab.reg[h] = r; crop_dsw_tab.n++; break; }
+            if (k == 7) crop_dsw_tab.full++;
+        }
+    }
+}
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
     int has6804 = 0;   /* set when this is a mode list (contains 6804) */
     h1_want = -1;
+    if (crop_dsw_on) crop_dsw_scan((const uint32_t *) regs[0]);   /* DSW3: recon watcher (lvtest), off by default */
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* once per hook call */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* synchronously in the hook: Canon rewrites C0F42744 every frame */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
@@ -5301,6 +5321,7 @@ static const struct crop_tapi crop_tapi_v1 = {
     .ver = CROP_TAPI_VER, .t2set = crop_mood_t2set, .t2opt = crop_mood_t2opt, .t2fr = crop_mood_t2fr, .prevset = crop_mood_prevset,
     .restore = crop_t2_restore, .pending = crop_mood_pending, .rec_dims = crop_mood_rec_dims, .p11_eff = crop_mood_p11_eff,
     .push_bits = crop_push_bits, .push_n = &crop_push_n, .h1n = &crop_13_h1n,
+    .dsw_arm = crop_dsw_arm, .dsw = &crop_dsw_tab,
 };
 const struct crop_tapi *crop_get_tapi(int ver) { return ver == CROP_TAPI_VER ? &crop_tapi_v1 : 0; }
 /* read-only state for the debug kit / lvtest (crop_diag.h) instead of loose weak exports. */

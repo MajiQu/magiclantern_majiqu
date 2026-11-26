@@ -10,7 +10,11 @@
 #ifndef CROP_REC_TAPI_H
 #define CROP_REC_TAPI_H
 
-#define CROP_TAPI_VER 1
+#define CROP_TAPI_VER 2   /* 2 (26.11. DSW3): + dsw_arm / dsw */
+
+/* DSW3 (26.11.): watcher of C0Fxxxxx values written through Canon's engio lists (hunt for the Always dual preview jump); filled only while armed */
+#define CROP_DSW_N 256
+struct crop_dsw { uint32_t reg[CROP_DSW_N], val[CROP_DSW_N], nchg[CROP_DSW_N]; uint32_t n, full, lists; };
 
 struct crop_tapi {
     int ver;
@@ -25,6 +29,9 @@ struct crop_tapi {
     int  (*push_bits)(void);               /* preview push during REC in EV, from the analog bit depth (0 = 14 bit) */
     const volatile uint32_t *push_n;       /* number of REC starts with the C0F42744 push (since power on) */
     const volatile int *h1n;               /* number of 1x3 HEAD1 mode lists applied since power on (info) */
+    /* v2 (26.11. DSW3) */
+    void (*dsw_arm)(int on);               /* 1 = clear the table and watch the engio lists, 0 = stop (default off) */
+    const struct crop_dsw *dsw;            /* the table (read only for lvtest) */
 };
 
 const struct crop_tapi *crop_get_tapi(int ver);
