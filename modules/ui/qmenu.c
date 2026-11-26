@@ -21,7 +21,7 @@
  * Items: Mode (1x1 / 1x3 / 3x3), Resolution, Aspect (only combinations from crop_qm_* = verified Crop mood presets), Frame rate
  *   (crop_qm_fps), Aperture (aperture_toggle; "--" without an electronic lens), Shutter (shutter_toggle, Canon 1/3 EV steps),
  *   ISO (Canon 1/3 EV steps 100 ... 12800 via lens_set_rawiso = PROP_ISO, the same property as the Canon menu), Recovery ISO
- *   (only while Dual ISO is on: Expo > Dual ISO > Recovery ISO, full stops 100 ... 6400), WB (kelvin_toggle), Dual ISO
+ *   (only while Dual ISO is on: Expo > Dual ISO > Recovery ISO as a gap of ±1..6 EV to the Canon ISO, REL1), WB (kelvin_toggle), Dual ISO
  *   (crop_qm_diso; Q on this row = Dual ISO setup while Dual ISO is on, see qd_start; SET there does nothing), Bit depth (crop_mood_bitset) and the LV overlays Global Draw,
  *   Zebras, Focus peak, False color, Histogram, Cropmarks.
  * Saving: a config change (Mode / Resolution / Aspect / Frame rate, Dual ISO, Bit depth, overlays) => config_save() 1.5 s after
@@ -149,6 +149,7 @@ enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CF
 
 /* -- key hook (Canon GUI task): queue only --------------------------------------------------------------------------- */
 static volatile int qm_want = 0;                       /* keys belong to the Quick menu (hook: RATE opens / closes, MENU/PLAY/Q/INFO clear it; tick on a forced close) */
+static volatile int qm_same = 0;                       /* NSI1: Dual ISO on and Canon ISO = Recovery ISO (set by the tick) => hint "Same ISO: Q setup" */
 static volatile int qm_qsetup = 0;                     /* QS1: Dual ISO row selected, Dual ISO on, no setup running (set by the tick, read by the hook) => Q = setup */
 static volatile uint8_t qm_q[16];
 static volatile uint32_t qm_qw = 0, qm_qr = 0;         /* 1 writer (hook) / 1 reader (tick) */
@@ -365,12 +366,22 @@ static int qm_third(int c) { const int r = c & 7; return r == 0 || r == 3 || r =
 static int qm_sh_ok(int c) { return c >= SHUTTER_1_25 && c <= SHUTTER_MAX && qm_third(c); }
 static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }   /* ISO 100 ... 12800 in 1/3 EV steps like Canon (125, 250, 500, 1000, 2000, 4000 ...) */
 static int qm_av_ok(int c) { return c >= (int)lens_info.raw_aperture_min && c <= (int)lens_info.raw_aperture_max && (qm_third(c) || c == (int)lens_info.raw_aperture_min || c == (int)lens_info.raw_aperture_max); }
-static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = prop_request_change_wait(PROP_ISO) like Canon; rejected => try the next one (max 3) */
+static int qd_same(int raw);   /* NSI1 (definition next to the Recovery ISO helpers) */
+static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = prop_request_change_wait(PROP_ISO) like Canon; rejected => try the next one (max 3);
+                                * NSI1: with Dual ISO on and an absolute Recovery ISO, codes with the same analog full stop are skipped (1250 / 1600 / 2000 at 1600) */
 {
-    int c = lens_info.raw_iso;
-    if (!c) { if (d > 0) lens_set_rawiso(72); return; }   /* Auto => RIGHT gives ISO 100, LEFT nothing */
+    int c = lens_info.raw_iso, ns = 0;
+    if (!c) {   /* Auto => RIGHT gives ISO 100 (NSI1: or the first one that is not the Recovery ISO), LEFT nothing */
+        if (d > 0) {
+            c = 72;
+            while (c <= MAX_ISO && (!qm_iso_ok(c) || qd_same(c))) { if (qm_iso_ok(c)) ns++; c++; }
+            if (ns) qm_log("diso stejne ISO preskoceno");
+            if (c <= MAX_ISO) lens_set_rawiso(c);
+        }
+        return; }
     for (int k = 0; k < 3; k++) {
-        do c += d; while (c >= 72 && c <= MAX_ISO && !qm_iso_ok(c));
+        do { c += d; if (qm_iso_ok(c) && qd_same(c)) ns++; } while (c >= 72 && c <= MAX_ISO && (!qm_iso_ok(c) || qd_same(c)));
+        if (ns) { qm_log("diso stejne ISO preskoceno"); ns = 0; }
         if (!qm_iso_ok(c)) return;
         if (lens_set_rawiso(c) && lens_info.raw_iso == c) return;
     }
@@ -378,7 +389,8 @@ static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = p
 /* Recovery ISO = dual_iso item Expo > Dual ISO > Recovery ISO (isoless.iso). It is a numeric item without .select, so the menu
  * script API reads / writes the variable directly with the menu range -12..6: 0..6 = absolute ISO 100 ... 6400 (full stops),
  * -12..-1 = relative to the Canon ISO (-12..-7 = -6..-1 EV, -6..-1 = +1..+6 EV; dual_iso.c isoless_recovery_iso_index). The quick
- * menu shows the effective ISO and always writes an absolute value. dual_iso_set_recovery_iso() is not used: it works only while
+ * menu shows the effective ISO and writes a RELATIVE gap (REL1; absolute full stops only with Canon Auto ISO, where dual_iso cannot use a relative
+ * value). dual_iso_set_recovery_iso() is not used: it works only while
  * dual ISO is already active (enabled_lv), i.e. not right after switching it on. */
 #define QD_LO 72    /* ISO 100 */
 #define QD_HI 120   /* ISO 6400 = Recovery ISO menu limit (absolute index 6) */
@@ -396,20 +408,45 @@ static int qd_riso_eff(int v)   /* effective recovery ISO code, computed like du
     return QD_LO + 8 * COERCE(((int)lens_info.iso_analog_raw - QD_LO) / 8 + qd_rel_ev(v), 0, 8);   /* 5D3 LV up to ISO 25600 */
 }
 static int qd_riso_set(int c) { return menu_set_value_from_script("Dual ISO", "Recovery ISO", (COERCE(c, QD_LO, QD_HI) - QD_LO) / 8) == 1; }
+/* NSI1 (user 26.11.: „u dual ISO nema smysl stejne ISO“; All fx745 [M]: Canon 1600 + Recovery 1600 ⇒ CMOS[0] 0x443, iso1 = iso2, dual +0 during REC):
+ * „the same“ = analog full stop of the Canon ISO code (split_iso like ML lens.c: 1250 / 1600 / 2000 ⇒ 1600) equals the Recovery ISO, as in dual_iso isoless_check
+ * („Both ISOs are identical“). Only an ABSOLUTE Recovery ISO can be the same (set in the ML menu; REL1 writes a relative gap). The Canon dial / Canon menu
+ * cannot be blocked (Canon property, rule 4: no blocking in Canon GUI hooks) => RATE shows „Same ISO: Q setup“ instead. */
+static int qd_same(int raw)
+{
+    if (!raw || !&crop_qm_diso || crop_qm_diso(-1) <= 0) return 0;
+    const int v = qd_riso_get();
+    if (v == QD_NONE || v < 0) return 0;
+    unsigned a = 0; int dg = 0; split_iso(raw, &a, &dg);
+    return (int)a == qd_riso_eff(v);
+}
+/* REL1 (user 26.11.: „dual ISO na vsechna ISA“): Recovery ISO from RATE = relative gap ±1..±6 EV to the Canon analog ISO (dual_iso menu -12..-1)
+ * => it follows every later Canon ISO change, the two ISOs never become the same. Effective Recovery ISO kept within ISO 100 ... 12800 (MAX_ISO;
+ * the LV table of dual_iso goes to 25600, dual_iso clamps there => at the very top the gap would shrink). */
+static int qd_gap_val(int g) { return g > 0 ? g - 7 : g - 6; }   /* gap in EV (-6..-1, +1..+6) => menu value (inverse of qd_rel_ev) */
+static int qd_gap_ok(int ca, int g) { return g && g >= -6 && g <= 6 && ca + 8 * g >= QD_LO && ca + 8 * g <= MAX_ISO; }
 static int qm_riso_vis(void) { return &crop_qm_diso && crop_qm_diso(-1) > 0 && qd_riso_get() != QD_NONE; }   /* Recovery ISO row only while Dual ISO is on */
 static int qd_snap(int c) { c = c < QD_LO ? QD_LO : QD_LO + (c - QD_LO + 4) / 8 * 8; return c > QD_HI ? QD_HI : c; }   /* nearest full stop 100 ... 6400 (Auto => 100) */
 static void qd_iso(int c) { if ((int)lens_info.raw_iso != c) lens_set_rawiso(c); }
-static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: full stops; a relative value becomes the absolute neighbour */
+static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: REL1 = relative gap in EV (0 = the same ISO skipped, an absolute value becomes the gap);
+                                 * Canon Auto ISO => absolute full stops as before */
 {
     const int v = qd_riso_get();
     if (v == QD_NONE) return;
+    const int ca = (int)lens_info.iso_analog_raw;
+    if (lens_info.raw_iso && ca >= QD_LO) {
+        int g = (qd_riso_eff(v) - ca) / 8 + d;
+        if (!g) { g += d; qm_log("diso stejne ISO preskoceno"); }   /* NSI1 */
+        if (!qd_gap_ok(ca, g)) return;   /* end of the range */
+        if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val(g)) == 1) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }
+        return; }
     const int e = qd_riso_eff(v), c = COERCE(e + 8 * d, QD_LO, QD_HI);
     if (v >= 0 && c == e) return;   /* end of the range */
     if (qd_riso_set(c)) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }
 }
 /* Dual ISO setup (QS1 26.11.: Q on the Dual ISO row while Dual ISO is on; SET on that row does nothing, so OFF stays OFF and changing
  * the mode does not ask for the ISOs again): 1/2 = choose the ISO for the highlights live (LEFT/RIGHT, full
- * stops 100 ... 6400), SET; 2/2 = the ISO for the shadows, SET => Canon ISO = the lower, Recovery ISO = the higher (absolute),
+ * stops 100 ... 6400), SET; 2/2 = the ISO for the shadows, SET => Canon ISO = the lower, Recovery ISO = the higher as a relative gap +n EV (REL1),
  * the Crop mood Dual ISO mode stays. While choosing, dual ISO is off, so the preview shows
  * what that one ISO does to the scene. Closing the menu (RATE, MENU, REC, ...) cancels: Canon ISO and the Dual ISO mode as
  * before, Recovery ISO unchanged. Task context only (props via lens_set_rawiso like the ISO row). */
@@ -446,7 +483,7 @@ static void qd_set(void)   /* SET during the setup */
     if (c == qd_iso1) { qd_msg_t = (uint32_t)get_ms_clock() | 1u; qm_dirty = 1; return; }
     const int lo = c < qd_iso1 ? c : qd_iso1, hi = c < qd_iso1 ? qd_iso1 : c;
     qd_step = 0; qd_msg_t = 0; qm_dirty = 1;
-    if (!qd_riso_set(hi)) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup chyba"); return; }
+    if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val((hi - lo) / 8)) != 1) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup chyba"); return; }   /* REL1: gap (hi - lo) EV, 1..6 */
     qd_iso(lo);
     crop_qm_diso(qd_k0);   /* qd_k0 > 0 (qd_start) */
     qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); qm_nchg[QI_DISO]++;
@@ -566,7 +603,13 @@ static void qm_labels(void)
         const int e = qd_riso_eff(v), r = qd_rel_ev(v);
         char cl[24];
         if (v >= 0) snprintf(cl, sizeof(cl), "ISO %d", raw2iso(e));
-        else snprintf(cl, sizeof(cl), "ISO %d (%s%d EV)", raw2iso(e), r < 0 ? "-" : "+", r < 0 ? -r : r);   /* relative value from the ML menu */
+        else snprintf(cl, sizeof(cl), "ISO %d (%s%d EV)", raw2iso(e), r < 0 ? "-" : "+", r < 0 ? -r : r);   /* relative value */
+        const int ca = (int)lens_info.iso_analog_raw;
+        if (lens_info.raw_iso && ca >= QD_LO) {   /* REL1: gaps in EV around the Canon analog ISO; the current value at its gap (absolute = its distance, 0 = the same ISO) */
+            qm_lab_begin(v >= 0 ? (e - ca) / 8 : r);
+            for (int g = -6; g <= 6; g++) if (qd_gap_ok(ca, g)) { snprintf(t, sizeof(t), "%s%d EV", g < 0 ? "-" : "+", g < 0 ? -g : g); qm_lab_val(g, t, cl); }
+            qm_lab_end(cl);
+            return; }
         qm_lab_begin(e);
         for (int c = QD_LO; c <= QD_HI; c += 8) { snprintf(t, sizeof(t), "%d", raw2iso(c)); qm_lab_val(c, t, cl); }
         qm_lab_end(cl);
@@ -740,9 +783,9 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
         bmp_printf(fc, ox + w / 2 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
     }
     int x = ox + w - 8;
-    const char *sh = qds ? (qd_step == 1 ? "SET next" : "SET apply") : qm_any_pend() ? "SET apply" : (qm_item == QI_DISO && qm_qsetup) ? "Q setup" : 0;
+    const char *sh = qds ? (qd_step == 1 ? "SET next" : "SET apply") : qm_any_pend() ? "SET apply" : (qm_item == QI_DISO && qm_qsetup) ? (qm_same ? "Same ISO: Q setup" : "Q setup") : 0;   /* NSI1 */
     if (sh) {
-        const int f = FONT(FONT_MED, qds || qm_any_pend() ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
+        const int f = FONT(FONT_MED, qds || qm_any_pend() || (qm_item == QI_DISO && qm_qsetup && qm_same) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
         x -= bmp_string_width(f, sh);
         bmp_printf(f, x, fy, "%s", sh);
         x -= 18;
@@ -941,6 +984,7 @@ void ui_qm_tick(uint32_t now, int on)
     qm_trace_tick(now);
     while (qm_qr != qm_qw) { const int k = qm_q[qm_qr & 15u]; qm_qr = qm_qr + 1; qm_do(k); }
     qm_qsetup = qm_open && !qd_step && qm_item == QI_DISO && &crop_qm_diso && crop_qm_diso(-1) > 0;   /* QS1: for the hook (Q) and the hint */
+    qm_same = qm_qsetup && qd_same((int)lens_info.raw_iso);   /* NSI1: hint only (menu open on the Dual ISO row) */
     if (qm_hchk_t && now - qm_hchk_t >= 3000u) { qm_hchk_t = 0; qm_log("zdravi 3 s po aplikaci"); }
     if (qm_hchk2_t && now - qm_hchk2_t >= 8000u) { qm_hchk2_t = 0; qm_log("zdravi 8 s po aplikaci"); }
     ui_qm_cfg_tick(now);
