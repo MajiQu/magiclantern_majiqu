@@ -85,7 +85,8 @@ static uint32_t (*LSEC)(uint32_t k, uint32_t *o, int n) = 0;   /* T2 okno LV: se
 #define lvfix_k4     (TL ? TL->k4 : (const volatile uint32_t *)0)           /* K4: strazce ch4 */
 #define lvfix_k4h    (TL ? TL->k4h : (const volatile uint32_t *)0)
 #define lvfix_hz     (TL ? TL->hz : (const volatile uint32_t *)0)           /* HZ1 (lvfix_api.h HZ_*) */
-#define lvfix_hflat_sub (TL ? TL->hflat_sub : (int (*)(void))0)             /* lvfix: pocet nahrazeni H tabulky (Flat) */
+#define lvfix_hflat_sub (TL ? TL->hflat_sub : (int (*)(void))0)
+#define lvfix_hfs    (TL ? TL->hfs : (const volatile uint32_t *)0)          /* DSW4: hlidani tabulky Hivshd H (lvfix_diag.h v4) */             /* lvfix: pocet nahrazeni H tabulky (Flat) */
 static const struct lvfix_api *LF = 0;
 extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(void);   /* T2d (FX76): pamet do logu (SD „File create error“ po FX74/75) */
 
@@ -1530,9 +1531,12 @@ static void dsw_sample(uint32_t now)
     const uint32_t a = disp_addr();
     int ty = -1, tu = 0, tv = 0, ts = -1, by = -1, bu = 0, bv = 0, bs = -1;
     if (a && display_is_on()) { const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u); dsw_band(p, 40u, &ty, &tu, &tv, &ts); dsw_band(p, 360u, &by, &bu, &bv, &bs); }
-    t0_log("   DSW2 %d ms | push %x zmen %d | horni Y %d U %d V %d | dolni Y %d U %d V %d | prouzky %d %d | c0 %x seen %d\n", (int)(now - dsw_t0),
+    const volatile uint32_t *hv = lvfix_hfs;   /* DSW4: Hivshd H — nove obsahy (slot / bez slotu), med sude/liche, min, max, stari posledniho noveho obsahu */
+    t0_log("   DSW2 %d ms | push %x zmen %d | horni Y %d U %d V %d | dolni Y %d U %d V %d | prouzky %d %d | c0 %x seen %d | hiv %d+%d sl %d med %d %d mn %d mx %d pred %d\n", (int)(now - dsw_t0),
            &crop_psh_nat ? (unsigned)crop_psh_nat : 0u, &crop_psh_chg ? (int)crop_psh_chg : -1, ty, tu, tv, by, bu, bv, ts, bs,
-           &crop_diso_c0 ? (unsigned)crop_diso_c0 : 0u, &crop_diso_seen ? crop_diso_seen : -1);
+           &crop_diso_c0 ? (unsigned)crop_diso_c0 : 0u, &crop_diso_seen ? crop_diso_seen : -1,
+           hv ? (int)hv[1] : -1, hv ? (int)hv[2] : -1, hv ? (int)hv[3] : -1, hv ? (int)hv[4] : -1, hv ? (int)hv[5] : -1, hv ? (int)hv[6] : -1, hv ? (int)hv[7] : -1,
+           hv && hv[8] ? (int)(now - hv[8]) : -1);
 }
 static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
