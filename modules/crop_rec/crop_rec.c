@@ -1258,6 +1258,13 @@ static int adjust_shutter_blanking(int old)
 extern void fps_override_shutter_blanking();
 static int shutter_blanking_idle;
 
+/* PSW1 (26.11., EXPERIMENT, default 0): PowerSaveTiming ON (0x8172 / 0x8178 / 0x8196) = 0 => sensor without per-frame power save (upstream note at the block
+ * below: "we could also set these to 0; it will work, but the sensor will run a bit hotter"). Test of the Dual ISO magenta in 1x3 [M FX759-762]: the RAW black
+ * jumps at the top ~10.5 s after every ML-menu re-init (cold sensor) without any register value change; this block wakes the sensor only 5 lines before the
+ * frame (fps_timer_b - 5). Armed only by lvtest (crop_psw), counter crop_psw_sub; the ADTG cache key includes the lever. */
+static volatile int crop_psw_arm = 0;
+volatile uint32_t crop_psw_sub = 0;
+int crop_psw(int on) { if (on >= 0) crop_psw_arm = on ? 1 : 0; return crop_psw_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
 static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!is_supported_mode() || !cmos_vidmode_ok)
@@ -1526,6 +1533,7 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         /* these shouldn't be 0, as they affect the image */
         adtg_new[11] = (struct adtg_new) {6, 0x82F8, nrzi_encode(readout_end + 1 + reg_timing4) }; /* ReadOutTiming */
         adtg_new[12] = (struct adtg_new) {6, 0x82F9, nrzi_encode(fps_timer_b - 1 + reg_timing4) }; /* ReadOutTiming end? */
+        if (crop_psw_arm) { adtg_new[4].val = adtg_new[5].val = adtg_new[6].val = 0; crop_psw_sub++; }   /* PSW1 experiment (lvtest, default 0) */
     }
     
     while(*data_buf != 0xFFFFFFFF)
@@ -1624,7 +1632,7 @@ static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
     const uint32_t cap = RECORDING ? 16u : AC_N;   /* capacity: 16 during REC, AC_N outside REC */
     if (!RECORDING) {
         uint32_t now_ms = get_ms_clock(), gap = now_ms - ac_last_ms; ac_last_ms = now_ms;
-        uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24);
+        uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24) ^ ((uint32_t)crop_psw_arm << 30);   /* PSW1: lever in the key */
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* new REC => empty cache */
