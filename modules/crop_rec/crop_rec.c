@@ -1665,7 +1665,7 @@ static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
 {
     if (!crop_dsw_on) { adtg_hook_c(regs, stack, pc); return; }
-    adtg_hook_c(regs, stack, pc); crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAE000000u);   /* FX761: output only (FX760 input + output overflowed the table) */
+    adtg_hook_c(regs, stack, pc); crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAE000000u); crop_dsw_tab.adtg_l++;   /* FX761: output only; FX762: list calls */
 }
 static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -1683,7 +1683,7 @@ static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
 {
     if (!crop_dsw_on) { cmos_hook_c(regs, stack, pc); return; }
-    cmos_hook_c(regs, stack, pc); crop_sio_cmos((const uint16_t *)regs[0], 0xC4000000u);   /* FX761: output only */
+    cmos_hook_c(regs, stack, pc); crop_sio_cmos((const uint16_t *)regs[0], 0xC4000000u); crop_dsw_tab.cmos_l++;   /* FX761: output only; FX762: list calls */
 }
 
 /* changing bits */

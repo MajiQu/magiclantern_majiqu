@@ -1663,6 +1663,51 @@ static void dsw_raw(uint32_t now)
            (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)c[4], (int)c[5], (int)c[6], (int)c[7], (int)dsw_rob[0], (int)dsw_rob[1], (int)dsw_rob[2], (int)dsw_rob[3],
            (int)raw_info.black_level, ya, yb, yc, (int)efic_temp);
 }
+/* DMR1 (26.11., recon): Canon DM kruh v sonde casti 40 (memory reference_canon_dm_kruh_RAM_2026_11_15, ROM overeno): dm = *(0x24A70), kruh = *(dm + 0x10) „KUWA“,
+ * oddil p < 2 (15 slov): [2] offset slotu, [3] platny, [4] pocet, [5] zaklad, [6] citac; slot 0x54 B = [seq][cas ms<<16 | us][text 0x4C]. Nove sloty od startu sondy:
+ * text jen v okne 7–14 s sondy (nastup 10,5 s), strop 300 radku; pocty po 1 s po celou sondu. + frekvence seznamu engio / ADTG / CMOS po 1 s (hlidac crop_rec). Jen cteni. */
+static uint32_t dmr_k(void)
+{
+    const uint32_t dm = *(const volatile uint32_t *)0x24A70u;
+    if (dm < 0x1000u || dm >= 0x60000000u || (dm & 3u)) return 0u;
+    const uint32_t k = *(const volatile uint32_t *)(dm + 0x10u);
+    return (k >= 0x1000u && k < 0x60000000u && !(k & 3u) && *(const volatile uint32_t *)k == 0x4157554Bu) ? k : 0u;
+}
+static uint32_t dmr_t0 = 0, dmr_c[2], dmr_nl = 0, dmr_tot = 0, dmr_lost = 0, dmr_s1 = 0, dmr_ts = 0, dmr_l0[3]; static int dmr_bad = 0;
+static void dmr_tick(uint32_t now)
+{
+    const uint32_t k = dmr_k(), rel = now - dsw_t0;
+    const struct crop_dsw *t = CT ? CT->dsw : 0;
+    if (!k) { if (!dmr_bad) { dmr_bad = 1; t0_log("   DMR %d ms | kruh nedostupny (dm %x)\n", (int)rel, (unsigned)*(const volatile uint32_t *)0x24A70u); } return; }
+    if (dmr_t0 != dsw_t0) {   /* nova sonda: vychozi citace, nic nevypisovat */
+        dmr_t0 = dsw_t0; dmr_nl = dmr_tot = dmr_lost = dmr_s1 = 0; dmr_ts = now;
+        for (int p = 0; p < 2; p++) dmr_c[p] = ((const volatile uint32_t *)(k + 60u * (uint32_t)p))[6];
+        dmr_l0[0] = t ? t->lists : 0u; dmr_l0[1] = t ? t->adtg_l : 0u; dmr_l0[2] = t ? t->cmos_l : 0u;
+        t0_log("   DMR %d ms | start: seq %d, citace %d %d\n", (int)rel, (int)((const volatile uint32_t *)k)[1], (int)dmr_c[0], (int)dmr_c[1]);
+        return; }
+    for (int p = 0; p < 2; p++) {
+        const volatile uint32_t *q = (const volatile uint32_t *)(k + 60u * (uint32_t)p);
+        if (!q[3] || q[4] < 16u || q[4] > 65536u || q[2] >= 0x1000000u) continue;
+        const uint32_t cnt = q[4], c = q[6], d = c - dmr_c[p];
+        if (d + 8u >= cnt) { dmr_lost += d; dmr_c[p] = c; continue; }   /* kruh mezitim pretekl */
+        for (uint32_t j = 0; j < d; j++) {
+            const uint32_t idx = (dmr_c[p] + q[5]) % cnt;
+            const uint8_t *o = (const uint8_t *)(k + q[2] + idx * 0x54u);
+            if (rel >= 7000u && rel <= 14000u && dmr_nl < 300u) {
+                char tb[0x4C]; uint32_t L = 0;
+                for (; L < 0x4Bu && o[8u + L]; L++) tb[L] = (o[8u + L] < 32u || o[8u + L] > 126u) ? ' ' : (char)o[8u + L];
+                tb[L] = 0; dmr_nl++;
+                t0_log("   DMR %d ms | p%d seq %d t %x | %s\n", (int)rel, p, (int)((const uint32_t *)o)[0], (unsigned)((const uint32_t *)o)[1], tb);
+            }
+            dmr_tot++; dmr_s1++; dmr_c[p]++;
+        }
+    }
+    if (now - dmr_ts >= 1000u) {   /* pocty po 1 s: DM zpravy + seznamy engio / ADTG / CMOS */
+        const uint32_t l0 = t ? t->lists : 0u, l1 = t ? t->adtg_l : 0u, l2 = t ? t->cmos_l : 0u;
+        t0_log("   DMR %d ms | zprav %d (celkem %d, ztraceno %d) | seznamu engio %d ADTG %d CMOS %d\n", (int)rel, (int)dmr_s1, (int)dmr_tot, (int)dmr_lost,
+               (int)(l0 - dmr_l0[0]), (int)(l1 - dmr_l0[1]), (int)(l2 - dmr_l0[2]));
+        dmr_l0[0] = l0; dmr_l0[1] = l1; dmr_l0[2] = l2; dmr_s1 = 0; dmr_ts = now; }
+}
 static void dsw_sample(uint32_t now)
 {
     const uint32_t a = disp_addr();
@@ -2811,7 +2856,7 @@ static void t0_tick(uint32_t now)
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32, need = 2000 + (rec_s >= 30 ? rec_s * REC_MB_S : 0);   /* T2v16: dlouhy REC ~110 MB/s */
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
-        if (sc == 2 && tlog_n > TLOG_ROT && t0_flush()) {   /* HZ1: dil logu ulozen (zacatek kroku = nikdy za REC) ⇒ dalsi soubor; MX2: cele T2 (brana s PMX + MX2 > 128 kB) */
+        if (sc == 2 && tlog_n > (t2_run == T2P_COLDW ? 32768 : TLOG_ROT) && t0_flush()) {   /* FX762: cast 40 dil po kroku (DM radky) */   /* HZ1: dil logu ulozen (zacatek kroku = nikdy za REC) ⇒ dalsi soubor; MX2: cele T2 (brana s PMX + MX2 > 128 kB) */
             tlog_part++; tlog_n = 0; tlog_full = 0;
             t0_log("=== T2 cast %s (lvtest %s): pokracovani logu, dil %d (predchozi dil ulozen) ===\n", T2P[t2_run].name, LVTEST_BUILD, tlog_part + 1); }
         if (sc == 2) {   /* MX2: All ~2,5 h — baterie pod BAT_MIN ⇒ cisty konec (ne vybiti za REC, pravidlo 3); podminky behu kazdych 10 kroku */
@@ -3142,7 +3187,7 @@ static void t0_tick(uint32_t now)
         if (lad_pending() && now - st_t < 12000u) return;
         t0_final(now); return;
     case ST_DSWP:   /* DSW2 */
-        if ((int32_t)(now - dsw_next) >= 0) { dsw_sample(now); if ((t2_run == T2P_COLD || t2_run == T2P_COLDW) && !(dsw_rk++ & 1u)) dsw_raw(now); dsw_events(now); sedw_events(now); dsw_next += dsw_per; }   /* COLD1: RAW po 1 s */
+        if ((int32_t)(now - dsw_next) >= 0) { dsw_sample(now); if ((t2_run == T2P_COLD || t2_run == T2P_COLDW) && !(dsw_rk++ & 1u)) dsw_raw(now); if (t2_run == T2P_COLDW) dmr_tick(now);   /* FX762: DM kruh + seznamy/s */ dsw_events(now); sedw_events(now); dsw_next += dsw_per; }   /* COLD1: RAW po 1 s */
         if ((int32_t)(now - dsw_end) >= 0) act_next(now);
         return;
     case ST_BITS:   /* T2v17: po zmene Bit depth 3,5 s pauza (bez REC) */
