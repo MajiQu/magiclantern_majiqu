@@ -1258,12 +1258,14 @@ static int adjust_shutter_blanking(int old)
 extern void fps_override_shutter_blanking();
 static int shutter_blanking_idle;
 
-/* PSW1 (26.11., EXPERIMENT, default 0): PowerSaveTiming ON (0x8172 / 0x8178 / 0x8196) = 0 => sensor without per-frame power save (upstream note at the block
- * below: "we could also set these to 0; it will work, but the sensor will run a bit hotter"). Test of the Dual ISO magenta in 1x3 [M FX759-762]: the RAW black
- * jumps at the top ~10.5 s after every ML-menu re-init (cold sensor) without any register value change; this block wakes the sensor only 5 lines before the
- * frame (fps_timer_b - 5). Armed only by lvtest (crop_psw), counter crop_psw_sub; the ADTG cache key includes the lever. */
+/* PSC1 (26.11., EXPERIMENT, default 0): PowerSave OFF (0x8179 / 0x8197) by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10 - 1 = the analog
+ * chain wakes 36000 TG clocks (~1.5 ms) before the frame; the block below (upstream) uses fps_timer_b - 5 (~80 us in 1x3). Test of the Dual ISO magenta in 1x3
+ * [M FX759-763]: the RAW black jumps at the top 10.5 s after every LV start (cold sensor) without any register value change. The PowerSave lists go out only at
+ * LV start (cmd 4) => the lever acts from the next LV start. FX763 [M]: ON = 0 (PSW1) = sensor asleep during readout (black image) => replaced by this.
+ * Armed only by lvtest (crop_psw), crop_psw_sub = real substitutions of 8179 / 8197, crop_psw_off = OFF line used; the ADTG cache key includes the lever. */
 static volatile int crop_psw_arm = 0;
 volatile uint32_t crop_psw_sub = 0;
+volatile int crop_psw_off = -1;
 int crop_psw(int on) { if (on >= 0) crop_psw_arm = on ? 1 : 0; return crop_psw_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
 static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -1533,7 +1535,10 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         /* these shouldn't be 0, as they affect the image */
         adtg_new[11] = (struct adtg_new) {6, 0x82F8, nrzi_encode(readout_end + 1 + reg_timing4) }; /* ReadOutTiming */
         adtg_new[12] = (struct adtg_new) {6, 0x82F9, nrzi_encode(fps_timer_b - 1 + reg_timing4) }; /* ReadOutTiming end? */
-        if (crop_psw_arm) { adtg_new[4].val = adtg_new[5].val = adtg_new[6].val = 0; crop_psw_sub++; }   /* PSW1 experiment (lvtest, default 0) */
+        if (crop_psw_arm) {   /* PSC1 experiment (lvtest, default 0): PowerSave OFF by Canon's native rule */
+            const int ta = (int)(shamem_read(0xC0F06008) & 0xFFFF) + 1;   /* timer A (385 in 5.7K 1x3) */
+            const int off = fps_timer_b - (360000 / (ta > 0 ? ta : 1)) / 10 - 1 + reg_timing2;
+            adtg_new[8].val = nrzi_encode(off); adtg_new[9].val = nrzi_encode(off); crop_psw_off = off; }
     }
     
     while(*data_buf != 0xFFFFFFFF)
@@ -1547,6 +1552,7 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 int new_value = adtg_new[i].val;
                 dbg_printf("ADTG%x[%x] = %x\n", dst, reg, new_value);
                 *(uint16_t*)copy_ptr = new_value;
+                if (crop_psw_arm && (reg == 0x8179 || reg == 0x8197)) crop_psw_sub++;   /* PSC1: real substitutions */
                 
                 if (reg == blanking_reg_zoom || reg == blanking_reg_nozoom)
                 {

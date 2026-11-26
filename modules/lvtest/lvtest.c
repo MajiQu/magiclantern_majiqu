@@ -988,16 +988,17 @@ static const tstep_t t2p_coldw[] = {
     { "SIOW 3 ML menu (re-init) + sonda 40 s", { { A_MENU, 0 }, { A_DSWP, 40 } } },
     { "SIOW konec: hlidac OFF", { { A_DSWA, 0 }, { A_BLK, BLK_DISO } } },
 };
-/* PSW1 (26.11., EXPERIMENT ABAB): cast 41 — spustit HNED po zapnuti (studeny senzor): A nativni PowerSave / P PowerSaveTiming ON = 0, kazde rameno ML menu re-init
- * + sonda 16 s (nastup 10,5 s); po A1 prepnuti za behu (zmizi magenta?). Hlidac zapisu ON (readback 0xAE…8178). Paka vychozi 0, konec / preruseni 0. */
+/* PSC1 (26.11., EXPERIMENT ABAB): cast 41 — spustit HNED po zapnuti (studeny senzor): C = probuzeni senzoru podle nativniho pravidla Canonu (OFF 2505), A = crop_rec B − 5
+ * (OFF 2594). Paka plati az od startu LV (cmd 4) ⇒ kazde rameno: paka, ML menu re-init, stav (readback vystupu 8179 / 8197 z hlidace), sonda 16 s (nastup 10,5 s).
+ * C prvni (nejstudenejsi stav). Hlidac zapisu ON. Paka vychozi 0, konec / preruseni 0. (FX763 PSW1 ON = 0 ⇒ cerny obraz, nahrazeno.) */
 static const tstep_t t2p_psw[] = {
-    { "PSW priprava: hlidac ON, paka 0", { { A_BLK, BLK_DISO | 1 }, { A_DSWA, 1 }, { A_PSW, 0 } } },
-    { "PSW A1 nativni: ML menu (re-init) + sonda 16 s", { { A_MENU, 0 }, { A_DSWP, 16 } } },
-    { "PSW za behu: paka 1 + sonda 8 s", { { A_PSW, 1 }, { A_DSWP, 8 } } },
-    { "PSW P1 bez uspory: ML menu (re-init) + sonda 16 s", { { A_MENU, 0 }, { A_DSWP, 16 } } },
-    { "PSW A2 nativni: paka 0, ML menu (re-init) + sonda 16 s", { { A_PSW, 0 }, { A_MENU, 0 }, { A_DSWP, 16 } } },
-    { "PSW P2 bez uspory: paka 1, ML menu (re-init) + sonda 16 s", { { A_PSW, 1 }, { A_MENU, 0 }, { A_DSWP, 16 } } },
-    { "PSW konec: paka 0, hlidac OFF", { { A_PSW, 0 }, { A_DSWA, 0 }, { A_BLK, BLK_DISO } } },
+    { "PSC priprava: hlidac ON, paka 0", { { A_BLK, BLK_DISO | 1 }, { A_DSWA, 1 }, { A_PSW, 0 } } },
+    { "PSC C1 probuzeni Canon: ML menu (re-init) + sonda 16 s", { { A_PSW, 1 }, { A_MENU, 0 }, { A_PSW, -1 }, { A_DSWP, 16 } } },
+    { "PSC A1 nativni crop_rec: ML menu (re-init) + sonda 16 s", { { A_PSW, 0 }, { A_MENU, 0 }, { A_PSW, -1 }, { A_DSWP, 16 } } },
+    { "PSC C2 probuzeni Canon: ML menu (re-init) + sonda 16 s", { { A_PSW, 1 }, { A_MENU, 0 }, { A_PSW, -1 }, { A_DSWP, 16 } } },
+    { "PSC A2 nativni crop_rec: ML menu (re-init) + sonda 16 s", { { A_PSW, 0 }, { A_MENU, 0 }, { A_PSW, -1 }, { A_DSWP, 16 } } },
+    { "PSC C3 probuzeni Canon: ML menu (re-init) + sonda 30 s", { { A_PSW, 1 }, { A_MENU, 0 }, { A_PSW, -1 }, { A_DSWP, 30 } } },
+    { "PSC konec: paka 0, hlidac OFF", { { A_PSW, 0 }, { A_DSWA, 0 }, { A_BLK, BLK_DISO } } },
 };
 static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok Dual ISO samostatne (T2P31.TXT, ~4 min) — doplneni pokryti, kdyz ho All prosel naprazdno */
 #define T2P_ZB0 28   /* ZBS: cast 28 beh 0 (T2P28.TXT) */
@@ -1053,7 +1054,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Dual ISO ADTG cache ABAB (ACOFF: cache mimo REC ZAP / VYP / ZAP / VYP, pokazde ML menu re-init + sonda 60 s)", t2p_acoff, (int)COUNT(t2p_acoff) },   /* ACOFF */
     { "Dual ISO cold start (COLD1: hned po zapnuti cache VYP 2x, pak ZAP; ML menu re-init + sonda 40 s + RAW)", t2p_cold, (int)COUNT(t2p_cold) },   /* COLD1 */
     { "Dual ISO cold watch (SIOW: hned po zapnuti hlidac engio / ADTG / CMOS, 3x ML menu re-init + sonda 40 s + RAW)", t2p_coldw, (int)COUNT(t2p_coldw) },   /* SIOW */
-    { "Dual ISO power save ABAB (PSW1: nativni / PowerSaveTiming ON = 0, ML menu re-init + sonda 16 s, prepnuti za behu)", t2p_psw, (int)COUNT(t2p_psw) } };   /* PSW1 */
+    { "Dual ISO wake ABAB (PSC1: probuzeni senzoru podle Canonu / crop_rec B-5, kazde rameno ML menu re-init + sonda 16 s, C prvni)", t2p_psw, (int)COUNT(t2p_psw) } };   /* PSC1 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1176,7 +1177,8 @@ extern int __attribute__((weak)) crop_qm_diso(int k);
 extern int __attribute__((weak)) lvfix_hfd(int on);
 extern int __attribute__((weak)) lvfix_acoff(int on);
 extern int __attribute__((weak)) crop_psw(int on);   /* PSW1: paka crop_rec (PowerSaveTiming ON = 0) */
-extern volatile uint32_t crop_psw_sub __attribute__((weak));   /* ACOFF: paka lvfix (ADTG cache mimo REC VYP) */
+extern volatile uint32_t crop_psw_sub __attribute__((weak));
+extern volatile int crop_psw_off __attribute__((weak));   /* PSC1: pouzity radek OFF */   /* ACOFF: paka lvfix (ADTG cache mimo REC VYP) */
 extern volatile int crop_aclive __attribute__((weak));   /* ACOFF: stav cache crop_rec (sonda) */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak));   /* DSW5: paka HFD v lvfix (1 / 0 nastavit, −1 cist) */
 #include "../crop_rec/crop_diag.h"   /* crop_rec: crop_mood_prev (Preview usera), DIS1 crop_diso_seen / n1 / nd = makra nad crop_get_diag() */
@@ -2381,18 +2383,18 @@ static void act_run(uint32_t now)
         sedw_on = a->c ? 1 : 0; sedw_have = 0; sedw_listed = 0; for (int k = 0; k < LVFIX_SEDW_N; k++) sedw_q[k] = 0;
         t0_log("   SEDW hlidac tabulek := %d, readback %d%s\n", (int)a->c, rb, rb == (int)a->c ? "" : " ⇒ NEPRESLO (lvfix bez lvfix_sedw)");
         act_next(now); return; }
-    if (a->a == A_PSW) {   /* PSW1: paka crop_rec (experiment, vychozi 0; konec / preruseni testu 0) + vystupni hodnoty PowerSave z hlidace (0xAEc0RRRR, dekodovano NRZI) */
-        const int rb = &crop_psw ? crop_psw((int)a->c) : -1;
-        t0_log("   PSW paka := %d (1 = PowerSaveTiming ON 0x8172/8178/8196 = 0), readback %d%s | nahrad dosud %d\n", (int)a->c, rb, rb == (int)a->c ? "" : " ⇒ NEPRESLO (crop_rec bez crop_psw)",
-               &crop_psw_sub ? (int)crop_psw_sub : -1);
+    if (a->a == A_PSW) {   /* PSC1: paka crop_rec (experiment, vychozi 0; konec / preruseni testu 0); c = -1 jen stav; vystupni hodnoty PowerSave z hlidace (0xAEc0RRRR, NRZI) */
+        const int set = a->c >= 0, rb = &crop_psw ? crop_psw(set ? (int)a->c : -1) : -1;
+        t0_log("   PSC paka %s %d (1 = PowerSave OFF podle Canonu), readback %d%s | nahrad 8179/8197 dosud %d, OFF %d\n", set ? ":=" : "stav", (int)a->c, rb,
+               (!set || rb == (int)a->c) ? "" : " ⇒ NEPRESLO (crop_rec bez crop_psw)", &crop_psw_sub ? (int)crop_psw_sub : -1, &crop_psw_off ? crop_psw_off : -9);
         { const struct crop_dsw *t = CT ? CT->dsw : 0; int m = 0; static char pb[400];
-          m = snprintf(pb, sizeof(pb), "   PSW vystup ADTG pred zmenou:");
+          m = snprintf(pb, sizeof(pb), "   PSC vystup ADTG (posledni zapis):");
           for (int k = 0; t && k < CROP_DSW_N && m < (int)sizeof(pb) - 40; k++) { const uint32_t r = t->reg[k], g = r & 0xFFFFu;
               if ((r >> 24) != 0xAEu || !(g == 0x8172u || g == 0x8178u || g == 0x8196u || g == 0x8179u || g == 0x8197u || g == 0x82B6u || g == 0x82F8u || g == 0x82F9u)) continue;
               uint32_t v = t->val[k], d = v; while (v >>= 1) d ^= v;
               m += snprintf(pb + m, sizeof(pb) - m, " %x=%d", (unsigned)(r & 0xFFFFFu), (int)d); }
           t0_log("%s%s\n", pb, t ? "" : " (hlidac nedostupny)"); }
-        if (rb != (int)a->c) step_bad |= F_MODE;
+        if (set && rb != (int)a->c) step_bad |= F_MODE;
         act_next(now); return; }
     if (a->a == A_ACOFF) {   /* ACOFF: paka lvfix (experiment, vychozi 0; konec / preruseni testu 0) */
         const int rb = &lvfix_acoff ? lvfix_acoff((int)a->c) : -1;
@@ -3749,7 +3751,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB", "Zoom bounce ABAB short", "Dual ISO", "Dual ISO switch", "Dual ISO AeWb probe", "Dual ISO event probe", "Dual ISO repro watch", "Dual ISO long watch", "Dual ISO table watch", "Dual ISO ADTG cache ABAB", "Dual ISO cold start", "Dual ISO cold watch", "Dual ISO power save ABAB"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p HE1 stress", "X0 on HDMI", "Zoom bounce probe", "Zoom bounce ABAB", "Zoom bounce ABAB short", "Dual ISO", "Dual ISO switch", "Dual ISO AeWb probe", "Dual ISO event probe", "Dual ISO repro watch", "Dual ISO long watch", "Dual ISO table watch", "Dual ISO ADTG cache ABAB", "Dual ISO cold start", "Dual ISO cold watch", "Dual ISO wake ABAB"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
