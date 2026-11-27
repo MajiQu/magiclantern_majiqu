@@ -9323,7 +9323,7 @@ extern int is_manual_focus(void);       /* core focus.h */
 extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
 static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0, hz_bl = 0;   /* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us; hz_ndrop = request given up (kit log HZ1) */
-static void hz_step(uint32_t now)
+static void __attribute__((noinline)) hz_step(uint32_t now)   /* noinline: keeps the rl_task inlining of FX780 (no reshuffle of m0_tick etc.) */
 {
     const int hs = get_halfshutter_pressed() ? 1 : 0;
     if (hz_mode) {   /* our zoom: back on release; wait for a request still in progress (up to 3 s), then give up */
