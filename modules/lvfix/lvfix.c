@@ -9318,6 +9318,9 @@ static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
  * core does. 1x1 (x5_full sets): the magnifier-key path - flags here + crop_rec crop_zm_req = 2 (native set, set_zoom 1 -> 10);
  * release = the magnifier key in 10x (crop_zm_xreq: 10x -> our x5 set). Native x5 (Preview Centre): not handled (Canon zoom cycle). */
 extern volatile int __attribute__((weak)) ui_hszoom;
+extern void set_lv_zoom(int zoom);      /* core shoot.h */
+extern int is_manual_focus(void);       /* core focus.h */
+extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
 static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0;   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us */
 static void hz_step(uint32_t now)
