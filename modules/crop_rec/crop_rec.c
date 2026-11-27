@@ -5766,6 +5766,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     }
     if (crop_zm_req)
     {   /* magnifier in the full frame (lvfix blocked the key) => native Canon 5x (set 0): a1 stop, show the indicator, te2 native, bounce */
+        const int to10 = (crop_zm_req == 2);   /* HZ1: half-shutter zoom (lvfix) => straight to native 10x */
         crop_zm_req = 0;
         if (lv && lv_dispsize == 5 && cm_mode == 3 && !cm_play_ovr && CM_P11.x5w && !RECORDING && !crop_zm)
         {
@@ -5776,7 +5777,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             info_led_on();
             gui_uilock(UILOCK_EVERYTHING);
             set_zoom(1);
-            set_zoom(5);
+            set_zoom(to10 ? 10 : 5);
             gui_uilock(UILOCK_NONE);
             info_led_off();
         }

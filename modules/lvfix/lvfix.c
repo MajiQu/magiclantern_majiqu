@@ -8767,6 +8767,11 @@ static unsigned int lvfix_keypress_raw(unsigned int raw)
     if (k <= 1) lvfix_cr86[5u + (cr86_li++ & 3u)] = (uint32_t)get_ms_clock();
     return 1;
 }
+static void zm2_enter(void)   /* entering the user magnifier from x1 (zoom key or half-shutter zoom): hide the ML bars at once (flags only) */
+{
+    int x1 = 0, x2 = 720, y1 = 0, y2 = 480; get_movie_cropmarks_rect(&x1, &x2, &y1, &y2);
+    zm2_y1 = y1; zm2_y2 = y2; lvinfo_zoom_hide = 1; zm2_t = (uint32_t)get_ms_clock() | 1u; zm2_clr = 1;
+}
 static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC hang monitor; player keys are handled by lvplay (runs after lvfix) */
 {
     if (ia_on && !ia_key && key) { ia_key = 1; return 0; }   /* alternate intro page: any key ends it (flag only) */
@@ -8787,10 +8792,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
         r0_nok++; hm_key(key); return 1;   /* mlv_lite starts the clip; a1 goes down in PREPARING (r0_rec_cbr) */
     }
     if (og2_on && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }   /* the STOP hook finishes the frame (flags only, no blocking in the key hook) */
-    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) {   /* entering the user magnifier: flags only */
-        int x1 = 0, x2 = 720, y1 = 0, y2 = 480; get_movie_cropmarks_rect(&x1, &x2, &y1, &y2);
-        zm2_y1 = y1; zm2_y2 = y2; lvinfo_zoom_hide = 1; zm2_t = (uint32_t)get_ms_clock() | 1u; zm2_clr = 1;
-    }
+    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) zm2_enter();   /* entering the user magnifier: flags only */
     if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* "3.3K full": flags only (no blocking in the key hook); waiting and cleanup are done by the state machine in rl_task */
         if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* whole frame => native 5x (crop_rec); the Canon key does NOT pass */
             a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock();   /* black right from the key press */
@@ -9310,6 +9312,41 @@ static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
     hf2_tick(now);   /* HF2 diag: changes of the core cropmarks rectangle (log GD1) */
     DIAG_EV(LVFIX_EV_HD1, now);   /* HDMI1/HDMI2 recon (kit) */
 }
+/* HZ1 (27.11.2026, user): Prefs > Button shortcuts > Half-shutter in LV = Zoom 10x (ui_hszoom in ui.mo, default on): half-shutter held
+ * >= HZ_MS with manual focus, LV idle, not REC / menu / our covers => 10x zoom in ALL modes, release => back. The core "Zoom on
+ * HalfShutter" calls set_lv_zoom only from x1, so it never worked in 1x1 (our x5 sets). x1 modes (1x3, 3x3): set_lv_zoom 10 / 1 as the
+ * core does. 1x1 (x5_full sets): the magnifier-key path - flags here + crop_rec crop_zm_req = 2 (native set, set_zoom 1 -> 10);
+ * release = the magnifier key in 10x (crop_zm_xreq: 10x -> our x5 set). Native x5 (Preview Centre): not handled (Canon zoom cycle). */
+extern volatile int __attribute__((weak)) ui_hszoom;
+#define HZ_MS 400u
+static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0;   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us */
+static void hz_step(uint32_t now)
+{
+    const int hs = get_halfshutter_pressed() ? 1 : 0;
+    if (hz_mode) {   /* our zoom: back on release; wait for a request still in progress (up to 3 s), then give up */
+        if (hs) return;
+        if (!lv || RECORDING) { hz_mode = 0; return; }
+        if (lv_dispsize != 10) { if (now - hz_t > 3000u) hz_mode = 0; return; }
+        if (hz_mode == 1u) set_lv_zoom(1);
+        else if (&crop_zm && crop_zm && &crop_zm_xreq) { a1t_zb = 1; a1t_zb_t0 = now; crop_zm_xreq = 1; }
+        hz_mode = 0; hz_nback++;
+        return;
+    }
+    if (!(&ui_hszoom && ui_hszoom) || !hs) { hz_t0 = 0; return; }
+    if (!lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !is_manual_focus() || !liveview_display_idle()
+        || bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP || ser_on || rr_busy(now)) { hz_t0 = 0; return; }
+    if (!hz_t0) { hz_t0 = now | 1u; return; }
+    if (now - hz_t0 < HZ_MS) return;
+    hz_t0 = 0;
+    if (lv_dispsize == 1 && !x5_act()) {
+        if (&lvinfo_zoom_hide) zm2_enter();
+        hz_mode = 1; hz_t = now; hz_n1++; set_lv_zoom(10);
+    } else if (lv_dispsize == 5 && x5_full(x5_act()) && &crop_zm_req && &crop_zm && !crop_zm) {
+        a1t_zb = 1; a1t_zb_t0 = now; crop_zm_req = 2; a1a_tk = now | 1u; a1a_kreq = 1;
+        if (a1e_on) a1e_stop_req();
+        hz_mode = 5; hz_t = now; hz_n5++;
+    }
+}
 static void rl_task(void *unused)
 {
     int was = 0;
@@ -9338,6 +9375,7 @@ static void rl_task(void *unused)
         DIAG_EV(LVFIX_EV_DG1, now);   /* DG1 line for each Add (DMA guard) = kit */
         bootscr_step(now);
         lck_step(now);
+        hz_step(now);        /* HZ1 half-shutter 10x zoom */
         hm_step(now);        /* REC stall watchdog */
         rl_beat = now ? now : 1u; DIAG_EV(LVFIX_EV_HDLOG, now);   /* CL3 line (LV FREEZE) = kit */
         m0_tick(now);        /* log each new LV mode once */

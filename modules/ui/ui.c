@@ -169,6 +169,7 @@ static unsigned int rb_tick(unsigned int ctx)
 #define KEY_N 4
 enum { K_Q, K_RATE, K_CRE, K_DBL };
 static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL has no code (decided by the tick) */
+CONFIG_INT("ui.hszoom", ui_hszoom, 1);   /* HZ1 (27.11.): half-shutter = 10x zoom in all modes (lvfix hz_step reads it, weak) */
 static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color, 2.. see act_name */
 static int rtb_mode = 0;                         /* RATE has no button action (old key ui.ratebtn is not read) - only the passive key_seen counter */
 static CONFIG_INT("ui.crebtn", crb_mode, 0);
@@ -461,6 +462,9 @@ static struct menu_entry qb_menu[] = {
               .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
+            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .choices = CHOICES("Canon", "Zoom 10x"), .icon_type = IT_BOOL,   /* HZ1: green = Zoom 10x */
+              .help = "Hold half-shutter (MF): 10x zoom in all modes; release = back.",
+              .help2 = "Not during REC or in menus. AF lens: switch the lens to MF." },
             MENU_EOL
         },
     },
@@ -527,6 +531,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(hs_mode)
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
+    MODULE_CONFIG(ui_hszoom)
     MODULE_CONFIG(qb_mode)
     MODULE_CONFIG(qm_btn)
     MODULE_CONFIG(crb_mode)
