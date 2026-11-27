@@ -180,7 +180,7 @@ static void ky_begin(int ke, uint32_t now)
     ky_keep();   /* isolate BEFORE the first drawing => the whole screen is covering black immediately */
     if (display_is_on() && !gui_menu_shown()) { ky_draw(1, now); ky_drawn = 1; }
 }
-static void ky_end(const char *why, uint32_t now, int cap)   /* why "USTUP" = handover to another owner: do not touch BMP, gate or redraw (the new owner draws) */
+static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = handover to another owner: do not touch BMP, gate or redraw (the new owner draws) */
 {
     if (!ky_st || !ky_sem) return;
     const int yield = why[0] == 'U';
@@ -206,7 +206,7 @@ void kryt_yield(void)
 {
     if (!ky_st || fx_pwr_ev || ml_shutdown_requested) return;
     
-    ky_end("USTUP", (uint32_t)get_ms_clock(), 0);   /* Canon palette under ky_sem => the caller saves the CORRECT originals right after */
+    ky_end("USURP", (uint32_t)get_ms_clock(), 0);   /* Canon palette under ky_sem => the caller saves the CORRECT originals right after */
 }
 #define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)
 static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10x/s) */
@@ -233,7 +233,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     if (RECORDING) { ky_end("REC", now, 0); return; }   /* new clip (do not cover the preview during REC; BMP drawing during REC risks an ASSERT) */
     if (ky_foreign()) { kryt_yield(); return; }          /* another cover took over the screen */
     if (gui_menu_shown()) { ky_end("MENU", now, 0); return; }   /* the ML menu must be visible */
-    if (bs_hd() != ky_hd) { ky_end("VYSTUP", now, 0); return; }   /* HDMI connected / disconnected */
+    if (bs_hd() != ky_hd) { ky_end("VIDEO", now, 0); return; }   /* HDMI connected / disconnected */
     if (e_lv || e_pz || lb_ph) ky_tp = now | 1u;      /* new reconfiguration trigger => cap counted from it */
     ky_keep();
     if (display_is_on()) {

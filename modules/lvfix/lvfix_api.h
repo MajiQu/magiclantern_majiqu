@@ -218,7 +218,7 @@ enum { RRS_EP = 0,   /* episode number (end of REC) since power-on */
        RRS_KMS,      /* ... cover duration ms (0 = cover did not run / still running) */
        RRS_KZIV,     /* ... LV_SLOZENO (live) ms from the cover start, 0 = not reached */
        RRS_KTOK,     /* ... owner done (= lock released) ms from the cover start */
-       RRS_KEND,     /* ... end of cover: char 'L' LV_SLOZENO, 'C' cap, 'R' REC, 'M' menu, 'U' retreat, 'V' exit */
+       RRS_KEND,     /* ... end of cover: char 'L' LV_SLOZENO, 'C' cap, 'R' REC, 'M' menu, 'U' usurped (handover), 'V' video out (HDMI change) */
        RRS_KKEYS,    /* ... keys swallowed under the cover (KL1) */
        RRS_NCAP,     /* cumulative since power-on: releases by the cap */
        RRS_NEAT,     /* cumulative: REC / LV keys swallowed by the lock OUTSIDE the cover (lvfix_keypress) */

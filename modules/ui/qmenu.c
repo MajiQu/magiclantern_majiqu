@@ -375,13 +375,13 @@ static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = p
         if (d > 0) {
             c = 72;
             while (c <= MAX_ISO && (!qm_iso_ok(c) || qd_same(c))) { if (qm_iso_ok(c)) ns++; c++; }
-            if (ns) qm_log("diso stejne ISO preskoceno");
+            if (ns) qm_log("diso same ISO skipped");
             if (c <= MAX_ISO) lens_set_rawiso(c);
         }
         return; }
     for (int k = 0; k < 3; k++) {
         do { c += d; if (qm_iso_ok(c) && qd_same(c)) ns++; } while (c >= 72 && c <= MAX_ISO && (!qm_iso_ok(c) || qd_same(c)));
-        if (ns) { qm_log("diso stejne ISO preskoceno"); ns = 0; }
+        if (ns) { qm_log("diso same ISO skipped"); ns = 0; }
         if (!qm_iso_ok(c)) return;
         if (lens_set_rawiso(c) && lens_info.raw_iso == c) return;
     }
@@ -436,7 +436,7 @@ static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: REL1 = relative
     const int ca = (int)lens_info.iso_analog_raw;
     if (lens_info.raw_iso && ca >= QD_LO) {
         int g = (qd_riso_eff(v) - ca) / 8 + d;
-        if (!g) { g += d; qm_log("diso stejne ISO preskoceno"); }   /* NSI1 */
+        if (!g) { g += d; qm_log("diso same ISO skipped"); }   /* NSI1 */
         if (!qd_gap_ok(ca, g)) return;   /* end of the range */
         if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val(g)) == 1) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }
         return; }
@@ -468,7 +468,7 @@ static void qd_cancel(void)
     qd_step = 0; qd_msg_t = 0;
     qd_iso(qd_iso0);
     if (qd_k0 > 0 && &crop_qm_diso) crop_qm_diso(qd_k0);
-    qm_log("diso setup zrusen");
+    qm_log("diso setup undone");
 }
 static void qd_step_iso(int d) { const int c = qd_snap((int)lens_info.raw_iso) + 8 * d; if (c >= QD_LO && c <= QD_HI) qd_iso(c); qd_msg_t = 0; }
 static void qd_set(void)   /* SET during the setup */
@@ -483,7 +483,7 @@ static void qd_set(void)   /* SET during the setup */
     if (c == qd_iso1) { qd_msg_t = (uint32_t)get_ms_clock() | 1u; qm_dirty = 1; return; }
     const int lo = c < qd_iso1 ? c : qd_iso1, hi = c < qd_iso1 ? qd_iso1 : c;
     qd_step = 0; qd_msg_t = 0; qm_dirty = 1;
-    if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val((hi - lo) / 8)) != 1) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup chyba"); return; }   /* REL1: gap (hi - lo) EV, 1..6 */
+    if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val((hi - lo) / 8)) != 1) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup error"); return; }   /* REL1: gap (hi - lo) EV, 1..6 */
     qd_iso(lo);
     crop_qm_diso(qd_k0);   /* qd_k0 > 0 (qd_start) */
     qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); qm_nchg[QI_DISO]++;
@@ -826,8 +826,8 @@ static void qm_close(int why, int redraw_after)
         qm_erase();
         if (was && redraw_after && !RECORDING && !gui_menu_shown()) redraw();   /* cropmarks / lvinfo under the column come back (like the button-shortcut toast) */
     }
-    qm_log(why == QC_RATE ? "zavreno rate" : why == QC_MENU ? "zavreno menu" : why == QC_PLAY ? "zavreno play" : why == QC_Q ? "zavreno q" : why == QC_INFO ? "zavreno info"
-           : why == QC_REC ? "zavreno rec" : why == QC_LOST ? "zavreno lost" : why == QC_MODE ? "zavreno mode" : "zavreno cfg");
+    qm_log(why == QC_RATE ? "closed rate" : why == QC_MENU ? "closed menu" : why == QC_PLAY ? "closed play" : why == QC_Q ? "closed q" : why == QC_INFO ? "closed info"
+           : why == QC_REC ? "closed rec" : why == QC_LOST ? "closed lost" : why == QC_MODE ? "closed mode" : "closed cfg");
 }
 static void qm_try_open(void)
 {
@@ -917,7 +917,7 @@ static void qm_apply(void)   /* SET: unconfirmed Mode/Resolution/Aspect => crop_
     if (r >= 0) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }   /* Crop mood + mlv_lite config changed => save (ui_qm_cfg_tick) */
     if (r > 0) { if (ui_dl) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; } qm_close(QC_MODE, 0); }   /* health check = log line only (kit) */   /* "Applying" cleared the BMP (cm_ov_stop + redraw) */
     else if (r == 0) qm_close(QC_MODE, 1);                                             /* no restart (mlv_lite options only): erase + redraw */
-    else { qm_dirty = 1; qm_log("mode nelze"); }
+    else { qm_dirty = 1; qm_log("mode n/a"); }
 }
 static void qm_do(int k)
 {
@@ -957,7 +957,7 @@ static void ui_qm_cfg_tick(uint32_t now)
     const uint32_t t0 = (uint32_t)get_ms_clock();
     config_save();
     qm_cfg_dirty = 0; qm_nsave++; qm_save_ms = (int)((uint32_t)get_ms_clock() - t0);
-    qm_log("config ulozen");
+    qm_log("config saved");
 }
 /* rb_tick (CBR_SHOOT_TASK; not called after the power switch). on = Quick menu option. */
 /* State line for the core crash log (debug.c save_crash_log reads ml_crash_trace): on an error the release writes the crash
@@ -985,8 +985,8 @@ void ui_qm_tick(uint32_t now, int on)
     while (qm_qr != qm_qw) { const int k = qm_q[qm_qr & 15u]; qm_qr = qm_qr + 1; qm_do(k); }
     qm_qsetup = qm_open && !qd_step && qm_item == QI_DISO && &crop_qm_diso && crop_qm_diso(-1) > 0;   /* QS1: for the hook (Q) and the hint */
     qm_same = qm_qsetup && qd_same((int)lens_info.raw_iso);   /* NSI1: hint only (menu open on the Dual ISO row) */
-    if (qm_hchk_t && now - qm_hchk_t >= 3000u) { qm_hchk_t = 0; qm_log("zdravi 3 s po aplikaci"); }
-    if (qm_hchk2_t && now - qm_hchk2_t >= 8000u) { qm_hchk2_t = 0; qm_log("zdravi 8 s po aplikaci"); }
+    if (qm_hchk_t && now - qm_hchk_t >= 3000u) { qm_hchk_t = 0; qm_log("health 3 s after apply"); }
+    if (qm_hchk2_t && now - qm_hchk2_t >= 8000u) { qm_hchk2_t = 0; qm_log("health 8 s after apply"); }
     ui_qm_cfg_tick(now);
     if (!qm_open) return;
     if (!on) { qm_close(QC_CFG, 1); return; }

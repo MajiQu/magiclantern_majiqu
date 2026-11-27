@@ -5760,8 +5760,8 @@ static uint32_t nat_out(void)   /* LCD output height of a native set with a redu
 int lvfix_raw_partial(void);   /* BLK1 (below) */
 static int c169_text(char *b, int n)   /* KONFIG, LVR and events (RAM only) */
 {
-    return snprintf(b, n, "C169 3x3 16:9 real crop cfg %d mozno %d cil %d vlastnik %d nat %d | seen %d sub %d rb %d miss %d bad %d navrat %d | patch %x/%x/%x on %d | okno %d"
-                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d | K4 N %d Z %d zasahu %d (a %d b %d c %d) ok %d fail %d rad40 %d | BLK1 40p %d",
+    return snprintf(b, n, "C169 3x3 16:9 real crop cfg %d can %d want %d owner %d nat %d | seen %d sub %d rb %d miss %d bad %d back %d | patch %x/%x/%x on %d | win %d"
+                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d off %d | K4 N %d Z %d acts %d (a %d b %d c %d) ok %d fail %d row40 %d | BLK1 40p %d",
                     c169_cfg, (int)lvfix_c169_ok, (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0, (int)c169_own, (int)nat_own,
                     (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
                     (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(C169_OUT)) ? 1 : 0,
@@ -5873,16 +5873,16 @@ static void c169h_tick(uint32_t now, uint32_t want)   /* called from c169_tick (
 {
     const uint32_t rw = c169h_rw();
     if (c169h_own) {
-        if (want != c169h_own) { c169h_off(); c169h_log(now, "VYP (navrat nativu)"); return; }
-        if (!c169h_is(rw, 1u + c169h_own)) { c169h_bad++; c169h_dis = 1; c169h_off(); c169h_log(now, "(1,0) prepsan zvenku => VYP"); return; }
+        if (want != c169h_own) { c169h_off(); c169h_log(now, "OFF (to native)"); return; }
+        if (!c169h_is(rw, 1u + c169h_own)) { c169h_bad++; c169h_dis = 1; c169h_off(); c169h_log(now, "(1,0) foreign write => OFF"); return; }
         if (c169h_live || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on() || ps.on || !c169h_row10()) { c169h_wt0 = now | 1u; return; }
         if (c169h_nb < 2u && now - c169h_wt0 >= 1500u) {   /* LV init ran without our set (set written only after the restart) => reinit through the arbiter, as the C169 LCD path */
-            c169h_nb++; c169h_wt0 = now | 1u; c169h_log(now, "INIT chybi (brana jina) => lv_bounce");
+            c169h_nb++; c169h_wt0 = now | 1u; c169h_log(now, "INIT lost (other gate) => lv_bounce");
             if (lvg_bounce(LVG_BOOT, 0x16Bu, 1)) c169h_bn++;
         }
         return;
     }
-    if (want && !c169_own && !eeko_crop_on && c169h_on(want)) c169h_log(now, want == 1u ? "ZAP T0 (sada (1,0) + posun vstupu pred initem)" : "ZAP T3 (topologie 3, okno nativ)");
+    if (want && !c169_own && !eeko_crop_on && c169h_on(want)) c169h_log(now, want == 1u ? "ON T0 (set (1,0) + input shift before init)" : "ON T3 (topology 3, native win)");
 }
 static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, before ctl_apply) */
 {
@@ -5896,17 +5896,17 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
     const int want = tgt && ok_lcd;
     if (!c169_own) {
         lvfix_c169 = c169h_own ? 1u : 0u;   /* C169-H: set (1,0) prepared (crop_rec cm_c169_wait) */
-        if (want && lv && !nat_own && !eeko_crop_on && !c169h_own && c169_on(now)) c169_log(now, "ZAP (orez te2 + patch pred initem)");   /* FIRE restores its patch in off_tick before us */
+        if (want && lv && !nat_own && !eeko_crop_on && !c169h_own && c169_on(now)) c169_log(now, "ON (crop te2 + patch before init)");   /* FIRE restores its patch in off_tick before us */
         return;
     }
-    if (!want) { c169_off(); c169_log(now, "VYP (navrat nativu)"); return; }
+    if (!want) { c169_off(); c169_log(now, "OFF (to native)"); return; }
     if (c169_lreq) {   /* fx8_step: ch5 stalled 2 s with the C169 patch (LV x1, outside menu and player) */
         const uint32_t q = c169_lreq; c169_lreq = 0;
-        if (q == 1u) { c169_ladn = 1; c169_lad_t = now | 1u; c169_wt = now | 1u; c169_log(now, "LAD: ch5 stoji 2 s => lv_bounce s orezem"); if (lvg_bounce(LVG_LAD, 0x169u, 1)) c169_bn++; }
-        else { c169_dis = 1; c169_vyp++; c169_off(); c169_log(now, "LAD znovu => C169 VYP do zmeny rezimu (nativ + Canon pruhy podle ui.cbars)"); lvg_bounce(LVG_LAD, 0x16Au, 1); }
+        if (q == 1u) { c169_ladn = 1; c169_lad_t = now | 1u; c169_wt = now | 1u; c169_log(now, "LAD: ch5 stuck 2 s => lv_bounce + crop"); if (lvg_bounce(LVG_LAD, 0x169u, 1)) c169_bn++; }
+        else { c169_dis = 1; c169_vyp++; c169_off(); c169_log(now, "LAD again => C169 OFF until mode change (native + Canon bars per ui.cbars)"); lvg_bounce(LVG_LAD, 0x16Au, 1); }
         return;
     }
-    if (!c169_rb_ok()) { c169_bad++; c169_off(); c169_log(now, "te2 (1,4) prepsan zvenku => VYP"); return; }
+    if (!c169_rb_ok()) { c169_bad++; c169_off(); c169_log(now, "te2 (1,4) foreign write => OFF"); return; }
     if (lv && !LV_PAUSED) hfr_hist(C169_OUT);
     lvfix_c169 = (eeko_crop_on && (hfr_hist_ok(C169_OUT) || (!lv && hfr_hw_have))) ? 1u : 0u;   /* LV stopped (Canon menu): the window stays from before */
     if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on()) { c169_wt = now | 1u; return; }   /* verify the init only in a quiet LV x1 (also under the intro screen: the reinit is hidden as with FIRE LVG_BOOT) */
@@ -5918,14 +5918,14 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
             c169_mm[3] = s; c169_mm[4] = (uint32_t)shamem_read(0xC0F04010u);
             c169_log(now, "INIT OK (LCD 720x405)");
         }
-        if (c169_ladn && now - c169_lad_t >= 8000u) { c169_ladn = 0; c169_log(now, "LAD vyreseno (8 s bez zaseku)"); }
+        if (c169_ladn && now - c169_lad_t >= 8000u) { c169_ladn = 0; c169_log(now, "LAD solved (8 s, no stall)"); }
         return;
     }
     c169_app = 0;
     if (ps.on) { c169_wt = now | 1u; return; }   /* in a player session only the signature (c169_app for the bars), no reinit */
     if (c169_nb < 2u && now - c169_wt >= 1500u) {   /* LV init ran without our row (LV started directly in 3x3 16:9) => reinit through the arbiter */
         c169_mm[3] = s; c169_nb++; c169_wt = now | 1u;
-        c169_log(now, "INIT chybi (11590 jiny) => lv_bounce");
+        c169_log(now, "INIT lost (11590 other) => lv_bounce");
         if (lvg_bounce(LVG_BOOT, 0x169u, 1)) c169_bn++;
     }
 }
@@ -6012,8 +6012,8 @@ static void cs_write(FILE *f)
 {
     cs_find();
     char h[96]; int hn;
-    if (!cs_buf || !cs_idx) { hn = snprintf(h, sizeof(h), "\n=== KONZOLE: nenalezena (buf %x idx %x) ===\n", (unsigned)cs_buf, (unsigned)cs_idx); FIO_WriteFile(f, h, hn); return; }
-    hn = snprintf(h, sizeof(h), "\n=== KONZOLE ML (posl. %d radku, nejstarsi nahore) ===\n", (int)CS_H);
+    if (!cs_buf || !cs_idx) { hn = snprintf(h, sizeof(h), "\n=== CONSOLE: not found (buf %x idx %x) ===\n", (unsigned)cs_buf, (unsigned)cs_idx); FIO_WriteFile(f, h, hn); return; }
+    hn = snprintf(h, sizeof(h), "\n=== CONSOLE ML (last %d lines, oldest first) ===\n", (int)CS_H);
     FIO_WriteFile(f, h, hn);
     const volatile char *cb = (const volatile char *)cs_buf;
     uint32_t row = (MEM(cs_idx) % (CS_W * CS_H)) / CS_W;
@@ -6135,7 +6135,7 @@ static int lvg_gate(int src, uint32_t now)   /* budget (without LV state): 1 = a
     if (src == LVG_TEST && lvfix_lvg_stress) { lvfix_zb[ZB_SSEEN]++; if (r & 2u) { r &= ~2u; lvfix_zb[ZB_SSUB]++; } }   /* ZBS: test-only switch lifts the per-minute cap only for TEST (the 5 s gap from another source still applies) */
     if (!r) { lvg_dmask &= ~bit; return 1; }
     lvg_dn[src]++;
-    if (!(lvg_dmask & bit)) { lvg_dmask |= bit; lvfix_tev[LT_LVG_DENY]++; lvg_log(now, src, r, "ODLOZENO (rozpocet: 1 mezera po reinitu, 2 strop za minutu)"); }
+    if (!(lvg_dmask & bit)) { lvg_dmask |= bit; lvfix_tev[LT_LVG_DENY]++; lvg_log(now, src, r, "DEFERRED (budget: 1 gap after reinit, 2 cap per minute)"); }
     return 0;
 }
 static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 also in native LV without lvfix (ladder off; PL_HW_ON is 0 there) */
@@ -6144,7 +6144,7 @@ static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 also in nativ
     if ((!PL_HW_ON && !nat) || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || lb_ph) return 0;   /* also a reinit after playback in native mode */
     uint32_t now = (uint32_t)get_ms_clock();
     if (!lvg_gate(src, now)) return 0;
-    lvg_log(now, src, why, "REINIT (stav pred)");
+    lvg_log(now, src, why, "REINIT (state pre)");
     if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
     fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
     lb_ph = 1; gui_uilock(UILOCK_EVERYTHING);
@@ -6170,34 +6170,34 @@ static void lvg_tick(uint32_t now)   /* rl_task: result of the last reinit */
     if (!lvg_chk_t || (int32_t)(now - lvg_chk_t) < (int32_t)LVG_CHK_MS) return;
     const int src = (int)lvg_chk_src;
     if (!lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || gui_menu_shown() || ps.on) {
-        if ((int32_t)(now - lvg_chk_t) > 10000) { lvg_chk_t = 0; lvg_log(now, src, 0, "po: bez vysledku (menu / REC / zoom / prehravac)"); }
+        if ((int32_t)(now - lvg_chk_t) > 10000) { lvg_chk_t = 0; lvg_log(now, src, 0, "after: no result (menu / REC / zoom / player)"); }
         return; }
     lvg_chk_t = 0;
-    if (!lvfix_on) { lvg_log(now, src, 0, "po: nativ (vysledek hlasi LAD-OFF)"); return; }
-    if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_fail_run = 0; lvg_log(now, src, 0, "po: FIRE ZDRAVY"); }
-    else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "po: FIRE NEZDRAVY"); }
+    if (!lvfix_on) { lvg_log(now, src, 0, "after: native (LAD-OFF reports)"); return; }
+    if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_fail_run = 0; lvg_log(now, src, 0, "after: FIRE OK"); }
+    else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "after: FIRE BAD"); }
 }
 static volatile uint32_t hf_kind, hf5_seen, hf5_sub, hf5_reset, hf_nsl, hf_sub, hf_bad;   /* described at hflat_sed (printed in KONFIG) */
 static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFIG at start, LVR header) */
 {
-    int r = snprintf(b, n, " | LVG1 Preview guard rezim %d ucinny %d (0 VYP 1 Log-only 2 ON; kit %d) mezera %d ms strop %d/min hlidac %d/LV kontrola %d ms | reinit %d ok %d nezdravy %d odlozeno %d detekce %d giveup %d preuceni %d test %d",
+    int r = snprintf(b, n, " | LVG1 Preview guard mode %d active %d (0 OFF 1 Log-only 2 ON; kit %d) gap %d ms cap %d/min watch %d/LV check %d ms | reinit %d ok %d bad %d deferred %d detect %d giveup %d retrain %d test %d",
                      (int)lvg_mode, lvg_eff(), (int)lvfix_dbgkit, (int)LVG_GAP_MS, (int)LVG_MAX_MIN, (int)LVG_WD_MAX, (int)LVG_CHK_MS,
                      (int)lvfix_tev[LT_LVG], (int)lvfix_tev[LT_LVG_OK], (int)lvg_bad, (int)lvfix_tev[LT_LVG_DENY], (int)lvfix_tev[LT_LVG_DET], (int)lvfix_tev[LT_LVG_GIVEUP], (int)lvg_relearn, (int)wd_test_n);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | LVG2 zivost zobrazeni (log-only, paka %d): vzorku %d, stani >= 1 s %d (posledni %d ms), max %d ms (sada %d, za REC %d, t %d), bez adresy %d",
+    r += snprintf(b + r, n - r, " | LVG2 display liveness (log-only, lever %d): samples %d, stalls >= 1 s %d (last %d ms), max %d ms (set %d, in REC %d, t %d), no address %d",
                   (int)lvg2_on, (int)lvg2_n, (int)lvg2_ge1s, (int)lvg2_last_ms, (int)lvg2_max, (int)lvg2_last_w, (int)lvg2_last_rec, (int)lvg2_last_t, (int)lvg2_noaddr);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | zdroje BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d odm %d/%d/%d/%d/%d/%d/%d",
+    r += snprintf(b + r, n - r, " | src BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d ref %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat v x5 (X0 / 3.5K, 12/10 b za REC): tabulek videno %d nahrazeno %d slotu %d druh %d znovu %d | x1 nahrazeno %d spatne %d",
+    r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FACE1 obraz lvface v x5: nastaveno %d vraceno %d ROM nesedi %d rozmer neznamy %d | posledni develop %dx%d radek %x / %x",
+    r += snprintf(b + r, n - r, " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x",
                   (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | ZB3 brana x1 (paka zb_gate %d, lvg_stress %d): volani %d pouzita %d ok %d strop %d preruseno %d adresy nesedi %d (maska %x) | posledni %d ms vysledek %d max %d ms | stres videno %d zruseno %d | bounce %d timeoutu %d posledni x5 %d/%d ms x1 %d/%d ms",
+    r += snprintf(b + r, n - r, " | ZB3 gate x1 (lever zb_gate %d, lvg_stress %d): calls %d used %d ok %d cap %d aborted %d addr mismatch %d (mask %x) | last %d ms result %d max %d ms | stress seen %d cancelled %d | bounce %d timeouts %d last x5 %d/%d ms x1 %d/%d ms",
                   (int)lvfix_zb_gate, (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],
                   (unsigned)lvfix_zb[ZB_ADR], (int)lvfix_zb[ZB_GW], (int)lvfix_zb[ZB_GR], (int)lvfix_zb[ZB_GMAX], (int)lvfix_zb[ZB_SSEEN], (int)lvfix_zb[ZB_SSUB],
                   (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);   /* 20 conversions = 20 arguments */
@@ -6221,7 +6221,7 @@ static void fx5_step(uint32_t now)
     fx5_n++;
     if (fx5_n <= 20u && fio_ok()) {
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-        if (f) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX5 oprava #%d maska %x (1=08B64 2=37AD0 4=08B6C 8=2E03C 16=08184) 8184 bylo %x | fz %d full/s %d\n",
+        if (f) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX5 fix #%d mask %x (1=08B64 2=37AD0 4=08B6C 8=2E03C 16=08184) 8184 was %x | fz %d full/s %d\n",
                                                (int)now, (int)fx5_n, (unsigned)bad, (unsigned)v84, (int)wd_frozen, (int)dv_s_full);
                  FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
     }
@@ -6370,14 +6370,14 @@ static void fx17_write(uint32_t now)
     if (!fx17_have || fx17_done || (int32_t)(now - fx17_wt) < 0 || !lv || ml_shutdown_requested || !fio_ok()) return;
     fx17_done = 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[520]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | maska %x | vetve LCD %d platno %d hdmi %d | +28 konfig %x +2C spusteno %x | mi %x | radek +CC %d +D0 %d | out %dx%d | hacek vypinace %d"
-        " | FX62 fit %d te2 %d lcd_out %d | 11588 %x 11590 %x 11308 %x 11314 %x 112C8 %x 110C0 %x | hacek FX59 slurp %d\n",
-        (int)now, fx17_st[0] ? "ZASEK" : "ZDRAVY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5], (unsigned)fx17_st[6],
+    char b[520]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | mask %x | branch LCD %d canvas %d hdmi %d | +28 config %x +2C started %x | mi %x | row +CC %d +D0 %d | out %dx%d | power hook %d"
+        " | FX62 fit %d te2 %d lcd_out %d | 11588 %x 11590 %x 11308 %x 11314 %x 112C8 %x 110C0 %x | hook FX59 slurp %d\n",
+        (int)now, fx17_st[0] ? "STALLED" : "HEALTHY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5], (unsigned)fx17_st[6],
         (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11], fx_pwr_ret,
         fit169, te2_geo, (int)lcd_out, (unsigned)MEM(0xC0F11588u), (unsigned)MEM(0xC0F11590u), (unsigned)MEM(0xC0F11308u), (unsigned)MEM(0xC0F11314u),
         (unsigned)MEM(0xC0F112C8u), (unsigned)MEM(0xC0F110C0u), slr_ret);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-    n += snprintf(b + n, sizeof(b) - n, "FX76 pamet: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory()); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    n += snprintf(b + n, sizeof(b) - n, "FX76 mem: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory()); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 /* FX8 LAD (ladder): after a 1x1 player session LV returns to 1x3, the patch is applied again and ch5 stalls 2 s (measured 3/3)
  * => the safety => sticky fx8_off => every later 1x3 without the patch = wrongly composed image, and ERR70 after power-off.
@@ -6420,11 +6420,11 @@ static void fx8_step(uint32_t now)
         const uint32_t p = MEM(0xC0F04508u);
         if (fx8_offt) {   /* bounce result: 1 s to start up, then ch5 5 changes = solved / FX8_OFFN ticks still = not / otherwise no result after FX8_OK2_MS */
             if ((int32_t)(now - fx8_offt) < 1000) { lp = p; same = 0; mv = 0; return; }
-            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "bez vysledku (menu / REC / strop)", p); fx8_offt = 0u; same = 0; return; }
+            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "no result (menu / REC / cap)", p); fx8_offt = 0u; same = 0; return; }
             if (p == lp) same++; else { same = 0; mv++; }
             lp = p;
-            if (mv >= 5u) { lvfix_tev[LT_OFF_OK]++; lad_off_log(now, "VYRESENO: ch5 po bounce bezi", p); fx8_offt = 0u; same = 0; }
-            else if (same >= FX8_OFFN) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "NEVYRESENO: ch5 po bounce stoji", p); fx8_offt = 0u; same = 0; }
+            if (mv >= 5u) { lvfix_tev[LT_OFF_OK]++; lad_off_log(now, "SOLVED: ch5 runs post-bounce", p); fx8_offt = 0u; same = 0; }
+            else if (same >= FX8_OFFN) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "UNSOLVED: ch5 stuck post-bounce", p); fx8_offt = 0u; same = 0; }
             return;
         }
         if (fx40_n != fx8_offw && now - fx40_t < FX8_OFFWIN_MS && ok) {
@@ -6432,10 +6432,10 @@ static void fx8_step(uint32_t now)
             lp = p;
             if (same >= FX8_OFFN && !lvg_gate(LVG_OFF, now)) same = 0;   /* reinit budget exhausted => wait another ~1.4 s (the FX8_OFFWIN_MS window keeps running) */
             if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++; fx8_offr = 0u; lvfix_tev[LT_OFF]++;
-                lad_off_log(now, "ch5 stoji po vypnuti patche => lv_bounce", p);
+                lad_off_log(now, "ch5 stuck after patch off => lv_bounce", p);
                 fx8_offr = (uint32_t)lvg_bounce(LVG_OFF, fx40_n, 1);
                 if (fx8_offr) fx8_offt = (uint32_t)get_ms_clock() | 1u;
-                else { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "bounce NEPROVEDEN", p); } }
+                else { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "bounce NOT DONE", p); } }
         } else same = 0;
         return;
     }
@@ -6451,12 +6451,12 @@ static void fx8_step(uint32_t now)
     uint32_t p = MEM(0xC0F04508u);
     if (p == lp) same++; else same = 0;
     lp = p;
-    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) { fx8_ok2++; lvfix_tev[LT_LAD_OK]++; fx8_lad_log(now, "VYRESENO: po bounce s patchem bez zaseku", p); fx8_st = 0u; }   /* LAD: FX8_OK2_MS without a new stall */
+    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) { fx8_ok2++; lvfix_tev[LT_LAD_OK]++; fx8_lad_log(now, "SOLVED: no stall after patched bounce", p); fx8_st = 0u; }   /* LAD: FX8_OK2_MS without a new stall */
     if (same < 10u) return;
     same = 0;
     if (ps.on) {   /* player session: the player holds the display, ch5 may stand still; a fallback here made fx8_off stick => only log */
         fx8_psn++;
-        if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 pojistka v prehravaci potlacena #%d (ch5 %x stoji 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+        if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 fallback in player suppressed #%d (ch5 %x stuck 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
         return;
     }
     if (!lvg_gate(LVG_LAD, now)) return;   /* another source reinitialized < 5 s ago / per-minute cap => change nothing, next check after 2 s of stall */
@@ -6466,10 +6466,10 @@ static void fx8_step(uint32_t now)
             fx8_st = 2u; fx8_t = now; fx8_nb++; lvfix_tev[LT_LAD]++;
             if (fx17_done && !fx17s_done) { fx17s_done = 1u; fx17_have = 0; fx17_done = 0; }   /* fx17 snapshot once also for a stall (the healthy 15 s snapshot after boot used it up) */
             if (!fx17_have) fx17_snap(now, 1);
-            fx8_lad_log(now, "ch5 stoji 2 s ⇒ lv_bounce S PATCHEM", p);
+            fx8_lad_log(now, "ch5 stuck 2 s ⇒ lv_bounce + PATCH", p);
             lvg_bounce(LVG_LAD, 1, 0); return;
         }
-        fx8_lad_log(now, fx8_st == 2u ? "zasek i po bounce s patchem ⇒ stara pojistka" : "strop bounce ⇒ stara pojistka", p);
+        fx8_lad_log(now, fx8_st == 2u ? "stall after patched bounce ⇒ old fallback" : "bounce cap ⇒ old fallback", p);
         fx8_fb++;
     }
     fx8_st = 0u;
@@ -6482,7 +6482,7 @@ static void fx8_step(uint32_t now)
         te2_w(te2s_rw[i] + 0x30u, te2s_w[i][10]); te2_w(te2s_rw[i] + 0x38u, te2s_w[i][11]); te2_w(te2s_rw[i] + 0x3Cu, te2s_w[i][12]); }   /* H decimation/fraction back (otherwise the fallback leaves a "mixer" image with 90/119) */
     for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0xD0u, te2s_w[i][13]);   /* canvas topology back (otherwise a canvas without crop triggers nothing) */   /* do NOT revert te2 (without the patch the crop fields are unused; restoring native rows + an immediate bounce = scrambled image) */
     h2_fix();   /* h2_fix: canvas ratios for the restored LCD H fields */
-    if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+    if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 FALLBACK: ch5 %x stuck 2 s ⇒ patch off, te2 back, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     lvg_bounce(LVG_LAD, 2, 0);
 }
 static volatile int bs_active; static int rr_busy(uint32_t now);   /* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
@@ -6565,13 +6565,13 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
     wd_clr = 0;
     if (++wd_badrun < 2u) return;                              /* deviation in 2 checks = 0.4 s */
     if (!wd_inc) { wd_inc = 1; wd_why = why; wd_why_reg = wr; lvfix_tev[LT_LVG_DET]++;
-        if (lvfix_tev[LT_LVG_DET] <= 24u) lvg_log(now, LVG_WD, (why << 24) | (wr & 0xFFFFFFu), eff == 1 ? "DETEKCE Log-only bez zasahu (duvod>>24: 2 reg 3 develop 4 stoji)" : "DETEKCE (duvod>>24: 2 reg 3 develop 4 stoji)"); }
+        if (lvfix_tev[LT_LVG_DET] <= 24u) lvg_log(now, LVG_WD, (why << 24) | (wr & 0xFFFFFFu), eff == 1 ? "DETECT Log-only, no action (why>>24: 2 reg 3 develop 4 stuck)" : "DETECT (why>>24: 2 reg 3 develop 4 stuck)"); }
     if (eff == 1) return;                                      /* Log-only (debug kit): measure only */
     /* HOLD: 2 reinits in a row without recovery (BOOT, PLAY and WD) => the reinit does not fix the state => only log until FIRE recovers
      * by itself (stable learning 3 s, wd_have). Measured: repeated reinits (15, none ok) gave flicker + a pink image. The counter is
      * INDEPENDENT of the LV session (an LV restart from the player does not reset it). */
-    if (lvg_fail_run >= 2u) { if (!lvg_held) { lvg_held = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "HOLD: 2 reinity po sobe bez uzdraveni - hlidac dal jen loguje (do stabilniho stavu)"); } return; }
-    if (wd_lvn >= LVG_WD_MAX) { if (!wd_gave) { wd_gave = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "GIVEUP: strop hlidace na LV sezeni (dal nic do zmeny rezimu)"); } return; }
+    if (lvg_fail_run >= 2u) { if (!lvg_held) { lvg_held = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "HOLD: 2 reinits in a row without recovery - guard only logs (until stable)"); } return; }
+    if (wd_lvn >= LVG_WD_MAX) { if (!wd_gave) { wd_gave = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "GIVEUP: guard cap per LV session (idle until mode change)"); } return; }
     if (lvg_bounce(LVG_WD, (why << 24) | (wr & 0xFFFFFFu), 0)) { wd_n++; wd_lvn++; wd_inc = 0; }   /* budget (5 s since any reinit) is checked by the arbiter */
 }
 /* === LOADING SCREEN AFTER POWER-ON + FIRE START CHECK ===
@@ -6849,7 +6849,7 @@ static void bootscr_step(uint32_t now)
     if (!bs_on) { bs_active = 0; return; }
     if (bs_closing) { if (now - bs_close_t >= 150u) bs_end(); return; }
     if (!bs_t0) bs_t0 = now ? now : 1u;
-    if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("STROP 15 s"); bs_end(); return; }   /* alternate page: no time cap until a key */   /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
+    if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("CAP 15 s"); bs_end(); return; }   /* alternate page: no time cap until a key */   /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
     if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_end(); return; }   /* photo mode without LV / Canon playback: do not block */
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
@@ -6860,7 +6860,7 @@ static void bootscr_step(uint32_t now)
     if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* first erase the text, end only after 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u && lvg_gate(LVG_BOOT, now)) {   /* budget before the log (deferred => again in 1 s, without a repeated line) */
-        bs_regs_log(fh ? (bs_fix_n ? "NEZDRAVY HDMI - 2. reinit" : "NEZDRAVY HDMI - reinit") : (bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit"));
+        bs_regs_log(fh ? (bs_fix_n ? "UNHEALTHY HDMI - 2. reinit" : "UNHEALTHY HDMI - reinit") : (bs_fix_n ? "UNHEALTHY - 2. reinit" : "UNHEALTHY - reinit"));
         if (fh) bs_hdmi_n++;
         /* reinit without zoom - Pause/Resume LV (while paused LV is black under our screen); display_off gave worse flicker.
          * 2nd attempt via lv_bounce (zoom), in case Pause/Resume did not turn FIRE on. */
@@ -7541,8 +7541,8 @@ static uint32_t pf_take(uint16_t *out)
 typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; const uint32_t *xl; } ser_var_t;   /* xreg/xval: one extra register; xl = {reg,val}...,0 */
 #define R7C_P43 ((16u + 486u) << 16 | 16u)
 #define R70_T1  0x08E701E6u
-static const ser_var_t ser_TB1 = { "TB1 IN-A z portu 2", SV_NO_870 | SV_EXT_SRC | SV_TB, 48u, R70_T1, R7C_P43, 0, 0, 0 };
-static char ser_stat[48] = "neaktivni";
+static const ser_var_t ser_TB1 = { "TB1 IN-A from port 2", SV_NO_870 | SV_EXT_SRC | SV_TB, 48u, R70_T1, R7C_P43, 0, 0, 0 };
+static char ser_stat[48] = "inactive";
 static char ser_ph[40] = ""; static volatile uint32_t ser_t_start = 0, ser_nv = 0;
 #define SER_PH(...) snprintf(ser_ph, sizeof(ser_ph), __VA_ARGS__)
 static volatile int sp_cl = 0;   /* player session with a client (the kit formats the summary lines) */
@@ -7619,7 +7619,7 @@ static struct { const ser_var_t *v; int have_src; uint32_t cf0, cs0, t_arm, tmo,
 static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing armed) */
 {
     ser_vi++;
-    snprintf(ser_stat, sizeof(ser_stat), "V%X/%d %s", (unsigned)ser_vi, (int)ser_nv, v->name); SER_PH("priprava");
+    snprintf(ser_stat, sizeof(ser_stat), "V%X/%d %s", (unsigned)ser_vi, (int)ser_nv, v->name); SER_PH("prepare");
     if (!ser_wait_lv(15000)) { DIAG_LOG(LVFIX_LOG_SP | (0 << 8), (uint32_t)v, 0, 0); return 0; }
     memset(jr_a, 0, sizeof(jr_a)); jr_n = 0; jr_full = 0;
     ser_fl = v->fl; ser_r38870 = v->r70; ser_r3887C = v->r7C; ser_xreg = v->xreg; ser_xval = v->xval; ser_xl = v->xl;
@@ -7646,7 +7646,7 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing arme
 static int ser_var_poll(uint32_t now)   /* 1 = finished */
 {
     const ser_var_t *v = svx.v;
-    SER_PH("test snimek %d/%d", (int)e3_done, (int)v->frames);
+    SER_PH("test frame %d/%d", (int)e3_done, (int)v->frames);
     if (!ps.on && !cap_have && e3_done >= v->frames / 2u && e3_left) ser_capture();
     if (ps.on && ps.quit && e3_left > 2u) e3_left = 2u;   /* end of playback => run 2 more frames, then the normal cleanup */
     if (e2_state == 3u && !e3_left) {   /* last frame done => 4 develop frames after the test (as in PLAY43) */
@@ -7669,7 +7669,7 @@ static void ser_var_end(void)
     /* verdict BEFORE e2_write (it clears the counters) */
     uint32_t n = d4_n < D4_N ? d4_n : D4_N;
     DIAG_LOG(LVFIX_LOG_SP | (4 << 8), 0, 0, 0);   /* kit: verdict snapshot (before e2_write / counter reset) */
-    SER_PH("zapis logu");
+    SER_PH("log write");
     if (ps.on) { e12_n = 0; e12_sub = 0; pf_have = 0; } else DIAG_EV(LVFIX_EV_E2W, 0);   /* player: no E2 log; the log is written by the kit */
     e2_state = 0; e2_arm = 0; e39_buf = 0; e6_bounce_req = 0; pf_have = 0;
     /* captured images (only now, outside the test) */
@@ -7684,7 +7684,7 @@ static void ser_var_end(void)
                       v->name, (unsigned)v->fl, (int)v->frames, (int)cap_fr, (int)cap_set, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v, (int)cap_vw, (int)cap_vp, (int)cap_vh);
         for (uint32_t i = 0; i < n && m < (int)sizeof(mb) - 64; i++) m += snprintf(mb + m, sizeof(mb) - m, "MB %d %x %x %x\n", (int)i, (unsigned)ser_mb[i][0], (unsigned)ser_mb[i][1], (unsigned)ser_mb[i][2]);
         ser_wfile("M.TXT", mb, m, 0, 0); m = 0;
-        m += snprintf(mb + m, sizeof(mb) - m, "JR (nase zapisy: reg posledni pocet T0stin) n=%d plne=%d\n", (int)jr_n, (int)jr_full);
+        m += snprintf(mb + m, sizeof(mb) - m, "JR (our writes: reg last count T0stin) n=%d full=%d\n", (int)jr_n, (int)jr_full);
         for (uint32_t h = 0; h < JR_N && m < (int)sizeof(mb) - 64; h++) if (jr_a[h]) {
             int i = ot_find(jr_a[h]);
             if (i >= 0) m += snprintf(mb + m, sizeof(mb) - m, "JR %x %x %d %x%s\n", (unsigned)jr_a[h], (unsigned)jr_v[h], (int)jr_c[h], (unsigned)ot_base[i], jr_v[h] != ot_base[i] ? " !=" : "");
@@ -7698,7 +7698,7 @@ static void ser_var_end(void)
     ser_fl = 0; ser_xreg = 0; ser_xl = 0;
     if (ps.on && ps.shut) { ser_fl = 0; ser_xreg = 0; ser_xl = 0; return; }   /* power-off: no LV reinit */
     if (ps.on && cl && cl->release) cl->release();
-    SER_PH("reinit LV + kontrola");
+    SER_PH("reinit LV + check");
     const int nb = (ps.on && lvfix_nobnc) ? 1 : 0; lvfix_nobnc = 0; if (nb) fx298_nbn++;   /* player restarts right away => reinit here is not needed (CBR unregistered, e2 stopped, RAW off) */
     int b1 = nb ? 1 : ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* player: skip the 3.5 s check (LV was clean on the first attempt in 7/7 runs) */
     DIAG_LOG(LVFIX_LOG_SP | (6 << 8), (uint32_t)nb, (uint32_t)b1, 0);
@@ -7779,9 +7779,9 @@ static int x5a1_prep(char *t, int sz, const char *tag)
     int ok = g_raw && g_win && g_pad && g_st && x5_act() == x5a1_wt;   /* target width */
     x5a1_c4full = g_raw ? (uint32_t)i4.xb * ((uint32_t)i4.yb + 1u) : 0u;
     x5a1_xb = xb; x5a1_rows = rows; x5a1_y1 = y1; x5a1_y2 = y2; x5a1_rawb = rb; x5a1_stop = (q5 == 0xFF95FD6Cu && same) ? q5 : 0u;
-    snprintf(t, sz, "  %s a1 prep: 38024 %x (vstup %dx%d, radek %d B) | RAW %x %dx%d pitch %d ch4 xb %d yb %d | okno %d..%d x %d..%d 38070 %x | RD radku %d (rdw ? y2+35 : vstup+32) dy %d rtop %d | pad 80 %x 88 %x 90 %x 94 %x 801C %x | SSLT vystup %d p1 %x p2 %x | STOP x5 %x obsah=x1 %d | brana raw %d okno %d pad %d stav %d ⇒ %s\n",
+    snprintf(t, sz, "  %s a1 prep: 38024 %x (in %dx%d, row %d B) | RAW %x %dx%d pitch %d ch4 xb %d yb %d | win %d..%d x %d..%d 38070 %x | RD rows %d (rdw ? y2+35 : in+32) dy %d rtop %d | pad 80 %x 88 %x 90 %x 94 %x 801C %x | SSLT out %d p1 %x p2 %x | STOP x5 %x data=x1 %d | gate raw %d win %d pad %d state %d ⇒ %s\n",
              tag, (unsigned)i24, (int)win, (int)hin, (int)xb, (unsigned)rb, (int)rw, (int)rh, (int)rp, (int)i4.xb, (int)i4.yb, (int)x1, (int)x2, (int)y1, (int)y2, (unsigned)i70, (int)rows, 0, (int)x5a1_rtop,
-             (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (unsigned)r1c, (int)o18, (unsigned)p1, (unsigned)p2, (unsigned)q5, (int)same, g_raw, g_win, g_pad, g_st, ok ? "OK" : "NELZE");
+             (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (unsigned)r1c, (int)o18, (unsigned)p1, (unsigned)p2, (unsigned)q5, (int)same, g_raw, g_win, g_pad, g_st, ok ? "OK" : "NO");
     return ok;
 }
 /* === "a1 engine": product HW path for 3.3K full (a1) without the tester diagnostics ===
@@ -7800,7 +7800,7 @@ static void a1e_kill(void)   /* emergency (timer / did not start): routing away 
 static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 1 = armed (P1S: start in the next STOP x5); -1 no LV, -2 gate, -3 no RAW */
 {
     if (fx_pwr_ev || RECORDING || !lv || LV_PAUSED || lv_dispsize != 5 || x5_act() != x5a1_wt || a1e_on) {
-        snprintf(t, sz, "  %s a1e: LV neni pripraveno (pwr %d rec %d lv %d pauza %d ds %d x5_act %d on %d)\n", tag, (int)fx_pwr_ev, (int)RECORDING, (int)lv, (int)LV_PAUSED, (int)lv_dispsize, (int)x5_act(), (int)a1e_on);
+        snprintf(t, sz, "  %s a1e: LV not ready (pwr %d rec %d lv %d pause %d ds %d x5_act %d on %d)\n", tag, (int)fx_pwr_ev, (int)RECORDING, (int)lv, (int)LV_PAUSED, (int)lv_dispsize, (int)x5_act(), (int)a1e_on);
         a1e_fail++; return -1; }
     if (!x5a1_prep(t, sz, tag)) { a1e_fail++; return -2; }
     uint8_t *src = (uint8_t *)MEM(0x25F1Cu + 0x34u);   /* last live RAW frame (SV_LIVE) */
@@ -9616,7 +9616,7 @@ static unsigned int cam_dump_init(void)
         const char *mn = module_get_name(m);
         if (mn && !strcmp(mn, "cam_dump")) { lvfix_blocked = 1; break; }
     }
-    if (lvfix_blocked) { printf("lvfix: cam_dump nacten => lvfix NEAKTIVNI\n"); return 0; }
+    if (lvfix_blocked) { printf("lvfix: cam_dump loaded => lvfix INACTIVE\n"); return 0; }
     r1_set((uint32_t)get_ms_clock());   /* r1_set right at load, before ctl_task (if the EEKO image is not there yet, rl_task completes it) */
     vbr_alloc();      /* memory at module load, NOT while LV runs */
     t_init = (uint32_t)get_ms_clock();
@@ -9641,7 +9641,7 @@ static unsigned int cam_dump_init(void)
     e2_ret = 0;   /* ROM hook E2 not installed (it had no effect at runtime); triggered through the engio hook (C0F42000 = 1) */
     /* 0xFF290F9C, not F98: crop_rec hooks F98, a collision would break the 1x3 preset. */
     rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,
-                                  "cam_dump ROV: kdo commituje rovinu (pair-list)");
+                                  "lvfix ROV: who commits the plane (pair-list)");
     /* SetEDmac (RAM copy); the original instruction is read, not hard-coded */
     sed_orig = (uint32_t)MEM(SED_ADDR);
     sed_ret  = patch_hook_function(SED_ADDR, sed_orig, &sed_hook,
@@ -9651,7 +9651,7 @@ static unsigned int cam_dump_init(void)
      * Always installed (even with ssd_run == 0): the gate is a runtime variable, not a #define (that would change the code generation). */
     x5j_ret = patch_hook_function(0xFF34310Cu, 0xE92D4070u, &x5_job_hook_w, "lvfix: 3.3K develop tiles");   /* passive when not tiling */
     ssd_ret = patch_hook_function(SSD_HOOK_ADDR, SSD_HOOK_ORIG, &ssd_hook,
-                                  "cam_dump SSD: develop deskriptor 0x1F0 @obj+8");
+                                  "lvfix SSD: develop descriptor 0x1F0 @obj+8");
 
     /* pyramid hooks (pya_*): read and write side */
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "lvfix: pyramid read");
@@ -9695,7 +9695,7 @@ static int diag_inject(int kind, uint32_t ms)
 {
     if (kind != LVFIX_INJ_D1 || !ms || ms > 10000u || lvfix_blocked || fx_pwr_ev || !wd_have) return -1;
     const uint32_t now = (uint32_t)get_ms_clock();
-    wd_inj_until = (now + ms) | 1u; wd_test_n++; lvg_log(now, LVG_TEST, 1, "TEST: injekce D1 na 3 s");
+    wd_inj_until = (now + ms) | 1u; wd_test_n++; lvg_log(now, LVG_TEST, 1, "TEST: inject D1 for 3 s");
     return 0;
 }
 static const struct lvfix_tel lvfix_tel_v3 = {   /* telemetry exports */
