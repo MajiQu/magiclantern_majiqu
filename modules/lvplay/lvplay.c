@@ -127,7 +127,7 @@ static const struct lv_geo * volatile lg = &lg_13;
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
 /* -- clip list on CF (dynamic, capacity doubles, ~330 B per clip) -- */
-typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */
 #define SER_MLV_N 4096   /* safety limit only */
 static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = all .MLV files on the card */
 static int ser_mlv_grow(void)   /* capacity x2 (from 64); out of memory => 0 and the list keeps the newest clips */
@@ -158,7 +158,7 @@ static void ser_mlv_scan(void)
             else { for (int i = 0; i < ser_nmlv; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
             if (slot < 0) continue;
             snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
-            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0;
+            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0; ser_mlv[slot].inf_diso = 0;
         } while (FIO_FindNextEx(e, &ff) == 0);
         FIO_FindClose(e);
     } while (FIO_FindNextEx(d, &fd) == 0);
@@ -475,6 +475,9 @@ static int pl_head(ser_mlv_t *m)
     m->vcls = pl_inf.vcls;
     m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)(pl_inf.bpp == 14u ? 14u - pl_push_of(pl_inf.black, pl_inf.white) : pl_inf.bpp);   /* gallery info; real bit depth (crop_rec Bit depth / lossless 12-8 bit = RAWI 14 + lower white: 8 bit 2250 => 14 - 6) */
     m->inf_y = pl_inf.y; m->inf_mo = (uint8_t)pl_inf.mo; m->inf_d = (uint8_t)pl_inf.d; m->inf_h = (uint8_t)pl_inf.h; m->inf_mi = (uint8_t)pl_inf.mi; m->inf_ok = 1;
+    /* DI1 (27.11.): Dual ISO = DISO block with dualMode != 0 (dual_iso.mo queues it in PREPARING, mlv_lite writes it with the header blocks [M P00SUM fx765 "DISO 1 6"]),
+     * EXCEPT an absolute Recovery ISO equal to the Canon ISO (index 0..6 = ISO 100..6400; old clips before REL1: no effect, e.g. fx745 "DISO 1 4" @ ISO 1600) */
+    m->inf_diso = !pl_inf.diso ? 1u : (pl_inf.disov >= 0 && pl_inf.disov <= 6 && pl_inf.iso == (100u << pl_inf.disov)) ? 1u : 2u;
     return 1;
 }
 /* ML printf has no %-Ns / %-Nd alignment (prints "-14s" literally) => pad with spaces here */
@@ -1485,6 +1488,11 @@ static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx,
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
 #define GAL_MAG_BIG   0x48544C50u   /* "PLTH": change the magic whenever the thumbnail content changes, so old .THM files are regenerated once */
 #define GAL_MAG_SMALL 0x4A544C50u   /* "PLTJ" (small grid .TH3), changed together with GAL_MAG_BIG */
+/* header word h[5]: bit 0 invalid preview, bits 8-12 bit depth, 16-31 RAW width; DI1 (27.11.): bit 14 = Dual ISO info present, bit 13 = Dual ISO clip.
+ * Old caches have both 0 => unknown => the gallery reads the clip header once (like the bit depth); the magic stays (no regeneration of all previews). */
+#define GAL_DI_DUAL  0x2000u
+#define GAL_DI_KNOWN 0x4000u
+static uint32_t gal_dbits(const ser_mlv_t *m) { return m->inf_diso ? GAL_DI_KNOWN | (m->inf_diso == 2u ? GAL_DI_DUAL : 0u) : 0u; }
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* header of the last loaded .THM (cursor diagnostics) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, straight from the card); 1 OK, 2 invalid, 0 none */
@@ -1496,6 +1504,7 @@ static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, 
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
     if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
+    if (ok && !m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* DI1: old cache without the bits => the clip header is read in the gallery */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* 2 = cached, but invalid */
 }
@@ -1503,7 +1512,7 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path); FIO_CreateDirectory("ML/DATA");
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
+    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | gal_dbits(m) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
 static volatile uint32_t gal_ok_t = 0;   /* first gallery page drawn (time) => the cover may be revealed */
@@ -1533,6 +1542,7 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
     if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
+    if (ok && !m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* DI1: old cache without the bits => the clip header is read in the gallery */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;
 }
@@ -1555,7 +1565,7 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* pa
     sync_caches();
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0xE0FFu) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
+    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0x80FFu) | gal_dbits(m) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)small | 0x40000000u), GT3_SZ); FIO_CloseFile(f);
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp);
@@ -1776,7 +1786,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* from the decoder: draw / update th
     if (!pl_shut && !pl_quit && pl_mode == 1) {   /* bit depth for the top label: page cells without it (old .THM cache) => 1 header per pass */
         const int bp = gal_per(), b0 = pl_gal_sel / bp * bp;
         for (int i = b0; i < b0 + bp && i < n; i++) { ser_mlv_t *mb = &ser_mlv[i];
-            if (mb->inf_bpp || mb->inf_ok) continue;
+            if ((mb->inf_bpp && mb->inf_diso) || mb->inf_ok) continue;   /* DI1: also without the Dual ISO bits (old cache) */
             if (!pl_head(mb)) { mb->inf_ok = 2; } if (mb->inf_bpp) gal_cver++; return; }   /* gal_cver => labels again */
     }
     msleep(10);
@@ -3028,7 +3038,7 @@ static void pl_gal_badges_img(void)   /* tile labels (mode in the centre, resolu
         if (m->xr && m->yr) {
             int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
             snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : "3x3");   /* 1x1 clip: Crop mood preset size, or wider than 4096 (5.8K) */
-            snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
+            snprintf(rs, sizeof(rs), "%dx%d%s", (int)m->xr * sx, (int)m->yr, m->inf_diso == 2u ? " DI" : "");   /* DI1 (user 27.11.): Dual ISO next to the resolution (bottom has room in every grid) */
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
