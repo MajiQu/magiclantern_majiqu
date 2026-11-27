@@ -21,7 +21,7 @@ import sys
 import time
 import zipfile
 
-FORBIDDEN = {'lvdbg', 'lvtest', 'cam_dump', 'usbdbg', 'adtg_gui', 'bench', 'mlv_play'}
+FORBIDDEN = {'lvdbg', 'lvtest', 'cam_dump', 'usbdbg', 'adtg_gui', 'mlv_play'}   # bench is in the release since 27.11.2026 (off by default); adtg_gui: 1.77 MB module memory => ERR70
 
 
 def readelf(*args):
