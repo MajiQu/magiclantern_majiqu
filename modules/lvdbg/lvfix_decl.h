@@ -511,6 +511,11 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_C4N       10u   /* session frames without ch4 running at STOP before 7.4 fps Centre during REC is allowed */
 #define H4B_N 6u
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
+extern volatile int __attribute__((weak)) ui_hszoom;
+extern void set_lv_zoom(int zoom);
+extern int is_manual_focus(void);
+extern int liveview_display_idle(void);
+#define HZ_MS 400u
 #define HF_N 2080u
 #define HF_SL 4u   /* measured: bad 6076/6486 = Canon reads the table from more than 2 addresses => key by CONTENT (signature), 4 slots */
 #define HF_N5 3744u

@@ -9322,14 +9322,14 @@ extern void set_lv_zoom(int zoom);      /* core shoot.h */
 extern int is_manual_focus(void);       /* core focus.h */
 extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
-static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0;   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us */
+static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0;   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us; hz_ndrop = request given up (kit log HZ1) */
 static void hz_step(uint32_t now)
 {
     const int hs = get_halfshutter_pressed() ? 1 : 0;
     if (hz_mode) {   /* our zoom: back on release; wait for a request still in progress (up to 3 s), then give up */
         if (hs) return;
-        if (!lv || RECORDING) { hz_mode = 0; return; }
-        if (lv_dispsize != 10) { if (now - hz_t > 3000u) hz_mode = 0; return; }
+        if (!lv || RECORDING) { hz_mode = 0; hz_ndrop++; return; }
+        if (lv_dispsize != 10) { if (now - hz_t > 3000u) { hz_mode = 0; hz_ndrop++; } return; }
         if (hz_mode == 1u) set_lv_zoom(1);
         else if (&crop_zm && crop_zm && &crop_zm_xreq) { a1t_zb = 1; a1t_zb_t0 = now; crop_zm_xreq = 1; }
         hz_mode = 0; hz_nback++;

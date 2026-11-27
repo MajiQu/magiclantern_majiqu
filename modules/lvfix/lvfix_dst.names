@@ -514,6 +514,12 @@ hw_checks
 hw_hdmi
 hw_now
 hw_set
+hz_mode
+hz_n1
+hz_n5
+hz_nback
+hz_ndrop
+hz_t
 intro_t0
 intro_t2
 jas_g

@@ -2224,12 +2224,31 @@ static void lvg_log_k(uint32_t now, int src, uint32_t why, const char *what); st
 static void lad_off_log_k(uint32_t now, const char *what, uint32_t p); static void fx8_lad_log_k(uint32_t now, const char *what, uint32_t p); static void o4l_log_k(uint32_t now, uint32_t end);
 static void a1a_log_on_k(uint32_t now); static void bs_ref_save_k(void); static void r1_log_k(uint32_t now); static void lck_log_k(uint32_t now); static void fx8_eeko_log_k(uint32_t now); static void ky_log_k(const char *why, uint32_t now); static void ky_flush_k(void); static void ky_cfg_log_k(uint32_t now);
 static void og2_log_stop_k(uint32_t now, uint32_t kill); static void og2_log_nelze_k(uint32_t now, int cpi, int raw); static void og2_log_snelze_k(uint32_t now, uint32_t k, int r); static void og2_log_on_k(uint32_t now);
+static void hz1_log_k(uint32_t now)   /* HZ1 (FX779): pulstisk = 10x — 1 radek ~1,5 s po kazdem navratu a pri zahozeni pozadavku (max 24 na zapnuti) */
+{
+    static uint32_t e0, b0, d0, kind, t10, tb, nl;
+    const uint32_t ne = hz_n1 + hz_n5;
+    if (ne != e0) { e0 = ne; kind = hz_mode; t10 = 0; }   /* novy vstup do 10x */
+    if (hz_mode && !t10 && lv_dispsize == 10) t10 = now - hz_t + 1u;   /* + 1: 0 = 10x jeste nevideno */
+    if (hz_nback != b0) { b0 = hz_nback; tb = now | 1u; }
+    const int drop = (hz_ndrop != d0);
+    if (drop) d0 = hz_ndrop;
+    if (!drop && !(tb && now - tb >= 1500u)) return;
+    if (!drop) tb = 0;
+    if (nl >= 24u) return;
+    nl++;
+    static char b[300];
+    snprintf(b, sizeof(b), "t=%d HZ1 pulstisk 10x %s #%d z %s: do 10x %d ms | %s: ds %d sada %d crop_zm %d cerno %d lv %d | z x1 %d z 1x1 %d navratu %d zahozeno %d\n",
+             (int)now, drop ? "ZAHOZENO" : "navrat", (int)ne, kind == 5u ? "1x1" : "x1", t10 ? (int)(t10 - 1u) : -1, drop ? "ted" : "1,5 s po navratu",
+             (int)lv_dispsize, (int)x5a1_wt, &crop_zm ? crop_zm : -1, (int)a1t_zb, lv ? 1 : 0, (int)hz_n1, (int)hz_n5, (int)hz_nback, (int)hz_ndrop);
+    a1a_put(b);
+}
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
     case LVFIX_EV_BOOTEND: bf_bootend(); break;
     case LVFIX_EV_OSD:     dbg_osd_step(now); break;
-    case LVFIX_EV_CON:     con_step(now); break;
+    case LVFIX_EV_CON:     con_step(now); hz1_log_k(now); break;   /* + HZ1 (FX779) */
     case LVFIX_EV_PLY:     ply_write(); break;
     case LVFIX_EV_E2DUMP:  e7_dsave(pf_base_mid, e7_t0); e10_psave(0x4B600000u, e7_t0); e10_psave(0x50700000u, e7_t0); e31_ssave(); break;
     case LVFIX_EV_E7V:     e7_vsave(e7_t0); break;
