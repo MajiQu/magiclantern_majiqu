@@ -4592,7 +4592,7 @@ static MENU_UPDATE_FUNC(cm_diso_update)   /* one item for dual ISO + line fix */
     cm_ui_diso = cm_diso_cur();
     MENU_SET_HELP("%s", dh[cm_ui_diso]);
     if (!cm_ui_diso) { MENU_SET_ICON(MNI_OFF, 0); return; }
-    MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
+    /* bez RINFO (user 27.11.: v Crop mood nepsat „active, 14-bit best“) */
     if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
     else if (!crop_diso_3x3 && cm_mode == 2) MENU_SET_WARNING(MENU_WARN_ADVICE, "3x3: stock Dual ISO (Prefs > Dual ISO 3x3 fix OFF).");
 }
