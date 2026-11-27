@@ -2245,7 +2245,7 @@ static void hz1_log_k(uint32_t now)   /* HZ1 (FX779/FX781): pulstisk = 10x — 1
     if (hz_nback != b0) { b0 = hz_nback; tb = now | 1u; }
     const int drop = (hz_ndrop != d0);
     if (drop) d0 = hz_ndrop;
-    if (!drop && !(tb && now - tb >= 1500u)) return;
+    if (!drop && !(tb && (int32_t)(now - tb) >= 1500)) return;   /* signed: tb = now | 1 (FX786: unsigned now - tb = -1 => logged at once) */
     if (!drop) tb = 0;
     if (nl >= 40u) return;
     nl++;
@@ -2261,7 +2261,7 @@ static void zc1_log_k(uint32_t now)   /* ZC1 (FX784): 1 radek na prechod zoomu v
     if (zc_n != n0) { n0 = zc_n; tp = now | 1u; }
     const int end = (zc_tend != e0);
     if (end) e0 = zc_tend;
-    if (!tp || !(end || now - tp > 4000u) || nl >= 30u) return;
+    if (!tp || !(end || (int32_t)(now - tp) > 4000) || nl >= 30u) return;   /* signed (tp = now | 1) */
     tp = 0; nl++;
     static char b[300];
     const int dn = &crop_zm_done ? crop_zm_done : 0;
