@@ -27,6 +27,7 @@ CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
 MODULES
  Loaded automatically: lvfix, crop_rec, mlv_lite, lvplay, ui, sd_uhs, mlv_snd, file_man, dual_iso, silent, ettr, focus_sq.
  Lua (lua.mo) is included but loads only when enabled (ML menu -> Modules, then restart); it needs about 220 kB of memory.
+ Benchmarks (bench.mo, card / memory speed tests in Debug -> Benchmarks) is included the same way: enable it in Modules, then restart.
 
 KNOWN LIMITATIONS
  - The Canon movie mode has to be set by hand (see INSTALL 3).

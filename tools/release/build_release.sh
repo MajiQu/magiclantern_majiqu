@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Build the complete release package for the Canon 5D Mark III (firmware 1.2.3) from this source tree:
-#   ML core (autoexec.bin + ML/modules/5D3_123.sym) + the 13 release modules + fonts/data/cropmarks/scripts,
+#   ML core (autoexec.bin + ML/modules/5D3_123.sym) + the 14 release modules + fonts/data/cropmarks/scripts,
 #   WITHOUT the development kit (lvdbg, lvtest). Output: <out>/<name>/ (card layout) + <out>/<name>.zip.
 #
 # Usual entry points (from the repository root):
@@ -10,7 +10,7 @@
 #   make release RELEASE_VERSION=1.0 RELEASE_OUT=/some/dir
 # Direct use:
 #   tools/release/build_release.sh [--version V] [--out DIR] [--prebuilt DIR] [--allow-dirty]
-#     --prebuilt DIR   do not compile; take autoexec.bin, 5D3_123.sym and the 13 .mo from DIR
+#     --prebuilt DIR   do not compile; take autoexec.bin, 5D3_123.sym and the 14 .mo from DIR
 #                      (e.g. the exact binaries that passed the camera test gate) and only check + package them;
 #                      DIR/BUILD_ID.txt and DIR/magiclantern.elf (written by a normal build) are used when present.
 #
@@ -41,8 +41,8 @@ NAME="${RELEASE_NAME:-THE_KING_IS_BACK}_v${VERSION}_5D3_123"
 # Release set. Build order matters: mlv_lite and silent both link silent/lossless.o
 # (same order as the upstream modules/Makefile.modules.default list).
 OURS=(lvfix crop_rec mlv_lite lvplay ui sd_uhs)
-UPSTREAM=(mlv_snd lua file_man dual_iso silent ettr focus_sq)
-BUILD_ORDER=(focus_sq mlv_lite mlv_snd dual_iso silent lua crop_rec file_man ettr sd_uhs lvfix lvplay ui)
+UPSTREAM=(mlv_snd lua file_man dual_iso silent ettr focus_sq bench)   # bench: a1ex, off by default (not in core_modules)
+BUILD_ORDER=(focus_sq mlv_lite mlv_snd dual_iso silent lua crop_rec file_man ettr bench sd_uhs lvfix lvplay ui)
 
 BUILD_ID=$(git -C "$TOP" describe --always --dirty --tags 2>/dev/null || echo unknown)
 if [ -n "$PREBUILT" ] && [ -f "$PREBUILT/BUILD_ID.txt" ]; then
