@@ -6583,7 +6583,7 @@ static CONFIG_INT("lvfix.bootscr", bs_on, 1);
 void PauseLiveView(void); int ResumeLiveView(void);
 extern int kib_global_draw_lv(int on) __attribute__((weak));   /* core (zebra.c): Global Draw in LV on/off, returns the previous value */
 static volatile int bs_gd_prev = 0;   /* Global Draw (bit 0) before the intro screen - restored in bs_end */
-static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
+static volatile int bs_active = 1, bs_closing = 0, bs_ended = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
 #define bs_regs_log(why) DIAG_LOG(LVFIX_LOG_BSREGS, (uint32_t)(why), 0, 0)   /* the log line is in the kit (bs_regs_log_k); the product only has the tap */
 #define bs_ref_save() DIAG_LOG(LVFIX_LOG_BSREF, 0, 0, 0)   /* the log line is in the kit (bs_ref_save_k); the product only has the tap */
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
@@ -6816,7 +6816,7 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
 }
 static void bs_end(void) {
     DIAG_EV(LVFIX_EV_BOOTEND, 0);   /* the CL6 / KIB / KONFIG / BE log lines are in the kit */
-    be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* restore Global Draw */ if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_remove(); bs_active = 0; bs_ended = 1; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* restore Global Draw */ if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 /* With HDMI (H2), after the 1st LV start at boot the HDMI path can STALL even when FIRE is healthy (measured: hook FF512C14 3 calls and
  * EDMAC0 canvas 1 change / 74 ticks from ~4 s until the reinit at 32 s; it did not recover by itself in 26 s) => the boot screen takes HDMI
  * into account: canvas H2 dead (in 1 s < 3 EDMAC0 end changes and < 5 hook calls) = unhealthy => the same reinit (Pause/Resume, max 2x).
@@ -6872,14 +6872,16 @@ static void bootscr_step(uint32_t now)
 /* The ML core creates ML/MODULES/LOADING.LCK at module load and deletes it only in module_shutdown at SHUT_REQ, which lvfix disables from
  * the power switch on (module_autoload_disabled = 1, nothing to the card after the power switch) => the lock stayed after every power-off;
  * without module.ignore_crashes = 1 (default 0) every 2nd start said "Camera was not shut down cleanly. Skipping module loading."
- * => delete it here once the start has finished (intro screen ended or is OFF) and at least LCK_MIN_MS after boot: a crash during start
- * still disables the modules at the next boot (the core protection stays).
+ * => delete it here once the start has finished: right when the intro screen ends (it ends only with a healthy LV, median 7.1 s,
+ * n 113), or LCK_MIN_MS after boot when the intro screen is OFF. A crash (or power-off) during the start still disables the modules at
+ * the next boot (the core protection stays). 27.11.: a fixed 10 s minimum left a ~3 s window with LV already visible (power-off there
+ * => "Camera was not shut down cleanly. Skipping module loading." on a clean install, 2 of 5 quick restarts).
  * Only via fio_ok (not during REC, not after the power switch); gate closed => again on the next tick. */
 #define LCK_MIN_MS 10000u
 static volatile int lck_done = 0, lck_ret = -99;   /* lck_ret = return of FIO_RemoveFile (0 = deleted, otherwise there was no lock) */
 static void lck_step(uint32_t now)
 {
-    if (lck_done || bs_active || now < LCK_MIN_MS || !fio_ok()) return;
+    if (lck_done || bs_active || (!bs_ended && now < LCK_MIN_MS) || !fio_ok()) return;   /* intro ended => now; intro OFF => after LCK_MIN_MS */
     lck_done = 1; lck_ret = FIO_RemoveFile(MODULE_PATH "LOADING.LCK");
     DIAG_LOG(LVFIX_LOG_MISC | (1 << 8), now, 0, 0);   /* LCK1 line (kit) */
 }
