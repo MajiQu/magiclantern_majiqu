@@ -1931,10 +1931,11 @@ static const uint32_t a1c_on = 1;   /* 1 = black cover of the live phase until a
 static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* episode, cap, counters, duration of the last cover */
 /* ZC1: zoom transition in 1x1 (magnifier full frame -> 5x, 10x -> full frame, half-shutter 10x). Measured FX783: the image froze and broke up
  * before the reconfiguration (a1 stops, crop_rec releases our set while LV still runs; the FX179 black of the LCD read did not trigger in
- * set 1643, 0 frames). The request is deferred: the key hook / hz_step only sets flags, a1c_tick (rl_task) puts up the black BMP cover
- * first and only then hands the request to crop_rec (and stops a1). The cover holds while a1t_zb (until crop_zm_done + 200 ms);
- * at its end in a native zoom redraw() brings Canon's zoom indicator back. zc_pend: 1 = 5x, 2 = 10x, 3 = 10x -> full frame. */
-static volatile uint32_t zc_pend = 0, zc_t0 = 0, zc_td = 0, zc_kind = 0, zc_n = 0, zc_cov = 0, zc_ep = 0, zc_tend = 0;
+ * set 1643, 0 frames); FX784: a plain black BMP cover was repainted 3-6x per transition (Canon redraws the BMP on a zoom change) => gaps.
+ * The request is deferred: the key hook / hz_step only sets flags, kryt_tick (rl_task) starts the KRYT2 cover KE_ZOOM (palette isolation,
+ * Canon gate closed, GD OFF, no text) and only then hands the request to crop_rec (and stops a1). The cover lifts on LV_COMPOSED of the
+ * target (native zoom: ds 5/10 stable + live; full frame: a1 live), only after crop_rec finished. zc_pend: 1 = 5x, 2 = 10x, 3 = 10x -> full. */
+static volatile uint32_t zc_pend = 0, zc_t0 = 0, zc_td = 0, zc_kind = 0, zc_n = 0, zc_cov = 0, zc_tend = 0;
 static inline void zc_req(uint32_t k) { a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock(); zc_t0 = a1t_zb_t0; zc_pend = k; }   /* flags only (key hook) */
 static void a1_ticks(void)   /* from rl_task (m0_tick): product ticks */
 {
@@ -8388,10 +8389,10 @@ static void a1a_tick(uint32_t now)
  * => >= 4.9 MB, ~3.4 MB free). Only in a1 mode (Full), not in REC / PREPARING, player (ps.on - lvplay draws), tester, FAULT;
  * the ML menu and boot screen are not covered (they cover themselves); nothing after the power switch; at most 5 s per episode
  * (a1 did not start => uncover, again only after a new LV / live a1). Switch a1c_on = 0 disables it. */
-static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the deferred zoom to crop_rec; cov 1 = our black is up, 2 = another cover, 0 = none */
+static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the deferred zoom to crop_rec; cov 1 = our KRYT2 cover is up, 2 = another cover, 0 = none */
 {
     const uint32_t k = zc_pend;
-    zc_pend = 0; zc_kind = k; zc_td = now; zc_cov = cov; zc_ep = (cov == 1u) ? 1u : 0u; zc_n++;
+    zc_pend = 0; zc_kind = k; zc_td = now; zc_cov = cov; zc_n++;
     if (k == 3u) { if (&crop_zm_xreq) crop_zm_xreq = 1; return; }
     if (&crop_zm_req) crop_zm_req = (int)k;
     a1a_tk = now | 1u; a1a_kreq = 1;
@@ -8399,35 +8400,27 @@ static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the defer
 }
 static void a1c_tick(uint32_t now)
 {
-    if (zc_pend && (fx_pwr_ev || FATAL_UP || gui_menu_shown() || RECORDING || !lv)) zc_pend = 0;   /* ZC1: drop a deferred zoom (no hand-over) */
     if (FATAL_UP) return;   /* a black cover would erase the fatal message text (the 4 check points include the centre) */
     if (fx_pwr_ev) { lvfix_a1cover = 0; return; }   /* nothing after the power switch, not even drawing */
     if (gui_menu_shown()) { a1c_t0 = 0; lvfix_a1cover = 0; return; }   /* the menu covers itself; the episode (and its limit) restarts after closing */
     const int lvrun = lv && !LV_PAUSED ? 1 : 0;
     const int a1live = (a1a_st == A1A_ON && e3_done >= 3u) ? 1 : 0;
     if (!lvrun || a1live) a1c_cap = 0;
-    const int want = (a1c_on && is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
-                      && !ps.on && !ps.ui_lock && a1a_st != A1A_FAULT && !a1live && !a1c_cap)   /* ui_lock = the black Loading screen of the player (xs) covers itself */
-                     || ((zc_pend || a1t_zb) && is_movie_mode() && lvrun && !RECORDING && !ps.on && !ps.ui_lock && !a1c_cap);   /* ZC1: zoom transition */
+    const int want = a1c_on && is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
+                     && !ps.on && !ps.ui_lock && a1a_st != A1A_FAULT && !a1live && !a1c_cap;   /* ui_lock = the black Loading screen of the player (xs) covers itself */
     if (want && !a1c_t0) { a1c_t0 = now ? now : 1u; a1c_n++; }
     if (want && (int32_t)(now - a1c_t0) > 5000) { a1c_cap = 1; a1c_ncap++; }   /* limit: a1 did not start */
     lvfix_a1cover = want && !a1c_cap;
     if (lvfix_a1cover) {
-        if (bs_active || ky_st) { if (zc_pend) zc_go(now, 2u); return; }   /* boot screen / transition cover (ky_st) cover themselves (the end of the cover goes straight to black) */
+        if (bs_active || ky_st) return;   /* boot screen / transition cover (ky_st) cover themselves (the end of the cover goes straight to black) */
         static const short px[4][2] = { { 4, 4 }, { 715, 475 }, { 360, 240 }, { 100, 300 } };
         int bad = 0; for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) a1c_rd++; }   /* on HDMI the whole BMP (bs_fill) */   /* as bs_draw: hidden buffer, then at once */
-        if (zc_pend) zc_go(now, 1u);   /* ZC1: the black is up => crop_rec may reconfigure */
         return;
     }
-    if (zc_pend) zc_go(now, 0u);   /* ZC1: no cover possible (cap) => hand over anyway */
     if (a1c_t0) {   /* end of the episode (a1 live / limit / REC / player / other mode) => uncover */
         a1c_last = now - a1c_t0; a1c_t0 = 0;
-        if (!bs_active && !ps.on && !ps.ui_lock && !RECORDING) {
-            bs_fill(COLOR_EMPTY); bars_burst(now);   /* on HDMI the whole BMP */
-            if (zc_ep && &crop_zm && crop_zm && !gui_menu_shown()) redraw();   /* ZC1: native zoom => Canon's zoom indicator (and ML overlays) again */
-        }
-        if (zc_ep) { zc_ep = 0; zc_tend = now; }
+        if (!bs_active && !ps.on && !ps.ui_lock && !RECORDING) { bs_fill(COLOR_EMPTY); bars_burst(now); }   /* on HDMI the whole BMP */
     }
 }
 

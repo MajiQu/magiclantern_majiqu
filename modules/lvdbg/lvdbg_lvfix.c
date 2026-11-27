@@ -40,8 +40,8 @@ static uint32_t a1a_nflog = 0, a1a_nlog = 0;   /* UK8: z rozdelene deklarace lvf
 static void a1a_put(const char *b);   /* radek do BOOTFIX (definice nize, presunuto z lvfix) */
 static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pri zbrojeni, doba, verdikt pred nulovanim citacu) */
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
-static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
-static const char *const ky_ktn[7] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG" };
+static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
+static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
 static char ky_lb[400];
 static volatile int ky_ln = 0;
 static volatile uint32_t ky_llost = 0;
@@ -2265,10 +2265,10 @@ static void zc1_log_k(uint32_t now)   /* ZC1 (FX784): 1 radek na prechod zoomu v
     tp = 0; nl++;
     static char b[300];
     const int dn = &crop_zm_done ? crop_zm_done : 0;
-    snprintf(b, sizeof(b), "t=%d ZC1 zoom %s #%d: predani crop_rec %d ms po klavese (%s) | crop_rec hotovo %d ms | odkryti %d ms | ds %d crop_zm %d a1 %d\n",
+    snprintf(b, sizeof(b), "t=%d ZC1 zoom %s #%d: predani crop_rec %d ms po klavese (%s) | crop_rec hotovo %d ms | odkryti %d ms | ds %d crop_zm %d a1 %d | KRYT2 prekresleni %d\n",
              (int)now, zc_kind == 1u ? "celek->5x" : zc_kind == 2u ? "celek->10x pulstisk" : "10x->celek", (int)zc_n, (int)(zc_td - zc_t0),
              zc_cov == 1u ? "pod krytem" : zc_cov == 2u ? "jiny kryt" : "BEZ krytu", dn ? (int)((uint32_t)dn - zc_t0) : -1,
-             end ? (int)(zc_tend - zc_t0) : -1, (int)lv_dispsize, &crop_zm ? crop_zm : -1, a1a_st == A1A_ON ? 1 : 0);
+             end ? (int)(zc_tend - zc_t0) : -1, (int)lv_dispsize, &crop_zm ? crop_zm : -1, a1a_st == A1A_ON ? 1 : 0, (int)ky_rd);
     hz1_put(b);
 }
 static void dbgk_ev(int ev, uint32_t now)
@@ -3439,7 +3439,7 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
 static void ky_cfg_log_k(uint32_t now)   /* kit: 1 radek KRYT2 konfig (KR1) po zapnuti */
 {
     if (!ky_cfg && (*lvdbg_lvd->fio_ok)()) { ky_cfg = 1;
-        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
+        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) ZOOM(1x1) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
                                             (int)now, (unsigned)(uint32_t)ky_sem);
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
 }

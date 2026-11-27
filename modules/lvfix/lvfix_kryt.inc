@@ -35,8 +35,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #define KY_W 0x1C   /* white cover text (index unused by Canon) */
 #define KY_G 0x1D   /* grey subtitle */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
-enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
+enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_N };   /* KE_ZOOM (ZC1): zoom transition in 1x1 - black only, no text */
+enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
 extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: session / Loading / mode switch by the player */
 static struct semaphore *ky_sem = 0;   /* palette: tick (rl_task) vs kryt_yield (lvplay task) */
 static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_fb = 0, ky_drawn = 0, ky_tgt = 0;
@@ -105,12 +105,13 @@ static int ky_bad(void)   /* flip (the other buffer without text is on screen) o
 }
 static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle, 0 = dots only; directly into the displayed BMP */
 {
-    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
+    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "" };   /* generic text for entering LV; "Saving clip" after REC */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK); const char *t = tx[ky_ke < KE_N ? ky_ke : 0];
     if (full) {   /* by design: smaller grey text in the middle saying what happens; loading icon at the bottom centre */
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
+    if (ky_ke == KE_ZOOM) { ky_ls = now; return; }   /* zoom (< 1 s): plain black, no text / spinner */
     BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* text + animated dots (without full only on a phase change) */
     BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* grey (the isolated palette has only KY_W/KY_G) */
     ky_ls = now;
@@ -118,6 +119,7 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle,
 static int ky_target(void)   /* target = applied Crop mood mode (lvfix_tgt13 / x5_act), not the momentary LV state */
 {
     if (!is_movie_mode()) return KT_LIVE;
+    if (ky_st && ky_ke == KE_ZOOM && &crop_zm && crop_zm) return KT_ZM;   /* native zoom from the 1x1 full frame */
     if (lvfix_tgt13()) return lvfix_on ? KT_C13 : KT_C13N;
     const uint32_t w = x5_act();
     if (w) return x5_full(w) ? KT_C11A : KT_C11N;
@@ -135,6 +137,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2;   /* first OG2 frame done (FAULT => do not block until the cap) */
+        case KT_ZM:   return lv_dispsize == 5 || lv_dispsize == 10;
         default:      return 1;
     }
 }
@@ -145,7 +148,8 @@ static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u :
 static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness and liveness times (only reads RAM / shamem) */
 {
     const uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), ds = (uint32_t)lv_dispsize;
-    const int base = lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !lb_ph && !RECORDING;
+    const int zbusy = ky_ke == KE_ZOOM && (zc_pend || !(&crop_zm_done && (int32_t)((uint32_t)crop_zm_done - ky_t0) >= 0));   /* ZC1: crop_rec has not finished the transition yet */
+    const int base = lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !lb_ph && !RECORDING && !zbusy;
     if (!base || r6 != ky_r6 || ds != ky_ds) { ky_stab = 0; ky_rdy_t = 0; ky_ziv = 0; ky_la = 0; }
     else if (ky_stab < 1000u) ky_stab++;
     ky_r6 = r6; ky_ds = ds;
@@ -199,6 +203,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = ha
         r[RRS_KT0] = ky_t0; r[RRS_KMS] = d ? d : 1u; r[RRS_KZIV] = ky_ziv_t ? ky_ziv_t - ky_t0 : 0u; r[RRS_KTOK] = ky_tok ? ky_tok - ky_t0 : 0u;
         r[RRS_KEND] = (uint32_t)(uint8_t)why[0]; r[RRS_KKEYS] = ky_keys; }
     ky_log(why, now); ky_gd = 0;
+    if (ky_ke == KE_ZOOM) zc_tend = now;   /* ZC1: end of the zoom cover (kit line ZC1) */
     if (!yield && !gui_menu_shown() && !lvfix_a1cover) redraw();   /* ML overlays + Canon GUI again (gate open); a1c keeps the black => no redraw (clrscr would erase it) */
 }
 /* export (lvplay weak): another screen owner starts - restore Canon's palette NOW (synchronously, under ky_sem), end the episode without drawing */
@@ -220,6 +225,12 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     lv_prev = lvn; pz_prev = pzn;
     static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
+    if (zc_pend) {   /* ZC1: zoom request from the key hook / hz_step - cover first, then crop_rec */
+        if (!lv || !is_movie_mode() || RECORDING || gui_menu_shown() || FATAL_UP) zc_pend = 0;   /* drop (no hand-over) */
+        else if (ky_st || ky_foreign()) zc_go(now, 2u);   /* already covered (another episode / another owner) */
+        else { ky_begin(KE_ZOOM, now); zc_go(now, ky_drawn ? 1u : 0u); }   /* ky_begin isolates + draws synchronously */
+        if (!ky_st) return;
+    }
     if (!ky_st) {
         if (!is_movie_mode() || RECORDING || gui_menu_shown() || ky_foreign()) return;
         if (e_rec) ky_begin(KE_REC, now);
