@@ -188,6 +188,10 @@ void _card_tweaks()
         
         /* if it reaches this point, the cards are OK */
         card_test_enabled = 0;
+        /* save it now: upstream saves it at shutdown, but this build writes nothing to the card after the power switch,
+         * so without this the card test ran again on every start until some other setting was saved (27.11.2026) */
+        extern int config_autosave;
+        if (config_autosave) config_save();
     }
 #endif
     
