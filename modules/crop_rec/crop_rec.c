@@ -63,14 +63,14 @@ static CONFIG_INT("crop.frameburst", frameburst, 0);
  * until STOPPED (black level in PREPARING and all recorded frames are dual as with stock); 1 = always dual (stock).
  * crop_diso_tb 1 = Timer B = 3 mod 4 (frame rows = TimerB+1 divisible by 4 => the 2+2 line pattern does not shift between
  * frames; Bilal 116abc38c, a1ex: 5D3 25p OK), only for presets that write Timer B themselves, not in Crop mood 1x1 (REC blocked).
- * Line fix is always on (26.11.: the "Stock" choice was removed; stock behaviour in 3x3 = Expo > Dual ISO > 3x3 fix OFF). */
+ * Line fix is always on (26.11.: the "Stock" choice was removed; stock behaviour in 3x3 = Expo > Dual ISO > 3x3 modes OFF). */
 static CONFIG_INT("crop.diso_lv", crop_diso_lv, 0);   /* read by the debug kit via crop_get_diag */
 static const int crop_diso_tb = 1;   /* constant (the old config key crop.diso_tb is ignored) */
 static volatile int crop_diso_seen = 0, crop_diso_c0 = -1, crop_diso_prep = 0, crop_diso_prep_t = 0;   /* seen = the last CMOS[0] has iso1 != iso2 and flag 3 (dual_iso active) */
 static volatile int crop_diso_n1 = 0, crop_diso_nd = 0, crop_diso_nk = 0, crop_diso_tbn = 0, crop_diso_tbv = 0;   /* counters: lists with a single ISO (preview), dual (REC), recovery ISO restored after isoauto/isoclimb; Timer B adjusted + last value */
 extern volatile int crop_cm_norec;   /* defined at cm_sync */
 /* Crop mood 3x3 / OFF (crop_rec without a preset => no hooks): with Dual ISO enabled only the CMOS hook (CMOS[0] single ISO
- * outside recording) and the ENGIO hook (native Timer B = 3 mod 4) are installed, not ADTG. crop_diso_3x3 (Expo > Dual ISO > 3x3 fix):
+ * outside recording) and the ENGIO hook (native Timer B = 3 mod 4) are installed, not ADTG. crop_diso_3x3 (Expo > Dual ISO > 3x3 modes):
  * 1 = yes (default), 0 = stock behaviour (stock dual ISO, striped preview, native Timer B). patch_active 2 = only these 2 hooks;
  * switching it in LV is picked up by the polling (update_patch, like Dual ISO on/off). */
 static CONFIG_INT("crop.diso_3x3", crop_diso_3x3, 1);   /* reported to the kit log via crop_get_diag */
@@ -2854,7 +2854,7 @@ static int patch_active = 0;   /* 0 no hook, 1 preset, 2 dual ISO only, 3 engio 
 
 static int crop_diso_hk(void)   /* hooks only for dual ISO (preset OFF = Crop mood 3x3 / OFF) */
 {
-    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled();   /* 3x3 fix OFF (Prefs) = stock (no hook) */
+    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled();   /* Expo > Dual ISO > 3x3 modes = Standard => stock (no hook) */
 }
 static volatile int up_busy = 0, up_t = 0;   /* update_patch is running (PropMgr / polling) + time of its last run */
 static void update_patch_body(void);
@@ -4173,7 +4173,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         const cm_fr_t * r = cm_fr_req();
         if (r->cp7 && !CM_T2FR) {   /* v1.0: original 720p preset */
             MENU_SET_VALUE("%dp %sfps 3x3", r->h7, r->lbl);   /* recording 1920 x h7 (labelled as e.g. 960p); Canon 720p is only the mode (help) */
-            MENU_SET_HELP("1920x%d (%s), %d.%03d fps, original crop_rec preset (Canon 720p).", r->h7, r->h7 == 1080 ? "16:9" : r->h7 == 960 ? "2:1" : r->h7 == 800 ? "2.40:1" : "1.85:1", r->fps1k / 1000, r->fps1k % 1000);
+            MENU_SET_HELP("1920x%d (%s), %d.%03d fps, original preset (Canon 720p).", r->h7, r->h7 == 1080 ? "16:9" : r->h7 == 960 ? "2:1" : r->h7 == 800 ? "2.40:1" : "1.85:1", r->fps1k / 1000, r->fps1k % 1000);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 720p 50/60 - now native video.", r->lbl);
             return;
         }
@@ -4247,7 +4247,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)
     if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout at %s fps (own timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
     if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the preset list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -4260,7 +4260,7 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     if (cm_nar < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout at %s fps (own timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
     if (cm_p13_idx() < 0) MENU_SET_VALUE("%s", cm_arn[cm_ari()]);
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -4443,12 +4443,12 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
         if (r->cp7) {   /* v1.0: original 720p preset */
-            MENU_SET_HELP("%s fps (%d.%03d): original crop_rec preset, 1920x%d, Canon 720p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h7);
+            MENU_SET_HELP("%s fps (%d.%03d): original preset, 1920x%d, Canon 720p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h7);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 720p 50/60 - now native video.", r->lbl);
             return;
         }
         if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
-        else MENU_SET_HELP("23.976 fps: native Canon 1080p (no crop_rec).");
+        else MENU_SET_HELP("23.976 fps: native Canon 1080p.");
         if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Frame rates need Canon 1080p 23.976 - now native video.");
         return;
     }
@@ -4559,7 +4559,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; 0 without the module) - declared at the top.
- * One Crop mood item "Dual ISO" (26.11.: 3 choices, "Stock" removed; stock 3x3 = Expo > Dual ISO > 3x3 fix OFF):
+ * One Crop mood item "Dual ISO" (26.11.: 3 choices, "Stock" removed; stock 3x3 = Expo > Dual ISO > 3x3 modes OFF):
  *   OFF            Expo > Dual ISO off (dual_iso_set_enabled 0)
  *   Clean preview  dual ISO only during REC (from PREPARING), single ISO in the preview (crop_diso_lv 0) - recommended
  *   Always dual    dual also in the preview (stripes) (crop_diso_lv 1)
@@ -4594,7 +4594,7 @@ static MENU_UPDATE_FUNC(cm_diso_update)   /* one item for dual ISO + line fix */
     if (!cm_ui_diso) { MENU_SET_ICON(MNI_OFF, 0); return; }
     /* no RINFO (user 27.11.: no "active, 14-bit best" next to the value) */
     if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
-    else if (!crop_diso_3x3 && cm_mode == 2) MENU_SET_WARNING(MENU_WARN_ADVICE, "3x3: stock Dual ISO (Expo > Dual ISO > 3x3 fix OFF).");
+    else if (!crop_diso_3x3 && cm_mode == 2) MENU_SET_WARNING(MENU_WARN_ADVICE, "3x3: standard Dual ISO (Expo > Dual ISO > 3x3 modes).");
 }
 static MENU_UPDATE_FUNC(cm_rec_update)   /* exact recording size + MP (shown instead of Summary) */
 {
@@ -4700,7 +4700,7 @@ static struct menu_entry cm_menu[] =
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 2, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* one item for all Dual ISO modes */
               .choices = CHOICES("OFF", "Clean preview", "Always dual"),
               .help = "Dual ISO in alternating row pairs. Clean preview: dual only in REC.",
-              .help2 = "Recovery ISO and 3x3 fix: Expo > Dual ISO." },
+              .help2 = "Recovery ISO and 3x3 options: Expo > Dual ISO." },
             { .name = "Preview",      .priv = &cm_ui_prv, .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
               .choices = cm_prv1,   /* the update function sets the choices per preset (cm_2kch for 2K, cm_prv1 for 3.5K / 5.8K, cm_prv3 with Half) */
               .help = "Full: whole frame, preview stays on while recording.",
@@ -4766,21 +4766,21 @@ static MENU_SELECT_FUNC(cm_style_select)   /* Crop mood <-> Original (coherently
     cm_sync();   /* -> cm_legacy_sync -> cm_menu_vis + reset of the hidden switches */
     cm_mlv_set();
 }
-static MENU_UPDATE_FUNC(cm_d3x3_update)   /* Expo > Dual ISO > 3x3 fix (crop_diso_3x3); added only with dual_iso.mo loaded */
+static MENU_UPDATE_FUNC(cm_d3x3_update)   /* Expo > Dual ISO > 3x3 modes (crop_diso_3x3); added only with dual_iso.mo loaded */
 {
-    if (crop_diso_hkerr) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Hook not installed (patch slots full) - stock Dual ISO.");
+    if (crop_diso_hkerr) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available (no free patch slot) - Standard is used.");
 }
 static struct menu_entry cm_prefs_menu[] =   /* Prefs: Movie menu style (Crop mood / Original) */
 {
     { .name = "Movie menu", .priv = &cm_legacy, .max = 1, .choices = CHOICES("Crop mood", "Original"), .select = cm_style_select, .icon_type = IT_BOOL_NEG,   /* green = Crop mood (0) */
-      .help = "Crop mood: this build's REC menu. Original: crop_rec Presets etc.",
+      .help = "Crop mood: simplified movie menu. Original: crop_rec presets.",
       .help2 = "One at a time. Original = Crop mood OFF; back restores its mode." },
 };
-static struct menu_entry cm_d3x3_menu[] =   /* Expo > Dual ISO > 3x3 fix (user 27.11.: next to Recovery ISO; formerly an item in Prefs) */
+static struct menu_entry cm_d3x3_menu[] =   /* Expo > Dual ISO > 3x3 modes (user 27.11.: next to Recovery ISO; formerly an item in Prefs) */
 {
-    { .name = "3x3 fix", .priv = &crop_diso_3x3, .max = 1, .choices = CHOICES("OFF", "ON"), .update = cm_d3x3_update,   /* icon auto = IT_BOOL */
-      .help = "ON: our 3x3 Dual ISO hook - clean preview and line fix.",
-      .help2 = "OFF: stock Dual ISO in 3x3 (striped preview, native timing)." },
+    { .name = "3x3 modes", .priv = &crop_diso_3x3, .max = 1, .choices = CHOICES("Standard", "Enhanced"), .update = cm_d3x3_update, .icon_type = IT_BOOL,   /* 0 / 1 = former OFF / ON; green = Enhanced */
+      .help = "Enhanced: clean preview and aligned ISO rows in 3x3 modes.",
+      .help2 = "Standard: original Dual ISO in 3x3 (striped preview, native timing)." },
 };
 static void cm_d3x3_menu_add(void)   /* dual_iso.mo initialises after crop_rec (modules init alphabetically) => add once its "Dual ISO" submenu exists */
 {
@@ -6237,7 +6237,7 @@ MODULE_CONFIG(isoauto)
 MODULE_CONFIG(isoclimb)
 MODULE_CONFIG(zoomaid)
 MODULE_CONFIG(crop_diso_lv)   /* Dual ISO: Clean preview 0 / Always dual 1 */
-MODULE_CONFIG(crop_diso_3x3)   /* Expo > Dual ISO > 3x3 fix */
+MODULE_CONFIG(crop_diso_3x3)   /* Expo > Dual ISO > 3x3 modes */
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()

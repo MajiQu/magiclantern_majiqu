@@ -4881,7 +4881,7 @@ static void hv8_ensure(void)   /* h2_prep (ctl_task) and hv8_tick (rl_task): hoo
     if (!(hp_phys() & 0x10u) && !(lvfix_ext & 1u) && hdmi_code < 5) return;   /* LCD: never (the HDMI rows are prepared even without HDMI) */
     if (RECORDING) return;
     {   const int o = cli(); const int busy = hv8_ret != -99; if (!busy) hv8_ret = -98; sei(o); if (busy) return; }   /* ctl_task x rl_task: only one of them installs */
-    hv8_ret = patch_hook_function(HV8_ADDR, HV8_ORIG, &hv8_hook, "lvfix: HV8 HDMI Fill posun vstupu");
+    hv8_ret = patch_hook_function(HV8_ADDR, HV8_ORIG, &hv8_hook, "lvfix: HDMI Fill input offset");
 }
 static int hv8_use(uint32_t m)   /* shifted set for mode m (h2_canvas): the hook is installed and the mode has a shift. HDMI 1080 goes through FUN_00512c14 EVERY
                                   * frame from the start (seen 24.0/s also in 2.46, sub = seen with a shifted set) => no "already called" condition: it kept
@@ -6624,9 +6624,9 @@ static void be_install(void)
     be_addr_init();
     void (*const h[6])(uint32_t *, uint32_t *, uint32_t) = { be_h0, be_h1, be_h2, be_h3, be_h4, be_h5 };
     (void)h;
-    be_nop_ret[0] = patch_instruction(be_addr[2], MEM(be_addr[2]), 0xE12FFF1Eu, "lvfix boot: clrscr = nop");
-    be_nop_ret[1] = patch_instruction(be_addr[4], MEM(be_addr[4]), 0xE12FFF1Eu, "lvfix boot: canon fb enable = nop");
-    be_nop_ret[2] = patch_instruction(BE_NOTIFYBOX, MEM(BE_NOTIFYBOX), 0xE12FFF1Eu, "lvfix boot: NotifyBox = nop");
+    be_nop_ret[0] = patch_instruction(be_addr[2], MEM(be_addr[2]), 0xE12FFF1Eu, "lvfix: boot screen, no clrscr");
+    be_nop_ret[1] = patch_instruction(be_addr[4], MEM(be_addr[4]), 0xE12FFF1Eu, "lvfix: boot screen, Canon GUI stays off");
+    be_nop_ret[2] = patch_instruction(BE_NOTIFYBOX, MEM(BE_NOTIFYBOX), 0xE12FFF1Eu, "lvfix: boot screen, no NotifyBox");
 }
 static void be_remove(void)
 {
@@ -9623,7 +9623,7 @@ static unsigned int cam_dump_init(void)
     /* Created without a gate: a gated task that silently does not run leaves its log data empty. */
     task_create("b1455_ctl", 0x1d, 0x2000, ctl_task, 0);   /* control task, 50 ms */
 
-    fx_pwr_ret = patch_hook_function((uint32_t)&handle_common_events_startup, MEM((uint32_t)&handle_common_events_startup), &fx_pwr_hook, "lvfix: vypinac (orez + prehravac)");
+    fx_pwr_ret = patch_hook_function((uint32_t)&handle_common_events_startup, MEM((uint32_t)&handle_common_events_startup), &fx_pwr_hook, "lvfix: power switch (crop + player)");
     sslt_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
                                    "cam_dump RAMP: SSLT out-window +0x1c");
     engio_ret = patch_hook_function(ENGIO_HOOK_ADDR, ENGIO_HOOK_ORIG, &engio_hook,
@@ -9636,8 +9636,8 @@ static unsigned int cam_dump_init(void)
                                   "cam_dump EDO: EngDrvOuts EDMAC#9 descriptor");
 
 
-    ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: PLAY1 ssdev zprava");   /* passive */
-    dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* expected instruction push {r3-fp,lr} (checked in ROM1.BIN) */   /* DMA guard (always active) */
+    ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: player ssdev message");   /* passive */
+    dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA guard");   /* expected instruction push {r3-fp,lr} (checked in ROM1.BIN) */   /* DMA guard (always active) */
     e2_ret = 0;   /* ROM hook E2 not installed (it had no effect at runtime); triggered through the engio hook (C0F42000 = 1) */
     /* 0xFF290F9C, not F98: crop_rec hooks F98, a collision would break the 1x3 preset. */
     rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,
@@ -9649,21 +9649,21 @@ static unsigned int cam_dump_init(void)
 
     /* SSD: develop descriptor at obj+8, right after SetSsDevelopPathParam.
      * Always installed (even with ssd_run == 0): the gate is a runtime variable, not a #define (that would change the code generation). */
-    x5j_ret = patch_hook_function(0xFF34310Cu, 0xE92D4070u, &x5_job_hook_w, "lvfix: X5T7 develop job tiles");   /* passive when not tiling */
+    x5j_ret = patch_hook_function(0xFF34310Cu, 0xE92D4070u, &x5_job_hook_w, "lvfix: 3.3K develop tiles");   /* passive when not tiling */
     ssd_ret = patch_hook_function(SSD_HOOK_ADDR, SSD_HOOK_ORIG, &ssd_hook,
                                   "cam_dump SSD: develop deskriptor 0x1F0 @obj+8");
 
     /* pyramid hooks (pya_*): read and write side */
-    pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
-    pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
+    pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "lvfix: pyramid read");
+    pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "lvfix: pyramid write");
     {   uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* a fix, not diagnostics => always, installed in init with the other hooks */
         uint32_t v = (uint32_t)&raw_lv_vsync, site = 0, ns = 0;   /* exactly 1 BL edmac_raw_slurp in raw_lv_vsync => redirected to es_gate (a patch slot instead of the slr_hook hook) */
         for (uint32_t i = 0; i < 96u; i++) { const uint32_t pc = v + 4u * i; if (MEM(pc) == BL_INSTR(pc, a)) { site = pc; ns++; } }
         const int32_t off = (int32_t)((uint32_t)&es_gate - site - 8u);
         if (ns != 1u) es_ret = -10 - (int)ns;
         else if (off < -0x2000000 || off >= 0x2000000) es_ret = -20;
-        else { es_ret = patch_instruction(site, MEM(site), BL_INSTR(site, &es_gate), "lvfix: FX246 ES slurp gate"); if (!es_ret) { es_site = site; es_ok = 1u; slr_ret = 0; } }
-        if (!es_ok) slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX59 wait for RAW ch4") : -2; }
+        else { es_ret = patch_instruction(site, MEM(site), BL_INSTR(site, &es_gate), "lvfix: slurp gate"); if (!es_ret) { es_site = site; es_ok = 1u; slr_ret = 0; } }
+        if (!es_ok) slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: wait for RAW channel 4") : -2; }
     kg_install();   /* card write gate: data patch of 10 literals in the ML core veneers + self-test */
 
     bp_init_end = (uint32_t)get_ms_clock();   /* reported in the BOOTFIX log line (bs_end) */

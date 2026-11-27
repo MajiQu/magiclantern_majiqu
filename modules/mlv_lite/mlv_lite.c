@@ -2537,7 +2537,7 @@ static MENU_UPDATE_FUNC(one_more_hack_update)   /* not available on 5D3 (see hac
 {
     if (!cam_5d3) return;
     one_more_hack = 0; MENU_SET_VALUE("OFF");
-    MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available on 5D3 in this build (conflicts with the Crop mood preview).");
+    MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available on 5D3 (conflicts with the Crop mood preview).");
 }
 int is_more_hacks_selected()
 {

@@ -825,7 +825,7 @@ static void xs_start(const char *sub)
     xs_t0 = (uint32_t)get_ms_clock() | 1u;
     if (xs_on) return;
     xs_addr[0] = (uint32_t)&clrscr; xs_addr[1] = (uint32_t)&canon_gui_enable_front_buffer; xs_addr[2] = (uint32_t)&NotifyBox; xs_addr[3] = (uint32_t)&bmp_off;
-    for (int i = 0; i < 4; i++) if (i != 1) xs_ret[i] = patch_instruction(xs_addr[i], MEM(xs_addr[i]), 0xE12FFF1Eu, "lvfix: player Loading");
+    for (int i = 0; i < 4; i++) if (i != 1) xs_ret[i] = patch_instruction(xs_addr[i], MEM(xs_addr[i]), 0xE12FFF1Eu, "lvplay: Loading screen");
     gl86e_arm();   /* enable = stub (held until GUI 86 ends; already held when switching clips) */
     canon_gui_disable_front_buffer(0);
     xs_on = xs_run = 1;
@@ -885,7 +885,7 @@ static void gl86e_arm(void)   /* patch enable => B gl86e_stub (ARM, +-32 MB; oth
     const int32_t off = ((int32_t)to - (int32_t)(at + 8u)) >> 2;
     gl86e_ins = (!(to & 3u) && off >= -0x800000 && off < 0x800000) ? (0xEA000000u | ((uint32_t)off & 0x00FFFFFFu)) : 0xE12FFF1Eu;
     gl86e_try++;
-    xs_ret[1] = gl86e_pret = patch_instruction(at, MEM(at), gl86e_ins, "lvplay: GL86E enable pri GUI 86");
+    xs_ret[1] = gl86e_pret = patch_instruction(at, MEM(at), gl86e_ins, "lvplay: enable in GUI mode 86");
     gl86e_rb = MEM(at);   /* readback */
 }
 static void gl86e_release(void)   /* enable back: only outside Loading, after GUI 86 has really ended (pl_gui(0)) or by the final fallback; never after the power switch */

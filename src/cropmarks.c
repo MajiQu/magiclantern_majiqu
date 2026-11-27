@@ -229,7 +229,7 @@ static struct menu_entry cropmarks_menu[] = {
                 .max = 1,
                 .choices = CHOICES("Black", "Clear"),
                 .help = "Where LiveView shows more than is recorded: Black or Clear.",
-                .help2 = "Our previews show only the recorded frame. Zebras stay inside.",
+                .help2 = "Crop mood previews show only the recorded area. Zebras inside.",
             },
             {
                 .name = "Record frame",

@@ -409,7 +409,7 @@ static MENU_SELECT_FUNC(hs_select)
 
 static MENU_UPDATE_FUNC(hs_update)
 {
-    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UI.TXT exists only with the debug kit */
+    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Could not be enabled (error %d), see ML/LOGS/UI.TXT." : "Could not be enabled (error %d).", hs_ret);   /* UI.TXT exists only with the debug kit */
     else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the bars are gone.");
 }
 
@@ -422,7 +422,7 @@ static MENU_SELECT_FUNC(cb_select)
 
 static MENU_UPDATE_FUNC(cb_update)
 {
-    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", cb_ret);
+    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Could not be enabled (error %d), see ML/LOGS/UI.TXT." : "Could not be enabled (error %d).", cb_ret);
     else if (!cb_hide) MENU_SET_HELP("Canon bars return at next LV layout change (LV start, DISP, zoom).");
 }
 

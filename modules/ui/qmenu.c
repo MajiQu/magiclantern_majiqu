@@ -526,7 +526,7 @@ static void qm_labels(void)
     qm_ln = 0; qm_lsel = -1; qm_lact = -1;
     switch (qm_item) {
     case QI_MODE: case QI_RES: case QI_AR: {
-        if (qr_n <= 0 || qm_prow < 0 || qm_prow >= qr_n) { qm_lab_add("no crop_rec"); return; }
+        if (qr_n <= 0 || qm_prow < 0 || qm_prow >= qr_n) { qm_lab_add("no crop_rec.mo"); return; }
         const int pm = qr_m[qm_prow], am = (qm_arow >= 0 && qm_arow < qr_n) ? qr_m[qm_arow] : -1;
         if (qm_item == QI_MODE) {
             for (int j = 0; j < 3; j++) {
@@ -552,7 +552,7 @@ static void qm_labels(void)
         }
         return; }
     case QI_FR: {   /* choices for the unconfirmed Mode / Resolution / Aspect (crop_qm_fps) */
-        if (!qm_api() || qm_prow < 0) { qm_lab_add("no crop_rec"); return; }
+        if (!qm_api() || qm_prow < 0) { qm_lab_add("no crop_rec.mo"); return; }
         const int n = crop_qm_fps(qm_prow, -1);
         for (int k = 0; k < n; k++) { qm_fps_lab(crop_qm_fps(qm_prow, k), t, sizeof(t)); qm_lab_add(t); }
         qm_lact = (qm_prow == qm_arow) ? crop_qm_fpscur(qm_arow) : -1;
