@@ -9323,7 +9323,14 @@ extern int is_manual_focus(void);       /* core focus.h */
 extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
 static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0, hz_bl = 0;   /* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us; hz_ndrop = request given up (kit log HZ1) */
-static void __attribute__((noinline)) hz_step(uint32_t now)   /* noinline: keeps the rl_task inlining of FX780 (no reshuffle of m0_tick etc.) */
+static uint32_t __attribute__((noinline)) hz_why_get(uint32_t now)   /* reason bits of a blocked press (kit log HZ1); only once per press */
+{
+    return (!lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | (RECORDING ? 4u : 0u) | (gui_menu_shown() ? 8u : 0u) | (!is_movie_mode() ? 0x10u : 0u)
+        | (!is_manual_focus() ? 0x20u : 0u) | (!liveview_display_idle() ? 0x40u : 0u) | (bs_active ? 0x80u : 0u) | (lvfix_a1cover ? 0x100u : 0u)
+        | (lb_ph ? 0x200u : 0u) | (pr_state ? 0x400u : 0u) | (fb_by_bounce ? 0x800u : 0u) | (a1t_zb ? 0x1000u : 0u) | (FATAL_UP ? 0x2000u : 0u)
+        | ((ps.on || ps.ui_lock) ? 0x4000u : 0u) | (rr_busy(now) ? 0x8000u : 0u);
+}
+static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* always_inline: same rl_task inlining as FX780 (out of line, GCC reshuffles m0_tick etc.) */
 {
     const int hs = get_halfshutter_pressed() ? 1 : 0;
     if (hz_mode) {   /* our zoom: back on release; wait for a request still in progress (up to 3 s), then give up */
@@ -9336,14 +9343,13 @@ static void __attribute__((noinline)) hz_step(uint32_t now)   /* noinline: keeps
         return;
     }
     if (!(&ui_hszoom && ui_hszoom) || !hs) { hz_t0 = 0; hz_tb = 0; hz_bl = 0; return; }
-    const uint32_t why = (!lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | (RECORDING ? 4u : 0u) | (gui_menu_shown() ? 8u : 0u) | (!is_movie_mode() ? 0x10u : 0u)
-        | (!is_manual_focus() ? 0x20u : 0u) | (!liveview_display_idle() ? 0x40u : 0u) | (bs_active ? 0x80u : 0u) | (lvfix_a1cover ? 0x100u : 0u)
-        | (lb_ph ? 0x200u : 0u) | (pr_state ? 0x400u : 0u) | (fb_by_bounce ? 0x800u : 0u) | (a1t_zb ? 0x1000u : 0u) | (FATAL_UP ? 0x2000u : 0u)
-        | ((ps.on || ps.ui_lock) ? 0x4000u : 0u) | (rr_busy(now) ? 0x8000u : 0u);   /* player session = ps (as the magnifier key); NOT ser_on (1 during the whole 1x1 preview) */
-    if (why) {   /* blocked: retry while held; reason counted once per press after HZ_MS */
+    if (!lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !is_manual_focus() || !liveview_display_idle()
+        || bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP || ps.on || ps.ui_lock || rr_busy(now)) {
+        /* player session = ps (as the magnifier key); NOT ser_on (1 during the whole 1x1 preview, FX780). Blocked: retry while held,
+         * the reason is counted once per press after HZ_MS */
         hz_t0 = 0;
         if (!hz_tb) hz_tb = now | 1u;
-        else if (!hz_bl && now - hz_tb >= HZ_MS) { hz_bl = 1; hz_why = why; hz_nblk++; }
+        else if (!hz_bl && now - hz_tb >= HZ_MS) { hz_bl = 1; hz_why = hz_why_get(now); hz_nblk++; }
         return;
     }
     hz_tb = 0;
