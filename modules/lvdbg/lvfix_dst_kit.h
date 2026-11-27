@@ -62,6 +62,7 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define a1t_ord_ok (*lvdbg_lvd->a1t_ord_ok)
 #define a1t_race (*lvdbg_lvd->a1t_race)
 #define a1t_rd (*lvdbg_lvd->a1t_rd)
+#define a1t_zb (*lvdbg_lvd->a1t_zb)
 #define apo_93 (*lvdbg_lvd->apo_93)
 #define apo_last (*lvdbg_lvd->apo_last)
 #define apo_seen (*lvdbg_lvd->apo_seen)

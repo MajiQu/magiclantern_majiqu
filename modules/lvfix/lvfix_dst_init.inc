@@ -64,6 +64,7 @@ static const struct lvfix_dst lvfix_dst = {
     .a1t_ord_ok = &a1t_ord_ok,
     .a1t_race = &a1t_race,
     .a1t_rd = &a1t_rd,
+    .a1t_zb = &a1t_zb,
     .apo_93 = &apo_93,
     .apo_last = &apo_last,
     .apo_seen = &apo_seen,
