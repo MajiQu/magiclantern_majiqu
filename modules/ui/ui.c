@@ -83,7 +83,7 @@ static int cb_ext = 0, cb_mfail = 0;         /* external output seen (until powe
 static const uint32_t hs_new[3] = { 0, 0xEBFA0EA3u /* bl Judge 0xFF4B7584 */, 0xE3A00000u /* mov r0,#0 */ };
 #define LI_DLG      0x0003326Cu   /* MEM = handle of the DlgLiveView dialog (0 = none) - log only */
 #define LI_DISP     (0x00033268u + 0x74u)   /* state Disp (1) / Undisp (0) - log only */
-static CONFIG_INT("ui.bbar", hs_mode, 0);    /* 0 Canon, 1 On change, 2 Never (old key ui.lvinfo3 is no longer read) */
+static CONFIG_INT("ui.bbar", hs_mode, 2);    /* 0 Canon, 1 On change, 2 Never (default, user 27.11.); old key ui.lvinfo3 is no longer read */
 static int hs_ret = -99, hs_cur = 0;         /* patch_instruction result (0 = active) + mode applied now */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
 static int cb_ret = -99;                     /* patch_instruction result (0 = active) */
