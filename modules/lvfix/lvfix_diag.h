@@ -45,7 +45,7 @@
 #ifndef LVFIX_DIAG_H
 #define LVFIX_DIAG_H
 
-#define LVFIX_DIAG_VER 4   /* v4 (26.11. DSW4): tel.hfs (Hivshd H table watch); */   /* v2: hooks.init/ev/stop/win/start, mem (diag pool only with the kit), dst (state table for the moved diagnostics); v3: hooks.ev2/log, inject */
+#define LVFIX_DIAG_VER 3   /* v2: hooks.init/ev/stop/win/start, mem (diag pool only with the kit), dst (state table for the moved diagnostics); v3: hooks.ev2/log, inject */
 
 enum { LVFIX_DIAG_SLOT_DBG = 0, LVFIX_DIAG_SLOT_TEST = 1, LVFIX_DIAG_NSLOT = 2 };
 
@@ -106,13 +106,7 @@ struct lvfix_tel {                          /* v3: lvfix counters for lvtest (di
     const volatile uint32_t *e40;           /* 20: E40 clip counters */
     const volatile uint32_t *hs_blk;        /* 1: half-shutter swallowed in the overlay (RC5) */
     int  (*hflat_sub)(void);                /* number of H table substitutions (Flat) */
-    const volatile uint32_t *hfs;           /* v4 (26.11. DSW4): Hivshd H table watch, 10 words: seen, new contents (slots), new contents without a slot,
-                                             * slots, last built table median even / odd, min, max, ms of the last new content, substitutions (lvfix.c hflat_sed) */
 };
-/* SEDW (26.11., recon): content watch of every buffer / table passed to SetEDmac (lvfix sed_hook), filled only while lvtest arms it (lvfix_sedw, default 0).
- * Key = channel + descriptor + flags; signature of the first 32 words of the source; up to 4 recent signatures (A/B buffers alternating = no change). */
-#define LVFIX_SEDW_N 32
-struct lvfix_sedw { uint32_t ch, desc, flags, adr, ncall, nnew, tnew, sig[4], nsig, head[4]; };
 struct lvfix_dst;   /* lvfix_dst.h (generated) */
 
 struct lvfix_cfg_item {             /* lvfix option / switch for KONFIG and the kit menu (read only) */

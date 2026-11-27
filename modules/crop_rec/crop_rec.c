@@ -1613,24 +1613,8 @@ volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac
  * REC <-> outside REC = empty cache.
  * Check: every 128th hit outside REC does a full computation and compares it with the stored output (ac_mism = mismatches
  * => lvfix log); only with the debug kit (mism was always 0 in measurements; without the check fewer full computations in the window). */
-/* SIOW (26.11., recon): the DSW3 watcher also records ADTG and CMOS writes (only while lvtest arms it, default off). Synthetic keys in the same table:
- * ADTG 0xAD0cRRRR = Canon input (chip c, register RRRR), 0xAE0cRRRR = output after this hook (what goes to the sensor); CMOS 0xC300000r input, 0xC400000r output.
- * Reason [M FX759]: at the Dual ISO magenta onset the RAW black jumps (left OB +2 => +152 DN, top +96 => +233 DN, bottom +44 => +51 DN) ~10.5 s after every FIRE start => look for the write. */
-static struct crop_dsw crop_dsw_tab;   /* tentative (defined again below at crop_dsw_scan) */
-static volatile int crop_dsw_on;
-static void FAST crop_dsw_put(uint32_t r, uint32_t v)
-{
-    uint32_t h = (r * 2654435761u) >> 21;   /* 2048 slots (FX761), whole key (also the synthetic ADTG / CMOS keys) */
-    for (int k = 0; k < 16; k++, h = (h + 1u) & (CROP_DSW_N - 1)) {
-        if (crop_dsw_tab.reg[h] == r) { if (crop_dsw_tab.val[h] != v) { crop_dsw_tab.val[h] = v; crop_dsw_tab.nchg[h]++; } return; }
-        if (!crop_dsw_tab.reg[h]) { crop_dsw_tab.val[h] = v; crop_dsw_tab.reg[h] = r; crop_dsw_tab.n++; return; }
-    }
-    crop_dsw_tab.full++;
-}
-static void FAST crop_sio_adtg(uint32_t cs, const uint32_t *b, uint32_t pfx) { for (int n = 0; b && *b != 0xFFFFFFFF && n < 256; b++, n++) crop_dsw_put(pfx | ((cs & 0xFu) << 16) | (*b >> 16), *b & 0xFFFFu); }
-static void FAST crop_sio_cmos(const uint16_t *b, uint32_t pfx) { for (int n = 0; b && *b != 0xFFFF && n < 64; b++, n++) crop_dsw_put(pfx | (uint32_t)(*b >> 12), *b & 0xFFFu); }
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
-static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
+static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING && !ac_live) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
     int vk = -1;
@@ -1675,12 +1659,7 @@ static void FAST adtg_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
     if (dk) { sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * (RECORDING ? 16u : 1u); sio_st[0]++; }
 }
-static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
-{
-    if (!crop_dsw_on) { adtg_hook_c(regs, stack, pc); return; }
-    adtg_hook_c(regs, stack, pc); crop_sio_adtg(regs[0], (const uint32_t *)regs[1], 0xAE000000u); crop_dsw_tab.adtg_l++;   /* FX761: output only; FX762: list calls */
-}
-static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
+static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING || !CR_DBGKIT) { cmos_hook_body(regs, stack, pc); return; }   /* measurement only with the debug kit */
     const uint32_t mul = 16u;   /* time + diagnostic hash only every 16th call during REC (counters x16) */
@@ -1692,11 +1671,6 @@ static void FAST cmos_hook_c(uint32_t* regs, uint32_t* stack, uint32_t pc)
       for (; b && *b != 0xFFFF && n < 256; b++, n++) h = (h ^ *b) * 16777619u;
       sio_st[6] += n * mul;
       for (int k = 0; k < 32; k++) { if (sio_key[k] == key) { if (sio_sum[k] == h) sio_st[7] += mul; else sio_st[8] += mul; sio_sum[k] = h; break; } if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; break; } } }
-}
-static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)   /* SIOW: watcher wrapper (off = one test) */
-{
-    if (!crop_dsw_on) { cmos_hook_c(regs, stack, pc); return; }
-    cmos_hook_c(regs, stack, pc); crop_sio_cmos((const uint16_t *)regs[0], 0xC4000000u); crop_dsw_tab.cmos_l++;   /* FX761: output only; FX762: list calls */
 }
 
 /* changing bits */
@@ -1743,13 +1717,12 @@ static volatile uint32_t crop_push_n = 0;   /* number of RECs with the push (RAM
  * fell below the black threshold. Other bit depths unchanged. */
 static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
 static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
-static volatile uint32_t psh_chg = 0;   /* DSW2 (26.11.): how often Canon's value changed (read-only for lvtest via crop_diag; AeWb hypothesis H2) */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
     /* only apply bit reducing while recording, not while idle */
     const int rec = RECORDING;
-    if (reg == 0xC0F42744 && !rec) { if (old_val != psh_nat) psh_chg++; psh_nat = old_val; }   /* Canon's native value (taken from the list, no MMIO read); DSW2: count changes */
+    if (reg == 0xC0F42744 && !rec) psh_nat = old_val;   /* Canon's native value (taken from the list, no MMIO read) */
     if (rec && is_5D3 && bitdepth)
     {
         /* Upstream wrote 0x7F6 here ("black level issues with analog gain") => red veil in the 1x3 preview during REC (black
@@ -2807,23 +2780,12 @@ static void FAST crop_diso_tb_native(uint32_t *regs)
 }
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: ISO push for 12/10/9/8-bit clips during playback (0 = none) */
 volatile int crop_push_seen = 0, crop_push_sub = 0;   /* C0F42744 seen in the engio list during playback / replaced (read by lvplay for its log) */
-/* DSW3 (26.11., recon): value watcher of C0Fxxxxx registers in Canon's engio lists, only while lvtest arms it (default off); reads the list only.
- * Open addressing, 256 slots, 8 probes; full = registers that did not fit. */
-static struct crop_dsw crop_dsw_tab;
-static volatile int crop_dsw_on = 0;
-static void crop_dsw_arm(int on) { crop_dsw_on = 0; if (on) { memset(&crop_dsw_tab, 0, sizeof(crop_dsw_tab)); crop_dsw_on = 1; } }
-static void FAST crop_dsw_scan(const uint32_t *b)
-{
-    crop_dsw_tab.lists++;
-    for (; *b != 0xFFFFFFFF; b += 2) if ((b[0] >> 20) == 0xC0Fu) crop_dsw_put(b[0], b[1]);   /* SIOW: shared insert (crop_dsw_put) */
-}
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
     int has6804 = 0;   /* set when this is a mode list (contains 6804) */
     h1_want = -1;
-    if (crop_dsw_on) crop_dsw_scan((const uint32_t *) regs[0]);   /* DSW3: recon watcher (lvtest), off by default */
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* once per hook call */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* synchronously in the hook: Canon rewrites C0F42744 every frame */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
@@ -5351,7 +5313,6 @@ static const struct crop_tapi crop_tapi_v1 = {
     .ver = CROP_TAPI_VER, .t2set = crop_mood_t2set, .t2opt = crop_mood_t2opt, .t2fr = crop_mood_t2fr, .prevset = crop_mood_prevset,
     .restore = crop_t2_restore, .pending = crop_mood_pending, .rec_dims = crop_mood_rec_dims, .p11_eff = crop_mood_p11_eff,
     .push_bits = crop_push_bits, .push_n = &crop_push_n, .h1n = &crop_13_h1n,
-    .dsw_arm = crop_dsw_arm, .dsw = &crop_dsw_tab,
 };
 const struct crop_tapi *crop_get_tapi(int ver) { return ver == CROP_TAPI_VER ? &crop_tapi_v1 : 0; }
 /* read-only state for the debug kit / lvtest (crop_diag.h) instead of loose weak exports. */
@@ -5362,7 +5323,6 @@ static const struct crop_diag crop_diag_v1 = {
     .diso_hkn = &crop_diso_hkn, .diso_tbnat = &crop_diso_tbnat,
     .cut_35k = &crop_35k_cut, .cut_33k = &crop_33k_cut, .h1_13 = &crop_13_h1, .cut3k_169 = &crop_169_cut3k, .cut28_169 = &crop_169_cut28, .cut25_169 = &crop_169_cut25,
     .pblk_n = &crop_pblk_n, .pblk_rst = &crop_pblk_rst, .zi_ret = &crop_zi_ret, .mood_prev = crop_mood_prev, .mood_legacy = crop_mood_legacy,
-    .psh_nat = &psh_nat, .psh_chg = &psh_chg,
 };
 const struct crop_diag *crop_get_diag(int ver) { return ver == CROP_DIAG_VER ? &crop_diag_v1 : 0; }
 int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */

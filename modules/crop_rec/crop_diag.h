@@ -9,7 +9,7 @@
 #ifndef CROP_DIAG_H
 #define CROP_DIAG_H
 
-#define CROP_DIAG_VER 2   /* 2 (26.11. DSW2): + psh_nat / psh_chg */
+#define CROP_DIAG_VER 1
 
 struct crop_diag {
     uint32_t ver;                          /* = CROP_DIAG_VER of the implementation */
@@ -27,9 +27,6 @@ struct crop_diag {
     int *zi_ret;                           /* last return value of the zoom indicator patch */
     int (*mood_prev)(void);                /* user Preview setting (bits 0-7 cm_fr, 8-15 cm_35p) */
     int (*mood_legacy)(void);              /* legacy menu Presets/Ratio/Bitdepth visible */
-    /* v2 (26.11. DSW2): Canon's C0F42744 (AeWb preview push per channel) as seen in the engio list outside REC, and how often it changed */
-    const volatile uint32_t *psh_nat;
-    const volatile uint32_t *psh_chg;
 };
 
 #ifndef CROP_DIAG_IMPL
@@ -61,8 +58,6 @@ static inline const struct crop_diag *crop_dg(void)
 #define crop_169_cut25   (*crop_dg()->cut25_169)
 #define crop_pblk_n      (*crop_dg()->pblk_n)
 #define crop_pblk_rst    (*crop_dg()->pblk_rst)
-#define crop_psh_nat     (*crop_dg()->psh_nat)
-#define crop_psh_chg     (*crop_dg()->psh_chg)
 #define crop_zi_ret      (*crop_dg()->zi_ret)
 #define crop_mood_prev   (*crop_dg()->mood_prev)
 #define crop_mood_legacy (*crop_dg()->mood_legacy)

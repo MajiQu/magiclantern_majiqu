@@ -60,7 +60,7 @@ static volatile uint32_t pm_n = 0, hd_lastwin = 0;
  * After MLV_REC_EVENT_STOPPED measure the health (same criterion as the boot screen) and reinit an unhealthy preview (lv_bounce).
  * The result goes to the LVR line of the clip. */
 static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce = 0, pr_full0 = 0, pr_rows0 = 0, pr_full1 = 0, pr_why = 0;
-static volatile uint32_t pr_pyr0 = 0, pr_pyr1 = 0, pyr_watch_until = 0;   /* pyramid repeats per second at the 1st check / after the last reinit */
+static volatile uint32_t pr_pyr0 = 0, pr_pyr1 = 0;   /* pyramid repeats per second at the 1st check / after the last reinit */
 static volatile uint32_t rr_recend = 0;   /* end time of the last REC ("Please wait" lock) */
 /* Clip-end state for REC_READY: the mlv_lite callbacks only count / store the time (evaluated by rr_why / rr_tick in rr_busy). Counters
  * instead of flags: neither a failed start (Raw detect error = PREPARING + STOPPED without REC) nor Movie Restart (PREPARING before the
@@ -2401,9 +2401,6 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * 20 s phase: seconds, pyramid repeats, windows > 2.7 ms, max window, hits / full computations / check mismatches + reasons
  * for the full computations => LVR (last 12) + BOOTFIX in pairs. */
 extern volatile int crop_aclive __attribute__((weak));
-/* ACOFF (26.11., EXPERIMENT, default 0): keep crop_aclive = 0 (crop_rec ADTG cache outside REC off) — test of the Dual ISO magenta in 1x3; armed only by lvtest. */
-static volatile int lvfix_acoff_arm = 0;
-int lvfix_acoff(int on) { if (on >= 0) lvfix_acoff_arm = on ? 1 : 0; return lvfix_acoff_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
                                                            * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
@@ -6505,7 +6502,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit) {   /* crop_rec live counters, outside REC in 1x3 */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
-                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev || lvfix_acoff_arm) { if (crop_aclive) crop_aclive = 0;   /* ACOFF: test gate */ if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
+                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
                 else {
                     if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = 1;
                                  for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i); }
@@ -6860,7 +6857,7 @@ static void bootscr_step(uint32_t now)
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* is refreshed 1x/s (wd_step) */
     const int fh = fire_healthy(), hdead = bs_hdmi_stall();
     int healthy = fh && !hdead;   /* with HDMI also a live canvas */
-    if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_closing = 1; bs_close_t = now; pyr_watch_until = now + 10000u; } return; }   /* after boot watch persistent pyramid repetition for 10 s */   /* first erase the text, end only after 150 ms */
+    if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* first erase the text, end only after 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u && lvg_gate(LVG_BOOT, now)) {   /* budget before the log (deferred => again in 1 s, without a repeated line) */
         bs_regs_log(fh ? (bs_fix_n ? "NEZDRAVY HDMI - 2. reinit" : "NEZDRAVY HDMI - reinit") : (bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit"));
@@ -9358,7 +9355,7 @@ static void rl_task(void *unused)
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = fire_healthy();
             if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_bad_s >= PYR_BAD_SEC) << 5); pr_pyr0 = pyr_rep_s; }
-            if (healthy) { pr_state = 0; pyr_watch_until = now + 8000u; }   /* permanent pyramid repetition (>= 3 s) needs time => watch another 8 s (without the REC lock) */
+            if (healthy) pr_state = 0;
             else if (lvg_bounce(LVG_PR, pr_why, 0)) { pr_bounce = 1; pr_state = 2; pr_t = now; }
             else if (now - pr_t >= 10000u) pr_state = 0;              /* menu open etc. => give up */
         }
@@ -9370,10 +9367,6 @@ static void rl_task(void *unused)
             else pr_state = 0;
         }
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
-        {   static int rb_prev = 0; int rb = rr_recend && rr_busy(now);   /* after REC watch only AFTER saving ends (the earlier window expired during rr_busy) */
-            if (rb_prev && !rb && lvfix_on) pyr_watch_until = now + 10000u;
-            rb_prev = rb; }
-        if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         rr_tick(now);     /* post-REC lock episode state (RAM only) - before the cover, which reads the end of "Saving" from it */
         kryt_tick(now);   /* (after fx_pwr_ev rl_task only sleeps => not called after the power switch) */
         if (&lvinfo_zoom_hide) {   /* in magnification the core draws neither the ML info bars nor the audio meter; applied right on the magnify key press */
@@ -9497,12 +9490,6 @@ static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
 static inline uint16_t *hf_slot(uint32_t k) { return hf_kind == 5u ? (uint16_t *)hf_buf + k * HF_N5 : hf_buf[k]; }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
 static uint16_t hf_tmp[HF_N5 / 2u];
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
-static volatile uint32_t lvfix_hfs[10] = { 0 };   /* DSW4 (26.11.): read-only watch for lvtest (lvfix_tel v4 hfs): 0 seen, 1 new contents, 2 new without a slot, 3 slots,
-                                                 * 4/5 median even/odd of the last built table, 6 min, 7 max, 8 ms of the last new content, 9 substitutions */
-/* DSW5 / HFD (26.11., EXPERIMENT): runtime gate — substitute the H table (the configured Flat) also OUTSIDE REC and without analog bits; armed only by lvtest
- * (lvfix_hfd), default 0, reset at the end / abort of the test. Test of the history analogue (29.10.: Hivshd H + gain ⇒ stripes) for the Dual ISO magenta. */
-static volatile int lvfix_hfd_arm = 0;
-int lvfix_hfd(int on) { if (on >= 0) lvfix_hfd_arm = on ? 1 : 0; return lvfix_hfd_arm; }   /* lvtest (weak): set (0/1) or read (-1) */
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
@@ -9563,43 +9550,14 @@ static void hflat_sed(uint32_t *regs)
     const uint32_t mode = &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* Off (0) and Smooth (1) build Smooth (passive dump), 2 = Flat */
     uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
     if (k == hf_nsl && hf_nsl >= nsl && kind == 5u && !RECORDING) { hf_nsl = 0; k = 0; hf5_reset++; }   /* x5 has only 2 slots => new content outside REC rebuilds the slots */
-    lvfix_hfs[0] = hf_seen;   /* DSW4 */
-    if (k == hf_nsl && hf_nsl >= nsl) { lvfix_hfs[2] = hf_bad + 1u; lvfix_hfs[8] = (uint32_t)get_ms_clock(); }   /* DSW4: new content without a slot (hf_bad below) */
-    if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, mode, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++;   /* new table (content) => own slot */
-        lvfix_hfs[1] = hf_chg; lvfix_hfs[3] = hf_nsl; lvfix_hfs[4] = hf_med[k][0]; lvfix_hfs[5] = hf_med[k][1]; lvfix_hfs[6] = hf_min[k]; lvfix_hfs[7] = hf_max[k];
-        lvfix_hfs[8] = (uint32_t)get_ms_clock(); }   /* DSW4 */
+    if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, mode, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* new table (content) => own slot */
     else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode, n); hf_chg++; }   /* mode changed in the menu (outside REC) => rebuild */
-    const int act = (&crop_mood_hflat && crop_mood_hflat() && RECORDING
-        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k])   /* preset already checked above */
-        || (lvfix_hfd_arm && hf_max[k] != hf_min[k]);   /* DSW5 / HFD experiment gate (lvtest, default 0) */
+    const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
+        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
-    lvfix_hfs[9] = hf_sub + hf5_sub;   /* DSW5 */
 }
-/* SEDW (26.11., recon, default off): see lvfix_diag.h; armed / read by lvtest (weak lvfix_sedw / lvfix_sedw_get). Reads 32 words of the source per call while armed. */
-static struct lvfix_sedw sedw_tab[LVFIX_SEDW_N];
-static volatile uint32_t sedw_n = 0, sedw_ovf = 0;
-static volatile int sedw_arm = 0;
-int lvfix_sedw(int on) { if (on > 0 && !sedw_arm) { memset(sedw_tab, 0, sizeof(sedw_tab)); sedw_n = 0; sedw_ovf = 0; } if (on >= 0) sedw_arm = on ? 1 : 0; return sedw_arm; }
-const struct lvfix_sedw *lvfix_sedw_get(int *n, int *ovf) { if (n) *n = (int)sedw_n; if (ovf) *ovf = (int)sedw_ovf; return sedw_tab; }
-static void sedw_watch(const uint32_t *regs)
-{
-    const uint32_t ch = regs[0], adr = regs[1] & ~0x40000000u, desc = regs[2], fl = regs[3];
-    if (adr < 0x1000u || adr >= 0x20000000u) return;   /* RAM only (512 MB, uncached alias) */
-    uint32_t k = 0; while (k < sedw_n && !(sedw_tab[k].ch == ch && sedw_tab[k].desc == desc && sedw_tab[k].flags == fl)) k++;
-    if (k == sedw_n) { if (k >= LVFIX_SEDW_N) { sedw_ovf++; return; } sedw_tab[k].ch = ch; sedw_tab[k].desc = desc; sedw_tab[k].flags = fl; sedw_n = k + 1u; }
-    struct lvfix_sedw *e = &sedw_tab[k];
-    const volatile uint32_t *s = (const volatile uint32_t *)(adr | 0x40000000u);
-    uint32_t sig = 0; for (int i = 0; i < 32; i++) sig = sig * 31u + s[i];
-    e->ncall++; e->adr = adr;
-    uint32_t j = 0; while (j < e->nsig && e->sig[j] != sig) j++;
-    if (j == e->nsig) {   /* new content */
-        if (e->nsig < 4u) e->nsig++; else { for (uint32_t i = 0; i < 3u; i++) e->sig[i] = e->sig[i + 1u]; }
-        e->sig[e->nsig - 1u] = sig; e->nnew++; e->tnew = (uint32_t)get_ms_clock();
-        for (int i = 0; i < 4; i++) e->head[i] = s[i];
-    }
-}
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; if (sedw_arm) sedw_watch(regs); hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed: HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed: HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
@@ -9743,7 +9701,6 @@ static int diag_inject(int kind, uint32_t ms)
 static const struct lvfix_tel lvfix_tel_v3 = {   /* telemetry exports */
     .rrs = lvfix_rrs, .hz = lvfix_hz, .k4 = lvfix_k4, .k4h = lvfix_k4h, .k4r = lvfix_k4r, .e40 = lvfix_e40, .hs_blk = &lvfix_hs_blk,
     .hflat_sub = lvfix_hflat_sub,
-    .hfs = lvfix_hfs,   /* v4 DSW4 */
 };
 static const struct lvfix_diag lvfix_diag_v1 = {
     .ver = LVFIX_DIAG_VER, .size = (int)sizeof(struct lvfix_diag), .attach = diag_attach, .fio_ok = api_fio_ok, .build_id = LVFIX_BUILD,
