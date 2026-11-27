@@ -3781,7 +3781,7 @@ static const char * const c169h_choices[] = { "OFF", "ON" };   /* C169-H paka c1
       1, 0, dch_fix, DBG_GRP_SET, 0, 0, lvfix_info) /* MNU1: prepinace lvfix drive v menu Movie (vychozi rozhodnute), hodnoty dal v LVFIX.CFG */ \
     X(&eekocrop_cfg, "1x3 EEKO crop patch", "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.", "Leave ON (OFF only for troubleshooting).", \
       1, 0, 0, DBG_GRP_SET, 0, 0, 0) \
-    X(&c169_cfg, "3x3 16:9 real crop", "C169: Crop mood 3x3 16:9 (23.976/25) preview shows only the recorded rows, black above/below (same Canon LCD patch as 1x3).", "OFF = native preview + Canon 16:9 bars (Prefs option). Applies at the next LV restart. Not saved.", \
+    X(&c169_cfg, "3x3 16:9 real crop", "C169: Crop mood 3x3 16:9 (23.976/25) preview shows only the recorded rows, black above/below (same Canon LCD patch as 1x3).", "OFF = native preview + Canon 16:9 bars (Display > Canon screen). Applies at the next LV restart. Not saved.", \
       1, 0, 0, DBG_GRP_SET, 0, 0, c169_info) \
     X(&c169h_cfg, "3x3 16:9 on HDMI", "C169-H: 3x3 16:9 (23.976/25) on an HDMI 1080 monitor fills the whole screen (MLV player gallery + 16:9 clips; HDMI preview Same as LCD / Fill width).", "Default ON (T0). OFF = native 3:2 picture on HDMI. T3 = topology test variant. Applies at the next LV restart. Not saved.", \
       1, 0, c169h_choices, DBG_GRP_SET, 0, 0, c169h_info) \

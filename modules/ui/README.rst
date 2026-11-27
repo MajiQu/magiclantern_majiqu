@@ -8,10 +8,10 @@ ui
 User interface tweaks for live view on the 5D Mark III 1.2.3. The module is independent of lvfix and
 lvplay; it patches a few Canon GUI routines (only on 5D3 1.2.3) and adds menu items:
 
-- Prefs -> Canon 16:9 bars (Show / Hide): hides the black 16:9 frame and the grey lines that Canon
+- Display -> Canon screen -> 16:9 bars (Show / Hide): hides the black 16:9 frame and the grey lines that Canon
   draws in movie live view (Global Draw ON and OFF). After switching back to Show, Canon draws them
   again at the next live view layout change (LV start, DISP, zoom).
-- Prefs -> Canon bottom bar (Canon / On change / Never): in the clean display (INFO) the Canon bottom
+- Display -> Canon screen -> Bottom bar (Canon / On change / Never): in the clean display (INFO) the Canon bottom
   bar appears only after a wheel or setting change, or never. Focus box, Q and INFO stay as usual.
 - Display -> REC brightness (OFF / +1 / +2 / Max): brighter LCD during recording; your level returns
   1 s after recording stops (Canon LCD brightness must be Manual).

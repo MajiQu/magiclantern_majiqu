@@ -3,7 +3,7 @@
  * uses their exports only through weak symbols). Work runs in the CBR_SHOOT_TASK tick (rb_tick); the raw key hook
  * only sets a request flag and returns.
  *
- * Canon 16:9 bars ("Canon 16:9 bars"): Canon draws them with the LiveViewBackground dialog (handle MEM(0x3789C)):
+ * Canon 16:9 bars (Display > Canon screen > "16:9 bars"): Canon draws them with the LiveViewBackground dialog (handle MEM(0x3789C)):
  * frames 0x19-0x1C (black, palette 0x02) and 4 px lines 0x1D-0x20 (grey, palette 0x2D). The only code that SHOWS them is
  * SubMovieAspect 0xFF65AC38 (single caller: bl at 0xFF65B738 in the master 0xFF65B300; the function only sets DlgItem
  * visible 1/0, moves/resizes and flushes). Entry of 0xFF65AC38 patched to `bx lr` (1 cache slot, index 0x420) => the items
@@ -11,7 +11,7 @@
  * zero per-frame cost, no task. If Canon already laid the bars out before the module loaded (master cache 0x37898+0x14 != 0),
  * the 8 items are hidden once, the same way Canon does it in its HDMI branch (0xFF359328(dlg, item, 0) + flush 0xFF453EF8).
  *
- * Canon bottom bar ("Canon bottom bar") in clean display (LvInfoType 3/5, INFO button): all 11 setters of the bottom bar and
+ * Canon bottom bar (Display > Canon screen > "Bottom bar") in clean display (LvInfoType 3/5, INFO button): all 11 setters of the bottom bar and
  * the OLC blinking go through the visibility gate FUN_ff633970; for type 3/5 it calls `bl 0xFF4BCE54` at 0xFF633AF0 = visible
  * when the OLC state (0x2E6E4+0x3F) is one of {2,4,7,8} (half-shutter / `*` / AF-ON presumably = state 2) OR the 3 s timer after
  * a dial turn runs (+0x60 != 0, Judge 0xFF4B7584). Menu choices:
@@ -451,39 +451,50 @@ static struct menu_entry qb_menu[] = {
         .select   = menu_open_submenu,
         .help     = "Extra functions for camera buttons in LiveView.",
         .children = (struct menu_entry[]) {
-            { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+            /* icons as the stock ML items (user 27.11.: not the cyan IT_DICE slider): grey = Canon as usual, green = our function */
+            { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
-            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* dice: choice 0 is not "OFF" */
+            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_BOOL_NEG,   /* 0 = Quick menu = ours => green */
               .help = "Quick menu (movie LV): Mode, Resolution, exposure, WB, Dual ISO...",
               .help2 = "Joystick: ^v item, <> value. SET applies. RATE/MENU closes." },
-            { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+            { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
-            { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+            { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
             MENU_EOL
         },
     },
 };
 
-static struct menu_entry ui_menu[] = {
+static struct menu_entry ui_menu[] = {   /* Display > Canon screen (user 27.11.; before: two items in Prefs, UI3 25.11.) */
     {
-        .name    = "Canon 16:9 bars",
-        .priv    = &cb_hide,
-        .select  = cb_select,
-        .update  = cb_update,
-        .max     = 1,
-        .choices = CHOICES("Show", "Hide"),
-        .help    = "Hide Canon black 16:9 bars and grey lines in LV (GD ON and OFF).",
-    },
-    {
-        .name    = "Canon bottom bar",
-        .priv    = &hs_mode,
-        .select  = hs_select,
-        .update  = hs_update,
-        .max     = 2,
-        .choices = CHOICES("Canon", "On change", "Never"),
-        .help    = "Clean display: On change = bar after a wheel/setting change only.",
-        .help2   = "Never = no bottom bar at all. Focus box, Q and INFO stay as usual.",
+        .name     = "Canon screen",
+        .select   = menu_open_submenu,
+        .help     = "Canon LiveView elements: 16:9 bars and bottom bar.",
+        .children = (struct menu_entry[]) {
+            {
+                .name      = "16:9 bars",
+                .priv      = &cb_hide,
+                .select    = cb_select,
+                .update    = cb_update,
+                .max       = 1,
+                .choices   = CHOICES("Show", "Hide"),
+                .icon_type = IT_BOOL,       /* grey = Canon (Show), green = hidden */
+                .help      = "Hide Canon black 16:9 bars and grey lines in LV (GD ON and OFF).",
+            },
+            {
+                .name      = "Bottom bar",
+                .priv      = &hs_mode,
+                .select    = hs_select,
+                .update    = hs_update,
+                .max       = 2,
+                .choices   = CHOICES("Canon", "On change", "Never"),
+                .icon_type = IT_DICE_OFF,   /* grey = Canon, green = ours */
+                .help      = "Clean display: On change = bar after a wheel/setting change only.",
+                .help2     = "Never = no bottom bar at all. Focus box, Q and INFO stay as usual.",
+            },
+            MENU_EOL
+        },
     },
 };
 
@@ -495,8 +506,8 @@ static unsigned int ui_init(void)
     hs_apply();   /* Canon bottom bar */
     if (ui_dl) ui_dl->init_done();   /* the kit measures the free patch table slots (ui loads last) - without the kit no extra patch/unpatch */
     ui_log("init");
-    menu_add("Prefs", ui_menu, COUNT(ui_menu));     /* Canon 16:9 bars, Canon bottom bar: Canon UI settings, not an overlay (user 25.11.) */
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* REC brightness (LCD) */
+    menu_add("Display", ui_menu, COUNT(ui_menu));   /* Canon screen > 16:9 bars, Bottom bar (user 27.11.) */
     menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* button shortcuts */
     return 0;
 }
