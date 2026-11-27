@@ -9322,7 +9322,7 @@ extern void set_lv_zoom(int zoom);      /* core shoot.h */
 extern int is_manual_focus(void);       /* core focus.h */
 extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
-static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0;   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us; hz_ndrop = request given up (kit log HZ1) */
+static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0, hz_bl = 0;   /* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us; hz_ndrop = request given up (kit log HZ1) */
 static void hz_step(uint32_t now)
 {
     const int hs = get_halfshutter_pressed() ? 1 : 0;
@@ -9335,9 +9335,18 @@ static void hz_step(uint32_t now)
         hz_mode = 0; hz_nback++;
         return;
     }
-    if (!(&ui_hszoom && ui_hszoom) || !hs) { hz_t0 = 0; return; }
-    if (!lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !is_manual_focus() || !liveview_display_idle()
-        || bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP || ser_on || rr_busy(now)) { hz_t0 = 0; return; }
+    if (!(&ui_hszoom && ui_hszoom) || !hs) { hz_t0 = 0; hz_tb = 0; hz_bl = 0; return; }
+    const uint32_t why = (!lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | (RECORDING ? 4u : 0u) | (gui_menu_shown() ? 8u : 0u) | (!is_movie_mode() ? 0x10u : 0u)
+        | (!is_manual_focus() ? 0x20u : 0u) | (!liveview_display_idle() ? 0x40u : 0u) | (bs_active ? 0x80u : 0u) | (lvfix_a1cover ? 0x100u : 0u)
+        | (lb_ph ? 0x200u : 0u) | (pr_state ? 0x400u : 0u) | (fb_by_bounce ? 0x800u : 0u) | (a1t_zb ? 0x1000u : 0u) | (FATAL_UP ? 0x2000u : 0u)
+        | ((ps.on || ps.ui_lock) ? 0x4000u : 0u) | (rr_busy(now) ? 0x8000u : 0u);   /* player session = ps (as the magnifier key); NOT ser_on (1 during the whole 1x1 preview) */
+    if (why) {   /* blocked: retry while held; reason counted once per press after HZ_MS */
+        hz_t0 = 0;
+        if (!hz_tb) hz_tb = now | 1u;
+        else if (!hz_bl && now - hz_tb >= HZ_MS) { hz_bl = 1; hz_why = why; hz_nblk++; }
+        return;
+    }
+    hz_tb = 0;
     if (!hz_t0) { hz_t0 = now | 1u; return; }
     if (now - hz_t0 < HZ_MS) return;
     hz_t0 = 0;
@@ -9348,6 +9357,9 @@ static void hz_step(uint32_t now)
         a1t_zb = 1; a1t_zb_t0 = now; crop_zm_req = 2; a1a_tk = now | 1u; a1a_kreq = 1;
         if (a1e_on) a1e_stop_req();
         hz_mode = 5; hz_t = now; hz_n5++;
+    } else if (!hz_bl) {   /* no path for this state (native x5, zoom already on): reason once per press */
+        hz_bl = 1; hz_nblk++;
+        hz_why = 0x10000u | ((uint32_t)lv_dispsize << 20) | ((&crop_zm && crop_zm) ? 0x20000u : 0u) | (x5_act() ? 0x40000u : 0u);
     }
 }
 static void rl_task(void *unused)

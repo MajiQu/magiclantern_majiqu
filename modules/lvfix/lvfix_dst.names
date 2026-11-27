@@ -519,8 +519,10 @@ hz_mode
 hz_n1
 hz_n5
 hz_nback
+hz_nblk
 hz_ndrop
 hz_t
+hz_why
 intro_t0
 intro_t2
 jas_g
