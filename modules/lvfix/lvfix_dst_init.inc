@@ -1246,4 +1246,10 @@ static const struct lvfix_dst lvfix_dst = {
     .x5z_zok = &x5z_zok,
     .x5z_zres = &x5z_zres,
     .x5z_zt = &x5z_zt,
+    .zc_cov = &zc_cov,
+    .zc_kind = &zc_kind,
+    .zc_n = &zc_n,
+    .zc_t0 = &zc_t0,
+    .zc_td = &zc_td,
+    .zc_tend = &zc_tend,
 };

@@ -2255,12 +2255,28 @@ static void hz1_log_k(uint32_t now)   /* HZ1 (FX779/FX781): pulstisk = 10x — 1
              (int)lv_dispsize, (int)x5a1_wt, &crop_zm ? crop_zm : -1, (int)a1t_zb, lv ? 1 : 0, (int)hz_n1, (int)hz_n5, (int)hz_nback, (int)hz_ndrop);
     hz1_put(b);
 }
+static void zc1_log_k(uint32_t now)   /* ZC1 (FX784): 1 radek na prechod zoomu v 1x1 (kryt a1c) — po odkryti nebo 4 s po predani (max 30 na zapnuti) */
+{
+    static uint32_t n0, e0, tp, nl;
+    if (zc_n != n0) { n0 = zc_n; tp = now | 1u; }
+    const int end = (zc_tend != e0);
+    if (end) e0 = zc_tend;
+    if (!tp || !(end || now - tp > 4000u) || nl >= 30u) return;
+    tp = 0; nl++;
+    static char b[300];
+    const int dn = &crop_zm_done ? crop_zm_done : 0;
+    snprintf(b, sizeof(b), "t=%d ZC1 zoom %s #%d: predani crop_rec %d ms po klavese (%s) | crop_rec hotovo %d ms | odkryti %d ms | ds %d crop_zm %d a1 %d\n",
+             (int)now, zc_kind == 1u ? "celek->5x" : zc_kind == 2u ? "celek->10x pulstisk" : "10x->celek", (int)zc_n, (int)(zc_td - zc_t0),
+             zc_cov == 1u ? "pod krytem" : zc_cov == 2u ? "jiny kryt" : "BEZ krytu", dn ? (int)((uint32_t)dn - zc_t0) : -1,
+             end ? (int)(zc_tend - zc_t0) : -1, (int)lv_dispsize, &crop_zm ? crop_zm : -1, a1a_st == A1A_ON ? 1 : 0);
+    hz1_put(b);
+}
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
     case LVFIX_EV_BOOTEND: bf_bootend(); break;
     case LVFIX_EV_OSD:     dbg_osd_step(now); break;
-    case LVFIX_EV_CON:     con_step(now); hz1_log_k(now); break;   /* + HZ1 (FX779) */
+    case LVFIX_EV_CON:     con_step(now); hz1_log_k(now); zc1_log_k(now); break;   /* + HZ1 (FX779), ZC1 (FX784) */
     case LVFIX_EV_PLY:     ply_write(); break;
     case LVFIX_EV_E2DUMP:  e7_dsave(pf_base_mid, e7_t0); e10_psave(0x4B600000u, e7_t0); e10_psave(0x50700000u, e7_t0); e31_ssave(); break;
     case LVFIX_EV_E7V:     e7_vsave(e7_t0); break;
