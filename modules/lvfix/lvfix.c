@@ -6593,6 +6593,7 @@ void PauseLiveView(void); int ResumeLiveView(void);
 extern int kib_global_draw_lv(int on) __attribute__((weak));   /* core (zebra.c): Global Draw in LV on/off, returns the previous value */
 static volatile int bs_gd_prev = 0;   /* Global Draw (bit 0) before the intro screen - restored in bs_end */
 static volatile int bs_active = 1, bs_closing = 0, bs_ended = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
+int lvfix_bs_over(void) { return !bs_active; }   /* export (ui.mo weak, read only): the intro screen is over (during it lvfix holds up to 9 patch slots) */
 #define bs_regs_log(why) DIAG_LOG(LVFIX_LOG_BSREGS, (uint32_t)(why), 0, 0)   /* the log line is in the kit (bs_regs_log_k); the product only has the tap */
 #define bs_ref_save() DIAG_LOG(LVFIX_LOG_BSREF, 0, 0, 0)   /* the log line is in the kit (bs_ref_save_k); the product only has the tap */
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);

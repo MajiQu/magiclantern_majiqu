@@ -83,6 +83,7 @@ static void mods_gui_event(int type, int param, int obj, int arg)
  * buffery a oriznuti jako drive (ui 640 B na zasobniku, qm1 800 B static). ui vola log jen po ready() (brana lvfix), argumenty v poradi formatu. */
 static const char mods_fmt_ui[] = "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d ext %d mfail %d | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | FX177 sloty volne %d | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d x2 hit %d miss %d qm %d whl %d | QM1 quick %d polozek %d presetu %d | t %d ms\n";
 static const char mods_fmt_qm1[] = "qm1 %s | %s | polozek %d presetu %d | otevreni %d odmitnuto %d spolknuto %d fronta plna %d | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/FR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC/Hist/Crop %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d | SET %d stejny %d aplikace %d bez restartu %d nelze %d posl radek %d ret %d %d ms crop %d/%d ms | config ulozeni %d (%d ms) odlozeno %d ceka %d autosave %d | kresleni %d smazano %d kryt %d | stav polozka %d radek %d vyber %d fps %d av %d iso %d shut %d kelvin %d wb %d diso %d bits %d fire %d zdravy %d zoom %d | t %d ms\n";
+static const char mods_fmt_bz1[] = "bz1 %s | %s | Half-shutter Zoom %d uroven %d (1 = 10x) | BUSY patch 0x%08x ret %d | olc54 %d olc15 %d (olc54 1 = BUSY) | uvodni obrazovka konec %d | sloty volne %d | stisk %d | t %d ms\n";
 static int mods_ui_ready(void)
 {
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
@@ -100,6 +101,11 @@ static void mods_ui_log(int id, ...)
     if (id == UI_DL_UI) {
         char b[640];
         int n = vsnprintf(b, sizeof(b) - 1, mods_fmt_ui, ap);   /* = snprintf(b, sizeof(b), …) v ML (stdio.c) */
+        if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
+        mods_ui_write(b, n);
+    } else if (id == UI_DL_BZ1) {   /* BZ1 (28.11.): Canon BUSY pri pulstisku Zoom */
+        char b[300];
+        int n = vsnprintf(b, sizeof(b) - 1, mods_fmt_bz1, ap);
         if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
         mods_ui_write(b, n);
     } else if (id == UI_DL_QM1) {
