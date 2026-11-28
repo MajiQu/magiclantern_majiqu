@@ -9,6 +9,11 @@ struct hfr8_cls {   /* one class = buffer b (0/1) x result (OK / -3); counts per
     uint32_t r375, r130, c1, c11;   /* C0F375B4 / C0F13068 / read conn 1 route C0F05024 / ch 0x11 write conn changed Start -> completion */
     uint32_t run11;                 /* ch 0x11 still running at completion */
     uint32_t la11, lp11, lout, lwr1, lc1, lc11, l375, l130, ld;   /* last record of the class */
+    /* HFR9: input buffer address (last, OR of the low 12 bits), odd frame numbers, written bytes sum (ch 0x11), RD1 (ch 0x19) read short of
+     * the expected bytes + last read bytes, input samples unchanged since the previous frame in the same buffer (any / all 8 points, OR mask),
+     * EDMAC channels 0..47 running at the start / at the completion CBR (OR / AND, 2 words each) */
+    uint32_t lin, inlo, fodd, wsum, wn, rdinc, lrd, lexp, stany, stall, stmask;
+    uint32_t sor[2], sand[2], wor[2], wand[2];
 };
 extern volatile struct hfr8_cls hfr8_c[4];   /* [2 * b + bad] */
 #endif

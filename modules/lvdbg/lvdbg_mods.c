@@ -60,10 +60,32 @@ static uint32_t mods_sg = 0;
  * Vypis radek LVR „HFR8“ (lvdbg_lvfix.c rl_write). Nic nezapisuje do HW, nic po vypinaci (za REC jen; compress_task). */
 extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];
-extern volatile uint32_t __attribute__((weak)) mlvl_h8[2];
+extern volatile uint32_t __attribute__((weak)) mlvl_h8[5];   /* HFR9: [2] vstup, [3] cislo snimku, [4] ocekavane bajty RD1 */
 volatile struct hfr8_cls hfr8_c[4];
-static struct { uint32_t act, ok, cbp, cbs, ts, out, wr1, a11, c1, c11, r375, r130, p11, cbw, c1w, c11w, r375w, r130w, run11; } h8;
+static struct { uint32_t act, ok, cbp, cbs, ts, out, wr1, a11, c1, c11, r375, r130, p11, cbw, c1w, c11w, r375w, r130w, run11;
+                uint32_t in, fn, exp, a19, p19, st, ms[2], mw[2]; } h8;   /* HFR9 */
 static uint32_t h8_n[2], h8_e[2];
+static uint32_t h9_pa[2], h9_ps[2][8], h9_old = 0;   /* HFR9: vzorky vstupu predchoziho snimku per adresa bufferu (2 zaznamy) */
+static void h9_mask(uint32_t *m)   /* EDMAC kanaly 0..47: bezi (stav & 1) — jen cteni */
+{
+    m[0] = m[1] = 0;
+    for (uint32_t ch = 0; ch < 48u; ch++) if (edmac_get_state(ch) & 1u) m[ch >> 5] |= 1u << (ch & 31u);
+}
+static uint32_t h9_stale(uint32_t in, uint32_t exp)   /* 8 vzorku po 16 B rovnomerne pres ctenou oblast; bit k = vzorek k stejny jako u predchoziho snimku TEHOZ bufferu */
+{
+    if (!in || exp < 4096u) return 0;
+    uint32_t s[8];
+    for (uint32_t k = 0; k < 8u; k++) {
+        const volatile uint32_t *w = (const volatile uint32_t *)((((in & 0x1FFFFFFFu) + ((exp / 8u) * k + 64u)) & ~15u) | 0x40000000u);
+        s[k] = w[0] ^ (w[1] << 7 | w[1] >> 25) ^ (w[2] << 13 | w[2] >> 19) ^ (w[3] << 21 | w[3] >> 11);
+    }
+    int e = h9_pa[0] == in ? 0 : h9_pa[1] == in ? 1 : -1;
+    uint32_t m = 0;
+    if (e >= 0) { for (uint32_t k = 0; k < 8u; k++) if (s[k] == h9_ps[e][k]) m |= 1u << k; }
+    else { e = (int)h9_old; h9_old ^= 1u; h9_pa[e] = in; m = 0x100u; }   /* 0x100 = bez predchoziho vzorku (1. snimek bufferu) */
+    for (uint32_t k = 0; k < 8u; k++) h9_ps[e][k] = s[k];
+    return m;
+}
 static void hfr8_class(void)   /* predchozi zaznam podle citacu mlv_lite (h7_note po navratu kompresi zvysi [4+b], pri -3 i [10+b]) */
 {
     if (&mlvl_h7[0] == 0) return;
@@ -86,6 +108,15 @@ static void hfr8_class(void)   /* predchozi zaznam podle citacu mlv_lite (h7_not
             if (h8.c11w != h8.c11) c->c11++;
             if (h8.run11) c->run11++;
             c->la11 = h8.a11; c->lp11 = h8.p11; c->lout = h8.out; c->lwr1 = h8.wr1; c->lc1 = h8.c1; c->lc11 = h8.c11; c->l375 = h8.r375; c->l130 = h8.r130;
+            /* HFR9 */
+            c->lin = h8.in; c->inlo |= h8.in & 0xFFFu; if (h8.fn & 1u) c->fodd++;
+            if ((int32_t)(h8.p11 - h8.a11) > 0) { c->wsum += h8.p11 - h8.a11; c->wn++; }
+            c->lrd = h8.p19 - h8.a19; c->lexp = h8.exp; if (h8.exp && c->lrd + 64u < h8.exp) c->rdinc++;
+            if (!(h8.st & 0x100u)) { if (h8.st & 0xFFu) c->stany++; if ((h8.st & 0xFFu) == 0xFFu) c->stall++; c->stmask |= h8.st & 0xFFu; }
+            for (int i = 0; i < 2; i++) {
+                if (!c->n) { c->sand[i] = h8.ms[i]; c->wand[i] = h8.mw[i]; }
+                c->sor[i] |= h8.ms[i]; c->sand[i] &= h8.ms[i]; c->wor[i] |= h8.mw[i]; c->wand[i] &= h8.mw[i];
+            }
             c->n++;
         }
     }
@@ -101,11 +132,13 @@ static void hfr8_stage(int stage, uint32_t arg)   /* compress_task: jen cist a u
     }
     if (!h8.act) return;
     switch (stage) {
-    case LOSSLESS_STAGE_START:   h8.cbs = lossless_cbr_t; h8.ts = arg; h8.out = mlvl_h8[0]; h8.wr1 = mlvl_h8[1]; break;
+    case LOSSLESS_STAGE_START:   h8.cbs = lossless_cbr_t; h8.ts = arg; h8.out = mlvl_h8[0]; h8.wr1 = mlvl_h8[1];
+                                 h8.in = mlvl_h8[2]; h8.fn = mlvl_h8[3]; h8.exp = mlvl_h8[4]; h8.st = h9_stale(h8.in, h8.exp); h9_mask(h8.ms); break;   /* HFR9 */
     case LOSSLESS_STAGE_STARTED: h8.a11 = edmac_get_address(0x11); h8.c11 = edmac_get_connection(0x11, EDMAC_DIR_WRITE); h8.c1 = shamem_read(0xC0F05024u);
                                  h8.r375 = shamem_read(0xC0F375B4u); h8.r130 = shamem_read(0xC0F13068u); break;
     case LOSSLESS_STAGE_WOKEN:   h8.p11 = edmac_get_pointer(0x11); h8.cbw = lossless_cbr_t; h8.run11 = edmac_get_state(0x11) & 1u;
                                  h8.c11w = edmac_get_connection(0x11, EDMAC_DIR_WRITE); h8.c1w = shamem_read(0xC0F05024u);
+                                 h8.a19 = edmac_get_address(0x19); h8.p19 = edmac_get_pointer(0x19); h9_mask(h8.mw);   /* HFR9: cteni RD1, kanaly pri CBR */
                                  h8.r375w = shamem_read(0xC0F375B4u); h8.r130w = shamem_read(0xC0F13068u); h8.ok = 1; break;
     }
 }

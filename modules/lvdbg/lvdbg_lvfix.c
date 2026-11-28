@@ -724,6 +724,12 @@ static void rl_write(uint32_t t0)
                          (unsigned)c->l375, (unsigned)c->l130);
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             rl_app(b, n);
+            n = snprintf(b, sizeof(b), "HFR9 klip %s: n %d | vstup %x (nizke bity OR %x) | lichych snimku %d | zapsano 0x11 prum %d B (n %d) | RD1 kratsi nez ocekavano %d, posl %d / %d B | vstup stejny jako predchozi snimek bufferu: aspon 1 bod %d, vsech 8 %d, maska %x | EDMAC bezi pri startu OR %x %x AND %x %x, pri CBR OR %x %x AND %x %x\n",
+                         hn[k], (int)c->n, (unsigned)c->lin, (unsigned)c->inlo, (int)c->fodd, c->wn ? (int)(c->wsum / c->wn) : -1, (int)c->wn, (int)c->rdinc, (int)c->lrd, (int)c->lexp,
+                         (int)c->stany, (int)c->stall, (unsigned)c->stmask, (unsigned)c->sor[0], (unsigned)c->sor[1], (unsigned)c->sand[0], (unsigned)c->sand[1],
+                         (unsigned)c->wor[0], (unsigned)c->wor[1], (unsigned)c->wand[0], (unsigned)c->wand[1]);
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            rl_app(b, n);
         }
         memset((void *)hfr8_c, 0, sizeof(hfr8_c));
     }
