@@ -5459,7 +5459,7 @@ static void h2_prep(void)
     }
     if (h2_n != H2_NROW) h2_bad = 1;   /* missing HDMI row => HDMI stays passive; the prepared rows are restored by the normal restore path */
 }
-static void ctl_apply(uint32_t now, uint32_t since)
+static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)   /* noinline: out of line as before HP1 (GCC otherwise inlines it into ctl_task) */
 {
     if (!lvfix_on) return;   /* lvfix master switch */
         /* prepare our own Hiv-V table (once, static) */
