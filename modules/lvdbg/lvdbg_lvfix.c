@@ -7,6 +7,7 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 #include "../mlv_lite/mlvl_diag.h"   /* telemetrie mlv_lite: mlvl_xxx = makra nad mlvl_get_diag() */
+#include "lvdbg_hfr8.h"   /* HFR8 (28.11.): hlidac sekce komprese v Canon 720p (lvdbg_mods.c) */
 #include "../ui/ui_diag.h"           /* telemetrie ui: ui_k6_xxx = makra nad ui_get_diag() */
 #include "../crop_rec/crop_diag.h"     /* stav crop_rec pro log: crop_xxx = makra nad crop_get_diag() */
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
@@ -57,7 +58,7 @@ static volatile uint32_t lvg_logn = 0;   /* UK8: z rozdelene deklarace lvfix */
  * mechanismu — bs 2. pokus, PR kontrola po 3 s, LAD → stara pojistka — ma vlastni strop a projde), hlidac vzdy az po LVG_GAP_MS; max LVG_MAX_MIN / 60 s.
  * Po kazdem reinitu kontrola za LVG_CHK_MS (lvg_tick): FIRE zdravy ⇒ LT_LVG_OK. Log 1 radek BOOTFIX pres fio_append (DBG Log to card + fio_ok). */
 static const char *const lvg_name[LVG_SRC_N] = { "BOOT", "PR", "LAD", "LAD-OFF", "WD", "PLAY", "TEST" };
-static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0;
+static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0, hfrr_vr = 0;   /* hfrr_vr = zachyceno v Canon 720p (HP1R) */
 static volatile uint32_t x5h_logn = 0, x5h_dump = 0;   /* UK8: z rozdelene deklarace lvfix */
 static void x5h_put(const char *b);   /* HM2: radek do BOOTFIX (definice lvfix_m0.inc) */
 static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
@@ -711,6 +712,21 @@ static void rl_write(uint32_t t0)
                      &mlvl_hfr_srm2 ? mlvl_hfr_srm2 : -1, (int)mlvl_h7[2], (int)mlvl_h7[0], (int)mlvl_h7[1], (unsigned)mlvl_h7[15], (unsigned)mlvl_h7[3], (int)mlvl_h7[4], (int)mlvl_h7[5],
                      (int)mlvl_h7[6], (unsigned)mlvl_h7[8], (int)mlvl_h7[7], (unsigned)mlvl_h7[9], (int)mlvl_h7[10], (int)mlvl_h7[11], (int)mlvl_h7[12], (unsigned)mlvl_h7[13], (unsigned)mlvl_h7[14]);
         rl_app(b, n); }
+    if (video_mode_resolution == 1) {   /* HFR8 (28.11.): hlidac sekce komprese per trida buffer x vysledek (lvdbg_mods.c), pak nulovat pro dalsi klip */
+        static const char *const hn[4] = { "b0 OK", "b0 -3", "b1 OK", "b1 -3" };
+        for (int k = 0; k < 4; k++) {
+            volatile struct hfr8_cls *c = &hfr8_c[k];
+            if (!c->n) continue;
+            const uint32_t nd = c->n - c->nocbr;
+            n = snprintf(b, sizeof(b), "HFR8 klip %s: n %d | HW start->CBR us prum %d min %d max %d posl %d | bez CBR po startu %d | CBR pred startem %d | kanal 0x11 start != WR1 %d, zapsal <= 0 B %d, bezi po CBR %d | zmena Start->CBR: 375B4 %d 13068 %d conn1 %d wr11 %d | posl: 0x11 %x..%x slot %x WR1 %x conn1 %x wr11 %d 375B4 %x 13068 %x\n",
+                         hn[k], (int)c->n, nd ? (int)(c->dsum / nd) : -1, (int)c->dmin, (int)c->dmax, (int)c->ld, (int)c->nocbr, (int)c->cbrpre, (int)c->amis, (int)c->wneg, (int)c->run11,
+                         (int)c->r375, (int)c->r130, (int)c->c1, (int)c->c11, (unsigned)c->la11, (unsigned)c->lp11, (unsigned)c->lout, (unsigned)c->lwr1, (unsigned)c->lc1, (int)c->lc11,
+                         (unsigned)c->l375, (unsigned)c->l130);
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            rl_app(b, n);
+        }
+        memset((void *)hfr8_c, 0, sizeof(hfr8_c));
+    }
     if (rl_cpi == 12 || rl_cpi == 13) {   /* OG3: klip Crop mood 5.8K / 5.7K 1.53 (nebo starych Presets 12/13) */
         n = snprintf(b, sizeof(b), "OG3 klip: rezim %d (cfg %d) | fps cil x1000 %d, B %d, hak reg %d | zaznam mlv_lite %dx%d | raw_info %dx%d roztec %d buf %x | OG2 sezeni %d, start selhal %d, stav %d (0 OFF 1 ON 2 STOP 3 FAULT)\n",
                      &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
@@ -2386,6 +2402,17 @@ static void m0_write(uint32_t r6, uint32_t now)
         for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)hfrr_ssd[i]);
         m += snprintf(b + m, sizeof(b) - m, "\n");
     }
+    else if (video_mode_resolution == 1 && lv_dispsize == 1 && !x5_act()) {   /* HP1R (28.11.): slot SSDEV v Canon 720p proti ROM k2 0xFF93FC90 (klic HP1: w0 2, +144 = +164 = 720, +188 650) */
+        FIO_WriteFile(f, b, m); m = 0;
+        const uint32_t k2 = 0xFF93FC90u;
+        int nd = 0; for (uint32_t k = 0; k < 124u; k++) if (hfrr_ssd[k] != MEM(k2 + 4u * k)) nd++;
+        m += snprintf(b + m, sizeof(b) - m, "HP1R 720p SSDEV slot n %d t %d d %x zachyceno v 720p %d | w0 %d 13C %d 144 %d 150 %d 164 %d 178 %x 188 %d | lisi proti ROM k2 %x: %d slov (+off zivy/ROM):",
+                      (int)hfrr_n, (int)hfrr_t, (unsigned)hfrr_d, (int)hfrr_vr, (int)hfrr_ssd[0], (int)hfrr_ssd[0x13Cu / 4u], (int)hfrr_ssd[0x144u / 4u], (int)hfrr_ssd[0x150u / 4u],
+                      (int)hfrr_ssd[0x164u / 4u], (unsigned)hfrr_ssd[0x178u / 4u], (int)hfrr_ssd[0x188u / 4u], (unsigned)k2, hfrr_n ? nd : -1);
+        if (hfrr_n) for (uint32_t k = 0; k < 124u && m < (int)sizeof(b) - 300; k++) if (hfrr_ssd[k] != MEM(k2 + 4u * k))
+            m += snprintf(b + m, sizeof(b) - m, " +%x %x/%x", (unsigned)(4u * k), (unsigned)hfrr_ssd[k], (unsigned)MEM(k2 + 4u * k));
+        m += snprintf(b + m, sizeof(b) - m, "\n");
+    }
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
         m += snprintf(b + m, sizeof(b) - m, "X5T9 AW7 A %d B %d c7 %d tof %d %d wt %d | AWD vystupA L %d R %d vystupB L %d R %d | j0 mimo %d | dt AW7->AWD %d..%d us | ev",
@@ -3253,7 +3280,10 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
 }
 static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni */
 {
-    if (!DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
+    const int v720 = video_mode_resolution == 1;   /* HP1R (28.11.): i Canon 720p (3x3 45–59.94) = klic slotu pro HP1 (sonda HF7P0 slot za behu cte 0) */
+    if (!DBG(DBG_M0) || lv_dispsize != 1 || x5_act()) return;
+    if (!v720 && (lvfix_on || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14))) return;
+    hfrr_vr = v720 ? 1u : 0u;
     uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
     if (!h) return;
     const uint32_t d = h + 8u;

@@ -543,7 +543,7 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }
 #define T2_V720 \
     { "3x3 720p: brana Canon 1280x720 50/60 fps", { { A_V720, 0 } } }, \
-    T2_V7R("45", 3, T2_V7AB), T2_V7R("48", 4, T2_V7BA), T2_V7R("50", 5, T2_V7AB), T2_V7R("59.94", 6, T2_V7BA), T2_V7LA("59.94"), \
+    T2_V7R("45", 3, T2_V7B), T2_V7R("48", 4, T2_V7B), T2_V7R("50", 5, T2_V7B), T2_V7R("59.94", 6, T2_V7B), /* HFR8 (28.11.): bez ramen HFR7C (paka 0, H1' DEAD END #58); hlidac HFR8 v kitu */ \
     { "3x3 720p 59.94: dlouhy REC 20 s 14 b (zapis / buffer full) + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 20 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 /* T2F S4 (24.11.2026, audit B G5; zadani research_2026_11_24_prod/D_T2_final_spec.md): DUAL ISO — dual_iso.mo se vydava, T2 ho netestoval (posledni FX195 16.10.).
  * Crop mood > Dual ISO „Clean preview“ (crop_qm_diso 1 = jako menu: jedno ISO v LV, dual od PREPARING mlv_lite, line fix) v 1x3 5.7K 2.46 a 3x3 1080p 3:2 39:

@@ -1,0 +1,14 @@
+/* lvdbg_hfr8.h -- HFR8 (28.11.2026): passive watcher of the compression section in Canon 720p during REC (kit only).
+ * Shared between lvdbg_mods.c (lossless stage taps) and lvdbg_lvfix.c (LVR line). SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef LVDBG_HFR8_H
+#define LVDBG_HFR8_H
+struct hfr8_cls {   /* one class = buffer b (0/1) x result (OK / -3); counts per clip */
+    uint32_t n, dsum, dmin, dmax;   /* compressions, HW time start -> completion CBR (us) */
+    uint32_t nocbr, cbrpre;         /* woke without a CBR after the start / a CBR arrived between Prepare and Start */
+    uint32_t amis, wneg;            /* write ch 0x11 start != WR1 of the suite / ch 0x11 wrote <= 0 bytes */
+    uint32_t r375, r130, c1, c11;   /* C0F375B4 / C0F13068 / read conn 1 route C0F05024 / ch 0x11 write conn changed Start -> completion */
+    uint32_t run11;                 /* ch 0x11 still running at completion */
+    uint32_t la11, lp11, lout, lwr1, lc1, lc11, l375, l130, ld;   /* last record of the class */
+};
+extern volatile struct hfr8_cls hfr8_c[4];   /* [2 * b + bad] */
+#endif

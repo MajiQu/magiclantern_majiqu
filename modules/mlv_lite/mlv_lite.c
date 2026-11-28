@@ -492,6 +492,7 @@ static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer othe
 volatile int __attribute__((used, section(".data"))) mlvl_hfr_srm2 = 0;
 volatile uint32_t mlvl_h7[16];   /* kit (lvtest / lvdbg): [0] setupu v 720p, [1] z nich buffer[1] ze sady, [2] paka pri setupu, [3] buffer[1], [4]/[5] komprese b0/b1,
                                   * [6]/[7] cizi zapis behem komprese b0/b1, [8]/[9] maska vzorku b0/b1, [10]/[11] -3 b0/b1, [12] snimek posledni -3, [13] 1. slovo vystupu, [14] buffer, [15] buffer[0] */
+volatile uint32_t mlvl_h8[2];   /* HFR8 kit (28.11.): [0] slot out_ptr, [1] WR1 = 1. chunk sady outSuite (adresa, kterou lossless.c kontroluje) — jen Canon 720p za REC */
 static int hfr2_cfg = 0, configured_hfr2 = -1;   /* buffer[1] ze sady v aktualni konfiguraci / pro jakou paku plati konfigurace */
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
@@ -3380,6 +3381,7 @@ static void compress_task()
             }
             const int h7 = video_mode_resolution == 1 && !RAW_IS_IDLE;   /* HFR7C pasivne jen v Canon 720p za REC */
             uint32_t h7s[8]; if (h7) h7_sample(fullSizeBuffer, h7s);
+            if (h7) { mlvl_h8[0] = (uint32_t)out_ptr; mlvl_h8[1] = (uint32_t)GetMemoryAddressOfMemoryChunk(GetFirstChunkFromSuite(outSuite)); }   /* HFR8 (kit) */
             uint32_t tc0 = (uint32_t)get_us_clock();   /* T_c start */
             { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* from now on read connection 1 belongs to TTL (the lvfix RD does not attach) */
             int compressed_size = lossless_compress_raw_rectangle(
