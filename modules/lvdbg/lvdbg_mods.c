@@ -63,7 +63,8 @@ extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_h8[5];   /* HFR9: [2] vstup, [3] cislo snimku, [4] ocekavane bajty RD1 */
 volatile struct hfr8_cls hfr8_c[4];
 static struct { uint32_t act, ok, cbp, cbs, ts, out, wr1, a11, c1, c11, r375, r130, p11, cbw, c1w, c11w, r375w, r130w, run11;
-                uint32_t in, fn, exp, a19, p19, st, ms[2], mw[2]; } h8;   /* HFR9 */
+                uint32_t in, fn, exp, a19, p19, st, ms[2], mw[2];
+                uint32_t a4s, p4s, r4s, a4w, p4w, r4w; } h8;   /* HFR9; HFR10 slurp ch 4 at start / CBR */
 static uint32_t h8_n[2], h8_e[2];
 static uint32_t h9_pa[2], h9_ps[2][8], h9_old = 0;   /* HFR9: vzorky vstupu predchoziho snimku per adresa bufferu (2 zaznamy) */
 static void h9_mask(uint32_t *m)   /* EDMAC kanaly 0..47: bezi (stav & 1) — jen cteni */
@@ -113,6 +114,24 @@ static void hfr8_class(void)   /* predchozi zaznam podle citacu mlv_lite (h7_not
             if ((int32_t)(h8.p11 - h8.a11) > 0) { c->wsum += h8.p11 - h8.a11; c->wn++; }
             c->lrd = h8.p19 - h8.a19; c->lexp = h8.exp; if (h8.exp && c->lrd + 64u < h8.exp) c->rdinc++;
             if (!(h8.st & 0x100u)) { if (h8.st & 0xFFu) c->stany++; if ((h8.st & 0xFFu) == 0xFFu) c->stall++; c->stmask |= h8.st & 0xFFu; }
+            {   /* HFR10: slurp ch 4 progress in permille of the raw frame (pointer - address); only while it targets the same buffer at both points */
+                const uint32_t fs = raw_info.frame_size > 0 ? (uint32_t)raw_info.frame_size : 0u;
+                if (((h8.a4s ^ h8.in) & 0x1FFFFFFFu) == 0u) c->s4same++;
+                if (h8.r4s) c->s4rs++;
+                if (h8.r4w) c->s4rw++;
+                if (fs && ((h8.a4s ^ h8.a4w) & 0x1FFFFFFFu) == 0u) {
+                    const int32_t ds = (int32_t)((h8.p4s & 0x1FFFFFFFu) - (h8.a4s & 0x1FFFFFFFu)), dw = (int32_t)((h8.p4w & 0x1FFFFFFFu) - (h8.a4w & 0x1FFFFFFFu));
+                    const uint32_t k = fs / 1000u ? fs / 1000u : 1u;   /* 32-bit: no 64-bit division helper in modules */
+                    const uint32_t ps = ds <= 0 ? 0u : (uint32_t)ds / k, pw = dw <= 0 ? 0u : (uint32_t)dw / k;
+                    if (!c->s4n) { c->s4mins = c->s4maxs = ps; c->s4minw = c->s4maxw = pw; }
+                    c->s4ps += ps; c->s4pw += pw; c->s4n++;
+                    if (ps < c->s4mins) c->s4mins = ps;
+                    if (ps > c->s4maxs) c->s4maxs = ps;
+                    if (pw < c->s4minw) c->s4minw = pw;
+                    if (pw > c->s4maxw) c->s4maxw = pw;
+                }
+                c->ls4a = h8.a4s;
+            }
             for (int i = 0; i < 2; i++) {
                 if (!c->n) { c->sand[i] = h8.ms[i]; c->wand[i] = h8.mw[i]; }
                 c->sor[i] |= h8.ms[i]; c->sand[i] &= h8.ms[i]; c->wor[i] |= h8.mw[i]; c->wand[i] &= h8.mw[i];
@@ -133,12 +152,14 @@ static void hfr8_stage(int stage, uint32_t arg)   /* compress_task: jen cist a u
     if (!h8.act) return;
     switch (stage) {
     case LOSSLESS_STAGE_START:   h8.cbs = lossless_cbr_t; h8.ts = arg; h8.out = mlvl_h8[0]; h8.wr1 = mlvl_h8[1];
-                                 h8.in = mlvl_h8[2]; h8.fn = mlvl_h8[3]; h8.exp = mlvl_h8[4]; h8.st = h9_stale(h8.in, h8.exp); h9_mask(h8.ms); break;   /* HFR9 */
+                                 h8.in = mlvl_h8[2]; h8.fn = mlvl_h8[3]; h8.exp = mlvl_h8[4]; h8.st = h9_stale(h8.in, h8.exp); h9_mask(h8.ms);   /* HFR9 */
+                                 h8.a4s = edmac_get_address(4); h8.p4s = edmac_get_pointer(4); h8.r4s = edmac_get_state(4) & 1u; break;   /* HFR10 */
     case LOSSLESS_STAGE_STARTED: h8.a11 = edmac_get_address(0x11); h8.c11 = edmac_get_connection(0x11, EDMAC_DIR_WRITE); h8.c1 = shamem_read(0xC0F05024u);
                                  h8.r375 = shamem_read(0xC0F375B4u); h8.r130 = shamem_read(0xC0F13068u); break;
     case LOSSLESS_STAGE_WOKEN:   h8.p11 = edmac_get_pointer(0x11); h8.cbw = lossless_cbr_t; h8.run11 = edmac_get_state(0x11) & 1u;
                                  h8.c11w = edmac_get_connection(0x11, EDMAC_DIR_WRITE); h8.c1w = shamem_read(0xC0F05024u);
                                  h8.a19 = edmac_get_address(0x19); h8.p19 = edmac_get_pointer(0x19); h9_mask(h8.mw);   /* HFR9: cteni RD1, kanaly pri CBR */
+                                 h8.a4w = edmac_get_address(4); h8.p4w = edmac_get_pointer(4); h8.r4w = edmac_get_state(4) & 1u;   /* HFR10 */
                                  h8.r375w = shamem_read(0xC0F375B4u); h8.r130w = shamem_read(0xC0F13068u); h8.ok = 1; break;
     }
 }

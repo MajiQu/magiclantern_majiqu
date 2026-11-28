@@ -730,6 +730,11 @@ static void rl_write(uint32_t t0)
                          (unsigned)c->wor[0], (unsigned)c->wor[1], (unsigned)c->wand[0], (unsigned)c->wand[1]);
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             rl_app(b, n);
+            n = snprintf(b, sizeof(b), "HFR10 klip %s: n %d | slurp kanal 4 (proud senzoru dalsiho snimku): cil = vstup komprese %d | pri startu bezi %d, postup promile prum %d min %d max %d | pri CBR bezi %d, postup promile prum %d min %d max %d (n %d) | posl cil %x\n",
+                         hn[k], (int)c->n, (int)c->s4same, (int)c->s4rs, c->s4n ? (int)(c->s4ps / c->s4n) : -1, (int)c->s4mins, (int)c->s4maxs,
+                         (int)c->s4rw, c->s4n ? (int)(c->s4pw / c->s4n) : -1, (int)c->s4minw, (int)c->s4maxw, (int)c->s4n, (unsigned)c->ls4a);
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            rl_app(b, n);
         }
         memset((void *)hfr8_c, 0, sizeof(hfr8_c));
     }

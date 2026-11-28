@@ -14,6 +14,9 @@ struct hfr8_cls {   /* one class = buffer b (0/1) x result (OK / -3); counts per
      * EDMAC channels 0..47 running at the start / at the completion CBR (OR / AND, 2 words each) */
     uint32_t lin, inlo, fodd, wsum, wn, rdinc, lrd, lexp, stany, stall, stmask;
     uint32_t sor[2], sand[2], wor[2], wand[2];
+    /* HFR10: RAW slurp = EDMAC ch 4 on write conn 0 (sensor stream of the NEXT frame): its target == the compressed input, running and progress
+     * (permille of raw_info.frame_size) at the compression start and at the completion CBR (sum / min / max), last target */
+    uint32_t s4same, s4rs, s4rw, s4ps, s4pw, s4mins, s4maxs, s4minw, s4maxw, s4n, ls4a;
 };
 extern volatile struct hfr8_cls hfr8_c[4];   /* [2 * b + bad] */
 #endif
