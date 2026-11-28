@@ -172,6 +172,11 @@ static CONFIG_INT( "zoom.halfshutter", zoom_halfshutter, 0);
 static CONFIG_INT( "zoom.focus_ring", zoom_focus_ring, 0);
        CONFIG_INT( "zoom.auto.exposure", zoom_auto_exposure, 0);
 
+/* Half-shutter zoom of ui.mo (Prefs > Button shortcuts > Half-shutter in LV = Zoom, 28.11.2026): while it is on, ui.mo sets this to 1
+ * and the zoom triggers of "LiveView zoom tweaks" (Zoom x5 / x10, Zoom on HalfShutter, Zoom with Focus Ring) do nothing, are greyed out
+ * and cannot be changed (their saved values stay). 0 = core behaviour unchanged. */
+int zoom_tweaks_lock = 0;
+
 #ifdef FEATURE_BULB_TIMER
 static CONFIG_INT_EX( "bulb.duration", bulb_duration, 5, bulb_duration_change);
 static CONFIG_INT   ( "bulb.timer", bulb_timer, 0);
@@ -2447,6 +2452,7 @@ static MENU_UPDATE_FUNC(flash_ae_display)
 #ifdef FEATURE_LV_ZOOM_SETTINGS
 static void zoom_x5_x10_toggle(void* priv, int delta)
 {
+    if (zoom_tweaks_lock) return;
     *(int*)priv = ! *(int*)priv;
     
     if (zoom_disable_x5 && zoom_disable_x10) // can't disable both at the same time
@@ -2454,6 +2460,18 @@ static void zoom_x5_x10_toggle(void* priv, int delta)
         if (priv == &zoom_disable_x5) zoom_disable_x10 = 0;
         else zoom_disable_x5 = 0;
     }
+}
+
+static MENU_SELECT_FUNC(zoom_lock_toggle)   /* Zoom on HalfShutter / Zoom with Focus Ring: no change while zoom_tweaks_lock */
+{
+    if (!zoom_tweaks_lock) menu_numeric_toggle((int *)priv, delta, 0, 1);
+}
+
+static MENU_UPDATE_FUNC(zoom_lock_update)   /* greyed out with the effective value while zoom_tweaks_lock */
+{
+    if (!zoom_tweaks_lock) return;
+    MENU_SET_VALUE((entry->priv == &zoom_disable_x5 || entry->priv == &zoom_disable_x10) ? "ON" : "OFF");
+    MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Off: Prefs > Button shortcuts > Half-shutter in LV = Zoom.");
 }
 
 static void zoom_halfshutter_step()
@@ -2508,7 +2526,7 @@ static void zoom_halfshutter_step()
         }
     }
     
-    if (zoom_halfshutter)
+    if (zoom_halfshutter && !zoom_tweaks_lock)
     {
         int hs = get_halfshutter_pressed();
         if (hs && lv_dispsize == 1 && display_idle())
@@ -2543,7 +2561,7 @@ void zoom_focus_ring_trigger() // called from prop handler
     if (lv_dispsize > 1) return;
     if (gui_menu_shown()) return;
     if (!DISPLAY_IS_ON) return;
-    int zfr = (zoom_focus_ring == 1 && is_manual_focus());
+    int zfr = (zoom_focus_ring == 1 && is_manual_focus() && !zoom_tweaks_lock);
     if (!zfr) return;
     zoom_focus_ring_flag = 1;
 }
@@ -2553,7 +2571,7 @@ void zoom_focus_ring_engage() // called from shoot_task
     if (lv_dispsize > 1) return;
     if (gui_menu_shown()) return;
     if (!DISPLAY_IS_ON) return;
-    int zfr = (zoom_focus_ring && is_manual_focus());
+    int zfr = (zoom_focus_ring && is_manual_focus() && !zoom_tweaks_lock);
     if (!zfr) return;
     zoom_focus_ring_disable_time = get_ms_clock() + 5000;
     int zoom = zoom_disable_x10 ? 5 : 10;
@@ -2592,6 +2610,7 @@ int handle_zoom_x5_x10(struct event * event)
 {
     if (!lv) return 1;
     if (RECORDING) return 1;
+    if (zoom_tweaks_lock) return 1;
     
     if (!zoom_disable_x5 && !zoom_disable_x10) return 1;
     #ifdef CONFIG_600D
@@ -4069,6 +4088,7 @@ struct menu_entry tweak_menus_shoot[] = {
                 .max = 1,
                 .choices = CHOICES("ON", "Disable"),
                 .select = zoom_x5_x10_toggle,
+                .update = zoom_lock_update,
                 .help = "Disable x5 zoom in LiveView.",
                 .icon_type = IT_DISABLE_SOME_FEATURE,
             },
@@ -4077,6 +4097,7 @@ struct menu_entry tweak_menus_shoot[] = {
                 .priv = &zoom_disable_x10, 
                 .max = 1,
                 .select = zoom_x5_x10_toggle,
+                .update = zoom_lock_update,
                 .choices = CHOICES("ON", "Disable"),
                 .help = "Disable x10 zoom in LiveView.",
                 .icon_type = IT_DISABLE_SOME_FEATURE,
@@ -4107,6 +4128,8 @@ struct menu_entry tweak_menus_shoot[] = {
                 .name = "Zoom on HalfShutter",
                 .priv = &zoom_halfshutter,
                 .max = 1,
+                .select = zoom_lock_toggle,
+                .update = zoom_lock_update,
                 .help = "Enable zoom when you hold the shutter halfway pressed.",
                 .help2 = "This feature only works as long as you don't trigger autofocus.",
             },
@@ -4114,6 +4137,8 @@ struct menu_entry tweak_menus_shoot[] = {
                 .name = "Zoom with Focus Ring",
                 .priv = &zoom_focus_ring,
                 .max = 1,
+                .select = zoom_lock_toggle,
+                .update = zoom_lock_update,
                 .help = "Zoom when you turn the focus ring (only some Canon lenses).",
                 .depends_on = DEP_MANUAL_FOCUS,
             },

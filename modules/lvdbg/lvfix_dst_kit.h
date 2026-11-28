@@ -524,6 +524,7 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define hz_ndrop (*lvdbg_lvd->hz_ndrop)
 #define hz_t (*lvdbg_lvd->hz_t)
 #define hz_why (*lvdbg_lvd->hz_why)
+#define hz_zt (*lvdbg_lvd->hz_zt)
 #define intro_t0 (*lvdbg_lvd->intro_t0)
 #define intro_t2 (*lvdbg_lvd->intro_t2)
 #define jas_g (*lvdbg_lvd->jas_g)

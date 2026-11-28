@@ -169,7 +169,13 @@ static unsigned int rb_tick(unsigned int ctx)
 #define KEY_N 4
 enum { K_Q, K_RATE, K_CRE, K_DBL };
 static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL has no code (decided by the tick) */
-CONFIG_INT("ui.hszoom", ui_hszoom, 1);   /* HZ1 (27.11.): half-shutter = 10x zoom in all modes (lvfix hz_step reads it, weak) */
+CONFIG_INT("ui.hszoom", ui_hszoom, 1);   /* HZ1 (27.11.): half-shutter = zoom in all modes (lvfix hz_step reads it, weak) */
+CONFIG_INT("ui.hszlvl", ui_hszlvl, 1);   /* HZ5 (28.11.): its zoom level 0 = 5x, 1 = 10x (default 10x as HZ1; lvfix reads it, weak) */
+extern int __attribute__((weak)) zoom_tweaks_lock;   /* core shoot.c: 1 = LiveView zoom tweaks zoom triggers off and greyed out */
+static void hsz_lock(void) { if (&zoom_tweaks_lock) zoom_tweaks_lock = ui_hszoom ? 1 : 0; }   /* our half-shutter zoom owns the LV zoom */
+static MENU_SELECT_FUNC(hsz_select) { ui_hszoom = !ui_hszoom; hsz_lock(); }
+static MENU_UPDATE_FUNC(hsz_update) { MENU_SET_VALUE("%s", !ui_hszoom ? "Canon" : ui_hszlvl ? "Zoom 10x" : "Zoom 5x"); }
+static MENU_UPDATE_FUNC(hszl_update) { if (!ui_hszoom) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Half-shutter is set to Canon."); }
 static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color, 2.. see act_name */
 static int rtb_mode = 0;                         /* RATE has no button action (old key ui.ratebtn is not read) - only the passive key_seen counter */
 static CONFIG_INT("ui.crebtn", crb_mode, 0);
@@ -462,9 +468,17 @@ static struct menu_entry qb_menu[] = {
               .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
-            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .choices = CHOICES("Canon", "Zoom 10x"), .icon_type = IT_BOOL,   /* HZ1: green = Zoom 10x */
-              .help = "Hold half-shutter (MF): 10x zoom in all modes; release = back.",
-              .help2 = "Not during REC or in menus. AF lens: switch the lens to MF." },
+            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = hsz_select, .update = hsz_update, .icon_type = IT_BOOL,   /* HZ1/HZ5: green = Zoom */
+              .help = "Hold half-shutter (MF): 5x or 10x zoom in all modes; release = back.",
+              .help2 = "While Zoom: Prefs > LiveView zoom tweaks zoom items are off.",
+              .children = (struct menu_entry[]) {
+                  { .name = "Half-shutter", .priv = &ui_hszoom, .max = 1, .choices = CHOICES("Canon", "Zoom"), .select = hsz_select, .icon_type = IT_BOOL,
+                    .help = "Zoom: hold half-shutter (MF) to zoom, release = back.",
+                    .help2 = "Not during REC or in menus. AF lens: switch the lens to MF." },
+                  { .name = "Zoom level",   .priv = &ui_hszlvl, .max = 1, .choices = CHOICES("5x", "10x"), .update = hszl_update,
+                    .help = "Zoom shown while the half-shutter is held." },
+                  MENU_EOL
+              } },
             MENU_EOL
         },
     },
@@ -508,6 +522,7 @@ static unsigned int ui_init(void)
     cb_ext = cb_ext_now();   /* HDMI already at load => patch the master directly */
     cb_apply();
     hs_apply();   /* Canon bottom bar */
+    hsz_lock();   /* config is loaded before init */
     if (ui_dl) ui_dl->init_done();   /* the kit measures the free patch table slots (ui loads last) - without the kit no extra patch/unpatch */
     ui_log("init");
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* REC brightness (LCD) */
@@ -532,6 +547,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
     MODULE_CONFIG(ui_hszoom)
+    MODULE_CONFIG(ui_hszlvl)
     MODULE_CONFIG(qb_mode)
     MODULE_CONFIG(qm_btn)
     MODULE_CONFIG(crb_mode)
