@@ -6,7 +6,7 @@
 #ifndef _ui_dlog_h_
 #define _ui_dlog_h_
 
-enum { UI_DL_UI = 1, UI_DL_QM1 = 2 };   /* line id for ui_dlog.log */
+enum { UI_DL_UI = 1, UI_DL_QM1 = 2, UI_DL_BZ1 = 3 };   /* line id for ui_dlog.log */
 
 struct ui_dlog {
     int  (*ready)(void);         /* 1 = the kit may write now (card-write gate of lvfix) */

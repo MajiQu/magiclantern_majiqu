@@ -122,10 +122,12 @@ extern int ui_qm_busy(uint32_t now);             /* quick menu running or closed
 extern int crop_qm_info(int cfg) __attribute__((weak));
 static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* called from rb_tick */
 static void cb_relaid_tick(uint32_t now);
+static void bz_tick(uint32_t now);   /* Half-shutter Zoom: no Canon "BUSY" (defined after the half-shutter config) */
 static int cb_det_n, cb_det_hide, cb_det_miss;   /* defined at cb_relaid_tick */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    bz_tick((uint32_t)get_ms_clock());   /* after the power-switch guard */
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* external output: hide the background lines from the multi-aspect branch too (once per power-on) */
     cb_relaid_tick((uint32_t)get_ms_clock());   /* external output: hide the LiveViewBackground lines in every NEW instance of the dialog */
     key_step((uint32_t)get_ms_clock());   /* button shortcuts */
@@ -174,7 +176,50 @@ CONFIG_INT("ui.hszlvl", ui_hszlvl, 1);   /* HZ5 (28.11.): its zoom level 0 = 5x,
 extern int __attribute__((weak)) zoom_tweaks_lock;   /* core shoot.c: 1 = LiveView zoom tweaks zoom triggers off and greyed out */
 static void hsz_lock(void) { if (&zoom_tweaks_lock) zoom_tweaks_lock = ui_hszoom ? 1 : 0; }   /* our half-shutter zoom owns the LV zoom */
 static MENU_SELECT_FUNC(hsz_select) { ui_hszoom = !ui_hszoom; hsz_lock(); }
-static MENU_UPDATE_FUNC(hsz_update) { MENU_SET_VALUE("%s", !ui_hszoom ? "Canon" : ui_hszlvl ? "Zoom 10x" : "Zoom 5x"); }
+static MENU_UPDATE_FUNC(hsz_update);   /* below (shows a failed BUSY patch) */
+
+/* Half-shutter Zoom: Canon "BUSY" at the bottom (28.11.2026; ROM: research_2026_11_28_busy). With RAW video Canon has no memory
+ * for a photo, the MPU reports BUSY on the half-shutter (OLC +0x54 == 1) and SetLvTvDataToWinSystem 0xFF6345EC draws "BUSY" in
+ * the Tv field, outside the bottom bar gate (so Bottom bar = Never does not hide it). FUN_ff63d07c ("status text instead of Tv / Av",
+ * called only by the Tv and Av fields) without the BUSY case => Tv / Av drawn as usual, through the bottom bar gate; PC FULL, card
+ * and LOCK stay. Only while Half-shutter in LV = Zoom (the half-shutter is ours then). Applied from the shoot task once the lvfix
+ * intro screen is over (it holds up to 9 patch slots), never after the power switch; a failed patch is not retried until the
+ * setting changes (menu warning). */
+#define BZ_ADDR   0xFF63D0A0u   /* FUN_ff63d07c: beq 0xFF63D0B4 (OLC +0x54 == 1 => status text) */
+#define BZ_ORIG   0x0A000003u
+#define BZ_NOP    0xE1A00000u
+#define BZ_OLC54  (*(volatile uint8_t *)(0x0002E6E4u + 0x54u))   /* MPU state copy (FUN_ff34f254): 1 = BUSY, 5 = PC FULL */
+#define BZ_OLC15  (*(volatile uint8_t *)(0x0002E6E4u + 0x15u))
+extern int __attribute__((weak)) lvfix_bs_over(void);   /* lvfix: 1 = intro screen over */
+static int bz_ret = -99, bz_tried = 0, bz_np = 0, bz_nl = 0;
+static void bz_log(const char *what, uint32_t now)   /* kit line "bz1" in UI.TXT (only with the debug kit; max 40 per power-on) */
+{
+    struct ui_dlog *const d = ui_dl;
+    if (!d || bz_nl >= 40 || RECORDING || !d->ready()) return;
+    bz_nl++;
+    d->log(UI_DL_BZ1, UI_BUILD, what, ui_hszoom, ui_hszlvl, BZ_ADDR, bz_ret, (int)BZ_OLC54, (int)BZ_OLC15,
+           &lvfix_bs_over ? lvfix_bs_over() : -1, d->slots_free, bz_np, (int)now);
+}
+static void bz_tick(uint32_t now)
+{
+    if (!ui_hszoom) { if (bz_ret == 0) { unpatch_memory(BZ_ADDR); bz_ret = -99; bz_log("off", now); } bz_tried = 0; }
+    else if (bz_ret != 0 && !bz_tried && !(&lvfix_bs_over && !lvfix_bs_over())) {
+        bz_tried = 1;
+        bz_ret = patch_instruction(BZ_ADDR, BZ_ORIG, BZ_NOP, "ui: no BUSY on half-shutter zoom");
+        if (ui_dl) ui_dl->init_done();   /* kit only: free patch slots after this patch */
+        bz_log("on", now);
+    }
+    static int hs0 = 0; static uint32_t t_hs = 0;   /* kit: one line ~0.7 s after each half-shutter press in LV (OLC state while held) */
+    const int hs = get_halfshutter_pressed() ? 1 : 0;
+    if (hs && !hs0) { t_hs = now | 1u; bz_np++; }
+    hs0 = hs;
+    if (t_hs && (int32_t)(now - t_hs) >= 700) { t_hs = 0; if (lv && ui_dl) bz_log("press", now); }
+}
+static MENU_UPDATE_FUNC(hsz_update)
+{
+    MENU_SET_VALUE("%s", !ui_hszoom ? "Canon" : ui_hszlvl ? "Zoom 10x" : "Zoom 5x");
+    if (ui_hszoom && bz_tried && bz_ret != 0) MENU_SET_WARNING(MENU_WARN_ADVICE, "Canon BUSY could not be hidden (error %d).", bz_ret);
+}
 static MENU_UPDATE_FUNC(hszl_update) { if (!ui_hszoom) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Half-shutter is set to Canon."); }
 static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color, 2.. see act_name */
 static int rtb_mode = 0;                         /* RATE has no button action (old key ui.ratebtn is not read) - only the passive key_seen counter */
