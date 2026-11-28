@@ -468,7 +468,7 @@ static struct menu_entry qb_menu[] = {
               .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
-            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = hsz_select, .update = hsz_update, .icon_type = IT_BOOL,   /* HZ1/HZ5: green = Zoom */
+            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = menu_open_submenu, .update = hsz_update, .icon_type = IT_BOOL,   /* HZ1/HZ5: green = Zoom; SET opens the 2 items (user 28.11.: a toggle showed only "Zoom 10x") */
               .help = "Hold half-shutter (MF): 5x or 10x zoom in all modes; release = back.",
               .help2 = "While Zoom: Prefs > LiveView zoom tweaks zoom items are off.",
               .children = (struct menu_entry[]) {
