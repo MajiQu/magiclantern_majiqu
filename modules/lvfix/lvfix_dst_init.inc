@@ -527,6 +527,7 @@ static const struct lvfix_dst lvfix_dst = {
     .hz_ndrop = &hz_ndrop,
     .hz_t = &hz_t,
     .hz_why = &hz_why,
+    .hz_zt = &hz_zt,
     .intro_t0 = &intro_t0,
     .intro_t2 = &intro_t2,
     .jas_g = &jas_g,

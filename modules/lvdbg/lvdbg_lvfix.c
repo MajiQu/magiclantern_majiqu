@@ -2230,18 +2230,19 @@ static void hz1_put(const char *b)   /* HZ1: vlastni rozpocet radku (FX780: sdil
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
-static void hz1_log_k(uint32_t now)   /* HZ1 (FX779/FX781): pulstisk = 10x — 1 radek ~1,5 s po navratu, pri zahozeni a pri blokaci (max 40 na zapnuti) */
+static void hz1_log_k(uint32_t now)   /* HZ1 (FX779/FX781): pulstisk = zoom (HZ5: 5x / 10x = hz_zt) — 1 radek ~1,5 s po navratu, pri zahozeni a pri blokaci (max 40 na zapnuti) */
 {
     static uint32_t e0, b0, d0, k0, kind, t10, tb, nl;
     if (hz_nblk != k0 && nl < 40u) {   /* blokovano / zadna cesta: 1x za stisk */
         static char c[220]; k0 = hz_nblk; nl++;
-        snprintf(c, sizeof(c), "t=%d HZ1 pulstisk 10x BLOKOVANO #%d duvod %x | ds %d sada %d crop_zm %d cerno %d lv %d\n", (int)now, (int)hz_nblk, (unsigned)hz_why,
+        snprintf(c, sizeof(c), "t=%d HZ1 pulstisk BLOKOVANO #%d duvod %x | ds %d sada %d crop_zm %d cerno %d lv %d\n", (int)now, (int)hz_nblk, (unsigned)hz_why,
                  (int)lv_dispsize, (int)x5a1_wt, &crop_zm ? crop_zm : -1, (int)a1t_zb, lv ? 1 : 0);
         hz1_put(c);
     }
     const uint32_t ne = hz_n1 + hz_n5;
     if (ne != e0) { e0 = ne; kind = hz_mode; t10 = 0; }   /* novy vstup do 10x */
-    if (hz_mode && !t10 && lv_dispsize == 10) t10 = now - hz_t + 1u;   /* + 1: 0 = 10x jeste nevideno */
+    if (hz_mode && !t10 && lv_dispsize == (int)hz_zt && (hz_mode == 1u || (&crop_zm && crop_zm && &crop_zm_done && (int32_t)((uint32_t)crop_zm_done - hz_t) >= 0)))
+        t10 = now - hz_t + 1u;   /* + 1: 0 = cil jeste nevideny; 1x1: az po dokonceni crop_rec (celek je take ds 5) */
     if (hz_nback != b0) { b0 = hz_nback; tb = now | 1u; }
     const int drop = (hz_ndrop != d0);
     if (drop) d0 = hz_ndrop;
@@ -2250,8 +2251,8 @@ static void hz1_log_k(uint32_t now)   /* HZ1 (FX779/FX781): pulstisk = 10x — 1
     if (nl >= 40u) return;
     nl++;
     static char b[300];
-    snprintf(b, sizeof(b), "t=%d HZ1 pulstisk 10x %s #%d z %s: do 10x %d ms | %s: ds %d sada %d crop_zm %d cerno %d lv %d | z x1 %d z 1x1 %d navratu %d zahozeno %d\n",
-             (int)now, drop ? "ZAHOZENO" : "navrat", (int)ne, kind == 5u ? "1x1" : "x1", t10 ? (int)(t10 - 1u) : -1, drop ? "ted" : "1,5 s po navratu",
+    snprintf(b, sizeof(b), "t=%d HZ1 pulstisk %dx %s #%d z %s: do %dx %d ms | %s: ds %d sada %d crop_zm %d cerno %d lv %d | z x1 %d z 1x1 %d navratu %d zahozeno %d\n",
+             (int)now, (int)hz_zt, drop ? "ZAHOZENO" : "navrat", (int)ne, kind == 5u ? "1x1" : "x1", (int)hz_zt, t10 ? (int)(t10 - 1u) : -1, drop ? "ted" : "1,5 s po navratu",
              (int)lv_dispsize, (int)x5a1_wt, &crop_zm ? crop_zm : -1, (int)a1t_zb, lv ? 1 : 0, (int)hz_n1, (int)hz_n5, (int)hz_nback, (int)hz_ndrop);
     hz1_put(b);
 }

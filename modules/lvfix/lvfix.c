@@ -1934,7 +1934,8 @@ static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1
  * set 1643, 0 frames); FX784: a plain black BMP cover was repainted 3-6x per transition (Canon redraws the BMP on a zoom change) => gaps.
  * The request is deferred: the key hook / hz_step only sets flags, kryt_tick (rl_task) starts the KRYT2 cover KE_ZOOM (palette isolation,
  * Canon gate closed, GD OFF, no text) and only then hands the request to crop_rec (and stops a1). The cover lifts on LV_COMPOSED of the
- * target (native zoom: ds 5/10 stable + live; full frame: a1 live), only after crop_rec finished. zc_pend: 1 = 5x, 2 = 10x, 3 = 10x -> full. */
+ * target (native zoom: ds 5/10 stable + live; full frame: a1 live), only after crop_rec finished. zc_pend: 1 = 5x, 2 = 10x, 3 = 10x -> full,
+ * 4 = native 5x -> full (HZ5 half-shutter 5x released). */
 static volatile uint32_t zc_pend = 0, zc_t0 = 0, zc_td = 0, zc_kind = 0, zc_n = 0, zc_cov = 0, zc_tend = 0;
 static inline void zc_req(uint32_t k) { a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock(); zc_t0 = a1t_zb_t0; zc_pend = k; }   /* flags only (key hook) */
 static void a1_ticks(void)   /* from rl_task (m0_tick): product ticks */
@@ -8393,7 +8394,7 @@ static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the defer
 {
     const uint32_t k = zc_pend;
     zc_pend = 0; zc_kind = k; zc_td = now; zc_cov = cov; zc_n++;
-    if (k == 3u) { if (&crop_zm_xreq) crop_zm_xreq = 1; return; }
+    if (k >= 3u) { if (&crop_zm_xreq) crop_zm_xreq = (int)k - 2; return; }   /* 3: 10x -> full frame (xreq 1); 4: native 5x -> full frame (xreq 2, HZ5) */
     if (&crop_zm_req) crop_zm_req = (int)k;
     a1a_tk = now | 1u; a1a_kreq = 1;
     if (a1e_on) a1e_stop_req();
@@ -9327,17 +9328,20 @@ static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
     hf2_tick(now);   /* HF2 diag: changes of the core cropmarks rectangle (log GD1) */
     DIAG_EV(LVFIX_EV_HD1, now);   /* HDMI1/HDMI2 recon (kit) */
 }
-/* HZ1 (27.11.2026, user): Prefs > Button shortcuts > Half-shutter in LV = Zoom 10x (ui_hszoom in ui.mo, default on): half-shutter held
+/* HZ1 (27.11.2026, user): Prefs > Button shortcuts > Half-shutter in LV = Zoom (ui_hszoom in ui.mo, default on): half-shutter held
  * >= HZ_MS with manual focus, LV idle, not REC / menu / our covers => 10x zoom in ALL modes, release => back. The core "Zoom on
  * HalfShutter" calls set_lv_zoom only from x1, so it never worked in 1x1 (our x5 sets). x1 modes (1x3, 3x3): set_lv_zoom 10 / 1 as the
  * core does. 1x1 (x5_full sets): the magnifier-key path - flags here + crop_rec crop_zm_req = 2 (native set, set_zoom 1 -> 10);
- * release = the magnifier key in 10x (crop_zm_xreq: 10x -> our x5 set). Native x5 (Preview Centre): not handled (Canon zoom cycle). */
-extern volatile int __attribute__((weak)) ui_hszoom;
+ * release = the magnifier key in 10x (crop_zm_xreq: 10x -> our x5 set). Native x5 (Preview Centre): not handled (Canon zoom cycle).
+ * HZ5 (28.11.2026, user): zoom level 5x / 10x (ui_hszlvl 0 / 1, default 10x). 1x1 5x = native 5x as the magnifier key (crop_zm_req 1);
+ * its release = crop_zm_xreq 2 (native 10x, then the 10x -> full frame path). The release waits until crop_rec has finished the request
+ * (crop_zm_done; in 1x1 the full frame is ds 5 as well). */
+extern volatile int __attribute__((weak)) ui_hszoom, ui_hszlvl;
 extern void set_lv_zoom(int zoom);      /* core shoot.h */
 extern int is_manual_focus(void);       /* core focus.h */
 extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
-static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0, hz_bl = 0;   /* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */   /* hz_mode 1 = x1 -> 10x by us, 5 = 1x1 -> 10x by us; hz_ndrop = request given up (kit log HZ1) */
+static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_zt = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0, hz_bl = 0;   /* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */   /* hz_mode 1 = x1 -> zoom by us, 5 = 1x1 -> native zoom by us; hz_zt = its target ds 5 / 10; hz_ndrop = request given up (kit log HZ1) */
 static uint32_t __attribute__((noinline)) hz_why_get(uint32_t now)   /* reason bits of a blocked press (kit log HZ1); only once per press */
 {
     return (!lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | (RECORDING ? 4u : 0u) | (gui_menu_shown() ? 8u : 0u) | (!is_movie_mode() ? 0x10u : 0u)
@@ -9351,9 +9355,10 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
     if (hz_mode) {   /* our zoom: back on release; wait for a request still in progress (up to 3 s), then give up */
         if (hs) return;
         if (!lv || RECORDING) { hz_mode = 0; hz_ndrop++; return; }
-        if (lv_dispsize != 10) { if (now - hz_t > 3000u) { hz_mode = 0; hz_ndrop++; } return; }
+        const int in = lv_dispsize == (int)hz_zt && (hz_mode == 1u || (&crop_zm && crop_zm && &crop_zm_done && (int32_t)((uint32_t)crop_zm_done - hz_t) >= 0));
+        if (!in) { if (now - hz_t > 3000u) { hz_mode = 0; hz_ndrop++; } return; }   /* target not reached / crop_rec still busy */
         if (hz_mode == 1u) set_lv_zoom(1);
-        else if (&crop_zm && crop_zm && &crop_zm_xreq) zc_req(3u);   /* ZC1 */
+        else if (&crop_zm_xreq) zc_req(hz_zt == 10u ? 3u : 4u);   /* ZC1: 10x -> full frame; HZ5: native 5x -> full frame */
         hz_mode = 0; hz_nback++;
         return;
     }
@@ -9371,12 +9376,13 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
     if (!hz_t0) { hz_t0 = now | 1u; return; }
     if (now - hz_t0 < HZ_MS) return;
     hz_t0 = 0;
+    const uint32_t zt = (&ui_hszlvl && !ui_hszlvl) ? 5u : 10u;   /* HZ5 */
     if (lv_dispsize == 1 && !x5_act()) {
         if (&lvinfo_zoom_hide) zm2_enter();
-        hz_mode = 1; hz_t = now; hz_n1++; set_lv_zoom(10);
+        hz_mode = 1; hz_zt = zt; hz_t = now; hz_n1++; set_lv_zoom((int)zt);
     } else if (lv_dispsize == 5 && x5_full(x5_act()) && &crop_zm_req && &crop_zm && !crop_zm) {
-        zc_req(2u);   /* ZC1: black cover first, then crop_zm_req = 2 (native 10x) */
-        hz_mode = 5; hz_t = now; hz_n5++;
+        zc_req(zt == 10u ? 2u : 1u);   /* ZC1: black cover first, then crop_zm_req = 2 (native 10x) / 1 (native 5x, as the magnifier key) */
+        hz_mode = 5; hz_zt = zt; hz_t = now; hz_n5++;
     } else if (!hz_bl) {   /* no path for this state (native x5, zoom already on): reason once per press */
         hz_bl = 1; hz_nblk++;
         hz_why = 0x10000u | ((uint32_t)lv_dispsize << 20) | ((&crop_zm && crop_zm) ? 0x20000u : 0u) | (x5_act() ? 0x40000u : 0u);

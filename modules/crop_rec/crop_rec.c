@@ -2479,7 +2479,7 @@ volatile int crop_x5_a1rec = 0;   /* lvfix: a1 runs also during REC => a1 window
  * full frame (lvfix crop_zm_req) until the return via x1. crop_menu_run = constant 1 (read by lvfix, weak): a1 runs also under
  * the ML menu (no hold when opening) and closing the menu in 1x1 without a change does no zoom bounce (as in 1x3). */
 const int crop_menu_run = 1;
-volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_done = 0, crop_zm_xreq = 0;   /* crop_zm_xreq = magnifier in 10x (lvfix) => directly 10x -> 5x */
+volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_done = 0, crop_zm_xreq = 0;   /* crop_zm_xreq = magnifier in 10x (lvfix) => directly 10x -> 5x; 2 = from native 5x (half-shutter 5x released) */
 /* 720p presets (3x3_1X 45p..60p, mv720p): closing the ML menu without a change does no bounce. */
 extern volatile int kib_menu_hdmi_fit;   /* ML core (menu.c), 5D3_123.sym */
 static int cm_is_720p(int p)
@@ -5786,7 +5786,16 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (zi_go && (lv_dispsize != 10 || get_ms_clock() - zi_go_t > 1500)) zi_go = 0;   /* x5 reached (or timeout) => zi follows the zoom again */
     if (crop_zm_xreq)
     {   /* magnifier in 10x (key blocked by lvfix) => 10x -> 5x directly with the target set; an x1 phase shows a white stripe */
+        const int from5 = (crop_zm_xreq == 2);   /* HZ5 (28.11.): half-shutter 5x released in native 5x => first native 10x, as the magnifier key there */
         crop_zm_xreq = 0;
+        if (from5 && lv && crop_zm && lv_dispsize == 5 && cm_mode == 3 && !cm_play_ovr && !RECORDING)
+        {
+            info_led_on();
+            gui_uilock(UILOCK_EVERYTHING);
+            set_zoom(10);
+            gui_uilock(UILOCK_NONE);
+            info_led_off();
+        }
         if (lv && crop_zm && lv_dispsize == 10 && cm_mode == 3 && !cm_play_ovr && !RECORDING)
         {
             int t0 = get_ms_clock();
