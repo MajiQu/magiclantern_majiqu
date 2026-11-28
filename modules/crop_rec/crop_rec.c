@@ -2495,6 +2495,8 @@ extern volatile uint32_t __attribute__((weak)) lvfix_c169;      /* lvfix: te2 + 
 extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix supports it (LV fix ON, EEKO patch, no HDMI / AV / fallback active) */
 int crop_mood_c169(void);
 static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(crop_mood_c169() && lvfix_c169_ok); }   /* te2 + patch before the re-init (like 25x) */
+extern volatile uint32_t __attribute__((weak)) lvfix_hp1_want, lvfix_hp1_te2;   /* lvfix HP1 (3x3 50 fps preview in Canon 720p): canvas rows wanted / te2 (2,4) prepared */
+static int cm_hp1_wait(void) { return &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want != lvfix_hp1_te2; }   /* te2 (2,4) + histogram window before the re-init (like C169) */
 static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != 0u; }   /* 1x3 te2 prepared for a 1x3 mode OTHER than 24p (0 = lm_1x3_24; 1x3 25p no longer exists); not prepared (0xFF, coming from 3x3) is handled as before */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* lvfix: != 0 => external output (HDMI / AV); lvfix passive, native preview */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* lvfix: 1 = the 1x3 preview runs on HDMI (Crop mood -> HDMI preview: Same as LCD) */
@@ -5219,7 +5221,7 @@ static void cm_lv_apply_menu(void)
     } else msleep(300);
     if (lv && !RECORDING)
     {
-        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
         cm_x5_commit();                 /* apply right before the re-init (lvfix already has te2 prepared from the menu selection) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
@@ -5393,7 +5395,7 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     msleep(300);                                   /* the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
-    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
     cm_x5_commit();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();

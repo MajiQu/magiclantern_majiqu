@@ -3635,6 +3635,40 @@ static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
 }
 static volatile uint32_t dec_sup = 0;
 static uint32_t dec_sup_stop[64], dec_sup_start[64];
+/* === HP1 (28.11.2026): preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
+ * memory research_2026_11_28_hp1_impl, research_2026_11_25_hfr_l2. Canon 720p develops only 642 rows (slot 2 +0x164 720 x 107/120) and the LCD
+ * shows them stretched x5/3 (top 67 % of the 960 recorded rows). L2 = higher canvas 1280 x C with a coherent INPUT set (emulated, 0 asserts):
+ *   S (SSLT) 928, P84 (prepro rows - 1) 966, develop 913 rows (95 % of the recording), canvas C 1025 (2.62 MB < 4.86 MB of case 0xd [R+M]), LCD 720x345.
+ * Where Canon writes the inputs in 720p [M FX795 Canon path log]: every frame pair list 37A70 / 37B8C; at every x1 entry pair list 08184 / 37AD0 and
+ * _EngDrvOut 2E02C / 2E03C / 38024 / 38070 / 38080 / 38094 / 383DC / 42014 / 4204C (each re-init rewrites them => no forced write needed); init hooks:
+ * SSLT descriptor (+0x1C 656 => S) and SSDEV slot 2 (V144 = V164 = C, V188 = S - 6, pyramid S >> i, +0x178 hi S / 2 = ROM k2 0xFF93FC90 rules);
+ * te2 (2,4) +0x08 = C, +0x40 / +0x44 = 27/80 (read by EEKO only in cmd2 at init => ctl_task before the bounce, crop_rec waits). Keys = native 720p x1
+ * values (x5 / x10 values differ => untouched). Not changed: 6804, timers, HEAD3 / HEAD4 (DEAD END #24), EEKO outputs (rule 8; 11590 only read back).
+ * Lever lvfix_hp1_on (.data, default 0: outside Canon 720p and with lever 0 nothing changes; the hooks only count keys); LCD only, LV fix ON.
+ * Substitution only while armed (lever, te2 (2,4) + histogram window ready for C, SSLT and slot keys seen at an earlier init) and live 6804 = 50 fps. */
+#define HP1_PRESET 8               /* crop_preset_index of Crop mood 3x3 50 fps [M FX792 LVR HFR1 "crop_preset 8"] */
+#define HP1_6804   0x03DE011Bu     /* readout of the 50 fps preset (M0 / HF7P0) */
+#define HP1_S      928u            /* SSLT */
+#define HP1_P84    966u            /* 08184 */
+#define HP1_C      1025u           /* canvas rows */
+#define HP1_LCD    345u            /* LCD output rows (emulated) */
+#define HP1_SIG    0x040004FFu     /* C0F11590 after an init with the set (emulated; native 720p 0x02CF04FF) */
+#define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
+volatile int __attribute__((used, section(".data"))) lvfix_hp1_on = 0;   /* lever (lvtest part 24 arms it), not saved */
+volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): C wanted / C prepared (te2 + histogram window), 0 = native */
+/* export (lvtest log): [0] SSLT key seen [1] SSLT shadow [2] slot key seen [3] slot written [4] slot read-back OK [5] lists with a key [6] list values
+ * written in place [7] ROM list too long [8] ROM lists copied [9] EngDrvOut written [10] te2 on [11] te2 back [12] te2 key miss / foreign write
+ * [13] init OK [14] init lost / no init (=> OFF until a mode change) [15] last 11590 | at INIT OK: [16] 1A00C [17] 04A10 [18] 11590 [19] 118B0 [20] 04010
+ * [21] 08184 [22] 37A70 [23] 2E03C */
+volatile uint32_t lvfix_hp1[24];
+static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
+static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
+static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
+static uint32_t hp1_sv[3];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 */
+static void hp1_rov(uint32_t *regs);
+static inline int hp1_arm(void) { return lvfix_hp1_on && lvfix_hp1_te2 == HP1_C && hp1_kseen == 3u && !hp1_dis; }
+static inline int hp1_live(void) { return (uint32_t)shamem_read(0xC0F06804u) == HP1_6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [M FX795]) */
+static inline int hp1_mode(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index == HP1_PRESET; }   /* init hooks (order vs the 6804 commit not measured) */
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();   /* 1x3 mode (24p / 25x) for the STOP list and the list substitution */
@@ -3661,6 +3695,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
     if (e2_arm || e3_left || e3_route) { if (A1F() && e3_done >= 4u) a1f_e12skip++; else e12_list((uint32_t *)regs[0]); }
     }
+    if (lvfix_hp1_on) hp1_rov(regs);   /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame) */
     if (!lvfix_on) return;   /* LV fix menu switch */
     rov_fast(regs); return;
 }
@@ -3947,8 +3982,78 @@ static void ssd_apply(uint32_t d)
     
 }
 
+/* HP1 hook helpers (definitions at the HP1 block above rov_hook_b). Keys: native 720p x1 values [M M0 all four HFR presets, FX795 Canon path log]. */
+static inline uint32_t hp1_rmap(uint32_t r, uint32_t v)   /* pair list registers */
+{
+    if (r == 0xC0F08184u) return v == 0x2B3u ? HP1_P84 : v;
+    if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == 0x02B30207u ? ((HP1_P84 << 16) | 0x0207u) : v;
+    return v;
+}
+static void __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (lever on): substitute in place (RAM list) or in a copy (ROM list) */
+{
+    uint32_t *b = (uint32_t *)regs[0];
+    if (!b || ((uint32_t)b & 3u) || !hp1_arm()) return;
+    uint32_t q = 0, hit = 0;
+    for (; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) if (hp1_rmap(b[2u * q], b[2u * q + 1u]) != b[2u * q + 1u]) hit = 1u;
+    if (!hit || !hp1_live()) return;
+    lvfix_hp1[5]++;
+    if ((uint32_t)b >= 0xF0000000u) {   /* ROM list cannot be rewritten => copy (like dec_sup) */
+        if (q >= 256u) { lvfix_hp1[7]++; return; }
+        for (uint32_t k = 0; k < q; k++) { hp1_cp[2u * k] = b[2u * k]; hp1_cp[2u * k + 1u] = hp1_rmap(b[2u * k], b[2u * k + 1u]); }
+        hp1_cp[2u * q] = 0xFFFFFFFFu; hp1_cp[2u * q + 1u] = 0u; regs[0] = (uint32_t)hp1_cp; lvfix_hp1[8]++;
+        return;
+    }
+    for (uint32_t k = 0; k < q; k++) { const uint32_t n = hp1_rmap(b[2u * k], b[2u * k + 1u]); if (n != b[2u * k + 1u]) { b[2u * k + 1u] = n; lvfix_hp1[6]++; } }
+}
+static inline uint32_t hp1_emap(uint32_t r, uint32_t v)   /* _EngDrvOut registers (x1 entry) */
+{
+    switch (r) {
+    case 0xC0F2E02Cu: case 0xC0F38024u: return v == 0x02B30207u ? ((HP1_P84 << 16) | 0x0207u) : v;
+    case 0xC0F2E03Cu: return v == 0x02AD0204u ? (((HP1_P84 - 6u) << 16) | 0x0204u) : v;
+    case 0xC0F383DCu: return v == 0x02B40207u ? (((HP1_P84 + 1u) << 16) | 0x0207u) : v;
+    case 0xC0F38070u: case 0xC0F42014u: case 0xC0F4204Cu: return v == 0x029601E6u ? (((HP1_S + 6u) << 16) | 0x01E6u) : v;
+    case 0xC0F38080u: return v == 0x02940002u ? (((HP1_S + 4u) << 16) | 0x0002u) : v;
+    case 0xC0F38094u: return v == 0x02970000u ? ((HP1_S + 7u) << 16) : v;
+    }
+    return v;
+}
+static void __attribute__((noinline)) hp1_eng(uint32_t *regs)   /* engio_hook outside REC (lever on) */
+{
+    if (!hp1_arm()) return;
+    const uint32_t n = hp1_emap(regs[0], regs[1]);
+    if (n == regs[1] || !hp1_live()) return;
+    regs[1] = n; lvfix_hp1[9]++;
+}
+static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b (init): key counted always in 720p 50 fps, shadow only when armed */
+{
+    const uint32_t a = regs[0];
+    if (!a || (a & 3u) || !hp1_mode()) return;
+    const volatile uint32_t *p = (const volatile uint32_t *)a;
+    if (p[0] != 6u || p[0x1Cu / 4u] != 656u) return;   /* key: native 720p descriptor (ROM 0xFF967D5C: +00 6, +1C 656) */
+    hp1_kseen |= 1u; lvfix_hp1[0]++;
+    if (!hp1_arm()) return;
+    for (uint32_t k = 0; k < 0x11Cu / 4u; k++) hp1_sh[k] = p[k];
+    hp1_sh[0x1Cu / 4u] = HP1_S;
+    regs[0] = (uint32_t)hp1_sh; lvfix_hp1[1]++;
+}
+static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (init): slot 2 V row; key counted always in 720p 50 fps */
+{
+    if (!hp1_mode()) return;
+    uint32_t h1 = 0, h2 = 0; const uint32_t h = ssd_handle(regs[4], &h1, &h2);
+    if (!h) return;
+    const uint32_t d = h + 8u;
+    if ((uint32_t)MEM(d) != 2u || (uint32_t)MEM(d + 0x144u) != 720u || (uint32_t)MEM(d + 0x164u) != 720u || (uint32_t)MEM(d + 0x188u) != 650u) return;   /* key: native slot 2 (= ROM k2 [M FX792 HP1R]) */
+    hp1_kseen |= 2u; lvfix_hp1[2]++;
+    if (!hp1_arm()) return;
+    MEM(d + 0x144u) = HP1_C; MEM(d + 0x164u) = HP1_C; MEM(d + 0x188u) = HP1_S - 6u;
+    for (uint32_t i = 0, r = HP1_S; i < 5u; i++, r >>= 1) MEM(d + 0x44u + i * 0x34u) = r << 16;   /* pyramid V, lo16 0 (ROM k2 656 >> i) */
+    MEM(d + 0x178u) = ((HP1_S >> 1) << 16) | ((uint32_t)MEM(d + 0x178u) & 0xFFFFu);   /* +0x178 hi = S / 2 (ROM k2 328) */
+    lvfix_hp1[3]++;
+    if ((uint32_t)MEM(d + 0x144u) == HP1_C && (uint32_t)MEM(d + 0x164u) == HP1_C && (uint32_t)MEM(d + 0x188u) == HP1_S - 6u) lvfix_hp1[4]++;   /* read-back */
+}
 static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    hp1_ssd(regs);           /* HP1: Canon 720p (lvfix_on is 0 there) */
     if (!lvfix_on) return;   /* menu switch */
     (void)stack; (void)pc;
     
@@ -4620,6 +4725,7 @@ static uint32_t t_init = 0;
 static void sslt_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     x5_sslt(regs, stack);    /* x5 path (3.3K width) first: lvfix_on is 0 in 3.3K */
+    hp1_sslt(regs);          /* HP1: Canon 720p 50 fps (lvfix_on is 0 there) */
     if (!lvfix_on) return;   /* lvfix_on switch */
     
     uint32_t a = regs[0];
@@ -5764,6 +5870,7 @@ static int c169_rb_ok(void)
 static uint32_t nat_out(void)   /* LCD output height of a native set with a reduced image (C169), 0 = full 720x480 */
 {
     if (c169_own && c169_app) return C169_OUT;
+    if (hp1_own && hp1_app) return HP1_LCD;   /* HP1 */
     return 0u;
 }
 int lvfix_raw_partial(void);   /* BLK1 (below) */
@@ -5938,6 +6045,62 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
         if (lvg_bounce(LVG_BOOT, 0x169u, 1)) c169_bn++;
     }
 }
+/* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. Only +08 and the V fraction
+ * change (emulated: the same result as all 720 fields, 0 asserts). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
+static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
+static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x40u) == 27u && (uint32_t)MEM(rw + 0x44u) == 80u; }
+static void hp1_off(void)
+{
+    const uint32_t rw = hp1_rw();
+    te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x08u, hp1_sv[0]);
+    hfr_hist_rest();
+    hp1_own = 0; hp1_app = 0; nat_own = 0; lvfix_hp1_te2 = 0; lvfix_hp1[11]++;
+}
+static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80 + read-back */
+{
+    const uint32_t rw = hp1_rw();
+    if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x38u) != 9u || (uint32_t)MEM(rw + 0x3Cu) != 16u
+        || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u) { lvfix_hp1[12]++; return 0; }   /* key = native 720p row */
+    hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u;
+    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x40u, 27u); te2_w(rw + 0x44u, 80u);
+    if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
+    hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[3]; lvfix_hp1[10]++;
+    return 1;
+}
+static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s (after c169_tick); nothing during REC, nothing after the power switch (ctl_task) */
+{
+    const int tgt = lvfix_hp1_on && hp1_mode() && is_movie_mode();
+    if (!tgt) hp1_dis = 0;   /* mode / lever change => retry after a disable */
+    const int ok = lvfix_cfg && !lvfix_ext && !lvfix_blocked && !hp1_dis && hp1_kseen == 3u;
+    lvfix_hp1_want = (tgt && ok) ? HP1_C : 0u;
+    if (RECORDING) return;   /* the clip's set does not change during REC */
+    if (!hp1_own) {
+        lvfix_hp1_te2 = 0;
+        if (lvfix_hp1_want && lv && !LV_PAUSED && lv_dispsize == 1 && !nat_own) hp1_on(now);
+        if (!hp1_own) return;
+    }
+    if (!lvfix_hp1_want) { hp1_off(); return; }
+    if (!hp1_rb_ok()) { lvfix_hp1[12]++; hp1_dis = 1; hp1_off(); return; }   /* foreign write to (2,4) */
+    if (lv && !LV_PAUSED) hfr_hist(HP1_LCD);
+    lvfix_hp1_te2 = (hfr_hist_ok(HP1_LCD) || (!lv && hfr_hw_have)) ? HP1_C : 0u;   /* LV stopped (Canon menu): the window stays */
+    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on() || ps.on) { hp1_wt = now | 1u; return; }   /* check the init only in a quiet LV x1 */
+    if (lvfix_hp1[3] == hp1_sub0) {   /* no init with our slot since arming (crop_rec / lvtest restart LV right after) */
+        if ((int32_t)(now - hp1_t_on) >= 8000) { lvfix_hp1[14]++; hp1_dis = 1; hp1_off(); }
+        return;
+    }
+    const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u);
+    if (sg == HP1_SIG && (uint32_t)shamem_read(0xC0F08184u) == HP1_P84) {
+        if (!hp1_app) {
+            hp1_app = 1; lvfix_hp1[13]++; lvfix_hp1[15] = sg;
+            lvfix_hp1[16] = (uint32_t)shamem_read(0xC0F1A00Cu); lvfix_hp1[17] = (uint32_t)shamem_read(0xC0F04A10u); lvfix_hp1[18] = sg;
+            lvfix_hp1[19] = (uint32_t)shamem_read(0xC0F118B0u); lvfix_hp1[20] = (uint32_t)shamem_read(0xC0F04010u);
+            lvfix_hp1[21] = (uint32_t)shamem_read(0xC0F08184u); lvfix_hp1[22] = (uint32_t)shamem_read(0xC0F37A70u); lvfix_hp1[23] = (uint32_t)shamem_read(0xC0F2E03Cu);
+        }
+        return;
+    }
+    hp1_app = 0;
+    if ((int32_t)(now - hp1_wt) >= 1500) { lvfix_hp1[15] = sg; lvfix_hp1[14]++; hp1_dis = 1; hp1_off(); }   /* init ran without the whole set => native from the next init */
+}
 static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: display buffer bars outside the scaled output are black (Canon does not overwrite them); burst after init / menu, then 1x per 2 s */
 {
     static uint32_t nb_out = 0, nb_t0 = 0, nb_k = 0;
@@ -5971,6 +6134,7 @@ static void ctl_task(void *unused)
         lvfix_native_tick(now);
         nat_hist_tick();   /* histogram window back when nobody holds te2 (1,4) (after FIRE te2 is restored, before C169 / FIRE preparation) */
         c169_tick(now);   /* C169: 3x3 16:9 real crop (before FIRE preparation) */
+        hp1_tick(now);    /* HP1: 3x3 50 fps preview in Canon 720p (te2 (2,4) + histogram before the bounce, init check) */
         if (lv && !fx_pwr_ev) ctl_apply(now, since);   /* also outside 1x3 (table + arming); nothing is armed after the power switch */
         tl_sample(now);
         cpu_sample(now);
@@ -9544,6 +9708,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
             engio_hook_b(regs, stack, pc); }
         return; }   /* during REC return at once (Canon window measured +130 us otherwise); r5: a1 hook also during REC (no m15; x5: lvfix_on 0 => no engio_fast) */
     { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* diag tap (lvtest Canon path log); 0 without the kit */
+    if (lvfix_hp1_on) hp1_eng(regs);   /* HP1 (Canon 720p 50 fps, x1 entry) after the tap: the kit sees Canon's values */
     hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return;
     if (lvf1_act && !PL_HW_ON && !(e2_arm | e3_left | e3_route | e2_state) && !dh_edo) { lvfix_lvf1[7]++; return; }   /* prefilter outside REC in 3x3 40p */
