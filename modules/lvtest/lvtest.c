@@ -3284,8 +3284,15 @@ static volatile uint32_t m15_st = 0, m15_n = 0, m15_last = 0, m15_t0 = 0, m15_lv
 static uint32_t *m15_buf = 0;
 static uint32_t (*m15_s0)[1024] = 0, (*m15_s1)[1024] = 0;
 static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
+/* HP1W (28.11.2026, memory research_2026_11_28_hp1_impl): rezim 2 = zaznam V LV (Canon 1280x720) jen registru koherentni sady HP1 (nahled HFR L2) —
+ * KUDY a KDY je Canon pise (engio / pair list kazdy snimek / EngDrvOuts) pri startu LV, re-initu zoomem a v klidu; FIRE (1x3) zmeril, ze 08B64/37AD0/08B6C/2E03C
+ * Canon pise jen pri 1. startu LV (x4_force), pro 720p to zmerene neni. Start hned v LV 720p mimo REC a menu, konec po 40 s / strop; pak LVMnn.TXT. */
+static volatile uint32_t m15_lvset = 0;   /* 1 = rezim 2 (filtr na sadu HP1) */
+static const uint32_t m15_hp1[17] = { 0xC0F08184u, 0xC0F2E02Cu, 0xC0F37A70u, 0xC0F37AD0u, 0xC0F37B8Cu, 0xC0F38024u, 0xC0F2E03Cu, 0xC0F383DCu, 0xC0F383D4u,
+                                      0xC0F38070u, 0xC0F38080u, 0xC0F38094u, 0xC0F42014u, 0xC0F4204Cu, 0xC0F08B64u, 0xC0F08B6Cu, 0xC0F06804u };
 static inline int m15_want(uint32_t r)
 {
+    if (m15_lvset) { for (int k = 0; k < 17; k++) if (m15_hp1[k] == r) return 1; return 0; }
     const uint32_t b = r & 0xFFFFF000u;
     return b == 0xC0F05000u || b == 0xC0F08000u || b == 0xC0F37000u || b == 0xC0F38000u || b == 0xC0F42000u;
 }
@@ -3322,7 +3329,8 @@ static void m15_write(void)
     if (i >= 100) return;
     FILE *f = FIO_CreateFile(fn); if (!f) return;
     static char b[4096]; int m = 0;
-    m += snprintf(b + m, sizeof(b) - m, "PLAY15 zaznam Canon cesty (lvtest, lvfix %s): zapisu %d (strop %d), LV snimek stinu %d | M src(1 engio,2 list,3 edo) ms reg val\n", LD->build_id, (int)m15_n, (int)M15_CAP, (int)m15_lvsnap);
+    m += snprintf(b + m, sizeof(b) - m, "PLAY15 zaznam Canon cesty (lvtest, lvfix %s): zapisu %d (strop %d), LV snimek stinu %d, rezim %s | M src(1 engio,2 list,3 edo) ms reg val\n", LD->build_id, (int)m15_n, (int)M15_CAP, (int)m15_lvsnap,
+                  m15_lvset ? "HP1W LV 720p sada 40 s" : "foto bez LV");
     for (uint32_t k = 0; k < m15_n; k++) {
         m += snprintf(b + m, sizeof(b) - m, "M %d %d %x %x\n", (int)(m15_buf[3*k] >> 28), (int)(m15_buf[3*k] & 0x0FFFFFFFu), (unsigned)m15_buf[3*k+1], (unsigned)m15_buf[3*k+2]);
         if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
@@ -3340,7 +3348,9 @@ static void lt_diag_tick(uint32_t now)   /* rl_task lvfix ~10×/s (nikdy po vypi
 {
     hz_tick();   /* FL2: HZ1 (driv a1a_tick lvfix) */
     if (!m15_menu) { if (m15_st == 2u) m15_st = 3; else if (m15_st != 3u) m15_st = 0; }
+    if (m15_menu == 2 && m15_st == 0u && !(lv && !RECORDING && !gui_menu_shown() && video_mode_resolution == 1)) return;   /* HP1W: jen v LV Canon 720p */
     if (m15_menu && m15_st == 0u) {
+        m15_lvset = m15_menu == 2 ? 1u : 0u;
         if (!m15_buf) m15_buf = malloc(M15_CAP * 12u);
         if (!m15_s0) { m15_s0 = malloc(2u * 3u * 1024u * 4u); m15_s1 = m15_s0 ? m15_s0 + 3 : 0; }
         if (!m15_buf || !m15_s0) { m15_free(); NotifyBox(3000, "PLAY15: malloc fail"); m15_menu = 0; return; }
@@ -3348,19 +3358,25 @@ static void lt_diag_tick(uint32_t now)   /* rl_task lvfix ~10×/s (nikdy po vypi
         m15_lvsnap = lv ? 1 : 0; if (lv) m15_snap(m15_s0);
         m15_n = 0; m15_st = 1;
     }
-    if (m15_st == 1u && !lv && !gui_menu_shown()) {
+    if (m15_st == 1u && m15_lvset) {   /* HP1W: tapy hned (v LV); start LV / zoom / Canon menu dela user behem 40 s */
+        m15_t0 = now; m15_last = now;
+        if (LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_m15) == 0) { m15_st = 2; NotifyBox(3000, "Canon path log: 40 s - zoom x5, x10, x1, then MENU and back"); }
+        else { NotifyBox(3000, "PLAY15: lvfix tap busy"); m15_menu = 0; m15_st = 0; m15_free(); return; }
+    }
+    if (m15_st == 1u && !m15_lvset && !lv && !gui_menu_shown()) {
         m15_t0 = now; m15_last = now;
         if (LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_m15) == 0) m15_st = 2;   /* tapy jen behem zaznamu */
         else { NotifyBox(3000, "PLAY15: lvfix tap busy"); m15_menu = 0; m15_st = 0; m15_free(); return; }
     }
-    if (m15_st == 2u && (m15_n >= M15_CAP || (m15_n > 0 && now - m15_last > 15000u) || now - m15_t0 > 180000u)) m15_st = 3;
+    if (m15_st == 2u && (m15_n >= M15_CAP || (!m15_lvset && m15_n > 0 && now - m15_last > 15000u) || now - m15_t0 > (m15_lvset ? 40000u : 180000u))) m15_st = 3;
     if (m15_st == 3u) { LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle); m15_snap(m15_s1); m15_write(); m15_free(); m15_st = 4; m15_menu = 0; }
     if (m15_st == 4u && !m15_menu) m15_st = 0;
 }
 static MENU_UPDATE_FUNC(m15_upd)
 {
     if (!LD) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs lvfix with diag API v%d.", LVFIX_DIAG_VER); return; }
-    MENU_SET_RINFO("%s", m15_st == 1u ? "turn LV off" : m15_st == 2u ? "recording" : "");
+    if (m15_menu == 2 && m15_st == 0u && video_mode_resolution != 1) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "LV 720p: set Canon movie size 1280x720 50/60 first.");
+    MENU_SET_RINFO("%s", m15_st == 1u ? (m15_lvset ? "starting" : "turn LV off") : m15_st == 2u ? "recording" : "");
 }
 
 /* ── menu ── */
@@ -3475,9 +3491,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "OSD test", .select = os_run_sel,
           .help = "30 s: shows a status text 4 ways (small yellow top-left, after bmp_on, big centre, NotifyBox), 6 s each. Tell which ones you can see.",
           .help2 = "Run it in the mode you test in (1x3 / 1x1 Crop mood). Log ML/LOGS/OSDTEST.TXT." },
-        { .name = "Canon path log", .priv = &m15_menu, .max = 1, .update = m15_upd,
-          .help = "ON in LiveView, then turn LV off (photo + viewfinder), multiple exposure, take 2 photos. Log ML/LOGS/LVMnn.TXT.",
-          .help2 = "Recording ends 15 s after the last register write. Read only (moved from the lvfix debug menu)." },
+        { .name = "Canon path log", .priv = &m15_menu, .max = 2, .choices = CHOICES("OFF", "Photo (LV off)", "LV 720p HFR set"), .update = m15_upd,
+          .help = "Photo: ON in LV, turn LV off, multiple exposure, 2 photos. LV 720p: 40 s in LV (zoom x5, x10, x1, MENU and back).",
+          .help2 = "Log ML/LOGS/LVMnn.TXT. Read only. LV 720p records only the preview register set of the 3x3 45-59.94 fps presets." },
         { .name = "T2 from step", .priv = &t2_from, .select = t2_from_sel, .update = t2_from_upd,
           .help = "Run part of T2. By 10, whole blocks (Zoom bounce: by 1, exact).",
           .help2 = "First block starting at/after it (see ->). Resets at power on." },
