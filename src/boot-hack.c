@@ -315,6 +315,10 @@ my_task_dispatch_hook(
     }
 }
 
+#ifdef CONFIG_5D3
+static void kib_r1_poll(void);   /* R1 in the core (below my_big_init_task's helpers): also polled between the init functions */
+#endif
+
 /** Call all of the init functions  */
 static void
 call_init_funcs()
@@ -336,6 +340,9 @@ call_init_funcs()
         );
         thunk entry = (thunk) init_func->entry;
         entry();
+        #ifdef CONFIG_5D3
+        kib_r1_poll();   /* FX807: the 1st poll at the boot screen (1.03 s) came after the LV start => poll from the start of this task */
+        #endif
     }
 }
 
@@ -488,6 +495,10 @@ static uint32_t kib_r1_buf[KIB_TE2_SZ / 4u] __attribute__((aligned(32)));
 volatile uint32_t kib_r1_copy = 0;   /* physical address of the copy (valid with kib_r1_st == 2) */
 volatile uint32_t kib_r1_st = 0;     /* 0 not polled yet, 1 waiting for the EEKO image, 2 pools -> copy, 3 bad address, 5 pool read-back failed (restored), 6 gave up (8 s / power switch) */
 volatile uint32_t kib_r1_t = 0, kib_r1_t0 = 0, kib_r1_n = 0, kib_r1_lv = 0, kib_r1_pre = 0;   /* ms of the redirect, ms of the 1st poll, polls, lv at the redirect, pools == table at the 1st poll */
+/* EEKO running = Gmt (MEM(0x26280)) +0xB8C: ROM FF3338C8 sets 1 when the EEKO WakeUp has completed, FF334BF0 (Stop Eeko) clears it.
+ * Values at the 1st poll / at the redirect (0xEE = no Gmt object yet) and the 1st poll time with EEKO running / with lv == 1:
+ * the poll keeps watching (reads only) after the redirect until both are seen => the log proves redirect BEFORE the WakeUp. */
+volatile uint32_t kib_r1_aw0 = 0, kib_r1_aw = 0, kib_r1_awt = 0, kib_r1_lvt = 0, kib_r1_end = 0;
 volatile uint32_t kib_gpw[4] = { 0 }, kib_gpw_n = 0;   /* GUI 95/91/89 seen by ml_gui_main_task (gui.c): param << 24 | ms; log only */
 /* The poll stops at lvfix's power flag (kib_pwr_off, from the lvfix load on), at ml_shutdown_requested or after 8 s. Before lvfix
  * is loaded (~1.2-2.5 s) the core cannot tell the power switch: GUI 95/91/89 also arrive at start-up (FX806). In that window the
@@ -496,16 +507,21 @@ extern volatile int kib_pwr_off;
 
 static void kib_r1_poll(void)
 {
-    if (kib_r1_st >= 2u) return;
+    if (kib_r1_end) return;
     const uint32_t now = (uint32_t)get_ms_clock();
-    if (ml_shutdown_requested || kib_pwr_off || now > 8000u) { kib_r1_st = 6u; return; }   /* lvfix then makes its own copy */
+    if (ml_shutdown_requested || kib_pwr_off || now > 8000u) { if (kib_r1_st < 2u) kib_r1_st = 6u; kib_r1_end = 1u; return; }   /* st 6 => lvfix makes its own copy */
+    const uint32_t g = MEM(0x00026280u);
+    const uint32_t aw = (g >= 0x1000u && g < 0x20000000u && !(g & 3u)) ? MEM(g + 0xB8Cu) : 0xEEu;
+    if (aw && aw != 0xEEu && !kib_r1_awt) kib_r1_awt = now | 1u;
+    if (lv && !kib_r1_lvt) kib_r1_lvt = now | 1u;
+    if (kib_r1_st >= 2u) { if (kib_r1_awt && kib_r1_lvt) kib_r1_end = 1u; return; }   /* after the redirect: only the two times above */
     uint32_t n = 0;
     for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == KIB_TE2) n++;
-    if (!kib_r1_n++) { kib_r1_t0 = now | 1u; kib_r1_pre = n; }
+    if (!kib_r1_n++) { kib_r1_t0 = now | 1u; kib_r1_pre = n; kib_r1_aw0 = aw; }
     kib_r1_st = 1u;
     if (n != 7u) return;   /* EEKO image not loaded yet */
     const uint32_t a = (uint32_t)kib_r1_buf & ~0x40000000u;
-    if (a < 0x00080000u || a + KIB_TE2_SZ > 0x01E00000u || (a & 31u)) { kib_r1_st = 3u; return; }
+    if (a < 0x00080000u || a + KIB_TE2_SZ > 0x01E00000u || (a & 31u)) { kib_r1_st = 3u; kib_r1_end = 1u; return; }
     sync_caches();   /* the loader's cached .bss zeros must not be written back over the uncached copy later */
     volatile uint32_t *const src = (volatile uint32_t *)(KIB_TE2 | 0x40000000u), *const dst = (volatile uint32_t *)(a | 0x40000000u);
     uint32_t d = 1;
@@ -517,16 +533,16 @@ static void kib_r1_poll(void)
     if (d) return;   /* changed while copying => next poll */
     for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = a;
     n = 0; for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == a) n++;
-    if (n != 7u) { for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = KIB_TE2; kib_r1_st = 5u; return; }
-    kib_r1_copy = a; kib_r1_lv = (uint32_t)lv; kib_r1_t = now | 1u; kib_r1_st = 2u;
+    if (n != 7u) { for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = KIB_TE2; kib_r1_st = 5u; kib_r1_end = 1u; return; }
+    kib_r1_copy = a; kib_r1_lv = (uint32_t)lv; kib_r1_aw = aw; kib_r1_t = now | 1u; kib_r1_st = 2u;
 }
 
-static void kib_r1_sleep(int ms)   /* msleep(ms) of this task; while R1 is pending it polls every 10 ms */
+static void kib_r1_sleep(int ms)   /* msleep(ms) of this task; while R1 (or its watch of WakeUp / LV) runs it polls every 10 ms */
 {
     while (ms > 0)
     {
         kib_r1_poll();
-        if (kib_r1_st >= 2u) { msleep(ms); return; }
+        if (kib_r1_end) { msleep(ms); return; }
         msleep(10); ms -= 10;
     }
 }
@@ -573,7 +589,13 @@ static void my_big_init_task()
         return;
     }
 
+#ifdef CONFIG_5D3
+    kib_r1_poll();   /* R1 as early as possible (ML is on): before the fonts, menu, debug and init functions (polled between them) */
+#endif
     _load_fonts();
+#ifdef CONFIG_5D3
+    kib_r1_poll();
+#endif
 
 #ifdef CONFIG_HELLO_WORLD
     hello_world();
@@ -589,6 +611,9 @@ static void my_big_init_task()
     _ml_cbr_init();
     menu_init();
     debug_init();
+#ifdef CONFIG_5D3
+    kib_r1_poll();
+#endif
     call_init_funcs();
     boot_screen_show();
     kib_r1_sleep(200); // leave some time for property handlers to run
@@ -644,7 +669,7 @@ static void my_big_init_task()
     for (int i = 0; i < 30 && boot_screen_active() && !boot_screen_claimed(); i++) kib_r1_sleep(100);
     if (!boot_screen_claimed()) boot_screen_release();
 #ifdef CONFIG_5D3
-    while (kib_r1_st < 2u) kib_r1_sleep(10);   /* R1 still pending: keep polling (ends at 8 s or at the power switch) */
+    while (!kib_r1_end) kib_r1_sleep(10);   /* R1 or its watch still running (ends at 8 s or at lvfix's power flag) */
 #endif
 }
 
