@@ -319,6 +319,17 @@ static int raw_digital_gain_ok()
         return 0;
     }
 
+    if (video_mode_resolution == 1 && (output_format > OUTPUT_14BIT_LOSSLESS || bpp_digital_gain() != 14))
+    {
+        /* Canon 720p HFR (memory HLAVNI_POZNATEK_HFR_minus3_digitalni_zisk_728_2026_11_28): the digital gain uses the DEFCORRE tap
+         * (raw type 0x12), which carries a whole frame only when the prepro area covers the slurp (raw.c: 8..12-bit lossless "will only
+         * work every other frame"). Canon 720p prepro covers 692 lines, the 3x3 720p HFR presets read 835-1110 => every other frame was
+         * compressed from a stale lower part (Compression error -3). Slurp height as raw_lv_get_resolution on the 5D3 (last - first - 1)
+         * > 728 => no digital gain (14-bit). Also covers Crop mood 3x3 Bit depth (14-bit lossless output + gain) [M FX798 ABAB A 5/20, B 0/20]. */
+        const int h = (int)(shamem_read(0xC0F06804) >> 16) - (int)(shamem_read(0xC0F06800) >> 16) - 1;
+        if (h > 728) return 0;
+    }
+
     if (output_format > OUTPUT_14BIT_LOSSLESS && lvfix_ld_ok && lv_dispsize == 1)
     {
         /* full-scene 1x3: prepro area and Hiv cover the full RAW height (lvfix preset) => the 0x12 tap carries the whole frame */
