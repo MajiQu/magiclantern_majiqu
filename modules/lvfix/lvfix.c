@@ -3669,7 +3669,7 @@ volatile uint32_t lvfix_hp1[30];
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
-static uint32_t hp1_sv[3];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 */
+static uint32_t hp1_sv[4];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C */
 static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
                                                               * where rq may skip rov_hook_b) => hp1_off restores them [M FX799: 0x03C60207 stayed in 48 fps] */
 static void hp1_rov(uint32_t *regs);
@@ -6095,14 +6095,14 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
         if (lvg_bounce(LVG_BOOT, 0x169u, 1)) c169_bn++;
     }
 }
-/* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. Only +08 and the V fraction
- * change (emulated: the same result as all 720 fields, 0 asserts). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
+/* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
+ * (+08, +0C) and the V fraction change (FX811: +0C added, see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
 static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
-static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x40u) == 27u && (uint32_t)MEM(rw + 0x44u) == 80u; }
+static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x0Cu) == HP1_C && (uint32_t)MEM(rw + 0x40u) == 27u && (uint32_t)MEM(rw + 0x44u) == 80u; }
 static void hp1_off(void)
 {
     const uint32_t rw = hp1_rw();
-    te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x08u, hp1_sv[0]);
+    te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x0Cu, hp1_sv[3]); te2_w(rw + 0x08u, hp1_sv[0]);
     hfr_hist_rest();
     lvfix_hp1_te2 = 0;   /* FX800: disarm (hp1_arm) before the list restore */
     hp1_unrov();   /* FX800: RAM lists rewritten in place back to native together with te2 */
@@ -6113,9 +6113,12 @@ static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80
     const uint32_t rw = hp1_rw();
     if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x38u) != 9u || (uint32_t)MEM(rw + 0x3Cu) != 16u
         || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u) { lvfix_hp1[12]++; return 0; }   /* key = native 720p row */
-    hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u;
-    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x40u, 27u); te2_w(rw + 0x44u, 80u);
-    if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
+    hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u; hp1_sv[3] = 720u;
+    /* VIN in BOTH height fields: EEKO FUN_01e17834 takes the input W = row[p5], H = row[p5 + 2] (p5 = 5th cmd2 argument, state 0x01E8053C +0x90),
+     * row (2,4) carries the pair twice (+00/+08 1280/720 and +04/+0C 1280/720), row (1,4) of 1080p only once (+04/+0C = 0) [R ROM eeko_main].
+     * FX810: R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect. */
+    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x40u, 27u); te2_w(rw + 0x44u, 80u);
+    if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
     hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[3]; lvfix_hp1[10]++;
     return 1;
 }
