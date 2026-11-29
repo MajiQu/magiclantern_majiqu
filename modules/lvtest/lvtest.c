@@ -92,7 +92,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_H7C, A_HP1 };   /* HP1 (28.11.): A_HP1 c = paka lvfix_hp1_on (0 rameno A nahled Canon, 1 rameno B HP1; readback) */   /* HFR7C (25.11.): A_H7C c = paka mlv_lite mlvl_hfr_srm2 (0 rameno A, 1 rameno B; readback) */   /* DIS4 (26.11.): A_DRISO c 1 = Recovery ISO testu (Canon ISO ± 3 EV) pro blok Dual ISO, c 0 = volba usera zpet */   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_H7C, A_HP1, A_CPL, A_HP1S };   /* FX799: A_CPL c 1 = start Canon path log sady HP1 z T2 (pasivne); A_HP1S = stav HP1 po restartu ramena + konec path logu (LVMnn) */   /* HP1 (28.11.): A_HP1 c = paka lvfix_hp1_on (0 rameno A nahled Canon, 1 rameno B HP1; readback) */   /* HFR7C (25.11.): A_H7C c = paka mlv_lite mlvl_hfr_srm2 (0 rameno A, 1 rameno B; readback) */   /* DIS4 (26.11.): A_DRISO c 1 = Recovery ISO testu (Canon ISO ± 3 EV) pro blok Dual ISO, c 0 = volba usera zpet */   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -543,7 +543,12 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }
 /* HP1 (28.11.2026, memory research_2026_11_28_hp1_impl): nahled 50 fps ve spravnem pomeru (lvfix_hp1_on). Rameno = paka + restart LV (sada plati jen od initu:
  * te2 (2,4) pred bounce, SSLT / slot / klice pri initu), pak 5 bitu; poradi A B A B, na konci paka 0 + restart. Souhrn „HP1 ABAB“ v HFR TAB. */
-#define T2_V7HL(NM, ID, K, T) { "3x3 720p " NM ": HP1 rameno " T " + restart LV + LV 8 s", { { A_HP1, K }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }
+/* FX799 [M FX797]: A_MODE W_CFG bez zmeny rezimu = „navrat 0 (nebylo treba)“ (crop_rec cm_change_pending 0) ⇒ ZADNY restart LV ⇒ sada HP1 bez initu,
+ * po 8 s vypnuta („ztracen“). Restart jako user: pres 48 fps (jiny preset) a zpet (crop_rec cm_lv_apply_menu: cm_hp1_wait + zoom bounce), v obou ramenech
+ * stejne; Canon path log (sada HP1, tap PRED substituci HP1) od paky do konce LV 8 s ⇒ LVMnn.TXT (per-snimkovy list 37A70 / 37B8C v Crop mood 50). */
+#define T2_V7HL(NM, ID, K, T) \
+    { "3x3 720p " NM ": HP1 rameno " T " + Canon path log + 48 fps", { { A_HP1, K }, { A_CPL, 1 }, { A_CMO, CMO(1, 4) }, { A_MODE, W_CFG } } }, \
+    { "3x3 720p " NM ": HP1 rameno " T " zpet " NM " (restart LV) + LV 8 s", { { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 }, { A_HP1S, 0 } } }
 #define T2_V7H5(NM) T2_V7B(NM, "14 b", 0), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3), T2_V7B(NM, "9 b", 2), T2_V7B(NM, "8 b", 1)
 #define T2_V7RH(NM, ID) \
     { "3x3 720p " NM ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
@@ -1785,15 +1790,17 @@ static void h7_clip_log(void)   /* HFR7C: na klip casti 24 — rameno, buffery a
            h7_arm ? "B" : "A", &mlvl_hfr_srm2 ? mlvl_hfr_srm2 : -1, (int)mlvl_h7[2], (unsigned)mlvl_h7[15], (unsigned)mlvl_h7[3], (int)mlvl_h7[0], (int)mlvl_h7[1], (int)mlvl_h7[4], (int)mlvl_h7[5],
            (int)mlvl_h7[6], (unsigned)mlvl_h7[8], (int)mlvl_h7[7], (unsigned)mlvl_h7[9], (int)mlvl_h7[10], (int)mlvl_h7[11], (int)mlvl_h7[12], (unsigned)mlvl_h7[13], (unsigned)mlvl_h7[14]);
 }
-static void hp1_clip_log(void)   /* HP1: na klip 50 fps — rameno, paka, stav lvfix (cil / te2 / citace hacku) a MMIO pri INIT OK */
+static int m15_t2(int on);   /* FX799: Canon path log z T2 (definice u M15) */
+static void m15_t2_log(int start, int done, int dt);
+static void hp1_clip_log(const char *w)   /* HP1: w „klip“ = na klip 50 fps, „po restartu“ = konec ramena (FX799); — rameno, paka, stav lvfix (cil / te2 / citace hacku) a MMIO pri INIT OK */
 {
     if (!&lvfix_hp1[0]) return;
     const volatile uint32_t *h = lvfix_hp1;
-    t0_log("   HP1 klip: rameno %s (paka %d) cil %d te2 %d | SSLT klic %d stin %d | slot klic %d zapis %d rb %d | listy %d na miste %d ROM kopie %d (dlouhy %d) | EngDrvOut %d | te2 on %d zpet %d miss %d | init OK %d ztracen %d posl 11590 %x\n",
-           hp1_arm ? "B" : "A", &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_hp1_want ? (int)lvfix_hp1_want : -1, &lvfix_hp1_te2 ? (int)lvfix_hp1_te2 : -1,
+    t0_log("   HP1 %s: rameno %s (paka %d) cil %d te2 %d | SSLT klic %d stin %d | slot klic %d zapis %d rb %d | listy %d na miste %d ROM kopie %d (dlouhy %d) | EngDrvOut %d | te2 on %d zpet %d miss %d | init OK %d ztracen %d posl 11590 %x\n",
+           w, hp1_arm ? "B" : "A", &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_hp1_want ? (int)lvfix_hp1_want : -1, &lvfix_hp1_te2 ? (int)lvfix_hp1_te2 : -1,
            (int)h[0], (int)h[1], (int)h[2], (int)h[3], (int)h[4], (int)h[5], (int)h[6], (int)h[8], (int)h[7], (int)h[9], (int)h[10], (int)h[11], (int)h[12], (int)h[13], (int)h[14], (unsigned)h[15]);
-    t0_log("   HP1 klip MMIO pri INIT OK: 1A00C %x 04A10 %x 11590 %x 118B0 %x 04010 %x 08184 %x 37A70 %x 2E03C %x\n",
-           (unsigned)h[16], (unsigned)h[17], (unsigned)h[18], (unsigned)h[19], (unsigned)h[20], (unsigned)h[21], (unsigned)h[22], (unsigned)h[23]);
+    t0_log("   HP1 %s MMIO pri INIT OK: 1A00C %x 04A10 %x 11590 %x 118B0 %x 04010 %x 08184 %x 37A70 %x 2E03C %x\n",
+           w, (unsigned)h[16], (unsigned)h[17], (unsigned)h[18], (unsigned)h[19], (unsigned)h[20], (unsigned)h[21], (unsigned)h[22], (unsigned)h[23]);
 }
 static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri preruseni) — 1 radek na radek nahledu + 1 na bunku */
 {
@@ -2156,6 +2163,19 @@ static void act_run(uint32_t now)
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
+    if (a->a == A_CPL || a->a == A_HP1S) {   /* FX799: A_CPL = start Canon path log sady HP1 (engio / pair list / EngDrvOuts, tap PRED substituci HP1, bez NotifyBox);
+                                             * A_HP1S = stav HP1 po restartu ramena (stin / slot / init OK) + konec path logu ⇒ LVMnn.TXT (zapis v rl_task lvfix, mimo REC) */
+        static uint32_t t1 = 0;
+        const int s1 = a->a == A_CPL;
+        if (!t1) { if (!s1) hp1_clip_log("po restartu"); m15_t2(s1); t1 = now | 1u; return; }
+        const int st = m15_t2(-1), done = s1 ? st == 2 : st <= 0;
+        const int32_t dt = (int32_t)(now - t1);
+        if (!done && dt < 3000) return;
+        t1 = 0;
+        if (s1 && !done) m15_t2(0);   /* nezacal (ne LV 720p / tap obsazen / malloc) ⇒ zrusit, at nezacne pozdeji sam */
+        m15_t2_log(s1, done, (int)dt);
+        act_next(now); return;
+    }
     if (a->a == A_DISO) {   /* T2F S4: Dual ISO jako menu (plati hned — dual_iso.mo, bez restartu LV); readback ⇒ jinak CHYBA kroku */
         const int u = diso_get();
         if (u >= 0 && diso_user == -2) diso_user = u;
@@ -2246,7 +2266,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_RECFULL ? "REC next (until buffer full)" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
-                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_H7C ? "HFR buffer arm" : a->a == A_HP1 ? "HP1 preview arm" : "playback";
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_H7C ? "HFR buffer arm" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_CPL ? "path log" : a->a == A_HP1S ? "HP1 check" : "playback";
         snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
     }
     if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
@@ -2347,6 +2367,7 @@ static void hp1_restore(void)   /* HP1: konec / preruseni casti ⇒ paka lvfix n
     hp1_used = 0; hp1_arm = 0;
     const int g0 = &lvfix_hp1_on ? lvfix_hp1_on : -1;
     if (&lvfix_hp1_on) lvfix_hp1_on = 0;
+    m15_t2(0);   /* FX799: bezici Canon path log ramena ukoncit (zapis LVMnn v rl_task lvfix) */
     t0_log("   HP1 paka zpet: lvfix_hp1_on %d -> %d (vychozi 0)\n", g0, &lvfix_hp1_on ? lvfix_hp1_on : -1);
 }
 static void h7_restore(void)   /* HFR7C: konec / preruseni casti ⇒ paka mlv_lite na vychozi 0 */
@@ -2830,7 +2851,7 @@ static void t0_tick(uint32_t now)
                 hfr_cell_t *q = (h7_arm || hp1_arm) ? &hfr_tabB[hfr_id - 3][bd] : &hfr_tab[hfr_id - 3][bd];   /* HFR7C / HP1: rameno */ q->done = 1; q->w = (int16_t)cw; q->h = (int16_t)ch; q->fps = (int32_t)chk_fps; q->cerr = (int16_t)cerr;
                 q->efps = &crop_mood_hfr ? crop_mood_hfr(0) : -1; q->frz = (uint16_t)(rec_rf < 65535u ? rec_rf : 65535u);
                 q->ok = !(chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || rbad || (step_bad & F_REC)); h7_clip_log();
-                if (hp1_used && hfr_id == 5) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log(); } } }   /* HP1: radek 50 fps (cm_frt id 5) */
+                if (hp1_used && hfr_id == 5) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log("klip"); } } }   /* HP1: radek 50 fps (cm_frt id 5) */
         if (rec_ms >= 30000u && !rec_full)   /* T2v16: dlouhy klip do verdiktu; XT1: REC do samovolneho zastaveni ne (rucni bod brany = 3.3K 2.39 60 s) */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,
                      (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
@@ -3332,6 +3353,9 @@ static const struct lvfix_diag *LD = 0;
 static int m15_menu = 0;
 static volatile uint32_t m15_st = 0, m15_n = 0, m15_last = 0, m15_t0 = 0, m15_lvsnap = 0;
 #define M15_CAP 20000u
+#define M15_T2CAP 6000u   /* FX799: T2 krok ~20 s (per snimek 2 reg. x 50/s + prechody) ⇒ 72 kB misto 240 kB (malloc za LV ~200 kB volno) */
+static volatile uint32_t m15_quiet = 0, m15_cap = M15_CAP;   /* FX799: quiet = spusteno z T2 (bez NotifyBox / pipnuti) */
+static char m15_fn[24] = "-";
 static uint32_t *m15_buf = 0;
 static uint32_t (*m15_s0)[1024] = 0, (*m15_s1)[1024] = 0;
 static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
@@ -3350,7 +3374,7 @@ static inline int m15_want(uint32_t r)
 static void m15_note(uint32_t src, uint32_t r, uint32_t v)   /* z haku lvfix: jen zapis do RAM */
 {
     if (m15_st != 2u || !m15_want(r)) return;
-    uint32_t i = m15_n; if (i >= M15_CAP) return; m15_n = i + 1;
+    uint32_t i = m15_n; if (i >= m15_cap) return; m15_n = i + 1;
     uint32_t ms = (uint32_t)get_ms_clock(); m15_last = ms;
     m15_buf[3*i] = (ms - m15_t0) | (src << 28); m15_buf[3*i+1] = r; m15_buf[3*i+2] = v;
 }
@@ -3379,9 +3403,10 @@ static void m15_write(void)
     for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVM%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
     if (i >= 100) return;
     FILE *f = FIO_CreateFile(fn); if (!f) return;
+    snprintf(m15_fn, sizeof(m15_fn), "%s", fn + 8);   /* FX799: jmeno pro log T2 (bez ML/LOGS/) */
     static char b[4096]; int m = 0;
-    m += snprintf(b + m, sizeof(b) - m, "PLAY15 zaznam Canon cesty (lvtest, lvfix %s): zapisu %d (strop %d), LV snimek stinu %d, rezim %s | M src(1 engio,2 list,3 edo) ms reg val\n", LD->build_id, (int)m15_n, (int)M15_CAP, (int)m15_lvsnap,
-                  m15_lvset ? "HP1W LV 720p sada 40 s" : "foto bez LV");
+    m += snprintf(b + m, sizeof(b) - m, "PLAY15 zaznam Canon cesty (lvtest, lvfix %s): zapisu %d (strop %d), LV snimek stinu %d, rezim %s | M src(1 engio,2 list,3 edo) ms reg val\n", LD->build_id, (int)m15_n, (int)m15_cap, (int)m15_lvsnap,
+                  m15_lvset ? (m15_quiet ? "HP1W LV 720p sada (T2 krok, pasivne)" : "HP1W LV 720p sada 40 s") : "foto bez LV");
     for (uint32_t k = 0; k < m15_n; k++) {
         m += snprintf(b + m, sizeof(b) - m, "M %d %d %x %x\n", (int)(m15_buf[3*k] >> 28), (int)(m15_buf[3*k] & 0x0FFFFFFFu), (unsigned)m15_buf[3*k+1], (unsigned)m15_buf[3*k+2]);
         if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
@@ -3393,7 +3418,7 @@ static void m15_write(void)
     }
     if (m) FIO_WriteFile(f, b, m);
     FIO_CloseFile(f);
-    beep(); NotifyBox(4000, "Canon path log %s (%d)", fn, (int)m15_n);
+    if (!m15_quiet) { beep(); NotifyBox(4000, "Canon path log %s (%d)", fn, (int)m15_n); }
 }
 static void lt_diag_tick(uint32_t now)   /* rl_task lvfix ~10×/s (nikdy po vypinaci) */
 {
@@ -3402,26 +3427,40 @@ static void lt_diag_tick(uint32_t now)   /* rl_task lvfix ~10×/s (nikdy po vypi
     if (m15_menu == 2 && m15_st == 0u && !(lv && !RECORDING && !gui_menu_shown() && video_mode_resolution == 1)) return;   /* HP1W: jen v LV Canon 720p */
     if (m15_menu && m15_st == 0u) {
         m15_lvset = m15_menu == 2 ? 1u : 0u;
-        if (!m15_buf) m15_buf = malloc(M15_CAP * 12u);
-        if (!m15_s0) { m15_s0 = malloc(2u * 3u * 1024u * 4u); m15_s1 = m15_s0 ? m15_s0 + 3 : 0; }
-        if (!m15_buf || !m15_s0) { m15_free(); NotifyBox(3000, "PLAY15: malloc fail"); m15_menu = 0; return; }
+        m15_cap = m15_quiet ? M15_T2CAP : M15_CAP;
+        m15_free();   /* FX799: buffer vzdy podle stropu tohoto zaznamu (st 1 -> 0 bez free nechal stary) */
+        m15_buf = malloc(m15_cap * 12u);
+        m15_s0 = malloc(2u * 3u * 1024u * 4u); m15_s1 = m15_s0 ? m15_s0 + 3 : 0;
+        if (!m15_buf || !m15_s0) { m15_free(); if (!m15_quiet) NotifyBox(3000, "PLAY15: malloc fail"); m15_menu = 0; return; }
         memset(m15_s0, 0, 2u * 3u * 1024u * 4u);
         m15_lvsnap = lv ? 1 : 0; if (lv) m15_snap(m15_s0);
         m15_n = 0; m15_st = 1;
     }
     if (m15_st == 1u && m15_lvset) {   /* HP1W: tapy hned (v LV); start LV / zoom / Canon menu dela user behem 40 s */
         m15_t0 = now; m15_last = now;
-        if (LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_m15) == 0) { m15_st = 2; NotifyBox(3000, "Canon path log: 40 s - zoom x5, x10, x1, then MENU and back"); }
-        else { NotifyBox(3000, "PLAY15: lvfix tap busy"); m15_menu = 0; m15_st = 0; m15_free(); return; }
+        if (LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_m15) == 0) { m15_st = 2; if (!m15_quiet) NotifyBox(3000, "Canon path log: 40 s - zoom x5, x10, x1, then MENU and back"); }
+        else { if (!m15_quiet) NotifyBox(3000, "PLAY15: lvfix tap busy"); m15_menu = 0; m15_st = 0; m15_free(); return; }
     }
     if (m15_st == 1u && !m15_lvset && !lv && !gui_menu_shown()) {
         m15_t0 = now; m15_last = now;
         if (LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_m15) == 0) m15_st = 2;   /* tapy jen behem zaznamu */
         else { NotifyBox(3000, "PLAY15: lvfix tap busy"); m15_menu = 0; m15_st = 0; m15_free(); return; }
     }
-    if (m15_st == 2u && (m15_n >= M15_CAP || (!m15_lvset && m15_n > 0 && now - m15_last > 15000u) || now - m15_t0 > (m15_lvset ? 40000u : 180000u))) m15_st = 3;
-    if (m15_st == 3u) { LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle); m15_snap(m15_s1); m15_write(); m15_free(); m15_st = 4; m15_menu = 0; }
+    if (m15_st == 2u && (m15_n >= m15_cap || (!m15_lvset && m15_n > 0 && now - m15_last > 15000u) || now - m15_t0 > (m15_lvset ? 40000u : 180000u))) m15_st = 3;
+    if (m15_st == 3u) { LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle); m15_snap(m15_s1); m15_write(); m15_free(); m15_st = 4; m15_menu = 0; m15_quiet = 0; }
     if (m15_st == 4u && !m15_menu) m15_st = 0;
+}
+static int m15_t2(int on)   /* FX799: T2 — on 1 start rezimu 2 (sada HP1) tise, 0 konec (zapis v ticku), -1 jen stav; vraci m15_st (-1 bez lvfix diag) */
+{
+    if (!LD) return -1;
+    if (on == 1 && m15_st == 0u && !m15_menu) { m15_quiet = 1; m15_fn[0] = '-'; m15_fn[1] = 0; m15_menu = 2; }
+    else if (on == 0 && m15_quiet) { m15_menu = 0; if (m15_st != 2u && m15_st != 3u) m15_quiet = 0; }
+    return (int)m15_st;
+}
+static void m15_t2_log(int start, int done, int dt)
+{
+    if (start) t0_log("   Canon path log (sada HP1, tap pred substituci HP1): start %s za %d ms (stav %d)\n", done ? "ano" : "NE", dt, LD ? (int)m15_st : -1);
+    else t0_log("   Canon path log: konec %s za %d ms | zapisu %d (strop %d) | soubor %s\n", done ? "ano" : "NE", dt, (int)m15_n, (int)m15_cap, m15_fn);
 }
 static MENU_UPDATE_FUNC(m15_upd)
 {
