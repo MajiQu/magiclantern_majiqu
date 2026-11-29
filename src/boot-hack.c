@@ -468,6 +468,68 @@ static void led_fade(int arg1, void * on)
     }
 }
 
+#ifdef CONFIG_5D3
+/* == R1 in the core: the uncached te2 copy for EEKO is made BEFORE LiveView starts ==
+ * (R1 itself is explained in lvfix.c, "Working copy of te2 for EEKO".) EEKO reads te2 through 7 literal pools of eeko_main via
+ * its write-back D-cache, and only the EEKO WakeUp at LV start drops that cache. lvfix initialises 20-40 ms AFTER the first
+ * LV start (measured on every boot since 27.10.), so its redirect stays invisible to EEKO for the whole session (Canon 720p:
+ * stale VIN of row (2,4) => HP1 LCD stalls). This init task polls every 10 ms from the boot screen on: as soon as the EEKO image
+ * is loaded (all 7 pools == table) it copies the table through the uncached alias and points the pools at the copy.
+ * lvfix adopts it (kib_r1_st == 2: double write into kib_r1_copy); any other state => lvfix makes its own copy as before.
+ * Only data writes: no hook, no task, no timer, no EEKO code change; nothing after the power switch, gives up after 8 s.
+ * The copy is in the core .bss (5D3: Canon's heap starts at _bss_end => 8 KB less malloc heap, AllocateMemory untouched).
+ * Its physical address (~0x000F6000) is below the 1 MB margin of lvfix r1_set, which was a margin for the unverified EEKO TCM
+ * size: the ATCM code is 0x6B8C B and the ARM TCM windows are 32 KB apart => 0x80000 is still 8x above any plausible TCM;
+ * EEKO MPU region 0 maps it Normal non-cacheable (regions 2-3 = cached EEKO memory 0x01E00000-0x01F1FFFF stay outside). */
+#define KIB_TE2     0x01E4C52Cu
+#define KIB_TE2_SZ  0x1FB8u   /* i < 7, j < 5 (EEKO cmd2 asserts) */
+static const uint32_t kib_r1_pool[7] = { 0x41E17540u, 0x41E17980u, 0x41E17D94u, 0x41E181D8u, 0x41E185F0u, 0x41E18A70u, 0x41E18D58u };   /* uncached alias */
+static uint32_t kib_r1_buf[KIB_TE2_SZ / 4u] __attribute__((aligned(32)));
+volatile uint32_t kib_r1_copy = 0;   /* physical address of the copy (valid with kib_r1_st == 2) */
+volatile uint32_t kib_r1_st = 0;     /* 0 not polled yet, 1 waiting for the EEKO image, 2 pools -> copy, 3 bad address, 5 pool read-back failed (restored), 6 gave up (8 s / power switch) */
+volatile uint32_t kib_r1_t = 0, kib_r1_t0 = 0, kib_r1_n = 0, kib_r1_lv = 0, kib_r1_pre = 0;   /* ms of the redirect, ms of the 1st poll, polls, lv at the redirect, pools == table at the 1st poll */
+extern volatile int kib_pwr_off;
+
+static void kib_r1_poll(void)
+{
+    if (kib_r1_st >= 2u) return;
+    const uint32_t now = (uint32_t)get_ms_clock();
+    if (ml_shutdown_requested || kib_pwr_off || now > 8000u) { kib_r1_st = 6u; return; }   /* lvfix then makes its own copy */
+    uint32_t n = 0;
+    for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == KIB_TE2) n++;
+    if (!kib_r1_n++) { kib_r1_t0 = now | 1u; kib_r1_pre = n; }
+    kib_r1_st = 1u;
+    if (n != 7u) return;   /* EEKO image not loaded yet */
+    const uint32_t a = (uint32_t)kib_r1_buf & ~0x40000000u;
+    if (a < 0x00080000u || a + KIB_TE2_SZ > 0x01E00000u || (a & 31u)) { kib_r1_st = 3u; return; }
+    sync_caches();   /* the loader's cached .bss zeros must not be written back over the uncached copy later */
+    volatile uint32_t *const src = (volatile uint32_t *)(KIB_TE2 | 0x40000000u), *const dst = (volatile uint32_t *)(a | 0x40000000u);
+    uint32_t d = 1;
+    for (int p = 0; d && p < 3; p++)
+    {
+        for (uint32_t i = 0; i < KIB_TE2_SZ / 4u; i++) dst[i] = src[i];
+        d = 0; for (uint32_t i = 0; i < KIB_TE2_SZ / 4u; i++) if (dst[i] != src[i]) d++;
+    }
+    if (d) return;   /* changed while copying => next poll */
+    for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = a;
+    n = 0; for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == a) n++;
+    if (n != 7u) { for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = KIB_TE2; kib_r1_st = 5u; return; }
+    kib_r1_copy = a; kib_r1_lv = (uint32_t)lv; kib_r1_t = now | 1u; kib_r1_st = 2u;
+}
+
+static void kib_r1_sleep(int ms)   /* msleep(ms) of this task; while R1 is pending it polls every 10 ms */
+{
+    while (ms > 0)
+    {
+        kib_r1_poll();
+        if (kib_r1_st >= 2u) { msleep(ms); return; }
+        msleep(10); ms -= 10;
+    }
+}
+#else
+static void kib_r1_sleep(int ms) { msleep(ms); }
+#endif
+
 /* This runs ML initialization routines and starts user tasks.
  * Unlike init_task, from here we can do file I/O and others.
  */
@@ -525,7 +587,7 @@ static void my_big_init_task()
     debug_init();
     call_init_funcs();
     boot_screen_show();
-    msleep(200); // leave some time for property handlers to run
+    kib_r1_sleep(200); // leave some time for property handlers to run
     boot_screen_show();   /* second attempt if the BMP layer was not ready yet (otherwise a no-op) */
 
     #if defined(CONFIG_AUTOBACKUP_ROM)
@@ -568,15 +630,18 @@ static void my_big_init_task()
         ml_tasks++;
     }
     
-    msleep(500);
+    kib_r1_sleep(500);
     ml_started = 1;
 
     /* scan_A5A5 (5D3: scans the 16 MB ROM1 word by word because of the Apr04 2013 build bug) is no longer called:
      * it takes ~1.6 s of full CPU in this task (0x1e) right while LiveView starts, with the LED on, and was measured
      * to stall the boot screen and the loading of further modules.
      * A boot screen that no module has claimed (lvfix disabled / modules not loaded) is ended here. */
-    for (int i = 0; i < 30 && boot_screen_active() && !boot_screen_claimed(); i++) msleep(100);
+    for (int i = 0; i < 30 && boot_screen_active() && !boot_screen_claimed(); i++) kib_r1_sleep(100);
     if (!boot_screen_claimed()) boot_screen_release();
+#ifdef CONFIG_5D3
+    while (kib_r1_st < 2u) kib_r1_sleep(10);   /* R1 still pending: keep polling (ends at 8 s or at the power switch) */
+#endif
 }
 
 /** Blocks execution until config is read */

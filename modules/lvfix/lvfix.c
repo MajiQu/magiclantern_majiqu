@@ -3767,14 +3767,23 @@ static inline void te2_w(uint32_t a, uint32_t v)   /* a = uncached alias in the 
     const uint32_t o = (a & ~0x40000000u) - TE2R_BASE, c = r1_copy;
     if (c && o < TE2_SZ) MEM((c | 0x40000000u) + o) = v;
 }
+/* R1 of the ML core (boot-hack.c kib_r1_poll): the core makes the copy BEFORE the LV start (lvfix comes 20-40 ms after it, too
+ * late for the EEKO WakeUp) and owns R1 until it decides (kib_r1_st < 2 => wait); 2 => adopt its copy, other => own copy. */
+extern volatile uint32_t kib_r1_st __attribute__((weak));
+extern volatile uint32_t kib_r1_copy __attribute__((weak));
 static void r1_set(uint32_t now)   /* module init (before the lvfix tasks) and rl_task 5x/s; no waiting */
 {
     if (r1_bad || lvfix_blocked || r1_red) return;
     r1_try++;
-    uint32_t n = 0;
-    for (int k = 0; k < 7; k++) if (MEM(r1_pool[k]) == TE2R_BASE) n++;
+    if (!r1_copy && &kib_r1_st && &kib_r1_copy) {
+        const uint32_t st = kib_r1_st;
+        if (st < 2u) return;   /* the core still waits for the EEKO image */
+        if (st == 2u && kib_r1_copy) r1_copy = kib_r1_copy;   /* FROM NOW ON double write into the core copy (it is resynced below) */
+    }
+    uint32_t n = 0, nc = 0;
+    for (int k = 0; k < 7; k++) { const uint32_t p = MEM(r1_pool[k]); if (p == TE2R_BASE) n++; else if (r1_copy && p == r1_copy) nc++; }
     r1_pre = n;
-    if (n != 7u) return;   /* EEKO image not loaded yet (or a foreign state) => retry next time */
+    if (n != 7u && nc != 7u) return;   /* EEKO image not loaded yet (or a foreign state) => retry next time */
     if (!r1_copy) {
         const uint32_t a = (((uint32_t)r1_buf & ~0x40000000u) + 31u) & ~31u;
         /* physical address: above the EEKO TCM (ATCM from 0), in DRAM (512 MB), outside EEKO regions 2-4 (0x01E00000-0x01F3FFFF) */
@@ -3790,6 +3799,7 @@ static void r1_set(uint32_t now)   /* module init (before the lvfix tasks) and r
     }
     r1_diff = d;
     if (d) return;   /* the copy did not match (concurrent write) => retry next time */
+    if (nc == 7u) { r1_rb = 7u; r1_red = 1; r1_t = now ? now : 1u; r1_n++; r1_logq = 1; return; }   /* pools already on the core copy */
     for (int k = 0; k < 7; k++) MEM(r1_pool[k]) = r1_copy;
     n = 0; for (int k = 0; k < 7; k++) if (MEM(r1_pool[k]) == r1_copy) n++;
     r1_rb = n;

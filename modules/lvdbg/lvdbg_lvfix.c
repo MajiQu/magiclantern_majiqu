@@ -3550,6 +3550,8 @@ static void lvg_info(char *b, int n)   /* LVG1: ucinny rezim + citace (vpravo v 
     static const char *const e[3] = { "OFF", "Log only", "ON" };
     snprintf(b, n, "%s | det %d fix %d ok %d", e[lvg_eff()], (int)lvfix_tev[LT_LVG_DET], (int)lvg_n[LVG_WD], (int)lvfix_tev[LT_LVG_OK]);
 }
+extern volatile uint32_t kib_r1_st __attribute__((weak)), kib_r1_copy __attribute__((weak)), kib_r1_t __attribute__((weak)),
+    kib_r1_t0 __attribute__((weak)), kib_r1_n __attribute__((weak)), kib_r1_lv __attribute__((weak)), kib_r1_pre __attribute__((weak));   /* R1 jadra (boot-hack.c) */
 static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavuje produkt) */
 {
     if (!r1_logq || !(*lvdbg_lvd->fio_ok)()) return;
@@ -3557,10 +3559,17 @@ static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavu
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     const uint32_t an = MEM(0x41F2004Cu + 0x24u);
     char nm[24] = "-"; if (an >= 0x01E00000u && an < 0x01F3FFE8u) { for (int i = 0; i < 23; i++) { nm[i] = *(volatile char *)((an + (uint32_t)i) | 0x40000000u); if (!nm[i]) break; } nm[23] = 0; }
-    char b[320]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
+    static char b[440]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
                           (int)now, (int)r1_bad, (int)r1_red, (int)r1_n, (int)r1_t, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_pass,
                           (int)r1_lost, (int)r1_try, (unsigned)MEM(r1_pool[5]), (int)MEM(0x41F2004Cu + 0x20u), nm);
     if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    if (&kib_r1_st && n > 0) {   /* R1 jadra: stav, cas presmerovani vs. 1. dotaz, lv v okamziku presmerovani, prevzeti lvfix */
+        n--;   /* bez '\n' */
+        n += snprintf(b + n, sizeof(b) - n, " | JADRO st %d t %d lv %d (1. dotaz t %d pooly %d/7, dotazu %d) kopie %x prevzato %d\n",
+                      (int)kib_r1_st, (int)kib_r1_t, (int)kib_r1_lv, (int)kib_r1_t0, (int)kib_r1_pre, (int)kib_r1_n, (unsigned)kib_r1_copy,
+                      (kib_r1_copy && r1_copy == kib_r1_copy) ? 1 : 0);
+        if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    }
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static void fx8_eeko_log_k(uint32_t now)   /* kit: radek FX8 EEKO orez (z ctl_apply po patchi) */
