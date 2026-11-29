@@ -3653,8 +3653,10 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
                                       * 383DC 0x3C4 / DSET +272 from SSLT 928 itself — the emulated 966 was 3 rows off (incoherent set) */
 #define HP1_C      1025u           /* canvas rows */
 #define HP1_LCD    345u            /* LCD output rows (emulated) */
-#define HP1_SIG    0x040004FFu     /* C0F11590 (LCD input 1280 x 1025) after an init with the set and a FRESH EEKO te2 [E research_2026_11_29_hp1_lcd];
-                                      * a stale EEKO cache (no full LV start since the te2 write) gives the native 0x02CF04FF [M FX802] => not the set */
+#define HP1_SIG    0x01FF04FFu     /* C0F11590 after an init with the set: LCD input 1280 x 512 = 1025 rows decimated /2 (te2 +0x34 = 1)
+                                      * [E research_2026_11_30_hp1_p5 D1]; native 720p = 0x02CF04FF (also when EEKO reads +0x0C = 720, p5 = 1 [M FX802-FX810]) */
+#define HP1_VN     27u             /* te2 (2,4) V fraction with the decimation: 512 x 27/40 = 345 LCD rows (>= histogram window 344) */
+#define HP1_VD     40u
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
 #define HP1_F2V    228u            /* FACE2: 913 * 143 / 228 = 572 -> /2 = 286 rows = native FaceYuv 428x286 with slot V 1025 (ROM 160: 642 * 143 / 160 = 573 -> 286) */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
@@ -3669,7 +3671,7 @@ volatile uint32_t lvfix_hp1[44];   /* FX812: [30..36] why the init check waits (
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
-static uint32_t hp1_sv[4];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C */
+static uint32_t hp1_sv[5];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C / +0x34 */
 static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
                                                               * where rq may skip rov_hook_b) => hp1_off restores them [M FX799: 0x03C60207 stayed in 48 fps] */
 static void hp1_rov(uint32_t *regs);
@@ -6096,13 +6098,14 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
     }
 }
 /* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
- * (+08, +0C) and the V fraction change (FX811: +0C added, see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
+ * (+08, +0C), the /2 decimation +34 and the V fraction change (FX811 +0C, FX812 +34 and 27/40, see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
 static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
-static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x0Cu) == HP1_C && (uint32_t)MEM(rw + 0x40u) == 27u && (uint32_t)MEM(rw + 0x44u) == 80u; }
+static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x0Cu) == HP1_C && (uint32_t)MEM(rw + 0x34u) == 1u
+                                && (uint32_t)MEM(rw + 0x40u) == HP1_VN && (uint32_t)MEM(rw + 0x44u) == HP1_VD; }
 static void hp1_off(void)
 {
     const uint32_t rw = hp1_rw();
-    te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x0Cu, hp1_sv[3]); te2_w(rw + 0x08u, hp1_sv[0]);
+    te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x34u, hp1_sv[4]); te2_w(rw + 0x0Cu, hp1_sv[3]); te2_w(rw + 0x08u, hp1_sv[0]);
     hfr_hist_rest();
     lvfix_hp1_te2 = 0;   /* FX800: disarm (hp1_arm) before the list restore */
     hp1_unrov();   /* FX800: RAM lists rewritten in place back to native together with te2 */
@@ -6112,13 +6115,15 @@ static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80
 {
     const uint32_t rw = hp1_rw();
     if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x38u) != 9u || (uint32_t)MEM(rw + 0x3Cu) != 16u
-        || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u) { lvfix_hp1[12]++; return 0; }   /* key = native 720p row */
-    hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u; hp1_sv[3] = 720u;
+        || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u || (uint32_t)MEM(rw + 0x34u) != 0u) { lvfix_hp1[12]++; return 0; }   /* key = native 720p row */
+    hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u; hp1_sv[3] = 720u; hp1_sv[4] = 0u;
     /* VIN in BOTH height fields: EEKO FUN_01e17834 takes the input W = row[p5], H = row[p5 + 2] (p5 = 5th cmd2 argument, state 0x01E8053C +0x90),
      * row (2,4) carries the pair twice (+00/+08 1280/720 and +04/+0C 1280/720), row (1,4) of 1080p only once (+04/+0C = 0) [R ROM eeko_main].
-     * FX810: R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect. */
-    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x40u, 27u); te2_w(rw + 0x44u, 80u);
-    if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
+     * FX810: R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect [M FX811 p5 1, 11590 040004FF].
+     * FX812 (D1, research_2026_11_30_hp1_p5): no Canon te2 row has an LCD input above 852 rows without the /2 decimation (+0x34 = 1; 1274 and 1080 rows: +34 1,
+     * V >= 0.561) [R te2 ROM 35 rows] => the same pattern: 1025 rows /2 = 512 x 27/40 = 345 (FX811 sent 1025 rows undecimated x 0.3375: LCD no frame [M]). */
+    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x34u, 1u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD);
+    if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
     hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[3]; lvfix_hp1[10]++;
     return 1;
 }
