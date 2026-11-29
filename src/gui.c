@@ -135,8 +135,14 @@ void ml_gui_main_task()
         void (*const ev_hook)(int, int, int, int) = kib_gui_event_hook;
         if (ev_hook) ev_hook(event->type, event->param, (int)event->obj, event->arg);
         #ifdef CONFIG_5D3
-        /* power switch (95/91/89, as lvfix fx_pwr_hook): flag only, also before lvfix is loaded (boot-hack.c kib_r1_poll stops) */
-        if (event->type == 0 && (event->param == 95 || event->param == 91 || event->param == 89)) { extern volatile int kib_pwr_off; kib_pwr_off = 1; }
+        /* GUI 95/91/89 (lvfix fx_pwr_hook: power switch) also arrive at start-up (FX806: one came before 1.03 s and stopped the
+         * core R1 poll) => here only recorded (param << 24 | ms, first 4) for the lvdbg log; the power flag stays lvfix's. */
+        if (event->type == 0 && (event->param == 95 || event->param == 91 || event->param == 89))
+        {
+            extern volatile uint32_t kib_gpw[4], kib_gpw_n;
+            if (kib_gpw_n < 4u) kib_gpw[kib_gpw_n] = ((uint32_t)event->param << 24) | ((uint32_t)get_ms_clock() & 0xFFFFFFu);
+            kib_gpw_n++;
+        }
         #endif
 
         index = event->type;
