@@ -134,6 +134,10 @@ void ml_gui_main_task()
 
         void (*const ev_hook)(int, int, int, int) = kib_gui_event_hook;
         if (ev_hook) ev_hook(event->type, event->param, (int)event->obj, event->arg);
+        #ifdef CONFIG_5D3
+        /* power switch (95/91/89, as lvfix fx_pwr_hook): flag only, also before lvfix is loaded (boot-hack.c kib_r1_poll stops) */
+        if (event->type == 0 && (event->param == 95 || event->param == 91 || event->param == 89)) { extern volatile int kib_pwr_off; kib_pwr_off = 1; }
+        #endif
 
         index = event->type;
 
