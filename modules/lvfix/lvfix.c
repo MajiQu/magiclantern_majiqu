@@ -3653,6 +3653,8 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
                                       * 383DC 0x3C4 / DSET +272 from SSLT 928 itself — the emulated 966 was 3 rows off (incoherent set) */
 #define HP1_C      1025u           /* canvas rows */
 #define HP1_LCD    345u            /* LCD output rows (emulated) */
+#define HP1_SIG    0x040004FFu     /* C0F11590 (LCD input 1280 x 1025) after an init with the set and a FRESH EEKO te2 [E research_2026_11_29_hp1_lcd];
+                                      * a stale EEKO cache (no full LV start since the te2 write) gives the native 0x02CF04FF [M FX802] => not the set */
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
 #define HP1_F2V    228u            /* FACE2: 913 * 143 / 228 = 572 -> /2 = 286 rows = native FaceYuv 428x286 with slot V 1025 (ROM 160: 642 * 143 / 160 = 573 -> 286) */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
@@ -6130,7 +6132,8 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
         return;
     }
     const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u);
-    if ((uint32_t)shamem_read(0xC0F08184u) == HP1_P84) {   /* FX802: signature = our 08184 (11590 stays native 0x02CF04FF [M FX801]; the emulated 0x040004FF never came) */
+    if ((uint32_t)shamem_read(0xC0F08184u) == HP1_P84 && sg == HP1_SIG) {   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
+                                                                             * = LCD 243 rows < histogram window 344 = LCD hang [M FX802] => native from the next init) */
         if (!hp1_app) {
             hp1_app = 1; lvfix_hp1[13]++; lvfix_hp1[15] = sg;
             lvfix_hp1[16] = (uint32_t)shamem_read(0xC0F1A00Cu); lvfix_hp1[17] = (uint32_t)shamem_read(0xC0F04A10u); lvfix_hp1[18] = sg;
