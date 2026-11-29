@@ -3665,7 +3665,7 @@ volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec c
  * [13] init OK [14] init lost / no init (=> OFF until a mode change) [15] last 11590 | at INIT OK: [16] 1A00C [17] 04A10 [18] 11590 [19] 118B0 [20] 04010
  * [21] 08184 [22] 37A70 [23] 2E03C | [24] list values restored to native by hp1_off [25] in-place list table full
  * [26] FACE2 row 2 set [27] FACE2 restored to ROM [28] FACE2 refused (row 2 not ROM / ours => slot left native) [29] C0F11410 (FACE size) at INIT OK */
-volatile uint32_t lvfix_hp1[30];
+volatile uint32_t lvfix_hp1[44];   /* FX812: [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184 there */
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
@@ -6138,9 +6138,13 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     if (!hp1_rb_ok()) { lvfix_hp1[12]++; hp1_dis = 1; hp1_off(); return; }   /* foreign write to (2,4) */
     if (lv && !LV_PAUSED) hfr_hist(HP1_LCD);
     lvfix_hp1_te2 = (hfr_hist_ok(HP1_LCD) || (!lv && hfr_hw_have)) ? HP1_C : 0u;   /* LV stopped (Canon menu): the window stays */
-    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on() || ps.on
-        || (uint32_t)shamem_read(0xC0F06804u) != HP1_6804) { hp1_wt = now | 1u; return; }   /* check the init only in a quiet LV x1 with the 50 fps readout (FX802: not in the x5 part of a bounce) */
+    {   /* check the init only in a quiet LV x1 with the 50 fps readout (FX802: not in the x5 part of a bounce); FX812: count the reason (passive) */
+        const uint32_t why = !lv ? 30u : LV_PAUSED ? 31u : lv_dispsize != 1 ? 32u : gui_menu_shown() ? 33u : !display_is_on() ? 34u : ps.on ? 35u : 0u;
+        const uint32_t r6804 = why ? 0u : (uint32_t)shamem_read(0xC0F06804u);
+        if (why || r6804 != HP1_6804) { if (why) lvfix_hp1[why]++; else { lvfix_hp1[36]++; lvfix_hp1[37] = r6804; } hp1_wt = now | 1u; return; }
+    }
     if (lvfix_hp1[3] == hp1_sub0) {   /* no init with our slot since arming (crop_rec / lvtest restart LV right after) */
+        lvfix_hp1[38]++;
         if ((int32_t)(now - hp1_t_on) >= 8000) { lvfix_hp1[14]++; hp1_dis = 1; hp1_off(); }
         return;
     }
@@ -6156,7 +6160,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
         }
         return;
     }
-    hp1_app = 0;
+    hp1_app = 0; lvfix_hp1[39]++; lvfix_hp1[40] = sg; lvfix_hp1[41] = (uint32_t)shamem_read(0xC0F08184u);
     if ((int32_t)(now - hp1_wt) >= 1500) { lvfix_hp1[15] = sg; lvfix_hp1[14]++; hp1_dis = 1; hp1_off(); }   /* init ran without the whole set => native from the next init */
 }
 static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: display buffer bars outside the scaled output are black (Canon does not overwrite them); burst after init / menu, then 1x per 2 s */

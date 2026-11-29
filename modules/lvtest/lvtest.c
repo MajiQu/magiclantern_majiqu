@@ -1129,7 +1129,7 @@ static int zs_b[4][2], zs_h[4][2], zs_n3[4][2], zs_pre[4][2], zs_rok = 0, zs_rfa
 static uint32_t zb_krdy = 0, zl_n[2], zl_last[2], zl_max[2], zl_late = 0;
 static void zbs_restore(void); static void zbs_verdict(void); static void h7_restore(void); static void hp1_restore(void);
 extern volatile int __attribute__((weak)) lvfix_hp1_on;   /* HP1: paka lvfix (nahled 3x3 50 fps v Canon 720p), vychozi 0 */
-extern volatile uint32_t __attribute__((weak)) lvfix_hp1[30], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
+extern volatile uint32_t __attribute__((weak)) lvfix_hp1[44], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 #include "../mlv_lite/mlvl_diag.h"   /* mlv_lite: mlvl_bst ([2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC), mlvl_wr ([0] KiB, [1] ms ve FIO CF; [4] / [5] SD) */
@@ -1804,6 +1804,10 @@ static void hp1_clip_log(const char *w)   /* HP1: w „klip“ = na klip 50 fps,
            (int)h[0], (int)h[1], (int)h[2], (int)h[3], (int)h[4], (int)h[5], (int)h[6], (int)h[8], (int)h[7], (int)h[9], (int)h[10], (int)h[11], (int)h[12], (int)h[13], (int)h[14], (unsigned)h[15], (int)h[24], (int)h[25], (int)h[26], (int)h[27], (int)h[28]);
     t0_log("   HP1 %s MMIO pri INIT OK: 1A00C %x 04A10 %x 11590 %x 118B0 %x 04010 %x 08184 %x 37A70 %x 2E03C %x 11410 %x\n",
            w, (unsigned)h[16], (unsigned)h[17], (unsigned)h[18], (unsigned)h[19], (unsigned)h[20], (unsigned)h[21], (unsigned)h[22], (unsigned)h[23], (unsigned)h[29]);
+    /* FX812: proc kontrola INIT HP1 ceka (citace ticku lvfix hp1_tick) + MMIO ted */
+    t0_log("   HP1 %s INIT ceka: bez LV %d pauza %d ds %d menu %d displej vyp %d prehravac %d 6804 jiny %d (posl %x) | bez slotu %d | sada nesedi %d (posl 11590 %x 08184 %x) | ted 6804 %x 08184 %x 11590 %x 118B0 %x 11314 %x\n",
+           w, (int)h[30], (int)h[31], (int)h[32], (int)h[33], (int)h[34], (int)h[35], (int)h[36], (unsigned)h[37], (int)h[38], (int)h[39], (unsigned)h[40], (unsigned)h[41],
+           (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u));
 }
 static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri preruseni) — 1 radek na radek nahledu + 1 na bunku */
 {
@@ -2989,8 +2993,9 @@ static void t0_tick(uint32_t now)
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
                &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), CT ? *CT->h1n : -1, bad ? "CHYBA: " : "OK", r);
         if (!T2P_IS_HZ(t2_run) || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
-        t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x | EEKO radek mi %d/%d p5 %d\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
-               (int)*(volatile uint32_t *)0x41E8054Cu, (int)*(volatile uint32_t *)0x41E80550u, (int)*(volatile uint32_t *)0x41E805CCu);   /* FX811: stav EEKO 0x01E8053C +0x10 mi1, +0x14 mi2, +0x90 p5 (FUN_01e17834: vstup W = row[p5], H = row[p5 + 2]) — necache alias, jen cteni */   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
+        t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x | EEKO radek mi %d/%d p5 %d | 118B0 %x 11314 %x 04010 %x 11410 %x maska %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
+               (int)*(volatile uint32_t *)0x41E8054Cu, (int)*(volatile uint32_t *)0x41E80550u, (int)*(volatile uint32_t *)0x41E805CCu,
+               (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F04010u), (unsigned)shamem_read(0xC0F11410u), (unsigned)*(volatile uint32_t *)0x41E80548u);   /* FX812: vystup LCD + FACE + maska EEKO (0x01E80548, ceka na IRQ histogramu bit 0x80) */   /* FX811: stav EEKO 0x01E8053C +0x10 mi1, +0x14 mi2, +0x90 p5 (FUN_01e17834: vstup W = row[p5], H = row[p5 + 2]) — necache alias, jen cteni */   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
         if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
         step_bad |= bad; snap_have[1] = snap_have[2] = 0;
         act_next(now); return; }
