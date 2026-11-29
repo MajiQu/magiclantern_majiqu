@@ -1127,7 +1127,7 @@ static int zs_b[4][2], zs_h[4][2], zs_n3[4][2], zs_pre[4][2], zs_rok = 0, zs_rfa
 static uint32_t zb_krdy = 0, zl_n[2], zl_last[2], zl_max[2], zl_late = 0;
 static void zbs_restore(void); static void zbs_verdict(void); static void h7_restore(void); static void hp1_restore(void);
 extern volatile int __attribute__((weak)) lvfix_hp1_on;   /* HP1: paka lvfix (nahled 3x3 50 fps v Canon 720p), vychozi 0 */
-extern volatile uint32_t __attribute__((weak)) lvfix_hp1[24], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
+extern volatile uint32_t __attribute__((weak)) lvfix_hp1[26], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 #include "../mlv_lite/mlvl_diag.h"   /* mlv_lite: mlvl_bst ([2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC), mlvl_wr ([0] KiB, [1] ms ve FIO CF; [4] / [5] SD) */
@@ -1796,9 +1796,9 @@ static void hp1_clip_log(const char *w)   /* HP1: w „klip“ = na klip 50 fps,
 {
     if (!&lvfix_hp1[0]) return;
     const volatile uint32_t *h = lvfix_hp1;
-    t0_log("   HP1 %s: rameno %s (paka %d) cil %d te2 %d | SSLT klic %d stin %d | slot klic %d zapis %d rb %d | listy %d na miste %d ROM kopie %d (dlouhy %d) | EngDrvOut %d | te2 on %d zpet %d miss %d | init OK %d ztracen %d posl 11590 %x\n",
+    t0_log("   HP1 %s: rameno %s (paka %d) cil %d te2 %d | SSLT klic %d stin %d | slot klic %d zapis %d rb %d | listy %d na miste %d ROM kopie %d (dlouhy %d) | EngDrvOut %d | te2 on %d zpet %d miss %d | init OK %d ztracen %d posl 11590 %x | navrat listu %d (plna tab. %d)\n",
            w, hp1_arm ? "B" : "A", &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_hp1_want ? (int)lvfix_hp1_want : -1, &lvfix_hp1_te2 ? (int)lvfix_hp1_te2 : -1,
-           (int)h[0], (int)h[1], (int)h[2], (int)h[3], (int)h[4], (int)h[5], (int)h[6], (int)h[8], (int)h[7], (int)h[9], (int)h[10], (int)h[11], (int)h[12], (int)h[13], (int)h[14], (unsigned)h[15]);
+           (int)h[0], (int)h[1], (int)h[2], (int)h[3], (int)h[4], (int)h[5], (int)h[6], (int)h[8], (int)h[7], (int)h[9], (int)h[10], (int)h[11], (int)h[12], (int)h[13], (int)h[14], (unsigned)h[15], (int)h[24], (int)h[25]);
     t0_log("   HP1 %s MMIO pri INIT OK: 1A00C %x 04A10 %x 11590 %x 118B0 %x 04010 %x 08184 %x 37A70 %x 2E03C %x\n",
            w, (unsigned)h[16], (unsigned)h[17], (unsigned)h[18], (unsigned)h[19], (unsigned)h[20], (unsigned)h[21], (unsigned)h[22], (unsigned)h[23]);
 }
@@ -1827,6 +1827,7 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
     if (nb && !hp1_ever) t0_log("   HFR7C ABAB: rameno A (buffer[1] Canon RAW) klipu s chybami komprese %d z %d | rameno B (buffer[1] ze sady) %d z %d (predikce B 0)\n", ea, na, eb, nb);
     if (hp1_ever) t0_log("   HP1 ABAB 50 fps: rameno A (nahled Canon) klipu s chybami komprese %d z %d | rameno B (HP1) %d z %d (predikce B ne vic nez A) | init OK %d ztracen %d\n",
                          hp1_e[0], hp1_n[0], hp1_e[1], hp1_n[1], &lvfix_hp1[0] ? (int)lvfix_hp1[13] : -1, &lvfix_hp1[0] ? (int)lvfix_hp1[14] : -1);
+    if (hp1_ever) hp1_clip_log("konec casti");   /* FX800: citace + posl 11590 + MMIO i pri preruseni (FX799 X5 HYBRID: bez nich) */
 }
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } }   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)

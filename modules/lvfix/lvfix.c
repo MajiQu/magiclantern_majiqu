@@ -3649,7 +3649,8 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 #define HP1_PRESET 8               /* crop_preset_index of Crop mood 3x3 50 fps [M FX792 LVR HFR1 "crop_preset 8"] */
 #define HP1_6804   0x03DE011Bu     /* readout of the 50 fps preset (M0 / HF7P0) */
 #define HP1_S      928u            /* SSLT */
-#define HP1_P84    966u            /* 08184 */
+#define HP1_P84    (HP1_S + 35u)   /* 08184 / PSET hi = SSLT + 35 (native 691 = 656 + 35) => 963; [M FX799 LVM01] Canon derives 38024 0x3C3 /
+                                      * 383DC 0x3C4 / DSET +272 from SSLT 928 itself — the emulated 966 was 3 rows off (incoherent set) */
 #define HP1_C      1025u           /* canvas rows */
 #define HP1_LCD    345u            /* LCD output rows (emulated) */
 #define HP1_SIG    0x040004FFu     /* C0F11590 after an init with the set (emulated; native 720p 0x02CF04FF) */
@@ -3659,12 +3660,14 @@ volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec c
 /* export (lvtest log): [0] SSLT key seen [1] SSLT shadow [2] slot key seen [3] slot written [4] slot read-back OK [5] lists with a key [6] list values
  * written in place [7] ROM list too long [8] ROM lists copied [9] EngDrvOut written [10] te2 on [11] te2 back [12] te2 key miss / foreign write
  * [13] init OK [14] init lost / no init (=> OFF until a mode change) [15] last 11590 | at INIT OK: [16] 1A00C [17] 04A10 [18] 11590 [19] 118B0 [20] 04010
- * [21] 08184 [22] 37A70 [23] 2E03C */
-volatile uint32_t lvfix_hp1[24];
+ * [21] 08184 [22] 37A70 [23] 2E03C | [24] list values restored to native by hp1_off [25] in-place list table full */
+volatile uint32_t lvfix_hp1[26];
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
 static uint32_t hp1_sv[3];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 */
+static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
+                                                              * where rq may skip rov_hook_b) => hp1_off restores them [M FX799: 0x03C60207 stayed in 48 fps] */
 static void hp1_rov(uint32_t *regs);
 static inline int hp1_arm(void) { return lvfix_hp1_on && lvfix_hp1_te2 == HP1_C && hp1_kseen == 3u && !hp1_dis; }
 static inline int hp1_live(void) { return (uint32_t)shamem_read(0xC0F06804u) == HP1_6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [M FX795]) */
@@ -4003,7 +4006,23 @@ static void __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (l
         hp1_cp[2u * q] = 0xFFFFFFFFu; hp1_cp[2u * q + 1u] = 0u; regs[0] = (uint32_t)hp1_cp; lvfix_hp1[8]++;
         return;
     }
+    uint32_t i = 0; for (; i < hp1_ipn && hp1_ipl[i] != b; i++) ;
+    if (i == hp1_ipn) { if (hp1_ipn < 4u) hp1_ipl[hp1_ipn++] = b; else { lvfix_hp1[25]++; return; } }   /* no return path => no rewrite */
     for (uint32_t k = 0; k < q; k++) { const uint32_t n = hp1_rmap(b[2u * k], b[2u * k + 1u]); if (n != b[2u * k + 1u]) { b[2u * k + 1u] = n; lvfix_hp1[6]++; } }
+}
+static inline uint32_t hp1_rnat(uint32_t r, uint32_t v)   /* inverse of hp1_rmap (only our exact values) */
+{
+    if (r == 0xC0F08184u) return v == HP1_P84 ? 0x2B3u : v;
+    if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == ((HP1_P84 << 16) | 0x0207u) ? 0x02B30207u : v;
+    return v;
+}
+static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to native — a reused buffer is written only at an exact (register, our value) pair */
+{
+    for (uint32_t i = 0; i < hp1_ipn; i++) {
+        uint32_t *b = hp1_ipl[i];
+        for (uint32_t q = 0; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) { const uint32_t n = hp1_rnat(b[2u * q], b[2u * q + 1u]); if (n != b[2u * q + 1u]) { b[2u * q + 1u] = n; lvfix_hp1[24]++; } }
+    }
+    hp1_ipn = 0;
 }
 static inline uint32_t hp1_emap(uint32_t r, uint32_t v)   /* _EngDrvOut registers (x1 entry) */
 {
@@ -6054,6 +6073,8 @@ static void hp1_off(void)
     const uint32_t rw = hp1_rw();
     te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x08u, hp1_sv[0]);
     hfr_hist_rest();
+    lvfix_hp1_te2 = 0;   /* FX800: disarm (hp1_arm) before the list restore */
+    hp1_unrov();   /* FX800: RAM lists rewritten in place back to native together with te2 */
     hp1_own = 0; hp1_app = 0; nat_own = 0; lvfix_hp1_te2 = 0; lvfix_hp1[11]++;
 }
 static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80 + read-back */
