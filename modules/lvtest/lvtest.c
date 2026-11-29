@@ -2179,18 +2179,19 @@ static void act_run(uint32_t now)
         m15_t2_log(s1, done, (int)dt);
         act_next(now); return;
     }
-    if (a->a == A_LVRS) {   /* FX803: plny restart LV jako zavreni menu Crop mood (crop_rec cm_lv_apply: uilock, PauseLiveView, ResumeLiveView); EEKO znovu
-                            * nacte te2 (gmtStop / gmtStart) — zoom bounce ne [research_2026_11_29_hp1_lcd]. Po vypinaci / bez LV nic (pravidlo 1). */
+    if (a->a == A_LVRS) {   /* FX803/FX804: plny restart LV jako zavreni menu Crop mood (crop_rec cm_lv_apply: uilock, PauseLiveView, ResumeLiveView); EEKO znovu
+                            * nacte te2 (gmtStop / gmtStart) — zoom bounce ne [research_2026_11_29_hp1_lcd]. FX804 [M FX803 2x]: pri pauze se akce v dalsich ticich
+                            * nevola ⇒ Resume ani odemceni neprislo (tlacitka mrtva, „neni LiveView 20 s“) ⇒ Pause, 600 ms, Resume a odemceni v JEDNOM volani
+                            * (rl_task blokovan ~1-2 s jako ZB4); dalsi ticky jen cekaji na bezici LV. Po vypinaci nic (pravidlo 1). */
         static uint32_t ph = 0, tr = 0;
         const int pwr = (&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested;
         if (ph == 0) {
             if (pwr || !lv || RECORDING) { t0_log("   restart LV (Pause/Resume): NELZE (lv %d, REC %d, vypinac %d)\n", lv ? 1 : 0, RECORDING ? 1 : 0, pwr ? 1 : 0); step_bad |= F_MODE; act_next(now); return; }
-            gui_uilock(UILOCK_EVERYTHING); PauseLiveView(); tr = now | 1u; ph = 1; return;
-        }
-        if (ph == 1) {
-            if ((int32_t)(now - tr) < 600 && !pwr) return;
-            if (!pwr) ResumeLiveView();
-            gui_uilock(UILOCK_NONE); tr = now | 1u; ph = 2; return;
+            gui_uilock(UILOCK_EVERYTHING); PauseLiveView();
+            msleep(600);
+            if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* vypinac behem pauzy: nic dalsiho */
+            ResumeLiveView(); gui_uilock(UILOCK_NONE);
+            tr = (uint32_t)get_ms_clock() | 1u; ph = 1; return;
         }
         const int up = lv && !LV_PAUSED;
         if (!pwr && (!up || (int32_t)(now - tr) < 700) && (int32_t)(now - tr) < 4000) return;
