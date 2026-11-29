@@ -3555,6 +3555,7 @@ extern volatile uint32_t kib_r1_st __attribute__((weak)), kib_r1_copy __attribut
 extern volatile uint32_t kib_gpw[4] __attribute__((weak)), kib_gpw_n __attribute__((weak));   /* GUI 95/91/89 v jadru (gui.c): param << 24 | ms */
 extern volatile uint32_t kib_r1_aw0 __attribute__((weak)), kib_r1_aw __attribute__((weak)), kib_r1_awt __attribute__((weak)), kib_r1_lvt __attribute__((weak));   /* EEKO bezi (Gmt +0xB8C) / lv v jadru */
 extern volatile uint32_t kib_r1_tt __attribute__((weak));   /* start init ulohy ML (jadro) */
+extern volatile uint32_t kib_r1_src __attribute__((weak)), kib_r1_vd __attribute__((weak)), kib_r1_dpre __attribute__((weak)), kib_r1_prep_ok __attribute__((weak));   /* FX810: R1 v dispatcheru */
 static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavuje produkt) */
 {
     if (!r1_logq || !(*lvdbg_lvd->fio_ok)()) return;
@@ -3562,7 +3563,7 @@ static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavu
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     const uint32_t an = MEM(0x41F2004Cu + 0x24u);
     char nm[24] = "-"; if (an >= 0x01E00000u && an < 0x01F3FFE8u) { for (int i = 0; i < 23; i++) { nm[i] = *(volatile char *)((an + (uint32_t)i) | 0x40000000u); if (!nm[i]) break; } nm[23] = 0; }
-    static char b[680]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
+    static char b[800]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
                           (int)now, (int)r1_bad, (int)r1_red, (int)r1_n, (int)r1_t, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_pass,
                           (int)r1_lost, (int)r1_try, (unsigned)MEM(r1_pool[5]), (int)MEM(0x41F2004Cu + 0x20u), nm);
     if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
@@ -3575,6 +3576,11 @@ static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavu
         if (&kib_r1_awt && n > 0 && n < (int)sizeof(b) - 100) {   /* EEKO bezi (Gmt +0xB8C, 0xEE = bez objektu) pri 1. dotazu / pri R1; 1. cas EEKO bezi / lv 1 */
             n--;
             n += snprintf(b + n, sizeof(b) - n, " | EEKO bezi 1. dotaz %x R1 %x, od t %d | lv 1 od t %d | init uloha ML od t %d\n", (unsigned)kib_r1_aw0, (unsigned)kib_r1_aw, (int)kib_r1_awt, (int)kib_r1_lvt, &kib_r1_tt ? (int)kib_r1_tt : -1);
+            if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+        }
+        if (&kib_r1_src && n > 0 && n < (int)sizeof(b) - 90) {   /* FX810: kdo presmeroval (1 dispatcher, 2 poll), priprava z ROM, overeni RAM == kopie */
+            n--;
+            n += snprintf(b + n, sizeof(b) - n, " | zdroj %d (1 dispatcher 2 poll) prep ROM %d pooly v disp %d/7 overeni rozdil %d\n", (int)kib_r1_src, (int)kib_r1_prep_ok, (int)kib_r1_dpre, (int)kib_r1_vd);
             if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
         }
         if (&kib_gpw_n && n > 0 && n < (int)sizeof(b) - 120) {   /* GUI 95/91/89 v jadru od startu: kod@ms (prvni 4) */

@@ -53,6 +53,10 @@
 
 /** These are called when new tasks are created */
 static void my_task_dispatch_hook(struct context **, struct task *, struct task *);
+#ifdef CONFIG_5D3
+static void kib_r1_disp(void);   /* R1 in the core: pool redirect at the first task switch after the EEKO image load (below) */
+static void kib_r1_prep(void);
+#endif
 static int my_init_task(int a, int b, int c, int d);
 static void my_bzero( uint8_t * base, uint32_t size );
 
@@ -255,6 +259,10 @@ my_task_dispatch_hook(
     );
 #endif  /* CONFIG_NEW_DRYOS_TASK_HOOKS */
 #endif  /* DEBUG_TASK_HOOK */
+
+#ifdef CONFIG_5D3
+    kib_r1_disp();   /* one flag test per task switch until done */
+#endif
 
     if (!next_task)
         return;
@@ -493,18 +501,62 @@ static void led_fade(int arg1, void * on)
 static const uint32_t kib_r1_pool[7] = { 0x41E17540u, 0x41E17980u, 0x41E17D94u, 0x41E181D8u, 0x41E185F0u, 0x41E18A70u, 0x41E18D58u };   /* uncached alias */
 static uint32_t kib_r1_buf[KIB_TE2_SZ / 4u] __attribute__((aligned(32)));
 volatile uint32_t kib_r1_copy = 0;   /* physical address of the copy (valid with kib_r1_st == 2) */
-volatile uint32_t kib_r1_st = 0;     /* 0 not polled yet, 1 waiting for the EEKO image, 2 pools -> copy, 3 bad address, 5 pool read-back failed (restored), 6 gave up (8 s / power switch) */
+volatile uint32_t kib_r1_st = 0;     /* 0 not polled yet, 1 waiting for the EEKO image, 2 pools -> copy, 3 bad address / other ROM, 5 pool read-back failed (restored), 6 gave up (8 s / power switch), 7 RAM table != copy (restored) */
 volatile uint32_t kib_r1_t = 0, kib_r1_t0 = 0, kib_r1_n = 0, kib_r1_lv = 0, kib_r1_pre = 0;   /* ms of the redirect, ms of the 1st poll, polls, lv at the redirect, pools == table at the 1st poll */
 /* EEKO running = Gmt (MEM(0x26280)) +0xB8C: ROM FF3338C8 sets 1 when the EEKO WakeUp has completed, FF334BF0 (Stop Eeko) clears it.
  * Values at the 1st poll / at the redirect (0xEE = no Gmt object yet) and the 1st poll time with EEKO running / with lv == 1:
  * the poll keeps watching (reads only) after the redirect until both are seen => the log proves redirect BEFORE the WakeUp. */
 volatile uint32_t kib_r1_aw0 = 0, kib_r1_aw = 0, kib_r1_awt = 0, kib_r1_lvt = 0, kib_r1_end = 0;
 volatile uint32_t kib_r1_tt = 0;   /* ms at the start of my_big_init_task */
+/* FX810: deterministic redirect BEFORE the EEKO start. [R] Canon loads eeko_main at boot (EekoNavigator init FF3AD018 -> FF21C0B4 ->
+ * FF3C2300: ROM 0xFF8CE640 -> 0x01E00000, 0x4F684 B, raw: pools 0x01E4C52C and te2 row (1,4) 1904/1274/120/119/640/637 = measured native);
+ * when the load is done FF3ACF98 sets MEM(0x304D4) = 1, and WakeUpEekoAsync (FF3AD050, asserts that flag) starts EEKO only afterwards
+ * (FF21C0FC) from the Gmt task. FX807-FX809: the ML init task starts at 565-759 ms and the WakeUp completes at ~739 ms => a race.
+ * Now: kib_r1_prep (Canon init task, before Canon's init) copies te2 from the ROM image (static data = the RAM table before lvfix);
+ * kib_r1_disp (DryOS task dispatcher, every switch until done) redirects the 7 pools at the first switch that sees MEM(0x304D4) == 1
+ * and 7/7 pools == table: the load-done callback and the WakeUp run in different tasks, so a switch always lies between them.
+ * The dispatcher only reads a few words and writes 7 (no DryOS call, no clock, no copy there); the first poll of the ML init task then
+ * compares the RAM table with the copy word by word (any difference => pools back to the original, st 7 => lvfix makes its own copy). */
+#define KIB_TE2_ROM (0xFF8CE640u + (KIB_TE2 - 0x01E00000u))   /* te2 inside the ROM image of eeko_main */
+volatile uint32_t kib_r1_prep_ok = 0, kib_r1_pa = 0, kib_r1_dsp = 0, kib_r1_dpre = 0, kib_r1_src = 0, kib_r1_ver = 0, kib_r1_vd = 0;
 volatile uint32_t kib_gpw[4] = { 0 }, kib_gpw_n = 0;   /* GUI 95/91/89 seen by ml_gui_main_task (gui.c): param << 24 | ms; log only */
 /* The poll stops at lvfix's power flag (kib_pwr_off, from the lvfix load on), at ml_shutdown_requested or after 8 s. Before lvfix
  * is loaded (~1.2-2.5 s) the core cannot tell the power switch: GUI 95/91/89 also arrive at start-up (FX806). In that window the
  * core boot screen loop runs anyway; the poll only reads 7 words every 10 ms (no card, no HW, no hook). */
 extern volatile int kib_pwr_off;
+
+static void kib_r1_prep(void)
+{
+    const uint32_t a = (uint32_t)kib_r1_buf & ~0x40000000u;
+    if (a < 0x00080000u || a + KIB_TE2_SZ > 0x01E00000u || (a & 31u)) { kib_r1_st = 3u; return; }
+    const volatile uint32_t *const rom = (const volatile uint32_t *)KIB_TE2_ROM;
+    const uint32_t r14 = (1u * 0x488u + 4u * 0xE8u) / 4u;   /* row (1,4) = native 1080p LCD row */
+    if (MEM(0xFF8CE640u + 0x17540u) != KIB_TE2 || MEM(0xFF8CE640u + 0x17980u) != KIB_TE2 || rom[r14] != 1904u || rom[r14 + 2u] != 1274u) { kib_r1_st = 3u; return; }   /* other ROM layout */
+    _sync_caches();   /* no dirty ARM line of the buffer may be written back over the uncached copy later */
+    volatile uint32_t *const dst = (volatile uint32_t *)(a | 0x40000000u);
+    for (uint32_t i = 0; i < KIB_TE2_SZ / 4u; i++) dst[i] = rom[i];
+    uint32_t d = 0; for (uint32_t i = 0; i < KIB_TE2_SZ / 4u; i++) if (dst[i] != rom[i]) d++;
+    if (d) { kib_r1_st = 3u; return; }
+    kib_r1_pa = a; kib_r1_prep_ok = 1u;
+}
+
+static void kib_r1_disp(void)   /* DryOS dispatcher (interrupts off): reads + 7 writes only */
+{
+    if (kib_r1_dsp || !kib_r1_prep_ok) return;   /* prep_ok only after Canon's cstart (bss of Canon incl. 0x304D4 cleared) */
+    if (MEM(0x000304D4u) != 1u) return;   /* eeko_main not loaded yet */
+    kib_r1_dsp = 1u;                      /* single attempt */
+    if (kib_r1_st >= 2u) return;
+    uint32_t n = 0;
+    for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == KIB_TE2) n++;
+    kib_r1_dpre = n;
+    if (n != 7u) return;                  /* not the expected image => the poll / lvfix */
+    const uint32_t g = MEM(0x00026280u), a = kib_r1_pa;
+    const uint32_t aw = (g >= 0x1000u && g < 0x20000000u && !(g & 3u)) ? MEM(g + 0xB8Cu) : 0xEEu;
+    for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = a;
+    n = 0; for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == a) n++;
+    if (n != 7u) { for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = KIB_TE2; return; }
+    kib_r1_copy = a; kib_r1_aw = aw; kib_r1_lv = (uint32_t)lv; kib_r1_src = 1u; kib_r1_st = 2u;   /* kib_r1_t: next poll */
+}
 
 static void kib_r1_poll(void)
 {
@@ -515,6 +567,14 @@ static void kib_r1_poll(void)
     const uint32_t aw = (g >= 0x1000u && g < 0x20000000u && !(g & 3u)) ? MEM(g + 0xB8Cu) : 0xEEu;
     if (aw && aw != 0xEEu && !kib_r1_awt) kib_r1_awt = now | 1u;
     if (lv && !kib_r1_lvt) kib_r1_lvt = now | 1u;
+    if (kib_r1_st == 2u && !kib_r1_ver)   /* once: RAM table == copy word by word (the dispatcher redirect had no time for it) */
+    {
+        if (!kib_r1_t) kib_r1_t = now | 1u;
+        const volatile uint32_t *const o = (const volatile uint32_t *)(KIB_TE2 | 0x40000000u), *const c = (const volatile uint32_t *)(kib_r1_copy | 0x40000000u);
+        uint32_t d = 0; for (uint32_t i = 0; i < KIB_TE2_SZ / 4u; i++) if (o[i] != c[i]) d++;
+        kib_r1_vd = d; kib_r1_ver = 1u;
+        if (d) { for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == kib_r1_copy) MEM(kib_r1_pool[k]) = KIB_TE2; kib_r1_st = 7u; }   /* st 7 => lvfix own copy */
+    }
     if (kib_r1_st >= 2u) { if (kib_r1_awt && kib_r1_lvt) kib_r1_end = 1u; return; }   /* after the redirect: only the two times above */
     uint32_t n = 0;
     for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == KIB_TE2) n++;
@@ -535,7 +595,7 @@ static void kib_r1_poll(void)
     for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = a;
     n = 0; for (int k = 0; k < 7; k++) if (MEM(kib_r1_pool[k]) == a) n++;
     if (n != 7u) { for (int k = 0; k < 7; k++) MEM(kib_r1_pool[k]) = KIB_TE2; kib_r1_st = 5u; kib_r1_end = 1u; return; }
-    kib_r1_copy = a; kib_r1_lv = (uint32_t)lv; kib_r1_aw = aw; kib_r1_t = now | 1u; kib_r1_st = 2u;
+    kib_r1_copy = a; kib_r1_lv = (uint32_t)lv; kib_r1_aw = aw; kib_r1_t = now | 1u; kib_r1_src = 2u; kib_r1_ver = 1u; kib_r1_st = 2u;   /* copied from the RAM table itself */
 }
 
 static void kib_r1_sleep(int ms)   /* msleep(ms) of this task; while R1 (or its watch of WakeUp / LV) runs it polls every 10 ms */
@@ -981,6 +1041,9 @@ my_init_task(int a, int b, int c, int d)
     }
 
     // memory check OK, call Canon's init_task
+#ifdef CONFIG_5D3
+    kib_r1_prep();   /* te2 copy from the ROM image of eeko_main, before Canon's init loads it (redirect: kib_r1_disp) */
+#endif
     int ans = init_task_func(a,b,c,d);
 
 #ifdef HIJACK_CACHE_HACK

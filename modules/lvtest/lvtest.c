@@ -1763,6 +1763,7 @@ static void step_finish(int end_bad)
     if (step_bad) { static char r[200]; reasons(step_bad, r, sizeof(r)); t0_log("   krok: CHYBA: %s\n", r); }
     if (any & F_SDPART) sd_protect("SD cast klipu chybi");
     if (step_bad & F_REC) sd_protect("REC selhal");
+    if (hp1_arm && (step_bad & (F_LCDSTILL | F_LCDFRZ))) sd_protect("HP1 rameno B: LCD stoji (REC v tomto stavu + restart LV = ERR70 MovieRecorder, FX808/FX809)");
     if (any) n_fail++; else n_ok++;
     t40_prev_bad = any ? 1 : 0;   /* A_IFOK */
     if (t40_arm >= 0) { t40_n++; if (any) t40_bad++; if (any & (F_LVLAG | F_START)) t40_lag++;
