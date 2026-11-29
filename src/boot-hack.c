@@ -499,6 +499,7 @@ volatile uint32_t kib_r1_t = 0, kib_r1_t0 = 0, kib_r1_n = 0, kib_r1_lv = 0, kib_
  * Values at the 1st poll / at the redirect (0xEE = no Gmt object yet) and the 1st poll time with EEKO running / with lv == 1:
  * the poll keeps watching (reads only) after the redirect until both are seen => the log proves redirect BEFORE the WakeUp. */
 volatile uint32_t kib_r1_aw0 = 0, kib_r1_aw = 0, kib_r1_awt = 0, kib_r1_lvt = 0, kib_r1_end = 0;
+volatile uint32_t kib_r1_tt = 0;   /* ms at the start of my_big_init_task */
 volatile uint32_t kib_gpw[4] = { 0 }, kib_gpw_n = 0;   /* GUI 95/91/89 seen by ml_gui_main_task (gui.c): param << 24 | ms; log only */
 /* The poll stops at lvfix's power flag (kib_pwr_off, from the lvfix load on), at ml_shutdown_requested or after 8 s. Before lvfix
  * is loaded (~1.2-2.5 s) the core cannot tell the power switch: GUI 95/91/89 also arrive at start-up (FX806). In that window the
@@ -555,6 +556,10 @@ static void kib_r1_sleep(int ms) { msleep(ms); }
  */
 static void my_big_init_task()
 {
+#ifdef CONFIG_5D3
+    kib_r1_tt = (uint32_t)get_ms_clock() | 1u;   /* start of this task (FX808: 1st poll after card + fonts only at 811 ms, EEKO already running) */
+    kib_r1_poll();   /* earliest point in ML: before _mem_init / the card (ML-off check comes later; a redirect alone is harmless: both tables equal, nobody writes te2) */
+#endif
     _mem_init();
     _find_ml_card();
 

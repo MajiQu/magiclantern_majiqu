@@ -3554,6 +3554,7 @@ extern volatile uint32_t kib_r1_st __attribute__((weak)), kib_r1_copy __attribut
     kib_r1_t0 __attribute__((weak)), kib_r1_n __attribute__((weak)), kib_r1_lv __attribute__((weak)), kib_r1_pre __attribute__((weak));   /* R1 jadra (boot-hack.c) */
 extern volatile uint32_t kib_gpw[4] __attribute__((weak)), kib_gpw_n __attribute__((weak));   /* GUI 95/91/89 v jadru (gui.c): param << 24 | ms */
 extern volatile uint32_t kib_r1_aw0 __attribute__((weak)), kib_r1_aw __attribute__((weak)), kib_r1_awt __attribute__((weak)), kib_r1_lvt __attribute__((weak));   /* EEKO bezi (Gmt +0xB8C) / lv v jadru */
+extern volatile uint32_t kib_r1_tt __attribute__((weak));   /* start init ulohy ML (jadro) */
 static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavuje produkt) */
 {
     if (!r1_logq || !(*lvdbg_lvd->fio_ok)()) return;
@@ -3573,7 +3574,7 @@ static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavu
         if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
         if (&kib_r1_awt && n > 0 && n < (int)sizeof(b) - 100) {   /* EEKO bezi (Gmt +0xB8C, 0xEE = bez objektu) pri 1. dotazu / pri R1; 1. cas EEKO bezi / lv 1 */
             n--;
-            n += snprintf(b + n, sizeof(b) - n, " | EEKO bezi 1. dotaz %x R1 %x, od t %d | lv 1 od t %d\n", (unsigned)kib_r1_aw0, (unsigned)kib_r1_aw, (int)kib_r1_awt, (int)kib_r1_lvt);
+            n += snprintf(b + n, sizeof(b) - n, " | EEKO bezi 1. dotaz %x R1 %x, od t %d | lv 1 od t %d | init uloha ML od t %d\n", (unsigned)kib_r1_aw0, (unsigned)kib_r1_aw, (int)kib_r1_awt, (int)kib_r1_lvt, &kib_r1_tt ? (int)kib_r1_tt : -1);
             if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
         }
         if (&kib_gpw_n && n > 0 && n < (int)sizeof(b) - 120) {   /* GUI 95/91/89 v jadru od startu: kod@ms (prvni 4) */
