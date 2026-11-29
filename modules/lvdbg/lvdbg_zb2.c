@@ -39,7 +39,19 @@ extern volatile uint32_t __attribute__((weak)) crop_zb[6];         /* crop_rec Z
 #define Z2_BUF 4096
 #define Z2_DMN 128u    /* slotu DM kruhu na okno bounce */
 #define Z2_DWB 1800u   /* vypisovy buffer DMR (konec z2_db) */
-typedef struct { uint32_t t; struct zb_st s; uint32_t ds, r6, dm; } z2_snap_t;
+/* FX801 CLR1: AEWB v akci 4 ceka na CLR_CTRL_CheckRshdMode (FF246BD0) [R]: aw = *(0x24354), clr = *(aw+0x24), kontrola zapnuta *(0x2934C) (0 = hned OK),
+ * dstock = *(clr+8), okno DZoom = u16 dstock+0xB4 / +0xB6 (FF242DAC kopie dstock+0xA0), CLR Rshd = clr+0x78 / +0x7A, Alo = clr+0xA4 / +0xA6 (oba = DZoom ⇒ hotovo),
+ * clr+0x10 Wait, clr+0x14 / +0x28 (bit 4) blokuji retry. Jen cteni zarovnanych slov RAM (u16 dvojice = 1 slovo: lo +0, hi +2). */
+typedef struct { uint32_t f, w, b, fl, rs, al, dz; } z2_clr_t;
+static void z2_clrr(z2_clr_t *o)
+{
+    o->f = o->w = o->b = o->fl = o->rs = o->al = o->dz = 0xFFFFFFFFu;
+    const uint32_t aw = zb_rd(0x24354u); if (!zb_okp(aw)) return;
+    const uint32_t c = zb_rd(aw + 0x24u); o->f = zb_rd(0x2934Cu); if (!zb_okp(c)) return;
+    o->w = zb_rd(c + 0x10u); o->b = zb_rd(c + 0x14u); o->fl = zb_rd(c + 0x28u); o->rs = zb_rd(c + 0x78u); o->al = zb_rd(c + 0xA4u);
+    const uint32_t d = zb_rd(c + 8u); if (zb_okp(d)) o->dz = zb_rd(d + 0xB4u);
+}
+typedef struct { uint32_t t; struct zb_st s; uint32_t ds, r6, dm; z2_clr_t c; } z2_snap_t;
 typedef struct {
     uint32_t st;   /* 0 volny, 1 faze 0–2, 2 po fazi 3 (ceka +600 / +3000), 3 hotov k vypisu */
     uint32_t n, src, arm, why, t0, have, x1, left, tx1, a5, m5, a1, m1, gw, gr, adr, dm0, hyb;
@@ -75,7 +87,7 @@ static uint32_t z2_seq(void) { const uint32_t k = z2_ring(); return k ? zb_rd(k 
 
 static void z2_snap(z2_snap_t *o, uint32_t now)
 {
-    o->t = now; zb_read(&o->s, 1); o->ds = (uint32_t)lv_dispsize; o->r6 = lv ? (uint32_t)shamem_read(0xC0F06804u) : 0u; o->dm = z2_seq();
+    o->t = now; zb_read(&o->s, 1); o->ds = (uint32_t)lv_dispsize; o->r6 = lv ? (uint32_t)shamem_read(0xC0F06804u) : 0u; o->dm = z2_seq(); z2_clrr(&o->c);
 }
 static void z2_out(int n)   /* z2_l (n znaku) do bufferu; plny ⇒ zahodit + pocitat */
 {
@@ -204,10 +216,11 @@ static void z2_lines(const z2_rec_t *r, const char *tag)   /* plne radky fazi */
     for (int k = 0; k < 6; k++) {
         if (!(r->have & (1u << k))) continue;
         const z2_snap_t *p = &r->p[k]; const struct zb_st *s = &p->s;
-        const int n = snprintf(z2_l, sizeof(z2_l), "ZB2 %s %s %s n %d ph %d dt %d | g %x gs %d ws %d m %x pm %x sv %x cd %d zr %d ze %d zd %d tix %d | es %d ea %x e30 %d aw %d as %d | ds %d 6804 %x | a5 %d m5 %d a1 %d m1 %d gw %d gr %d | dm %d\n",
+        const int n = snprintf(z2_l, sizeof(z2_l), "ZB2 %s %s %s n %d ph %d dt %d | g %x gs %d ws %d m %x pm %x sv %x cd %d zr %d ze %d zd %d tix %d | es %d ea %x e30 %d aw %d as %d | ds %d 6804 %x | a5 %d m5 %d a1 %d m1 %d gw %d gr %d | dm %d | clr f %x w %x b %x fl %x rs %x al %x dz %x\n",
                                tag, z2_sn(r->src), z2_an(r->arm), (int)r->n, k, (int)(p->t - r->t0), (unsigned)s->g, (int)s->gs, (int)s->ws, (unsigned)s->m, (unsigned)s->pm, (unsigned)s->sv,
                                (int)s->cd, (int)s->zr, (int)s->ze, (int)s->zd, (int)s->tix, (int)s->es, (unsigned)s->ea, (int)s->e30, (int)s->aw, (int)s->as, (int)p->ds, (unsigned)p->r6,
-                               (int)r->a5, (int)r->m5, (int)r->a1, (int)r->m1, (int)r->gw, (int)r->gr, (int)(p->dm - r->dm0));   /* 31 konverzi = 31 argumentu */
+                               (int)r->a5, (int)r->m5, (int)r->a1, (int)r->m1, (int)r->gw, (int)r->gr, (int)(p->dm - r->dm0),
+                               (unsigned)p->c.f, (unsigned)p->c.w, (unsigned)p->c.b, (unsigned)p->c.fl, (unsigned)p->c.rs, (unsigned)p->c.al, (unsigned)p->c.dz);   /* 38 konverzi = 38 argumentu */
         z2_out(n);
     }
 }
@@ -279,11 +292,12 @@ static void z2_hyb(uint32_t now)
     z2_rec_t *const r = z2_cur;
     if (!z2_hk) { if (r && r->st) r->hyb = 1u; z2_catflush(); }
     z2_hk++; z2_hl = now | 1u; z2_c[ZS_H]++;
-    struct zb_st s; zb_read(&s, 1);
-    const int n = snprintf(z2_l, sizeof(z2_l), "ZB2H %s %s n %d t %d dur %d | gs %d m %x pm %x sv %x cd %d zr %d ze %d zd %d tix %d | ws %d | es %d ea %x e30 %d | aw %d aws %d | ds %d 6804 %x tA %x tB %x | dm %d | %s\n",
+    struct zb_st s; zb_read(&s, 1); z2_clr_t cl; z2_clrr(&cl);
+    const int n = snprintf(z2_l, sizeof(z2_l), "ZB2H %s %s n %d t %d dur %d | gs %d m %x pm %x sv %x cd %d zr %d ze %d zd %d tix %d | ws %d | es %d ea %x e30 %d | aw %d aws %d | ds %d 6804 %x tA %x tB %x | dm %d | %s | clr f %x w %x b %x fl %x rs %x al %x dz %x\n",
                            r ? z2_sn(r->src) : "-", r ? z2_an(r->arm) : "-", r ? (int)r->n : -1, (int)now, (int)dur, (int)s.gs, (unsigned)s.m, (unsigned)s.pm, (unsigned)s.sv, (int)s.cd,
                            (int)s.zr, (int)s.ze, (int)s.zd, (int)s.tix, (int)s.ws, (int)s.es, (unsigned)s.ea, (int)s.e30, (int)s.aw, (int)s.as, (int)lv_dispsize, (unsigned)r6,
-                           (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), r ? (int)(z2_seq() - r->dm0) : 0, z2_cls(&s));   /* 26 konverzi = 26 argumentu */
+                           (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), r ? (int)(z2_seq() - r->dm0) : 0, z2_cls(&s),
+                           (unsigned)cl.f, (unsigned)cl.w, (unsigned)cl.b, (unsigned)cl.fl, (unsigned)cl.rs, (unsigned)cl.al, (unsigned)cl.dz);   /* 33 konverzi = 33 argumentu */
     z2_out(n); z2_flush(now);
 }
 static uint32_t z2_hdr_on = 0, z2_kn = 0, z2_kadr = 0xFFFFFFFFu;
