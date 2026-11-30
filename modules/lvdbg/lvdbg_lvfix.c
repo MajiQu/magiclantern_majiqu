@@ -303,6 +303,8 @@ extern volatile uint32_t __attribute__((weak)) crop_sio_nrec;   /* K2: crop_rec 
 extern int get_global_draw_setting(void);   /* FX299 GD1 */
 extern int console_visible;
 static uint32_t con_n = 0, con_tv = 0, con_vis0 = 0, con_boot = 0, con_fail = 0;
+volatile uint32_t lvdbg_con_req = 0;   /* RECF1 (FX813): lvtest pri „REC se nerozbehl“ ++ ⇒ snimek konzole ML (mlv_lite printf) do CONSOLE.TXT, mimo REC */
+static uint32_t con_req_done = 0;
 /* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
  * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
 /* FX95 (11.10., PASIVNI diagnostika — jen cteni RAM, chovani beze zmeny): Canon Beep OFF = 5/5 ciste, ON = 6/9 dioda; REPORT3_beep.md:
@@ -1435,11 +1437,11 @@ static void con_step(uint32_t now)   /* rl_task, 10×/s */
     int v = console_visible ? 1 : 0;
     if (v && !con_vis0) con_tv = now ? now : 1u;
     con_vis0 = v;
-    int k = (con_tv && now - con_tv >= 1500u) ? 1 : (!con_boot && now >= 20000u) ? 2 : 0;
+    int k = (con_tv && now - con_tv >= 1500u) ? 1 : (!con_boot && now >= 20000u) ? 2 : (lvdbg_con_req != con_req_done) ? 3 : 0;
     if (k == 2 && !con_has_text()) { con_boot = 1; return; }
     if (!k || !(*lvdbg_lvd->fio_ok)()) return;
-    if (!con_save(now, k == 1 ? "konzole vyskocila" : "20 s po startu")) { con_fail++; return; }
-    if (k == 1) con_tv = 0; else con_boot = 1;
+    if (!con_save(now, k == 1 ? "konzole vyskocila" : k == 2 ? "20 s po startu" : "REC se nerozbehl (lvtest RECF1)")) { con_fail++; return; }
+    if (k == 1) con_tv = 0; else if (k == 2) con_boot = 1; else con_req_done = lvdbg_con_req;
 }
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {

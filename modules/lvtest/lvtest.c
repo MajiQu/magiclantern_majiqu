@@ -1107,7 +1107,8 @@ static int vd_reg(uint32_t hp) { const uint32_t h = *(volatile uint32_t *)hp; re
 #define VD_FACE 0x25FA4u   /* 0x25F94 + 0x10 */
 static int rf_vd[3][2] = { { -2, -2 }, { -2, -2 }, { -2, -2 } }, rf_vdd = 0;   /* MH1: pred REC / za REC (3 s) / po REC; −2 nemereno */
 extern int __attribute__((weak)) lvdbg_tk2_clip(int32_t *o, int n);   /* TK2 (lvdbg): CPU po ulohach za REC posledniho klipu */
-extern int __attribute__((weak)) lvdbg_tk2_set(int on);   /* FX643: TK2 jen na dobu testu (vychozi VYP) */
+extern int __attribute__((weak)) lvdbg_tk2_set(int on);
+extern volatile uint32_t __attribute__((weak)) lvdbg_con_req;   /* RECF1 (FX813): zadost o snimek konzole ML do CONSOLE.TXT (lvdbg con_step, mimo REC) */   /* FX643: TK2 jen na dobu testu (vychozi VYP) */
 static int tk2_prev_en = -1;   /* stav TK2 pred testem (−1 = nemeneno) */
 static void tk2_restore(void) { if (tk2_prev_en >= 0 && &lvdbg_tk2_set) lvdbg_tk2_set(tk2_prev_en); tk2_prev_en = -1; }
 /* ZBS (24.11.): zoom bounce stres — sonda ZB2 v kitu (souhrn lvdbg_zb2_stat), brana ZB3 a bounce TEST v lvfix (exporty weak), stav casti (popis u zbs_tick) */
@@ -1481,6 +1482,46 @@ static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n 
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
 static void lw_reset(uint32_t now) { lw_ysum = 0; lw_yn = 0; for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0; }
+/* PIPE1 (FX813, 30.11.): stav LV pipeline v okne LV po 100 ms — pasivne, jen cteni RAM (ROM 30.11., SESSION_SAVE_2026_11_30_FX812_VYSLEDEK):
+ *  SsDevelopStage = MEM(MEM(MEM(0x26408 + 4) + 8) + 0x1C): 0 init, 1 volno, 2 ceka na pamet (MEMNAVI), 3 cesta EEKO bezi, 4 zruseno (matice 0xFF8055BC);
+ *  LvJob pool 0x463D4: 5 jobu po 0x8C ([0] 1 = volny, [2] pozice v retezu stages); kontext 0x263DC ([0] pole stages, [1] pocet; pole 0x24108 = SsDevelop, Vram, Deliver…);
+ *  DisplayState MEM(MEM(0x24734) + 0x1C) (0 = displej vyp; ze stavu 0 ho zapne jen vstup 1 TurnOnDisplay FF12F674);
+ *  podminka TurnOnDisplay v DlgLiveView (REFRESH_LV, tik 50 ms): map(MEM(0x26518 + 0xC)) == MEM(0x4795C + 0x48), map = FF35328C;
+ *  stav EEKO developu MEM(0x41E806F0 + 0x38) (necache; 4 kick, 8 bezi). FX811/812 rameno B: AllocateWrite sel 0xD 0/s ⇒ ssdevProcessJob nebezi, DisplayState 0. */
+static const uint8_t pp_map[13] = { 0, 1, 2, 3, 4, 5, 3, 4, 6, 3, 0, 0, 0 };   /* FF35328C (>= 13 ⇒ 0) */
+static uint32_t pp_t = 0, pp_n = 0, pp_ssd[6], pp_ssdl = 0, pp_ssd0 = 0, pp_ssdz = 0, pp_jfmin = 0, pp_jfl = 0, pp_jf0 = 0, pp_jm = 0, pp_jpos = 0;
+static uint32_t pp_dsp[5], pp_dspl = 0, pp_r4 = 0, pp_r7 = 0, pp_eq = 0, pp_ek = 0, pp_ekm = 0, pp_arr = 0, pp_cnt = 0;
+static int pp_okp(uint32_t p) { return p >= 0x1000u && p < 0x40000000u && !(p & 3u); }
+static void pp_reset(void) { pp_t = 0; pp_n = 0; for (int k = 0; k < 6; k++) pp_ssd[k] = 0; for (int k = 0; k < 5; k++) pp_dsp[k] = 0; pp_ssdz = 0; pp_jfmin = 9; pp_eq = 0; pp_ekm = 0; }
+static void pp_tick(uint32_t now)
+{
+    if (pp_n && now - pp_t < 100u) return;
+    pp_t = now; pp_n++;
+    uint32_t s = 5u; const uint32_t c = MEM(0x26408u + 4u);
+    if (pp_okp(c)) { const uint32_t o = MEM(c + 8u); if (pp_okp(o)) { const uint32_t v = MEM(o + 0x1Cu); s = v < 5u ? v : 5u; } }
+    pp_ssd[s]++; if (pp_n > 1u && s != pp_ssdl) pp_ssdz++; pp_ssdl = s;
+    uint32_t fr = 0, m = 0, pos = 0;
+    for (uint32_t i = 0; i < 5u; i++) { const uint32_t b = 0x463D4u + i * 0x8Cu; if (MEM(b)) { fr++; m |= 1u << i; } pos |= (MEM(b + 8u) & 0xFu) << (4u * i); }
+    if (fr < pp_jfmin) pp_jfmin = fr;
+    pp_jfl = fr; pp_jm = m; pp_jpos = pos;
+    if (pp_n == 1u) { pp_ssd0 = s; pp_jf0 = fr; }
+    uint32_t d = 4u; const uint32_t ds = MEM(0x24734u);
+    if (pp_okp(ds)) { const uint32_t v = MEM(ds + 0x1Cu); d = v < 4u ? v : 4u; }
+    pp_dsp[d]++; pp_dspl = d;
+    pp_r4 = MEM(0x26518u + 0xCu); pp_r7 = MEM(0x4795Cu + 0x48u);
+    if ((pp_r4 < 13u ? pp_map[pp_r4] : 0u) == pp_r7) pp_eq++;
+    pp_ek = *(volatile uint32_t *)(0x41E806F0u + 0x38u); pp_ekm |= pp_ek;
+    pp_arr = MEM(0x263DCu); pp_cnt = MEM(0x263DCu + 4u);
+}
+static void pp_log(void)
+{
+    if (!pp_n) return;
+    t0_log("   PIPE1 (INFO, %d vz. po 100 ms): ssdev 0:%d 1:%d 2:%d 3:%d 4:%d ?:%d prvni %d posl %d zmen %d | joby volne prvni %d min %d posl %d (maska %x poz %x) | DisplayState 0:%d 1:%d 2:%d 3:%d ?:%d posl %d\n",
+           (int)pp_n, (int)pp_ssd[0], (int)pp_ssd[1], (int)pp_ssd[2], (int)pp_ssd[3], (int)pp_ssd[4], (int)pp_ssd[5], (int)pp_ssd0, (int)pp_ssdl, (int)pp_ssdz,
+           (int)pp_jf0, (int)pp_jfmin, (int)pp_jfl, (unsigned)pp_jm, (unsigned)pp_jpos, (int)pp_dsp[0], (int)pp_dsp[1], (int)pp_dsp[2], (int)pp_dsp[3], (int)pp_dsp[4], (int)pp_dspl);   /* 21 konverzi = 21 argumentu */
+    t0_log("   PIPE1 TurnOn: map(%d) = %d vs %d, shoda %d z %d vz. | EEKO develop posl %x OR %x | stages pole %x n %d\n",
+           (int)pp_r4, pp_r4 < 13u ? (int)pp_map[pp_r4] : 0, (int)pp_r7, (int)pp_eq, (int)pp_n, (unsigned)pp_ek, (unsigned)pp_ekm, (unsigned)pp_arr, (int)pp_cnt);   /* 9 konverzi = 9 argumentu */
+}
 static void lw_tick(uint32_t now, int eval)
 {
     const uint32_t a = disp_addr();
@@ -2087,7 +2128,7 @@ static void act_run(uint32_t now)
         {   const act_t *pv = act_i ? &SC[sc].st[step_i].act[act_i - 1] : 0;
             ms_ctx = !pv ? "po startu kroku" : pv->a == A_MODE ? "po prepnuti rezimu" : pv->a == A_CHECK || pv->a == A_REC || pv->a == A_RECFULL ? "po REC" : pv->a == A_MENU ? "po ML menu"
                    : pv->a == A_BITS ? "po zmene bitu" : "po prehravaci"; }   /* XT1: + A_RECFULL, A_BITS (X0 12 b; ve starsich tabulkach A_BITS pred A_LVMEAS neni) */
-        snap_have[1] = snap_have[2] = 0; ms_dlast = disp_addr(); ms_dchg = 0; lw_reset(now);   /* T2v16: snimek 1 az po MEAS_GRACE (ST_MEAS), ne pri rozjezdu LV */
+        snap_have[1] = snap_have[2] = 0; ms_dlast = disp_addr(); ms_dchg = 0; lw_reset(now); pp_reset();   /* PIPE1 (FX813); T2v16: snimek 1 az po MEAS_GRACE (ST_MEAS), ne pri rozjezdu LV */
         hz_snap(hzW); hz_alW = hz_alloc();   /* HZ1: rozdily za okno LV */
         bm_reset(now);   /* T2F S2: detektor BMP vrstvy za okno */
         t0_log("   LV mereni %d s (%s)\n", (int)(ms_len / 1000u), ms_ctx);
@@ -2760,7 +2801,15 @@ static void t0_tick(uint32_t now)
         if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d | T2E2 LCD Y pred startem REC %d (%d ms pred RECORDING, -1 nemereno)\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
                                              rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); go(ST_REC_RUN, now); return; }
         if (rn_on && &lvfix_rrs[0] && lvfix_rrs[RRS_NEAT] != rn_neat && now - rn_t >= 300u && rn_n < 20u) { rn_neat = lvfix_rrs[RRS_NEAT]; rn_n++; rn_t = now; schedule_movie_start(); }   /* RR1 */
-        if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n"); act_next(now); }
+        if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n");
+            {   /* RECF1 (FX813): REC start selhava od FX801 11/11 na klipu #10-17 (unik pameti / karta / A_LVRS vyvraceno) — stav v okamziku selhani, pasivne;
+                 * mlv_lite raw_start_stop nekontroluje task_create vlakna 0 (tabulka uloh 101/104) ⇒ uloh + REC startu se spanningem + snimek konzole ML (printf mlv_lite) */
+                int ta, tm; tasks_count(&ta, &tm);
+                const int s0 = &mlvl_sdw[0] != 0 ? (int)mlvl_sdw[0] : -1, s1 = &mlvl_sdw[0] != 0 ? (int)mlvl_sdw[1] : -1;
+                if (&lvdbg_con_req) lvdbg_con_req++;
+                t0_log("   RECF1 (INFO): uloh %d/%d (ML %d) | mlv_lite REC startu se spanningem %d, SD writer nevytvoren %d | RECORDING h264 %d custom %d | job_state ready %d | menu %d lv %d pauza %d | stisku %d | snimek konzole %s\n",
+                       ta, (int)task_max, tm, s0, s1, (int)__recording, (int)__recording_custom, job_state_ready_to_take_pic(), gui_menu_shown(), lv, LV_PAUSED, rn_on ? (int)rn_n : 1, &lvdbg_con_req ? "CONSOLE.TXT" : "bez lvdbg"); }   /* 13 konverzi = 13 argumentu */
+            act_next(now); }
         return;
     case ST_REC_RUN:
         if (!RECORDING) {
@@ -2927,6 +2976,7 @@ static void t0_tick(uint32_t now)
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
         {   const uint32_t da = disp_addr(); if (da != ms_dlast) { ms_dchg++; ms_dlast = da; } }   /* T2v13: Canon prepina zobrazovany buffer? (10×/s) */
         lw_tick(now, now - ms_t0 >= MEAS_GRACE * 1000u);   /* T2v16 */
+        pp_tick(now);   /* PIPE1 (FX813): stav LV pipeline po 100 ms (pasivne) */
         bm_tick(now);   /* T2F S2 */
         if (!snap_have[1] && now - ms_t0 >= MEAS_GRACE * 1000u) snap_take(1);   /* T2v16: L = po rozjezdu (pravidlo: dump ne behem rozjezdu LV) */
         if (now - st_t < ms_len) return;
@@ -2996,6 +3046,7 @@ static void t0_tick(uint32_t now)
         t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x | EEKO radek mi %d/%d p5 %d | 11588 %x 118B0 %x 11314 %x 04010 %x 11410 %x maska %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
                (int)*(volatile uint32_t *)0x41E8054Cu, (int)*(volatile uint32_t *)0x41E80550u, (int)*(volatile uint32_t *)0x41E805CCu,
                (unsigned)shamem_read(0xC0F11588u), (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F04010u), (unsigned)shamem_read(0xC0F11410u), (unsigned)*(volatile uint32_t *)0x41E80548u);   /* FX812: vystup LCD + FACE + maska EEKO (0x01E80548, ceka na IRQ histogramu bit 0x80) */   /* FX811: stav EEKO 0x01E8053C +0x10 mi1, +0x14 mi2, +0x90 p5 (FUN_01e17834: vstup W = row[p5], H = row[p5 + 2]) — necache alias, jen cteni */   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
+        if (!T2P_IS_HZ(t2_run) || bad) pp_log();   /* PIPE1 (FX813) */
         if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
         step_bad |= bad; snap_have[1] = snap_have[2] = 0;
         act_next(now); return; }
