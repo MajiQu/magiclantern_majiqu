@@ -1477,7 +1477,9 @@ static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobraz
     return ys;
 }
 static uint32_t rs_y0 = 0, rs_y1 = 0, rs_t = 0, rs_t1 = 0;   /* T2E2 (26.11., INFO): jas LCD po 250 ms mezi stiskem REC a RECORDING (All fx745 krok 260: REC bezi za 2270 ms, scena ztmavla mezitim) */
-static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
+extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815): mlv_lite pamet ([0] realokaci [1] bez pameti [3] uvolneno po REC [5] obnova v klidu [6] REC bez bufferu [7] odmitnuto) */
+static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
+static void rec_pre(void) { rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
@@ -2849,7 +2851,10 @@ static void t0_tick(uint32_t now)
                 const int s0 = &mlvl_sdw[0] != 0 ? (int)mlvl_sdw[0] : -1, s1 = &mlvl_sdw[0] != 0 ? (int)mlvl_sdw[1] : -1;
                 if (&lvdbg_con_req) lvdbg_con_req++;
                 t0_log("   RECF1 (INFO): uloh %d/%d (ML %d) | mlv_lite REC startu se spanningem %d, SD writer nevytvoren %d | RECORDING h264 %d custom %d | job_state ready %d | menu %d lv %d pauza %d | stisku %d | snimek konzole %s\n",
-                       ta, (int)task_max, tm, s0, s1, (int)__recording, (int)__recording_custom, job_state_ready_to_take_pic(), gui_menu_shown(), lv, LV_PAUSED, rn_on ? (int)rn_n : 1, &lvdbg_con_req ? "CONSOLE.TXT" : "bez lvdbg"); }   /* 13 konverzi = 13 argumentu */
+                       ta, (int)task_max, tm, s0, s1, (int)__recording, (int)__recording_custom, job_state_ready_to_take_pic(), gui_menu_shown(), lv, LV_PAUSED, rn_on ? (int)rn_n : 1, &lvdbg_con_req ? "CONSOLE.TXT" : "bez lvdbg");   /* 13 konverzi = 13 argumentu */
+                t0_log("   RECF2 (INFO): icu_uilock pri stisku %x ted %x | mlvl_mem pri stisku realok %d bez pam %d uvoln %d obnova %d bez buf %d odmit %d drzi %d | ted realok %d bez pam %d obnova %d drzi %d\n",
+                       (unsigned)rf_uil, (unsigned)icu_uilock, (int)rf_mem[0], (int)rf_mem[1], (int)rf_mem[3], (int)rf_mem[5], (int)rf_mem[6], (int)rf_mem[7], (int)rf_mem[10],
+                       &mlvl_mem[0] ? (int)mlvl_mem[0] : -1, &mlvl_mem[0] ? (int)mlvl_mem[1] : -1, &mlvl_mem[0] ? (int)mlvl_mem[5] : -1, &mlvl_mem[0] ? (int)mlvl_mem[10] : -1); }   /* 13 konverzi = 13 argumentu */
             act_next(now); }
         return;
     case ST_REC_RUN:

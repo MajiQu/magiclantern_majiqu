@@ -3638,7 +3638,11 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 /* === HP1 (28.11.2026): preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
  * memory research_2026_11_28_hp1_impl, research_2026_11_25_hfr_l2. Canon 720p develops only 642 rows (slot 2 +0x164 720 x 107/120) and the LCD
  * shows them stretched x5/3 (top 67 % of the 960 recorded rows). L2 = higher canvas 1280 x C with a coherent INPUT set (emulated, 0 asserts):
- *   S (SSLT) 928, P84 (prepro rows - 1) 966, develop 913 rows (95 % of the recording), canvas C 1025 (2.62 MB < 4.86 MB of case 0xd [R+M]), LCD 720x345.
+ *   S (SSLT) 928, P84 (prepro rows - 1) 966; canvas C 960 => develop 856 rows (89 % of the recording), LCD 720x324.
+ *   FX815 (30.11.): the canvas MUST be a multiple of 120 in Canon 720p: develop DEV = floor(C * 107/120) and i1 writes floor(DEV * 120/107) rows into the
+ *   canvas, the canvas write channel (EDMAC C0F26500, size from V144) waits for C rows. C 1025 => i1 1023 rows => the develop path never completes
+ *   [M FX813/FX814: SsDevelop state 3 100 %, C0F26500 size 0x04000A00 stuck at 1022 written rows] [E cmd2 emulation calibrated on native 720 (C0F26510
+ *   0x02CF0A00 = camera) and on FX814 B (0x04000A00 = camera): only C 960 in 900..1030 gives i1 == C at S 928; analysis_hp1_platno/emu_platno_sweep.py].
  * Where Canon writes the inputs in 720p [M FX795 Canon path log]: every frame pair list 37A70 / 37B8C; at every x1 entry pair list 08184 / 37AD0 and
  * _EngDrvOut 2E02C / 2E03C / 38024 / 38070 / 38080 / 38094 / 383DC / 42014 / 4204C (each re-init rewrites them => no forced write needed); init hooks:
  * SSLT descriptor (+0x1C 656 => S) and SSDEV slot 2 (V144 = V164 = C, V188 = S - 6, pyramid S >> i, +0x178 hi S / 2 = ROM k2 0xFF93FC90 rules);
@@ -3651,14 +3655,14 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 #define HP1_S      928u            /* SSLT */
 #define HP1_P84    (HP1_S + 35u)   /* 08184 / PSET hi = SSLT + 35 (native 691 = 656 + 35) => 963; [M FX799 LVM01] Canon derives 38024 0x3C3 /
                                       * 383DC 0x3C4 / DSET +272 from SSLT 928 itself — the emulated 966 was 3 rows off (incoherent set) */
-#define HP1_C      1025u           /* canvas rows */
-#define HP1_LCD    345u            /* LCD output rows (emulated) */
-#define HP1_SIG    0x01FF04FFu     /* C0F11590 after an init with the set: LCD input 1280 x 512 = 1025 rows decimated /2 (te2 +0x34 = 1)
+#define HP1_C      960u            /* canvas rows: multiple of 120 (i1 round trip exact, FX815); DEV = 856 <= S - 14 */
+#define HP1_LCD    324u            /* LCD output rows [E emu_lcd960.py: 960 /2 = 480 x 27/40 = 324, 118B0 0x014302CF] */
+#define HP1_SIG    0x01DF04FFu     /* C0F11590 after an init with the set: LCD input 1280 x 480 = 960 rows decimated /2 (te2 +0x34 = 1) [E emu_lcd960.py]; FX812 1025: 0x01FF04FF
                                       * [E research_2026_11_30_hp1_p5 D1]; native 720p = 0x02CF04FF (also when EEKO reads +0x0C = 720, p5 = 1 [M FX802-FX810]) */
-#define HP1_VN     27u             /* te2 (2,4) V fraction with the decimation: 512 x 27/40 = 345 LCD rows (>= histogram window 344) */
+#define HP1_VN     27u             /* te2 (2,4) V fraction with the decimation: 480 x 27/40 = 324 LCD rows (histogram window follows HP1_LCD) */
 #define HP1_VD     40u
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
-#define HP1_F2V    228u            /* FACE2: 913 * 143 / 228 = 572 -> /2 = 286 rows = native FaceYuv 428x286 with slot V 1025 (ROM 160: 642 * 143 / 160 = 573 -> 286) */
+#define HP1_F2V    214u            /* FACE2: DEV 856 * 143 / 214 = 572 -> /2 = 286 rows = native FaceYuv 428x286 (ROM 160: 642 * 143 / 160 = 573 -> 286; FX812 C 1025: 913 / 228) */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
 volatile int __attribute__((used, section(".data"))) lvfix_hp1_on = 0;   /* lever (lvtest part 24 arms it), not saved */
 volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): C wanted / C prepared (te2 + histogram window), 0 = native */
@@ -4072,7 +4076,7 @@ static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b 
     regs[0] = (uint32_t)hp1_sh; lvfix_hp1[1]++;
 }
 /* FACE2 (FX802, research_2026_11_29_clr_calc): stage FACE scales the develop output by row 2 of table 0x01E4C284 (slot 2 = 720p x1) into the
- * FaceYuv image for lvface (must be exactly 428x286 = 183 612 B, rule FACE1). Slot V 1025 with the ROM row gives ~428x407 => FaceYuv never
+ * FaceYuv image for lvface (must be exactly 428x286 = 183 612 B, rule FACE1). Slot V C (taller canvas) with the ROM row gives ~428x407 => FaceYuv never
  * completes => ColorCalc stays in state 3 => CLR request without a response (b 1, fl 0x26 [M FX801]) => AEWB never completes the next
  * zoom => Gmt state 5 = x5 hybrid [M FX799-FX801]. Input of the derivation, switched only in the ssd hook together with slot 2 (cmd2 / cmd3
  * read the row at every job with FaceYuv); back to ROM at every slot 2 init without our set (any 720p preset / Canon native). */
@@ -6121,7 +6125,7 @@ static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80
      * row (2,4) carries the pair twice (+00/+08 1280/720 and +04/+0C 1280/720), row (1,4) of 1080p only once (+04/+0C = 0) [R ROM eeko_main].
      * FX810: R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect [M FX811 p5 1, 11590 040004FF].
      * FX812 (D1, research_2026_11_30_hp1_p5): no Canon te2 row has an LCD input above 852 rows without the /2 decimation (+0x34 = 1; 1274 and 1080 rows: +34 1,
-     * V >= 0.561) [R te2 ROM 35 rows] => the same pattern: 1025 rows /2 = 512 x 27/40 = 345 (FX811 sent 1025 rows undecimated x 0.3375: LCD no frame [M]). */
+     * V >= 0.561) [R te2 ROM 35 rows] => the same pattern: C rows /2 x 27/40 (FX815: 960 /2 = 480 x 27/40 = 324; FX811 sent 1025 rows undecimated x 0.3375: LCD no frame [M]). */
     te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x34u, 1u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD);
     if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
     hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[3]; lvfix_hp1[10]++;
