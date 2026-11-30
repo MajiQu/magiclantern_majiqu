@@ -1489,14 +1489,16 @@ static void lw_reset(uint32_t now) { lw_ysum = 0; lw_yn = 0; for (int k = 0; k <
  *  podminka TurnOnDisplay v DlgLiveView (REFRESH_LV, tik 50 ms): map(MEM(0x26518 + 0xC)) == MEM(0x4795C + 0x48), map = FF35328C;
  *  stav EEKO developu MEM(0x41E806F0 + 0x38) (necache; 4 kick, 8 bezi). FX811/812 rameno B: AllocateWrite sel 0xD 0/s ⇒ ssdevProcessJob nebezi, DisplayState 0. */
 static const uint8_t pp_map[13] = { 0, 1, 2, 3, 4, 5, 3, 4, 6, 3, 0, 0, 0 };   /* FF35328C (>= 13 ⇒ 0) */
+static void pe_reset(void); static void pe_tick(uint32_t n);   /* PIPE2/PIPE3 (FX814), definice za pp_tick */
 static uint32_t pp_t = 0, pp_n = 0, pp_ssd[6], pp_ssdl = 0, pp_ssd0 = 0, pp_ssdz = 0, pp_jfmin = 0, pp_jfl = 0, pp_jf0 = 0, pp_jm = 0, pp_jpos = 0;
 static uint32_t pp_dsp[5], pp_dspl = 0, pp_r4 = 0, pp_r7 = 0, pp_eq = 0, pp_ek = 0, pp_ekm = 0, pp_arr = 0, pp_cnt = 0;
 static int pp_okp(uint32_t p) { return p >= 0x1000u && p < 0x40000000u && !(p & 3u); }
-static void pp_reset(void) { pp_t = 0; pp_n = 0; for (int k = 0; k < 6; k++) pp_ssd[k] = 0; for (int k = 0; k < 5; k++) pp_dsp[k] = 0; pp_ssdz = 0; pp_jfmin = 9; pp_eq = 0; pp_ekm = 0; }
+static void pp_reset(void) { pe_reset(); pp_t = 0; pp_n = 0; for (int k = 0; k < 6; k++) pp_ssd[k] = 0; for (int k = 0; k < 5; k++) pp_dsp[k] = 0; pp_ssdz = 0; pp_jfmin = 9; pp_eq = 0; pp_ekm = 0; }
 static void pp_tick(uint32_t now)
 {
     if (pp_n && now - pp_t < 100u) return;
     pp_t = now; pp_n++;
+    pe_tick(pp_n);   /* PIPE2/PIPE3 (FX814) */
     uint32_t s = 5u; const uint32_t c = MEM(0x26408u + 4u);
     if (pp_okp(c)) { const uint32_t o = MEM(c + 8u); if (pp_okp(o)) { const uint32_t v = MEM(o + 0x1Cu); s = v < 5u ? v : 5u; } }
     pp_ssd[s]++; if (pp_n > 1u && s != pp_ssdl) pp_ssdz++; pp_ssdl = s;
@@ -1512,6 +1514,44 @@ static void pp_tick(uint32_t now)
     if ((pp_r4 < 13u ? pp_map[pp_r4] : 0u) == pp_r7) pp_eq++;
     pp_ek = *(volatile uint32_t *)(0x41E806F0u + 0x38u); pp_ekm |= pp_ek;
     pp_arr = MEM(0x263DCu); pp_cnt = MEM(0x263DCu + 4u);
+}
+/* PIPE2/PIPE3 (FX814, 30.11.): FX813 [M 2/2] rameno B = cesta develop (SsDevelop stav 3) se nedokonci, vsech 5 jobu na pozici 1. Ktera instance?
+ * PIPE2: EDMAC vsech 48 kanalu po 100 ms (MEM base = ctl, bit 0 bezi; MEM base+8 = aktualni adresa — jako lvfix ecs_scan, EDMAC neni blok pod zamkem;
+ *   start a velikost ze stinu base+8 / base+0x10) ⇒ kanal, ktery bezi a neposouva adresu, a kde stoji (+B od startu). Develop: ch 0x0A zapis / 0x13 cteni, LCD 0x05.
+ * PIPE3: stavovy blok EEKO 0x41E806F0 (16 slov, +0x38 stav developu 4 kick / 8 bezi) + maska cekani EEKO 0x01E80548 (necache aliasy, jen cteni).
+ * Tiskne se jen v oknech ramen HP1 (A i B) a pri CHYBE okna (log casti T2 je plny). */
+#define PE_N 48u
+static uint32_t pe_run[PE_N], pe_adv[PE_N], pe_cur0[PE_N], pe_cur[PE_N], pe_ctl[PE_N];
+static uint32_t ek_w0[16], ek_w[16], ek_chg = 0, ek_mor = 0, ek_mand = 0, pp_hp1 = 0;
+static uint32_t pe_base(uint32_t ch) { return (ch < 16u ? 0xC0F04000u : ch < 32u ? 0xC0F26000u : 0xC0F30000u) + (ch & 15u) * 0x100u; }
+static void pe_reset(void) { for (uint32_t c = 0; c < PE_N; c++) { pe_run[c] = 0; pe_adv[c] = 0; } ek_chg = 0; ek_mor = 0; ek_mand = 0xFFFFFFFFu; }
+static void pe_tick(uint32_t n)   /* z pp_tick, n = cislo vzorku (1 = prvni) */
+{
+    for (uint32_t c = 0; c < PE_N; c++) {
+        const uint32_t b = pe_base(c), ctl = MEM(b), a = MEM(b + 8u);
+        if (n == 1u) pe_cur0[c] = a;
+        if (ctl & 1u) { pe_run[c]++; if (n > 1u && a != pe_cur[c]) pe_adv[c]++; }
+        pe_cur[c] = a; pe_ctl[c] = ctl;
+    }
+    for (uint32_t k = 0; k < 16u; k++) { const uint32_t w = *(volatile uint32_t *)(0x41E806F0u + 4u * k); if (n == 1u) ek_w0[k] = w; else if (w != ek_w[k]) ek_chg |= 1u << k; ek_w[k] = w; }
+    const uint32_t m = *(volatile uint32_t *)0x41E80548u; ek_mor |= m; ek_mand &= m;
+}
+static void pe_log(void)
+{
+    if (!pp_n) return;
+    uint32_t nr = 0;
+    for (uint32_t c = 0; c < PE_N; c++) {
+        if (!pe_run[c] && c != 0x05u && c != 0x0Au && c != 0x13u) continue;
+        const uint32_t b = pe_base(c), st = (uint32_t)shamem_read(b + 8u), sz = (uint32_t)shamem_read(b + 0x10u);
+        const int off = (int)((pe_cur[c] & 0x1FFFFFFFu) - (st & 0x1FFFFFFFu));
+        if (pe_run[c]) nr++;
+        t0_log("   PIPE2 ch %x: bezi %d/%d vz., posun %d | ctl posl %x | start %x prvni %x posl %x (od startu %d B) | velikost %x\n",
+               (int)c, (int)pe_run[c], (int)pp_n, (int)pe_adv[c], (unsigned)pe_ctl[c], (unsigned)st, (unsigned)pe_cur0[c], (unsigned)pe_cur[c], off, (unsigned)sz);   /* 10 konverzi = 10 argumentu */
+    }
+    t0_log("   PIPE3 EEKO 41E806F0 posl: %x %x %x %x %x %x %x %x %x %x %x %x %x %x %x %x | zmenena slova %x | maska 41E80548 OR %x AND %x | bezicich EDMAC %d\n",
+           (unsigned)ek_w[0], (unsigned)ek_w[1], (unsigned)ek_w[2], (unsigned)ek_w[3], (unsigned)ek_w[4], (unsigned)ek_w[5], (unsigned)ek_w[6], (unsigned)ek_w[7],
+           (unsigned)ek_w[8], (unsigned)ek_w[9], (unsigned)ek_w[10], (unsigned)ek_w[11], (unsigned)ek_w[12], (unsigned)ek_w[13], (unsigned)ek_w[14], (unsigned)ek_w[15],
+           (unsigned)ek_chg, (unsigned)ek_mor, (unsigned)ek_mand, (int)nr);   /* 20 konverzi = 20 argumentu */
 }
 static void pp_log(void)
 {
@@ -2194,6 +2234,7 @@ static void act_run(uint32_t now)
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
+    if (a->a == A_HP1) pp_hp1 = 1;   /* PIPE2 (FX814): okno tohoto kroku je rameno HP1 */
     if (a->a == A_HP1) {   /* HP1 (28.11.): paka lvfix_hp1_on — rameno ABAB 50 fps (A 0 = nahled Canon, B 1 = HP1); plati od dalsiho initu LV (dalsi akce kroku = restart)
                             * — pred restartem cekat, az lvfix spocita cil a pripravi te2 (2,4) (lvfix_hp1_want == lvfix_hp1_te2; >= 150 ms, strop 1,5 s), jinak by crop_rec necekal */
         static uint32_t t1 = 0; static int g0 = -1;
@@ -2753,7 +2794,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && (step_no() == 1 || osd_bmpoff != osd_bmpoff_log || !get_global_draw() || !bmp_is_on())) { osd_bmpoff_log = osd_bmpoff; t0_log("   OSD: osd_t0 %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_t0, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF"); }
         t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
         powersave_prohibit();   /* APO1: mlv_lite po REC povoli Auto power off ⇒ znovu zakazat */
-        act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; step_pyr10 = 0; tev_snap(tevS); hz_snap(hzS); hz_tS = now; go_idle(now); return; }   /* HZ1: udalosti prepnuti od startu kroku */
+        act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; step_pyr10 = 0; pp_hp1 = 0; tev_snap(tevS); hz_snap(hzS); hz_tS = now; go_idle(now); return; }   /* HZ1: udalosti prepnuti od startu kroku */
     case ST_IDLE_WAIT: {   /* prehravac pripraven IDLE_MS v kuse, pak akce (HFR1: cast HFR = LV bez prehravace, t2_idle) */
         const char *why; const int rdy = t2_idle(&s, &why);
         if (!rdy) { idle_since = 0;
@@ -3047,6 +3088,7 @@ static void t0_tick(uint32_t now)
                (int)*(volatile uint32_t *)0x41E8054Cu, (int)*(volatile uint32_t *)0x41E80550u, (int)*(volatile uint32_t *)0x41E805CCu,
                (unsigned)shamem_read(0xC0F11588u), (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F04010u), (unsigned)shamem_read(0xC0F11410u), (unsigned)*(volatile uint32_t *)0x41E80548u);   /* FX812: vystup LCD + FACE + maska EEKO (0x01E80548, ceka na IRQ histogramu bit 0x80) */   /* FX811: stav EEKO 0x01E8053C +0x10 mi1, +0x14 mi2, +0x90 p5 (FUN_01e17834: vstup W = row[p5], H = row[p5 + 2]) — necache alias, jen cteni */   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
         if (!T2P_IS_HZ(t2_run) || bad) pp_log();   /* PIPE1 (FX813) */
+        if (pp_hp1 || bad) pe_log();   /* PIPE2/PIPE3 (FX814): jen ramena HP1 a CHYBA */
         if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
         step_bad |= bad; snap_have[1] = snap_have[2] = 0;
         act_next(now); return; }
