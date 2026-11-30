@@ -31,8 +31,10 @@ static FILE *mods_fappend(const char *p)   /* brana lvfix (6 s po klavese zaznam
 
 /* ── mlv_lite MLVFIX5: raw detekce s opakovanim (driv RAWDET.TXT primo v mlv_lite) ── */
 extern void (*mlvl_rawdet_hook)(int ok, int tries, int t0_ms) __attribute__((weak));
+volatile uint32_t lvdbg_rd[6] = { 0 };   /* RECF2 (FX816): raw detect v RAM - soubor se 6 s po klavese REC nezapise (fio_ok): [0] volani, [1] FAIL, [2] posl ok, [3] posl pokusu, [4] posl ms, [5] posl t */
 static void mods_rawdet(int rd_ok, int rd_n, int rd_t0)
 {
+    lvdbg_rd[0]++; if (!rd_ok) lvdbg_rd[1]++; lvdbg_rd[2] = (uint32_t)rd_ok; lvdbg_rd[3] = (uint32_t)rd_n; lvdbg_rd[4] = (uint32_t)(get_ms_clock() - rd_t0); lvdbg_rd[5] = (uint32_t)get_ms_clock();
     FILE *f = mods_fappend("ML/LOGS/RAWDET.TXT");
     if (!f) return;
     char b[200];

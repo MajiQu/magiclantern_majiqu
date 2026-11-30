@@ -3662,7 +3662,9 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 #define HP1_VN     27u             /* te2 (2,4) V fraction with the decimation: 480 x 27/40 = 324 LCD rows (histogram window follows HP1_LCD) */
 #define HP1_VD     40u
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
-#define HP1_F2V    214u            /* FACE2: DEV 856 * 143 / 214 = 572 -> /2 = 286 rows = native FaceYuv 428x286 (ROM 160: 642 * 143 / 160 = 573 -> 286; FX812 C 1025: 913 / 228) */
+#define HP1_F2V    212u            /* FACE2 V denominator (+0x28, ROM 160) */
+#define HP1_F2N    142u            /* FACE2 V numerator (+0x2C, ROM 143). EEKO FUN_01e04b94: rows = num * (DEV - 1) / den, FaceYuv = /2 [R];
+                                    * [M] 642 143/160 -> 286, 913 143/228 -> 286, 856 143/214 -> 285 (FX815 11410 0x011C01AB) => 856: 855 * 142 / 212 = 572 -> 286 */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
 volatile int __attribute__((used, section(".data"))) lvfix_hp1_on = 0;   /* lever (lvtest part 24 arms it), not saved */
 volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): C wanted / C prepared (te2 + histogram window), 0 = native */
@@ -4083,12 +4085,13 @@ static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b 
 static uint32_t hp1_f2_live = 0;
 static int hp1_f2(int on)   /* 1 = row 2 holds our value (or restored when on 0) */
 {
-    const uint32_t v = (uint32_t)MEM(HP1_F2);
-    if (!on) { if (hp1_f2_live && v == HP1_F2V) { MEM(HP1_F2) = 160u; lvfix_hp1[27]++; } hp1_f2_live = 0; return 1; }
-    if (v != 160u && v != HP1_F2V) { lvfix_hp1[28]++; return 0; }   /* unexpected content => do not touch (and do not write the slot) */
-    if (v != HP1_F2V) { MEM(HP1_F2) = HP1_F2V; lvfix_hp1[26]++; }
+    const uint32_t v = (uint32_t)MEM(HP1_F2), n = (uint32_t)MEM(HP1_F2 + 4u);   /* +0x28 denominator, +0x2C numerator */
+    const int ours = v == HP1_F2V && n == HP1_F2N, rom = v == 160u && n == 143u;
+    if (!on) { if (hp1_f2_live && ours) { MEM(HP1_F2) = 160u; MEM(HP1_F2 + 4u) = 143u; lvfix_hp1[27]++; } hp1_f2_live = 0; return 1; }
+    if (!ours && !rom) { lvfix_hp1[28]++; return 0; }   /* unexpected content => do not touch (and do not write the slot) */
+    if (!ours) { MEM(HP1_F2) = HP1_F2V; MEM(HP1_F2 + 4u) = HP1_F2N; lvfix_hp1[26]++; }
     hp1_f2_live = 1;
-    return (uint32_t)MEM(HP1_F2) == HP1_F2V;
+    return (uint32_t)MEM(HP1_F2) == HP1_F2V && (uint32_t)MEM(HP1_F2 + 4u) == HP1_F2N;
 }
 static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (init): slot 2 V row + FACE2; key counted always in 720p 50 fps */
 {
