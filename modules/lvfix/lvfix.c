@@ -3684,12 +3684,161 @@ static void hp1_rov(uint32_t *regs);
 static inline int hp1_arm(void) { return lvfix_hp1_on && lvfix_hp1_te2 == HP1_C && hp1_kseen == 3u && !hp1_dis; }
 static inline int hp1_live(void) { return (uint32_t)shamem_read(0xC0F06804u) == HP1_6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [M FX795]) */
 static inline int hp1_mode(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index == HP1_PRESET; }   /* init hooks (order vs the 6804 commit not measured) */
+/* === FH1 (01.12.2026): own HIV V-table for HP1 arm B — memory research_2026_12_01_nahled_artefakty_pred_FIRE/FH_ROM_HIV_720p.md ===
+ * Canon 720p (PathDrive LVx1_60fps, Start FF49A678) uploads the HIV V-table EVERY frame after the START list: FF49AD1C
+ * SetEDmac(0x18, r4[0x34], desc 0x32F5C, 0x40000000), then StartEDmac(0x18, 2) [R]. r4[0x34] = factory table chosen by ISO / aperture
+ * (GetVShadingData FF337C38, 8 property slots; measured 0x01BF75A0) => the address is latched live, never hard-coded.
+ * Descriptor 0x32F5C (data image, ROM literal FF49AE08 = its only user) = 0 0 0 0 0 0 0x10 0 0x2B3 0 0 = 692 rows x 16 B, a constant [R].
+ * HP1 B raises 08184 to 0x3C3 (HIV wants 964 rows) but ch 0x18 delivers 692 => HIV starves: LCD bottom frozen from row ~314, RAW ch 4
+ * never past ~688, raw detect black check fails in 10/10 B starts [M FX814-FX818]. Same class as FX165 "P without H" (x5, fixed by a1h_sed).
+ * Fix = the missing member of the coherent input set: own table 964 x 16 B (rows 0..691 = Canon's current table, rows 692..963 mirrored
+ * with parity r <- 1382 - r; never a repetition of the edge pair = B1511 pink) + own descriptor copy with yb 0x3C3, swapped in the SetEDmac
+ * hook only for the 720p V key (ch 0x18, desc 0x32F5C, flag 0x40000000) while the HP1 lever is on and the 08184 shadow is 0x3C3
+ * (coherence 08184 == yb, like a1h_sed), also during REC. A row is 4 x u32 gain (bits 16..23, 205 = neutral), no index => any content
+ * is timing-valid; the content only shades rows 692..963. Canon RAM untouched (copies only); return = the next init without HP1 writes
+ * 08184 0x2B3 => the hook passes Canon's call. The table is built by ctl_task (the hook runs right before StartEDmac(0x18)), rebuilt when
+ * Canon's source address changes (ISO / aperture); meanwhile the hook keeps the previous table (counted as stale). Two buffers: ctl_task builds
+ * only into a buffer the EDMAC cannot be reading (neither published nor used by the last substitution) and publishes it; the hook switches
+ * to it synchronously at the next SetEDmac (rule 7: nothing HW reads live is rewritten from a tick).
+ * Lever lvfix_fh_on (.data, default 1): effective only with lvfix_hp1_on (HP1 arm B, default 0) and 08184 0x3C3 => the default stays native.
+ * Passive recon (always, both arms; FH_ROM_HIV_720p.md §5 R1-R6): V / H / Mem1 key calls, Canon source, descriptor, header after the
+ * table, gain profile, and at the 720p STOP list where ch 0x18 and ch 4 ended. Export lvfix_fh[] for lvtest (indices FH_*). */
+#define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */
+#define FH_N     (HP1_P84 + 1u)       /* 964 rows = 08184 + 1 */
+#define FH_DESC  0x00032F5Cu          /* V descriptor (RAM, data image ROM 0xFFA2371C) */
+#define FH_HDESC 0x00032F30u          /* H1st / H2nd descriptor (untouched; recon R2) */
+#define FH_MDESC 0x00032F88u          /* Mem1 ch 0x12 descriptor (recon R6) */
+#define FH_STOP  0xFF966940u          /* 720p STOP list (pointer in RAM 0x33058); Canon aborts ch 0x18 only after it (FF49AE9C) */
+volatile int __attribute__((used, section(".data"))) lvfix_fh_on = 1;   /* lever F-H (effective only in HP1 arm B) */
+enum { FH_SEEN = 0, FH_SUB, FH_LSRC, FH_NOTAB, FH_M84, FH_STALE, FH_BUILD, FH_RES, FH_TAB, FH_CSRC,   /* 0..9 */
+       FH_RBBAD, FH_VBAD, FH_HDR0, FH_HDR1, FH_DSC, FH_DSCNZ, FH_HSEEN, FH_MSEEN, FH_STOPN, FH_E964,     /* 10..19 */
+       FH_E692, FH_EOTH, FH_EOFF, FH_SZ18, FH_C4L, FH_C4MAX, FH_C4FULL, FH_C4LOW, FH_C4MID, FH_PASS,      /* 20..29 */
+       FH_PASSYB, FH_GMIN, FH_GMAX, FH_R0, FH_R345, FH_R690, FH_R691, FH_FMT, FH_STOPC, FH_DEFER,        /* 30..39 */
+       FH_NIDX };
+/* export (lvtest): [0] V key calls [1] substituted [2] last Canon regs[1] [3] lever on, no table [4] lever on, 08184 not 0x3C3 [5] substituted
+ * while Canon's source differs from the table source [6] build attempts [7] last build result (0 OK, -1 address, -2 descriptor not native,
+ * -4 read-back) [8] own table (physical) [9] its source [10] read-back bad words [11] sample check mismatches (1x/s) [12]/[13] the 2 words
+ * after Canon's table (+0x2B40) [14] Canon descriptor yb << 16 | xb [15] mask of its other non-zero words [16] H key calls [17] Mem1 ch 0x12
+ * calls [18] 720p STOP lists [19] ch 0x18 ended at table + 964 x 16 [20] at + 692 x 16 [21] elsewhere [22] last other offset (B)
+ * [23] C0F26810 at the last STOP [24] ch 4 rows at the last STOP [25] max [26] STOPs with ch 4 full (yb + 1) [27] <= 692 rows [28] between
+ * [29] last passed regs[1] [30] last passed descriptor yb [31]/[32] gain min / max of Canon's table [33]..[36] gain bytes of rows 0 / 345 /
+ * 690 / 691 (cols 0..3) [37] words with bits outside 16..23 [38] STOP lists matched by content at another address [39] builds deferred
+ * (both buffers busy: the published one not yet taken by the hook) */
+volatile uint32_t lvfix_fh[FH_NIDX];   /* 40 words (lvtest declares the same size) */
+static uint32_t fh_buf[2][4u * FH_N + 8u] __attribute__((aligned(64)));   /* 2 x own V-table 964 x 16 B + canary; EDMAC reads them => written only through the uncached alias */
+static uint32_t fh_desc[11];   /* copy of Canon's descriptor with yb 0x3C3 (read by SetEDmac on the CPU) */
+static volatile uint32_t fh_src = 0, fh_curad = 0, fh_tab = 0, fh_utab = 0, fh_csrc = 0, fh_hsrc = 0, fh_asrc = 0, fh_ta = 0, fh_tv = 0;   /* fh_tab published, fh_utab used by the last substitution */
+static void __attribute__((noinline)) fh_sed(uint32_t *regs)   /* sed_hook: 720p V-table ch 0x18 (+ recon R1 / R2 / R6) */
+{
+    const uint32_t ch = regs[0], d = regs[2];
+    if (ch == 0x12u) { if (d == FH_MDESC) lvfix_fh[FH_MSEEN]++; return; }
+    if (ch != 0x18u || regs[3] != 0x40000000u) return;
+    if (d == FH_HDESC) { lvfix_fh[FH_HSEEN]++; return; }
+    if (d != FH_DESC) return;
+    const uint32_t sa = regs[1] & 0x1FFFFFFFu;
+    lvfix_fh[FH_SEEN]++; lvfix_fh[FH_LSRC] = regs[1]; fh_src = sa; fh_curad = sa;   /* passive: last Canon V-table */
+    if (!lvfix_fh_on || !lvfix_hp1_on) return;
+    if (!fh_tab) { lvfix_fh[FH_NOTAB]++; return; }
+    if ((uint32_t)shamem_read(0xC0F08184u) != HP1_P84) { lvfix_fh[FH_M84]++; return; }   /* coherence 08184 == yb, otherwise Canon */
+    if (sa != fh_csrc) lvfix_fh[FH_STALE]++;
+    const uint32_t t = fh_tab;
+    regs[1] = t | (regs[1] & 0x40000000u); regs[2] = (uint32_t)&fh_desc[0];
+    fh_curad = t; fh_utab = t; lvfix_fh[FH_SUB]++; lvfix_fh[FH_PASS] = regs[1]; lvfix_fh[FH_PASSYB] = ((const uint32_t *)regs[2])[8];
+}
+static int fh_isstop(uint32_t a)   /* rov_hook_b: 720p STOP list (exact address, or the same content elsewhere while a 720p V-table is pending) */
+{
+    if (a == FH_STOP) return 1;
+    if (!fh_curad || a < 0x1000u || (a & 3u) || a == 0xFF95C360u || a == 0xFF95FD6Cu) return 0;   /* x1 / x5 STOP lists have the same content */
+    const volatile uint32_t *b = (const volatile uint32_t *)a;
+    if (b[0] != 0xC0F37450u || b[1] != 0x80000000u || b[14] != 0xC0F08180u || b[15] != 0x80000000u) return 0;
+    lvfix_fh[FH_STOPC]++; return 1;
+}
+static void __attribute__((noinline)) fh_stop(void)   /* recon R5 at the 720p STOP list (before it is written): where ch 0x18 and ch 4 ended in this frame */
+{
+    lvfix_fh[FH_STOPN]++;
+    const uint32_t t = fh_curad; fh_curad = 0;
+    if (t) {
+        const uint32_t o = (MEM(0xC0F26808u) & 0x1FFFFFFFu) - t;   /* EDMAC is not a locked block (like a1h_endnote) */
+        if (o == FH_N * 16u) lvfix_fh[FH_E964]++; else if (o == FH_N0 * 16u) lvfix_fh[FH_E692]++; else { lvfix_fh[FH_EOTH]++; lvfix_fh[FH_EOFF] = o; }
+        lvfix_fh[FH_SZ18] = (uint32_t)shamem_read(0xC0F26810u);
+    }
+    const uint32_t st = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u), xb = sz & 0xFFFFu;
+    const uint32_t e = MEM(0xC0F04408u) & 0x1FFFFFFFu;
+    if (!st || !xb || e < st) return;
+    const uint32_t r = (e - st) / xb, full = (sz >> 16) + 1u;
+    lvfix_fh[FH_C4L] = r; if (r > lvfix_fh[FH_C4MAX]) lvfix_fh[FH_C4MAX] = r;
+    if (r >= full) lvfix_fh[FH_C4FULL]++; else if (r <= FH_N0) lvfix_fh[FH_C4LOW]++; else lvfix_fh[FH_C4MID]++;
+}
+static inline int fh_okad(uint32_t sa) { return sa >= 0x00100000u && !(sa & 3u) && sa + FH_N0 * 16u + 8u < 0x1F000000u; }
+static inline uint32_t fh_srow(uint32_t r) { return r < FH_N0 ? r : 2u * (FH_N0 - 1u) - r; }   /* mirror with parity: 692 -> 690, 693 -> 689, 963 -> 419 */
+static uint32_t fh_pk(const volatile uint32_t *p) { return (((p[0] >> 16) & 0xFFu) << 24) | (((p[1] >> 16) & 0xFFu) << 16) | (((p[2] >> 16) & 0xFFu) << 8) | ((p[3] >> 16) & 0xFFu); }
+static void fh_scan(uint32_t sa)   /* ctl_task, passive (both arms), once per source address: descriptor (R1), header after the table (R3), gain profile */
+{
+    const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u);
+    lvfix_fh[FH_HDR0] = q[4u * FH_N0]; lvfix_fh[FH_HDR1] = q[4u * FH_N0 + 1u];   /* [H] heap header (property, 0x2B48) like x1 0105003f 00005268 */
+    uint32_t mn = 0xFFu, mx = 0, fmt = 0;
+    for (uint32_t i = 0; i < 4u * FH_N0; i++) { const uint32_t v = q[i], g = (v >> 16) & 0xFFu; if (v & 0xFF00FFFFu) fmt++; if (g < mn) mn = g; if (g > mx) mx = g; }
+    lvfix_fh[FH_GMIN] = mn; lvfix_fh[FH_GMAX] = mx; lvfix_fh[FH_FMT] = fmt;
+    lvfix_fh[FH_R0] = fh_pk(q); lvfix_fh[FH_R345] = fh_pk(q + 4u * 345u); lvfix_fh[FH_R690] = fh_pk(q + 4u * 690u); lvfix_fh[FH_R691] = fh_pk(q + 4u * 691u);
+    uint32_t nz = 0;
+    for (uint32_t k = 0; k < 11u; k++) if (k != 6u && k != 8u && MEM(FH_DESC + 4u * k)) nz |= 1u << k;
+    lvfix_fh[FH_DSC] = (MEM(FH_DESC + 0x20u) << 16) | (MEM(FH_DESC + 0x18u) & 0xFFFFu); lvfix_fh[FH_DSCNZ] = nz;
+}
+static inline uint32_t fh_phys(uint32_t k) { return (uint32_t)fh_buf[k] & 0x1FFFFFFFu; }
+static int fh_build(uint32_t sa)   /* ctl_task: own table from Canon's current one; 0 OK, 1 deferred (both buffers busy), -1 address, -2 descriptor not native, -4 read-back */
+{
+    const uint32_t pt = fh_tab, ut = fh_utab;   /* busy = published + used by the last substitution (the EDMAC may read it until the next SetEDmac) */
+    if (pt && ut && pt != ut) return 1;
+    const uint32_t bi = (pt == fh_phys(0u) || ut == fh_phys(0u)) ? 1u : 0u;   /* the free buffer */
+    lvfix_fh[FH_BUILD]++;
+    if (!fh_okad(sa)) { fh_tab = 0; return -1; }
+    uint32_t dsc[11];
+    for (uint32_t k = 0; k < 11u; k++) dsc[k] = MEM(FH_DESC + 4u * k);
+    if (dsc[6] != 0x10u || dsc[8] != FH_N0 - 1u) { fh_tab = 0; return -2; }   /* native xb 0x10 / yb 0x2B3 */
+    dsc[8] = FH_N - 1u;
+    const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u);
+    volatile uint32_t *d = (volatile uint32_t *)(fh_phys(bi) | 0x40000000u);
+    for (uint32_t r = 0; r < FH_N; r++) { const uint32_t s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) d[4u * r + k] = q[4u * s + k]; }
+    for (uint32_t k = 0; k < 8u; k++) d[4u * FH_N + k] = 0xF1F1CAFEu;   /* canary */
+    uint32_t bad = 0;
+    for (uint32_t r = 0; r < FH_N; r++) { const uint32_t s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
+    lvfix_fh[FH_RBBAD] = bad;
+    if (bad) { fh_tab = 0; return -4; }
+    for (uint32_t i = 0; i < 11u; i++) fh_desc[i] = dsc[i];   /* constant content (a live hook reading it concurrently sees the same words) */
+    __asm__ __volatile__("" ::: "memory");   /* table + descriptor complete before publishing */
+    fh_csrc = sa; fh_tab = fh_phys(bi); lvfix_fh[FH_TAB] = fh_tab; lvfix_fh[FH_CSRC] = sa;
+    return 0;
+}
+static void fh_verify(uint32_t sa)   /* ctl_task 1x/s: sample rows + canary against the source (content change / foreign write => rebuild) */
+{
+    static const uint16_t rr[8] = { 0, 345, 690, 691, 692, 693, 900, 963 };
+    const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u), *d = (const volatile uint32_t *)(fh_tab | 0x40000000u);
+    uint32_t bad = d[4u * FH_N] != 0xF1F1CAFEu || d[4u * FH_N + 7u] != 0xF1F1CAFEu;
+    for (uint32_t i = 0; i < 8u; i++) { const uint32_t r = rr[i], s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
+    if (bad) { lvfix_fh[FH_VBAD]++; fh_csrc = 0; }   /* the table stays in use until the rebuild (next tick) */
+}
+static void __attribute__((noinline)) fh_tick(uint32_t now)   /* ctl_task 20x/s (after hp1_tick), also during REC; ctl_task only sleeps after the power switch */
+{
+    const uint32_t sa = fh_src;
+    if (!fh_okad(sa)) return;
+    if (sa != fh_hsrc) { fh_hsrc = sa; fh_scan(sa); }
+    if (!lvfix_fh_on || !lvfix_hp1_on) return;   /* the table is needed only in HP1 arm B */
+    if (sa != fh_csrc || !fh_tab) {
+        if (sa == fh_asrc && (int32_t)(now - fh_ta) < 1000) return;   /* failed build of the same source: retry 1x/s */
+        const int r = fh_build(sa);
+        if (r == 1) { lvfix_fh[FH_DEFER]++; return; }   /* next tick (after the hook took the published table) */
+        fh_asrc = sa; fh_ta = now | 1u; lvfix_fh[FH_RES] = (uint32_t)r;
+        return;
+    }
+    if ((int32_t)(now - fh_tv) >= 1000) { fh_tv = now | 1u; fh_verify(sa); }
+}
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();   /* 1x3 mode (24p / 25x) for the STOP list and the list substitution */
     sw_stop_wait((uint32_t *)regs[0]);
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
+    if (fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
     else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
@@ -6209,6 +6358,7 @@ static void ctl_task(void *unused)
         nat_hist_tick();   /* histogram window back when nobody holds te2 (1,4) (after FIRE te2 is restored, before C169 / FIRE preparation) */
         c169_tick(now);   /* C169: 3x3 16:9 real crop (before FIRE preparation) */
         hp1_tick(now);    /* HP1: 3x3 50 fps preview in Canon 720p (te2 (2,4) + histogram before the bounce, init check) */
+        fh_tick(now);     /* FH1: own HIV V-table for HP1 arm B (also during REC) + passive scan of Canon's 720p table */
         if (lv && !fx_pwr_ev) ctl_apply(now, since);   /* also outside 1x3 (table + arming); nothing is armed after the power switch */
         tl_sample(now);
         cpu_sample(now);
@@ -9878,7 +10028,7 @@ static void hflat_sed(uint32_t *regs)
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed: HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }

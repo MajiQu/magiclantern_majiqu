@@ -57,6 +57,7 @@
 #include <vram.h>
 #include <shoot.h>
 #include <lens.h>   /* PVS1: lens_info.raw_iso do logu */
+#include <raw.h>    /* OBV (FX819): raw_info + struct raw_pixblock (profil leveho OB pruhu pri startu REC) */
 #include <zebra.h>   /* T2v18: get_global_draw do logu OSD */
 #include <notify_box.h>
 #include <beep.h>
@@ -1131,6 +1132,16 @@ static uint32_t zb_krdy = 0, zl_n[2], zl_last[2], zl_max[2], zl_late = 0;
 static void zbs_restore(void); static void zbs_verdict(void); static void h7_restore(void); static void hp1_restore(void);
 extern volatile int __attribute__((weak)) lvfix_hp1_on;   /* HP1: paka lvfix (nahled 3x3 50 fps v Canon 720p), vychozi 0 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1[44], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
+/* FH1 (FX819): paka lvfix F-H (vlastni HIV V-tabulka 964 r. pro rameno B; ucinna jen s lvfix_hp1_on 1 a stinem 08184 3c3) + citace / pasivni rekon;
+ * indexy lvfix_fh[] = enum FH_* v lvfix.c (0 V klic, 1 subst, 2 posl Canon regs[1], 3 bez tabulky, 4 08184 jiny, 5 stary zdroj, 6 staveb, 7 vysledek,
+ * 8 tabulka, 9 jeji zdroj, 10 rb chyb, 11 kontrola chyb, 12/13 hlavicka, 14 desc yb<<16|xb, 15 jina slova desc, 16 H klic, 17 Mem1 0x12, 18 STOP 720p,
+ * 19 ch18 konec tab+3c40, 20 tab+2b40, 21 jinde, 22 posl jiny posun, 23 26810 pri STOP, 24 ch4 radku posl, 25 max, 26 plnych, 27 <= 692, 28 mezi,
+ * 29 predano regs[1], 30 predano yb, 31/32 zisk min/max, 33..36 zisk r. 0/345/690/691, 37 slova mimo bity 16..23, 38 STOP podle obsahu, 39 stavba odlozena) */
+extern volatile int __attribute__((weak)) lvfix_fh_on;
+extern volatile uint32_t __attribute__((weak)) lvfix_fh[40];
+#define FH_I(k) (&lvfix_fh[0] ? (int)lvfix_fh[k] : -1)
+#define FH_X(k) (&lvfix_fh[0] ? (unsigned)lvfix_fh[k] : 0u)
+static int fh_ucinna(void) { return &lvfix_fh_on && &lvfix_hp1_on && &lvfix_fh[0] && lvfix_fh_on && lvfix_hp1_on && lvfix_fh[8] && (uint32_t)shamem_read(0xC0F08184u) == 0x3C3u; }
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 #include "../mlv_lite/mlvl_diag.h"   /* mlv_lite: mlvl_bst ([2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC), mlvl_wr ([0] KiB, [1] ms ve FIO CF; [4] / [5] SD) */
@@ -1529,7 +1540,9 @@ static void pp_tick(uint32_t now)
 static uint32_t pe_run[PE_N], pe_adv[PE_N], pe_cur0[PE_N], pe_cur[PE_N], pe_ctl[PE_N];
 static uint32_t ek_w0[16], ek_w[16], ek_chg = 0, ek_mor = 0, ek_mand = 0, pp_hp1 = 0;
 static uint32_t pe_base(uint32_t ch) { return (ch < 16u ? 0xC0F04000u : ch < 32u ? 0xC0F26000u : 0xC0F30000u) + (ch & 15u) * 0x100u; }
-static void pe_reset(void) { for (uint32_t c = 0; c < PE_N; c++) { pe_run[c] = 0; pe_adv[c] = 0; } ek_chg = 0; ek_mor = 0; ek_mand = 0xFFFFFFFFu; }
+static uint32_t fh_w0[40];   /* FH1 (FX819): citace lvfix_fh na zacatku okna PIPE2 (rozdily za okno) */
+static void pe_reset(void) { for (uint32_t c = 0; c < PE_N; c++) { pe_run[c] = 0; pe_adv[c] = 0; } ek_chg = 0; ek_mor = 0; ek_mand = 0xFFFFFFFFu;
+    for (int k = 0; k < 40; k++) fh_w0[k] = &lvfix_fh[0] ? lvfix_fh[k] : 0u; }
 static void pe_tick(uint32_t n)   /* z pp_tick, n = cislo vzorku (1 = prvni) */
 {
     for (uint32_t c = 0; c < PE_N; c++) {
@@ -1557,6 +1570,14 @@ static void pe_log(void)
            (unsigned)ek_w[0], (unsigned)ek_w[1], (unsigned)ek_w[2], (unsigned)ek_w[3], (unsigned)ek_w[4], (unsigned)ek_w[5], (unsigned)ek_w[6], (unsigned)ek_w[7],
            (unsigned)ek_w[8], (unsigned)ek_w[9], (unsigned)ek_w[10], (unsigned)ek_w[11], (unsigned)ek_w[12], (unsigned)ek_w[13], (unsigned)ek_w[14], (unsigned)ek_w[15],
            (unsigned)ek_chg, (unsigned)ek_mor, (unsigned)ek_mand, (int)nr);   /* 20 konverzi = 20 argumentu */
+    if (!&lvfix_fh[0]) return;
+    {   /* FH1 (FX819): F-H za okno (rozdily citacu lvfix_fh; V klic predikce 50/s v 50p, B: subst = V klic, STOP konec tab+3c40) + pasivni sken Canon tabulky 720p */
+        static int dd[40]; for (int k = 0; k < 40; k++) dd[k] = (int)(lvfix_fh[k] - fh_w0[k]);   /* static: zasobnik rl_task */
+        t0_log("   PIPE2 FH1 (okno %d vz.): paka %d ucinna %d | V klic %d (%d/s) H klic %d Mem1 0x12 %d | subst %d bez tab %d 08184 jiny %d stary zdroj %d | STOP %d: ch18 tab+3c40 %d tab+2b40 %d jinde %d | ch4 plnych %d <=692 %d mezi %d posl %d\n",
+               (int)pp_n, &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), dd[0], dd[0] * 10 / (int)pp_n, dd[16], dd[17], dd[1], dd[3], dd[4], dd[5], dd[18], dd[19], dd[20], dd[21], dd[26], dd[27], dd[28], (int)lvfix_fh[24]);   /* 19 konverzi = 19 argumentu */
+        t0_log("   PIPE2 FH1 Canon tabulka: zdroj %x desc yb<<16|xb %x (jina slova %x) hlavicka %x %x | zisk min %d max %d, slov mimo bity 16..23 %d | r0 %x r345 %x r690 %x r691 %x | 26810 pri STOP %x\n",
+               FH_X(2), FH_X(14), FH_X(15), FH_X(12), FH_X(13), FH_I(31), FH_I(32), FH_I(37), FH_X(33), FH_X(34), FH_X(35), FH_X(36), FH_X(23));   /* 13 konverzi = 13 argumentu */
+    }
 }
 static void pp_log(void)
 {
@@ -1809,6 +1830,46 @@ static void rd2_log(const char *kde)   /* RD2 (FX817, INFO): raw detect mlv_lite
            kde, (int)r[0], r[1] ? "OK" : "FAIL", (int)r[2], (int)r[3], (int)r[4], (int)r[5], (int)r[6], (int)r[7], (int)r[8], (int)r[9], (int)r[10], (int)r[11],
            (int)r[16], (int)r[17], (int)r[18], (int)r[19], (int)r[20], (int)r[21], (int)r[22], (int)r[23], (int)r[13], (int)r[14], (unsigned)r[15]);   /* 24 konverzi = 24 argumentu */
 }
+/* OBV (FX819, INFO): svisly profil leveho OB pruhu RAW pri kazdem startu REC (vedle RD2) — prumer v 8 stejnych pasech radku active_area.y1+20 .. y2-20
+ * (zacatek pasu zarovnan jako raw.c black_level_check_left: (ya & ~3) + (y0 & 3)), x 16 .. active_area.x1-16 krok 3, radky krok 16, 0 = vadny px
+ * (= raw.c autodetect_black_level_calc). Cte raw_info.buffer cachovanym aliasem jako raw_get_pixel (14 b baleni), jen cteni RAM; kopie raw_info predem.
+ * FX817 [M]: 50p 24 % radku OB >= 728 s ~8200 (ref 3533) ⇒ kontrola cerne FAIL; profil po pasech ukaze, od ktereho radku (rameno A i B). */
+static int obv_px(const uint8_t *buf, int pitch, int x, int y)   /* = raw_get_pixel_ex s pevnou roztec */
+{
+    const struct raw_pixblock *p = (const struct raw_pixblock *)(buf + y * pitch + (x / 8) * 14);
+    switch (x % 8) {
+        case 0: return p->a;
+        case 1: return p->b_lo | (p->b_hi << 12);
+        case 2: return p->c_lo | (p->c_hi << 10);
+        case 3: return p->d_lo | (p->d_hi << 8);
+        case 4: return p->e_lo | (p->e_hi << 6);
+        case 5: return p->f_lo | (p->f_hi << 4);
+        case 6: return p->g_lo | (p->g_hi << 2);
+        default: return p->h;
+    }
+}
+static void obv_log(const char *kde)
+{
+    static struct raw_info ri; ri = raw_info;   /* static: zasobnik rl_task */
+    const uint8_t *buf = (const uint8_t *)ri.buffer;
+    const int pitch = ri.pitch, x1 = ri.active_area.x1, y1 = ri.active_area.y1, y2 = ri.active_area.y2;
+    if (!buf || (uint32_t)buf < 0x00100000u || (uint32_t)buf >= 0x60000000u || pitch <= 0 || ri.bits_per_pixel != 14 || x1 < 40 || y2 - y1 < 120 || y2 > ri.height) {
+        t0_log("   OBV (%s): neni levy OB pruh / buffer (buf %x pitch %d bpp %d x1 %d y1 %d y2 %d vyska %d)\n", kde, (unsigned)(uint32_t)buf, pitch, ri.bits_per_pixel, x1, y1, y2, ri.height);   /* 8 konverzi = 8 argumentu */
+        return;
+    }
+    const int y0 = y1 + 20, ye = y2 - 20, xe = x1 - 16;
+    static int ba[8], bb[8], bm[8]; int sa = 0, na = 0;
+    for (int i = 0; i < 8; i++) {
+        int ya = y0 + i * (ye - y0) / 8; const int yb = y0 + (i + 1) * (ye - y0) / 8;
+        ya = (ya & ~3) + (y0 & 3);
+        int s = 0, n = 0;
+        for (int y = ya; y < yb; y += 16) for (int x = 16; x < xe; x += 3) { const int p = obv_px(buf, pitch, x, y); if (!p) continue; s += p; n++; }
+        ba[i] = ya; bb[i] = yb; bm[i] = n ? s / n : -1; sa += s; na += n;
+    }
+    t0_log("   OBV (INFO, %s): levy OB x 16..%d krok 3, r. %d..%d krok 16 | %d-%d %d | %d-%d %d | %d-%d %d | %d-%d %d | %d-%d %d | %d-%d %d | %d-%d %d | %d-%d %d | celkem %d (n %d) | buf %x pitch %d\n",
+           kde, xe, y0, ye, ba[0], bb[0], bm[0], ba[1], bb[1], bm[1], ba[2], bb[2], bm[2], ba[3], bb[3], bm[3], ba[4], bb[4], bm[4], ba[5], bb[5], bm[5], ba[6], bb[6], bm[6], ba[7], bb[7], bm[7],
+           na ? sa / na : -1, na, (unsigned)(uint32_t)buf, pitch);   /* 32 konverzi = 32 argumentu */
+}
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
 {
     if (!sd_abort) { sd_abort = 1; t0_log("   OCHRANA KARTY: %s ⇒ dalsi kroky s REC vynechany, sd_fix\n", why); }
@@ -1911,6 +1972,11 @@ static void hp1_clip_log(const char *w)   /* HP1: w „klip“ = na klip 50 fps,
     t0_log("   HP1 %s INIT ceka: bez LV %d pauza %d ds %d menu %d displej vyp %d prehravac %d 6804 jiny %d (posl %x) | bez slotu %d | sada nesedi %d (posl 11590 %x 08184 %x) | ted 6804 %x 08184 %x 11590 %x 118B0 %x 11314 %x\n",
            w, (int)h[30], (int)h[31], (int)h[32], (int)h[33], (int)h[34], (int)h[35], (int)h[36], (unsigned)h[37], (int)h[38], (int)h[39], (unsigned)h[40], (unsigned)h[41],
            (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u));
+    /* FH1 (FX819): F-H citace lvfix kumulativne od zapnuti (rameno A = jen pasivni klic / STOP; B = substituce) */
+    t0_log("   HP1 %s FH1: paka %d ucinna %d | V klic %d subst %d bez tab %d 08184 jiny %d stary zdroj %d | STOP 720p %d (podle obsahu %d): ch18 konec tab+3c40 %d tab+2b40 %d jinde %d (posl %x) 26810 %x\n",
+           w, &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), FH_I(0), FH_I(1), FH_I(3), FH_I(4), FH_I(5), FH_I(18), FH_I(38), FH_I(19), FH_I(20), FH_I(21), FH_X(22), FH_X(23));   /* 15 konverzi = 15 argumentu */
+    t0_log("   HP1 %s FH1 ch4 pri STOP: posl %d max %d plnych %d <=692 %d mezi %d | zdroj %x tab %x (zdroj tab %x) predano %x yb %x | stavba %d (odlozeno %d) vysl %d rb chyb %d kontrola chyb %d\n",
+           w, FH_I(24), FH_I(25), FH_I(26), FH_I(27), FH_I(28), FH_X(2), FH_X(8), FH_X(9), FH_X(29), FH_X(30), FH_I(6), FH_I(39), FH_I(7), FH_I(10), FH_I(11));   /* 16 konverzi = 16 argumentu */
 }
 static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri preruseni) — 1 radek na radek nahledu + 1 na bunku */
 {
@@ -2706,11 +2772,11 @@ static void t0_tick(uint32_t now)
             }
             scan_i++; return;
         }
-        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | bity usera %s ⇒ zaklad 14 b | cast %s | kol %d x %d kroku | Canon video %s %d fps | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | vystup %s (hdmi_code %d, platno %dx%d) | pamet malloc %d alloc %d max %d ===\n",
+        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | bity usera %s ⇒ zaklad 14 b | cast %s | kol %d x %d kroku | Canon video %s %d fps | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | vystup %s (hdmi_code %d, platno %dx%d) | pamet malloc %d alloc %d max %d | FH1 lvfix_fh_on %d (jen HP1 B) ===\n",
                SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, canon_vm(), video_mode_fps,
                (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
-               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());   /* T2F S6: + Canon Movie rec. size */
+               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max(), &lvfix_fh_on ? lvfix_fh_on : -1);   /* T2F S6: + Canon Movie rec. size */   /* FH1 (FX819, pravidlo 13): + paka F-H; 21 konverzi = 21 argumentu */
         if (sc == 2) {   /* T2F S6 (zadani D_T2_final_spec.md „All vyzaduje 1080p 30“): Crop mood 1x1 / 1x3 bezi JEN pri Canon 1920x1080 23.976 (crop_rec cm_fps_off:
                           * video_mode_fps != 24 ⇒ nativ) a brany FX706 / STABLE_13 bezely tak ⇒ All a Release extras vyzaduji 1080p 23.976 (ne 29.97), jinak STOP;
                           * cast 3x3 720p HFR ma vlastni branu A_V720 (1280x720 50/60); ostatni casti jen radek. */
@@ -2724,6 +2790,8 @@ static void t0_tick(uint32_t now)
             if (bad720) { t0_abort(hfr ? "set Canon movie size 1280x720 50/60" : "set Canon movie size 1920x1080 23.976", now); return; }
             if (need && !ok24) { t0_abort("set Canon movie size 1920x1080 23.976", now); return; } }
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
+        if (sc == 2) t0_log("   FH1 lvfix (vlastni HIV V-tabulka 964 r. jen v HP1 B): paka lvfix_fh_on %d, ucinna ted %d (lvfix_hp1_on %d, 08184 %x) | V klic 720p %d, Canon tabulka %x, nase %x\n",
+                     &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
@@ -2862,7 +2930,7 @@ static void t0_tick(uint32_t now)
     case ST_REC_ON:   /* REC se rozbehl? */
         if (!RECORDING && now - rs_t >= 250u) { rs_y1 = rs_y0; rs_t1 = rs_t; rs_y0 = lcd_ys(); rs_t = now; }   /* T2E2 (INFO): predposledni vzorek = 250–500 ms pred RECORDING */
         if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d | T2E2 LCD Y pred startem REC %d (%d ms pred RECORDING, -1 nemereno)\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
-                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); rd2_log("REC bezi"); go(ST_REC_RUN, now); return; }
+                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); rd2_log("REC bezi"); obv_log("REC bezi"); go(ST_REC_RUN, now); return; }
         if (rn_on && &lvfix_rrs[0] && lvfix_rrs[RRS_NEAT] != rn_neat && now - rn_t >= 300u && rn_n < 20u) { rn_neat = lvfix_rrs[RRS_NEAT]; rn_n++; rn_t = now; schedule_movie_start(); }   /* RR1 */
         if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n");
             {   /* RECF1 (FX813): REC start selhava od FX801 11/11 na klipu #10-17 (unik pameti / karta / A_LVRS vyvraceno) — stav v okamziku selhani, pasivne;
@@ -2878,7 +2946,7 @@ static void t0_tick(uint32_t now)
                 t0_log("   RECF3 (INFO): raw detect mlv_lite (opakovani pri startu REC) volani %d FAIL %d | posledni ok %d pokusu %d za %d ms v t=%d (ted %d)\n",
                        &lvdbg_rd[0] ? (int)lvdbg_rd[0] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[1] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[2] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[3] : -1,
                        &lvdbg_rd[0] ? (int)lvdbg_rd[4] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[5] : -1, (int)now);   /* 7 konverzi = 7 argumentu */
-                rd2_log("REC selhal");
+                rd2_log("REC selhal"); obv_log("REC selhal");
                 if (&mlvl_rd2[0] && mlvl_rd2[0] != rd2_s0 && !mlvl_rd2[1]) { rd2_fail_step = 1; rd2_nfail++; } }
             act_next(now); }
         return;
