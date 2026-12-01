@@ -1023,6 +1023,7 @@ static uint32_t chk_qfn[2], chk_qsz[2], chk_qn[2], chk_qeq[2], chk_qrun[2], chk_
  * a u prvnich 2 opakovanych cislo snimku + dt k predchozimu (dvojity vsync ⇒ dt << 1/fps; stara data pri pravidelnem vsyncu ⇒ dt ≈ 1/fps) */
 static uint32_t chk_pts = 0, chk_dtn = 0, chk_dtmin = 0, chk_dtmax = 0, chk_dfn[2], chk_ddt[2];
 static uint32_t chk_fps = 0, chk_rw = 0, chk_rh = 0; static int32_t chk_bpp = 0;   /* MX2: MLVI fps ×1000, RAWI xRes / yRes / bits_per_pixel */
+static int32_t chk_blk = -1;   /* CERNA (FX822): RAWI raw_info.black_level (+48) klipu ze souboru, -1 = RAWI nenalezen */
 static int rec_ed = 0, rec_ew = 0, rec_eh = 0;   /* MX2: ocekavane rozmery zaznamu pri startu REC (crop_mood_rec_dims) */
 static int ms_fps = 0;   /* MX2: fps rezimu pri startu okna LV (prah sw/s) */
 #define BAT_MIN 12   /* MX2: baterie pod 12 % ⇒ cisty konec testu (pravidlo 3: zadne vybiti uprostred zapisu) */
@@ -1499,6 +1500,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_rd2[24];   /* RD2 (FX817): m
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
 extern volatile uint32_t __attribute__((weak)) lvfix_slw[24];    /* SLW (FX821): citace slr_hook lvfix (vyznam indexu u definice v lvfix.c) */
 extern volatile uint32_t __attribute__((weak)) lvfix_ch4r[26];   /* CH4R (FX821): ch4 pri PREPARING a 3 prvnich kompresich klipu (lvfix.c) */
+extern volatile uint32_t __attribute__((weak)) lvfix_tim[3 + 4 * 44];   /* TIM (FX822): slurp ML - posledni 720p STOP (vyznam indexu u definice v lvfix.c) */
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
 static void rec_pre(void) { rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
@@ -1784,7 +1786,10 @@ static int pfile_emerg(int p)
 enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048,
        F_MODE = 4096, F_LVFPS = 8192, F_LVLAG = 16384, F_LVFZ = 32768, F_LVOFF = 65536, F_LCDSTILL = 131072, F_FRAMES = 262144, F_MENU = 524288,
        F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864, F_RES = 134217728, F_RECDARK = 268435456, F_LATE = 536870912, F_BMP = 1073741824 };   /* T2F S2: F_BMP = detektor BMP vrstvy (radky BMP1) */
-#define F_N 31
+#define F_BLACK ((int)0x80000000u)   /* CERNA (FX822): cerna v MLV (RAWI) mimo 2047 +- 50 ve 14 b — bit 31 (enum int konci bitem 30); reasons() posouva 1u */
+#define F_N 32
+#define CRN_REF 2047   /* CERNA (FX822): cerna 5D3 ve 14 b (raw.c BLACK_LEVEL, mlv_lite BLACK14_5D3) */
+#define CRN_TOL 50     /* tolerance ve 14 b (FX817–FX820 [M]: ciste starty 2047, spatne 910..12702) */
 enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4 };   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
 #define W_VERD (W_STALL | W_PSKIP)
 #define W_N 3
@@ -2079,7 +2084,57 @@ static void rx_slw_log(void)   /* step_finish: SLW za krok (rozdily lvfix_slw) *
            d[0], d[1], bl, d[2], d[3], d[4], d[5], d[6], d[7], br, d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15], d[16], d[17],
            (int)(lvfix_slw[18] & 0xFFFFu), (int)(lvfix_slw[18] >> 16), (unsigned)lvfix_slw[19], (unsigned)lvfix_slw[20], (int)lvfix_slw[21], (int)lvfix_slw[22]);   /* 26 konverzi = 26 argumentu */
 }
-static void rx_reset(void) { rx.pend = 0; for (int k = 0; k < 24; k++) rx_w0[k] = &lvfix_slw[0] ? lvfix_slw[k] : 0u; }   /* zacatek behu T2 */
+/* TIM (FX822, INFO, jen cast 3x3 720p HFR; memory research_2026_12_01_nahled_artefakty_pred_FIRE/B_RAW_slurp_FX820.md §4/§6): za krok cas slurpu ML od posledniho
+ * 720p STOP listu po tridach LV / REC × S (ch4 pri slurpu stal = cisty zbroj) / R (ch4 jeste bezi = zive prearmovani) = dve parity 2-cyklu ch4 v rameni B.
+ * H-L (STOP usekne ocas RAW): S i R < 3980 us (jedno maximum, slurp v zatemneni HEAD3 → 1. radek dalsiho proudu 3,98 ms); H-T2 (faze vsync ML se strida):
+ * S >= 4650 us (>= 40 radku po startu proudu), R < 3980 us (dve maxima >= 0,6 ms od sebe). Histogram a pocty = rozdily za krok; min / max / posl / radky ch4
+ * od pozadavku (lvfix_tim[0]++ na konci kroku, lvfix je znovu zacne u dalsiho slurpu) = za krok. */
+#define TIM_NB 32
+#define TIM_CW 44
+#define TIM_HDR 3
+#define TIM_N (TIM_HDR + 4 * TIM_CW)
+static uint32_t tim_w0[TIM_N]; static int tim_arm0 = -1;
+static const char *tim_vrd(int ns, int lts, int ges, int nr, int ltr, int ger)   /* tvar kroku (S / R, LV + REC) */
+{
+    if (ns < 10) return "malo slurpu S";
+    if (nr * 20 < ns) return "jen S (bez 2-cyklu)";
+    if (nr < 10) return "malo slurpu R";
+    if (ges * 100 >= ns * 95 && ltr * 100 >= nr * 95) return "H-T2 (S pozde >= 4,65 ms, R v zatemneni)";
+    if (ger * 100 >= nr * 95 && lts * 100 >= ns * 95) return "H-T2 obracene (R pozde, S v zatemneni)";
+    if (lts * 100 >= ns * 95 && ltr * 100 >= nr * 95) return "H-L (S i R < 3,98 ms)";
+    return "nejasne (smes)";
+}
+static void rx_tim_log(void)   /* step_finish: TIM za krok */
+{
+    if (!rx_on() || !&lvfix_tim[0]) return;
+    static int d[4][TIM_CW]; static uint32_t a[4][TIM_CW]; static char b[480];
+    for (int k = 0; k < 4; k++) for (int i = 0; i < TIM_CW; i++) { const int j = TIM_HDR + k * TIM_CW + i; const uint32_t v = lvfix_tim[j]; d[k][i] = (int)(v - tim_w0[j]); a[k][i] = v; tim_w0[j] = v; }
+    const uint32_t v1 = lvfix_tim[1], v2 = lvfix_tim[2]; const int nst = (int)(v1 - tim_w0[1]), nbz = (int)(v2 - tim_w0[2]); tim_w0[1] = v1; tim_w0[2] = v2;
+    lvfix_tim[0]++;   /* pozadavek: min / max / radky v lvfix znovu od dalsiho slurpu (= dalsi krok) */
+    const int a0 = tim_arm0, a1 = hp1_arm; tim_arm0 = a1;
+    const int lts = d[0][34] + d[2][34], ltr = d[1][34] + d[3][34], ges = d[0][35] + d[2][35], ger = d[1][35] + d[3][35];
+    t0_log("   TIM (INFO, krok, rameno %s, paka HP1 %d): slurp ML - posl. 720p STOP | STOPu %d, slurpu bez STOPu za 40 ms %d | slurpu LV S %d R %d, REC S %d R %d (S ch4 stal, R ch4 bezi) | <3980 us S %d R %d, >=4650 us S %d R %d ⇒ %s\n",
+           (a0 < 0 || a0 == a1) ? (a1 ? "B" : "A") : (a1 ? "A>B" : "B>A"), &lvfix_hp1_on ? lvfix_hp1_on : -1, nst, nbz, d[0][33], d[1][33], d[2][33], d[3][33], lts, ltr, ges, ger,
+           tim_vrd(d[0][33] + d[2][33], lts, ges, d[1][33] + d[3][33], ltr, ger));   /* 13 konverzi = 13 argumentu */
+    static const char *const nm[4] = { "LV S", "LV R", "REC S", "REC R" };
+    for (int k = 0; k < 4; k++) {
+        const int *e = d[k]; const uint32_t *v = a[k];
+        if (e[33] <= 0) continue;
+        int p1 = 0, p2 = -1;
+        for (int i = 1; i <= TIM_NB; i++) if (e[i] > e[p1]) p1 = i;
+        for (int i = 0; i <= TIM_NB; i++) if ((i < p1 - 2 || i > p1 + 2) && e[i] > 0 && (p2 < 0 || e[i] > e[p2])) p2 = i;
+        int m = snprintf(b, sizeof(b), "   TIM %s: n %d | <3980 %d >=4650 %d | vrchol %d us (%d), 2. vrchol %d us (%d) | min %d max %d posl %d us | ch4 r posl %d/%d min %d max %d | cil = predchozi %d (posl %x) | kose 250 us (32 = 8..40 ms):",
+                         nm[k], e[33], e[34], e[35], p1 * 250, e[p1], p2 < 0 ? -1 : p2 * 250, p2 < 0 ? 0 : e[p2], (int)v[36], (int)v[37], (int)v[38],
+                         (int)(v[39] & 0xFFFFu), (int)(v[39] >> 16), (int)v[40], (int)v[41], e[42], (unsigned)v[43]);   /* 17 konverzi = 17 argumentu */
+        for (int i = 0; i <= TIM_NB && m < (int)sizeof(b) - 16; i++) if (e[i] > 0) m += snprintf(b + m, sizeof(b) - m, " %d:%d", i, e[i]);   /* jen nenulove kose, bez \n */
+        t0_log("%s\n", b);
+    }
+}
+static void rx_reset(void)   /* zacatek behu T2; TIM (FX822): rozdily od zacatku behu + pozadavek min / max */
+{
+    rx.pend = 0; for (int k = 0; k < 24; k++) rx_w0[k] = &lvfix_slw[0] ? lvfix_slw[k] : 0u;
+    tim_arm0 = -1; if (&lvfix_tim[0]) { for (int k = 0; k < TIM_N; k++) tim_w0[k] = lvfix_tim[k]; lvfix_tim[0]++; }
+}
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
 {
     if (!sd_abort) { sd_abort = 1; t0_log("   OCHRANA KARTY: %s ⇒ dalsi kroky s REC vynechany, sd_fix\n", why); }
@@ -2096,9 +2151,9 @@ static void reasons(int bad, char *o, int n)
                                          "neuplne (ruzove) snimky v zaznamu", "opakovane / castecne opakovane snimky v zaznamu (8 oken 64 B)", "nahled za REC stal >= 1 s",
                                          "rozliseni zaznamu nesedi s Crop mood (RAWI vs tabulka crop_rec)", "nahled za REC cerny (LCD pred REC svetly)",
                                          "40p: ch4 pozde v > 25 % STOPu (faze ½ / posunute snimky; KONTROLA komprese to nevidi)",
-                                         "BMP vrstva: overlay pres obraz / Dim mimo obraz (radek BMP1)" };
+                                         "BMP vrstva: overlay pres obraz / Dim mimo obraz (radek BMP1)", "spatna cerna v MLV (RAWI mimo 2047 +- 50)" };
     int m = 0; o[0] = 0;
-    for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
+    for (int i = 0; i < F_N && m < n - 1; i++) if ((uint32_t)bad & (1u << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);   /* 1u: F_BLACK = bit 31; m < n - 1: po zkraceni (snprintf vraci plnou delku) uz nic */
 }
 static void wreasons(int w, char *o, int n)   /* T2v16 */
 {
@@ -2153,6 +2208,7 @@ static void step_finish(int end_bad)
         if (dk[0]) t0_log("   K4 ZASAH: t %d | pre bit0 %d 0x34 %x stav %x ptr-adr %d | post bit0 %d 0x34 %x stav %x | bit0 0 za %d us\n", (int)lvfix_k4[5], (int)(lvfix_k4[6] & 1u),
                           (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
     rx_slw_log();   /* FX821 RECON: SLW za krok (jen cast 3x3 720p HFR) */
+    rx_tim_log();   /* FX822 TIM: slurp ML - 720p STOP za krok (jen cast 3x3 720p HFR) */
     {   int pl = 0; for (int j = 0; j < 4; j++) if (SC[sc].st[step_i].act[j].a == A_PLAYNEW) pl = 1;   /* HFR60: brana jen na LV / REC (prehravac 45–60p v real time muze zahazovat) */
         if (any && !pl) n_fail_lr++; }
     if (!any && (step_warn & W_VERD)) n_warn++;
@@ -2442,7 +2498,7 @@ static void act_run(uint32_t now)
             if (!h1 || !strcmp(c1.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   1. klip paru nevznikl (predposledni %s, pred parem %s)\n", h1 ? c1.name : "-", rec_prev); }
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
-        chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0;   /* MX2 */
+        chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0; chk_blk = -1;   /* MX2; CERNA (FX822) */
         chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0; for (int q = 0; q < 2; q++) chk_qfn[q] = chk_qsz[q] = chk_qn[q] = chk_qeq[q] = chk_qrun[q] = chk_qmax[q] = 0;   /* FX821 KONTROLA parita */
         if (!chk_f) t0_log("   kontrola %s ze souboru: NEJDE OTEVRIT\n", c.path);   /* LG1 (FX608: 38× 70 B; jmeno klipu je v radku KONTROLA) — jen chyba */
         go(ST_CHECK, now); return;
@@ -3009,6 +3065,9 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         if (sc == 2) t0_log("   FH1 lvfix (vlastni HIV V-tabulka 964 r. jen v HP1 B): paka lvfix_fh_on %d, ucinna ted %d (lvfix_hp1_on %d, 08184 %x) | V klic 720p %d, Canon tabulka %x, nase %x\n",
                      &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
+        if (sc == 2) t0_log("   TIM + CERNA (FX822): TIM lvfix %s (radky TIM za krok jen v casti 3x3 720p HFR; od zapnuti 720p STOPu %d, slurpu bez STOPu %d) | prahy < 3980 / >= 4650 us, kose 250 us 0..8 ms"
+                            " | CERNA: cerna v MLV (RAWI) mimo 2047 +- 50 ve 14 b (skalovano na bpp klipu) = CHYBA spatna cerna v MLV (vsechny casti, krok s kontrolou klipu)\n",
+                            &lvfix_tim[0] ? "ano" : "NE", &lvfix_tim[0] ? (int)lvfix_tim[1] : -1, &lvfix_tim[0] ? (int)lvfix_tim[2] : -1);   /* FX822 (pravidlo 13): 3 konverze = 3 argumenty */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
@@ -3189,7 +3248,7 @@ static void t0_tick(uint32_t now)
                 const int mi = h[0] == 'M';
                 if (FIO_SeekSkipFile(chk_f, (int64_t)chk_off, SEEK_SET) == (int64_t)chk_off && FIO_ReadFile(chk_f, h, 64) == 64) {
                     if (mi) { const uint32_t fn = *(uint32_t *)(h + 44), fd = *(uint32_t *)(h + 48); if (fd && fn < 4000000u) chk_fps = fn * 1000u / fd; }
-                    else { chk_rw = *(uint16_t *)(h + 16); chk_rh = *(uint16_t *)(h + 18); chk_bpp = *(int32_t *)(h + 44); } } }
+                    else { chk_rw = *(uint16_t *)(h + 16); chk_rh = *(uint16_t *)(h + 18); chk_bpp = *(int32_t *)(h + 44); chk_blk = *(int32_t *)(h + 48); } } }   /* CERNA (FX822): RAWI black_level +48 */
             if (!memcmp(h, "VIDF", 4)) {
                 uint32_t fs = *(uint32_t *)(h + 28), sz = bs >= 32u + fs ? bs - 32u - fs : 0u, fn = *(uint32_t *)(h + 16);
                 if (!chk_n || sz < chk_min) chk_min = sz;
@@ -3271,6 +3330,17 @@ static void t0_tick(uint32_t now)
             t0_log("   KONTROLA parita (INFO): sude snimku %d, velikost = snimek -2: %d, max rada %d (posl %d B) | liche %d, %d, max rada %d (posl %d B) ⇒ %s\n",
                    (int)chk_qn[0], (int)chk_qeq[0], (int)chk_qmax[0], (int)chk_qsz[0], (int)chk_qn[1], (int)chk_qeq[1], (int)chk_qmax[1], (int)chk_qsz[1],
                    chk_qmax[0] >= PQ_RUN && chk_qmax[1] >= PQ_RUN ? "ZMRAZENE OBE PARITY" : chk_qmax[0] >= PQ_RUN ? "ZMRAZENA SUDA PARITA" : chk_qmax[1] >= PQ_RUN ? "ZMRAZENA LICHA PARITA" : "bez zmrazene parity");   /* 9 konverzi = 9 argumentu */
+        {   /* CERNA (FX822): cerna v MLV = RAWI raw_info.black_level ze souboru (mlv_lite: raw_info po raw detect pri startu REC = RD2 cerna, jen v 1x3 a 40p radku 1
+             * pevna 2047 — lvfix_raw_partial) proti 5D3 2047 ve 14 b, skalovano na bpp klipu jako mlv_lite (12 b 512 +- 13, 10 b 128 +- 4, 9 b 64 +- 2, 8 b 32 +- 1).
+             * FX820 [M]: k11 12702 / k12 8324 (rameno A 48p) pri „raw detect OK“ a cistem OBV ⇒ KONTROLA PLNY, krok OK — klip ma v MLV spatnou cernou ⇒ CHYBA. */
+            const int bpp = (int)chk_bpp;
+            if (!chk_err && chk_blk >= 0 && bpp >= 8 && bpp <= 14) {
+                const int s = 1 << (14 - bpp), ref = (CRN_REF + s / 2) / s, tol = (CRN_TOL + s - 1) / s, dd = (int)chk_blk - ref, bad = dd < -tol || dd > tol;
+                if (bad) step_bad |= F_BLACK;
+                if (bad || rx_on()) t0_log("   CERNA %s: v MLV (RAWI) %d pri %d b, ocekavano %d +- %d | RD2 pri startu %d ⇒ %s\n", chk_clip.name, (int)chk_blk, bpp, ref, tol,
+                                         &mlvl_rd2[0] ? (int)mlvl_rd2[14] : -1, bad ? "CHYBA spatna cerna v MLV" : "OK");   /* 7 konverzi = 7 argumentu */
+            } else if (rx_on() || chk_blk >= 0) t0_log("   CERNA %s: nehodnoceno (RAWI %s, bpp %d, chyba souboru %d)\n", chk_clip.name, chk_blk >= 0 ? "ano" : "nenalezen", bpp, chk_err);   /* 4 konverze = 4 argumenty */
+        }
         if (rec_dark && (step_bad & F_RECDARK) && !chk_err && chk_n >= 10u && chk_min >= 1000u) {   /* T2E1: tma za REC proti RAW klipu */
             const uint32_t spm = (chk_max - chk_min) / (chk_min / 1000u);   /* promile; 32 b (jadro neexportuje __aeabi_uldivmod) */
             const int scn = spm >= RD_SPREAD_PM;
@@ -3291,7 +3361,7 @@ static void t0_tick(uint32_t now)
             if (sc == 2 && t2_run == T2P_V720 && hfr_id >= 3 && hfr_id <= 6 && rec_ms == 5000u && (unsigned)bd < 5u) {   /* T2F HFR: bunka radek × bity (jen REC 5 s bitu) */
                 hfr_cell_t *q = (h7_arm || hp1_arm) ? &hfr_tabB[hfr_id - 3][bd] : &hfr_tab[hfr_id - 3][bd];   /* HFR7C / HP1: rameno */ q->done = 1; q->w = (int16_t)cw; q->h = (int16_t)ch; q->fps = (int32_t)chk_fps; q->cerr = (int16_t)cerr;
                 q->efps = &crop_mood_hfr ? crop_mood_hfr(0) : -1; q->frz = (uint16_t)(rec_rf < 65535u ? rec_rf : 65535u);
-                q->ok = !(chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || rbad || (step_bad & F_REC)); h7_clip_log();
+                q->ok = !(chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || rbad || (step_bad & (F_REC | F_BLACK))); h7_clip_log();   /* CERNA (FX822): spatna cerna = bunka ne OK */
                 if (hp1_used && hfr_id == 5) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log("klip"); } } }   /* HP1: radek 50 fps (cm_frt id 5) */
         if (rec_ms >= 30000u && !rec_full)   /* T2v16: dlouhy klip do verdiktu; XT1: REC do samovolneho zastaveni ne (rucni bod brany = 3.3K 2.39 60 s) */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,

@@ -2918,15 +2918,57 @@ static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_a
  * EDMAC is not a locked block (read like K4 / fh_stop). Nothing after the power switch. */
 volatile uint32_t lvfix_slw[24];   /* lvtest declares the same size */
 volatile uint32_t lvfix_ch4r[2 + 4 * 6];
+static inline uint32_t c4_rows(uint32_t *st, uint32_t *full)   /* ch4 rows of the running / last transfer = (C0F04408 - shadow 04408) / xb (shadow 04410); 0xFFFF invalid */
+{
+    const uint32_t s = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u);
+    const uint32_t xb = sz & 0xFFFFu, e = MEM(0xC0F04408u) & 0x1FFFFFFFu;
+    *st = s; *full = (sz >> 16) + 1u;
+    return (s && xb && e >= s && e - s < 0x01000000u) ? (e - s) / xb : 0xFFFFu;
+}
 static void __attribute__((noinline)) slw_note(uint32_t dst)   /* slr_hook, ch4 still running at the ML slurp */
 {
-    const uint32_t rec = RECORDING ? 1u : 0u, st = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u);
-    const uint32_t xb = sz & 0xFFFFu, full = (sz >> 16) + 1u, e = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-    const uint32_t r = (st && xb && e >= st && e - st < 0x01000000u) ? (e - st) / xb : 0xFFFFu;
+    const uint32_t rec = RECORDING ? 1u : 0u; uint32_t st, full;
+    const uint32_t r = c4_rows(&st, &full);
     const uint32_t b = r >= full ? 5u : !r ? 0u : r * 4u < full ? 1u : r * 2u < full ? 2u : r * 4u < 3u * full ? 3u : 4u;
     lvfix_slw[2u + 6u * rec + b]++;
     lvfix_slw[18] = (r & 0xFFFFu) | (full << 16); lvfix_slw[19] = dst; lvfix_slw[20] = st;
     if (r != 0xFFFFu && r > lvfix_slw[21u + rec]) lvfix_slw[21u + rec] = r;
+}
+/* TIM (FX822, passive recon; research B_RAW_slurp_FX820 §4/§6: H-L "the 720p STOP cuts the RAW tail" vs H-T2 "the ML vsync phase
+ * alternates"): time from the last 720p STOP list (fh_stop) to the ML slurp (slr_hook t0), in 4 classes = outside / during REC x ch4 state
+ * at the slurp (S: ch4 stopped => clean arm; R: ch4 still running => live re-arm; = the two parities of the 2-cycle - outside REC raw.c
+ * slurps always into the same buffer, so the target address cannot carry the parity; "same target as the previous slurp of this class"
+ * shows the buffer lock during REC). lvfix_tim (lvtest, deltas per step): [0] request word (written only by lvtest: a new value restarts
+ * min / max of all classes at the next slurp), [1] 720p STOP lists, [2] slurps without a 720p STOP in the last 40 ms (other modes: nothing
+ * else is read), then 4 classes (LV S, LV R, REC S, REC R) x TIM_CW words: [0..31] histogram of 0.25 ms bins 0..8 ms, [32] 8..40 ms, [33] n,
+ * [34] dt < 3980 us (slurp before the next stream, HEAD3 -> 1st row 3.98 ms), [35] dt >= 4650 us (>= 40 rows into the stream),
+ * [36]/[37] min / max dt us, [38] last dt us, [39] last ch4 rows (SLW formula, 0xFFFF invalid) | full << 16, [40]/[41] min / max rows,
+ * [42] same target as the previous slurp of this class, [43] last target (regs[0]); min / max since the last request.
+ * Cost in 720p: 2 shadow reads + 1 MMIO read + 1 division per slurp, 1 clock read per 720p STOP; no condition, wait or write of the
+ * slurp path changes. Nothing after the power switch (slr_hook / rov_hook return on fx_pwr_ev). */
+#define TIM_NB  32u
+#define TIM_CW  44u
+#define TIM_HDR 3u
+volatile uint32_t lvfix_tim[TIM_HDR + 4u * TIM_CW];   /* lvtest declares the same size */
+static volatile uint32_t tim_ts = 0, tim_rq = 0xFFFFFFFFu;   /* us clock of the last 720p STOP list (| 1); last request seen (!= 0 => 1st slurp restarts min / max) */
+static void __attribute__((noinline)) tim_note(uint32_t t0, uint32_t busy, uint32_t dst)   /* slr_hook: ML slurp after the last 720p STOP */
+{
+    const uint32_t ts = tim_ts, dt = t0 - ts;
+    if (!ts || dt >= 40000u) { lvfix_tim[2]++; return; }
+    volatile uint32_t *c = &lvfix_tim[TIM_HDR];
+    const uint32_t rq = lvfix_tim[0];
+    if (rq != tim_rq) { tim_rq = rq; for (uint32_t k = 0; k < 4u; k++) { c[TIM_CW * k + 36u] = 0xFFFFFFFFu; c[TIM_CW * k + 37u] = 0; c[TIM_CW * k + 40u] = 0xFFFFu; c[TIM_CW * k + 41u] = 0; } }
+    c += TIM_CW * ((RECORDING ? 2u : 0u) + (busy ? 1u : 0u));
+    c[dt < TIM_NB * 250u ? dt / 250u : TIM_NB]++; c[33]++;
+    if (dt < 3980u) c[34]++; else if (dt >= 4650u) c[35]++;
+    if (dt < c[36]) c[36] = dt;
+    if (dt > c[37]) c[37] = dt;
+    c[38] = dt;
+    uint32_t st, full; const uint32_t r = c4_rows(&st, &full);
+    c[39] = r | (full << 16);
+    if (r != 0xFFFFu) { if (r < c[40]) c[40] = r; if (r > c[41]) c[41] = r; }
+    if (dst == c[43]) c[42]++;
+    c[43] = dst;
 }
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
@@ -3052,6 +3094,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         } else { r2_skip++; r2_tgt = 0; r2_wr = 1u; }
     }
     slr_b = es_ing ? 0u : (MEM(0xC0F04400u) & 1u);   /* is ch4 (raw_write_chan 4 on 5D3.123) still running? With ES our own arming runs => 0 */
+    if (!es_ing) tim_note(t0, slr_b, regs[0]);   /* TIM (FX822): passive */
     if (x5a1_on && cz8_tstop) { uint32_t d = t0 - cz8_tstop; if (d < 20000u && d > r4a_slmax) r4a_slmax = d; }   /* R4a: slurp after x5 STOP in a1 (max per phase) */
     /* R4b1: the fictitious-RD reservation is made at the x5 STOP (sw_stop_wait), because the slurp comes only after the
      * compression post (CBR_VSYNC before raw_lv_vsync) */
@@ -3792,6 +3835,7 @@ static int fh_isstop(uint32_t a)   /* rov_hook_b: 720p STOP list (exact address,
 }
 static void __attribute__((noinline)) fh_stop(void)   /* recon R5 at the 720p STOP list (before it is written): where ch 0x18 and ch 4 ended in this frame */
 {
+    tim_ts = (uint32_t)get_us_clock() | 1u; lvfix_tim[1]++;   /* TIM (FX822): time of this 720p STOP for the next ML slurp */
     lvfix_fh[FH_STOPN]++;
     const uint32_t t = fh_curad; fh_curad = 0;
     if (t) {
