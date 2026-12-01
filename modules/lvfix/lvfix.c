@@ -6412,6 +6412,130 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
         if (lvg_bounce(LVG_BOOT, 0x169u, 1)) c169_bn++;
     }
 }
+/* === HD7 (02.12.2026): HDMI 1080 in Canon 720p 3x3 HFR (presets 6..9) in the right aspect ratio — memory research_2026_12_02_hdmi_720p/SYNTEZA.md ===
+ * Canon's HDMI row te2 (2,0) [R eeko_main; E emu_hd720.py]: VIN 1280 x 720 (+00/+04, +08/+0C; p5 = 1 in 720p), LCD part V 101/180 (+40/+44), canvas H 27/32
+ * (+48/+4C), V 19/30 (+50/+54), pitch 1280 (+D8), x 100 (+DC), y 42 (+E0) => canvas 1080 x 456 @100,42 in the 1280 x 540 HDMI buffer, gate C0F04010 0x01C70870
+ * [M FX507/FX509 = E]; the monitor shows the buffer x1.5 / x2 (Canon's 16:9 rectangle 1620 x 912, buffer pixel 0.75). The 3x3 HFR presets develop 1904 x DEV
+ * square pixels (DEV 642 native, HP1 B 856 / 963) and Canon shows them as 16:9 => stretched x1.67 vertically (top 59-80 % of the record).
+ * Fix = INPUTS of the EEKO derivation only (rule 8), like Canon's own rows: canvas H 32/32 (1280 = full width; inst2 H bypass as (2,4) H 1/1; "+4C >= +48" kept),
+ * V 9/20 => canvas 1280 x VIN·9/20, centred: 720 -> 324 (screen 1920 x 648 = 2.963 vs develop 2.966), HP1 B C 960 -> 432 (2.222 vs 2.224), C 1080 -> 486
+ * (1.975 vs 1.977) [E: 0 asserts, p5 0 / 1 equal, LCD branch bit-identical with lever 1]. Lever 2 = HP1 B also on HDMI: (2,0) gets the LCD part of HP1 (2,4)
+ * (VIN C, +34 0, 27/80) — the TFT branch runs also on HDMI, so the LCD signature checked by hp1_tick is the same, and VIN C never meets 101/180 (538 rows > 480).
+ * EEKO takes VIN / ratios only in cmd2 (init), but the placement x / y EVERY frame (FUN_01e1827e) => x / y are written only when they fit BOTH the running canvas
+ * (gate) and the next one (written ratios); target y only after the gate shows our canvas, native x 100 only after our canvas is gone (R3, e2_720p_hdmi.py).
+ * Histogram window (on HDMI on the canvas; Canon writes 0,0,1080,456 at every init [M FX507]) => while (2,0) is live ours 0,0,1080,min(running, next) - 1 when
+ * Canon's lies outside; never saved / restored (feedback_okno_histogramu_uvnitr_vystupu). Bands: rows of the displayed HDMI buffers outside our canvas keep the
+ * previous native image (Canon writes only the canvas, H2 [M FX485]) => black in verified buffers (hd7_band, rl_task, outside REC).
+ * Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC, never
+ * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
+ * Lever lvfix_hd7_on (.data, not saved): 0 = Canon (default), 1 = aspect fix of Canon's develop, 2 = + HP1 B also on HDMI (with lvfix_hp1_on). */
+volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 0;
+volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
+volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
+static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */
+#define HD7_W  1280u   /* canvas width = HDMI buffer pitch of (2,0) */
+#define HD7_BH 540u    /* HDMI buffer rows in 720p */
+#define HD7_VN 9u      /* canvas V fraction: 1280 x 0.75 x DEV / 1904 = VIN x 0.4496 */
+#define HD7_VD 20u
+static inline uint32_t hd7_rw(void) { return (TE2R_BASE + 2u * 0x488u) | 0x40000000u; }   /* te2 (2,0), uncached alias */
+static inline uint32_t hd7_h(uint32_t vin) { return vin * HD7_VN / HD7_VD; }
+static inline uint32_t hd7_tok(uint32_t b, uint32_t vin) { return 0x07000000u | (b << 20) | vin; }
+static inline int hd7_live(void) { return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == 2u && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u; }   /* EEKO runs row (2,0) */
+static inline int hd7_hp1ok(void) { return lvfix_hd7_on == 2 && (lvfix_ext & 0x15u) && !(lvfix_ext & 0x22u); }   /* HP1 B allowed on HDMI 1080 (not AV) */
+static int hd7_canvas(uint32_t *w, uint32_t *h)   /* running HDMI canvas from the gate while (2,0) is live; 0 = not live (no constraint) */
+{
+    if (!hd7_live()) { *w = 0; *h = 0; return 0; }
+    const uint32_t g = (uint32_t)shamem_read(0xC0F04010u), w2 = g & 0xFFFFu, hh = (g >> 16) + 1u;
+    lvfix_hd7[HD7_LGATE] = g;
+    if ((w2 == 2160u || w2 == 2560u) && hh <= HD7_BH) { *w = w2 / 2u; *h = hh; }
+    else { *w = HD7_W; *h = HD7_BH; lvfix_hd7[HD7_GODD]++; }   /* unknown => the most conservative placement (0, 0) */
+    return 1;
+}
+static void hd7_geo(uint32_t b, uint32_t vin)   /* ratios + VIN for the next init (placement in hd7_place); never VIN > 720 with the LCD part 101/180 */
+{
+    const uint32_t rw = hd7_rw();
+    te2_w(rw + 0x48u, 32u); te2_w(rw + 0x50u, HD7_VN); te2_w(rw + 0x54u, HD7_VD);
+    if (b) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD); te2_w(rw + 0x08u, vin); te2_w(rw + 0x0Cu, vin); }   /* LCD part first, then VIN */
+    else { te2_w(rw + 0x08u, 720u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x44u, 180u); te2_w(rw + 0x34u, 0u); }   /* VIN first, then the LCD part */
+    hd7_b = b; hd7_vin = b ? vin : 720u; hd7_pend = 1; lvfix_hd7[HD7_GEO]++;
+}
+static int hd7_rb(void)   /* read-back of the written geometry */
+{
+    const uint32_t rw = hd7_rw();
+    return (uint32_t)MEM(rw + 0x08u) == hd7_vin && (uint32_t)MEM(rw + 0x0Cu) == hd7_vin && (uint32_t)MEM(rw + 0x34u) == 0u && (uint32_t)MEM(rw + 0x40u) == (hd7_b ? HP1_VN : 101u)
+        && (uint32_t)MEM(rw + 0x44u) == (hd7_b ? HP1_VD : 180u) && (uint32_t)MEM(rw + 0x48u) == 32u && (uint32_t)MEM(rw + 0x4Cu) == 32u && (uint32_t)MEM(rw + 0x50u) == HD7_VN
+        && (uint32_t)MEM(rw + 0x54u) == HD7_VD && (uint32_t)MEM(rw + 0xD8u) == HD7_W;
+}
+static int hd7_take(void)   /* key = native (2,0) (placement may still be on its way back) */
+{
+    const uint32_t rw = hd7_rw();
+    if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x34u) != 0u || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u
+        || (uint32_t)MEM(rw + 0x48u) != 27u || (uint32_t)MEM(rw + 0x4Cu) != 32u || (uint32_t)MEM(rw + 0x50u) != 19u || (uint32_t)MEM(rw + 0x54u) != 30u || (uint32_t)MEM(rw + 0xD8u) != HD7_W) { lvfix_hd7[HD7_KEYMISS]++; return 0; }
+    hd7_own = 1; lvfix_hd7[HD7_ON]++;
+    return 1;
+}
+static void hd7_off(void)   /* ratios / VIN native (next init); x 100 / y 42 through hd7_place */
+{
+    const uint32_t rw = hd7_rw();
+    te2_w(rw + 0x08u, 720u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x44u, 180u); te2_w(rw + 0x34u, 0u);
+    te2_w(rw + 0x50u, 19u); te2_w(rw + 0x54u, 30u); te2_w(rw + 0x48u, 27u);
+    hd7_own = 0; hd7_b = 0; hd7_vin = 720u; hd7_pend = 1; lvfix_hd7_te2 = 0; lvfix_hd7[HD7_OFF]++;
+}
+static void hd7_place(void)   /* x / y inside the running canvas AND the next one (EEKO reads them every frame) */
+{
+    const uint32_t rw = hd7_rw(), wn = hd7_own ? HD7_W : 1080u, hn = hd7_own ? hd7_h(hd7_vin) : 456u;
+    const uint32_t xt = hd7_own ? 0u : 100u, yt = hd7_own ? (HD7_BH - hn) / 2u : 42u;
+    uint32_t wr, hr; hd7_canvas(&wr, &hr);
+    const uint32_t mw = wr > wn ? wr : wn, mh = hr > hn ? hr : hn;
+    const uint32_t x = xt + mw <= HD7_W ? xt : (HD7_W - mw) & ~1u, y = yt + mh <= HD7_BH ? yt : HD7_BH - mh;
+    if ((uint32_t)MEM(rw + 0xDCu) != x) { te2_w(rw + 0xDCu, x); lvfix_hd7[HD7_XW]++; }
+    if ((uint32_t)MEM(rw + 0xE0u) != y) { te2_w(rw + 0xE0u, y); lvfix_hd7[HD7_YW]++; }
+    hd7_pend = x != xt || y != yt;
+}
+static int hd7_hist(int wr)   /* (2,0) live: Canon histogram window inside the running AND the next canvas; wr = rewrite when outside */
+{
+    const uint32_t c = MEM(0x2D30Cu);
+    if (c < 0x1000u || c > 0x20000000u) return 0;
+    volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
+    uint32_t wr0, hr; hd7_canvas(&wr0, &hr);
+    const uint32_t hn = hd7_own ? hd7_h(hd7_vin) : 456u, hm = hr && hr < hn ? hr : hn;
+    if (w[0] + w[2] <= 1080u && w[1] + w[3] <= hm) return 1;
+    if (!wr) return 0;
+    w[0] = 0u; w[1] = 0u; w[2] = 1080u; w[3] = hm - 1u; lvfix_hd7[HD7_HW]++;
+    return 1;
+}
+static inline int hd7_ready(const hp1_set_t *s)   /* hp1_tick on HDMI: (2,0) prepared for this HP1 set (VIN C + LCD part) and the window fits */
+{
+    return s && hd7_own && hd7_b && hd7_vin == s->c && lvfix_hd7_te2 == hd7_tok(1u, s->c);
+}
+static void __attribute__((noinline)) hd7_tick(uint32_t now)   /* ctl_task 20x/s after hp1_tick; nothing during REC, nothing after the power switch (ctl_task) */
+{
+    (void)now;
+    {   const volatile uint32_t *st = (const volatile uint32_t *)(0x01E8053Cu | 0x40000000u);
+        lvfix_hd7[HD7_MI] = (st[0x10u / 4u] << 16) | (st[0x14u / 4u] & 0xFFFFu); lvfix_hd7[HD7_P5] = st[0x90u / 4u]; }   /* passive: EEKO row + p5 (log) */
+    if (RECORDING) return;   /* the clip's geometry stays; no init during REC */
+    const int tgt = lvfix_hd7_on && lvfix_cfg && !lvfix_blocked && hfr720();
+    static int tgt0 = 0;
+    if (tgt != tgt0) { tgt0 = tgt; hd7_dis = 0; }   /* lever / mode change => retry after a disable */
+    const uint32_t b = (tgt && hd7_hp1ok() && hp1_own && hp1_cur) ? 1u : 0u, vin = b ? hp1_c() : 720u;
+    lvfix_hd7_want = (tgt && !hd7_dis) ? hd7_tok(b, vin) : 0u;
+    if (!lvfix_hd7_want) {
+        lvfix_hd7_te2 = 0;
+        if (hd7_own) hd7_off();
+        if (hd7_pend) hd7_place();
+        return;
+    }
+    lvfix_hd7[HD7_SEEN]++;
+    if (!hd7_own) {
+        if (!hd7_take()) { hd7_dis = 1; lvfix_hd7_te2 = 0; return; }   /* (2,0) not native (foreign state) => Canon until the next change */
+        hd7_geo(b, vin);
+    } else if (b != hd7_b || vin != hd7_vin) hd7_geo(b, vin);   /* HP1 set latched / released on HDMI */
+    if (!hd7_rb()) { lvfix_hd7[HD7_RB]++; hd7_dis = 1; hd7_off(); hd7_place(); return; }   /* foreign write to (2,0) */
+    hd7_place();
+    const int win = !hd7_live() || hd7_hist(1);
+    lvfix_hd7_te2 = win ? lvfix_hd7_want : 0u;
+    if (lvfix_hd7_te2) lvfix_hd7[HD7_TOK] = lvfix_hd7_te2;
+}
 /* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
  * (+08, +0C), the /2 decimation +34 and the V fraction change (FX811 +0C, FX812 +34 and 27/40, see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
 static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
@@ -6421,7 +6545,7 @@ static void hp1_off(void)
 {
     const uint32_t rw = hp1_rw();
     te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x34u, hp1_sv[4]); te2_w(rw + 0x0Cu, hp1_sv[3]); te2_w(rw + 0x08u, hp1_sv[0]);
-    hfr_hist_rest();
+    if (hd7_live()) { hfr_hw_have = 0; lvfix_hd7[HD7_HREST]++; } else hfr_hist_rest();   /* HD7: HDMI row (2,0) runs => never Canon's LCD window on the HDMI canvas (Canon rewrites it at the next init) */
     lvfix_hp1_te2 = 0;   /* FX800: disarm (hp1_arm) before the list restore */
     hp1_unrov();   /* FX800: RAM lists rewritten in place back to native together with te2 */
     hp1_own = 0; hp1_app = 0; nat_own = 0; lvfix_hp1_te2 = 0; lvfix_hp1[11]++;
@@ -6449,7 +6573,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     static const hp1_set_t *ws0 = 0;
     if (!ws || ws != ws0) hp1_dis = 0;   /* mode / preset / lever change => retry after a disable */
     ws0 = ws;
-    const int ok = lvfix_cfg && !lvfix_ext && !lvfix_blocked && !hp1_dis && hp1_kseen == 3u;
+    const int ok = lvfix_cfg && (!lvfix_ext || hd7_hp1ok()) && !lvfix_blocked && !hp1_dis && hp1_kseen == 3u;   /* HD7: on HDMI 1080 only with lever lvfix_hd7_on 2 */
     lvfix_hp1_want = (ws && ok) ? hp1_tok(ws) : 0u;
     if (RECORDING) return;   /* the clip's set does not change during REC */
     if (!hp1_own) {
@@ -6459,10 +6583,10 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     }
     if (!lvfix_hp1_want || ws != hp1_cur) { hp1_off(); return; }   /* other preset => off; the next tick latches its set (crop_rec waits on the token) */
     if (!hp1_rb_ok()) { lvfix_hp1[12]++; hp1_dis = 1; hp1_off(); return; }   /* foreign write to (2,4) */
-    if (lv && !LV_PAUSED) hfr_hist(hp1_lcd());
-    lvfix_hp1_te2 = (hfr_hist_ok(hp1_lcd()) || (!lv && hfr_hw_have)) ? hp1_tok(hp1_cur) : 0u;   /* LV stopped (Canon menu): the window stays */
+    if (lv && !LV_PAUSED && !lvfix_ext) hfr_hist(hp1_lcd());   /* HD7: on HDMI the window belongs to the canvas (hd7_hist) */
+    lvfix_hp1_te2 = (lvfix_ext ? hd7_ready(hp1_cur) : (hfr_hist_ok(hp1_lcd()) || (!lv && hfr_hw_have))) ? hp1_tok(hp1_cur) : 0u;   /* LV stopped (Canon menu): the window stays; HDMI: (2,0) + window by hd7_tick */
     {   /* check the init only in a quiet LV x1 with the 50 fps readout (FX802: not in the x5 part of a bounce); FX812: count the reason (passive) */
-        const uint32_t why = !lv ? 30u : LV_PAUSED ? 31u : lv_dispsize != 1 ? 32u : gui_menu_shown() ? 33u : !display_is_on() ? 34u : ps.on ? 35u : 0u;
+        const uint32_t why = !lv ? 30u : LV_PAUSED ? 31u : lv_dispsize != 1 ? 32u : gui_menu_shown() ? 33u : (!display_is_on() && !lvfix_ext) ? 34u : ps.on ? 35u : 0u;
         const uint32_t r6804 = why ? 0u : (uint32_t)shamem_read(0xC0F06804u);
         if (why || r6804 != hp1_cur->r6804) { if (why) lvfix_hp1[why]++; else { lvfix_hp1[36]++; lvfix_hp1[37] = r6804; } hp1_wt = now | 1u; return; }
     }
@@ -6521,6 +6645,7 @@ static void ctl_task(void *unused)
         nat_hist_tick();   /* histogram window back when nobody holds te2 (1,4) (after FIRE te2 is restored, before C169 / FIRE preparation) */
         c169_tick(now);   /* C169: 3x3 16:9 real crop (before FIRE preparation) */
         hp1_tick(now);    /* HP1: 3x3 50 fps preview in Canon 720p (te2 (2,4) + histogram before the bounce, init check) */
+        hd7_tick(now);    /* HD7: HDMI row (2,0) in 720p HFR (aspect, placement, canvas histogram window) */
         fh_tick(now);     /* FH1: own HIV V-table for HP1 arm B (also during REC) + passive scan of Canon's 720p table */
         if (lv && !fx_pwr_ev) ctl_apply(now, since);   /* also outside 1x3 (table + arming); nothing is armed after the power switch */
         tl_sample(now);
@@ -9867,6 +9992,52 @@ static void hf2_tick(uint32_t now)
     DIAG_EV(LVFIX_EV_HF2, now);   /* HF2 diag: ring of changes of the core cropmarks rectangle (kit, log GD1) */
 }
 
+/* HD7 bands: displayed HDMI buffers of 720p (pitch 2560 B, 540 rows) keep the previous native image outside our canvas (rows 42..497 of the native 1080 x 456 @42).
+ * Base = EDMAC0 end (C0F04008 after the canvas) - canvas end, aligned 0x800 (as h4b_learn); verified = >= 2 EDMAC matches AND Canon's displayed-buffer pointer once,
+ * or 1 match of a KNOWN HDMI buffer (h8b_kn). Fill 0 (black, signed chroma) of rows [0, y) and [y + H, 540) once per buffer and canvas; before the fill 6 band
+ * pixels are sampled (Y > 24 = image there = Canon does not clear => HD7_BDIRTY, else HD7_BCLEAN). Writes only <= 1280 x 540 x 2 B from a verified base. */
+#define HD7_NB 6u
+static uint32_t hd7_ba[HD7_NB], hd7_bc[HD7_NB], hd7_bd[HD7_NB], hd7_bk[HD7_NB]; static volatile uint32_t hd7_bn = 0, hd7_eprev = 0;
+static void hd7_badd(uint32_t a, int disp)
+{
+    for (uint32_t k = 0; k < hd7_bn; k++) if (hd7_ba[k] == a) { if (disp) hd7_bd[k]++; else if (hd7_bc[k] < 1000000u) hd7_bc[k]++; return; }
+    if (disp && !h8b_kn_has(a)) return;   /* a displayed pointer alone does not create a base */
+    if (hd7_bn < HD7_NB) { hd7_ba[hd7_bn] = a; hd7_bc[hd7_bn] = disp ? 0u : 1u; hd7_bd[hd7_bn] = disp ? 1u : 0u; hd7_bk[hd7_bn] = 0u; hd7_bn++; }
+}
+static int hd7_bver(uint32_t k)
+{
+    const uint32_t a = hd7_ba[k];
+    if ((a & 0x7FFu) || a < 0x08000000u || a + HD7_W * 2u * HD7_BH > 0x20000000u) return 0;
+    return h8b_kn_has(a) ? (hd7_bc[k] >= 1u || hd7_bd[k]) : (hd7_bc[k] >= 2u && hd7_bd[k]);
+}
+static void hd7_band(void)   /* rl_task 10x/s (ho1_tick): liveness counters while (2,0) runs + black bands of our settled canvas; nothing during REC */
+{
+    if (!hd7_live()) return;
+    {   const uint32_t e = MEM(0xC0F04008u); lvfix_hd7[HD7_TK]++; if (e != hd7_eprev) { hd7_eprev = e; lvfix_hd7[HD7_EDCH]++; } }   /* EDMAC0 (canvas) changes = HDMI image live */
+    if (!hd7_own || hd7_pend || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1) return;
+    const uint32_t H = hd7_h(hd7_vin), y0 = (HD7_BH - H) / 2u, g = ((H - 1u) << 16) | (2u * HD7_W);
+    if ((uint32_t)shamem_read(0xC0F04010u) != g || (uint32_t)MEM(hd7_rw() + 0xE0u) != y0 || (uint32_t)MEM(hd7_rw() + 0xDCu) != 0u) {   /* our canvas runs, centred */
+        for (uint32_t k = 0; k < hd7_bn; k++) hd7_bk[k] = 0u;   /* another canvas ran (native / restart) => it may have drawn into the bands => fill again */
+        return;
+    }
+    {   const uint32_t e = MEM(0xC0F04008u) & ~0x40000000u, end = (y0 + H) * 2u * HD7_W;   /* x 0, W 1280 => end of the last canvas row */
+        if (e > end && !((e - end) & 0x7FFu)) hd7_badd(e - end, 0); }
+    {   const uint32_t bd = ho1_disp(0x24758u + 4u); lvfix_hd7[HD7_DISP] = bd; if ((bd & 0x40000000u) && !(bd & 0x7FFu)) hd7_badd(bd & ~0x40000000u, 1); }
+    uint32_t nv = 0, nf = 0;
+    for (uint32_t k = 0; k < hd7_bn; k++) {
+        if (!hd7_bver(k)) continue;
+        nv++; if (!lvfix_hd7[HD7_BASE0]) lvfix_hd7[HD7_BASE0] = hd7_ba[k];
+        if (hd7_bk[k] == g || nf >= 2u) continue;   /* filled for this canvas / <= 2 buffers per tick */
+        const uint32_t b = hd7_ba[k] | 0x40000000u, ya = y0 / 2u, yb = (y0 + H + HD7_BH) / 2u;
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < 3u; i++) { const uint32_t x = 160u + 480u * i;   /* Y = odd byte of UYVY */
+            n += *(volatile uint8_t *)(b + (ya * HD7_W + x) * 2u + 1u) > 24u; n += *(volatile uint8_t *)(b + (yb * HD7_W + x) * 2u + 1u) > 24u; }
+        lvfix_hd7[n ? HD7_BDIRTY : HD7_BCLEAN]++;
+        h8b_fill((uint32_t *)b, y0 * HD7_W / 2u, 0u); h8b_fill((uint32_t *)(b + (y0 + H) * 2u * HD7_W), (HD7_BH - y0 - H) * HD7_W / 2u, 0u);
+        hd7_bk[k] = g; lvfix_hd7[HD7_BFILL]++; nf++;
+    }
+    lvfix_hd7[HD7_BN] = hd7_bn; lvfix_hd7[HD7_BVER] = nv;
+}
 static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
 {
     h2_tick();  /* Crop mood choice -> HDMI preview (before ho_upd: lvfix_ext13 from the adopted choice) */
@@ -9877,6 +10048,7 @@ static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
     h2y_tick();   /* HDMI canvas centring (y only after cmd2 with the H2 ratios) */
     hv8_tick();   /* Fill input shift by gate */
     h2b_tick();   /* HDMI black bands (H2) */
+    hd7_band();   /* HD7: 720p HFR HDMI canvas - liveness + black bands */
     hf1_tick();   /* ML os across the full HDMI screen while an HV3 set is valid */
     hf2_tick(now);   /* HF2 diag: changes of the core cropmarks rectangle (log GD1) */
     DIAG_EV(LVFIX_EV_HD1, now);   /* HDMI1/HDMI2 recon (kit) */
