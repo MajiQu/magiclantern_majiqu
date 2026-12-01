@@ -121,7 +121,7 @@ struct lv_geo {
     int gal_any;                                       /* 1 = gallery cold start with any clip (gal_fit) */
     const char *no_clip;                               /* message: no playable clip */
 };
-static const struct lv_geo lg_13, lg_nat, lg_x5;   /* lg_x5 = 1x1 playback (a1 path) */
+static const struct lv_geo lg_13, lg_nat, lg_x5, lg_720;   /* lg_x5 = 1x1 playback (a1 path); lg_720 = Canon 720p (PL720) */
 static const struct lv_geo * volatile lg = &lg_13;
 #define pl_nat (lg->kind == LVM_NAT)
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
@@ -606,7 +606,18 @@ static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE :
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
 extern int __attribute__((weak)) crop_mood_og(int cfg);   /* crop_rec: 1 / 2 = LV runs in Crop mood 5.8K / 5.7K 1.53 (the player does not play in it) */
 static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in LV 5.8K / 5.7K 1.53 (Crop mood OG), see pl_ready */
-static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode */
+/* PL720 (02.12.2026, memory research_2026_12_02_prehravac_720p): player in Canon 720p (Movie rec. size 1280x720 50/60). The session plays INSIDE the
+ * running 720p LV (native 720p or a 3x3 HFR preset 45 / 48 / 50 / 59.94 with the HP1 preview) through the native HW path (kind LVM_NAT, lvfix hg_nat:
+ * IN-A = shadow + 3 rows, RD H + 62 rows; lvfix PL720 adds the 720p STOP / START lists and Pause/Resume instead of the zoom bounce). No LV mode switch
+ * in 720p (crop_mood_play would land in native 720p, the player waited 12 s and cancelled). Lever lvplay_pl720 (.data, 0 = old behaviour: in 720p the
+ * player does not start, PLAY opens the Canon viewer); lvtest part 24 arms it with a readback. lvplay_pl7[]: [0] 720p sessions [1] 720p geometry
+ * entered (lvfix nat_enter) [2] clips refused in 720p (need 1080p) [3] gallery requests refused in 720p. */
+volatile int __attribute__((used, section(".data"))) lvplay_pl720 = 0;
+volatile uint32_t lvplay_pl7[4];
+static int pl7_on(void) { return lvplay_pl720 && video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p with the lever */
+static int pl7_r6804_ok(uint32_t r) { return r == 0x02B6011Bu || r == 0x0456011Bu || r == 0x0438011Bu || r == 0x03DE011Bu || r == 0x0343011Bu; }   /* native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
+#define PL7_GAL_TXT "gallery: needs Movie rec. size 1920x1080"
+static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
 /* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
  * cropped (nothing outside the band is visible); the gallery and 3:2 clips would be cut => switch to native 3:2 (crop_mood_play 2:
  * the override turns the 16:9 crop off, crop_rec restarts) and return afterwards (crop_rec query crop_mood_c169). */
@@ -635,7 +646,7 @@ static void pl_g13_miss(const char *kde, int g, int lv)
     pl_g13_bad++;
     SP(9, kde, lv, g, pl_g13_bad, PL_G13_MAX, pl_g13_bad >= PL_G13_MAX ? " => 2.39/2.35 stays in 2.46 until off" : "");
 }
-static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())
+static int pl_xm_can(int k) { return !pl7_on() && &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())
                                      || ((k & 0xFFFF) == 1 && ((k >> 16) == 1 || (k >> 16) == 2) && fire_cfg() && pl_g13_ok())); }   /* 3 = 1x3 16:9; 4 | preset << 16 = 1x1; 1 | g << 16 = 1x3 with the clip geometry */
 /* lvfix draws the LCD by the crop_rec ratio (crop_rec_ratio): 16:9 = crop 278/1360 + H 9/17, V 3/17 => 720x399; others
  * (2.46/2.39/2.35) = whole input => 714x283. EEKO takes te2 only at the LCD path init => a clip of another class = session restart
@@ -1020,7 +1031,8 @@ static int pl_load(int c)
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(m) && pl_xm_can(2)) {   /* 16:9 crop: 16:9 clip without crop */
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(14, m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
-    if (!pl_fmt_ok(m)) { if (pl_af(m)) PL_MSG("%s: 5.7K 1.53 clip - plays in 1080p LiveView only", pl_base(m->path));   /* only reached when switching to native mode is not possible */
+    if (!pl_fmt_ok(m)) { if (lg == &lg_720) { lvplay_pl7[2]++; PL_MSG("%s: needs Movie rec. size 1920x1080", pl_base(m->path)); }   /* PL720: 1x3 / 1x1 / 5.7K / 5.8K clips */
+        else if (pl_af(m)) PL_MSG("%s: 5.7K 1.53 clip - plays in 1080p LiveView only", pl_base(m->path));   /* only reached when switching to native mode is not possible */
         else if (pl_fullres(m)) PL_MSG("%s: %dx%d - playback not supported yet", pl_base(m->path), m->xr, m->yr);   /* 5.7K 1.53 plays (native mode), only 5.8K gets here */
         else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
             else if (pl_x5_why == 3) PL_MSG("%s: %dx%d - set Crop mood to this size (now %dx%d)", pl_base(m->path), m->xr, m->yr, &mlvl_rx ? mlvl_rx : 0, &mlvl_ry ? mlvl_ry : 0);
@@ -1817,6 +1829,21 @@ static const struct lv_geo lg_nat = {
     .kind = LVM_NAT, .name = "1080p", .r6804 = LVFIX_R6804_NAT, .fits = lg_nat_fits, .doff = pl_nat_doff,
     .cell = gal_nat_cell, .clear = gal_nat_clear, .wipe = gal_nat_clear, .enter = lg_nat_enter,
     .border = 4, .resample = 1, .fire_pools = 0, .calib = 0, .thm_on_play = 0, .gal_any = 1, .no_clip = "no playable 1080p clip" };
+/* PL720: Canon 720p session (see pl7_on). Same slot placement as native (clip at cy + 1 rows, cx); the LCD shows what the live preview shows of that RAW
+ * (HP1: top 80-89 % of an HFR recording in square pixels). Only clips with the x1 RAW width (2080, not tall) fit; no gallery (its layout is the full 1080p LCD). */
+static int lg_720_enter(void)
+{
+    char msg[64]; msg[0] = 0;
+    if (!lf->nat_enter(msg, sizeof(msg))) { PL_MSG("%s", msg); return 0; }   /* lvfix: IN-A shadow (720p H range) + pyramid sets */
+    lvplay_pl7[1]++;
+    { char t[64]; snprintf(t, sizeof(t), "PL720 720p session: IN-A H %d, 6804 %x", (int)lf->nat_H(), (unsigned)shamem_read(0xC0F06804u)); pl_wlog(t); }
+    return 1;
+}
+static int lg_720_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) && (!pl_inf.rw || pl_inf.rw == 2080u); }   /* x1 RAW (1x1 clips have RAW >= 3000 px) */
+static const struct lv_geo lg_720 = {
+    .kind = LVM_NAT, .name = "720p", .r6804 = 0, .fits = lg_720_fits, .doff = pl_nat_doff,
+    .cell = gal_nat_cell, .clear = gal_nat_clear, .wipe = gal_nat_clear, .enter = lg_720_enter,
+    .border = 4, .resample = 1, .fire_pools = 0, .calib = 0, .thm_on_play = 0, .gal_any = 0, .no_clip = "no 720p clip - others need 1920x1080" };
 /* 1x1 playback: a 1x1 clip plays inside the RUNNING 1x1 Full preview (lvfix a1 path, the 1x1 Full presets such as 2K / 3.5K).
  * The slot is a replica of the live RAW buffer: RAW pitch (x5_geo o[0]); RAW row 0 = ps.show = slot + o[3] rows (RD a1 also
  * reads above it, r0 < 0); the clip image sits at cropPos (cx/8*14 B, cy rows) = exactly where mlv_lite compressed it
@@ -2185,7 +2212,7 @@ static void pl_session(void)
     }
     for (int k = 0; k < PR_NB; k++) pr_ring[k] = 0;   /* no stale pointers (1x1 has only 2 slots) */
     pl_af_ses = 0; pl_og_ses = 0; pl_rb_rows = 0; pl_nsb = PL_NSB;
-    if (!x5 && !pl_gal_start && pl_nat && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* 5.7K 1.53 / 5.8K: the clip the session starts with sizes the slot BEFORE allocation */
+    if (!x5 && !pl_gal_start && pl_nat && lg != &lg_720 && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* 5.7K 1.53 / 5.8K: the clip the session starts with sizes the slot BEFORE allocation */
         uint8_t *hb = malloc(8192u + 64u);
         if (hb) {
             sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)hb + 63u) & ~63u) | 0x40000000u);   /* same as in pl_step */
@@ -2252,6 +2279,7 @@ static void pl_session(void)
     PL_TA("mode");   /* timing mark */
     uint32_t fsz0 = 0; int pl_badclip = -1, nowarm = 0;
     if (x5 && pl_gal_start) { pl_gal_start = 0; SP(70); }
+    if (lg == &lg_720 && pl_gal_start) { pl_gal_start = 0; lvplay_pl7[3]++; PL_MSG(PL7_GAL_TXT); }   /* PL720: no gallery in 720p => play the selected clip */
     if (!pl_gal_start) {
         if (!pl_load(pl_menu_sel)) {   /* the selected one fails => first playable one */
             int c = -1; for (int i = 0; i < ser_nmlv && c < 0; i++) if (i != pl_menu_sel && pl_load(i)) c = i;
@@ -2260,6 +2288,7 @@ static void pl_session(void)
         snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
         if ((big || rr != 1) && x5) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* 1x1: no gallery */
+        if ((big || rr != 1) && lg == &lg_720) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* PL720: no gallery */
         if (big || rr != 1) {   /* broken clip => open the gallery (cursor on it, can be deleted) instead of quitting the player */
             pl_badclip = pl_cur_clip;
             SP(72, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr);
@@ -2763,13 +2792,19 @@ static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with
      * => descriptor lg_nat in x5 => "START native 1080p" => RAW could not be switched off (ch4 kept running) => "cannot stop
      * RAW video". The working flow waits here with "1x1: waiting for preview (Full)" ~1 s until "START 1x1 (a1)". So the
      * take-over is limited to the idle state (no request, no switch in progress). */
-    if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }
+    if (!pl7_on() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }   /* PL720: x5 zoom in 720p is not a 1x1 mode */
     /* By design PLAY opens our player in all modes, also in Crop mood 5.8K / 5.7K 1.53 LV (crop_mood_og(0) != 0), where
      * neither FIRE nor our develop runs => below it would say "needs 1x3 or 1080p LiveView" and the key fell through to Canon.
      * Switching away from OG is already available: the session (rl_task, pl_xm) takes the clip's target (1x3 / 3x3 / 1x1
      * preset; a 5.8K / 5.7K 1.53 clip => 3x3 + message) and at the end the crop_mood_play query returns cm_ogc (back to
      * 5.8K). So, as above, only take the key - no request or switch here (GUI hook, must not block). */
-    if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
+    if (!pl7_on() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
+    if (pl7_on()) {   /* PL720: play inside the running 720p LV, LCD only (HDMI in 720p = Canon preview geometry, not verified) */
+        const char *w7 = pl_ext() ? "HDMI: 720p player is LCD only" : !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
+                         gui_menu_shown() ? "menu open" : !pl7_r6804_ok(r6804) ? "720p: unknown LiveView mode" : 0;
+        if (w7) snprintf(pl_why, sizeof(pl_why), "%s [720p 6804 %x d%d]", w7, (unsigned)r6804, (int)lv_dispsize); else pl_why[0] = 0;
+        return w7 == 0;
+    }
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : (lv_dispsize == 5 && !gui_menu_shown()) ? "1x1: waiting for preview (Full)" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                     gui_menu_shown() ? "menu open" :
                     !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? (pl_ext() && !(&lvfix_h2 && lvfix_h2) ? "HDMI preview Native: use Same as LCD / Fill width" : "1x3 LV fix is OFF") : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* native 1080p; 1x3 on HDMI only with the H2 canvas */
@@ -2945,14 +2980,14 @@ static void pl_step(uint32_t now)
     pl_gal_selm = 0; pl_del_all = 0; pl_mk_clear();
     {   const int x5 = pl_x5_live();   /* 1x1 Full preview -> lg_x5; reserve a1 BEFORE pl_on (otherwise ps.on stops it, reason 32) */
         if (x5 && !lf->x5_attach(2)) { ok_since = 0; return; }   /* a1 not running right now -> next tick */
-        pl_set_lg(x5 ? &lg_x5 : fire_on() ? &lg_13 : &lg_nat); }   /* session mode descriptor: 1x1 (a1), 1x3 FIRE or native (the gallery works in native too) */
+        pl_set_lg(x5 ? &lg_x5 : fire_on() ? &lg_13 : pl7_on() ? &lg_720 : &lg_nat); if (lg == &lg_720) lvplay_pl7[0]++; }   /* session mode descriptor: 1x1 (a1), 1x3 FIRE or native (the gallery works in native too) */
     pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0;
     pl_hd_ses = pl_ext() ? 1 : 0;   /* session output: external (HDMI) or LCD */
     pl_w169s = (PH_HD() && lg == &lg_nat && &lvfix_c169h) ? (int)lvfix_c169h : 0;   /* 16:9 gallery / OSD layout for the whole session */
     if (!xs_on && !pl_xs_style) { xs_start("Opening player"); ov1_n++; }   /* a session started straight from LV (no mode switch) also runs under the protected Loading cover, like after a switch
                                                                * (clrscr / NotifyBox / bmp_off / enable patches, watchdog, hand-over before the stream, held until the reveal). A plain
                                                                * bmp_fill every 500 ms without the patches let live LV show through under the text while RAW was off / in GUI mode 86. */
-    pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nat 1080p" : pl_gal_start ? "START gallery" : "START");
+    pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : lg == &lg_720 ? "START 720p (PL720)" : pl_nat ? "START nat 1080p" : pl_gal_start ? "START gallery" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop */
         /* task table full -> the session did not start; restore the state like a cancel before start (as above: pl_xm_restore / xs_stop) */
@@ -3543,7 +3578,8 @@ static unsigned int pl_keypress(unsigned int key)
         if (c >= n) c = n - 1;
         pl_gal_sel = c; return 0;
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
+    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (lg == &lg_720) { lvplay_pl7[3]++; PL_MSG(PL7_GAL_TXT); return 0; }   /* PL720 */
+        if (gal_full && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* 1x1 session: gallery -> 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery only in 2.46 (also from the cropped 1x3 modes) */
         if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in native 3:2 (cut off in the 16:9 crop); on HDMI the gallery fits in the band */
@@ -3602,6 +3638,7 @@ static void tmenu_clip_sel(int delta)
 static void tmenu_gallery(void)
 {
     if (pl_on || !lf) return;
+    if (pl7_on()) { lvplay_pl7[3]++; snprintf(pl_stat, sizeof(pl_stat), "%s", PL7_GAL_TXT); return; }   /* PL720 */
     if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(gal_full ? 2 : 1)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
     pl_gal_start = 1; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
@@ -3610,7 +3647,7 @@ static void tmenu_play(void)
 {
     if (pl_on) { pl_quit = 1; return; }
     if (!lf) return;
-    if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_stat, sizeof(pl_stat), "needs 1x3 or 1080p LiveView"); return; }
+    if (!fire_on() && !pl7_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_stat, sizeof(pl_stat), "needs 1x3 or 1080p LiveView"); return; }   /* + PL720 */
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
@@ -3639,7 +3676,7 @@ static int tapi_clip(int i, struct lvplay_tclip *c)   /* header read like the mo
 static int tapi_play(int i)   /* = play from the menu with the given clip */
 {
     if (!lf || pl_on || pl_req || i < 0 || i >= ser_nmlv) { snprintf(pl_why, sizeof(pl_why), "test: busy or bad clip %d/%d", i, ser_nmlv); return 0; }
-    if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_why, sizeof(pl_why), "needs 1x3 or 1080p LiveView"); return 0; }
+    if (!fire_on() && !pl7_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_why, sizeof(pl_why), "needs 1x3 or 1080p LiveView"); return 0; }   /* + PL720 */
     pl_menu_sel = i; pl_gal_start = 0; pl_req_key = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting (test)...");
     return 1;
 }
