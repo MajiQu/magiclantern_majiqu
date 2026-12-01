@@ -1971,6 +1971,7 @@ extern volatile int __attribute__((weak)) lvfix_hdog_on;          /* lvfix HDOG:
 extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* [0] povoleno [1] odmitnuto [2] sezeni OG2 s ext. vystupem [3] snimku bezici */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;          /* lvfix: bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 Evf cesta, 4 HPD HDMI, 5 HPD AV */
 static int hdog_used = 0;
+static int hdf_a_step = -1;   /* krok s A_HDOG 0 v casti HDF (rameno A = nahled Canonu: ruzovy sum 5.8K = ocekavana mozaika MZ1 ⇒ jen INFO v tomto kroku) */
 static void hdog_restore(void)   /* konec / preruseni casti ⇒ paka na vychozi 0 (plati hned: og2_tick sezeni na HDMI ukonci) */
 {
     if (!hdog_used) return;
@@ -2868,7 +2869,7 @@ static void act_run(uint32_t now)
         const int g0 = &lvfix_hdog_on ? lvfix_hdog_on : -1;
         if (&lvfix_hdog_on) lvfix_hdog_on = (int)a->c;
         const int g1 = &lvfix_hdog_on ? lvfix_hdog_on : -1;
-        hdog_used = 1;
+        hdog_used = 1; hdf_a_step = (a->c == 0 && t2_run == T2P_HDF) ? step_i : -1;
         t0_log("   HDOG paka lvfix_hdog_on: %d -> %d (chci %d, rameno %s)%s\n", g0, g1, (int)a->c, a->c ? "B" : "A", g1 == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 5 konverzi = 5 argumentu */
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
@@ -3782,7 +3783,8 @@ static void t0_tick(uint32_t now)
             mz_t mz = { 0, 0, 0, 0, -1 }; int mv = 0; const char *mzs = "M";   /* MZ1: mozaika na snimku M (konec okna) a L (po rozjezdu / 1. magenta vzorek) */
             if (have) { mz_calc(snap[2], &mz); mv = mz_v(&mz); }
             if (snap_have[1]) { static mz_t z1; mz_calc(snap[1], &z1); const int v1 = mz_v(&z1); if (v1 > mv || (!have && v1 >= mv)) { mv = v1; mz = z1; mzs = "L"; } }
-            if (mv == 2) { step_bad2 |= F2_MOSAIC; ag_mz++; ag_mzs = (uint32_t)step_no(); } else if (mv == 1) ag_mg++;
+            if (mv == 2 && sc == 2 && t2_run == T2P_HDF && hdf_a_step == step_i) { mv = 1; ag_mg++; }   /* HDF rameno A: mozaika = nahled Canonu (dnesni stav) ⇒ INFO */
+            else if (mv == 2) { step_bad2 |= F2_MOSAIC; ag_mz++; ag_mzs = (uint32_t)step_no(); } else if (mv == 1) ag_mg++;
             if (x720 || mv || lw_mg)
                 t0_log("   mozaika LCD (MZ1, snimek %s): magenta bloku %d, radku %d, sev %d promile (r %d), aktivni radku %d | vzorku LCD s magentou %d z %d (max bodu %d, 1. za %d ms) ⇒ %s\n",
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
