@@ -3661,12 +3661,21 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
                                       * [E research_2026_11_30_hp1_p5 D1]; native 720p = 0x02CF04FF (also when EEKO reads +0x0C = 720, p5 = 1 [M FX802-FX810]) */
 #define HP1_VN     27u             /* te2 (2,4) V fraction with the decimation: 480 x 27/40 = 324 LCD rows (histogram window follows HP1_LCD) */
 #define HP1_VD     40u
+#define HP1_RB_VD  80u             /* R-B (FX820): V without the /2 decimation (te2 +0x34 = 0): 960 x 27/80 = 324 LCD rows. The /2 V decimation has a line memory
+                                    * of 1024 input px: at width 1280 the right part (from LCD x 576 = 1024 x 9/16) gets no previous row => gain 1/2 band
+                                    * [M FX817/818 snapshots; FX31/32 edge 1024 px; R: Canon decimates only at W <= 960] (RB_EMULACE_te2_pravy_pruh.md) */
+#define HP1_RB_SIG 0x03BF04FFu     /* C0F11590 with R-B [E FUN_01e17834 0 asserts: 11308 00091B50 (measured FX802), 11314 03BF02CF, 118B0 014302CF unchanged] */
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
 #define HP1_F2V    212u            /* FACE2 V denominator (+0x28, ROM 160) */
 #define HP1_F2N    142u            /* FACE2 V numerator (+0x2C, ROM 143). EEKO FUN_01e04b94: rows = num * (DEV - 1) / den, FaceYuv = /2 [R];
                                     * [M] 642 143/160 -> 286, 913 143/228 -> 286, 856 143/214 -> 285 (FX815 11410 0x011C01AB) => 856: 855 * 142 / 212 = 572 -> 286 */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
 volatile int __attribute__((used, section(".data"))) lvfix_hp1_on = 0;   /* lever (lvtest part 24 arms it), not saved */
+volatile int __attribute__((used, section(".data"))) lvfix_hp1_rb = 0;   /* lever R-B (FX820): HP1 te2 without the V /2 decimation; latched at hp1_on (lvtest: 2nd arm B) */
+static uint32_t hp1_rbl = 0;   /* R-B latched for the current te2 ownership (te2 writes, read-back and the init signature stay coherent) */
+static inline uint32_t hp1_vdec(void) { return hp1_rbl ? 0u : 1u; }
+static inline uint32_t hp1_vd(void) { return hp1_rbl ? HP1_RB_VD : HP1_VD; }
+static inline uint32_t hp1_sig(void) { return hp1_rbl ? HP1_RB_SIG : HP1_SIG; }
 volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): C wanted / C prepared (te2 + histogram window), 0 = native */
 /* export (lvtest log): [0] SSLT key seen [1] SSLT shadow [2] slot key seen [3] slot written [4] slot read-back OK [5] lists with a key [6] list values
  * written in place [7] ROM list too long [8] ROM lists copied [9] EngDrvOut written [10] te2 on [11] te2 back [12] te2 key miss / foreign write
@@ -6256,8 +6265,8 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
 /* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
  * (+08, +0C), the /2 decimation +34 and the V fraction change (FX811 +0C, FX812 +34 and 27/40, see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
 static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
-static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x0Cu) == HP1_C && (uint32_t)MEM(rw + 0x34u) == 1u
-                                && (uint32_t)MEM(rw + 0x40u) == HP1_VN && (uint32_t)MEM(rw + 0x44u) == HP1_VD; }
+static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == HP1_C && (uint32_t)MEM(rw + 0x0Cu) == HP1_C && (uint32_t)MEM(rw + 0x34u) == hp1_vdec()
+                                && (uint32_t)MEM(rw + 0x40u) == HP1_VN && (uint32_t)MEM(rw + 0x44u) == hp1_vd(); }
 static void hp1_off(void)
 {
     const uint32_t rw = hp1_rw();
@@ -6278,7 +6287,8 @@ static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80
      * FX810: R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect [M FX811 p5 1, 11590 040004FF].
      * FX812 (D1, research_2026_11_30_hp1_p5): no Canon te2 row has an LCD input above 852 rows without the /2 decimation (+0x34 = 1; 1274 and 1080 rows: +34 1,
      * V >= 0.561) [R te2 ROM 35 rows] => the same pattern: C rows /2 x 27/40 (FX815: 960 /2 = 480 x 27/40 = 324; FX811 sent 1025 rows undecimated x 0.3375: LCD no frame [M]). */
-    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x34u, 1u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD);
+    hp1_rbl = lvfix_hp1_rb ? 1u : 0u; lvfix_hp1[42] = hp1_rbl | 0x100u;   /* R-B latched (0x100 = latched at least once) */
+    te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x34u, hp1_vdec()); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, hp1_vd());
     if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
     hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[3]; lvfix_hp1[10]++;
     return 1;
@@ -6310,7 +6320,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
         return;
     }
     const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u);
-    if ((uint32_t)shamem_read(0xC0F08184u) == HP1_P84 && sg == HP1_SIG) {   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
+    if ((uint32_t)shamem_read(0xC0F08184u) == HP1_P84 && sg == hp1_sig()) {   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
                                                                              * = LCD 243 rows < histogram window 344 = LCD hang [M FX802] => native from the next init) */
         if (!hp1_app) {
             hp1_app = 1; lvfix_hp1[13]++; lvfix_hp1[15] = sg;
