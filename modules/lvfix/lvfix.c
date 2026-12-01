@@ -3854,16 +3854,104 @@ static int fh_isstop(uint32_t a)   /* rov_hook_b: 720p STOP list (exact address,
     if (b[0] != 0xC0F37450u || b[1] != 0x80000000u || b[14] != 0xC0F08180u || b[15] != 0x80000000u) return 0;
     lvfix_fh[FH_STOPC]++; return 1;
 }
+/* === RS0 (FX827, 01.12.2026): passive "lock" detector for HP1 arm B — memory research_2026_12_01_nahled_artefakty_pred_FIRE/RS1_2cyklus_po_zapnuti.md §6 ===
+ * FX826 B1 [M]: from the LV restart that armed HP1 B (with the test's Canon path log) ch 0x18 ended at 56 rows (0x380) in ~50 % of the 720p STOPs
+ * ("lock": ML slurp S 25-27 / R 932-934 rows, REC inherits it) until the next LV restart; 1/3 arm restarts (all with the path log), 0/12 restarts after REC.
+ * Measured only: at a 720p STOP with our F-H table in use (fh_stop, n != 0) one bit "ch 0x18 ended at 48..64 rows" (offset 0x300..0x400) into a ring of
+ * the last 64 such STOPs; lock on at >= 16/64 (25 %), off at <= 3/64 (< 5 %). LV restart = gap between 720p STOPs > 120 ms (Pause / Resume, REC end,
+ * mode switch) = new epoch: a lock still on is closed as "ended by restart", the ring starts empty. Event stamps (ms): LV restart (gap), Canon path log
+ * on / off (lvtest diag taps dh_engio / dh_rov), REC start / stop (RECORDING at the STOP), arm B on / off (lvfix_hp1_on), lock on / off.
+ * Read only (the EDMAC end fh_stop already reads), no HW write, no lever; fh_stop runs only from rov_hook (returns after the power switch).
+ * Export lvfix_rs0[] for lvtest (lvtest writes only [RS_TAG] = "the next LV restart switches the HP1 arm"; lvfix clears it at that restart):
+ * [0] classified STOPs (F-H table in use) since power-on [1] lock-like of them [2] lock-like in the ring now (0..64) [3] lock now [4] onsets
+ * [5] ends by share [6] ends by LV restart [7]/[8] ms of the last onset / end [9] last other event before the last onset: type | ms before << 8
+ * [10] LV restarts (epochs) [11] ms of the epoch start [12] path log on at that restart [13]/[14] classified / lock-like in this epoch [15] max ring
+ * count in this epoch [16] this epoch had an onset [17] REC at the last STOP [18]/[19] classified / lock-like in the current or last REC [20]/[21] lock
+ * at its start / stop [22] arm-B windows (lvfix_hp1_on 0 -> 1 at a STOP) [23] ms of the window start, in the window: [24]/[25] classified / lock-like
+ * [26] LV restarts [27] of them with the path log [28] epochs with an onset [29] of them with the path log [30] max ring count; [31] path log at the
+ * last STOP [32] lvfix_hp1_on at the last STOP [33] last lock-like offset (B) [34]/[35] last other event type / ms [36] tag request (lvtest) [37] tag
+ * of this epoch [38..41] epochs with the table per cell tag * 2 + path log [42..45] of them with an onset (both without the epochs right after a lock
+ * closed by restart) [46] events written [47] epochs with the table right after a lock closed by restart [48] of them with an onset (= the lock survived
+ * the restart) [49] the current epoch follows a lock closed by restart; then RS_EVQ events
+ * x 3 words: ms, type | B << 8 | path log << 9 | REC << 10 | lock << 11 | ring count << 16, aux (restart: gap ms; onset: ms since the epoch start;
+ * end: lock duration ms; REC stop: lock-like << 16 | classified in the REC). */
+#define RS_LO   0x300u    /* 48 rows x 16 B (lock 0x380 = 56 rows [M FX826]; structural lock before F2 0x390 = 57) */
+#define RS_HI   0x400u    /* 64 rows */
+#define RS_ONC  16u       /* lock on: >= 16 of 64 (25 %) */
+#define RS_OFFC 3u        /* lock off: <= 3 of 64 (< 5 %) */
+#define RS_GAPU 120000u   /* LV restart: gap between 720p STOPs > 120 ms (50 fps = 20 ms) */
+#define RS_EVQ  32u
+enum { RS_N = 0, RS_HIT, RS_CNT, RS_ON, RS_ONN, RS_OFFN, RS_OFFR, RS_TON, RS_TOFF, RS_ONEV,      /* 0..9 */
+       RS_EP, RS_TEP, RS_EPPL, RS_EPN, RS_EPHIT, RS_EPMAX, RS_EPLK, RS_REC, RS_RN, RS_RHIT,        /* 10..19 */
+       RS_RON0, RS_RONX, RS_BWIN, RS_BT0, RS_BN, RS_BHIT, RS_BEP, RS_BEPPL, RS_BLK, RS_BLKPL,      /* 20..29 */
+       RS_BMAX, RS_PL, RS_HP1, RS_LOFF, RS_LEV, RS_TLEV, RS_TAG, RS_EPTAG, RS_CE, RS_CL = RS_CE + 4, /* 30..38, 42 */
+       RS_EVN = RS_CL + 4, RS_INHN, RS_INHLK, RS_EPINH, RS_HDR };                                    /* 46..49, 50 */
+enum { RS_E_RST = 1, RS_E_PLON, RS_E_PLOFF, RS_E_RECON, RS_E_RECOFF, RS_E_ON, RS_E_OFF, RS_E_OFFR, RS_E_BON, RS_E_BOFF };
+volatile uint32_t lvfix_rs0[RS_HDR + 3u * RS_EVQ];   /* lvtest declares the same size */
+static uint64_t rs_ring = 0;   /* last 64 classified STOPs of this epoch (bit 0 = newest, 1 = lock-like) */
+static uint32_t rs_tl = 0;     /* us clock of the previous 720p STOP (0 = none yet) */
+static void rs_ev(uint32_t ty, uint32_t ms, uint32_t aux)   /* event stamp with the state after the change */
+{
+    volatile uint32_t *const r = lvfix_rs0, *const e = &lvfix_rs0[RS_HDR + 3u * (r[RS_EVN] % RS_EVQ)];
+    e[0] = ms; e[1] = ty | (r[RS_HP1] << 8) | (r[RS_PL] << 9) | (r[RS_REC] << 10) | (r[RS_ON] << 11) | (r[RS_CNT] << 16); e[2] = aux;
+    r[RS_EVN]++;
+    if (ty < RS_E_ON || ty > RS_E_OFFR) { r[RS_LEV] = ty; r[RS_TLEV] = ms; }
+}
+static void __attribute__((noinline)) rs_stop(uint32_t tu, uint32_t cls, uint32_t o)   /* fh_stop: cls 0 = no F-H table this frame, 1 = table, 2 = table + ch 0x18 ended at 48..64 rows */
+{
+    volatile uint32_t *const r = lvfix_rs0;
+    const uint32_t pl = (dh_engio || dh_rov) ? 1u : 0u, rec = RECORDING ? 1u : 0u, b = lvfix_hp1_on ? 1u : 0u, pl0 = r[RS_PL], tl = rs_tl;
+    rs_tl = tu;
+    if (b != r[RS_HP1]) { const uint32_t ms = (uint32_t)get_ms_clock(); r[RS_HP1] = b;
+        if (b) { r[RS_BWIN]++; r[RS_BT0] = ms; r[RS_BN] = r[RS_BHIT] = r[RS_BEP] = r[RS_BEPPL] = r[RS_BLK] = r[RS_BLKPL] = r[RS_BMAX] = 0; }
+        rs_ev(b ? RS_E_BON : RS_E_BOFF, ms, r[RS_BLK]); }
+    if (pl != pl0) { r[RS_PL] = pl; rs_ev(pl ? RS_E_PLON : RS_E_PLOFF, (uint32_t)get_ms_clock(), 0); }
+    if (rec != r[RS_REC]) { r[RS_REC] = rec;
+        if (rec) { r[RS_RN] = r[RS_RHIT] = 0; r[RS_RON0] = r[RS_ON]; } else r[RS_RONX] = r[RS_ON];
+        rs_ev(rec ? RS_E_RECON : RS_E_RECOFF, (uint32_t)get_ms_clock(), rec ? 0u : (r[RS_RHIT] << 16) | (r[RS_RN] & 0xFFFFu)); }
+    if (tl && tu - tl > RS_GAPU) {   /* LV restart: close the epoch */
+        const uint32_t ms = (uint32_t)get_ms_clock(), gap = (tu - tl) / 1000u;
+        r[RS_EPINH] = r[RS_ON];   /* the new epoch follows a lock closed by this restart (survival test, not a 2x2 cell) */
+        if (r[RS_ON]) { r[RS_ON] = 0; r[RS_OFFR]++; r[RS_TOFF] = ms - gap; rs_ev(RS_E_OFFR, ms - gap, ms - gap - r[RS_TON]); }
+        rs_ring = 0; r[RS_CNT] = 0; r[RS_EP]++; r[RS_TEP] = ms; r[RS_EPPL] = pl | pl0; r[RS_EPTAG] = r[RS_TAG] ? 1u : 0u; r[RS_TAG] = 0;
+        r[RS_EPN] = r[RS_EPHIT] = r[RS_EPMAX] = r[RS_EPLK] = 0;
+        if (b) { r[RS_BEP]++; if (pl | pl0) r[RS_BEPPL]++; }
+        rs_ev(RS_E_RST, ms, gap);
+    }
+    if (!cls) return;
+    const uint32_t h = cls == 2u ? 1u : 0u, c = r[RS_CNT] + h - (uint32_t)(rs_ring >> 63), k = 2u * r[RS_EPTAG] + r[RS_EPPL];
+    rs_ring = (rs_ring << 1) | h; r[RS_CNT] = c;
+    r[RS_N]++; if (++r[RS_EPN] == 1u) r[r[RS_EPINH] ? RS_INHN : RS_CE + k]++;
+    if (b) r[RS_BN]++;
+    if (rec) r[RS_RN]++;
+    if (h) { r[RS_HIT]++; r[RS_EPHIT]++; r[RS_LOFF] = o; if (b) r[RS_BHIT]++; if (rec) r[RS_RHIT]++; }
+    if (c > r[RS_EPMAX]) r[RS_EPMAX] = c;
+    if (b && c > r[RS_BMAX]) r[RS_BMAX] = c;
+    if (!r[RS_ON] && c >= RS_ONC) {
+        const uint32_t ms = (uint32_t)get_ms_clock();
+        r[RS_ON] = 1; r[RS_ONN]++; r[RS_TON] = ms; r[RS_ONEV] = r[RS_LEV] | ((ms - r[RS_TLEV]) << 8);
+        if (!r[RS_EPLK]) { r[RS_EPLK] = 1; r[r[RS_EPINH] ? RS_INHLK : RS_CL + k]++; if (b) { r[RS_BLK]++; if (r[RS_EPPL]) r[RS_BLKPL]++; } }
+        rs_ev(RS_E_ON, ms, ms - r[RS_TEP]);
+    } else if (r[RS_ON] && c <= RS_OFFC) {
+        const uint32_t ms = (uint32_t)get_ms_clock();
+        r[RS_ON] = 0; r[RS_OFFN]++; r[RS_TOFF] = ms;
+        rs_ev(RS_E_OFF, ms, ms - r[RS_TON]);
+    }
+}
 static void __attribute__((noinline)) fh_stop(void)   /* recon R5 at the 720p STOP list (before it is written): where ch 0x18 and ch 4 ended in this frame */
 {
-    tim_ts = (uint32_t)get_us_clock() | 1u; lvfix_tim[1]++;   /* TIM (FX822): time of this 720p STOP for the next ML slurp */
+    const uint32_t tu = (uint32_t)get_us_clock() | 1u;
+    tim_ts = tu; lvfix_tim[1]++;   /* TIM (FX822): time of this 720p STOP for the next ML slurp */
     lvfix_fh[FH_STOPN]++;
     const uint32_t t = fh_curad, n = fh_curn; fh_curad = 0;
+    uint32_t rs_c = 0, rs_o = 0;   /* RS0 (FX827): class of this STOP for the lock detector */
     if (t) {
         const uint32_t o = (MEM(0xC0F26808u) & 0x1FFFFFFFu) - t;   /* EDMAC is not a locked block (like a1h_endnote) */
         if (n && o == n * 16u) lvfix_fh[FH_E964]++; else if (o == FH_N0 * 16u) lvfix_fh[FH_E692]++; else { lvfix_fh[FH_EOTH]++; lvfix_fh[FH_EOFF] = o; }   /* [19] = end of OUR table (964 / F2 932 rows) */
         lvfix_fh[FH_SZ18] = (uint32_t)shamem_read(0xC0F26810u);
+        if (n) { rs_c = (o >= RS_LO && o <= RS_HI) ? 2u : 1u; rs_o = o; }
     }
+    rs_stop(tu, rs_c, rs_o);   /* RS0 (FX827): passive lock detector (RAM only) */
     const uint32_t st = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u), xb = sz & 0xFFFFu;
     const uint32_t e = MEM(0xC0F04408u) & 0x1FFFFFFFu;
     if (!st || !xb || e < st) return;

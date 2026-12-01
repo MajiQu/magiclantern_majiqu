@@ -553,10 +553,24 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p " NM ": HP1 rameno " T " + Canon path log + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, K }, { A_CPL, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 720p " NM ": HP1 rameno " T " stav po restartu", { { A_HP1S, 0 } } }
 #define T2_V7H5(NM) T2_V7B(NM, "14 b", 0), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3), T2_V7B(NM, "9 b", 2), T2_V7B(NM, "8 b", 1)
+/* RS0 (FX827, memory research_2026_12_01_nahled_artefakty_pred_FIRE/RS1_2cyklus_po_zapnuti.md §6): FX826 B1 [M] „zamek“ (ch 0x18 pri 720p STOP na 56 r. v ~50 % STOPu,
+ * REC ho dedi) vznikl pri restartu zapnuti B S Canon path logem a skoncil az dalsim restartem LV; 1/3 restartu zapnuti (vsechny s path logem), 0/12 restartu po REC
+ * (bez path logu) ⇒ [H] H-PL: zamek zaseva testovy path log. Protokol 2x2 (restart zapnuti ramene B ano/ne × path log pri restartu ano/ne), lvfix RS0 meri pasivne:
+ * B1 = zapnuti B s path logem (jako fx826) + 4x restart LV BEZ path logu + LV 8 s pred 1. REC (kazdy je pokus o vystup ze zamku i o novy zamek bez path logu);
+ * B2 = zapnuti B BEZ path logu, 1. REC, pak path log + restart LV + LV 8 s (restart v B s path logem; 2. REC zamek zdedi). F2 v obou blocich, R-B jen v B2 (jako fx826). */
+#define T2_V7RS(NM, I) { "3x3 720p " NM ": HP1 rameno B restart LV bez path logu (Pause/Resume) + LV 8 s (" I "/4)", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+#define T2_V7HN(NM, T) \
+    { "3x3 720p " NM ": HP1 rameno " T " BEZ path logu + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p " NM ": HP1 rameno " T " stav po restartu", { { A_HP1S, 0 } } }
+#define T2_V7PL(NM) \
+    { "3x3 720p " NM ": HP1 rameno B (po 1. REC) Canon path log + restart LV (Pause/Resume) + LV 8 s", { { A_CPL, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p " NM ": HP1 rameno B stav po restartu s path logem", { { A_HP1S, 0 } } }
 #define T2_V7RH(NM, ID) \
     { "3x3 720p " NM ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    T2_V7HL(NM, ID, 0, "A (nahled Canon)"), T2_V7H5(NM), T2_V7HL(NM, ID, 1, "B (HP1)"), T2_V7H5(NM), \
-    T2_V7HL(NM, ID, 0, "A (nahled Canon)"), T2_V7H5(NM), T2_V7HL(NM, ID, 1, "B (HP1)"), T2_V7H5(NM), \
+    T2_V7HL(NM, ID, 0, "A (nahled Canon)"), T2_V7H5(NM), \
+    T2_V7HL(NM, ID, 1, "B (HP1)"), T2_V7RS(NM, "1"), T2_V7RS(NM, "2"), T2_V7RS(NM, "3"), T2_V7RS(NM, "4"), T2_V7H5(NM), \
+    T2_V7HL(NM, ID, 0, "A (nahled Canon)"), T2_V7H5(NM), \
+    T2_V7HN(NM, "B (HP1)"), T2_V7B(NM, "14 b", 0), T2_V7PL(NM), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3), T2_V7B(NM, "9 b", 2), T2_V7B(NM, "8 b", 1), \
     T2_V7HL(NM, ID, 0, "zpet A"), \
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }
 #define T2_V720 \
@@ -2133,6 +2147,73 @@ static void rx_tim_log(void)   /* step_finish: TIM za krok */
         t0_log("%s\n", b);
     }
 }
+/* RS0 (FX827, INFO, jen cast 3x3 720p HFR; memory research_2026_12_01_nahled_artefakty_pred_FIRE/RS1_2cyklus_po_zapnuti.md §6): pasivni detektor „zamku“ v lvfix
+ * (fh_stop: ch 0x18 pri 720p STOP skoncila na 48-64 r. pri nasi F-H tabulce; kruh 64 STOPu, zamek >= 16/64, konec <= 3/64; epocha = beh LV mezi restarty =
+ * mezera 720p STOPu > 120 ms). Za krok: nove udalosti (restart LV / path log / REC / rameno B / zamek), rozdily citacu, stav ted, okno ramene B; na klip 50 fps
+ * citace za REC; na konci casti tabulka 2x2 (restart zapnuti ramene B ano/ne × Canon path log pri restartu ano/ne: epochy s tabulkou F-H / z toho se zamkem).
+ * Indexy = enum RS_* v lvfix.c; lvtest zapisuje jen [36] (dalsi restart LV prepina rameno HP1 — A_HP1), lvfix ho pri tom restartu nuluje. Epocha hned po zamku
+ * ukoncenem restartem nejde do 2x2 (je to test „restart = vystup“: [47] takovych epoch, [48] z nich se zamkem znovu = zamek prezil restart). */
+#define RS_HDR 50
+#define RS_EVQ 32
+extern volatile uint32_t __attribute__((weak)) lvfix_rs0[RS_HDR + 3 * RS_EVQ];
+static uint32_t rs_w0[RS_HDR], rs_p0[RS_HDR], rs_evp = 0;   /* rs_w0 = stav na konci predchoziho kroku, rs_p0 = na zacatku casti, rs_evp = dalsi nevypsana udalost */
+static void rs_part0(void) { if (!&lvfix_rs0[0]) return; for (int k = 0; k < RS_HDR; k++) rs_w0[k] = rs_p0[k] = lvfix_rs0[k]; rs_evp = lvfix_rs0[46]; }   /* start T2 */
+static const char *rs_evn(uint32_t ty)
+{
+    static const char *const n[11] = { "?", "restart LV", "path log ZAP", "path log VYP", "REC start", "REC stop", "ZAMEK NASTUP", "zamek konec (podil <= 3/64)", "zamek konec (restart LV)", "rameno B ZAP", "rameno B VYP" };
+    return ty < 11u ? n[ty] : "?";
+}
+static const char *rs_auxn(uint32_t ty) { return ty == 1u ? "mezera STOPu ms" : ty == 6u ? "od restartu ms" : (ty == 7u || ty == 8u) ? "trvani ms" : ty == 10u ? "epoch se zamkem v okne" : "-"; }
+static void rx_rs0_log(void)   /* step_finish: ZAMEK za krok (udalosti, rozdily, stav, okno B) */
+{
+    if (!rx_on() || !&lvfix_rs0[0]) return;
+    const volatile uint32_t *r = lvfix_rs0;
+    const uint32_t en = r[46];
+    if (en - rs_evp > (uint32_t)RS_EVQ) { t0_log("   ZAMEK udalosti: %d prepsano (kruh %d)\n", (int)(en - rs_evp - RS_EVQ), RS_EVQ); rs_evp = en - RS_EVQ; }   /* 2 konverze = 2 argumenty */
+    for (; rs_evp != en; rs_evp++) {
+        const volatile uint32_t *e = &r[RS_HDR + 3 * (rs_evp % RS_EVQ)];
+        const uint32_t f = e[1], ty = f & 0xFFu, a = e[2];
+        if (ty == 5u) t0_log("   ZAMEK udalost t %d: %s | B %d path log %d REC %d zamek %d kruh %d/64 | za REC zamk. %d z %d STOP s tab.\n", (int)e[0], rs_evn(ty),
+                             (int)((f >> 8) & 1u), (int)((f >> 9) & 1u), (int)((f >> 10) & 1u), (int)((f >> 11) & 1u), (int)(f >> 16), (int)(a >> 16), (int)(a & 0xFFFFu));   /* 9 konverzi = 9 argumentu */
+        else t0_log("   ZAMEK udalost t %d: %s | B %d path log %d REC %d zamek %d kruh %d/64 | %s %d\n", (int)e[0], rs_evn(ty),
+                    (int)((f >> 8) & 1u), (int)((f >> 9) & 1u), (int)((f >> 10) & 1u), (int)((f >> 11) & 1u), (int)(f >> 16), rs_auxn(ty), (int)a);   /* 9 konverzi = 9 argumentu */
+    }
+    static uint32_t d[RS_HDR]; for (int k = 0; k < RS_HDR; k++) { const uint32_t v = r[k]; d[k] = v - rs_w0[k]; rs_w0[k] = v; }
+    const int dn = (int)d[0], dh = (int)d[1], pm = dn > 0 ? dh * 1000 / dn : 0, lk = (int)r[3];
+    const char *v = dn <= 0 ? "bez tabulky F-H (rameno A / jiny rezim)" : (d[4] || lk) ? "ZAMEK" : dh * 20 >= dn ? "zvyseny podil bez nastupu" : "cisto";
+    t0_log("   ZAMEK (RS0, krok, rameno %s): STOP s tab. F-H %d, zamkovych (ch18 48-64 r.) %d = %d.%d pct | nastupu %d, koncu podilem %d / restartem LV %d | restartu LV %d"
+           " | ted: zamek %d kruh %d/64 | epocha %d od t %d (path log pri restartu %d, restart zapnuti B %d, po zamku ukoncenem restartem %d): STOP %d zamk. %d max kruh %d nastup %d ⇒ %s\n",
+           hp1_arm ? "B" : "A", dn, dh, pm / 10, pm % 10, (int)d[4], (int)d[5], (int)d[6], (int)d[10], lk, (int)r[2],
+           (int)r[10], (int)r[11], (int)r[12], (int)r[37], (int)r[49], (int)r[13], (int)r[14], (int)r[15], (int)r[16], v);   /* 21 konverzi = 21 argumentu */
+    if (d[4] || d[5] || d[6] || lk)
+        t0_log("   ZAMEK posl. nastup t %d (po udalosti %s %d ms pred) | posl. konec t %d | posl. offset zamk. %x = %d r.\n",
+               (int)r[7], rs_evn(r[9] & 0xFFu), (int)(r[9] >> 8), (int)r[8], (unsigned)r[33], (int)(r[33] / 16u));   /* 6 konverzi = 6 argumentu */
+    if (hp1_arm || r[32])
+        t0_log("   ZAMEK B okno c. %d (od t %d): STOP s tab. %d zamk. %d | restartu LV %d (s path logem %d) | epoch se zamkem %d (s path logem %d) | max kruh %d/64\n",
+               (int)r[22], (int)r[23], (int)r[24], (int)r[25], (int)r[26], (int)r[27], (int)r[28], (int)r[29], (int)r[30]);   /* 9 konverzi = 9 argumentu */
+}
+static void rs_clip_log(void)   /* klip 50 fps (HP1 radek): citace lvfix za posledni REC */
+{
+    if (!&lvfix_rs0[0]) return;
+    const volatile uint32_t *r = lvfix_rs0;
+    const int n = (int)r[18], h = (int)r[19], pm = n > 0 ? h * 1000 / n : 0;
+    t0_log("   ZAMEK klip: za REC STOP s tab. F-H %d, zamkovych %d = %d.%d pct | zamek pri startu REC %d, pri konci %d | posl. offset zamk. %x ⇒ %s\n",
+           n, h, pm / 10, pm % 10, (int)r[20], (int)r[21], (unsigned)r[33], n <= 0 ? "bez tabulky F-H" : (r[20] || r[21] || h * 4 >= n) ? "REC ZDEDIL ZAMEK" : "cisto");   /* 8 konverzi = 8 argumentu */
+}
+static void rs_part_log(void)   /* konec casti: celkem + 2x2 (rozdily od startu casti) */
+{
+    if (!&lvfix_rs0[0]) return;
+    const volatile uint32_t *r = lvfix_rs0;
+    int e[4], l[4]; for (int k = 0; k < 4; k++) { e[k] = (int)(r[38 + k] - rs_p0[38 + k]); l[k] = (int)(r[42 + k] - rs_p0[42 + k]); }
+    t0_log("   ZAMEK celkem (RS0, cast): STOP s tab. %d zamk. %d | nastupu %d, koncu podilem %d / restartem LV %d, zamek ted %d | restartu LV %d | oken B %d\n",
+           (int)(r[0] - rs_p0[0]), (int)(r[1] - rs_p0[1]), (int)(r[4] - rs_p0[4]), (int)(r[5] - rs_p0[5]), (int)(r[6] - rs_p0[6]), (int)r[3], (int)(r[10] - rs_p0[10]), (int)(r[22] - rs_p0[22]));   /* 8 konverzi = 8 argumentu */
+    const char *v = (l[0] || l[2]) ? "zamek i BEZ path logu ⇒ H-PL VYVRACENO" : (l[1] || l[3]) ? "zamek jen po restartu s path logem (H-PL drzi)" : "zadny zamek (H-PL nerozhodnuto)";
+    t0_log("   ZAMEK 2x2 (epochy LV s tab. F-H / z toho se zamkem): zapnuti B + path log %d/%d | zapnuti B BEZ path logu %d/%d | v B s path logem %d/%d | v B bez path logu (restarty, konec REC) %d/%d ⇒ %s\n",
+           l[3], e[3], l[2], e[2], l[1], e[1], l[0], e[0], v);   /* 9 konverzi = 9 argumentu */
+    const int ni = (int)(r[47] - rs_p0[47]), li = (int)(r[48] - rs_p0[48]);
+    t0_log("   ZAMEK vystup restartem: epoch hned po zamku ukoncenem restartem LV %d, z toho zamek znovu %d ⇒ %s\n", ni, li,
+           !ni ? "nezkouseno (zadny zamek)" : li ? "ZAMEK PREZIL RESTART (restart neni vystup)" : "restart = vystup");   /* 3 konverze = 3 argumenty */
+}
 static void rx_reset(void)   /* zacatek behu T2; TIM (FX822): rozdily od zacatku behu + pozadavek min / max */
 {
     rx.pend = 0; for (int k = 0; k < 24; k++) rx_w0[k] = &lvfix_slw[0] ? lvfix_slw[k] : 0u;
@@ -2212,6 +2293,7 @@ static void step_finish(int end_bad)
                           (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
     rx_slw_log();   /* FX821 RECON: SLW za krok (jen cast 3x3 720p HFR) */
     rx_tim_log();   /* FX822 TIM: slurp ML - 720p STOP za krok (jen cast 3x3 720p HFR) */
+    rx_rs0_log();   /* FX827 RS0: detektor zamku lvfix za krok (jen cast 3x3 720p HFR) */
     {   int pl = 0; for (int j = 0; j < 4; j++) if (SC[sc].st[step_i].act[j].a == A_PLAYNEW) pl = 1;   /* HFR60: brana jen na LV / REC (prehravac 45–60p v real time muze zahazovat) */
         if (any && !pl) n_fail_lr++; }
     if (!any && (step_warn & W_VERD)) n_warn++;
@@ -2277,6 +2359,7 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
     if (hp1_ever) t0_log("   HP1 ABAB 50 fps: rameno A (nahled Canon) klipu s chybami komprese %d z %d | rameno B (HP1) %d z %d (predikce B ne vic nez A) | init OK %d ztracen %d\n",
                          hp1_e[0], hp1_n[0], hp1_e[1], hp1_n[1], &lvfix_hp1[0] ? (int)lvfix_hp1[13] : -1, &lvfix_hp1[0] ? (int)lvfix_hp1[14] : -1);
     if (hp1_ever) hp1_clip_log("konec casti");   /* FX800: citace + posl 11590 + MMIO i pri preruseni (FX799 X5 HYBRID: bez nich) */
+    if (hp1_ever) rs_part_log();   /* RS0 (FX827): zamek celkem + 2x2 + vystup restartem (i pri preruseni) */
 }
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } }   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)
@@ -2595,7 +2678,7 @@ static void act_run(uint32_t now)
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
-    if (a->a == A_HP1) pp_hp1 = 1;   /* PIPE2 (FX814): okno tohoto kroku je rameno HP1 */
+    if (a->a == A_HP1 || a->a == A_LVRS) pp_hp1 = 1;   /* PIPE2 (FX814): okno tohoto kroku je rameno HP1; RS0 (FX827): i restarty LV bez paky (A_LVRS jen v casti 24) */
     if (a->a == A_HP1) {   /* HP1 (28.11.): paka lvfix_hp1_on — rameno ABAB 50 fps (A 0 = nahled Canon, B 1 = HP1); plati od dalsiho initu LV (dalsi akce kroku = restart)
                             * — pred restartem cekat, az lvfix spocita cil a pripravi te2 (2,4) (lvfix_hp1_want == lvfix_hp1_te2; >= 150 ms, strop 1,5 s), jinak by crop_rec necekal */
         static uint32_t t1 = 0; static int g0 = -1;
@@ -2605,6 +2688,7 @@ static void act_run(uint32_t now)
             if (&lvfix_hp1_rb) lvfix_hp1_rb = (a->c && hp1_bn >= 2) ? 1 : 0;   /* FX826: R-B jen ve 2. bloku B (jedina promenna; B REC uz zdravy s F2) */
             if (&lvfix_hp1_f2s) lvfix_hp1_f2s = a->c ? 1 : 0;   /* F2 (FX826): v obou blocich B (FX825: 2-cyklus za REC pryc, PLNY 3/5) */
             if (&lvfix_hp1_on) { lvfix_hp1_on = (int)a->c; hp1_used = 1; hp1_ever = 1; }
+            if (&lvfix_rs0[0]) lvfix_rs0[36] = 1;   /* RS0 (FX827): dalsi restart LV = restart zapnuti ramene (2x2) */
             hp1_arm = (int)a->c; t1 = now | 1u; return;
         }
         const int rdy = &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want == lvfix_hp1_te2;
@@ -2623,15 +2707,16 @@ static void act_run(uint32_t now)
     }
     if (a->a == A_CPL || a->a == A_HP1S) {   /* FX799: A_CPL = start Canon path log sady HP1 (engio / pair list / EngDrvOuts, tap PRED substituci HP1, bez NotifyBox);
                                              * A_HP1S = stav HP1 po restartu ramena (stin / slot / init OK) + konec path logu ⇒ LVMnn.TXT (zapis v rl_task lvfix, mimo REC) */
-        static uint32_t t1 = 0;
+        static uint32_t t1 = 0; static int pl_no = 0;   /* RS0 (FX827): pl_no = A_HP1S bez beziciho path logu (B2 zapnuti BEZ path logu) */
         const int s1 = a->a == A_CPL;
-        if (!t1) { if (!s1) hp1_clip_log("po restartu"); m15_t2(s1); t1 = now | 1u; return; }
+        if (!t1) { if (!s1) { hp1_clip_log("po restartu"); pl_no = m15_t2(-1) == 0; } m15_t2(s1); t1 = now | 1u; return; }
         const int st = m15_t2(-1), done = s1 ? st == 2 : st <= 0;
         const int32_t dt = (int32_t)(now - t1);
         if (!done && dt < 3000) return;
         t1 = 0;
         if (s1 && !done) m15_t2(0);   /* nezacal (ne LV 720p / tap obsazen / malloc) ⇒ zrusit, at nezacne pozdeji sam */
         m15_t2_log(s1, done, (int)dt);
+        if (!s1 && pl_no) t0_log("   Canon path log v tomto kroku NEBEZEL (RS0: restart bez path logu) - zapisu / soubor vyse jsou z predchoziho path logu\n");
         act_next(now); return;
     }
     if (a->a == A_LVRS) {   /* FX803/FX804: plny restart LV jako zavreni menu Crop mood (crop_rec cm_lv_apply: uilock, PauseLiveView, ResumeLiveView); EEKO znovu
@@ -2847,6 +2932,7 @@ static void hp1_restore(void)   /* HP1: konec / preruseni casti ⇒ paka lvfix n
     if (&lvfix_hp1_on) lvfix_hp1_on = 0;
     if (&lvfix_hp1_rb) lvfix_hp1_rb = 0;   /* R-B zpet (vychozi 0) */
     if (&lvfix_hp1_f2s) lvfix_hp1_f2s = 0;   /* F2 zpet (vychozi 0) */
+    if (&lvfix_rs0[0]) lvfix_rs0[36] = 0;   /* RS0 (FX827): znacka restartu zapnuti zpet */
     m15_t2(0);   /* FX799: bezici Canon path log ramena ukoncit (zapis LVMnn v rl_task lvfix) */
     t0_log("   HP1 paka zpet: lvfix_hp1_on %d -> %d (vychozi 0)\n", g0, &lvfix_hp1_on ? lvfix_hp1_on : -1);
 }
@@ -3075,8 +3161,12 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         if (sc == 2) t0_log("   FH1 lvfix (vlastni HIV V-tabulka 964 r. jen v HP1 B): paka lvfix_fh_on %d, ucinna ted %d (lvfix_hp1_on %d, 08184 %x) | V klic 720p %d, Canon tabulka %x, nase %x\n",
                      &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
-        if (sc == 2) t0_log("   F2 lvfix (FX824, sada HP1 SSLT 896 / 08184 3a3 / F-H 932 r., HEAD3 990 - 931 = 59): paka lvfix_hp1_f2s %d (%s), R-B lvfix_hp1_rb %d | zapne ji jen 2. blok ramene B (kroky 38-44), R-B 0 v obou blocich\n",
+        if (sc == 2) t0_log("   F2 lvfix (FX824, sada HP1 SSLT 896 / 08184 3a3 / F-H 932 r., HEAD3 990 - 931 = 59): paka lvfix_hp1_f2s %d (%s), R-B lvfix_hp1_rb %d | F2 v obou blocich ramene B (kroky 24-34 a 42-50), R-B jen ve 2. bloku (kroky 42-50)\n",
                      &lvfix_hp1_f2s ? lvfix_hp1_f2s : -1, &lvfix_hp1_f2s ? "export ano" : "export NE", &lvfix_hp1_rb ? lvfix_hp1_rb : -1);   /* FX824 (pravidlo 13): 3 konverze = 3 argumenty */
+        if (sc == 2) t0_log("   RS0 lvfix (FX827, pasivni detektor zamku, bez paky): export %s | ch18 pri 720p STOP 48-64 r. s tab. F-H, kruh 64 STOPu, zamek >= 16/64, konec <= 3/64, restart LV = mezera STOPu > 120 ms"
+                            " | od zapnuti: STOP s tab. %d, nastupu %d, restartu %d, udalosti %d | cast 24: B1 = zapnuti B s path logem + 4x restart LV bez path logu pred 1. REC (kroky 24-34),"
+                            " B2 = zapnuti B BEZ path logu, path log + restart LV az po 1. REC (kroky 42-50)\n",
+                            &lvfix_rs0[0] ? "ano" : "NE", &lvfix_rs0[0] ? (int)lvfix_rs0[0] : -1, &lvfix_rs0[0] ? (int)lvfix_rs0[4] : -1, &lvfix_rs0[0] ? (int)lvfix_rs0[10] : -1, &lvfix_rs0[0] ? (int)lvfix_rs0[46] : -1);   /* FX827 (pravidlo 13): 5 konverzi = 5 argumentu */
         if (sc == 2) t0_log("   TIM + CERNA (FX822): TIM lvfix %s (radky TIM za krok jen v casti 3x3 720p HFR; od zapnuti 720p STOPu %d, slurpu bez STOPu %d) | prahy < 3980 / >= 4650 us, kose 250 us 0..8 ms"
                             " | CERNA: cerna v MLV (RAWI) mimo 2047 +- 50 ve 14 b (skalovano na bpp klipu) = CHYBA spatna cerna v MLV (vsechny casti, krok s kontrolou klipu)\n",
                             &lvfix_tim[0] ? "ano" : "NE", &lvfix_tim[0] ? (int)lvfix_tim[1] : -1, &lvfix_tim[0] ? (int)lvfix_tim[2] : -1);   /* FX822 (pravidlo 13): 3 konverze = 3 argumenty */
@@ -3128,7 +3218,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_tabB, 0, sizeof(hfr_tabB)); h7_arm = 0; hp1_arm = 0; hp1_ever = 0; hp1_bn = 0; if (&lvfix_hp1_rb) lvfix_hp1_rb = 0; if (&lvfix_hp1_f2s) lvfix_hp1_f2s = 0; hp1_n[0] = hp1_n[1] = hp1_e[0] = hp1_e[1] = 0; memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_tabB, 0, sizeof(hfr_tabB)); h7_arm = 0; hp1_arm = 0; hp1_ever = 0; hp1_bn = 0; rs_part0(); if (&lvfix_hp1_rb) lvfix_hp1_rb = 0; if (&lvfix_hp1_f2s) lvfix_hp1_f2s = 0; hp1_n[0] = hp1_n[1] = hp1_e[0] = hp1_e[1] = 0; memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         rx_reset();   /* FX821 RECON: SLW od zacatku behu */
@@ -3374,7 +3464,7 @@ static void t0_tick(uint32_t now)
                 hfr_cell_t *q = (h7_arm || hp1_arm) ? &hfr_tabB[hfr_id - 3][bd] : &hfr_tab[hfr_id - 3][bd];   /* HFR7C / HP1: rameno */ q->done = 1; q->w = (int16_t)cw; q->h = (int16_t)ch; q->fps = (int32_t)chk_fps; q->cerr = (int16_t)cerr;
                 q->efps = &crop_mood_hfr ? crop_mood_hfr(0) : -1; q->frz = (uint16_t)(rec_rf < 65535u ? rec_rf : 65535u);
                 q->ok = !(chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || rbad || (step_bad & (F_REC | F_BLACK))); h7_clip_log();   /* CERNA (FX822): spatna cerna = bunka ne OK */
-                if (hp1_used && hfr_id == 5) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log("klip"); } } }   /* HP1: radek 50 fps (cm_frt id 5) */
+                if (hp1_used && hfr_id == 5) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log("klip"); rs_clip_log(); } } }   /* HP1: radek 50 fps (cm_frt id 5); RS0 (FX827): zamek za REC */
         if (rec_ms >= 30000u && !rec_full)   /* T2v16: dlouhy klip do verdiktu; XT1: REC do samovolneho zastaveni ne (rucni bod brany = 3.3K 2.39 60 s) */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,
                      (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
