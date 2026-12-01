@@ -579,11 +579,11 @@ static const tstep_t t1_steps[] = {
  *   (A_LVRS = tataz akce jako hlidac) + LV 8 s (restart stani zrusi?). Pokus W1 (hlidac ZAP): provokace → cekat na restart hlidacem (strop 20 s; restart provokaci
  *   zrusi) → LV 8 s (obnoveno, zadna dalsi akce). Okna provokace W2 = mereni (VAROVANI), ne CHYBA; REC az po cistem LV kroku (ochrana radku). */
 #define T2_W2(NM) \
-    { "3x3 720p " NM ": LCW pokus W2 (hlidac jen pocita) + TESTOVA provokace stani + LV 10 s", { { A_LCW, 2 }, { A_LCP, 1 }, { A_LVMEAS, 10 } } }, \
-    { "3x3 720p " NM ": LCW W2 provokace VYP + LV 8 s (drzi stani samo?)", { { A_LCP, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 720p " NM ": LCW W2 restart LV v B (Pause/Resume jako hlidac) + LV 8 s", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+    { "3x3 720p " NM ": LCW W2 provokace + LV 10 s", { { A_LCW, 2 }, { A_LCP, 1 }, { A_LVMEAS, 10 } } }, \
+    { "3x3 720p " NM ": LCW W2 provokace VYP + LV 8 s", { { A_LCP, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p " NM ": LCW W2 restart LV + LV 8 s", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
 #define T2_W1(NM) \
-    { "3x3 720p " NM ": LCW pokus W1 (hlidac ZAP) + TESTOVA provokace + cekat na restart hlidacem (20 s) + LV 8 s", { { A_LCW, 1 }, { A_LCP, 1 }, { A_LCWW, 20 }, { A_LVMEAS, 8 } } }
+    { "3x3 720p " NM ": LCW W1 provokace + restart hlidacem + LV 8 s", { { A_LCW, 1 }, { A_LCP, 1 }, { A_LCWW, 20 }, { A_LVMEAS, 8 } } }
 #define T2_V7END(NM) \
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 720p " NM ": HP1 rameno zpet A BEZ path logu + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
@@ -2326,24 +2326,24 @@ static void lcw_step_eval(void)   /* LCW1: za krok (zacatek step_finish, pred ve
     const int lkt = lcw_lkt; lcw_lkt = 0;
     const int frz = es7_sfrz, x720 = sc == 2 && t2_run == T2P_V720, pc = step_c(A_LCP), w1 = step_has(A_LCWW), sts = (int)(d[2] + d[3]);   /* frz: max stani LCD v kroku (nuluje s7_step_log) */
     if (!x720 && !d[1] && !d[5] && pc < 0) return;
-    t0_log("   LCW (krok, paka %d, provokace %d): sekund HP1 B %d, stojicich F %d Z %d | epizod %d, restartu %d (odlozeno rozpoctem %d / stavem REC %d) | po restartu OK %d, stoji dal %d, bez vysledku %d, hold %d | LCD stal max %d ms\n",
+    t0_log("   LCW krok: paka %d prov %d | s %d stoji F %d Z %d | epizod %d restart %d (odlozeno rozp. %d REC %d) | po restartu OK %d dal %d bez %d hold %d | LCD stal %d ms\n",
            &lvfix_lcw_on ? lvfix_lcw_on : -1, &lvfix_lcw_prov ? lvfix_lcw_prov : -1, (int)d[1], (int)d[2], (int)d[3], (int)d[4], (int)d[5], (int)d[6], (int)d[7], (int)d[8], (int)d[9], (int)d[10], (int)d[11], frz);   /* 14 konverzi = 14 argumentu */
-    t0_log("   LCW (krok): zamek REC aktivaci %d (aktivni %d tiku po 100 ms, spolknutych klaves %d) | posl. stojici s alloc/VD %d/%d, min cista %d/%d za s | posl. restart: 1. stojici s -> Resume %d ms, Pause -> LV zpet %d ms"
-           " | provokace: 720p STOPu %d, nas bezel %d, cizi %d, abort %d, zbrojeno %d, slurp ML vynechan %d\n",
+    if (d[5] || d[13] || q[1] || sts) t0_log("   LCW krok: zamek REC %d (%d x 100 ms, klaves %d) | stoji alloc/VD %d/%d, min cista %d/%d | 1. stoji -> Resume %d, Pause -> LV %d ms"
+           " | prov STOP %d nas %d cizi %d abort %d zbroj %d skip %d\n",
            (int)d[13], lkt, (int)d[12], (int)(L[16] >> 16), (int)(L[16] & 0xFFFFu), (int)(L[17] >> 16), (int)(L[17] & 0xFFFFu), (int)L[14], (int)L[15], (int)q[1], (int)q[4], (int)q[5], (int)q[7], (int)q[8], (int)q[9]);   /* 15 konverzi = 15 argumentu */
     if (pc >= 0 && !w1) {   /* rameno W2: stani vyvolane testem (provokace / jeji dozvuk) = mereni, ne CHYBA produktu; ochranu radku rozhodnou nasledujici kroky bez provokace */
         const int cv = step_bad & (F_LCDFRZ | F_LCDSTILL | F_LVLAG | F_LVFPS), cv2 = step_bad2;
-        if (cv || cv2) { step_bad &= ~cv; step_bad2 = 0; step_warn |= W_LCW; t0_log("   LCW: okno TESTOVE provokace (rameno W2) - stani / mozaika (%x / %x) = mereni ⇒ VAROVANI (ne CHYBA)\n", (unsigned)cv, (unsigned)cv2); }
+        if (cv || cv2) { step_bad &= ~cv; step_bad2 = 0; step_warn |= W_LCW; t0_log("   LCW: okno provokace W2 - stani / mozaika (%x / %x) = mereni ⇒ VAROVANI\n", (unsigned)cv, (unsigned)cv2); }
     } else if (d[5] && pc < 0 && !d[9] && !d[11]) {   /* prirozene stani v beznem kroku opravene hlidacem: restart LV v okne = jeho akce */
         const int cv = step_bad & (F_LCDFRZ | F_LCDSTILL | F_LVLAG | F_LVFPS | F_LVOFF);
-        step_warn |= W_LCW; if (cv) { step_bad &= ~cv; t0_log("   LCW: hlidac obnovil nahled HP1 B (restart LV %d) - stani / LV vypadek v okne (%x) ⇒ VAROVANI (ne CHYBA)\n", (int)d[5], (unsigned)cv); }
+        step_warn |= W_LCW; if (cv) { step_bad &= ~cv; t0_log("   LCW: hlidac obnovil HP1 B (restart %d), vypadek v okne (%x) ⇒ VAROVANI\n", (int)d[5], (unsigned)cv); }
     }
-    if (d[9] || d[11]) { step_bad |= F_LCDFIX; t0_log("   LCW: CHYBA - restart LV stani nezrusil (stoji dal %d, hold %d)\n", (int)d[9], (int)d[11]); }
+    if (d[9] || d[11]) { step_bad |= F_LCDFIX; t0_log("   LCW: CHYBA - restart stani nezrusil (dal %d, hold %d)\n", (int)d[9], (int)d[11]); }
     if (x720 && !hp1_arm) lcw_secA += (int)d[1];
     lcw_arm_t *a = w1 ? &lcwa[1] : pc == 1 ? &lcwa[2] : pc == 0 ? &lcwa[3] : (x720 && hp1_arm && step_has(A_LVMEAS) && !lcw_w2p) ? &lcwa[0] : 0;
     if (lcw_w2p && step_has(A_LVRS)) {   /* restart LV v B (jako akce hlidace) po okne W2 VYP: zrusi stani? */
         lcw_w2p = 0; lcw_rsn++; if (frz < (int)LCDF_MS && !sts && !(step_bad & (F_LCDFRZ | F_LCDSTILL))) lcw_rsok++;
-        t0_log("   LCW W2 restart LV v B: LCD stal max %d ms, stojicich s %d ⇒ %s\n", frz, sts, frz < (int)LCDF_MS && !sts ? "stani zruseno (jako akce hlidace)" : "STANI TRVA i po restartu (F2)"); }
+        t0_log("   LCW W2 restart LV: LCD stal %d ms, stoji s %d ⇒ %s\n", frz, sts, frz < (int)LCDF_MS && !sts ? "stani zruseno" : "STANI TRVA (F2)"); }
     if (pc == 0 && !w1) { lcw_w2p = 1; if (frz >= (int)LCDF_MS || sts >= 2) lcw_w2lat++; }
     if (!a) return;
     lcw_used = 1; a->n++;
@@ -2358,19 +2358,16 @@ static void lcw_part_log(void)   /* LCW1: konec / preruseni casti — ramena + v
 {
     if (!lcw_used || !&lvfix_lcw[0]) return;
     const lcw_arm_t *c = &lcwa[0], *w1 = &lcwa[1], *w2 = &lcwa[2], *w2v = &lcwa[3];
-    t0_log("   LCW ciste kroky HP1 B: %d, stojicich s %d, epizod %d, restartu %d (predikce 0 / 0 / 0) | min cista alloc/VD %d/%d za s (predikce >= 100) | rameno A hodnoceno sekund %d (predikce 0)\n",
+    t0_log("   LCW ciste kroky B %d: stoji s %d, epizod %d, restart %d (pred. 0/0/0) | min cista alloc/VD %d/%d (pred. >= 100) | A sekund %d (pred. 0)\n",
            c->n, c->sts, c->ep, c->rs, (int)(lvfix_lcw[17] >> 16), (int)(lvfix_lcw[17] & 0xFFFFu), lcw_secA);   /* 7 konverzi = 7 argumentu */
-    t0_log("   LCW W2 (jen pocita): pokusu %d, se stanim %d (predikce >= 2/3 pokusu), LCD stal max %d ms (>= 5000), stojicich s %d, epizod %d, restartu %d (0), mozaika %d | provokace VYP: oken %d, stani drzi %d | restart LV v B %d, stani zruseno %d (predikce vse)\n",
+    t0_log("   LCW W2: pokusu %d, stani %d (pred. >= 2/3), LCD stal max %d ms (>= 5000), stoji s %d, epizod %d, restart %d (0), mozaika %d | VYP oken %d, drzi %d | restart LV %d, zruseno %d (vse)\n",
            w2->n, w2->stall, w2->frzmax, w2->sts, w2->ep, w2->rs, w2->mz, w2v->n, lcw_w2lat, lcw_rsn, lcw_rsok);   /* 11 konverzi = 11 argumentu */
-    t0_log("   LCW W1 (ZAP): pokusu %d, se stanim %d, restartu %d, OK %d, stoji dal %d, hold %d | 1. stojici s -> Resume max %d ms (predikce <= 3500), Pause -> LV zpet max %d ms (1200..1700), zamku REC %d, spolknutych klaves %d\n",
+    t0_log("   LCW W1: pokusu %d, stani %d, restart %d, OK %d, dal %d, hold %d | 1. stoji -> Resume max %d ms (<= 3500), Pause -> LV max %d ms (1200..1700) | zamku REC %d, klaves %d\n",
            w1->n, w1->stall, w1->rs, w1->ok, w1->fail, w1->hold, w1->latmax, w1->backmax, w1->lk, w1->keys);   /* 10 konverzi = 10 argumentu */
     const int prov_ok = w1->stall + w2->stall > 0;
-    const char *v = (c->rs || c->ep) ? "CHYBA SADY: zasah / epizoda v cistem okne (F3: prah nebo klid spatne)"
-                  : !prov_ok ? "NEPRUKAZNE: provokace stani nevyvolala (F4) - hlidac bez dukazu ucinku"
-                  : (w1->fail || w1->hold || lcw_rsok < lcw_rsn) ? "CHYBA: restart LV v B stani nezrusil (F2)"
-                  : (w1->stall > w1->rs) ? "CHYBA: hlidac pri stani nezasahl (F1)"
-                  : (w1->rs && w1->ok < w1->rs) ? "CHYBA: po restartu bez potvrzeni OK (kontrola bez vysledku)"
-                  : w1->latmax > 3500 ? "UCINNY, ale pomaly (1. stojici s -> Resume > 3,5 s)" : "LCW UCINNY (stani detekovano a obnoveno, cista okna bez zasahu)";
+    const char *v = (c->rs || c->ep) ? "CHYBA: zasah v cistem okne (F3)" : !prov_ok ? "NEPRUKAZNE: provokace stani nevyvolala (F4)"
+                  : (w1->fail || w1->hold || lcw_rsok < lcw_rsn) ? "CHYBA: restart stani nezrusil (F2)" : (w1->stall > w1->rs) ? "CHYBA: hlidac nezasahl (F1)"
+                  : (w1->rs && w1->ok < w1->rs) ? "CHYBA: po restartu bez OK" : w1->latmax > 3500 ? "UCINNY, pomaly (> 3,5 s)" : "LCW UCINNY";
     t0_log("   LCW verdikt: %s\n", v);
 }
 static void step_finish(int end_bad)
@@ -2865,25 +2862,25 @@ static void act_run(uint32_t now)
         const int g1 = pv ? *pv : -1;
         lcw_used = 1;
         if (a->a == A_LCP && a->c == 1 && &lvfix_lcw[0]) { lcp_t = now | 1u; lcp_r0 = lvfix_lcw[5]; lcp_s0 = lvfix_lcw[2] + lvfix_lcw[3]; }
-        t0_log("   LCW %s: %d -> %d (chci %d)%s\n", a->a == A_LCW ? "paka hlidace lvfix_lcw_on" : "TESTOVA provokace lvfix_lcw_prov", g0, g1, (int)a->c, g1 == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 1 %s + 3 %d + 1 %s = 5 argumentu */
+        t0_log("   LCW %s: %d -> %d (chci %d)%s\n", a->a == A_LCW ? "lvfix_lcw_on" : "lvfix_lcw_prov", g0, g1, (int)a->c, g1 == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 1 %s + 3 %d + 1 %s = 5 argumentu */
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
     if (a->a == A_LCWW) {   /* LCW1 rameno W1: cekat na restart LV hlidacem (lvfix_lcw[5] od zapnuti provokace) a LV zpet >= 1 s; strop c s, pak provokace VYP */
         static uint32_t t0 = 0, tb = 0;
         const volatile uint32_t *L = &lvfix_lcw[0] ? lvfix_lcw : 0;
-        if (!L || !lcp_t) { step_bad |= F_MODE; t0_log("   LCW W1: %s\n", L ? "provokace nebyla zapnuta (A_LCP 1 chybi)" : "lvfix bez hlidace (export lvfix_lcw chybi)"); act_next(now); return; }
+        if (!L || !lcp_t) { step_bad |= F_MODE; t0_log("   LCW W1: %s\n", L ? "bez A_LCP 1" : "lvfix_lcw chybi"); act_next(now); return; }
         if (!t0) { t0 = now | 1u; tb = 0; }
         const int done = L[5] != lcp_r0, up = lv && !LV_PAUSED;
         if (done && up && !tb) tb = now | 1u;
         if (!(done && tb && now - tb >= 1000u) && (int32_t)(now - t0) < (int32_t)a->c * 1000) return;
         const int ss = (int)(L[2] + L[3] - lcp_s0);
-        if (done) t0_log("   LCW W1: hlidac restartoval LV %d ms po zapnuti provokace (1. stojici s -> Resume %d ms, Pause -> LV zpet %d ms), stojicich s %d, provokace po restartu %d (0 = zrusena)\n",
+        if (done) t0_log("   LCW W1: restart %d ms po provokaci (1. stoji -> Resume %d, Pause -> LV %d ms), stoji s %d, prov po restartu %d\n",
                          (int)(L[22] - lcp_t), (int)L[14], (int)L[15], ss, &lvfix_lcw_prov ? lvfix_lcw_prov : -1);   /* 5 konverzi = 5 argumentu */
         else {
             if (&lvfix_lcw_prov) lvfix_lcw_prov = 0;
-            if (ss >= 2) { step_bad |= F_LCDFIX; t0_log("   LCW W1: CHYBA - stojicich s %d, ale hlidac NErestartoval za %d s (odlozeno rozpoctem %d / stavem REC %d, hold %d) ⇒ provokace VYP\n", ss, (int)a->c, (int)L[6], (int)L[7], (int)L[11]); }   /* 5 konverzi */
-            else t0_log("   LCW W1: provokace za %d s stani nevyvolala (stojicich s %d) ⇒ pokus neprukazny, provokace VYP\n", (int)a->c, ss);
+            if (ss >= 2) { step_bad |= F_LCDFIX; t0_log("   LCW W1: CHYBA - stoji s %d, restart NEbyl za %d s (odl. rozp. %d REC %d, hold %d), prov VYP\n", ss, (int)a->c, (int)L[6], (int)L[7], (int)L[11]); }   /* 5 konverzi */
+            else t0_log("   LCW W1: provokace za %d s bez stani (stoji s %d), prov VYP\n", (int)a->c, ss);
         }
         t0 = 0; lcp_t = 0; act_next(now); return;
     }
@@ -3146,7 +3143,7 @@ static void lcw_restore(void)   /* LCW1: konec / preruseni casti ⇒ hlidac na v
     const int g0 = &lvfix_lcw_on ? lvfix_lcw_on : -1, p0 = &lvfix_lcw_prov ? lvfix_lcw_prov : -1;
     if (&lvfix_lcw_on) lvfix_lcw_on = 1;
     if (&lvfix_lcw_prov) lvfix_lcw_prov = 0;
-    t0_log("   LCW paky zpet: hlidac %d -> %d (vychozi 1), provokace %d -> %d\n", g0, &lvfix_lcw_on ? lvfix_lcw_on : -1, p0, &lvfix_lcw_prov ? lvfix_lcw_prov : -1);
+    t0_log("   LCW paky zpet: hlidac %d -> %d, prov %d -> %d\n", g0, &lvfix_lcw_on ? lvfix_lcw_on : -1, p0, &lvfix_lcw_prov ? lvfix_lcw_prov : -1);
 }
 static void h7_restore(void)   /* HFR7C: konec / preruseni casti ⇒ paka mlv_lite na vychozi 0 */
 {
@@ -3377,8 +3374,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   SLW720 lvfix: KONSTANTA (v LV Canon 720p HFR bezici ch4 nikdy neprezbrojit: tece ⇒ slurp ML vynechat, stoji ⇒ abort; bezel %d) | ES720 za REC konstanta (lvfix_es720[0] %d)"
                             " | cast 24: 45 / 50 HP1 B LV 4x, 59.94 / 48 12 restartu LV v B, REC 14 b; ST1 kruh nastupu stani\n",
                      &lvfix_s720[0] ? (int)lvfix_s720[0] : -1, &lvfix_es720[0] ? (int)lvfix_es720[0] : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
-        if (sc == 2) t0_log("   LCW1 lvfix hlidac stani LCD HP1 B: paka lvfix_lcw_on %d (%s; 1 ZAP = produkt, 2 jen pocita, 0 VYP), TESTOVA provokace lvfix_lcw_prov %d (%s) | od zapnuti sekund %d, epizod %d, restartu %d"
-                            " | cast 24: 48p 3x pokus W2 (jen pocita: provokace, VYP, restart LV) + W1 (ZAP: provokace, cekat na restart hlidace), 59.94 1x W2 + W1\n",
+        if (sc == 2) t0_log("   LCW1 hlidac stani HP1 B: lvfix_lcw_on %d (%s; 1 ZAP, 2 jen pocita), TESTOVA provokace lvfix_lcw_prov %d (%s) | sekund %d, epizod %d, restartu %d | 48p 3x W2 + W1, 59.94 1x\n",
                      &lvfix_lcw_on ? lvfix_lcw_on : -1, &lvfix_lcw_on ? "export ano" : "export NE", &lvfix_lcw_prov ? lvfix_lcw_prov : -1, &lvfix_lcw_prov ? "export ano" : "export NE",
                      &lvfix_lcw[0] ? (int)lvfix_lcw[1] : -1, &lvfix_lcw[0] ? (int)lvfix_lcw[4] : -1, &lvfix_lcw[0] ? (int)lvfix_lcw[5] : -1);   /* pravidlo 13: 2 %s + 5 %d = 7 argumentu */
         if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"

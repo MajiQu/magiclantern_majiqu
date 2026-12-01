@@ -9271,7 +9271,7 @@ static void rr_tick(uint32_t now)   /* rl_task before kryt_tick (not called afte
  * Recovery = FULL LV restart (Pause, 600 ms, Resume = lvtest A_LVRS: clean HP1 B starts 24/24 in FX836, in every part-24 arm switch since FX804);
  * the zoom bounce does not reload the EEKO te2 cache (FX803) => not lvg_bounce, but the same budget (lvg_gate, source LVG_WD: 5 s gap, shared 6 / min).
  * Detection (rl_task 10x/s, RAM reads only, no hook, no task): quiet HP1 B LV (set applied + live 6804, x1, no menu / REC / player / intro / bounce,
- * display on, REC_READY) for LCW_QUIET ms, then windows of >= 1 s: VD/s in 30..200 and alloc/s <= VD/s + 2 = stalled second (F alloc ~ VD; Z alloc < VD - 2 =
+ * display on, REC_READY, no player session / Loading screen / playback series / lvplay busy for LCW_PLAY_MS) for LCW_QUIET ms, then windows of >= 1 s: VD/s in 30..200 and alloc/s <= VD/s + 2 = stalled second (F alloc ~ VD; Z alloc < VD - 2 =
  * develop stopped, the FX802 class); LCW_NSEC in a row = episode => restart, never during REC and not while a REC start is pending (key passed in movie LV,
  * REC not started yet) or mlv_lite is not idle (PREPARING / FINISHING / SD writer / Movie Restart / reallocation) or REC_READY is not reached
  * [FX808 / FX809: REC in a broken HP1 B state + LV restart = ERR70 MovieRecorder]. From the 1st stalled second (lever 1) the REC key is swallowed
@@ -9284,13 +9284,17 @@ static void rr_tick(uint32_t now)   /* rl_task before kryt_tick (not called afte
 #define LCW_FAILN  2u       /* restarts in a row without recovery => hold */
 #define LCW_SESS   6u       /* restarts per HP1 session (set token) => hold */
 #define LCW_LOCK   12000u   /* cap of the REC key lock per episode */
+#define LCW_PLAY_MS 8000u   /* after the last player activity (session, Loading screen, playback series, lvplay busy; PL720 plays INSIDE 720p HP1 B and ends with its own
+                             * Pause/Resume restart) nothing is evaluated: develop / LCD of the playback can look like the stall */
+extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: session / request / relaunch in progress (flags only) */
+static uint32_t lcw_pl_t = 0;   /* ms | 1 of the last player activity seen by lcw_tick */
 static volatile uint32_t lcw_kt = 0, lcw_lk = 0;   /* REC start pending (key passed in movie LV, not started yet) / REC key lock since (ms | 1); key hook reads flags only */
 static uint32_t lcw_q0 = 0, lcw_wt = 0, lcw_wvd = 0, lcw_wal = 0, lcw_run = 0, lcw_on1 = 0, lcw_st = 0, lcw_t = 0, lcw_tp = 0, lcw_back = 0;
 static uint32_t lcw_fail = 0, lcw_sn = 0, lcw_ses = 0, lcw_epi = 0, lcw_def = 0;
 static int __attribute__((noinline)) lcw_quiet(uint32_t now)
 {
     return lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && is_movie_mode() && !gui_menu_shown() && display_is_on() && !ps.on && !bs_active && !lb_ph
-        && hp1_own && hp1_app && hp1_cur && hp1_live() && !rr_busy(now);
+        && hp1_own && hp1_app && hp1_cur && hp1_live() && !rr_busy(now) && !(lcw_pl_t && (int32_t)(now - lcw_pl_t) < (int32_t)LCW_PLAY_MS);
 }
 static int __attribute__((noinline)) lcw_recok(uint32_t now)   /* REC state allows an LV restart */
 {
@@ -9336,6 +9340,7 @@ static void __attribute__((noinline)) lcw_tick(uint32_t now)   /* rl_task 10x/s 
     volatile uint32_t *const c = lvfix_lcw;
     const int m = lvfix_lcw_on; c[0] = (uint32_t)m;
     if (lcw_kt && (RECORDING || !lv)) lcw_kt = 0;   /* REC started / LV left => no pending REC start */
+    if (ps.on || ps.ui_lock || ser_on || (&lvplay_busy && lvplay_busy())) lcw_pl_t = now | 1u;   /* player in / around this LV (incl. its restart after the session) */
     if (lcw_lk && (int32_t)(now - lcw_lk) >= (int32_t)LCW_LOCK) lcw_lk = 0;   /* lock cap */
     const uint32_t sn = (hp1_own && hp1_app && hp1_cur) ? hp1_tok(hp1_cur) : 0u;   /* HP1 session = the applied set */
     if (sn != lcw_sn && lcw_st != 1u) { lcw_sn = sn; lcw_ses = 0; lcw_fail = 0; lcw_st = 0; }
