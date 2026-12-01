@@ -2962,10 +2962,11 @@ volatile int __attribute__((used, section(".data"))) lvfix_rcn720 = 0;
  * repeats the same input (LCD snapshots L == M bitwise 9/9 stalls, the whole path keeps cycling) and the "disco mosaic" = develop with a shifted Bayer phase (corr(U,V) 0.86-0.98)
  * + rolled tiles; dose-response with the LV share of live ML re-arms of a running ch4 (45p B 0 => 0/33 stalls, 50p 0.37 1/32, 48p 0.49 8/22, 59.94 0.56 6/17); intervening in a
  * running ch4 in LV (ES720-LV aborts at STOP) made both worse [M FX834] = rule 1 of freeze #8 (08.10.): never re-arm / cut a live connection-0 stream.
- * Lever lvfix_slw720_on (.data, 0): at the ML LV slurp a running ch4 is watched <= 20 us: its address moves => the stream still flows => leave it and skip this ML slurp
- * (es_gate); it stands => the rest never comes => AbortEDmac(4) and ML arms a stopped ch4. Counters lvfix_s720[8] cumulative: [0] lever seen [1] running at the slurp [2] aborted
- * [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
-volatile int __attribute__((used, section(".data"))) lvfix_slw720_on = 0;
+ * At the ML LV slurp a running ch4 is watched <= 20 us: its address moves => the stream still flows => leave it and skip this ML slurp (es_gate); it stands => the rest
+ * never comes => AbortEDmac(4) and ML arms a stopped ch4. CONSTANT since LCW1 (02.12.; lever lvfix_slw720_on removed, code of the lever under tag fx836): FX835 + FX836 [M]
+ * live re-arms of a running ch4 in LV 0 with the guard (S0 414 per mille of the slurps), HP1 B stall onsets S1 0 / 41 windows vs S0 1 / 23, no regression in the A arms,
+ * 45p, REC (15/15 clips clean) = the freeze #8 rule 1 now holds in Canon 720p HFR too. Counters lvfix_s720[8] cumulative: [0] 1 = the guard ran [1] running at the slurp
+ * [2] aborted [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
 volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
@@ -3105,7 +3106,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* slurp in a1 (time since x5 STOP) */
     if (!slr_b) { V1_OUT(0u); return; }
     slw_busy++; if (lvfix_rcn720) slw_note(regs[0]);   /* SLW (FX821): passive recon (R720 lever) */
-    if (lvfix_slw720_on == 1 && !RECORDING && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720()) {   /* SLW720 (FX835): never re-arm a running ch4 in 720p HFR LV */
+    if (!RECORDING && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720()) {   /* SLW720 (constant): never re-arm a running ch4 in 720p HFR LV */
         volatile uint32_t *const c = lvfix_s720;
         c[0] = 1u; c[1]++;
         const uint32_t a0 = MEM(0xC0F04408u), tw = (uint32_t)get_us_clock(); uint32_t mv = 0;
