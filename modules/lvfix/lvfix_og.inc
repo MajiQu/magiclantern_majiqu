@@ -177,6 +177,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
             return;
         }
         og2_st = OG2_ON;
+        if (lvfix_ext) lvfix_hdog_n[2]++;   /* HDOG: session started with an external output (only with the lever, crop_mood_og) */
         return;
     }
     /* ON / STOP */
@@ -193,6 +194,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         return;
     }
     if (og2_st == OG2_ON) {
+        if (lvfix_ext) lvfix_hdog_n[3] = e3_done;   /* HDOG: frames of the running session on the external output */
         const uint32_t w = og2_why_now(e39_buf);
         if (w) { og2_why = w; og2_tsr = now; if (e3_left > 1u) e3_left = 1u; og2_st = OG2_STOP; return; }   /* let it finish: the STOP hook does e2_finish */
         if (!og2_rec || !RECORDING) {   const uint32_t h = cz0_hash(0x40000000u | ((uint32_t)e39_buf & 0x1FFFFFFFu), og2_pitch * (uint32_t)raw_info.height);   /* RAW liveness (ch4 keeps writing); not during REC (the slurp goes to the double buffer) */

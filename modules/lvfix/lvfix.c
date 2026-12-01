@@ -213,6 +213,11 @@ static volatile uint32_t og2_slw = 0, og2_slwab = 0;
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
+/* === HDOG (02.12.2026, memory research_2026_12_02_hdmi_full_nahledy): preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 ===
+ * Lever + counters here (og2_tick in lvfix_og.inc counts sessions); the check lvfix_hdog_ok() follows lvfix_og.inc (needs x5h_hdmi_ver).
+ * Description at lvfix_hdog_ok. */
+volatile int __attribute__((used, section(".data"))) lvfix_hdog_on = 0;   /* lever: 0 = HDMI keeps the Canon preview in 5.8K / 5.7K 1.53 (as before), 1 = preview from RAM on a verified HDMI 1080 */
+volatile uint32_t lvfix_hdog_n[4] = { 0u, 0u, 0u, 0u };   /* export (lvtest, kit): [0] queries allowed, [1] refused (lever 1, output not verified), [2] OG2 sessions started with an external output, [3] frames (e3_done) of the running one */
 /* Preview from RAM also DURING REC -- 5.8K open gate (og2_k 1) at 5 / 6 fps (>= OG5_PMIN), 7.4 fps Centre only (OG5_PMINC),
  * 5.7K 1.53 at 15 fps (og2_k 2, OG5_PMIN_AF). The session runs through REC (og2_rec = clip in this mode). Measured at 5 fps:
  * STOPs 131 / reservations 131 / RD end 130 / compression 128, errors 0.
@@ -9618,6 +9623,25 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
 
 #include "lvfix_m0.inc"   /* M0 passive mode recorder */
 #include "lvfix_og.inc"   /* open gate / anamorphic full-res preview from RAM */
+/* === HDOG: preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 (lever lvfix_hdog_on, declared at og2_req) ===
+ * Before: crop_rec crop_mood_og(1) = 0 with any external output => on HDMI the Canon preview of a non-native read-out (5.8K pink noise,
+ * 5.7K 1.53 stretched / top part only; measured FX529 07.11.). Why the RAM preview should also work on HDMI: it replaces only the
+ * develop INPUT (RD from the RAW buffer -> IN-A of the Canon native 1080p set, lvfix_og.inc); EEKO builds the LCD row (1,4) and the
+ * HDMI row (1,0) from the same developed YUV. Measured with HDMI in 5.8K / 5.7K 1.53 (FX529, BOOTFIX HDMI1/HDMI2): Canon native row
+ * (1,0) mi 1/0, VIN 1274, inst2 27/32 27/32, gate C0F04010 04370CA8 = canvas 1620x1080 @150,0 (the whole 3:2 frame), Canon histogram
+ * window 0,84,1620,911 inside the canvas, EDMAC0 live; lvfix writes no te2 row and no window in these modes (lvfix_on 0)
+ * => with the RAM preview the HDMI canvas should show the whole developed frame (prediction, not measured yet).
+ * Lever 1: crop_rec allows the RAM preview only on a VERIFIED HDMI 1080 output (x5h_hdmi_ver: HPD HDMI 1, AV 0, Evf path 3, te2 row
+ * (1,0) / (5,0)); AV, HDMI 480p and mirroring keep the Canon preview. Takes effect at the next og2_tick (no LV restart): lever 1 => the
+ * session starts after the usual 1.5 s of calm, lever 0 => og2_why_now (request gone) stops it. Called from crop_rec (GUI / rl_task):
+ * RAM reads only, no waiting. */
+int lvfix_hdog_ok(void)   /* export (crop_rec weak) */
+{
+    if (lvfix_hdog_on != 1) return 0;
+    if (!(lvfix_ext & 0x22u) && x5h_hdmi_ver()) { lvfix_hdog_n[0]++; return 1; }
+    lvfix_hdog_n[1]++;
+    return 0;
+}
 static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* displayed buffer (consts.h 5D3) */
 static volatile uint32_t h2_lat = 0;   /* number of captures of the option */
 /* Measured: boot in 1x3 16:9 Fill (D0 3) => switch to 2.46 (D0 0) => HDMI "top3 1" for another 50 s => the player turned RAW

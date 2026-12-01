@@ -352,6 +352,8 @@ static uint32_t rl_len = 0;
 #define RL_BUF_SZ 65536u
 static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl_len + (uint32_t)n > RL_BUF_SZ) n = (int)(RL_BUF_SZ - rl_len); memcpy(rl_buf + rl_len, p, n); rl_len += (uint32_t)n; }
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
+extern volatile int __attribute__((weak)) lvfix_hdog_on;          /* HDOG (02.12.): lvfix paka nahledu z RAM (5.8K / 5.7K 1.53) na HDMI 1080 */
+extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* HDOG: povoleno / odmitnuto / sezeni OG2 s ext. vystupem / snimku bezici */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
 extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
@@ -1487,6 +1489,10 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), 5.8K nahled z RAM (konstanta od UK40)");
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | HDOG nahled z RAM na HDMI paka %d (0 = Canon, 1 = z RAM na overenem HDMI 1080) povoleno %d odmitnuto %d sezeni %d snimku %d",
+                  &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[0] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[1] : -1,
+                  &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[2] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[3] : -1);   /* 5 konverzi = 5 argumentu */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", menu_get_value_from_script("Movie", "SD Overclock"));
     if (r > n - 1) r = n - 1;
