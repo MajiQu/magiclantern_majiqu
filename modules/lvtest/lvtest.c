@@ -93,7 +93,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_H7C, A_HP1, A_CPL, A_HP1S, A_LVRS, A_R720, A_S7, A_HDOG, A_PL7 };   /* PL720 (02.12.): A_PL7 c 1 = paka lvplay_pl720 ZAP (readback) + snimek citacu, c 2 = vyhodnoceni sezeni prehravace v 720p (predikce) + paka 0 */   /* HDF (02.12.): A_HDOG c = paka lvfix_hdog_on (nahled z RAM 5.8K / 5.7K 1.53 i na HDMI; readback) */   /* FX835: A_S7 c = paka lvfix_slw720_on (readback) */   /* HP4: A_R720 c = paka sond lvfix_rcn720 (readback) */   /* FX799: A_CPL c 1 = start Canon path log sady HP1 z T2 (pasivne); A_HP1S = stav HP1 po restartu ramena + konec path logu (LVMnn) */   /* HP1 (28.11.): A_HP1 c = paka lvfix_hp1_on (0 rameno A nahled Canon, 1 rameno B HP1; readback) */   /* HFR7C (25.11.): A_H7C c = paka mlv_lite mlvl_hfr_srm2 (0 rameno A, 1 rameno B; readback) */   /* DIS4 (26.11.): A_DRISO c 1 = Recovery ISO testu (Canon ISO ± 3 EV) pro blok Dual ISO, c 0 = volba usera zpet */   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_H7C, A_HP1, A_CPL, A_HP1S, A_LVRS, A_R720, A_HDOG, A_PL7, A_LCW, A_LCP, A_LCWW };   /* PL720 (02.12.): A_PL7 c 1 = paka lvplay_pl720 ZAP (readback) + snimek citacu, c 2 = vyhodnoceni sezeni prehravace v 720p (predikce) + paka 0 */   /* HDF (02.12.): A_HDOG c = paka lvfix_hdog_on (nahled z RAM 5.8K / 5.7K 1.53 i na HDMI; readback) */   /* LCW1 (02.12.): akce paky SLW720 pryc — SLW720 je v lvfix konstanta; A_LCW c = paka hlidace stani lvfix_lcw_on (1 ZAP, 2 jen pocita), A_LCP c = TESTOVA provokace stani lvfix_lcw_prov (1 / 0), A_LCWW c = s cekat na restart LV hlidacem (rameno W1) */   /* HP4: A_R720 c = paka sond lvfix_rcn720 (readback) */   /* FX799: A_CPL c 1 = start Canon path log sady HP1 z T2 (pasivne); A_HP1S = stav HP1 po restartu ramena + konec path logu (LVMnn) */   /* HP1 (28.11.): A_HP1 c = paka lvfix_hp1_on (0 rameno A nahled Canon, 1 rameno B HP1; readback) */   /* HFR7C (25.11.): A_H7C c = paka mlv_lite mlvl_hfr_srm2 (0 rameno A, 1 rameno B; readback) */   /* DIS4 (26.11.): A_DRISO c 1 = Recovery ISO testu (Canon ISO ± 3 EV) pro blok Dual ISO, c 0 = volba usera zpet */   /* ZBS (24.11.): A_ZBP c = predpoklady (0 staticke, 1 v LV), A_ZBG c = ZBC rameno bloku (paky lvfix), A_ZBS c = ZBC blok lvg bounce / | ZB_CR okno po bounce crop_rec */   /* T2F S4: A_DISO c = Dual ISO jako Crop mood > Dual ISO (0 OFF, 1 Clean preview, 2 Always dual; −1 = volba usera zpet); A_HDMI c = Display > External monitor > HDMI preview (0 Native, 1 Same as LCD, 2 Fill width; −1 = volba usera zpet); A_BLK c = blok s podminkou (BLK_* | 1 zacatek, BLK_* konec) — podminka nesplnena ⇒ kroky bloku VYNECHANO (verdikt neovlivni, mezera v pokryti) */   /* B40: A_ARM c = rameno ABAB 0/1 (jen souhrn; prepina se samo jinymi akcemi kroku) */   /* TR40: A_IFOK = krok jen kdyz predchozi krok OK (REC v zaseknutem LV ne) */   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -560,20 +560,30 @@ static const tstep_t t1_steps[] = {
 /* Cast 24 (FX835 SLW720; poradi 45, 50, 59.94, 48; ochrana LCD jen na radek, uvolni ji LV krok bez stani): kazdy radek = rezim + HP1 B (bez path logu) + LV krok se
  * sondami R720 (F-H) + LV ABAB paky SLW720 S0 S1 (45 / 50: 2x, 48 / 59.94: 4x; LV 8 s) + S1 a REC 14 / 12 / 10 b (ES720 konstanta = kandidat produktu) + ML menu + zpet A;
  * dlouhy REC 20 s 59.94 v B (S1). research_2026_12_01_hp1_lcd_stani_mozaika §6. */
-#define T2_S7(NM, S) { "3x3 720p " NM ": SLW720 rameno S" #S " (straz bezicho ch4 v LV) + LV 8 s", { { A_S7, (S) }, { A_LVMEAS, 8 } } }
+#define T2_S7L(NM) { "3x3 720p " NM ": HP1 B LV 8 s (SLW720 konstanta)", { { A_LVMEAS, 8 } } }
 #define T2_V7HB(NM, ID) \
     { "3x3 720p " NM ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     T2_V7HN(NM, "B (HP1)"), \
     { "3x3 720p " NM ": HP1 B sondy R720 ZAP + LV 8 s (F-H: konec ch 0x18 pri 720p STOP) + sondy VYP", { { A_R720, 1 }, { A_LVMEAS, 8 }, { A_R720, 0 } } }
-#define T2_V7S2(NM) T2_S7(NM, 0), T2_S7(NM, 1), T2_S7(NM, 0), T2_S7(NM, 1)
+#define T2_V7S2(NM) T2_S7L(NM), T2_S7L(NM), T2_S7L(NM), T2_S7L(NM)
 #define T2_V7S4(NM) T2_V7S2(NM), T2_V7S2(NM)
-#define T2_V7R3(NM) { "3x3 720p " NM ": SLW720 S1 pro REC (kandidat produktu)", { { A_S7, 1 } } }, T2_V7B(NM, "14 b", 0), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3)
+#define T2_V7R3(NM) T2_V7B(NM, "14 b", 0), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3)
 /* FX836 [M FX835]: stani po nastupu drzi do restartu LV ⇒ okna za sebou nejsou nezavisla. Pokus = paka + plny restart LV v B (Pause/Resume, HP1 init) + LV 8 s;
  * 12 pokusu S0 S1 S0 S1 … v 59.94 a 48p (nastup na pokus; zaroven overi, ze restart LV v B stani zrusi = akce budouciho hlidace). */
-#define T2_T7(NM, S) { "3x3 720p " NM ": pokus SLW720 S" #S " = restart LV v B (Pause/Resume) + LV 8 s", { { A_S7, (S) }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
-#define T2_T7x2(NM) T2_T7(NM, 0), T2_T7(NM, 1)
+#define T2_T7(NM) { "3x3 720p " NM ": pokus = restart LV v B (Pause/Resume) + LV 8 s (SLW720 konstanta)", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+#define T2_T7x2(NM) T2_T7(NM), T2_T7(NM)
 #define T2_T7x12(NM) T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM)
-#define T2_V7R1(NM) { "3x3 720p " NM ": SLW720 S1 pro REC (kandidat produktu)", { { A_S7, 1 } } }, T2_V7B(NM, "14 b", 0)
+#define T2_V7R1(NM) T2_V7B(NM, "14 b", 0)
+/* LCW1 (02.12.): test hlidace stani LCD HP1 B (lvfix_lcw_on) s TESTOVOU provokaci (lvfix_lcw_prov = ES720-LV z fx834; 48p L1 stani 3 z ~4 oken [M FX834]).
+ * Pokus W2 (hlidac jen pocita): provokace + LV 10 s (stani + detekce bez zasahu) → provokace VYP + LV 8 s (drzi stani samo = prirozena osa) → restart LV v B
+ *   (A_LVRS = tataz akce jako hlidac) + LV 8 s (restart stani zrusi?). Pokus W1 (hlidac ZAP): provokace → cekat na restart hlidacem (strop 20 s; restart provokaci
+ *   zrusi) → LV 8 s (obnoveno, zadna dalsi akce). Okna provokace W2 = mereni (VAROVANI), ne CHYBA; REC az po cistem LV kroku (ochrana radku). */
+#define T2_W2(NM) \
+    { "3x3 720p " NM ": LCW W2 provokace + LV 10 s", { { A_LCW, 2 }, { A_LCP, 1 }, { A_LVMEAS, 10 } } }, \
+    { "3x3 720p " NM ": LCW W2 provokace VYP + LV 8 s", { { A_LCP, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p " NM ": LCW W2 restart LV + LV 8 s", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+#define T2_W1(NM) \
+    { "3x3 720p " NM ": LCW W1 provokace + restart hlidacem + LV 8 s", { { A_LCW, 1 }, { A_LCP, 1 }, { A_LCWW, 20 }, { A_LVMEAS, 8 } } }
 /* PL720 (02.12.2026, memory research_2026_12_02_prehravac_720p): prehravac v Canon 720p = sezeni v BEZICIM LV 720p (HP1 B) bez prepinani rezimu;
  * krok = paka lvplay_pl720 ZAP + prehrani noveho klipu (radek REC 14 b) 6 s + vyhodnoceni citacu lvfix_pl7 / lvplay_pl7 s predikci + paka 0 + LV 8 s
  * (detektory LCD po restartu Pause/Resume na konci sezeni), pak stav HP1 po restartu. Predikce v pl7_eval. */
@@ -587,10 +597,10 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p: brana Canon 1280x720 50/60 fps", { { A_V720, 0 } } }, \
     T2_V7HB("45", 3), T2_V7S2("45"), T2_V7R1("45"), T2_V7PL("45"), T2_V7END("45"), \
     T2_V7HB("50", 5), T2_V7S2("50"), T2_V7R1("50"), T2_V7PL("50"), T2_V7END("50"), \
-    T2_V7HB("59.94", 6), T2_T7x12("59.94"), T2_V7R1("59.94"), \
-    { "3x3 720p 59.94: dlouhy REC 20 s 14 b v B (ES720 + SLW720 S1; zapis / buffer full) + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 20 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    T2_V7HB("59.94", 6), T2_W2("59.94"), T2_W1("59.94"), T2_T7x2("59.94"), T2_V7R1("59.94"), \
+    { "3x3 720p 59.94: dlouhy REC 20 s 14 b v B (ES720 + SLW720 konstanty; zapis / buffer full) + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 20 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     T2_V7PL("59.94"), T2_V7END("59.94"), \
-    T2_V7HB("48", 4), T2_T7x12("48"), T2_V7R1("48"), T2_V7PL("48"), T2_V7END("48")   /* 48p posledni (obcasne stani LCD v HP1 B, FX831-FX834) */
+    T2_V7HB("48", 4), T2_S7L("48"), T2_W2("48"), T2_W1("48"), T2_W2("48"), T2_W1("48"), T2_W2("48"), T2_W1("48"), T2_S7L("48"), T2_V7R1("48"), T2_V7PL("48"), T2_V7END("48")   /* 48p posledni (stani LCD v HP1 B FX831-FX835; provokace FX834 nejucinnejsi) */
 /* T2F S4 (24.11.2026, audit B G5; zadani research_2026_11_24_prod/D_T2_final_spec.md): DUAL ISO — dual_iso.mo se vydava, T2 ho netestoval (posledni FX195 16.10.).
  * Crop mood > Dual ISO „Clean preview“ (crop_qm_diso 1 = jako menu: jedno ISO v LV, dual od PREPARING mlv_lite, line fix) v 1x3 5.7K 2.46 a 3x3 1080p 3:2 39:
  * rezim + LV 8 s, REC 3 s + kontrola ze souboru + LV po REC 8 s, prehrani; pak Dual ISO OFF + readback a navrat rezimu usera (A_MODE 0 = volby Crop mood usera zpet + LV v nich).
@@ -1200,13 +1210,20 @@ static int zs_b[4][2], zs_h[4][2], zs_n3[4][2], zs_pre[4][2], zs_rok = 0, zs_rfa
  * zamerne): S3 okno zacina az prvnim tikem s LV pripravenym a bez krytu (zb_krdy), nejdriv +2,8 s. Souhrn konce prechodu [0 jiny cil, 1 FIRE 1x3]:
  * pocet, posledni, max ms po bounce; zl_late = kryt / LV nehotovo do 8 s (= CHYBA LCD). */
 static uint32_t zb_krdy = 0, zl_n[2], zl_last[2], zl_max[2], zl_late = 0;
-static void zbs_restore(void); static void zbs_verdict(void); static void h7_restore(void); static void hp1_restore(void);
+static void zbs_restore(void); static void zbs_verdict(void); static void h7_restore(void); static void hp1_restore(void); static void lcw_restore(void);   /* LCW1 */
 extern volatile int __attribute__((weak)) lvfix_rcn720;
 /* ES720 (FX831, konstanta od FX835): za REC v Canon 720p HFR zbrojit ch4 na 720p STOP; lvfix_es720[20] = citace klipu (vyznam u definice v lvfix.c) */
 extern volatile uint32_t __attribute__((weak)) lvfix_es720[20];
 static uint32_t es7_r15 = 0;
-/* SLW720 (FX835): paka lvfix_slw720_on — v LV Canon 720p HFR nikdy neprezbrojit bezici ch4 (tece ⇒ slurp ML vynechat, stoji ⇒ abort); lvfix_s720[8] kumulativne */
-extern volatile int __attribute__((weak)) lvfix_slw720_on;
+/* SLW720 (FX835, konstanta od LCW1 02.12.): v LV Canon 720p HFR nikdy neprezbrojit bezici ch4 (tece ⇒ slurp ML vynechat, stoji ⇒ abort); lvfix_s720[8] kumulativne */
+/* LCW1 (02.12., memory research_2026_12_02_lcd_hlidac_hp1/SYNTEZA.md): hlidac stani LCD HP1 B v lvfix (lvfix_lcw_on 1 = produkt, 2 = jen pocita = rameno W2)
+ * + TESTOVA provokace stani lvfix_lcw_prov (ES720-LV z tagu fx834: 48p L1 stani 3 z ~4 oken [M FX834]; restart hlidace ji zrusi). Pole popsana u lvfix (LCW1 data). */
+extern volatile int __attribute__((weak)) lvfix_lcw_on, lvfix_lcw_prov;
+extern volatile uint32_t __attribute__((weak)) lvfix_lcw[24], lvfix_lcwp[10];
+typedef struct { int n, stall, frzmax, sts, ep, rs, ok, fail, hold, latmax, backmax, lk, keys, mz, sec; } lcw_arm_t;
+static lcw_arm_t lcwa[4];   /* [0] ciste kroky HP1 B (bez provokace, vc. REC) [1] W1 pokusy (hlidac ZAP, A_LCWW) [2] W2 provokace (jen pocita) [3] W2 provokace VYP (drzi stani samo?) */
+static uint32_t lcw_w0[24], lcw_p0[10], lcp_t = 0, lcp_r0 = 0, lcp_s0 = 0;   /* snimek citacu od posledniho kroku; zapnuti provokace: cas, restartu, stojicich s */
+static int lcw_used = 0, lcw_lkt = 0, lcw_w2p = 0, lcw_rsn = 0, lcw_rsok = 0, lcw_secA = 0, lcw_w2lat = 0;   /* lkt = tiku se zamkem REC; w2p = po W2 VYP ceka restart; rsn/rsok = W2 restarty LV v B / LCD zive; secA = sekund hodnoceno v rameni A */
 /* PL720 (02.12.2026): prehravac v Canon 720p — paka lvplay_pl720 (lvplay, vychozi 0), citace lvfix_pl7[8] (0 STOP 720p, 1 STOP obsahem, 2 rollback, 3 dec_sup 720p,
  * 4 restart Pause/Resume, 5 ms posledniho restartu, 6 restart selhal, 7 IN-A H) a lvplay_pl7[4] (0 sezeni 720p, 1 geometrie OK, 2 odmitnute klipy, 3 odmitnuta galerie) */
 extern volatile int __attribute__((weak)) lvplay_pl720;
@@ -1228,7 +1245,7 @@ static void pl7_restore(void)   /* konec / preruseni casti ⇒ paka lvplay na vy
 extern volatile uint32_t __attribute__((weak)) lvfix_s720[8];
 typedef struct { int n, stall, frzmax, sl, rl, seen, ab, skip, on1; } s7_arm_t;   /* FX836: on1 = nastupu ST1 */
 static void s7_step_log(void);
-static s7_arm_t s7a[2]; static int s7_used = 0, s7_arm = 0, es7_sfrz = 0; static uint32_t s7_w0[8], s7_s0 = 0, s7_r0 = 0;   /* R720 (FX828): paka lvfix — pasivni rekon 720p v hacich (FH1 R5 pri 720p STOP, SLW kose); 0 = produkt (se sondami −3 [M FX828]) */
+static s7_arm_t s7a[2]; static int es7_sfrz = 0; static uint32_t s7_w0[8], s7_s0 = 0, s7_r0 = 0;   /* R720 (FX828): paka lvfix — pasivni rekon 720p v hacich (FH1 R5 pri 720p STOP, SLW kose); 0 = produkt (se sondami −3 [M FX828]) */
 extern volatile int __attribute__((weak)) lvfix_hp1_on;   /* HP1: paka lvfix (nahled 3x3 50 fps v Canon 720p), vychozi 0 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1[48], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
 /* FH1 (FX819): paka lvfix F-H (vlastni HIV V-tabulka 964 r., FX824 F2 932 r., pro rameno B; ucinna jen s lvfix_hp1_on 1 a stinem 08184 sady 3c3 / F2 3a3) + citace / pasivni rekon;
@@ -1514,6 +1531,7 @@ static uint32_t hw_al0 = 0, hw_al_t = 0, hw_rate = 0, hw_kn = 0, hw_ph = 0, hw_o
 static int hz2_n = 0, hz2_frz = 0, hz2_skip = 0, hz2_stuck = 0, hz2_cut = 0;
 static volatile int __attribute__((used, section(".data"))) hz2_max = 2;   /* OSD2: tolik zamrzu staci ⇒ zbytek prepnuti a REC vynechat, vratit rezim (0 = bez zkraceni) */
 static int step_has(int act) { for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == act) return 1; return 0; }
+static int step_c(int act) { for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == act) return (int)SC[sc].st[step_i].act[k].c; return -1; }   /* LCW1: c akce v kroku, -1 = neni */
 static uint32_t hz_s30(void) { return &lvfix_hz[0] ? ((lt_hz[HZ_K1L] >> 12) & 0xFu) : 0xFu; }
 /* REG1 (FX616): casovani cteni, ktere crop_rec v x5 prepisuje (reg_override_zoom_fps_33k: 6014 timer B, 6800, 6804 okno, 713C HEAD3 = ReadOutDone, 7150 HEAD4)
  * + 6008 timer A, 7050 HEAD1 — stin EngDrvOut (shamem_read, zadne primy MMIO). Zamrz = evfReadOutDone se nevola [M FX614] ⇒ je HEAD3 / timer B jiny nez u OK tehoz presetu? */
@@ -2067,9 +2085,9 @@ enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_N
 #define F_N 32
 #define CRN_REF 2047   /* CERNA (FX822): cerna 5D3 ve 14 b (raw.c BLACK_LEVEL, mlv_lite BLACK14_5D3) */
 #define CRN_TOL 50     /* tolerance ve 14 b (FX817–FX820 [M]: ciste starty 2047, spatne 910..12702) */
-enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4 };   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
-#define W_VERD (W_STALL | W_PSKIP)
-#define W_N 3
+enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4, W_LCW = 8 };   /* LCW1: W_LCW = stani HP1 B opravene hlidacem / okno TESTOVE provokace (mereni ramene W2) */   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
+#define W_VERD (W_STALL | W_PSKIP | W_LCW)
+#define W_N 4
 enum { F2_MOSAIC = 1, F2_LCDPART = 2 };   /* MZ1 / LZ1 (01.12.): bity step_bad2 (step_bad ma vsech 32 bitu obsazeno) */
 #define F2_N 2
 static void seg_eval(int k, int fail_start)
@@ -2367,7 +2385,10 @@ static void rx_reset(void)   /* zacatek behu T2: SLW rozdily od zacatku behu */
 {
     es7_r15 = &lvfix_slw[0] ? lvfix_slw[15] : 0u;   /* FX831 ES720 */
     hp1_rec_block = 0;   /* FX833 */
-    memset(s7a, 0, sizeof(s7a)); s7_used = s7_arm = 0; es7_sfrz = 0;   /* FX835 SLW720 */
+    memset(s7a, 0, sizeof(s7a)); es7_sfrz = 0;   /* FX835 SLW720 (konstanta: jen souhrn s7a[1]) */
+    memset(lcwa, 0, sizeof(lcwa)); lcw_w2p = lcw_rsn = lcw_rsok = lcw_secA = lcw_w2lat = 0; lcp_t = 0;   /* LCW1 */
+    if (&lvfix_lcw[0]) for (int k = 0; k < 24; k++) lcw_w0[k] = lvfix_lcw[k];
+    if (&lvfix_lcwp[0]) for (int k = 0; k < 10; k++) lcw_p0[k] = lvfix_lcwp[k];
     if (&lvfix_s720[0]) for (int k = 0; k < 8; k++) s7_w0[k] = lvfix_s720[k];
     s7_s0 = &lvfix_slw[0] ? lvfix_slw[0] : 0u; s7_r0 = &lvfix_slw[0] ? lvfix_slw[14] : 0u;
     rx.pend = 0; for (int k = 0; k < 24; k++) rx_w0[k] = &lvfix_slw[0] ? lvfix_slw[k] : 0u;
@@ -2400,12 +2421,66 @@ static void reasons2(int bad, char *o, int n)   /* MZ1 / LZ1: step_bad2 */
 }
 static void wreasons(int w, char *o, int n)   /* T2v16 */
 {
-    static const char *const nm[W_N] = { "zasek LCD opraveny bounce (lvfix LAD / LAD-OFF)", "obraz LCD: odchylka metrik (snimky L/M na karte, prahy nekalibrovane)", "nahled za REC vynechal snimky (R5)" };
+    static const char *const nm[W_N] = { "zasek LCD opraveny bounce (lvfix LAD / LAD-OFF)", "obraz LCD: odchylka metrik (snimky L/M na karte, prahy nekalibrovane)", "nahled za REC vynechal snimky (R5)", "stani HP1 B: obnoveno hlidacem LCW / okno testove provokace (radek LCW)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < W_N; i++) if (w & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
+static void lcw_step_eval(void)   /* LCW1: za krok (zacatek step_finish, pred verdiktem) — citace hlidace, rameno, prevod stani v oknech TESTOVE provokace na VAROVANI */
+{
+    if (!&lvfix_lcw[0]) return;
+    const volatile uint32_t *L = lvfix_lcw;
+    uint32_t d[24], q[10]; for (int k = 0; k < 24; k++) { d[k] = L[k] - lcw_w0[k]; lcw_w0[k] = L[k]; }
+    for (int k = 0; k < 10; k++) { q[k] = &lvfix_lcwp[0] ? lvfix_lcwp[k] - lcw_p0[k] : 0u; if (&lvfix_lcwp[0]) lcw_p0[k] = lvfix_lcwp[k]; }
+    const int lkt = lcw_lkt; lcw_lkt = 0;
+    const int frz = es7_sfrz, x720 = sc == 2 && t2_run == T2P_V720, pc = step_c(A_LCP), w1 = step_has(A_LCWW), sts = (int)(d[2] + d[3]);   /* frz: max stani LCD v kroku (nuluje s7_step_log) */
+    if (!x720 && !d[1] && !d[5] && pc < 0) return;
+    t0_log("   LCW krok: paka %d prov %d | s %d stoji F %d Z %d | epizod %d restart %d (odlozeno rozp. %d REC %d) | po restartu OK %d dal %d bez %d hold %d | LCD stal %d ms\n",
+           &lvfix_lcw_on ? lvfix_lcw_on : -1, &lvfix_lcw_prov ? lvfix_lcw_prov : -1, (int)d[1], (int)d[2], (int)d[3], (int)d[4], (int)d[5], (int)d[6], (int)d[7], (int)d[8], (int)d[9], (int)d[10], (int)d[11], frz);   /* 14 konverzi = 14 argumentu */
+    if (d[5] || d[13] || q[1] || sts) t0_log("   LCW krok: zamek REC %d (%d x 100 ms, klaves %d) | stoji alloc/VD %d/%d, min cista %d/%d | 1. stoji -> Resume %d, Pause -> LV %d ms"
+           " | prov STOP %d nas %d cizi %d abort %d zbroj %d skip %d\n",
+           (int)d[13], lkt, (int)d[12], (int)(L[16] >> 16), (int)(L[16] & 0xFFFFu), (int)(L[17] >> 16), (int)(L[17] & 0xFFFFu), (int)L[14], (int)L[15], (int)q[1], (int)q[4], (int)q[5], (int)q[7], (int)q[8], (int)q[9]);   /* 15 konverzi = 15 argumentu */
+    if (pc >= 0 && !w1) {   /* rameno W2: stani vyvolane testem (provokace / jeji dozvuk) = mereni, ne CHYBA produktu; ochranu radku rozhodnou nasledujici kroky bez provokace */
+        const int cv = step_bad & (F_LCDFRZ | F_LCDSTILL | F_LVLAG | F_LVFPS), cv2 = step_bad2;
+        if (cv || cv2) { step_bad &= ~cv; step_bad2 = 0; step_warn |= W_LCW; t0_log("   LCW: okno provokace W2 - stani / mozaika (%x / %x) = mereni ⇒ VAROVANI\n", (unsigned)cv, (unsigned)cv2); }
+    } else if (d[5] && pc < 0 && !d[9] && !d[11]) {   /* prirozene stani v beznem kroku opravene hlidacem: restart LV v okne = jeho akce */
+        const int cv = step_bad & (F_LCDFRZ | F_LCDSTILL | F_LVLAG | F_LVFPS | F_LVOFF);
+        step_warn |= W_LCW; if (cv) { step_bad &= ~cv; t0_log("   LCW: hlidac obnovil HP1 B (restart %d), vypadek v okne (%x) ⇒ VAROVANI\n", (int)d[5], (unsigned)cv); }
+    }
+    if (d[9] || d[11]) { step_bad |= F_LCDFIX; t0_log("   LCW: CHYBA - restart stani nezrusil (dal %d, hold %d)\n", (int)d[9], (int)d[11]); }
+    if (x720 && !hp1_arm) lcw_secA += (int)d[1];
+    lcw_arm_t *a = w1 ? &lcwa[1] : pc == 1 ? &lcwa[2] : pc == 0 ? &lcwa[3] : (x720 && hp1_arm && step_has(A_LVMEAS) && !lcw_w2p) ? &lcwa[0] : 0;
+    if (lcw_w2p && step_has(A_LVRS)) {   /* restart LV v B (jako akce hlidace) po okne W2 VYP: zrusi stani? */
+        lcw_w2p = 0; lcw_rsn++; if (frz < (int)LCDF_MS && !sts && !(step_bad & (F_LCDFRZ | F_LCDSTILL))) lcw_rsok++;
+        t0_log("   LCW W2 restart LV: LCD stal %d ms, stoji s %d ⇒ %s\n", frz, sts, frz < (int)LCDF_MS && !sts ? "stani zruseno" : "STANI TRVA (F2)"); }
+    if (pc == 0 && !w1) { lcw_w2p = 1; if (frz >= (int)LCDF_MS || sts >= 2) lcw_w2lat++; }
+    if (!a) return;
+    lcw_used = 1; a->n++;
+    if (frz >= (int)LCDF_MS || sts >= 2 || (w1 && d[5])) a->stall++;
+    if (frz > a->frzmax) a->frzmax = frz;
+    a->sts += sts; a->sec += (int)d[1]; a->ep += (int)d[4]; a->rs += (int)d[5]; a->ok += (int)d[8]; a->fail += (int)d[9]; a->hold += (int)d[11]; a->lk += (int)d[13]; a->keys += (int)d[12];
+    if (d[5] && (int)L[14] > a->latmax) a->latmax = (int)L[14];
+    if (d[5] && (int)L[15] > a->backmax) a->backmax = (int)L[15];
+    if (step_bad2 & F2_MOSAIC) a->mz++;
+}
+static void lcw_part_log(void)   /* LCW1: konec / preruseni casti — ramena + verdikt proti predikcim (SYNTEZA §6) */
+{
+    if (!lcw_used || !&lvfix_lcw[0]) return;
+    const lcw_arm_t *c = &lcwa[0], *w1 = &lcwa[1], *w2 = &lcwa[2], *w2v = &lcwa[3];
+    t0_log("   LCW ciste kroky B %d: sekund %d (pred. >= 3 na krok), stoji s %d, epizod %d, restart %d (pred. 0/0/0) | min cista alloc/VD %d/%d (pred. >= 100) | A sekund %d (pred. 0)\n",
+           c->n, c->sec, c->sts, c->ep, c->rs, (int)(lvfix_lcw[17] >> 16), (int)(lvfix_lcw[17] & 0xFFFFu), lcw_secA);   /* 8 konverzi = 8 argumentu */
+    t0_log("   LCW W2: pokusu %d, stani %d (pred. >= 2/3), LCD stal max %d ms (>= 5000), stoji s %d, epizod %d, restart %d (0), mozaika %d | VYP oken %d, drzi %d | restart LV %d, zruseno %d (vse)\n",
+           w2->n, w2->stall, w2->frzmax, w2->sts, w2->ep, w2->rs, w2->mz, w2v->n, lcw_w2lat, lcw_rsn, lcw_rsok);   /* 11 konverzi = 11 argumentu */
+    t0_log("   LCW W1: pokusu %d, stani %d, restart %d, OK %d, dal %d, hold %d | 1. stoji -> Resume max %d ms (<= 4000), Pause -> LV max %d ms (700..1700) | zamku REC %d, klaves %d\n",
+           w1->n, w1->stall, w1->rs, w1->ok, w1->fail, w1->hold, w1->latmax, w1->backmax, w1->lk, w1->keys);   /* 10 konverzi = 10 argumentu */
+    const int prov_ok = w1->stall + w2->stall > 0;
+    const char *v = (c->rs || c->ep) ? "CHYBA: zasah v cistem okne (F3)" : !prov_ok ? "NEPRUKAZNE: provokace stani nevyvolala (F4)"
+                  : (w1->fail || w1->hold || lcw_rsok < lcw_rsn) ? "CHYBA: restart stani nezrusil (F2)" : (w1->stall > w1->rs) ? "CHYBA: hlidac nezasahl (F1)"
+                  : (w1->rs && w1->ok < w1->rs) ? "CHYBA: po restartu bez OK" : w1->latmax > 4000 ? "UCINNY, pomaly (> 4 s)" : "LCW UCINNY";
+    t0_log("   LCW verdikt: %s\n", v);
+}
 static void step_finish(int end_bad)
 {
+    lcw_step_eval();   /* LCW1: pred verdiktem (prevod stani v oknech provokace) */
     int any = end_bad | step_bad;
     for (int k = 0; k < seg_n; k++) {
         if (pfile_emerg(seg_pfile[k]) > 0) seg_bad[k] |= F_EMERG;
@@ -2512,27 +2587,25 @@ static void es7_clip(int cerr, int ok)   /* FX831: klip casti 24 (REC 5 s) — c
            (int)e[0], (int)e[1], (int)e[2], (int)e[7], (int)e[11], (int)e[4], (int)e[5], (int)e[12], (int)e[13], (int)e[14], (int)e[15], (int)e[19],
            (int)e[3], (int)e[6], (int)e[10], (int)e[8], (int)e[16], (int)e[17], (int)e[18], rl, cerr, cerr >= 50 ? " ⇒ MRTVY KLIP" : "");   /* 21 konverzi = 21 argumentu */
 }
-static void s7_step_log(void)   /* FX835: za krok — SLW720 citace, LV podil zivych prearmu ML, max stani LCD; do ramene S0/S1 jen LV kroky v HP1 B bez REC */
+static void s7_step_log(void)   /* FX835: za krok — SLW720 citace, LV podil zivych prearmu ML, max stani LCD; do souhrnu (s7a[1] = konstanta) jen LV kroky v HP1 B bez REC */
 {
     const int frz = es7_sfrz; es7_sfrz = 0;
     if (!rx_on() || !&lvfix_s720[0] || !&lvfix_slw[0]) return;
     int d[8]; for (int k = 0; k < 8; k++) { d[k] = (int)(lvfix_s720[k] - s7_w0[k]); s7_w0[k] = lvfix_s720[k]; }
     const uint32_t s0 = lvfix_slw[0], r0 = lvfix_slw[14]; const int sl = (int)(s0 - s7_s0), rl = (int)(r0 - s7_r0); s7_s0 = s0; s7_r0 = r0;
     const int w = d[2] + d[3] + d[4] + d[5];
-    t0_log("   SLW720 (INFO, krok, paka %d): ch4 bezi pri LV slurpu %d | abort stojiciho %d (nezabral %d), tece ⇒ slurp vynechan %d, dobehl do 20 us %d | v haku max %d us (od zapnuti), prum %d us"
-           " | LV slurpu ML %d, zive prearm %d | LCD stal max %d ms\n", &lvfix_slw720_on ? lvfix_slw720_on : -1, d[1], d[2], d[4], d[3], d[5], (int)lvfix_s720[6], w > 0 ? d[7] / w : 0, sl, rl, frz);   /* 11 konverzi = 11 argumentu */
-    if (!s7_used || !hp1_arm || step_has(A_RECFULL) || !step_has(A_LVMEAS)) return;
-    s7_arm_t *a = &s7a[s7_arm ? 1 : 0];
+    t0_log("   SLW720 (INFO, krok, konstanta): ch4 bezi pri LV slurpu %d | abort stojiciho %d (nezabral %d), tece ⇒ slurp vynechan %d, dobehl do 20 us %d | v haku max %d us (od zapnuti), prum %d us"
+           " | LV slurpu ML %d, zive prearm %d | LCD stal max %d ms\n", d[1], d[2], d[4], d[3], d[5], (int)lvfix_s720[6], w > 0 ? d[7] / w : 0, sl, rl, frz);   /* 10 konverzi = 10 argumentu */
+    if (!hp1_arm || step_has(A_RECFULL) || !step_has(A_LVMEAS)) return;
+    s7_arm_t *a = &s7a[1];
     a->n++; if (frz >= (int)LCDF_MS) a->stall++; if (frz > a->frzmax) a->frzmax = frz; a->sl += sl; a->rl += rl; a->seen += d[1]; a->ab += d[2]; a->skip += d[3]; if (st1_frz) a->on1++;
 }
-static void s7_part_log(void)   /* FX835: konec / preruseni casti — SLW720 ABAB po ramenech + verdikt */
+static void s7_part_log(void)   /* FX835: konec / preruseni casti — SLW720 (konstanta od LCW1) souhrn LV kroku HP1 B + verdikt regrese */
 {
-    for (int k = 0; k < 2; k++) { const s7_arm_t *a = &s7a[k]; if (!a->n) continue;
-        t0_log("   SLW720 ABAB rameno S%d: LV kroku HP1 B %d | LCD stal >= 1 s v %d (max %d ms), nastup ST1 (alloc = 1/sn.) v %d | LV slurpu ML %d, zive prearm %d (%d promile) | ch4 bezi %d, abort %d, vynechano %d\n",
-               k, a->n, a->stall, a->frzmax, a->on1, a->sl, a->rl, a->sl > 0 ? a->rl * 1000 / a->sl : 0, a->seen, a->ab, a->skip); }   /* 11 konverzi = 11 argumentu */
-    if (s7a[0].n && s7a[1].n) t0_log("   SLW720 ABAB verdikt: S0 stani %d/%d, prearm %d promile | S1 stani %d/%d, prearm %d promile ⇒ %s\n",
-        s7a[0].stall, s7a[0].n, s7a[0].sl > 0 ? s7a[0].rl * 1000 / s7a[0].sl : 0, s7a[1].stall, s7a[1].n, s7a[1].sl > 0 ? s7a[1].rl * 1000 / s7a[1].sl : 0,
-        s7a[1].stall ? (s7a[1].rl * 50 < s7a[1].sl ? "F1: stani i bez ziveho prezbrojeni ⇒ jina pricina" : "S1 neodstranil zive prezbrojeni") : s7a[0].stall ? "SLW720 UCINNY (S1 bez stani, S0 stal)" : "bez stani v obou (ucinek na LCD neprokazan)");   /* 7 konverzi = 7 argumentu */
+    const s7_arm_t *a = &s7a[1]; if (!a->n) return;
+    t0_log("   SLW720 konstanta: LV kroku HP1 B %d | LCD stal >= 1 s v %d (max %d ms), nastup ST1 (alloc = 1/sn.) v %d | LV slurpu ML %d, zive prearm %d (%d promile) | ch4 bezi %d, abort %d, vynechano %d ⇒ %s\n",
+           a->n, a->stall, a->frzmax, a->on1, a->sl, a->rl, a->sl > 0 ? a->rl * 1000 / a->sl : 0, a->seen, a->ab, a->skip,
+           a->rl * 50 >= a->sl && a->sl > 0 ? "CHYBA SADY: zive prezbrojeni ch4 v LV (predikce 0)" : a->stall ? "INFO: stani i bez ziveho prezbrojeni (hlida LCW1)" : "OK (0 zivych prezbrojeni, 0 stani)");   /* 11 %d + 1 %s = 12 argumentu */
 }
 static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri preruseni) — 1 radek na radek nahledu + 1 na bunku */
 {
@@ -2560,7 +2633,8 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
     if (hp1_ever) t0_log("   HP1 (vsechny radky HFR): rameno A (nahled Canon) klipu s chybami komprese %d z %d | rameno B (HP1) %d z %d | init OK %d ztracen %d\n",
                          hp1_e[0], hp1_n[0], hp1_e[1], hp1_n[1], &lvfix_hp1[0] ? (int)lvfix_hp1[13] : -1, &lvfix_hp1[0] ? (int)lvfix_hp1[14] : -1);
     if (hp1_ever) hp1_clip_log("konec casti");
-    s7_part_log();   /* FX835: SLW720 ABAB + verdikt (i pri preruseni) */   /* FX800: citace + posl 11590 + MMIO i pri preruseni (FX799 X5 HYBRID: bez nich) */
+    s7_part_log();   /* FX835: SLW720 ABAB + verdikt (i pri preruseni) */
+    lcw_part_log();   /* LCW1: hlidac stani + verdikt (i pri preruseni) */   /* FX800: citace + posl 11590 + MMIO i pri preruseni (FX799 X5 HYBRID: bez nich) */
 }
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } }   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)
@@ -2580,7 +2654,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (T->sd_fix) T->sd_fix();
     if (CT) CT->restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
-    mh_restore(); zbs_restore(); h7_restore(); hp1_restore(); hdog_restore(); pl7_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0 */
+    mh_restore(); zbs_restore(); h7_restore(); hp1_restore(); hdog_restore(); pl7_restore(); lcw_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen */
@@ -2664,7 +2738,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (CT) CT->restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
-    mh_restore(); zbs_restore(); h7_restore(); hp1_restore(); hdog_restore(); pl7_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0 */
+    mh_restore(); zbs_restore(); h7_restore(); hp1_restore(); hdog_restore(); pl7_restore(); lcw_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
@@ -2920,16 +2994,34 @@ static void act_run(uint32_t now)
         pl7_restore();
         act_next(now); return;
     }
-    if (a->a == A_S7) {   /* FX835: rameno ABAB SLW720 (straz bezicho ch4 v LV 720p HFR); plati hned (cteno pri kazdem slurpu) */
-        const int g0 = &lvfix_slw720_on ? lvfix_slw720_on : -1;
-        if (&lvfix_slw720_on) lvfix_slw720_on = (int)a->c;
-        const int g1 = &lvfix_slw720_on ? lvfix_slw720_on : -1;
-        s7_used = 1; s7_arm = (int)a->c;
-        if (&lvfix_s720[0]) for (int k = 0; k < 8; k++) s7_w0[k] = lvfix_s720[k];   /* FX836: citace kroku az od prepnuti paky (FX835: zbytek 47–110 prearmu S1 = cekani pred A_S7) */
-        if (&lvfix_slw[0]) { s7_s0 = lvfix_slw[0]; s7_r0 = lvfix_slw[14]; }
-        t0_log("   SLW720 paka lvfix_slw720_on: %d -> %d (chci %d, rameno S%d)%s\n", g0, g1, (int)a->c, (int)a->c, g1 == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 5 konverzi = 5 argumentu */
+    if (a->a == A_LCW || a->a == A_LCP) {   /* LCW1: paka hlidace (1 ZAP = produkt, 2 jen pocita = rameno W2) / TESTOVA provokace stani (1 / 0); readback */
+        volatile int *const pv = a->a == A_LCW ? (&lvfix_lcw_on ? &lvfix_lcw_on : 0) : (&lvfix_lcw_prov ? &lvfix_lcw_prov : 0);
+        const int g0 = pv ? *pv : -1;
+        if (pv) *pv = (int)a->c;
+        const int g1 = pv ? *pv : -1;
+        lcw_used = 1;
+        if (a->a == A_LCP && a->c == 1 && &lvfix_lcw[0]) { lcp_t = now | 1u; lcp_r0 = lvfix_lcw[5]; lcp_s0 = lvfix_lcw[2] + lvfix_lcw[3]; }
+        t0_log("   LCW %s: %d -> %d (chci %d)%s\n", a->a == A_LCW ? "lvfix_lcw_on" : "lvfix_lcw_prov", g0, g1, (int)a->c, g1 == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 1 %s + 3 %d + 1 %s = 5 argumentu */
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
+    }
+    if (a->a == A_LCWW) {   /* LCW1 rameno W1: cekat na restart LV hlidacem (lvfix_lcw[5] od zapnuti provokace) a LV zpet >= 1 s; strop c s, pak provokace VYP */
+        static uint32_t t0 = 0, tb = 0;
+        const volatile uint32_t *L = &lvfix_lcw[0] ? lvfix_lcw : 0;
+        if (!L || !lcp_t) { step_bad |= F_MODE; t0_log("   LCW W1: %s\n", L ? "bez A_LCP 1" : "lvfix_lcw chybi"); act_next(now); return; }
+        if (!t0) { t0 = now | 1u; tb = 0; }
+        const int done = L[5] != lcp_r0, up = lv && !LV_PAUSED;
+        if (done && up && !tb) tb = now | 1u;
+        if (!(done && tb && now - tb >= 1000u) && (int32_t)(now - t0) < (int32_t)a->c * 1000) return;
+        const int ss = (int)(L[2] + L[3] - lcp_s0);
+        if (done) t0_log("   LCW W1: restart %d ms po provokaci (1. stoji -> Resume %d, Pause -> LV %d ms), stoji s %d, prov po restartu %d\n",
+                         (int)(L[22] - lcp_t), (int)L[14], (int)L[15], ss, &lvfix_lcw_prov ? lvfix_lcw_prov : -1);   /* 5 konverzi = 5 argumentu */
+        else {
+            if (&lvfix_lcw_prov) lvfix_lcw_prov = 0;
+            if (ss >= 2) { step_bad |= F_LCDFIX; t0_log("   LCW W1: CHYBA - stoji s %d, restart NEbyl za %d s (odl. rozp. %d REC %d, hold %d), prov VYP\n", ss, (int)a->c, (int)L[6], (int)L[7], (int)L[11]); }   /* 5 konverzi */
+            else t0_log("   LCW W1: provokace za %d s bez stani (stoji s %d), prov VYP\n", (int)a->c, ss);
+        }
+        t0 = 0; lcp_t = 0; act_next(now); return;
     }
     if (a->a == A_HP1 || a->a == A_LVRS || a->a == A_R720) pp_hp1 = 1;   /* HP4: + LV krok se sondami (FH1 rozdily v okne PIPE2) */   /* PIPE2 (FX814): okno tohoto kroku je rameno HP1; RS0 (FX827): i restarty LV bez paky (A_LVRS jen v casti 24) */
     if (a->a == A_HP1) {   /* HP1 (28.11.): paka lvfix_hp1_on — rameno ABAB 50 fps (A 0 = nahled Canon, B 1 = HP1); plati od dalsiho initu LV (dalsi akce kroku = restart)
@@ -3078,7 +3170,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_RECFULL ? "REC next (until buffer full)" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
-                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_H7C ? "HFR buffer arm" : a->a == A_R720 ? "probes" : a->a == A_S7 ? "LV ch4 guard" : a->a == A_HDOG ? "RAM preview arm" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_CPL ? "path log" : a->a == A_HP1S ? "HP1 check" : a->a == A_LVRS ? "LV restart" : "playback";
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_H7C ? "HFR buffer arm" : a->a == A_R720 ? "probes" : a->a == A_HDOG ? "RAM preview arm" : a->a == A_PL7 ? "720p player" : a->a == A_LCW ? "LCD watchdog arm" : a->a == A_LCP ? "stall provocation" : a->a == A_LCWW ? "waiting for the watchdog" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_CPL ? "path log" : a->a == A_HP1S ? "HP1 check" : a->a == A_LVRS ? "LV restart" : "playback";
         snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
     }
     if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
@@ -3180,9 +3272,17 @@ static void hp1_restore(void)   /* HP1: konec / preruseni casti ⇒ paka lvfix n
     const int g0 = &lvfix_hp1_on ? lvfix_hp1_on : -1;
     if (&lvfix_hp1_on) lvfix_hp1_on = 0;
     if (&lvfix_rcn720) lvfix_rcn720 = 0;   /* sondy R720 zpet (vychozi 0; A_R720 je zapina jen na LV krok) */
-    if (&lvfix_slw720_on) lvfix_slw720_on = 0;   /* SLW720 zpet (vychozi 0) */
     m15_t2(0);   /* FX799: bezici Canon path log ramena ukoncit (zapis LVMnn v rl_task lvfix) */
     t0_log("   HP1 paka zpet: lvfix_hp1_on %d -> %d (vychozi 0)\n", g0, &lvfix_hp1_on ? lvfix_hp1_on : -1);
+}
+static void lcw_restore(void)   /* LCW1: konec / preruseni casti ⇒ hlidac na vychozi 1 (produkt), provokace 0 */
+{
+    if (!lcw_used) return;
+    lcw_used = 0;
+    const int g0 = &lvfix_lcw_on ? lvfix_lcw_on : -1, p0 = &lvfix_lcw_prov ? lvfix_lcw_prov : -1;
+    if (&lvfix_lcw_on) lvfix_lcw_on = 1;
+    if (&lvfix_lcw_prov) lvfix_lcw_prov = 0;
+    t0_log("   LCW paky zpet: hlidac %d -> %d, prov %d -> %d\n", g0, &lvfix_lcw_on ? lvfix_lcw_on : -1, p0, &lvfix_lcw_prov ? lvfix_lcw_prov : -1);
 }
 static void h7_restore(void)   /* HFR7C: konec / preruseni casti ⇒ paka mlv_lite na vychozi 0 */
 {
@@ -3364,6 +3464,7 @@ static void t0_tick(uint32_t now)
 {
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
     if (st == ST_OFF || st == ST_DONE) return;
+    if (&lvfix_lcw[0] && lvfix_lcw[19]) lcw_lkt++;   /* LCW1: tiku se zamkem REC hlidace (pasivne) */
     if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
         if (lv || st == ST_ARM) nolv = 0;
@@ -3411,9 +3512,12 @@ static void t0_tick(uint32_t now)
                      &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
         if (sc == 2 && t2_run == T2P_HDF) t0_log("   HDF HDMI full: paka lvfix_hdog_on %d (%s; 0 = 5.8K / 5.7K 1.53 na HDMI nahled Canonu, 1 = nahled z RAM na overenem HDMI 1080) | HDMI preview usera %d | radek HDF1 + snimek M v kazdem okne LV\n",
                      &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_on ? "export ano" : "export NE", hd_get());   /* pravidlo 13: 3 konverze = 3 argumenty */
-        if (sc == 2) t0_log("   SLW720 lvfix (FX835): paka lvfix_slw720_on %d (%s; 1 = v LV Canon 720p HFR bezici ch4 nikdy neprezbrojit: tece ⇒ slurp ML vynechat, stoji ⇒ abort) | ES720 za REC konstanta (lvfix_es720[0] %d)"
-                            " | cast 24 (FX836): 45 / 50 LV ABAB S0 S1, 59.94 / 48 12 nezavislych pokusu (restart LV v B) S0 S1, REC 14 b s S1; ST1 kruh nastupu stani\n",
-                     &lvfix_slw720_on ? lvfix_slw720_on : -1, &lvfix_slw720_on ? "export ano" : "export NE", &lvfix_es720[0] ? (int)lvfix_es720[0] : -1);   /* pravidlo 13: 3 konverze = 3 argumenty */
+        if (sc == 2) t0_log("   SLW720 lvfix: KONSTANTA (v LV Canon 720p HFR bezici ch4 nikdy neprezbrojit: tece ⇒ slurp ML vynechat, stoji ⇒ abort; bezel %d) | ES720 za REC konstanta (lvfix_es720[0] %d)"
+                            " | cast 24: 45 / 50 HP1 B LV 4x, 59.94 / 48 12 restartu LV v B, REC 14 b; ST1 kruh nastupu stani\n",
+                     &lvfix_s720[0] ? (int)lvfix_s720[0] : -1, &lvfix_es720[0] ? (int)lvfix_es720[0] : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
+        if (sc == 2) t0_log("   LCW1 hlidac stani HP1 B: lvfix_lcw_on %d (%s; 1 ZAP, 2 jen pocita), TESTOVA provokace lvfix_lcw_prov %d (%s) | sekund %d, epizod %d, restartu %d | 48p 3x W2 + W1, 59.94 1x\n",
+                     &lvfix_lcw_on ? lvfix_lcw_on : -1, &lvfix_lcw_on ? "export ano" : "export NE", &lvfix_lcw_prov ? lvfix_lcw_prov : -1, &lvfix_lcw_prov ? "export ano" : "export NE",
+                     &lvfix_lcw[0] ? (int)lvfix_lcw[1] : -1, &lvfix_lcw[0] ? (int)lvfix_lcw[4] : -1, &lvfix_lcw[0] ? (int)lvfix_lcw[5] : -1);   /* pravidlo 13: 2 %s + 5 %d = 7 argumentu */
         if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"
                             " | F2 + R-B konstanty | paka lvfix_hp1_on %d, F-H lvfix_fh_on %d | cast 24: vsechny 4 radky rameno B (HP1) + LV krok se sondami R720\n",
                      &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
