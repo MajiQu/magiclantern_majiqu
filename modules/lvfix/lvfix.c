@@ -2896,7 +2896,8 @@ static void lvf1_prep(void)   /* MLV PREPARING (task): LV span before this REC =
  * => occasional hang.
  * => hook on ENTRY of edmac_raw_slurp (vsync, not STOP => the STOP->START window is unchanged): if ch4 is running, wait briefly
  * (SLW_WAIT_US), then AbortEDmac(4) and wait for it to stop (<= 200 us, like sw_stop_wait) => ML reprograms it already STOPPED.
- * Nothing during REC (handled at STOP). */
+ * Nothing during REC (handled at STOP). Canon 720p HFR REC (FX828 CZ3, tag fx828) [M]: a ch4 still running at the ML slurp was in its last quarter
+ * (1-9 rows short) and never finished within 250 us (0/11); aborting it did not change the -3 errors (12 vs 11) => no wait / abort there. */
 #define SLW_WAIT_US 150u
 static struct lvfix_play_state ps;   /* forward declaration (defined below with the player) */
 /* the clean ch4 re-arm above is always on */
@@ -2934,73 +2935,12 @@ static void __attribute__((noinline)) slw_note(uint32_t dst)   /* slr_hook, ch4 
     lvfix_slw[18] = (r & 0xFFFFu) | (full << 16); lvfix_slw[19] = dst; lvfix_slw[20] = st;
     if (r != 0xFFFFu && r > lvfix_slw[21u + rec]) lvfix_slw[21u + rec] = r;
 }
-/* TIM (FX822, passive recon; research B_RAW_slurp_FX820 §4/§6: H-L "the 720p STOP cuts the RAW tail" vs H-T2 "the ML vsync phase
- * alternates"): time from the last 720p STOP list (fh_stop) to the ML slurp (slr_hook t0), in 4 classes = outside / during REC x ch4 state
- * at the slurp (S: ch4 stopped => clean arm; R: ch4 still running => live re-arm; = the two parities of the 2-cycle - outside REC raw.c
- * slurps always into the same buffer, so the target address cannot carry the parity; "same target as the previous slurp of this class"
- * shows the buffer lock during REC). lvfix_tim (lvtest, deltas per step): [0] request word (written only by lvtest: a new value restarts
- * min / max of all classes at the next slurp), [1] 720p STOP lists, [2] slurps without a 720p STOP in the last 40 ms (other modes: nothing
- * else is read), then 4 classes (LV S, LV R, REC S, REC R) x TIM_CW words: [0..31] histogram of 0.25 ms bins 0..8 ms, [32] 8..40 ms, [33] n,
- * [34] dt < 3980 us (slurp before the next stream, HEAD3 -> 1st row 3.98 ms), [35] dt >= 4650 us (>= 40 rows into the stream),
- * [36]/[37] min / max dt us, [38] last dt us, [39] last ch4 rows (SLW formula, 0xFFFF invalid) | full << 16, [40]/[41] min / max rows,
- * [42] same target as the previous slurp of this class, [43] last target (regs[0]); min / max since the last request.
- * Cost in 720p: 2 shadow reads + 1 MMIO read + 1 division per slurp, 1 clock read per 720p STOP; no condition, wait or write of the
- * slurp path changes. Nothing after the power switch (slr_hook / rov_hook return on fx_pwr_ev). */
-#define TIM_NB  32u
-#define TIM_CW  44u
-#define TIM_HDR 3u
-volatile uint32_t lvfix_tim[TIM_HDR + 4u * TIM_CW];   /* lvtest declares the same size */
-static volatile uint32_t tim_ts = 0, tim_rq = 0xFFFFFFFFu;   /* us clock of the last 720p STOP list (| 1); last request seen (!= 0 => 1st slurp restarts min / max) */
-static void __attribute__((noinline)) tim_note(uint32_t t0, uint32_t busy, uint32_t dst)   /* slr_hook: ML slurp after the last 720p STOP */
-{
-    const uint32_t ts = tim_ts, dt = t0 - ts;
-    if (!ts || dt >= 40000u) { lvfix_tim[2]++; return; }
-    volatile uint32_t *c = &lvfix_tim[TIM_HDR];
-    const uint32_t rq = lvfix_tim[0];
-    if (rq != tim_rq) { tim_rq = rq; for (uint32_t k = 0; k < 4u; k++) { c[TIM_CW * k + 36u] = 0xFFFFFFFFu; c[TIM_CW * k + 37u] = 0; c[TIM_CW * k + 40u] = 0xFFFFu; c[TIM_CW * k + 41u] = 0; } }
-    c += TIM_CW * ((RECORDING ? 2u : 0u) + (busy ? 1u : 0u));
-    c[dt < TIM_NB * 250u ? dt / 250u : TIM_NB]++; c[33]++;
-    if (dt < 3980u) c[34]++; else if (dt >= 4650u) c[35]++;
-    if (dt < c[36]) c[36] = dt;
-    if (dt > c[37]) c[37] = dt;
-    c[38] = dt;
-    uint32_t st, full; const uint32_t r = c4_rows(&st, &full);
-    c[39] = r | (full << 16);
-    if (r != 0xFFFFu) { if (r < c[40]) c[40] = r; if (r > c[41]) c[41] = r; }
-    if (dst == c[43]) c[42]++;
-    c[43] = dst;
-}
-/* R720 (FX828): runtime lever of the passive 720p recon in the frame-timed hooks = FH1 R5 + TIM time stamp + RS0 at the 720p STOP list (rov_hook_b -> fh_stop)
- * and TIM / SLW bins in slr_hook. FX827 [M]: live ch4 re-arms during REC in 720p HFR rose with the passive RS0 detector added to fh_stop (arm B REC 4-11 per
- * clip vs FX826 0-3, LV B 0.42-0.48 vs 0.31 of the slurps) => the 720p margin is a few rows and every probe in these hooks can move it [H].
- * 0 (default, product) = probes off; the plain counters (lvfix_slw[0/1], [14..17], slw_busy) and CZ3 stay. 1 = the FX827 recon. */
+/* R720 (FX828): runtime lever of the passive 720p recon in the frame-timed hooks = FH1 R5 at the 720p STOP list (rov_hook_b -> fh_stop) and the SLW bins in
+ * slr_hook (slw_note). FX828 [M]: with these probes on, compression errors -3 in Canon 720p HFR REC (50 fps HP1 B, same LV session: probes off 0/6 clips,
+ * on 6/6, 3-5 per clip; whole run without probes 1 error / 22 clips) => recon only as its own test arm, never in the product. 0 (default) = off;
+ * the plain counters (lvfix_slw[0/1], [14..17], slw_busy) stay. TIM (FX822) and RS0 (FX827) answered their questions and were removed (tags fx822 / fx827). */
 volatile int __attribute__((used, section(".data"))) lvfix_rcn720 = 0;
-/* CZ3 (FX828; memory research_2026_12_01_nahled_artefakty_pred_FIRE/CZ_cizi_zapis_1_snimek.md §4): the FX59 rule "never re-arm a running ch4" also during REC
- * in the Canon 720p 3x3 HFR presets (hfr720 = the F1 predicate). FX827 [M]: during REC ML re-armed a ch4 that still had 1-9 rows to go (50p 952-959/960,
- * 48p 1041-1049/1050, 59.94 797-804/805; 2.2-2.5 ms after the 720p STOP) and the clip's compression errors -3 tracked these live re-arms per clip
- * (50p B 11/8 7/7 5/7 5/5 10/7 8/10 6/6 9/11 4/5 7/10, 59.94 29/30, 48p 1-3/1-3; no live re-arm => 0 errors in 25 clips). A live re-arm sends the rest of
- * frame N to the top of the next slot and ends ch4 early, the next stream has no consumer ("STANI") [H, CZ §3].
- * Lever lvfix_slwrec720 (.data, default 0): 1 = for a ch4 in its last quarter (rows 3/4 full .. full - 1) wait up to C3_WAIT_US for it to finish
- * (~16.7 us per row [O] => the 9 rows seen ~150 us), else AbortEDmac(4) exactly like FX59 outside REC. 0 B / early / past full (K19 dead class) stay
- * untouched (separate question). lvfix_c3[] counts in both lever states with the same reads up to the decision (one variable = the wait / abort).
- * Nothing after the power switch (slr_hook returns on fx_pwr_ev). */
-#define C3_WAIT_US 250u
-enum { C3_LEV = 0, C3_N, C3_LATE, C3_EARLY, C3_FULL, C3_OK, C3_AB, C3_TO, C3_MAX, C3_SUM, C3_LAST, C3_NN };
-volatile int __attribute__((used, section(".data"))) lvfix_slwrec720 = 0;
-volatile uint32_t lvfix_c3[C3_NN];   /* lvtest declares the same size: [0] lever at the last busy REC slurp, [1] busy REC slurps in 720p HFR, of them [2] last quarter
-                                      * (waited with the lever), [3] earlier / 0 B / invalid, [4] at or past full; [5] finished within the wait, [6] aborted, [7] abort did
-                                      * not take, [8] max / [9] sum us in the hook (waited ones), [10] last rows | full << 16 */
-static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 */
-static uint32_t __attribute__((noinline)) c3_gate(void)   /* slr_hook, REC, ch4 still running: 1 = wait / abort (CZ3) */
-{
-    if (!hfr720()) return 0;
-    uint32_t st, full; const uint32_t r = c4_rows(&st, &full);
-    lvfix_c3[C3_N]++; lvfix_c3[C3_LAST] = (r & 0xFFFFu) | (full << 16); lvfix_c3[C3_LEV] = (uint32_t)lvfix_slwrec720;
-    if (r == 0xFFFFu || 4u * r < 3u * full) { lvfix_c3[C3_EARLY]++; return 0; }
-    if (r >= full) { lvfix_c3[C3_FULL]++; return 0; }
-    lvfix_c3[C3_LATE]++;
-    return lvfix_slwrec720 == 1 ? 1u : 0u;
-}
+static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
     volatile uint32_t *s = &lvfix_ch4r[2u + 6u * k];
@@ -3125,7 +3065,6 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         } else { r2_skip++; r2_tgt = 0; r2_wr = 1u; }
     }
     slr_b = es_ing ? 0u : (MEM(0xC0F04400u) & 1u);   /* is ch4 (raw_write_chan 4 on 5D3.123) still running? With ES our own arming runs => 0 */
-    if (!es_ing && lvfix_rcn720) tim_note(t0, slr_b, regs[0]);   /* TIM (FX822): passive recon (R720 lever) */
     if (x5a1_on && cz8_tstop) { uint32_t d = t0 - cz8_tstop; if (d < 20000u && d > r4a_slmax) r4a_slmax = d; }   /* R4a: slurp after x5 STOP in a1 (max per phase) */
     /* R4b1: the fictitious-RD reservation is made at the x5 STOP (sw_stop_wait), because the slurp comes only after the
      * compression post (CBR_VSYNC before raw_lv_vsync) */
@@ -3134,11 +3073,9 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* slurp in a1 (time since x5 STOP) */
     if (!slr_b) { V1_OUT(0u); return; }
     slw_busy++; if (lvfix_rcn720) slw_note(regs[0]);   /* SLW (FX821): passive recon (R720 lever) */
-    const uint32_t c3 = (RECORDING && !og2_slw) ? c3_gate() : 0u;   /* CZ3 (FX828): 720p HFR REC, ch4 in its last quarter */
-    if (!c3 && (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep))) { lvfix_slw[RECORDING ? 15 : 14]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
-    const uint32_t wmax = c3 ? C3_WAIT_US : SLW_WAIT_US;
+    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 15 : 14]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
     uint32_t d = 0, ab = 0;
-    while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < wmax) { }
+    while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
         AbortEDmac(4u); slw_ab++; lvfix_slw[RECORDING ? 17 : 16]++; ab = 1u; if (og2_slw) og2_slwab++;
         uint32_t ta = (uint32_t)get_us_clock();
@@ -3146,7 +3083,6 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (MEM(0xC0F04400u) & 1u) { slw_to++; ab |= 2u; }   /* abort did not take effect */
     }
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
-    if (c3) { lvfix_c3[ab ? C3_AB : C3_OK]++; if (ab & 2u) lvfix_c3[C3_TO]++; lvfix_c3[C3_SUM] += d; if (d > lvfix_c3[C3_MAX]) lvfix_c3[C3_MAX] = d; }   /* CZ3 */
     V1_OUT((ab & 1u) << 27);
 }
 static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slurp in raw_lv_vsync (ML vsync task, after CBR_VSYNC) */
@@ -3888,104 +3824,15 @@ static int fh_isstop(uint32_t a)   /* rov_hook_b: 720p STOP list (exact address,
     if (b[0] != 0xC0F37450u || b[1] != 0x80000000u || b[14] != 0xC0F08180u || b[15] != 0x80000000u) return 0;
     lvfix_fh[FH_STOPC]++; return 1;
 }
-/* === RS0 (FX827, 01.12.2026): passive "lock" detector for HP1 arm B — memory research_2026_12_01_nahled_artefakty_pred_FIRE/RS1_2cyklus_po_zapnuti.md §6 ===
- * FX826 B1 [M]: from the LV restart that armed HP1 B (with the test's Canon path log) ch 0x18 ended at 56 rows (0x380) in ~50 % of the 720p STOPs
- * ("lock": ML slurp S 25-27 / R 932-934 rows, REC inherits it) until the next LV restart; 1/3 arm restarts (all with the path log), 0/12 restarts after REC.
- * Measured only: at a 720p STOP with our F-H table in use (fh_stop, n != 0) one bit "ch 0x18 ended at 48..64 rows" (offset 0x300..0x400) into a ring of
- * the last 64 such STOPs; lock on at >= 16/64 (25 %), off at <= 3/64 (< 5 %). LV restart = gap between 720p STOPs > 120 ms (Pause / Resume, REC end,
- * mode switch) = new epoch: a lock still on is closed as "ended by restart", the ring starts empty. Event stamps (ms): LV restart (gap), Canon path log
- * on / off (lvtest diag taps dh_engio / dh_rov), REC start / stop (RECORDING at the STOP), arm B on / off (lvfix_hp1_on), lock on / off.
- * Read only (the EDMAC end fh_stop already reads), no HW write, no lever; fh_stop runs only from rov_hook (returns after the power switch).
- * Export lvfix_rs0[] for lvtest (lvtest writes only [RS_TAG] = "the next LV restart switches the HP1 arm"; lvfix clears it at that restart):
- * [0] classified STOPs (F-H table in use) since power-on [1] lock-like of them [2] lock-like in the ring now (0..64) [3] lock now [4] onsets
- * [5] ends by share [6] ends by LV restart [7]/[8] ms of the last onset / end [9] last other event before the last onset: type | ms before << 8
- * [10] LV restarts (epochs) [11] ms of the epoch start [12] path log on at that restart [13]/[14] classified / lock-like in this epoch [15] max ring
- * count in this epoch [16] this epoch had an onset [17] REC at the last STOP [18]/[19] classified / lock-like in the current or last REC [20]/[21] lock
- * at its start / stop [22] arm-B windows (lvfix_hp1_on 0 -> 1 at a STOP) [23] ms of the window start, in the window: [24]/[25] classified / lock-like
- * [26] LV restarts [27] of them with the path log [28] epochs with an onset [29] of them with the path log [30] max ring count; [31] path log at the
- * last STOP [32] lvfix_hp1_on at the last STOP [33] last lock-like offset (B) [34]/[35] last other event type / ms [36] tag request (lvtest) [37] tag
- * of this epoch [38..41] epochs with the table per cell tag * 2 + path log [42..45] of them with an onset (both without the epochs right after a lock
- * closed by restart) [46] events written [47] epochs with the table right after a lock closed by restart [48] of them with an onset (= the lock survived
- * the restart) [49] the current epoch follows a lock closed by restart; then RS_EVQ events
- * x 3 words: ms, type | B << 8 | path log << 9 | REC << 10 | lock << 11 | ring count << 16, aux (restart: gap ms; onset: ms since the epoch start;
- * end: lock duration ms; REC stop: lock-like << 16 | classified in the REC). */
-#define RS_LO   0x300u    /* 48 rows x 16 B (lock 0x380 = 56 rows [M FX826]; structural lock before F2 0x390 = 57) */
-#define RS_HI   0x400u    /* 64 rows */
-#define RS_ONC  16u       /* lock on: >= 16 of 64 (25 %) */
-#define RS_OFFC 3u        /* lock off: <= 3 of 64 (< 5 %) */
-#define RS_GAPU 120000u   /* LV restart: gap between 720p STOPs > 120 ms (50 fps = 20 ms) */
-#define RS_EVQ  32u
-enum { RS_N = 0, RS_HIT, RS_CNT, RS_ON, RS_ONN, RS_OFFN, RS_OFFR, RS_TON, RS_TOFF, RS_ONEV,      /* 0..9 */
-       RS_EP, RS_TEP, RS_EPPL, RS_EPN, RS_EPHIT, RS_EPMAX, RS_EPLK, RS_REC, RS_RN, RS_RHIT,        /* 10..19 */
-       RS_RON0, RS_RONX, RS_BWIN, RS_BT0, RS_BN, RS_BHIT, RS_BEP, RS_BEPPL, RS_BLK, RS_BLKPL,      /* 20..29 */
-       RS_BMAX, RS_PL, RS_HP1, RS_LOFF, RS_LEV, RS_TLEV, RS_TAG, RS_EPTAG, RS_CE, RS_CL = RS_CE + 4, /* 30..38, 42 */
-       RS_EVN = RS_CL + 4, RS_INHN, RS_INHLK, RS_EPINH, RS_HDR };                                    /* 46..49, 50 */
-enum { RS_E_RST = 1, RS_E_PLON, RS_E_PLOFF, RS_E_RECON, RS_E_RECOFF, RS_E_ON, RS_E_OFF, RS_E_OFFR, RS_E_BON, RS_E_BOFF };
-volatile uint32_t lvfix_rs0[RS_HDR + 3u * RS_EVQ];   /* lvtest declares the same size */
-static uint64_t rs_ring = 0;   /* last 64 classified STOPs of this epoch (bit 0 = newest, 1 = lock-like) */
-static uint32_t rs_tl = 0;     /* us clock of the previous 720p STOP (0 = none yet) */
-static void rs_ev(uint32_t ty, uint32_t ms, uint32_t aux)   /* event stamp with the state after the change */
-{
-    volatile uint32_t *const r = lvfix_rs0, *const e = &lvfix_rs0[RS_HDR + 3u * (r[RS_EVN] % RS_EVQ)];
-    e[0] = ms; e[1] = ty | (r[RS_HP1] << 8) | (r[RS_PL] << 9) | (r[RS_REC] << 10) | (r[RS_ON] << 11) | (r[RS_CNT] << 16); e[2] = aux;
-    r[RS_EVN]++;
-    if (ty < RS_E_ON || ty > RS_E_OFFR) { r[RS_LEV] = ty; r[RS_TLEV] = ms; }
-}
-static void __attribute__((noinline)) rs_stop(uint32_t tu, uint32_t cls, uint32_t o)   /* fh_stop: cls 0 = no F-H table this frame, 1 = table, 2 = table + ch 0x18 ended at 48..64 rows */
-{
-    volatile uint32_t *const r = lvfix_rs0;
-    const uint32_t pl = (dh_engio || dh_rov) ? 1u : 0u, rec = RECORDING ? 1u : 0u, b = lvfix_hp1_on ? 1u : 0u, pl0 = r[RS_PL], tl = rs_tl;
-    rs_tl = tu;
-    if (b != r[RS_HP1]) { const uint32_t ms = (uint32_t)get_ms_clock(); r[RS_HP1] = b;
-        if (b) { r[RS_BWIN]++; r[RS_BT0] = ms; r[RS_BN] = r[RS_BHIT] = r[RS_BEP] = r[RS_BEPPL] = r[RS_BLK] = r[RS_BLKPL] = r[RS_BMAX] = 0; }
-        rs_ev(b ? RS_E_BON : RS_E_BOFF, ms, r[RS_BLK]); }
-    if (pl != pl0) { r[RS_PL] = pl; rs_ev(pl ? RS_E_PLON : RS_E_PLOFF, (uint32_t)get_ms_clock(), 0); }
-    if (rec != r[RS_REC]) { r[RS_REC] = rec;
-        if (rec) { r[RS_RN] = r[RS_RHIT] = 0; r[RS_RON0] = r[RS_ON]; } else r[RS_RONX] = r[RS_ON];
-        rs_ev(rec ? RS_E_RECON : RS_E_RECOFF, (uint32_t)get_ms_clock(), rec ? 0u : (r[RS_RHIT] << 16) | (r[RS_RN] & 0xFFFFu)); }
-    if (tl && tu - tl > RS_GAPU) {   /* LV restart: close the epoch */
-        const uint32_t ms = (uint32_t)get_ms_clock(), gap = (tu - tl) / 1000u;
-        r[RS_EPINH] = r[RS_ON];   /* the new epoch follows a lock closed by this restart (survival test, not a 2x2 cell) */
-        if (r[RS_ON]) { r[RS_ON] = 0; r[RS_OFFR]++; r[RS_TOFF] = ms - gap; rs_ev(RS_E_OFFR, ms - gap, ms - gap - r[RS_TON]); }
-        rs_ring = 0; r[RS_CNT] = 0; r[RS_EP]++; r[RS_TEP] = ms; r[RS_EPPL] = pl | pl0; r[RS_EPTAG] = r[RS_TAG] ? 1u : 0u; r[RS_TAG] = 0;
-        r[RS_EPN] = r[RS_EPHIT] = r[RS_EPMAX] = r[RS_EPLK] = 0;
-        if (b) { r[RS_BEP]++; if (pl | pl0) r[RS_BEPPL]++; }
-        rs_ev(RS_E_RST, ms, gap);
-    }
-    if (!cls) return;
-    const uint32_t h = cls == 2u ? 1u : 0u, c = r[RS_CNT] + h - (uint32_t)(rs_ring >> 63), k = 2u * r[RS_EPTAG] + r[RS_EPPL];
-    rs_ring = (rs_ring << 1) | h; r[RS_CNT] = c;
-    r[RS_N]++; if (++r[RS_EPN] == 1u) r[r[RS_EPINH] ? RS_INHN : RS_CE + k]++;
-    if (b) r[RS_BN]++;
-    if (rec) r[RS_RN]++;
-    if (h) { r[RS_HIT]++; r[RS_EPHIT]++; r[RS_LOFF] = o; if (b) r[RS_BHIT]++; if (rec) r[RS_RHIT]++; }
-    if (c > r[RS_EPMAX]) r[RS_EPMAX] = c;
-    if (b && c > r[RS_BMAX]) r[RS_BMAX] = c;
-    if (!r[RS_ON] && c >= RS_ONC) {
-        const uint32_t ms = (uint32_t)get_ms_clock();
-        r[RS_ON] = 1; r[RS_ONN]++; r[RS_TON] = ms; r[RS_ONEV] = r[RS_LEV] | ((ms - r[RS_TLEV]) << 8);
-        if (!r[RS_EPLK]) { r[RS_EPLK] = 1; r[r[RS_EPINH] ? RS_INHLK : RS_CL + k]++; if (b) { r[RS_BLK]++; if (r[RS_EPPL]) r[RS_BLKPL]++; } }
-        rs_ev(RS_E_ON, ms, ms - r[RS_TEP]);
-    } else if (r[RS_ON] && c <= RS_OFFC) {
-        const uint32_t ms = (uint32_t)get_ms_clock();
-        r[RS_ON] = 0; r[RS_OFFN]++; r[RS_TOFF] = ms;
-        rs_ev(RS_E_OFF, ms, ms - r[RS_TON]);
-    }
-}
 static void __attribute__((noinline)) fh_stop(void)   /* recon R5 at the 720p STOP list (before it is written): where ch 0x18 and ch 4 ended in this frame */
 {
-    const uint32_t tu = (uint32_t)get_us_clock() | 1u;
-    tim_ts = tu; lvfix_tim[1]++;   /* TIM (FX822): time of this 720p STOP for the next ML slurp */
     lvfix_fh[FH_STOPN]++;
     const uint32_t t = fh_curad, n = fh_curn; fh_curad = 0;
-    uint32_t rs_c = 0, rs_o = 0;   /* RS0 (FX827): class of this STOP for the lock detector */
     if (t) {
         const uint32_t o = (MEM(0xC0F26808u) & 0x1FFFFFFFu) - t;   /* EDMAC is not a locked block (like a1h_endnote) */
         if (n && o == n * 16u) lvfix_fh[FH_E964]++; else if (o == FH_N0 * 16u) lvfix_fh[FH_E692]++; else { lvfix_fh[FH_EOTH]++; lvfix_fh[FH_EOFF] = o; }   /* [19] = end of OUR table (964 / F2 932 rows) */
         lvfix_fh[FH_SZ18] = (uint32_t)shamem_read(0xC0F26810u);
-        if (n) { rs_c = (o >= RS_LO && o <= RS_HI) ? 2u : 1u; rs_o = o; }
     }
-    rs_stop(tu, rs_c, rs_o);   /* RS0 (FX827): passive lock detector (RAM only) */
     const uint32_t st = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u), xb = sz & 0xFFFFu;
     const uint32_t e = MEM(0xC0F04408u) & 0x1FFFFFFFu;
     if (!st || !xb || e < st) return;
@@ -4069,7 +3916,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     sw_stop_wait((uint32_t *)regs[0]);
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
-    if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5 + TIM + RS0: 720p STOP list (also during REC; read only; R720 lever) */
+    if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
     else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
