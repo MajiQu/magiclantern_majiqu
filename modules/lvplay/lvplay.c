@@ -294,6 +294,8 @@ static CONFIG_INT("lvplay.hdmi", pl_hdmi, 1);   /* default ON: 1x3, 3x3 and the 
 #define PH_HD() (hdmi_code >= 5)                                    /* BMP of HDMI 1080 (960x540): decides the coordinates, independent of the switch */
 static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* external output (lvfix) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* player allowed on the external output: HDMI 1080 only, not AV */
+extern volatile int __attribute__((weak)) lvfix_hd7_on;   /* lvfix HD7: HDMI 1080 in Canon 720p HFR in the right aspect (0 Canon, 1 aspect, 2 + HP1 B on HDMI) */
+static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && &lvfix_hd7_on && lvfix_hd7_on >= 1; }   /* PL720 on HDMI 1080 only with the HD7 geometry (te2 (2,0)) */
 static int ph_img = 0;   /* 1 = drawing anchored to the native 3x3 image (only inside pl_gal_badges / pl_dec_bars) */
 /* On HDMI 1080 in native 3x3 16:9 (crop_mood_c169: Crop mood 3x3 16:9 / player override 2 | 0x2000) lvfix rewrites set (1,0)
  * => the 1920x1080 canvas = the recorded RAW band 133..1212 over the WHOLE screen (variant T3: rows 136.5..1211).
@@ -2799,8 +2801,8 @@ static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with
      * preset; a 5.8K / 5.7K 1.53 clip => 3x3 + message) and at the end the crop_mood_play query returns cm_ogc (back to
      * 5.8K). So, as above, only take the key - no request or switch here (GUI hook, must not block). */
     if (!pl7_on() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
-    if (pl7_on()) {   /* PL720: play inside the running 720p LV, LCD only (HDMI in 720p = Canon preview geometry, not verified) */
-        const char *w7 = pl_ext() ? "HDMI: 720p player is LCD only" : !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
+    if (pl7_on()) {   /* PL720: play inside the running 720p LV; HDMI 1080 only with lvfix HD7 (the decoded frame takes the LV path develop -> canvas -> te2 (2,0)) */
+        const char *w7 = (pl_ext() && !pl7_hdmi()) ? "HDMI: 720p player is LCD only" : !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                          gui_menu_shown() ? "menu open" : !pl7_r6804_ok(r6804) ? "720p: unknown LiveView mode" : 0;
         if (w7) snprintf(pl_why, sizeof(pl_why), "%s [720p 6804 %x d%d]", w7, (unsigned)r6804, (int)lv_dispsize); else pl_why[0] = 0;
         return w7 == 0;

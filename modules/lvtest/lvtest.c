@@ -836,6 +836,7 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_BACK };
 #define T2_H7A(NM, ID) \
     { "720p " NM " HDMI A0: rezim + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "A0"), \
     { "720p " NM " HDMI A1: HD7 1 + restart LV + LV 8 s", { { A_HD7, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }, T2_H7R(NM, "A1"), \
+    { "720p " NM " HDMI A1: PL720 prehrani + LV 8 s", { { A_PL7, 1 }, { A_PLAYNEW, 0 }, { A_PL7, 2 }, { A_LVMEAS, 8 } } }, \
     { "720p " NM " HDMI B: HD7 2 + HP1 + restart LV + LV 8 s", { { A_HD7, 2 }, { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "B")
 #define T2_H7Z(NM) \
     { "720p " NM " HDMI: ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }, \
@@ -2106,7 +2107,7 @@ static void hdf_log(const uint8_t *b)
 }
 /* HD7 (02.12.): snimek zobrazovaneho bufferu HDMI v Canon 720p v geometrii EEKO (rozted 1280 px, 540 r.; ML vram tu hlasi 1920x540) — kazde 4. slovo UYVY
  * (px 8x, 8x + 1) a kazdy 2. radek ⇒ 320 x 270 = SNAP_SZ; na PC sirka x1,5 (pixel bufferu 0,75) ⇒ 480 x 270 = 16:9 obrazovky (research_2026_12_02_hdmi_720p/h7_yuv.py).
- * Jen cteni RAM, mimo REC, zapis jen s fio_ok (do snap[0] — v casti 24 prehravac nebezi). */
+ * Jen cteni RAM, mimo REC, zapis jen s fio_ok (do snap[0] — jen v krocich stavu, prehravac PL720 v tu chvili nebezi). */
 static void hd7_snap(void)
 {
     const uint32_t a = disp_addr();
