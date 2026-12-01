@@ -27,5 +27,8 @@ void boot_screen_fill(int c);       /* fill the screen (LCD 720x480, HDMI the wh
 
 extern volatile uint32_t boot_screen_t0;     /* time shown (ms since power-on), 0 = not shown */
 extern volatile uint32_t boot_screen_reiso;  /* how many times the palette was re-isolated (Canon overwrote it) */
+int  boot_screen_hold_redraw(void);  /* ML redraw while the screen is up: 1 = Canon composes off-screen only (front buffer stays off, BMP not cleared) */
+/* BS1: ML redraws held while the screen was up (total, before a module took the screen over), time of the 1st one (ms), palette[0] at that time */
+extern volatile uint32_t boot_screen_rd_n, boot_screen_rd_pre, boot_screen_rd_t, boot_screen_rd_pal;
 
 #endif

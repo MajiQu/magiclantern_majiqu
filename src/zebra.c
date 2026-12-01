@@ -51,6 +51,7 @@
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
 #include "lcdsensor.h"
 #endif
+#include "boot_screen.h"   /* boot_screen_hold_redraw */
 
 #if defined(FEATURE_RAW_HISTOGRAM) || defined(FEATURE_RAW_ZEBRAS) || defined(FEATURE_RAW_SPOTMETER)
 #define FEATURE_RAW_OVERLAYS
@@ -3898,6 +3899,7 @@ void _redraw_do()
     if (gui_menu_shown()) { menu_redraw(); return; }
     
 BMP_LOCK (
+    const int hold = boot_screen_hold_redraw();   /* boot screen up: no front buffer, no clear (boot_screen.c) */
 
 #ifdef CONFIG_VARIANGLE_DISPLAY
     if (display_dont_mirror && display_dont_mirror_dirty)
@@ -3924,7 +3926,7 @@ BMP_LOCK (
         if (dialog && streq(dialog->type, "DIALOG")) // if dialog seems valid
         {
             // to redraw, we need access to front buffer
-            int front_buffer_disabled = canon_gui_front_buffer_disabled();
+            int front_buffer_disabled = canon_gui_front_buffer_disabled() && !hold;
             if (front_buffer_disabled)
             {
                 /* temporarily enable front buffer to allow the redraw */
@@ -3944,7 +3946,7 @@ BMP_LOCK (
                 #endif
             }
         }
-        else
+        else if (!hold)
         {
             clrscr(); // out of luck, fallback
         }

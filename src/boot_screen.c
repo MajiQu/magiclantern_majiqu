@@ -108,6 +108,19 @@ int boot_screen_show(void)
 }
 
 int boot_screen_active(void) { return bs_act; }
+
+/* BS1: with Global Draw off the core redraws once ~1.3 s after the screen appears (livev_hiprio_task). _redraw_do would then
+ * enable Canon's front buffer (dialog_redraw copies the LV dialog into the shown BMP) and clear the BMP (idle_kill_flicker /
+ * clrscr) => the boot screen disappears until lvfix takes it over. In Canon 720p modules load later (LV 60p takes more CPU),
+ * so this happened before lvfix (which blocks the same calls from its init on). Held here for the whole time the screen is up. */
+volatile uint32_t boot_screen_rd_n = 0, boot_screen_rd_pre = 0, boot_screen_rd_t = 0, boot_screen_rd_pal = 0;
+int boot_screen_hold_redraw(void)
+{
+    if (!bs_act) return 0;
+    if (!boot_screen_rd_n++) { boot_screen_rd_t = get_ms_clock() | 1; boot_screen_rd_pal = (uint32_t)shamem_read(LCD_Palette[0]); }
+    if (!bs_own) boot_screen_rd_pre++;
+    return 1;
+}
 void boot_screen_claim(void) { bs_own = 1; }
 int boot_screen_claimed(void) { return bs_own; }
 
