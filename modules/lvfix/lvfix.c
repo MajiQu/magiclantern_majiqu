@@ -8485,11 +8485,11 @@ int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite:
  * RECORDING => a fixed black goes to RAWI.
  * Also the live 3x3 line id 1 (40p preset, B 1551 = 39 fps): ch4 at STOP 30-48 % (measured) => RAW outside REC is incomplete;
  * measured RAWI black at 40p: 93..8212 (14 bit) in 31/45 clips, 6665-9128 in 9/24; other modes 2047.
- * 45-59.94 fps (B < 1512) not measured => unchanged. */
+ * 3x3 720p HFR 45-59.94 fps (presets 6..9, Canon 720p): ML re-arms a running ch4 live => RAWI 2132..12702 in 10/26 clips, real black 2047 +- 4 [M FX817-FX822]. */
 int lvfix_raw_partial(void)
 {
     const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* running line id 1 of the 3x3 preset (39 fps) */
-    return (lvfix_on || r40) ? 1 : 0;
+    const int h720 = video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; return (lvfix_on || r40 || h720) ? 1 : 0;   /* F1 (FX825) */
 }
 /* GD1: is our HW preview running? (mlv_lite: no Framing, kill GD during REC, no Frozen LV). Reason bits: 1 FIRE 1x3,
  * 2 lvfix 1x1 set, 4 a1, 8 player, 16 Crop mood (incl. 3x3 / 3.5K Centre).
