@@ -1015,6 +1015,10 @@ static int chk_distinct = 0, chk_err = 0, chk_fid = 0, chk_berr = 0; static stru
 /* T2v16: opakovany snimek = dalsi cislo se stejnou velikosti A stejnymi 64 B ze stredu komprimovanych dat (velikosti VIDF jsou zarovnane —
  * FX343 [M] 51 snimku jen 3 ruzne velikosti ⇒ samotna velikost nestaci); ruzne snimky (video pred fotakem, sum) se v datech LJ92 lisi */
 static uint32_t chk_dup = 0, chk_pfn = 0, chk_psz = 0, chk_ph = 0;
+/* KONTROLA parita (FX821, INFO; A_ANALYZA §6 bod 8: FX818 k19 b0 stale 1 875 392 B, b1 vse 448 B ⇒ „opakovanych 0“, sousedni snimky jsou ruzne):
+ * na paritu cisla snimku: snimku, velikost = snimek o 2 drive, nejdelsi rada takovych za sebou, posledni velikost; rada >= PQ_RUN = „zmrazena parita“ (jen text) */
+#define PQ_RUN 8u
+static uint32_t chk_qfn[2], chk_qsz[2], chk_qn[2], chk_qeq[2], chk_qrun[2], chk_qmax[2];
 /* T2v21 (FX557, T2 All 08.11. [M] krok 83: 1 opakovany snimek bez cisla a casu v logu): VIDF timestamp (us od startu klipu, dolnich 32 b) — dt sousednich cisel min/max
  * a u prvnich 2 opakovanych cislo snimku + dt k predchozimu (dvojity vsync ⇒ dt << 1/fps; stara data pri pravidelnem vsyncu ⇒ dt ≈ 1/fps) */
 static uint32_t chk_pts = 0, chk_dtn = 0, chk_dtmin = 0, chk_dtmax = 0, chk_dfn[2], chk_ddt[2];
@@ -1493,6 +1497,8 @@ extern volatile uint32_t __attribute__((weak)) lvdbg_rd[6];   /* RECF2 (FX816): 
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815): mlv_lite pamet ([0] realokaci [1] bez pameti [3] uvolneno po REC [5] obnova v klidu [6] REC bez bufferu [7] odmitnuto) */
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[24];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC (duvody z jadra raw.c kib_rdf/kib_rdh) */
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
+extern volatile uint32_t __attribute__((weak)) lvfix_slw[24];    /* SLW (FX821): citace slr_hook lvfix (vyznam indexu u definice v lvfix.c) */
+extern volatile uint32_t __attribute__((weak)) lvfix_ch4r[26];   /* CH4R (FX821): ch4 pri PREPARING a 3 prvnich kompresich klipu (lvfix.c) */
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
 static void rec_pre(void) { rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
@@ -1871,6 +1877,209 @@ static void obv_log(const char *kde)
            kde, xe, y0, ye, ba[0], bb[0], bm[0], ba[1], bb[1], bm[1], ba[2], bb[2], bm[2], ba[3], bb[3], bm[3], ba[4], bb[4], bm[4], ba[5], bb[5], bm[5], ba[6], bb[6], bm[6], ba[7], bb[7], bm[7],
            na ? sa / na : -1, na, (unsigned)(uint32_t)buf, pitch);   /* 32 konverzi = 32 argumentu */
 }
+/* FX821 RECON (INFO, jen cast 3x3 720p HFR = T2P24; memory research_2026_12_01_nahled_artefakty_pred_FIRE/A_ANALYZA_cerna_rameno_A_FX817_FX818.md §6):
+ * pasivni radky pri kazdem startu REC (za RD2 / OBV) a o 1 tik testeru pozdeji — jen cteni RAM / MMIO EDMAC (neni blok pod zamkem), zadna paka, verdikty beze zmeny:
+ *  OBV+   levy OB pruh pres NECACHE alias (RAM; OBV cte cache jako raw.c), 8 pasu jako OBV: prumer x10, min, max; 2. cteni o 1 tik (~100 ms = 4–6 snimku, tik bezi
+ *         v rl_task lvfix ⇒ cekat o 1 snimek nejde) na TEZE adrese: staticky pas = otisk vsech bajtu pruhu (radky krok 4) bitove shodny (zivy OB ma sum)
+ *  OBVX   na pas bajtove dvojice FF 00 (byte-stuffing JPEG / LJ92) a vsechny FF v bajtech pruhu + vyskyty FF D8 FF C4 (hlavicka LJ92):
+ *         komprimovana data FF00/FF ~ 1 (kazde FF ma za sebou 00), nahodna / RAW data FF00/FF << 1
+ *  RD2+   prepocet raw.c autodetect_black_level (vetev levy pruh, mrizka x 3 / r 16) s Σdif² v int64 + emulace int jadra (Σ mod 2^32; zaporne ⇒ sqrtf NaN ⇒ 0);
+ *         vsech 5 useku obou kontrol (jadro hlasi jen 1. selhani); jadro raw.c beze zmeny
+ *  CH4R   ch4 pri PREPARING a 3 prvnich kompresich (lvfix_ch4r) + pri tiku startu REC: bit0, +0x34 (3 = abort), 4EE20, radky, cil (b0 / b1 / raw_lv)
+ *  SLOTOV sloty mlv_lite (mlvl_sl[0] = snimek pred 1. snimkem klipu, adresa a velikost po 64 KiB) proti RAW bufferum b0 / b1 / raw_info.buffer
+ *  SLW    (step_finish) za krok citace slr_hook lvfix (lvfix_slw): slurpu, ch4 jeste bezi (radky), zive prearmovani, abort — mimo REC / za REC */
+static int rx_on(void) { return sc == 2 && t2_run == T2P_V720; }
+#define RX_NB 8
+typedef struct { int n, m, sd64, sd32, sk; } rdp_t;   /* RD2+: vzorku, prumer (cely jako raw.c), sd x100 int64 / int32 jadra, Σdif² v tisicich */
+static struct { const uint8_t *u; int pitch, xe, o1, ya[RX_NB], yb[RX_NB], ok, pend, w; uint32_t t, rawb, fsz, h[RX_NB], c4[6]; int m10[RX_NB]; char kde[16]; } rx;
+static rdp_t rdp_g[2], rdp_s[2][5];
+static int rdp_c64[2][5], rdp_c32[2][5];
+static uint32_t rx_w0[24];   /* SLW: lvfix_slw na zacatku kroku */
+static uint64_t rx_udiv(uint64_t a, uint32_t b)   /* 64 / 32 bez __aeabi_uldivmod (jadro ho neexportuje), jen konstantni posuny */
+{
+    uint64_t q = 0, r = 0;
+    if (!b) return 0;
+    for (int i = 0; i < 64; i++) { r = (r << 1) | (a >> 63); a <<= 1; q <<= 1; if (r >= b) { r -= b; q |= 1u; } }
+    return q;
+}
+static uint32_t rx_isqrt(uint64_t v)
+{
+    uint64_t r = 0, b = 1ull << 62;
+    while (b > v) b >>= 2;
+    while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+    return (uint32_t)r;
+}
+static void rx_grid(int ya, int yb, int *m10, int *mn, int *mx)   /* mrizka OBV / raw.c (r 16, x 3), 0 = vadny px */
+{
+    int s = 0, n = 0, lo = 1 << 20, hi = -1;
+    for (int y = ya; y < yb; y += 16) for (int x = 16; x < rx.xe; x += 3) { const int p = obv_px(rx.u, rx.pitch, x, y); if (!p) continue; s += p; n++; if (p < lo) lo = p; if (p > hi) hi = p; }
+    *m10 = n ? s * 10 / n : -1; *mn = n ? lo : -1; *mx = n ? hi : -1;
+}
+static uint32_t rx_bytes(int ya, int yb, uint32_t *ff00, uint32_t *ff, uint32_t *hdr)   /* otisk bajtu pruhu 28..o1 (radky krok 4) + FF 00 / FF / FF D8 FF C4 */
+{
+    uint32_t h = 2166136261u;
+    for (int y = ya; y < yb; y += 4) {
+        const volatile uint32_t *w = (const volatile uint32_t *)(rx.u + y * rx.pitch + 28);
+        uint32_t sr = 0;
+        for (int i = 0; i < (rx.o1 - 28) / 4; i++) {
+            const uint32_t v = w[i]; h = (h ^ v) * 16777619u;
+            for (int k = 0; k < 32; k += 8) { const uint32_t b = (v >> k) & 0xFFu; sr = (sr << 8) | b; if (b == 0xFFu) (*ff)++; else if (!b && (sr & 0xFF00u) == 0xFF00u) (*ff00)++; if (sr == 0xFFD8FFC4u) (*hdr)++; }
+        }
+    }
+    return h;
+}
+static void rdp_calc(int ya, int yb, rdp_t *o)   /* = raw.c autodetect_black_level_calc(16, x1 - 16, ya, yb, 3, 16), Σ(p − m)² = Σp² − 2mΣp + n·m² presne v int64 */
+{
+    int32_t s = 0; int n = 0; uint64_t s2 = 0;
+    for (int y = ya; y < yb; y += 16) for (int x = 16; x < rx.xe; x += 3) { const int p = obv_px(rx.u, rx.pitch, x, y); if (!p) continue; s += p; n++; s2 += (uint32_t)(p * p); }
+    o->n = n;
+    if (!n) { o->m = 2048; o->sd64 = o->sd32 = 800; o->sk = 0; return; }   /* raw.c: „sane“ hodnoty */
+    const int m = s / n;
+    const uint64_t q = (uint64_t)((int64_t)s2 - 2 * (int64_t)m * s + (int64_t)n * m * m);
+    const int32_t w = (int32_t)(uint32_t)q;   /* int jadra: Σ mod 2^32 */
+    o->m = m; o->sd64 = (int)rx_isqrt(rx_udiv(q * 10000u, (uint32_t)n)); o->sd32 = w < 0 ? 0 : (int)rx_isqrt(rx_udiv((uint64_t)w * 10000u, (uint32_t)n));
+    o->sk = (int)rx_udiv(q, 1000u);
+}
+static int rdp_check(int k, int ref, int sd64, int sd32, int y1, int y2)   /* = raw.c black_level_check_left, vsech 5 useku; navrat 1. selhani int64 (k*100 + usek*10 + typ) */
+{
+    int f = 0;
+    for (int i = 0; i < 5; i++) {
+        int ya = i * (y2 - y1) / 5 + y1; const int yb = (i + 1) * (y2 - y1) / 5 + y1;
+        ya = (ya & ~3) + (y1 & 3);
+        rdp_t *o = &rdp_s[k][i]; rdp_calc(ya, yb, o);
+        const int d = o->m - ref, ad = d < 0 ? -d : d;
+        rdp_c64[k][i] = ad > 2 * sd64 / 100 ? 1 : o->sd64 > sd64 * 3 ? 2 : 0;
+        rdp_c32[k][i] = ad > 2 * sd32 / 100 ? 1 : o->sd32 > sd32 * 3 ? 2 : 0;
+        if (!f && rdp_c64[k][i]) f = (k + 1) * 100 + (i + 1) * 10 + rdp_c64[k][i];
+    }
+    return f;
+}
+static int rx_rows(uint32_t cur, uint32_t st, uint32_t sz) { const uint32_t c = cur & 0x1FFFFFFFu, s = st & 0x1FFFFFFFu, xb = sz & 0xFFFFu; return (s && xb && c >= s && c - s < 0x01000000u) ? (int)((c - s) / xb) : -1; }
+static int rx_tgt(uint32_t a)   /* cil ch4: 0 b0, 1 b1 (mlv_lite fullsize_buffers), 2 raw_info.buffer, 9 jiny, -1 zadny */
+{
+    a &= 0x1FFFFFFFu; if (!a) return -1;
+    if (&mlvl_h7[0]) { if (a == (mlvl_h7[15] & 0x1FFFFFFFu)) return 0; if (a == (mlvl_h7[3] & 0x1FFFFFFFu)) return 1; }
+    return a == (rx.rawb & 0x1FFFFFFFu) ? 2 : 9;
+}
+static void rx_start(const char *kde, uint32_t now)   /* tik startu REC (za OBV): CH4R tik, OBV+ cteni 1, OBVX, RD2+; 2. cteni v rx_tick */
+{
+    rx.pend = 0;
+    if (!rx_on()) return;
+    static struct raw_info ri; ri = raw_info;   /* static: zasobnik rl_task */
+    const uint32_t b = (uint32_t)ri.buffer & ~0x40000000u;
+    const int pitch = ri.pitch, x1 = ri.active_area.x1, y1 = ri.active_area.y1, y2 = ri.active_area.y2;
+    rx.c4[0] = MEM(0xC0F04400u); rx.c4[1] = (uint32_t)shamem_read(0xC0F04434u); rx.c4[2] = MEM(0x4EE20u); rx.c4[3] = MEM(0xC0F04408u); rx.c4[4] = (uint32_t)shamem_read(0xC0F04408u); rx.c4[5] = (uint32_t)shamem_read(0xC0F04410u);
+    rx.t = now; rx.pend = 1; rx.ok = 0; rx.rawb = b; rx.fsz = (uint32_t)(pitch * ri.height); snprintf(rx.kde, sizeof(rx.kde), "%s", kde);
+    if (b < 0x00100000u || b >= 0x20000000u || pitch <= 0 || ri.bits_per_pixel != 14 || x1 < 40 || y2 - y1 < 120 || y2 > ri.height) {
+        t0_log("   OBV+ (%s): neni levy OB pruh / buffer (buf %x pitch %d bpp %d x1 %d y1 %d y2 %d) - OBV+ / OBVX / RD2+ nemereno\n", kde, (unsigned)b, pitch, ri.bits_per_pixel, x1, y1, y2);   /* 7 konverzi = 7 argumentu */
+        return; }
+    rx.u = (const uint8_t *)(b | 0x40000000u); rx.pitch = pitch; rx.xe = x1 - 16; rx.o1 = (rx.xe / 8 * 14) & ~3; rx.ok = 1;
+    rx.w = !(((uint32_t)rx.u | (uint32_t)pitch) & 3u) && rx.o1 > 28;
+    const int y0 = y1 + 20, ye = y2 - 20;
+    static int mn[RX_NB], mx[RX_NB]; static uint32_t f0[RX_NB], ff[RX_NB]; uint32_t hd = 0;
+    for (int i = 0; i < RX_NB; i++) {
+        int ya = y0 + i * (ye - y0) / 8; rx.yb[i] = y0 + (i + 1) * (ye - y0) / 8;
+        rx.ya[i] = (ya & ~3) + (y0 & 3);   /* pasy jako OBV */
+        rx_grid(rx.ya[i], rx.yb[i], &rx.m10[i], &mn[i], &mx[i]);
+        f0[i] = ff[i] = 0; rx.h[i] = rx.w ? rx_bytes(rx.ya[i], rx.yb[i], &f0[i], &ff[i], &hd) : 0u;
+    }
+    const int *m = rx.m10;
+    t0_log("   OBV+ (INFO, %s): cteni 1 RAM (necache), pas prum x10 / min / max | %d %d %d | %d %d %d | %d %d %d | %d %d %d | %d %d %d | %d %d %d | %d %d %d | %d %d %d | buf %x pitch %d\n",
+           kde, m[0], mn[0], mx[0], m[1], mn[1], mx[1], m[2], mn[2], mx[2], m[3], mn[3], mx[3], m[4], mn[4], mx[4], m[5], mn[5], mx[5], m[6], mn[6], mx[6], m[7], mn[7], mx[7],
+           (unsigned)b, pitch);   /* 27 konverzi = 27 argumentu */
+    t0_log("   OBVX (INFO, %s): bajty pruhu 28..%d, radky krok 4%s | FF00/FF po pasech %d/%d %d/%d %d/%d %d/%d %d/%d %d/%d %d/%d %d/%d | FF D8 FF C4 %d\n",
+           kde, rx.o1, rx.w ? "" : " NEMERENO (zarovnani)", (int)f0[0], (int)ff[0], (int)f0[1], (int)ff[1], (int)f0[2], (int)ff[2], (int)f0[3], (int)ff[3],
+           (int)f0[4], (int)ff[4], (int)f0[5], (int)ff[5], (int)f0[6], (int)ff[6], (int)f0[7], (int)ff[7], (int)hd);   /* 20 konverzi = 20 argumentu */
+    {   /* RD2+: vetev raw.c (levy pruh / horni pruh) jako autodetect_black_level */
+        const uint32_t b13 = (uint32_t)shamem_read(0xC0F0B13Cu), h3 = (uint32_t)shamem_read(0xC0F0713Cu), r68 = (uint32_t)shamem_read(0xC0F06804u);
+        const int left = x1 > 50 && b13 != 0xDu && b13 != 0xEu && b13 != 0xBu && h3 != 0x456u && r68 != 0x5A70298u && r68 != 0x4550298u && r68 != 0x93A011Bu && r68 != 0x8D6011Bu;
+        rdp_calc(y1 + 20, y2 - 20, &rdp_g[0]); rdp_calc(y1 + 22, y2 - 20, &rdp_g[1]);
+        const int r64 = rdp_g[0].sd64 > rdp_g[1].sd64 ? rdp_g[0].sd64 : rdp_g[1].sd64, r32 = rdp_g[0].sd32 > rdp_g[1].sd32 ? rdp_g[0].sd32 : rdp_g[1].sd32;
+        int v64 = rdp_check(0, rdp_g[0].m, r64, r32, y1 + 20, y2 - 20); const int v64b = rdp_check(1, rdp_g[1].m, r64, r32, y1 + 22, y2 - 20); if (!v64) v64 = v64b;
+        int v32 = 0; for (int k = 0; k < 2 && !v32; k++) for (int i = 0; i < 5 && !v32; i++) if (rdp_c32[k][i]) v32 = (k + 1) * 100 + (i + 1) * 10 + rdp_c32[k][i];
+        const rdp_t *g = rdp_g;
+        t0_log("   RD2+ (INFO, %s): prepocet raw.c (vetev %s, RAM necache, Σdif² int64 / int32 jadra) | ref1 prum %d sd %d / %d n %d Σ %d k | ref2 prum %d sd %d / %d n %d Σ %d k | ref sd %d / %d | cerna %d | verdikt int64 %d, int32 = jadro %d\n",
+               kde, left ? "levy pruh" : "HORNI pruh (levy jen pro srovnani)", g[0].m, g[0].sd64, g[0].sd32, g[0].n, g[0].sk, g[1].m, g[1].sd64, g[1].sd32, g[1].n, g[1].sk, r64, r32, (g[0].m + g[1].m) / 2, v64, v32);   /* 17 konverzi = 17 argumentu */
+        for (int k = 0; k < 2; k++) {
+            const rdp_t *s = rdp_s[k]; const int *c = rdp_c64[k], *e = rdp_c32[k];
+            t0_log("   RD2+ kontrola %d (r. %d..%d, ref %d): useky prum/sd64/sd32 %d/%d/%d %d/%d/%d %d/%d/%d %d/%d/%d %d/%d/%d | kody int64 %d %d %d %d %d, int32 %d %d %d %d %d\n",
+                   k + 1, y1 + 20 + 2 * k, y2 - 20, g[k].m, s[0].m, s[0].sd64, s[0].sd32, s[1].m, s[1].sd64, s[1].sd32, s[2].m, s[2].sd64, s[2].sd32, s[3].m, s[3].sd64, s[3].sd32,
+                   s[4].m, s[4].sd64, s[4].sd32, c[0], c[1], c[2], c[3], c[4], e[0], e[1], e[2], e[3], e[4]);   /* 29 konverzi = 29 argumentu */
+        }
+    }
+}
+static void rx_ch4_log(void)   /* CH4R: snimky lvfix (PREPARING + 3 komprese) + tik startu REC */
+{
+    if (!&lvfix_ch4r[0]) { t0_log("   CH4R: lvfix bez lvfix_ch4r\n"); return; }
+    static int a[4][8];   /* dt ms, bit0, 0x34, 4EE20, radky, plna, cil, slurpu od PREPARING */
+    const volatile uint32_t *p = &lvfix_ch4r[2];
+    for (int k = 0; k < 4; k++) {
+        const volatile uint32_t *s = &lvfix_ch4r[2 + 6 * k];
+        a[k][0] = s[0] ? (int)(s[0] - p[0]) / 1000 : -1; a[k][1] = (int)(s[1] & 1u); a[k][2] = (int)((s[1] >> 8) & 0xFFu); a[k][3] = (int)(s[1] >> 16);
+        a[k][4] = rx_rows(s[2], s[3], s[4]); a[k][5] = (int)(s[4] >> 16) + 1; a[k][6] = s[0] ? rx_tgt(s[3]) : -1; a[k][7] = (int)(s[5] - p[5]);
+    }
+    const uint32_t *c = rx.c4;
+    t0_log("   CH4R (INFO): klip %d komprese %d | b0 %x b1 %x raw %x (cil 0 b0, 1 b1, 2 raw, 9 jiny) | PREP bit0 %d 0x34 %x st %x r %d/%d cil %d | tik REC bit0 %d 0x34 %x st %x r %d/%d cil %d\n",
+           (int)lvfix_ch4r[0], (int)lvfix_ch4r[1], &mlvl_h7[0] ? (unsigned)mlvl_h7[15] : 0u, &mlvl_h7[0] ? (unsigned)mlvl_h7[3] : 0u, (unsigned)rx.rawb,
+           a[0][1], (unsigned)a[0][2], (unsigned)a[0][3], a[0][4], a[0][5], a[0][6],
+           (int)(c[0] & 1u), (unsigned)(c[1] & 0xFFu), (unsigned)(c[2] & 0xFFu), rx_rows(c[3], c[4], c[5]), (int)(c[5] >> 16) + 1, rx_tgt(c[4]));   /* 17 konverzi = 17 argumentu */
+    t0_log("   CH4R komprese (ms od PREP, bit0, 0x34, st, r, cil, slurpu od PREP) | k1 +%d %d %x %x r %d/%d cil %d sl %d | k2 +%d %d %x %x r %d/%d cil %d sl %d | k3 +%d %d %x %x r %d/%d cil %d sl %d\n",
+           a[1][0], a[1][1], (unsigned)a[1][2], (unsigned)a[1][3], a[1][4], a[1][5], a[1][6], a[1][7],
+           a[2][0], a[2][1], (unsigned)a[2][2], (unsigned)a[2][3], a[2][4], a[2][5], a[2][6], a[2][7],
+           a[3][0], a[3][1], (unsigned)a[3][2], (unsigned)a[3][3], a[3][4], a[3][5], a[3][6], a[3][7]);   /* 24 konverzi = 24 argumentu */
+}
+static void rx_slot_log(void)   /* SLOTOV: sloty mlv_lite proti RAW bufferum (adresa / velikost slotu po 64 KiB ⇒ tolerance 64 KiB) */
+{
+    if (!mlvl_sl) { t0_log("   SLOTOV: mlv_lite bez mlvl_sl\n"); return; }
+    const volatile uint32_t *s = mlvl_sl[0];
+    const int tot = (int)s[16], nv = tot < 16 ? tot : 16;
+    if (tot <= 0) { t0_log("   SLOTOV (INFO): snimek slotu klipu jeste neni (mlvl_sl[0] prazdny, snimku do komprese %d)\n", mlvl_vs ? (int)mlvl_vs[1] : -1); return; }
+    const uint32_t B[3] = { &mlvl_h7[0] ? mlvl_h7[15] & 0x1FFFFFFFu : 0u, &mlvl_h7[0] ? mlvl_h7[3] & 0x1FFFFFFFu : 0u, rx.rawb & 0x1FFFFFFFu }, L = rx.fsz;
+    int ov[3] = { 0, 0, 0 }; uint32_t gm[3] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu }, lo = 0xFFFFFFFFu, hi = 0;
+    for (int i = 0; i < nv; i++) {
+        const uint32_t w = s[i]; if (w == 0xFFFFFFFFu) continue;
+        const uint32_t pa = w & 0x1FFF0000u, z = ((w >> 4) & 0xFFFu) << 16;
+        if (pa < lo) lo = pa;
+        if (pa + z > hi) hi = pa + z;
+        for (int j = 0; j < 3; j++) {
+            if (!B[j]) continue;
+            if (pa < B[j] + L + 0x10000u && pa + z + 0x10000u > B[j]) ov[j]++;
+            else { const uint32_t g = pa >= B[j] + L ? pa - (B[j] + L) : B[j] - (pa + z); if (g < gm[j]) gm[j] = g; }
+        }
+    }
+    t0_log("   SLOTOV (INFO): slotu %d (v snimku %d, platnych %d, capture %d) %x..%x | snimek RAW %d B | prekryv (64 KiB) / mezera kB: b0 %x %d/%d, b1 %x %d/%d, raw_lv %x %d/%d\n",
+           tot, nv, (int)s[17], (int)s[18], (unsigned)lo, (unsigned)hi, (int)L, (unsigned)B[0], ov[0], gm[0] == 0xFFFFFFFFu ? -1 : (int)(gm[0] >> 10),
+           (unsigned)B[1], ov[1], gm[1] == 0xFFFFFFFFu ? -1 : (int)(gm[1] >> 10), (unsigned)B[2], ov[2], gm[2] == 0xFFFFFFFFu ? -1 : (int)(gm[2] >> 10));   /* 16 konverzi = 16 argumentu */
+}
+static void rx_tick(uint32_t now)   /* t0_tick: o >= 1 tik po startu REC — OBV+ cteni 2 (teze adresa), CH4R, SLOTOV */
+{
+    if (!rx.pend || (int32_t)(now - rx.t) < 50) return;
+    rx.pend = 0;
+    if (&lvfix_pwr_ev && lvfix_pwr_ev) return;   /* po vypinaci nic (pravidlo 1) */
+    if (rx.ok) {
+        static int m2[RX_NB], mn[RX_NB], mx[RX_NB]; static uint32_t f0[RX_NB], ff[RX_NB]; uint32_t hd = 0, st = 0; int ns = 0;
+        for (int i = 0; i < RX_NB; i++) {
+            rx_grid(rx.ya[i], rx.yb[i], &m2[i], &mn[i], &mx[i]);
+            f0[i] = ff[i] = 0; const uint32_t h = rx.w ? rx_bytes(rx.ya[i], rx.yb[i], &f0[i], &ff[i], &hd) : 1u;
+            if (rx.w && h == rx.h[i]) { st |= 1u << i; ns++; }
+        }
+        const int *m = m2, *a = rx.m10;
+        t0_log("   OBV+ (INFO, %s): cteni 2 za %d ms, teze adresa (buf ted %x) | prum10/min/max/zmena10 | %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d | staticke (otisk =) %x = %d/8\n",
+               rx.kde, (int)(now - rx.t), (unsigned)((uint32_t)raw_info.buffer & ~0x40000000u), m[0], mn[0], mx[0], m[0] - a[0], m[1], mn[1], mx[1], m[1] - a[1], m[2], mn[2], mx[2], m[2] - a[2],
+               m[3], mn[3], mx[3], m[3] - a[3], m[4], mn[4], mx[4], m[4] - a[4], m[5], mn[5], mx[5], m[5] - a[5], m[6], mn[6], mx[6], m[6] - a[6], m[7], mn[7], mx[7], m[7] - a[7], (unsigned)st, ns);   /* 37 konverzi = 37 argumentu */
+    }
+    rx_ch4_log(); rx_slot_log();
+}
+static void rx_slw_log(void)   /* step_finish: SLW za krok (rozdily lvfix_slw) */
+{
+    if (!rx_on() || !&lvfix_slw[0]) return;
+    static int d[24]; for (int k = 0; k < 24; k++) { d[k] = (int)(lvfix_slw[k] - rx_w0[k]); rx_w0[k] = lvfix_slw[k]; }
+    const int bl = d[2] + d[3] + d[4] + d[5] + d[6] + d[7], br = d[8] + d[9] + d[10] + d[11] + d[12] + d[13];
+    t0_log("   SLW (INFO, krok): slurpu LV %d REC %d | ch4 bezi pri slurpu LV %d (r 0: %d, <1/4 %d, <1/2 %d, <3/4 %d, <plna %d, plna/? %d) REC %d (%d %d %d %d %d %d) | zive prearm LV %d REC %d, abort LV %d REC %d | posl r %d/%d cil %x start %x | max r LV %d REC %d\n",
+           d[0], d[1], bl, d[2], d[3], d[4], d[5], d[6], d[7], br, d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15], d[16], d[17],
+           (int)(lvfix_slw[18] & 0xFFFFu), (int)(lvfix_slw[18] >> 16), (unsigned)lvfix_slw[19], (unsigned)lvfix_slw[20], (int)lvfix_slw[21], (int)lvfix_slw[22]);   /* 26 konverzi = 26 argumentu */
+}
+static void rx_reset(void) { rx.pend = 0; for (int k = 0; k < 24; k++) rx_w0[k] = &lvfix_slw[0] ? lvfix_slw[k] : 0u; }   /* zacatek behu T2 */
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
 {
     if (!sd_abort) { sd_abort = 1; t0_log("   OCHRANA KARTY: %s ⇒ dalsi kroky s REC vynechany, sd_fix\n", why); }
@@ -1943,6 +2152,7 @@ static void step_finish(int end_bad)
                    (int)dk[0], (int)dk[3], (int)dk[4], (int)dk[10], (int)dk[1], (int)dk[2], (int)dk[11], (int)dh[0], (int)dh[1], (int)dh[2]);
         if (dk[0]) t0_log("   K4 ZASAH: t %d | pre bit0 %d 0x34 %x stav %x ptr-adr %d | post bit0 %d 0x34 %x stav %x | bit0 0 za %d us\n", (int)lvfix_k4[5], (int)(lvfix_k4[6] & 1u),
                           (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
+    rx_slw_log();   /* FX821 RECON: SLW za krok (jen cast 3x3 720p HFR) */
     {   int pl = 0; for (int j = 0; j < 4; j++) if (SC[sc].st[step_i].act[j].a == A_PLAYNEW) pl = 1;   /* HFR60: brana jen na LV / REC (prehravac 45–60p v real time muze zahazovat) */
         if (any && !pl) n_fail_lr++; }
     if (!any && (step_warn & W_VERD)) n_warn++;
@@ -2233,7 +2443,7 @@ static void act_run(uint32_t now)
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
         chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0;   /* MX2 */
-        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0;
+        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0; for (int q = 0; q < 2; q++) chk_qfn[q] = chk_qsz[q] = chk_qn[q] = chk_qeq[q] = chk_qrun[q] = chk_qmax[q] = 0;   /* FX821 KONTROLA parita */
         if (!chk_f) t0_log("   kontrola %s ze souboru: NEJDE OTEVRIT\n", c.path);   /* LG1 (FX608: 38× 70 B; jmeno klipu je v radku KONTROLA) — jen chyba */
         go(ST_CHECK, now); return;
     }
@@ -2761,6 +2971,7 @@ static void t0_tick(uint32_t now)
         else if (now - nolv > 20000u) { nolv = 0; t0_abort("neni LiveView 20 s", now); return; } }
     struct lvplay_tstat s; T->stat(&s);
     rrs_log(now);   /* RR1 */
+    rx_tick(now);   /* FX821 RECON: OBV+ 2. cteni, CH4R, SLOTOV (jen cast 3x3 720p HFR) */
     if (sc == 2 && !T2P_IS_ZBS(t2_run) && x5h_tick(now)) return;   /* T2F S3: x5 hybrid ⇒ ZNAMY PROBLEM, STOP casti; ZBS: hybrid meri cast sama (ZB4 obnova) */
     switch (st) {
     case ST_ARM:   /* po zavreni menu 3 s klid */
@@ -2849,6 +3060,7 @@ static void t0_tick(uint32_t now)
         tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_tabB, 0, sizeof(hfr_tabB)); h7_arm = 0; hp1_arm = 0; hp1_ever = 0; hp1_bn = 0; if (&lvfix_hp1_rb) lvfix_hp1_rb = 0; hp1_n[0] = hp1_n[1] = hp1_e[0] = hp1_e[1] = 0; memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
+        rx_reset();   /* FX821 RECON: SLW od zacatku behu */
         go(ST_STEP, now); return; }
     case ST_STEP: {
         const tstep_t *p = &SC[sc].st[step_i]; int miss = 0;
@@ -2936,7 +3148,7 @@ static void t0_tick(uint32_t now)
     case ST_REC_ON:   /* REC se rozbehl? */
         if (!RECORDING && now - rs_t >= 250u) { rs_y1 = rs_y0; rs_t1 = rs_t; rs_y0 = lcd_ys(); rs_t = now; }   /* T2E2 (INFO): predposledni vzorek = 250–500 ms pred RECORDING */
         if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d | T2E2 LCD Y pred startem REC %d (%d ms pred RECORDING, -1 nemereno)\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
-                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); rd2_log("REC bezi"); obv_log("REC bezi"); go(ST_REC_RUN, now); return; }
+                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); rd2_log("REC bezi"); obv_log("REC bezi"); rx_start("REC bezi", now); go(ST_REC_RUN, now); return; }
         if (rn_on && &lvfix_rrs[0] && lvfix_rrs[RRS_NEAT] != rn_neat && now - rn_t >= 300u && rn_n < 20u) { rn_neat = lvfix_rrs[RRS_NEAT]; rn_n++; rn_t = now; schedule_movie_start(); }   /* RR1 */
         if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n");
             {   /* RECF1 (FX813): REC start selhava od FX801 11/11 na klipu #10-17 (unik pameti / karta / A_LVRS vyvraceno) — stav v okamziku selhani, pasivne;
@@ -2952,7 +3164,7 @@ static void t0_tick(uint32_t now)
                 t0_log("   RECF3 (INFO): raw detect mlv_lite (opakovani pri startu REC) volani %d FAIL %d | posledni ok %d pokusu %d za %d ms v t=%d (ted %d)\n",
                        &lvdbg_rd[0] ? (int)lvdbg_rd[0] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[1] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[2] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[3] : -1,
                        &lvdbg_rd[0] ? (int)lvdbg_rd[4] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[5] : -1, (int)now);   /* 7 konverzi = 7 argumentu */
-                rd2_log("REC selhal"); obv_log("REC selhal");
+                rd2_log("REC selhal"); obv_log("REC selhal"); rx_start("REC selhal", now);
                 if (&mlvl_rd2[0] && mlvl_rd2[0] != rd2_s0 && !mlvl_rd2[1]) { rd2_fail_step = 1; rd2_nfail++; } }
             act_next(now); }
         return;
@@ -3001,6 +3213,9 @@ static void t0_tick(uint32_t now)
                         if (chk_cand < 2u) { chk_dfn[chk_cand] = fn; chk_ddt[chk_cand] = ts - chk_pts; chk_dw8[chk_cand] = w8; chk_dinf[chk_cand] = inf; }
                         chk_cand++; }
                     chk_pfn = fn; chk_psz = sz; chk_ph = hh; chk_pts = ts; chk_poff = doff; }
+                {   const uint32_t q = fn & 1u;   /* FX821 KONTROLA parita (INFO) */
+                    if (chk_qn[q] && fn == chk_qfn[q] + 2u && sz == chk_qsz[q]) { chk_qeq[q]++; if (++chk_qrun[q] > chk_qmax[q]) chk_qmax[q] = chk_qrun[q]; } else chk_qrun[q] = 0;
+                    chk_qfn[q] = fn; chk_qsz[q] = sz; chk_qn[q]++; }
                 int seen = 0; for (int q = 0; q < chk_distinct; q++) if (chk_sizes[q] == sz) seen = 1;
                 if (!seen && chk_distinct < CHK_FRAMES) chk_sizes[chk_distinct++] = sz;
                 chk_n++; if (!chk_fid) chk_nA++;
@@ -3052,6 +3267,10 @@ static void t0_tick(uint32_t now)
                chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", cerr,
                chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : cerr > 0 ? "ROZBITY (chyby komprese)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)"
                : pbad ? "ROZBITY (neuplne snimky)" : chk_dup ? "ROZBITY (opakovane snimky)" : chk_cpart ? "ROZBITY (castecne opakovane snimky)" : "PLNY");
+        if (rx_on() || chk_qmax[0] >= PQ_RUN || chk_qmax[1] >= PQ_RUN)   /* FX821: jen INFO, verdikt klipu beze zmeny */
+            t0_log("   KONTROLA parita (INFO): sude snimku %d, velikost = snimek -2: %d, max rada %d (posl %d B) | liche %d, %d, max rada %d (posl %d B) ⇒ %s\n",
+                   (int)chk_qn[0], (int)chk_qeq[0], (int)chk_qmax[0], (int)chk_qsz[0], (int)chk_qn[1], (int)chk_qeq[1], (int)chk_qmax[1], (int)chk_qsz[1],
+                   chk_qmax[0] >= PQ_RUN && chk_qmax[1] >= PQ_RUN ? "ZMRAZENE OBE PARITY" : chk_qmax[0] >= PQ_RUN ? "ZMRAZENA SUDA PARITA" : chk_qmax[1] >= PQ_RUN ? "ZMRAZENA LICHA PARITA" : "bez zmrazene parity");   /* 9 konverzi = 9 argumentu */
         if (rec_dark && (step_bad & F_RECDARK) && !chk_err && chk_n >= 10u && chk_min >= 1000u) {   /* T2E1: tma za REC proti RAW klipu */
             const uint32_t spm = (chk_max - chk_min) / (chk_min / 1000u);   /* promile; 32 b (jadro neexportuje __aeabi_uldivmod) */
             const int scn = spm >= RD_SPREAD_PM;

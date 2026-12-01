@@ -2905,6 +2905,34 @@ static struct lvfix_play_state ps;   /* forward declaration (defined below with 
  * 0 = unchanged behaviour; outside REC and player like 1x3. */
 static volatile int slw_x5 = 0;
 static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_ab = 0;
+/* SLW + CH4R (FX821, passive recon; research A_ANALYZA §6 items 4/5): counters and snapshots only - no condition, wait or write
+ * of the slurp path changes. Question: does ML re-arm a LIVE ch4 in Canon 720p HFR (the FX59 abort above runs only with
+ * lvfix_on / slw_x5 + x5 / og2_slw) and how far had ch4 got at that moment; is ch4 dead (+0x34 = 3) already at PREPARING.
+ * lvfix_slw (lvtest, deltas per step): [0]/[1] slr_hook calls outside / during REC (= slr_n), [2..7]/[8..13] ch4 still running at
+ * the ML slurp (= slw_busy) outside / during REC, binned by ch4 rows = (C0F04408 - shadow 04408) / xb of the running transfer
+ * (shadow 04410): 0 | < 1/4 | < 1/2 | < 3/4 | < full | full or invalid, [14]/[15] of them re-armed live (the abort condition
+ * above not met), [16]/[17] aborted before the re-arm (slw_ab), [18] last busy rows | full << 16, [19] last slurp target
+ * (regs[0]), [20] start of the running ch4 at that busy slurp, [21]/[22] max busy rows outside / during REC (since power-on).
+ * lvfix_ch4r: [0] PREPARING count, [1] compressions of this clip (lvfix_ttlm_pre), then 4 snapshots x 6 words (0 = PREPARING,
+ * 1..3 = first 3 compressions): us clock, k4_st (bit0 | 0x34 << 8 | 4EE20 << 16), C0F04408, shadow 04408, shadow 04410, slr_n.
+ * EDMAC is not a locked block (read like K4 / fh_stop). Nothing after the power switch. */
+volatile uint32_t lvfix_slw[24];   /* lvtest declares the same size */
+volatile uint32_t lvfix_ch4r[2 + 4 * 6];
+static void __attribute__((noinline)) slw_note(uint32_t dst)   /* slr_hook, ch4 still running at the ML slurp */
+{
+    const uint32_t rec = RECORDING ? 1u : 0u, st = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u);
+    const uint32_t xb = sz & 0xFFFFu, full = (sz >> 16) + 1u, e = MEM(0xC0F04408u) & 0x1FFFFFFFu;
+    const uint32_t r = (st && xb && e >= st && e - st < 0x01000000u) ? (e - st) / xb : 0xFFFFu;
+    const uint32_t b = r >= full ? 5u : !r ? 0u : r * 4u < full ? 1u : r * 2u < full ? 2u : r * 4u < 3u * full ? 3u : 4u;
+    lvfix_slw[2u + 6u * rec + b]++;
+    lvfix_slw[18] = (r & 0xFFFFu) | (full << 16); lvfix_slw[19] = dst; lvfix_slw[20] = st;
+    if (r != 0xFFFFu && r > lvfix_slw[21u + rec]) lvfix_slw[21u + rec] = r;
+}
+static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
+{
+    volatile uint32_t *s = &lvfix_ch4r[2u + 6u * k];
+    s[0] = (uint32_t)get_us_clock(); s[1] = k4_st(); s[2] = MEM(0xC0F04408u); s[3] = (uint32_t)shamem_read(0xC0F04408u); s[4] = (uint32_t)shamem_read(0xC0F04410u); s[5] = slr_n;
+}
 static void r4b_tick(int last_expiry, void *priv)   /* R4b1: end of the fictitious RD (STOP + 8.9 ms), give only to a waiting compression */
 {
     (void)last_expiry; (void)priv;
@@ -3010,7 +3038,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); } }   /* a1_tap: RAW tap (a1 only, never REC) */
     uint32_t t0 = (uint32_t)get_us_clock();
-    slr_t = t0; slr_n++;
+    slr_t = t0; slr_n++; lvfix_slw[RECORDING ? 1 : 0]++;   /* SLW (FX821) */
     { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); cz8_dt[slr_ton & 15u] = cz8_tstop ? (int32_t)(t0 - cz8_tstop) : -1; slr_ton++; }   /* CZ5: where ML is about to re-arm ch4; CZ8: slurp - last x5 STOP (us) */
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* actual slurp target (after the mlv_lite redirect during REC) */
     if (og2_rec) { og2_slr = regs[0] & 0x1FFFFFFFu; og2_sln++; }   /* og2 slurp target (double buffer redirected by mlv_lite during REC) */
@@ -3031,12 +3059,12 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     CZ9_EV(sl);
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* slurp in a1 (time since x5 STOP) */
     if (!slr_b) { V1_OUT(0u); return; }
-    slw_busy++;
-    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording */
+    slw_busy++; slw_note(regs[0]);   /* SLW (FX821): passive */
+    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 15 : 14]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
-        AbortEDmac(4u); slw_ab++; ab = 1u; if (og2_slw) og2_slwab++;
+        AbortEDmac(4u); slw_ab++; lvfix_slw[RECORDING ? 17 : 16]++; ab = 1u; if (og2_slw) og2_slwab++;
         uint32_t ta = (uint32_t)get_us_clock();
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         if (MEM(0xC0F04400u) & 1u) { slw_to++; ab |= 2u; }   /* abort did not take effect */
@@ -3185,7 +3213,7 @@ static void hd_start_note(uint32_t *b)
     DIAG_START(t);   /* moved to the kit */
     in_win = 0;
 }
-int lvfix_ttlm_pre(void) { DIAG_LOG(LVFIX_LOG_TTLM, 0, 0, 0); return 0; }   /* TTLM (mlv_lite compress_task): measurement lives in the kit */
+int lvfix_ttlm_pre(void) { DIAG_LOG(LVFIX_LOG_TTLM, 0, 0, 0); { const uint32_t n = lvfix_ch4r[1]++; if (n < 3u && !fx_pwr_ev) ch4r_snap(1u + n); } return 0; }   /* TTLM (mlv_lite compress_task): measurement lives in the kit; CH4R (FX821): ch4 at the first 3 compressions of the clip */
 void lvfix_ttlm_post(uint32_t t_end, int sz) { DIAG_LOG(LVFIX_LOG_TTLM, 1, t_end, (uint32_t)sz); }
 /* === TB PROBE AFTER A TIMEOUT (diagnostic) ===
  * Aborting ch4 -3 did not cancel it, frame k+1 still had rows 0. AbortEDmac is ASYNCHRONOUS (+0x34, completion only in the
@@ -8599,6 +8627,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
 {
     (void)ctx; (void)hdr;
     if (fx_pwr_ev) return;   /* nothing after the power switch */
+    if (ev & (1u << 7)) { lvfix_ch4r[0]++; lvfix_ch4r[1] = 0; for (uint32_t k = 2u; k < 2u + 4u * 6u; k++) lvfix_ch4r[k] = 0; ch4r_snap(0); }   /* CH4R (FX821, passive): ch4 at PREPARING, compression snapshots of this clip from zero */
     if (ev & (1u << 7)) { r0_npcur = 0u; rr_np++; }   /* PREPARING = RAW clip (the lock after REC waits for its STOPPED) */
     if (ev & (1u << 3)) { rr_stop_t = (uint32_t)get_ms_clock() | 1u; rr_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; rr_ns = rr_np; }   /* mlv_lite finished the end of the clip (time, reallocation count); STOPPED closes all PREPARING (counters stay in sync) */
     if (ev & (1u << 7)) { e40_prep(); lvf1_prep(); }   /* e40: clip policy for 3x3 40p; lvf1: LV segment before REC */
