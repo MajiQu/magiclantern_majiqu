@@ -815,30 +815,26 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_BACK };
  * na LCD chce HDMI odpojene). Na radek (45, 50, 59.94, 48): A0 nahled Canon (paka lvfix_hd7_on 0) → A1 pomer stran (paka 1 + restart LV) + REC 14 b → B = HP1 B
  * i na HDMI (paka 2 + lvfix_hp1_on 1 + restart LV) + REC 14 b (59.94 bez REC: prepro nativ = A1) → ML menu → zpet A0 (restart LV); po kazdem rameni stav HD7
  * (brana C0F04010, te2 (2,0), okno histogramu, pasy, zivost EDMAC0). Na konci v B prepnuti presetu Crop mood bez restartu testu (handshake crop_rec HP1 + HD7). */
-#define T2_H7S(NM, T) { "3x3 720p " NM " HDMI: stav " T, { { A_HD7, HD7_ST } } }
-#define T2_H7R(NM, T) { "3x3 720p " NM " HDMI " T ": 14 b REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, T " po REC")
+#define T2_H7S(NM, T) { "720p " NM " HDMI " T ": stav", { { A_HD7, HD7_ST }, { A_HP1S, 0 } } }
+#define T2_H7R(NM, T) { "720p " NM " HDMI " T ": REC 14 b 5 s + LV 8 s", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_H7A(NM, ID) \
-    { "3x3 720p " NM " HDMI: rezim (Crop mood jako menu) + LV 8 s (nahled Canon, HD7 0)", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    T2_H7S(NM, "A0 (Canon)"), \
-    { "3x3 720p " NM " HDMI: HD7 1 (pomer stran) + restart LV (Pause/Resume) + LV 8 s", { { A_HD7, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
-    T2_H7S(NM, "A1 (HD7 1)"), T2_H7R(NM, "A1"), \
-    { "3x3 720p " NM " HDMI: HD7 2 + HP1 B + restart LV (Pause/Resume) + LV 8 s", { { A_HD7, 2 }, { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 720p " NM " HDMI: stav B (HD7 2 + HP1)", { { A_HD7, HD7_ST }, { A_HP1S, 0 } } }
+    { "720p " NM " HDMI A0: rezim + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "A0"), \
+    { "720p " NM " HDMI A1: HD7 1 + restart LV + LV 8 s", { { A_HD7, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }, T2_H7R(NM, "A1"), \
+    { "720p " NM " HDMI B: HD7 2 + HP1 + restart LV + LV 8 s", { { A_HD7, 2 }, { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "B")
 #define T2_H7Z(NM) \
-    { "3x3 720p " NM " HDMI: ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "po menu"), \
-    { "3x3 720p " NM " HDMI: zpet HP1 A + HD7 0 + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 0 }, { A_HD7, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "zpet A0")
-#define T2_H7P(NM, ID) { "3x3 720p " NM " HDMI B: prepnuti presetu (Crop mood jako menu, handshake crop_rec) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    { "3x3 720p " NM " HDMI: stav B po prepnuti", { { A_HD7, HD7_ST }, { A_HP1S, 0 } } }
+    { "720p " NM " HDMI: ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }, \
+    { "720p " NM " HDMI A0: HP1 0 + HD7 0 + restart LV + LV 8 s", { { A_HP1, 0 }, { A_HD7, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+#define T2_H7P(NM, ID) { "720p " NM " HDMI B: prepnuti presetu + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "B po prepnuti")
 static const tstep_t t2p_v720h[] = {
-    { "3x3 720p HDMI: brana Canon 1280x720 50/60 fps + HDMI 1080", { { A_V720, 0 }, { A_BLK, BLK_HDMI | 1 } } },
+    { "720p HDMI: brana Canon 1280x720 + HDMI 1080", { { A_V720, 0 }, { A_BLK, BLK_HDMI | 1 } } },
     T2_H7A("45", 3), T2_H7R("45", "B"), T2_H7Z("45"),
     T2_H7A("50", 5), T2_H7R("50", "B"), T2_H7Z("50"),
     T2_H7A("59.94", 6), T2_H7Z("59.94"),
     T2_H7A("48", 4), T2_H7R("48", "B"), T2_H7Z("48"),
-    { "3x3 720p HDMI B: HD7 2 + HP1 B (bez restartu; dalsi prepnuti presetu = re-init crop_rec)", { { A_HD7, 2 }, { A_HP1, 1 } } },
+    { "720p HDMI B: HD7 2 + HP1 (bez restartu)", { { A_HD7, 2 }, { A_HP1, 1 } } },
     T2_H7P("45", 3), T2_H7P("59.94", 6), T2_H7P("50", 5),
-    { "3x3 720p HDMI: zpet HP1 A + HD7 0 + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 0 }, { A_HD7, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S("50", "konec A0"),
-    { "3x3 720p HDMI: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
+    { "720p HDMI A0: HP1 0 + HD7 0 + restart LV + LV 8 s", { { A_HP1, 0 }, { A_HD7, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S("50", "konec"),
+    { "720p HDMI: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* 40p stres 8 b (FX691–FX693, memory SESSION_SAVE_2026_11_18_FX693_VYSLEDEK): cilena cast pro strazce ch4 K4 (lvfix) — jen 8 b, jedno rameno; cyklus =
  * 1x3 FIRE (obnova LV) → 3:2 40 → 2× REC + LV po REC → prehrani → 16:9 40 → 2× REC + LV po REC → prehrani; REC jen po OK kroku (A_IFOK). T2P25.TXT. */
 #define T2_K40R(M) { M ": 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_IFOK, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
@@ -1205,19 +1201,19 @@ extern volatile uint32_t __attribute__((weak)) lvfix_hp1[48], lvfix_hp1_want, lv
 extern volatile int __attribute__((weak)) lvfix_hd7_on;
 extern volatile uint32_t __attribute__((weak)) lvfix_hd7[HD7_N], lvfix_hd7_want, lvfix_hd7_te2;
 static int hd7_used = 0, hd7_prog = 0; static uint32_t hd7_e0 = 0, hd7_k0 = 0, hd7_f0 = 0;   /* hd7_prog = cast 24 bezi HDMI program (HDMI pri startu) */
-static const char *hd7_gnm(uint32_t g) { return g == 0x01C70870u ? "nativ 1080x456" : g == 0x01430A00u ? "HD7 1280x324" : g == 0x01AF0A00u ? "HD7 B 1280x432" : g == 0x01E50A00u ? "HD7 B 1280x486" : "jina"; }
-static void hd7_stav(void)   /* HD7: stav HDMI 720p (2 radky; zivost EDMAC0 a vyplne od minuleho stavu) */
+static const char *hd7_gnm(uint32_t g) { return g == 0x01C70870u ? "nativ" : (g & 0xFFFFu) == 0x0A00u ? "HD7" : "jina"; }
+static void hd7_stav(void)   /* HD7: stav HDMI 720p */
 {
     if (!&lvfix_hd7[0]) { t0_log("   HD7 stav: lvfix bez HD7\n"); return; }
     const volatile uint32_t *d = lvfix_hd7, *r = (const volatile uint32_t *)((0x01E4C52Cu + 2u * 0x488u) | 0x40000000u);   /* te2 (2,0) */
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u), c = MEM(0x2D30Cu), vd = r[0x54u / 4u] ? r[0x54u / 4u] : 1u, hd = r[0x4Cu / 4u] ? r[0x4Cu / 4u] : 1u;
     const volatile uint32_t *w = (c >= 0x1000u && c < 0x20000000u) ? (const volatile uint32_t *)(c + 0xA0u) : 0;
-    t0_log("   HD7 stav: paka %d hp1 %d | te2 (2,0) VIN %d/%d LCD %d/%d H %d/%d V %d/%d x %d y %d => platno %dx%d | brana C0F04010 %x (%s) | mi %x p5 %d | okno hist %d,%d,%d,%d\n",
+    t0_log("   HD7 paka %d hp1 %d | (2,0) VIN %d/%d LCD %d/%d H %d/%d V %d/%d x %d y %d = %dx%d | 04010 %x %s | mi %x p5 %d | okno %d,%d,%d,%d\n",
            &lvfix_hd7_on ? lvfix_hd7_on : -1, &lvfix_hp1_on ? lvfix_hp1_on : -1, (int)r[0x08u / 4u], (int)r[0x0Cu / 4u], (int)r[0x40u / 4u], (int)r[0x44u / 4u], (int)r[0x48u / 4u], (int)r[0x4Cu / 4u],
            (int)r[0x50u / 4u], (int)r[0x54u / 4u], (int)r[0xDCu / 4u], (int)r[0xE0u / 4u], (int)(1280u * r[0x48u / 4u] / hd), (int)(r[0x0Cu / 4u] * r[0x50u / 4u] / vd), (unsigned)g, hd7_gnm(g),
            (unsigned)d[HD7_MI], (int)d[HD7_P5], w ? (int)w[0] : -1, w ? (int)w[1] : -1, w ? (int)w[2] : -1, w ? (int)w[3] : -1);   /* 22 konverzi = 22 argumentu */
     const uint32_t de = d[HD7_EDCH] - hd7_e0, dk = d[HD7_TK] - hd7_k0, df = d[HD7_BFILL] - hd7_f0; hd7_e0 = d[HD7_EDCH]; hd7_k0 = d[HD7_TK]; hd7_f0 = d[HD7_BFILL];
-    t0_log("   HD7 zivost: EDMAC0 zmen %d z %d tiku (10/s) od min. stavu | pasy: baze %d over %d vyplni +%d (celkem %d; pred vyplni obraz %d cerno %d) baze0 %x disp %x | zapisy geo %d x %d y %d okno %d | prevzeti %d navrat %d key %d rb %d brana divna %d LCD okno vynech %d | token %x / %x\n",
+    t0_log("   HD7 EDMAC0 zmen %d/%d tiku | pasy baze %d/%d vypln +%d (%d; obraz %d cerno %d) %x disp %x | geo %d x %d y %d okno %d | on %d off %d key %d rb %d brana? %d LCDokno %d | tok %x/%x\n",
            (int)de, (int)dk, (int)d[HD7_BN], (int)d[HD7_BVER], (int)df, (int)d[HD7_BFILL], (int)d[HD7_BDIRTY], (int)d[HD7_BCLEAN], (unsigned)d[HD7_BASE0], (unsigned)d[HD7_DISP],
            (int)d[HD7_GEO], (int)d[HD7_XW], (int)d[HD7_YW], (int)d[HD7_HW], (int)d[HD7_ON], (int)d[HD7_OFF], (int)d[HD7_KEYMISS], (int)d[HD7_RB], (int)d[HD7_GODD], (int)d[HD7_HREST],
            &lvfix_hd7_want ? (unsigned)lvfix_hd7_want : 0u, &lvfix_hd7_te2 ? (unsigned)lvfix_hd7_te2 : 0u);   /* 22 konverzi = 22 argumentu */
@@ -1994,7 +1990,7 @@ static void hd7_snap(void)
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/H7R%dS%d.YUV", round_i + 1, step_i + 1);
     FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, snap[0], SNAP_SZ); FIO_CloseFile(f); }
     snap_have[0] = 0;
-    t0_log("   HD7 snimek HDMI %s (320x270 z 1280x540 @%x)\n", fn, (unsigned)a);
+    t0_log("   HD7 snimek %s @%x\n", fn, (unsigned)a);
 }
 /* souhrn testu pro verdikt */
 static uint32_t ag_pcut = 0, ag_bf = 0, ag_rdscn = 0;   /* C1: klipu s buffer_full / z nich s rezem LV; T2E1: tma za REC zrusena RAW (scena) */
@@ -2857,8 +2853,8 @@ static void act_run(uint32_t now)
         if (!(rdy && dt >= 150) && dt < 1500) return;
         t1 = 0;
         const int g1 = &lvfix_hd7_on ? lvfix_hd7_on : -1;
-        t0_log("   HD7 paka lvfix_hd7_on: %d -> %d (chci %d)%s | cil %x te2 %x po %d ms%s\n", g0, g1, (int)a->c, g1 == (int)a->c ? "" : " => NEPRESLO (krok CHYBA)",
-               &lvfix_hd7_want ? (unsigned)lvfix_hd7_want : 0u, &lvfix_hd7_te2 ? (unsigned)lvfix_hd7_te2 : 0u, (int)dt, rdy ? "" : " (te2 (2,0) NEPRIPRAVEN)");   /* 8 konverzi = 8 argumentu */
+        t0_log("   HD7 paka %d -> %d (chci %d)%s | cil %x te2 %x %d ms%s\n", g0, g1, (int)a->c, g1 == (int)a->c ? "" : " NEPRESLO",
+               &lvfix_hd7_want ? (unsigned)lvfix_hd7_want : 0u, &lvfix_hd7_te2 ? (unsigned)lvfix_hd7_te2 : 0u, (int)dt, rdy ? "" : " NEPRIPRAVEN");   /* 8 konverzi = 8 argumentu */
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
@@ -3367,9 +3363,8 @@ static void t0_tick(uint32_t now)
                      &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
         if (sc == 2) t0_log("   R720 lvfix (FX828): sondy lvfix_rcn720 %d (%s; 0 = produkt bez FH1 R5 / SLW kosu v hacich 720p, se sondami −3 [M FX828]) | cast 24 = produktova podoba (50 fps HP1 B F2 + R-B)\n",
                      &lvfix_rcn720 ? lvfix_rcn720 : -1, &lvfix_rcn720 ? "export ano" : "export NE");   /* pravidlo 13: 2 konverze = 2 argumenty */
-        if (sc == 2) t0_log("   HD7 lvfix (02.12.): paka lvfix_hd7_on %d (%s; 0 nahled Canon na HDMI v 720p HFR, 1 pomer stran te2 (2,0) 1280x324, 2 + HP1 B i na HDMI 1280 x C*9/20) | cast 24 %s\n",
-                     &lvfix_hd7_on ? lvfix_hd7_on : -1, &lvfix_hd7_on ? "export ano" : "export NE",
-                     hd7_prog ? "= HDMI PROGRAM (HDMI pripojene pri startu: A0 / A1 / B na 45, 50, 59.94, 48 + prepnuti presetu v B)" : "= LCD program (HDMI odpojene)");   /* pravidlo 13: 3 konverze = 3 argumenty */
+        if (sc == 2) t0_log("   HD7 lvfix: paka lvfix_hd7_on %d (%s) | cast 24 %s\n", &lvfix_hd7_on ? lvfix_hd7_on : -1, &lvfix_hd7_on ? "export" : "export NE",
+                     hd7_prog ? "HDMI program (A0 / A1 / B, prepnuti presetu v B)" : "LCD program");   /* pravidlo 13: 3 konverze = 3 argumenty */
         if (sc == 2) t0_log("   CERNA (FX822): cerna v MLV (RAWI) mimo 2047 +- 50 ve 14 b (skalovano na bpp klipu) = CHYBA spatna cerna v MLV (vsechny casti, krok s kontrolou klipu)\n");
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
