@@ -2499,6 +2499,8 @@ extern volatile uint32_t __attribute__((weak)) lvfix_hp1_want, lvfix_hp1_te2;   
 static int cm_hp1_wait(void) { return &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want != lvfix_hp1_te2; }   /* te2 (2,4) + histogram window before the re-init (like C169) */
 static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != 0u; }   /* 1x3 te2 prepared for a 1x3 mode OTHER than 24p (0 = lm_1x3_24; 1x3 25p no longer exists); not prepared (0xFF, coming from 3x3) is handled as before */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* lvfix: != 0 => external output (HDMI / AV); lvfix passive, native preview */
+extern int __attribute__((weak)) lvfix_hdog_ok(void);   /* HDOG (lvfix lever lvfix_hdog_on): 1 = preview from RAM (5.8K / 5.7K 1.53) allowed on a verified HDMI 1080 output */
+static int cm_og_ext_ok(void) { return &lvfix_hdog_ok && lvfix_hdog_ok(); }   /* HDOG: external output keeps the RAM preview */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* lvfix: 1 = the 1x3 preview runs on HDMI (Crop mood -> HDMI preview: Same as LCD) */
 /* The camera froze with HDMI when starting in 1x1 => the x5 set (develop width / readout sets + SSLT window x5_win_write)
  * only on a VERIFIED LCD: lvfix_out_lcd() = the te2 row Canon currently uses (1 LCD, 0 external, -1 not verified: after
@@ -3736,7 +3738,7 @@ int crop_mood_og(int cfg)
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (&lvfix_ext && lvfix_ext) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI => Canon preview (the RAM preview is LCD only). 5.7K 1.53 from RAM, Full only (Canon showed only the cropped top part;
+        case 1: return (&lvfix_ext && lvfix_ext && !cm_og_ext_ok()) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI => Canon preview (the RAM preview is LCD only). 5.7K 1.53 from RAM, Full only (Canon showed only the cropped top part;
                                      * measured RD 10.0-13.8 ms, RAW 100 % live). 7.4 fps: Full / Centre by choice outside REC (HEAD3 hi + 1);
                                      * during REC at 7.4 fps lvfix forces Centre */
         case 2: return cm_og_fps1k(k);
@@ -4134,7 +4136,7 @@ static void cm_vis_sync(void)   /* Preview only where it has more options (1x1 3
 }
 /* Crop mood menu texts for 5.8K / 5.7K 1.53 (shared main line, Resolution, Aspect ratio) */
 static int cm_change_pending(void);
-static int cm_og_ram(void) { return cm_ogc() && !(&lvfix_ext && lvfix_ext); }   /* 5.8K and 5.7K 1.53 preview from RAM (LCD) */
+static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || cm_og_ext_ok()); }   /* 5.8K and 5.7K 1.53 preview from RAM (LCD; HDMI 1080 with HDOG) */
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
     const int k = cm_ogc(), f = cm_og_fps1k(k);
@@ -4302,7 +4304,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* no "TEST" in UI texts */
-        if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");
+        if (&lvfix_ext && lvfix_ext && !cm_og_ext_ok()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");   /* HDOG: with the lever the RAM preview runs on HDMI too */
         else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording (7.4 fps: Centre only).");   /* lvfix og2_rec_prep: Full RD does not fit the 7.4 fps REC deadline => Centre during REC */
         return;
     }
