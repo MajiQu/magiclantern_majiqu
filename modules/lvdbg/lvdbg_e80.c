@@ -258,7 +258,7 @@ void e80_tick(uint32_t now)   /* rl_task 10×/s (po vypinaci se nevola; i tak ko
     case 1:
         if (!mv) {   /* odchod video -> foto: novy cyklus */
             memset(&e80_c, 0, sizeof(e80_c));
-            e80_c.k = e80_k; e80_c.tl = e80_lastt(EK_SEL, e80_rn > 8u ? e80_rn - 8u : 0u); if (!e80_c.tl) e80_c.tl = now | 1u;
+            e80_c.k = e80_k; e80_c.tl = e80_lastt(EK_SEL, e80_rn > 24u ? e80_rn - 24u : 0u);   /* i kdyz mezitim prisly udalosti UILOCK uvolneni */ if (!e80_c.tl) e80_c.tl = now | 1u;
             e80_c.r0 = e80_s_r0; e80_c.dm0 = e80_seq(); e80_c.s = 0xFFFFFFFFu;
             e80_c.n0_fr = e80_s_fr; e80_c.n0_ra = e80_s_ra; e80_c.n0_h = e80_s_h; e80_c.n0_rw = e80_s_rw;
             e80_st = 2;
