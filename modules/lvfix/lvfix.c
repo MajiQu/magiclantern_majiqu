@@ -2969,6 +2969,25 @@ volatile int __attribute__((used, section(".data"))) lvfix_rcn720 = 0;
  * [2] aborted [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
 volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
+/* === LCW1 data (02.12.2026): HP1 B LCD stall watchdog (logic at lcw_tick, next to rr_tick) + its TEST-ONLY provocation ================================
+ * lvfix_lcw_on (.data): 1 = ON (product default), 0 = OFF, 2 = log-only (detect + count, no restart, no REC lock; lvtest arm W2).
+ * lvfix_lcw[24] (lvtest declares the same size): [0] lever at the last tick [1] quiet HP1 B seconds evaluated [2] stalled seconds F (alloc ~ VD)
+ * [3] stalled seconds Z (alloc < VD - 2) [4] episodes (LCW_NSEC stalled seconds in a row) [5] restarts done [6] deferred by the arbiter budget
+ * [7] deferred by the REC state [8] check after the restart OK [9] check still stalled [10] check without result [11] hold (failures in a row / session cap)
+ * [12] REC keys swallowed by the lock [13] lock activations [14] ms 1st stalled second -> Resume done (last) [15] ms Pause -> LV running again (last)
+ * [16] last stalled second alloc/s << 16 | VD/s [17] min clean second alloc/s << 16 | VD/s [18] last clean second [19] REC lock active now
+ * [20] state 0 watch / 1 check / 2 hold [21] restarts in this HP1 session [22] ms clock of the last restart [23] provocation cleared by the restart. */
+volatile int __attribute__((used, section(".data"))) lvfix_lcw_on = 1;
+volatile uint32_t lvfix_lcw[24] = { [17] = 0xFFFF0000u };
+/* LCW TEST PROVOCATION (lvtest part 24 only, never the product; to be removed with the watchdog validated): ES720-LV of tag fx834 = at the Canon 720p STOP in
+ * LV arm ch4 for the ML LV target, cutting a ch4 still running (c4_stop_abort), ML slurp skipped by es_gate. [M FX834] 48p L1 LCD stall 5.0 / 4.9 / 5.0 s
+ * (whole windows), L0 0/8; 59.94 L1 mosaic 7/9 (DEAD END #59 as a fix). Lever lvfix_lcw_prov (.data, 0) read at every STOP, set only by lvtest; one-shot:
+ * the watchdog restart clears it (lvfix_lcw[23]) so that the restarted LV runs without it. lvfix_lcwp[10] cumulative = the former lvfix_es7lv: [0] lever
+ * at the last STOP [1] 720p STOPs in LV with the lever [2] no vsync since the last STOP [3] no ML target / size yet [4] OUR ch4 running at STOP [5] foreign
+ * running [6] finished within the wait [7] aborted (stood still) [8] armed [9] ML slurp skipped (es_gate). */
+volatile int __attribute__((used, section(".data"))) lvfix_lcw_prov = 0;
+volatile uint32_t lvfix_lcwp[10];
+static volatile uint32_t lcwp_sn = 0, lcwp_vsn = 0xFFFFFFFFu, lcwp_armed = 0, lcwp_dst = 0;
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
@@ -3140,10 +3159,11 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     es2_vsn = r0_n;   /* ES2: vsync of this frame has run (mlvl_next_raw points to the next frame) */
     e40_vsn = e40_sn;   /* E40: the same for the x1 STOP */
     es720_vsn = es720_sn;   /* ES720: the same for the 720p STOP */
+    lcwp_vsn = lcwp_sn; if (!RECORDING) lcwp_dst = (uint32_t)dst & 0x1FFFFFFFu;   /* LCW test provocation: vsync done + the ML LV target */
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
+        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (!RECORDING && lcwp_armed) lvfix_lcwp[9]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
         if (!run) es_lost++;   /* arming was cancelled by someone else => normal slurp */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
         else { es_mis++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* different target and the stream already flows into ours => leave it */
@@ -3982,6 +4002,26 @@ static void __attribute__((noinline)) es720_stop(void)   /* rov_hook_b: 720p STO
     if (((uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu) != (nd & 0x1FFFFFFFu)) c[10]++;
     const uint32_t d = (uint32_t)get_us_clock() - t0; c[9] += d; if (d > c[8]) c[8] = d;
 }
+static void __attribute__((noinline)) lcwp_stop(void)   /* rov_hook_b: 720p STOP in LV with the LCW TEST provocation (= es7lv_stop of tag fx834, before the list is written) */
+{
+    volatile uint32_t *const c = lvfix_lcwp;
+    const uint32_t t0 = (uint32_t)get_us_clock(), armed = lcwp_armed;
+    lcwp_armed = 0; c[0] = 1u; c[1]++;
+    const uint32_t vs = lcwp_vsn == lcwp_sn; lcwp_sn++;
+    if (!vs) { c[2]++; return; }
+    const uint32_t nd = lcwp_dst;
+    if (!nd || !es_w || !es_h) { c[3]++; return; }
+    if (MEM(0xC0F04400u) & 1u) {
+        c[armed ? 4u : 5u]++;
+        if (MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) return;   /* 0 B: K4 (c) in slr_hook */
+        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);
+        c[ab == 0u ? 6u : 7u]++;
+        if (ab == 2u) return;
+    }
+    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;
+    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    es_dst = nd; lcwp_armed = 1u; c[8]++;
+}
 static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 {
     for (uint32_t k = 0; k < 20u; k++) lvfix_es720[k] = 0;
@@ -3997,6 +4037,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
+    else if (lvfix_lcw_prov == 1 && !RECORDING && !fx_pwr_ev && es_ok && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720() && fh_isstop(regs[0])) lcwp_stop();   /* LCW TEST provocation (lvtest only) */
     if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
@@ -6752,6 +6793,10 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | LCW1 HP1 B stall watch (lever %d, test prov. %d): s %d stalled F %d Z %d ep %d restart %d (budget %d REC %d) ok %d still %d none %d hold %d | REC lock %d keys %d",
+                  (int)lvfix_lcw_on, (int)lvfix_lcw_prov, (int)lvfix_lcw[1], (int)lvfix_lcw[2], (int)lvfix_lcw[3], (int)lvfix_lcw[4], (int)lvfix_lcw[5], (int)lvfix_lcw[6], (int)lvfix_lcw[7],
+                  (int)lvfix_lcw[8], (int)lvfix_lcw[9], (int)lvfix_lcw[10], (int)lvfix_lcw[11], (int)lvfix_lcw[13], (int)lvfix_lcw[12]);   /* 15 conversions = 15 arguments */
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
@@ -9217,6 +9262,117 @@ static void rr_tick(uint32_t now)   /* rl_task before kryt_tick (not called afte
         r[RRS_MST] = &mlvl_rec_state ? (uint32_t)mlvl_rec_state() : 0xFFFFFFFFu;
     }
 }
+/* === LCW1: HP1 B LCD STALL WATCHDOG (02.12.2026; memory research_2026_12_02_lcd_hlidac_hp1/SYNTEZA.md; data + lever at the LCW1 data block) ==============
+ * Stall [M FX831-FX836]: in Canon 720p HFR with the HP1 preview (arm B) the develop sometimes keeps processing the SAME input (LCD snapshots bitwise equal
+ * >= 3 s while the whole path cycles: VD = vsync = target, DisplayState 1, the displayed buffer keeps switching). Signature: MEMNAVI allocations
+ * MEM(MEM(0x25E50) + 0xCC) per second = VD per second exactly (48p stall 47-48 / s in 5/5 windows [M FX835]); clean B windows 117-480 / s (per-second
+ * minimum of 98 HR1 windows: 48p 117, 59.94 149, 50p 187, 45p 352 [M FX835 + FX836]). Once there it holds > 60 s until an LV restart [M FX835 k57-k65].
+ * Trigger [H, 3 legs] = intervention in a running ch4 in LV, removed by SLW720 (constant); the watchdog is the second line for whatever is left.
+ * Recovery = FULL LV restart (Pause, 600 ms, Resume = lvtest A_LVRS: clean HP1 B starts 24/24 in FX836, in every part-24 arm switch since FX804);
+ * the zoom bounce does not reload the EEKO te2 cache (FX803) => not lvg_bounce, but the same budget (lvg_gate, source LVG_WD: 5 s gap, shared 6 / min).
+ * Detection (rl_task 10x/s, RAM reads only, no hook, no task): quiet HP1 B LV (set applied + live 6804, x1, no menu / REC / player / intro / bounce,
+ * display on, REC_READY) for LCW_QUIET ms, then windows of >= 1 s: VD/s in 30..200 and alloc/s <= VD/s + 2 = stalled second (F alloc ~ VD; Z alloc < VD - 2 =
+ * develop stopped, the FX802 class); LCW_NSEC in a row = episode => restart, never during REC and not while a REC start is pending (key passed in movie LV,
+ * REC not started yet) or mlv_lite is not idle (PREPARING / FINISHING / SD writer / Movie Restart / reallocation) or REC_READY is not reached
+ * [FX808 / FX809: REC in a broken HP1 B state + LV restart = ERR70 MovieRecorder]. From the 1st stalled second (lever 1) the REC key is swallowed
+ * ("Restoring preview...") until the check after the restart, cap LCW_LOCK (never permanent); stopping a clip is never blocked. Check: the 1st quiet second
+ * after the restart (LV back + LCW_QUIET) clean => OK; stalled => failure; LCW_FAILN failures in a row or LCW_SESS restarts per HP1 session => hold
+ * (detect + count only) until the HP1 session changes. rl_task is not called after the power switch; the restart stops at once on it (rule 1). */
+#define LCW_NSEC   2u       /* stalled seconds in a row => episode (1 s would separate F from clean B with margin >= 67 / s; 2 s skips a 1-2 s transient) */
+#define LCW_QUIET  3000u    /* ms of quiet HP1 B LV before a second is evaluated (LV start, menu, REC end, our own restart) */
+#define LCW_CHK_MS 12000u   /* check after the restart: no quiet second within this time => without result */
+#define LCW_FAILN  2u       /* restarts in a row without recovery => hold */
+#define LCW_SESS   6u       /* restarts per HP1 session (set token) => hold */
+#define LCW_LOCK   12000u   /* cap of the REC key lock per episode */
+static volatile uint32_t lcw_kt = 0, lcw_lk = 0;   /* REC start pending (key passed in movie LV, not started yet) / REC key lock since (ms | 1); key hook reads flags only */
+static uint32_t lcw_q0 = 0, lcw_wt = 0, lcw_wvd = 0, lcw_wal = 0, lcw_run = 0, lcw_on1 = 0, lcw_st = 0, lcw_t = 0, lcw_tp = 0, lcw_back = 0;
+static uint32_t lcw_fail = 0, lcw_sn = 0, lcw_ses = 0, lcw_epi = 0, lcw_def = 0;
+static int __attribute__((noinline)) lcw_quiet(uint32_t now)
+{
+    return lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && is_movie_mode() && !gui_menu_shown() && display_is_on() && !ps.on && !bs_active && !lb_ph
+        && hp1_own && hp1_app && hp1_cur && hp1_live() && !rr_busy(now);
+}
+static int __attribute__((noinline)) lcw_recok(uint32_t now)   /* REC state allows an LV restart */
+{
+    if (RECORDING || lcw_kt || rr_busy(now)) return 0;
+    const int st = &mlvl_rec_state ? mlvl_rec_state() : 0;
+    return !(st & 0x3F);   /* RAW_IDLE, no SD writer, no Movie Restart, no reallocation pending (64 = memory held = normal LV) */
+}
+static uint32_t __attribute__((noinline)) lcw_sec(uint32_t now)   /* 0 = window not finished, 1 = clean second, 2 = stalled F, 3 = stalled Z, 4 = not evaluable */
+{
+    const uint32_t dt = now - lcw_wt;
+    if (dt < 1000u) return 0u;
+    const uint32_t vd = MEM(0x25EF4u), al = a1a_alloc(), ok = lcw_wal && al, dvd = vd - lcw_wvd, dal = al - lcw_wal;
+    lcw_wt = now; lcw_wvd = vd; lcw_wal = al;
+    if (!ok || dt > 3000u) return 4u;
+    const uint32_t vs = dvd * 1000u / dt, as = dal < 0x100000u ? dal * 1000u / dt : 0xFFFFu;
+    if (vs < 30u || vs > 200u) return 4u;
+    volatile uint32_t *const c = lvfix_lcw;
+    c[1]++;
+    const uint32_t q = ((as > 0xFFFFu ? 0xFFFFu : as) << 16) | vs;
+    if (as > vs + 2u) { c[18] = q; if ((q >> 16) < (c[17] >> 16)) c[17] = q; return 1u; }
+    c[16] = q;
+    if (as + 2u >= vs) { c[2]++; return 2u; }
+    c[3]++; return 3u;
+}
+static void __attribute__((noinline)) lcw_restart(uint32_t now)   /* rl_task: full LV restart (= lvtest A_LVRS: Pause, 600 ms, Resume and unlock in ONE call); bookkeeping as lvg_bounce */
+{
+    volatile uint32_t *const c = lvfix_lcw;
+    if (fx_pwr_ev || ml_shutdown_requested) return;
+    lvg_log(now, LVG_WD, 0x4C000000u | (lvfix_lcw[16] & 0xFFFFFFu), "LCW: HP1 B develop input stalled => LV restart (Pause/Resume)");
+    if (lvfix_lcw_prov) { lvfix_lcw_prov = 0; c[23]++; }   /* lvtest provocation is one-shot: the restarted LV runs without it */
+    lb_ph = 1; gui_uilock(UILOCK_EVERYTHING); PauseLiveView();
+    lcw_tp = (uint32_t)get_ms_clock();
+    msleep(600);
+    if (fx_pwr_ev || ml_shutdown_requested) return;   /* power switch during the pause: nothing more (rule 1, as A_LVRS) */
+    ResumeLiveView(); gui_uilock(UILOCK_NONE); lb_ph = 0;
+    const uint32_t t1 = (uint32_t)get_ms_clock() | 1u;
+    c[5]++; lcw_ses++; c[21] = lcw_ses; c[22] = t1; c[14] = t1 - lcw_on1;
+    lvg_last_t = t1; lvg_last_src = (uint32_t)LVG_WD; lvg_ring[lvg_ri & 7u] = t1; lvg_ri++; lvg_n[LVG_WD]++; lvfix_tev[LT_LVG]++;   /* shared budget of all LV reinits */
+    lcw_st = 1u; lcw_t = t1; lcw_back = 0; lcw_run = 0; lcw_q0 = 0; lcw_epi = 0; lcw_def = 0;
+}
+static void __attribute__((noinline)) lcw_tick(uint32_t now)   /* rl_task 10x/s (never after the power switch) */
+{
+    volatile uint32_t *const c = lvfix_lcw;
+    const int m = lvfix_lcw_on; c[0] = (uint32_t)m;
+    if (lcw_kt && (RECORDING || !lv)) lcw_kt = 0;   /* REC started / LV left => no pending REC start */
+    if (lcw_lk && (int32_t)(now - lcw_lk) >= (int32_t)LCW_LOCK) lcw_lk = 0;   /* lock cap */
+    const uint32_t sn = (hp1_own && hp1_app && hp1_cur) ? hp1_tok(hp1_cur) : 0u;   /* HP1 session = the applied set */
+    if (sn != lcw_sn && lcw_st != 1u) { lcw_sn = sn; lcw_ses = 0; lcw_fail = 0; lcw_st = 0; }
+    if (m != 1 && m != 2) { lcw_st = 0; lcw_lk = 0; lcw_q0 = 0; lcw_run = 0; lcw_epi = 0; }
+    else if (lcw_st == 1u) {   /* check after our restart */
+        if (!lcw_back && lv && !LV_PAUSED) { lcw_back = now | 1u; c[15] = now - lcw_tp; }
+        if ((int32_t)(now - lcw_t) > (int32_t)LCW_CHK_MS) { c[10]++; lcw_st = 0; lcw_lk = 0; }   /* menu / REC / HP1 lost / LV not back: no result */
+    }
+    c[19] = lcw_lk ? 1u : 0u; c[20] = lcw_st;
+    if (m != 1 && m != 2) return;
+    if (!lcw_quiet(now)) { lcw_q0 = 0; lcw_run = 0; lcw_epi = 0; return; }
+    if (!lcw_q0) { lcw_q0 = now | 1u; lcw_wt = now; lcw_wvd = MEM(0x25EF4u); lcw_wal = a1a_alloc(); return; }
+    if ((int32_t)(now - lcw_q0) < (int32_t)LCW_QUIET) { lcw_wt = now; lcw_wvd = MEM(0x25EF4u); lcw_wal = a1a_alloc(); return; }   /* first window starts after LCW_QUIET */
+    const uint32_t t0w = lcw_wt, r = lcw_sec(now);
+    if (!r) return;
+    if (r == 4u) { lcw_run = 0; return; }
+    if (r == 1u) {   /* clean second */
+        if (lcw_st == 1u) { c[8]++; lcw_fail = 0; lcw_st = 0; }
+        else if (lcw_st == 2u) { lcw_fail = 0; lcw_st = 0; }   /* hold ends when HP1 B is clean again (e.g. the user restarted LV); the session cap stays */
+        lcw_run = 0; lcw_epi = 0; lcw_def = 0; lcw_lk = 0;
+        return;
+    }
+    if (lcw_st == 1u) {   /* stalled again after our restart */
+        c[9]++; lcw_st = 0;
+        if (++lcw_fail >= LCW_FAILN) { lcw_st = 2u; c[11]++; lcw_lk = 0; lvg_log(now, LVG_WD, 0x4C000000u | (c[16] & 0xFFFFFFu), "LCW: HOLD - restarts did not recover HP1 B (log only until the session changes)"); }
+    }
+    if (!lcw_run) lcw_on1 = t0w;
+    lcw_run++;
+    if (m == 1 && lcw_st == 0u && !lcw_lk) { lcw_lk = now | 1u; c[13]++; }   /* REC key lock from the 1st stalled second */
+    if (lcw_run < LCW_NSEC) return;
+    if (!lcw_epi) { lcw_epi = 1u; c[4]++; }
+    if (m != 1 || lcw_st == 2u) return;   /* log-only / hold: count only */
+    if (!lcw_recok(now)) { if (!(lcw_def & 1u)) { lcw_def |= 1u; c[7]++; } return; }
+    if (lcw_ses >= LCW_SESS) { lcw_st = 2u; c[11]++; lcw_lk = 0; lvg_log(now, LVG_WD, lcw_ses, "LCW: HOLD - restart cap per HP1 session"); return; }
+    if (!lvg_gate(LVG_WD, now)) { if (!(lcw_def & 2u)) { lcw_def |= 2u; c[6]++; } return; }
+    lcw_restart(now);
+}
 #include "lvfix_kryt.inc"   /* KRYT2: dynamic cover of transitions into LV (automatic inputs REC / LV / RESUME) */
 /* REC hang monitor (reads only, writes nothing). In 1x3 a REC start could hang: time does not run, "busy", REC cannot be
  * stopped => battery pull; no log is written. It draws ONLY in the hang state (periodic drawing during REC = ASSERT):
@@ -9353,6 +9509,8 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
                                      * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* Canon focus box hidden under our overlay (see lvfix_hs_blk) */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { lvfix_rrs[RRS_NEAT]++; NotifyBox(1200, RR_TEXT); return 0; }   /* "Saving" lock; counter (lvtest) */
+    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !RECORDING && !gui_menu_shown() && lcw_lk) { lvfix_lcw[12]++; NotifyBox(1500, "Restoring preview..."); return 0; }   /* LCW1: no REC start into a stalled HP1 B preview / its LV restart (flags only) */
+    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !RECORDING && lv && is_movie_mode() && !gui_menu_shown()) lcw_kt = (uint32_t)get_ms_clock() | 1u;   /* LCW1: REC start pending until RECORDING / LV left */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* stopping a clip is never blocked (1x1 and elsewhere) */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* 10x + magnifier key => straight to the whole frame */
         zc_req(3u); return 0;   /* flags only (no blocking in the key hook); under the black cover crop_rec does 10x -> 5x in its polling (ZC1) */
@@ -10030,6 +10188,7 @@ static void rl_task(void *unused)
         if (cl && cl->tick) cl->tick(now);   /* player (lvplay) - pl_step + pl_draw */
         for (int k = 0; k < LVFIX_DIAG_NSLOT; k++) { const struct lvfix_diag_hooks *h = dh[k]; if (h && h->tick) h->tick(now); }   /* kit (lvdbg/lvtest); prod: dh = 0 */
         { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* 5x/s */
+        lcw_tick(now);   /* LCW1: HP1 B LCD stall watchdog (RAM reads; full LV restart through the arbiter budget) */
         lvg_tick(now);   /* check 3 s after a reinit */
         DIAG_EV(LVFIX_EV_AB1, now);   /* AB1: slow-session recon (kit, passive) */
         DIAG_EV(LVFIX_EV_TSR, now);   /* TS1: per-second time series (kit, passive) */
