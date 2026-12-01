@@ -2838,22 +2838,15 @@ static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tst
 /* ES720 (FX831, memory research_2026_12_01_hfr_rec_ch4_faze/SYNTEZA.md): ES for the Canon 720p 3x3 HFR presets during REC — arm ch4 for the next mlv_lite slot
  * right at the 720p STOP list instead of the late ML slurp (vsync_func runs only after Canon's whole ReadOutDone handler [K state-object.c:194-210], 1.8-3.4 ms
  * after STOP, while the next stream starts T_d 3.02 (59.94) / 3.11 (48) / 3.18 (50) / > 3.24 (45) ms after STOP [M FX822 TIM fit, 2 estimates]; LV share of late
- * slurps vs clips with -3: < 0.15 0/24, > 0.40 25/32 + all 4 dead clips [M 100 clips FX827-FX830]). Lever lvfix_es720_on (.data, 0), latched per clip at PREPARING. */
-volatile int __attribute__((used, section(".data"))) lvfix_es720_on = 0;
-volatile uint32_t lvfix_es720[20];   /* per clip (PREPARING): [0] lever [1] clip active [2] 720p STOPs during REC [3] no vsync since the last STOP [4] OUR ch4 still running
+ * slurps vs clips with -3: < 0.15 0/24, > 0.40 25/32 + all 4 dead clips [M 100 clips FX827-FX830]). Constant since FX835: FX831-FX834 [M] ABAB 48p -3 5/0/7 (live re-arms
+ * 5/0/6), with ES720 0 errors / 0 live re-arms / 0 dead clips in all four presets incl. the 59.94 20 s REC (1 235 frames), our ch4 running at the next STOP 0 of > 3 600
+ * armings. The same arming in LV (ES720-LV, FX834) hurt the LCD (DEAD END #59) => REC only. */
+volatile uint32_t lvfix_es720[20];   /* per clip (PREPARING): [0] 1 = constant [1] clip active [2] 720p STOPs during REC [3] no vsync since the last STOP [4] OUR ch4 still running
                                       * at STOP (premise "done at STOP" fails) [5] foreign ch4 running at STOP (late ML slurp / lock) [6] nd 0 [7] armed at STOP [8] max / [9] sum us of
                                       * the arming [10] shadow 04408 != target after arming [11] ML slurp skipped (es_gate) [12] running ch4 finished within the wait
                                       * [13] aborted (stood still) [14] abort did not take [15] 0 B ch4 at STOP (left to K4 in the ML slurp) [16] K4 at the ML slurp [17] of them stopped
                                       * [18] K4 budget exhausted [19] max us of c4_stop_abort at STOP; lvtest declares the same size */
 static volatile uint32_t es720_act = 0, es720_sn = 0, es720_vsn = 0xFFFFFFFFu, es720_armed = 0, es720_k4n = 0, es720_k4l = 0;
-/* ES720-LV (FX834): the same arming at the 720p STOP also in LV (not REC), target = the last ML LV slurp target (raw_lv_vsync: default LV buffer, redirect only
- * one frame) learned in es_gate. FX833 [M]: LCD stalls in HP1 B grew with the LV share of late ML slurps (45p 0 / 50p 0.36-0.43 OK, 48p 0.44-0.48 sometimes,
- * 59.94 0.50-0.61 stalled; develop waiting for input) [H: late slurp => ch4 lock => stream without consumer => develop starves]. Lever lvfix_es720lv_on (.data, 0),
- * read at every STOP. 0 B ch4 in LV = existing K4 (c) in slr_hook. Cumulative counters lvfix_es7lv[] (lvtest prints deltas per step). */
-volatile int __attribute__((used, section(".data"))) lvfix_es720lv_on = 0;
-volatile uint32_t lvfix_es7lv[10];   /* [0] lever at the last STOP [1] 720p STOPs in LV with the lever [2] no vsync since the last STOP [3] no ML target / size yet [4] OUR ch4 running at STOP
-                                      * [5] foreign running [6] finished within the wait [7] aborted (stood still) [8] armed [9] ML slurp skipped (es_gate); lvtest declares the same size */
-static volatile uint32_t es7lv_sn = 0, es7lv_vsn = 0xFFFFFFFFu, es7lv_armed = 0, es7lv_dst = 0;
 static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame (3x3 40p during REC), like es2_cbr */
 {
     (void)ctx;
@@ -2965,6 +2958,16 @@ static void __attribute__((noinline)) slw_note(uint32_t dst)   /* slr_hook, ch4 
  * on 6/6, 3-5 per clip; whole run without probes 1 error / 22 clips) => recon only as its own test arm, never in the product. 0 (default) = off;
  * the plain counters (lvfix_slw[0/1], [14..17], slw_busy) stay. TIM (FX822) and RS0 (FX827) answered their questions and were removed (tags fx822 / fx827). */
 volatile int __attribute__((used, section(".data"))) lvfix_rcn720 = 0;
+/* SLW720 (FX835; memory research_2026_12_01_hp1_lcd_stani_mozaika/SYNTEZA.md §6): the FX59 guard also in Canon 720p HFR LV (not REC = ES720). [M] HP1 B LCD stall = the develop
+ * repeats the same input (LCD snapshots L == M bitwise 9/9 stalls, the whole path keeps cycling) and the "disco mosaic" = develop with a shifted Bayer phase (corr(U,V) 0.86-0.98)
+ * + rolled tiles; dose-response with the LV share of live ML re-arms of a running ch4 (45p B 0 => 0/33 stalls, 50p 0.37 1/32, 48p 0.49 8/22, 59.94 0.56 6/17); intervening in a
+ * running ch4 in LV (ES720-LV aborts at STOP) made both worse [M FX834] = rule 1 of freeze #8 (08.10.): never re-arm / cut a live connection-0 stream.
+ * Lever lvfix_slw720_on (.data, 0): at the ML LV slurp a running ch4 is watched <= 20 us: its address moves => the stream still flows => leave it and skip this ML slurp
+ * (es_gate); it stands => the rest never comes => AbortEDmac(4) and ML arms a stopped ch4. Counters lvfix_s720[8] cumulative: [0] lever seen [1] running at the slurp [2] aborted
+ * [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
+volatile int __attribute__((used, section(".data"))) lvfix_slw720_on = 0;
+volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
+static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
@@ -3102,6 +3105,21 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* slurp in a1 (time since x5 STOP) */
     if (!slr_b) { V1_OUT(0u); return; }
     slw_busy++; if (lvfix_rcn720) slw_note(regs[0]);   /* SLW (FX821): passive recon (R720 lever) */
+    if (lvfix_slw720_on == 1 && !RECORDING && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720()) {   /* SLW720 (FX835): never re-arm a running ch4 in 720p HFR LV */
+        volatile uint32_t *const c = lvfix_s720;
+        c[0] = 1u; c[1]++;
+        const uint32_t a0 = MEM(0xC0F04408u), tw = (uint32_t)get_us_clock(); uint32_t mv = 0;
+        while (MEM(0xC0F04400u) & 1u) { if (MEM(0xC0F04408u) != a0) { mv = 1u; break; } if ((uint32_t)get_us_clock() - tw >= 20u) break; }
+        if (!(MEM(0xC0F04400u) & 1u)) c[5]++;   /* finished within 20 us => ML arms a stopped ch4 */
+        else if (mv) { c[3]++; if (es_ok) slr_skip = 1u; else lvfix_slw[14]++; }   /* flowing => leave it, es_gate skips this ML slurp (without es_gate: live re-arm as before) */
+        else {   /* standing => the rest never comes => clean abort, ML arms a stopped ch4 */
+            AbortEDmac(4u);
+            const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+            c[(MEM(0xC0F04400u) & 1u) ? 4u : 2u]++;
+        }
+        const uint32_t d = (uint32_t)get_us_clock() - t0; c[7] += d; if (d > c[6]) c[6] = d;
+        V1_OUT(0u); return;
+    }
     if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 15 : 14]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
@@ -3121,16 +3139,16 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     es2_vsn = r0_n;   /* ES2: vsync of this frame has run (mlvl_next_raw points to the next frame) */
     e40_vsn = e40_sn;   /* E40: the same for the x1 STOP */
     es720_vsn = es720_sn;   /* ES720: the same for the 720p STOP */
-    es7lv_vsn = es7lv_sn; if (!RECORDING) es7lv_dst = (uint32_t)dst & 0x1FFFFFFFu;   /* ES720-LV: vsync done + the ML LV target */
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (!RECORDING && lvfix_es720lv_on == 1) lvfix_es7lv[9]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
+        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
         if (!run) es_lost++;   /* arming was cancelled by someone else => normal slurp */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
         else { es_mis++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* different target and the stream already flows into ours => leave it */
     }
     slr_hook(rg, 0, 0);
+    if (slr_skip) { slr_skip = 0; return; }   /* SLW720: ch4 still flowing in LV => leave it, skip this ML slurp */
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
     if (e40_act && RECORDING) lvfix_e40[12]++;   /* E40: normal ML slurp (first frames / fallback path) */
     es2_reg_cbr();
@@ -3963,32 +3981,12 @@ static void __attribute__((noinline)) es720_stop(void)   /* rov_hook_b: 720p STO
     if (((uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu) != (nd & 0x1FFFFFFFu)) c[10]++;
     const uint32_t d = (uint32_t)get_us_clock() - t0; c[9] += d; if (d > c[8]) c[8] = d;
 }
-static void __attribute__((noinline)) es7lv_stop(void)   /* rov_hook_b: 720p STOP in LV with the ES720-LV lever (before the list is written) */
-{
-    volatile uint32_t *const c = lvfix_es7lv;
-    const uint32_t t0 = (uint32_t)get_us_clock(), armed = es7lv_armed;
-    es7lv_armed = 0; c[0] = 1u; c[1]++;
-    const uint32_t vs = es7lv_vsn == es7lv_sn; es7lv_sn++;
-    if (!vs) { c[2]++; return; }
-    const uint32_t nd = es7lv_dst;
-    if (!nd || !es_w || !es_h) { c[3]++; return; }
-    if (MEM(0xC0F04400u) & 1u) {
-        c[armed ? 4u : 5u]++;
-        if (MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) return;   /* 0 B: K4 (c) in slr_hook */
-        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);
-        c[ab == 0u ? 6u : 7u]++;
-        if (ab == 2u) return;
-    }
-    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    es_dst = nd; es7lv_armed = 1u; c[8]++;
-}
 static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 {
     for (uint32_t k = 0; k < 20u; k++) lvfix_es720[k] = 0;
     es720_sn = 0; es720_vsn = 0xFFFFFFFFu; es720_armed = 0; es720_k4n = 0; es720_k4l = 0;
-    es720_act = (lvfix_es720_on == 1 && es_ok && hfr720() && lv_dispsize == 1 && !lvfix_on && !x5a1_on && !og2_on && !e40_act) ? 1u : 0u;
-    lvfix_es720[0] = (uint32_t)lvfix_es720_on; lvfix_es720[1] = es720_act;
+    es720_act = (es_ok && hfr720() && lv_dispsize == 1 && !lvfix_on && !x5a1_on && !og2_on && !e40_act) ? 1u : 0u;
+    lvfix_es720[0] = 1u; lvfix_es720[1] = es720_act;
     if (es720_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
 }
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
@@ -3997,8 +3995,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     sw_stop_wait((uint32_t *)regs[0]);
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
-    if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP (lever latched per clip; 0 => 1 RAM read) */
-    else if (lvfix_es720lv_on == 1 && !RECORDING && es_ok && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720() && fh_isstop(regs[0])) es7lv_stop();   /* ES720-LV */
+    if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
     if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
