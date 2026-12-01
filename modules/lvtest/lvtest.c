@@ -941,16 +941,16 @@ static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };
  * IV: 1x1 sady Full, ktere na HDMI nikdy nebezely (X5HZ / X5HC jen [E]) + 3.3K 16:9 Full jako reference [M] + Half (X5HC) + 1 REC.
  * Na konci kazdeho okna LV radek HDF1 (brana platna C0F04010, obdelnik obrazu ze snimku M, U/V uvnitr, citace HDOG) a snimek M vzdy na kartu
  * (T2R1S<n>M.YUV) ⇒ /ml_5d/analysis_hdfull/check_hdfull.py (predikce z tabulek lvfix). Scena SVETLA a s detailem (tma = obdelnik nezmeren). T2P32.TXT, ~22 min, ~1,5 GB CF. */
-#define T2_HDFP(NM, P, PV, PN) { "1x1 " NM ": HDF 1x3 + Preview " PN " + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
-#define T2_HDFM(NM, P, PN) { "1x1 " NM ": HDF " PN " rezim + LV 10 s", { { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }   /* jmeno pred „:“ = jmeno presetu crop_rec (kontrola ST_MODE) */
-#define T2_HDF13(NM, R) { "1x3 " NM ": HDF rezim (Crop mood jako menu) + LV 10 s", { { A_CMS, CMS(1, R) }, { A_MODE, W_CFG }, { A_LVMEAS, 10 } } }
-#define T2_HDF33(NM, P, F) { "3x3 1080p " NM ": HDF rezim (Crop mood jako menu) + LV 10 s", { { A_CMS, CMS(2, P) }, { A_CMO, CMO(1, F) }, { A_MODE, W_CFG }, { A_LVMEAS, 10 } } }
+#define T2_HDFP(NM, P, PV, PN) { "1x1 " NM ": HDF 1x3 + " PN " + LV 10 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
+#define T2_HDFM(NM, P, PN) { "1x1 " NM ": HDF " PN " LV 10 s", { { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }   /* jmeno pred „:“ = jmeno presetu crop_rec (kontrola ST_MODE) */
+#define T2_HDF13(NM, R) { "1x3 " NM ": HDF LV 10 s", { { A_CMS, CMS(1, R) }, { A_MODE, W_CFG }, { A_LVMEAS, 10 } } }
+#define T2_HDF33(NM, P, F) { "3x3 1080p " NM ": HDF LV 10 s", { { A_CMS, CMS(2, P) }, { A_CMO, CMO(1, F) }, { A_MODE, W_CFG }, { A_LVMEAS, 10 } } }
 #define T2_HDFAB(NM) \
-    { NM ": HDF rameno A (paka 0 = nahled Canonu) LV 12 s", { { A_HDOG, 0 }, { A_LVMEAS, 12 } } }, \
-    { NM ": HDF rameno B (paka 1 = nahled z RAM) LV 12 s", { { A_HDOG, 1 }, { A_LVMEAS, 12 } } }
+    { NM ": HDF rameno A LV 12 s", { { A_HDOG, 0 }, { A_LVMEAS, 12 } } },   /* A = paka 0 = nahled Canonu */ \
+    { NM ": HDF rameno B LV 12 s", { { A_HDOG, 1 }, { A_LVMEAS, 12 } } }   /* B = paka 1 = nahled z RAM */
 #define T2_HDFRP(NM) \
-    { NM ": HDF B REC 3 s + kontrola + LV po REC 8 s", { { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
-    { NM ": HDF B prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
+    { NM ": HDF B REC 3 s + LV 8 s", { { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { NM ": HDF B prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_hdf[] = {
     { "HDF: zacatek (jen s HDMI; HDMI preview Fill width, paka HDOG 0, 12 b)", { { A_BLK, BLK_HDMI | 1 }, { A_HDMI, 2 }, { A_HDOG, 0 }, { A_BITS, 4 } } },
     { "1x1 5.8K 3:2 5 fps Full: HDF rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } },
@@ -962,7 +962,7 @@ static const tstep_t t2p_hdf[] = {
     T2_HDF33("3:2 23.976", 0, 0), T2_HDF33("16:9 23.976", 1, 0), T2_HDF33("16:9 25", 1, 2), T2_HDF33("16:9 39", 1, 1),
     T2_HDFP("3.3K 16:9", 0, 3, "Full"),   /* reference [M]: na HDMI K9 1649 X5HZ 1620x900 */
     T2_HDFM("3.3K 2.35", 2, "Full"), T2_HDFM("3K 2.39", 6, "Full"), T2_HDFM("3K 2.35", 7, "Full"), T2_HDFM("2.8K 16:9", 8, "Full"),
-    { "1x1 2.8K 16:9: HDF Full REC 3 s + kontrola + LV po REC 8 s", { { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
+    { "1x1 2.8K 16:9: HDF Full REC 3 s + LV 8 s", { { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
     T2_HDFM("2.8K 2.39", 9, "Full"), T2_HDFM("2.8K 2.35", 10, "Full"), T2_HDFM("2.5K 16:9", 11, "Full"), T2_HDFM("2.5K 2.35", 13, "Full"), T2_HDFM("2K 16:9", 14, "Full"), T2_HDFM("2K 3:2", 18, "Full"),
     T2_HDFP("3.5K 2.35", 4, 0x103, "Full"), T2_HDFM("3.5K 2.20", 19, "Full"),
     T2_HDFP("3K 16:9", 5, 2, "Half"), T2_HDFM("2.8K 2.39", 9, "Half"), T2_HDFM("2.5K 2.35", 13, "Half"),
