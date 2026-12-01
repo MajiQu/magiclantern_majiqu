@@ -557,7 +557,7 @@ static const tstep_t t1_steps[] = {
 #define T2_V7HN(NM, T) \
     { "3x3 720p " NM ": HP1 rameno " T " BEZ path logu + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 720p " NM ": HP1 rameno " T " stav po restartu", { { A_HP1S, 0 } } }
-/* Cast 24 (FX831 ES720 + QW): kazdy radek = rezim + HP1 B (sada presetu: 45 = 48 S 992 / C 1080, 50 S 896 / C 960, 59.94 S 768 / C 840; bez path logu) + LV krok se
+/* Cast 24 (FX832 ES720): kazdy radek = rezim + HP1 B (sada presetu: 45 S 992 / C 1080, 48 = 50 S 896 / C 960, 59.94 jen te2; bez path logu) + LV krok se
  * sondami R720 (F-H konec ch 0x18) + ABAB paky ES720 (E0 / E1 = zbrojeni ch4 na 720p STOP za REC) pri STEJNYCH bitech ve dvojici (14 / 12 / 10 b; 45p jen 14 b E0 E1
  * = inertnost) + ML menu + zpet A; dlouhy REC 20 s 59.94 v B s E1 (kandidat produktu). Sondy za REC nikdy (FX828). research_2026_12_01_hfr_rec_ch4_faze §5. */
 #define T2_E7(NM, E) { "3x3 720p " NM ": ES720 rameno E" #E " (zbrojeni ch4 na 720p STOP za REC)", { { A_ES7, (E) } } }
@@ -3095,7 +3095,7 @@ static void t0_tick(uint32_t now)
                      &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
         if (sc == 2) t0_log("   ES720 lvfix (FX831): paka lvfix_es720_on %d (%s; 1 = za REC v Canon 720p HFR zbrojit ch4 na 720p STOP, slurp ML preskocit; zachyceno v PREPARING) | cast 24: ABAB E0 E1 pri stejnych bitech\n",
                      &lvfix_es720_on ? lvfix_es720_on : -1, &lvfix_es720_on ? "export ano" : "export NE");   /* pravidlo 13: 2 konverze = 2 argumenty */
-        if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 = 48 (QW) S 992 C 1080 LCD 364 | 50 S 896 C 960 LCD 324 | 59.94 (QW) S 768 C 840 LCD 283"
+        if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"
                             " | F2 + R-B konstanty | paka lvfix_hp1_on %d, F-H lvfix_fh_on %d | cast 24: vsechny 4 radky rameno B (HP1) + LV krok se sondami R720\n",
                      &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
         if (sc == 2) t0_log("   R720 lvfix (FX828): sondy lvfix_rcn720 %d (%s; 0 = produkt bez FH1 R5 / SLW kosu v hacich 720p, se sondami −3 [M FX828]) | cast 24 = produktova podoba (50 fps HP1 B F2 + R-B)\n",

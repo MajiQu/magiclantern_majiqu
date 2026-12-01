@@ -3716,16 +3716,17 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 /* HP1 sets per Canon 720p 3x3 HFR preset (HP4, FX830; memory research_2026_12_01_hp1_hfr_presety/SYNTEZA.md §2): emulated 0 asserts in Canon SSLT FF344BD0,
  * EEKO cmd2 slot 2, te2 FUN_01e17834 and SetEDmac ch 0x18; the emulation reproduces the 50 fps set measured on the camera (11/11 FX826/FX827 B2, 7/7 FX828).
  * Rules (all sets): S = 32·k, 08184 = S + 35 (Canon SSLT derives 38024 / 383DC / DSET itself) <= 6804 readout − 3; the HEAD3 − 08184 >= 59 margin is NOT a rule
- * (FX830 [M]: 48 fps with margin 126 had −3 in 5/5 clips, 45 fps with 61 none) => 48 / 59.94 QW sets use it down to 30 / 8 (open risk: window B − 08184 3.72 / 3.30 ms),
+ * (FX830 [M]: 48 fps with margin 126 had −3 in 5/5 clips, 45 fps with 61 none); the window (B − 08184)·A / 24 MHz is: OK 4.48 / 5.06 / 5.32 ms [M FX825-FX830],
+ * develop / LCD stall 3.72 (48 QW) / 3.30 (59.94 QW) ms [M FX831], 2-cycle 3.95 ms (B1, FX822) => keep >= 4.48 ms,
  * canvas C = 120·k (FX815), DEV = ⌊C·107/120⌋ <= S − 14, LCD = ⌊C·27/80⌋ = 720·DEV/1904 (square pixels; the LCD shows the develop = top 80–89 % of the record),
  * te2 (2,4) VIN = C without the /2 decimation (R-B, FX820/FX826), FACE2 num/den for FaceYuv 286 rows from DEV [R FUN_01e04b94 + M 4 points].
- * All four sets verified on the camera for the LCD side in FX830 (INIT MMIO = emulation, F-H 100 % of the STOPs); QW 48 / 59.94 = emulation only. */
+ * All four sets verified on the camera for the LCD side in FX830 (INIT MMIO = emulation, F-H 100 % of the STOPs). */
 typedef struct { uint8_t idx; uint32_t r6804; uint16_t s, c, lcd, f2d, f2n; } hp1_set_t;
 static const hp1_set_t hp1_sets[4] = {
     { 6, 0x0456011Bu, 992, 1080, 364, 240, 143 },   /* 45 fps: 08184 1027 = HEAD3 1088 − 61, DEV 963, F-H 1028 rows [E] */
-    { 7, 0x0438011Bu, 992, 1080, 364, 240, 143 },   /* 48 fps (QW, FX831): = the 45 fps set, 08184 1027 <= readout 1077, DEV 963 = 92.6 % of 1040 rows [E]; was the 50 fps set (82 %) */
+    { 7, 0x0438011Bu, 896,  960, 324, 212, 142 },   /* 48 fps: = the 50 fps set (82 %); QW S 992 / C 1080 ❌ FX831 [M]: init OK but develop / LCD stalled 4.6-5 s (window B − 08184 3.72 ms) */
     { 8, 0x03DE011Bu, 896,  960, 324, 212, 142 },   /* 50 fps: F2 + R-B [M FX825–FX828: 11590 03BF04FF, 118B0 014302CF, 1A00C 0357076F, 26810 03A30010] */
-    { 9, 0x0343011Bu, 768,  840, 283, 187, 143 },   /* 59.94 (QW, FX831): 08184 803 <= readout 832, DEV 749 = 93.6 % of 800 rows, F-H 804 rows [E]; was te2 only (80 %) */
+    { 9, 0x0343011Bu, 656,  720, 243, 160, 143 },   /* 59.94: te2 only (80 %); QW S 768 / C 840 ❌ FX831 [M]: init OK but LCD stalled 5 s (window B − 08184 3.30 ms) */
 };
 #define HP1_S_NAT  656u            /* native 720p SSLT (+0x1C of ROM 0xFF967D5C) */
 #define HP1_VN     27u             /* te2 (2,4) V fraction without the decimation (R-B): C x 27/80 LCD rows */
