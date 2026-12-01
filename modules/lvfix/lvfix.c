@@ -2970,6 +2970,37 @@ static void __attribute__((noinline)) tim_note(uint32_t t0, uint32_t busy, uint3
     if (dst == c[43]) c[42]++;
     c[43] = dst;
 }
+/* R720 (FX828): runtime lever of the passive 720p recon in the frame-timed hooks = FH1 R5 + TIM time stamp + RS0 at the 720p STOP list (rov_hook_b -> fh_stop)
+ * and TIM / SLW bins in slr_hook. FX827 [M]: live ch4 re-arms during REC in 720p HFR rose with the passive RS0 detector added to fh_stop (arm B REC 4-11 per
+ * clip vs FX826 0-3, LV B 0.42-0.48 vs 0.31 of the slurps) => the 720p margin is a few rows and every probe in these hooks can move it [H].
+ * 0 (default, product) = probes off; the plain counters (lvfix_slw[0/1], [14..17], slw_busy) and CZ3 stay. 1 = the FX827 recon. */
+volatile int __attribute__((used, section(".data"))) lvfix_rcn720 = 0;
+/* CZ3 (FX828; memory research_2026_12_01_nahled_artefakty_pred_FIRE/CZ_cizi_zapis_1_snimek.md §4): the FX59 rule "never re-arm a running ch4" also during REC
+ * in the Canon 720p 3x3 HFR presets (hfr720 = the F1 predicate). FX827 [M]: during REC ML re-armed a ch4 that still had 1-9 rows to go (50p 952-959/960,
+ * 48p 1041-1049/1050, 59.94 797-804/805; 2.2-2.5 ms after the 720p STOP) and the clip's compression errors -3 tracked these live re-arms per clip
+ * (50p B 11/8 7/7 5/7 5/5 10/7 8/10 6/6 9/11 4/5 7/10, 59.94 29/30, 48p 1-3/1-3; no live re-arm => 0 errors in 25 clips). A live re-arm sends the rest of
+ * frame N to the top of the next slot and ends ch4 early, the next stream has no consumer ("STANI") [H, CZ §3].
+ * Lever lvfix_slwrec720 (.data, default 0): 1 = for a ch4 in its last quarter (rows 3/4 full .. full - 1) wait up to C3_WAIT_US for it to finish
+ * (~16.7 us per row [O] => the 9 rows seen ~150 us), else AbortEDmac(4) exactly like FX59 outside REC. 0 B / early / past full (K19 dead class) stay
+ * untouched (separate question). lvfix_c3[] counts in both lever states with the same reads up to the decision (one variable = the wait / abort).
+ * Nothing after the power switch (slr_hook returns on fx_pwr_ev). */
+#define C3_WAIT_US 250u
+enum { C3_LEV = 0, C3_N, C3_LATE, C3_EARLY, C3_FULL, C3_OK, C3_AB, C3_TO, C3_MAX, C3_SUM, C3_LAST, C3_NN };
+volatile int __attribute__((used, section(".data"))) lvfix_slwrec720 = 0;
+volatile uint32_t lvfix_c3[C3_NN];   /* lvtest declares the same size: [0] lever at the last busy REC slurp, [1] busy REC slurps in 720p HFR, of them [2] last quarter
+                                      * (waited with the lever), [3] earlier / 0 B / invalid, [4] at or past full; [5] finished within the wait, [6] aborted, [7] abort did
+                                      * not take, [8] max / [9] sum us in the hook (waited ones), [10] last rows | full << 16 */
+static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 */
+static uint32_t __attribute__((noinline)) c3_gate(void)   /* slr_hook, REC, ch4 still running: 1 = wait / abort (CZ3) */
+{
+    if (!hfr720()) return 0;
+    uint32_t st, full; const uint32_t r = c4_rows(&st, &full);
+    lvfix_c3[C3_N]++; lvfix_c3[C3_LAST] = (r & 0xFFFFu) | (full << 16); lvfix_c3[C3_LEV] = (uint32_t)lvfix_slwrec720;
+    if (r == 0xFFFFu || 4u * r < 3u * full) { lvfix_c3[C3_EARLY]++; return 0; }
+    if (r >= full) { lvfix_c3[C3_FULL]++; return 0; }
+    lvfix_c3[C3_LATE]++;
+    return lvfix_slwrec720 == 1 ? 1u : 0u;
+}
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
     volatile uint32_t *s = &lvfix_ch4r[2u + 6u * k];
@@ -3094,7 +3125,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         } else { r2_skip++; r2_tgt = 0; r2_wr = 1u; }
     }
     slr_b = es_ing ? 0u : (MEM(0xC0F04400u) & 1u);   /* is ch4 (raw_write_chan 4 on 5D3.123) still running? With ES our own arming runs => 0 */
-    if (!es_ing) tim_note(t0, slr_b, regs[0]);   /* TIM (FX822): passive */
+    if (!es_ing && lvfix_rcn720) tim_note(t0, slr_b, regs[0]);   /* TIM (FX822): passive recon (R720 lever) */
     if (x5a1_on && cz8_tstop) { uint32_t d = t0 - cz8_tstop; if (d < 20000u && d > r4a_slmax) r4a_slmax = d; }   /* R4a: slurp after x5 STOP in a1 (max per phase) */
     /* R4b1: the fictitious-RD reservation is made at the x5 STOP (sw_stop_wait), because the slurp comes only after the
      * compression post (CBR_VSYNC before raw_lv_vsync) */
@@ -3102,10 +3133,12 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     CZ9_EV(sl);
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* slurp in a1 (time since x5 STOP) */
     if (!slr_b) { V1_OUT(0u); return; }
-    slw_busy++; slw_note(regs[0]);   /* SLW (FX821): passive */
-    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 15 : 14]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
+    slw_busy++; if (lvfix_rcn720) slw_note(regs[0]);   /* SLW (FX821): passive recon (R720 lever) */
+    const uint32_t c3 = (RECORDING && !og2_slw) ? c3_gate() : 0u;   /* CZ3 (FX828): 720p HFR REC, ch4 in its last quarter */
+    if (!c3 && (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep))) { lvfix_slw[RECORDING ? 15 : 14]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
+    const uint32_t wmax = c3 ? C3_WAIT_US : SLW_WAIT_US;
     uint32_t d = 0, ab = 0;
-    while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
+    while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < wmax) { }
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
         AbortEDmac(4u); slw_ab++; lvfix_slw[RECORDING ? 17 : 16]++; ab = 1u; if (og2_slw) og2_slwab++;
         uint32_t ta = (uint32_t)get_us_clock();
@@ -3113,6 +3146,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (MEM(0xC0F04400u) & 1u) { slw_to++; ab |= 2u; }   /* abort did not take effect */
     }
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
+    if (c3) { lvfix_c3[ab ? C3_AB : C3_OK]++; if (ab & 2u) lvfix_c3[C3_TO]++; lvfix_c3[C3_SUM] += d; if (d > lvfix_c3[C3_MAX]) lvfix_c3[C3_MAX] = d; }   /* CZ3 */
     V1_OUT((ab & 1u) << 27);
 }
 static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slurp in raw_lv_vsync (ML vsync task, after CBR_VSYNC) */
@@ -4035,7 +4069,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     sw_stop_wait((uint32_t *)regs[0]);
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
-    if (fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only) */
+    if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5 + TIM + RS0: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
     else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
@@ -8577,7 +8611,7 @@ int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite:
 int lvfix_raw_partial(void)
 {
     const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* running line id 1 of the 3x3 preset (39 fps) */
-    const int h720 = video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; return (lvfix_on || r40 || h720) ? 1 : 0;   /* F1 (FX825) */
+    return (lvfix_on || r40 || hfr720()) ? 1 : 0;   /* F1 (FX825) */
 }
 /* GD1: is our HW preview running? (mlv_lite: no Framing, kill GD during REC, no Frozen LV). Reason bits: 1 FIRE 1x3,
  * 2 lvfix 1x1 set, 4 a1, 8 player, 16 Crop mood (incl. 3x3 / 3.5K Centre).
