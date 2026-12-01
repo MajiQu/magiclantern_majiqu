@@ -1479,8 +1479,10 @@ static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobraz
 static uint32_t rs_y0 = 0, rs_y1 = 0, rs_t = 0, rs_t1 = 0;   /* T2E2 (26.11., INFO): jas LCD po 250 ms mezi stiskem REC a RECORDING (All fx745 krok 260: REC bezi za 2270 ms, scena ztmavla mezitim) */
 extern volatile uint32_t __attribute__((weak)) lvdbg_rd[6];   /* RECF2 (FX816): raw detect mlv_lite pri startu REC (lvdbg, RAM) */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815): mlv_lite pamet ([0] realokaci [1] bez pameti [3] uvolneno po REC [5] obnova v klidu [6] REC bez bufferu [7] odmitnuto) */
+extern volatile uint32_t __attribute__((weak)) mlvl_rd2[24];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC (duvody z jadra raw.c kib_rdf/kib_rdh) */
+static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
-static void rec_pre(void) { rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
+static void rec_pre(void) { rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
@@ -1797,6 +1799,16 @@ static void sd_log(const char *kde)   /* T2f: priznaky ovladace SD (jen RAM) */
     l50 = (uint32_t)s.sd_f50; l4c = (uint32_t)s.sd_f4c; lun = (uint32_t)s.sd_unlocks;
     t0_log("   SD %s: dev+50=%x (zamek po chybe) 4c=%x | hlidac odemkl %dx%s\n", kde, (unsigned)s.sd_f50, (unsigned)s.sd_f4c, (int)s.sd_unlocks, vzdy ? "" : " (ZMENA)");
 }
+static void rd2_log(const char *kde)   /* RD2 (FX817, INFO): raw detect mlv_lite pro tento stisk REC + duvody neuspechu z jadra */
+{
+    if (!&mlvl_rd2[0]) { t0_log("   RD2 (%s): mlv_lite bez mlvl_rd2\n", kde); return; }
+    if (mlvl_rd2[0] == rd2_s0) { t0_log("   RD2 (%s): raw detect pro tento stisk neprobehl (startu %d)\n", kde, (int)mlvl_rd2[0]); return; }
+    const volatile uint32_t *r = mlvl_rd2;
+    t0_log("   RD2 (INFO, %s): start REC #%d raw detect %s, pokusu %d za %d ms | neuspechy jadra: vyp %d invalid %d zoom10 %d buf0 %d rozl %d male %d rozmery %d cerna %d"
+           " | posl duvod %d %dx%d retry %d ms dispsize %d detail %d %d %d | bpp %d cerna %d 6804 %x\n",
+           kde, (int)r[0], r[1] ? "OK" : "FAIL", (int)r[2], (int)r[3], (int)r[4], (int)r[5], (int)r[6], (int)r[7], (int)r[8], (int)r[9], (int)r[10], (int)r[11],
+           (int)r[16], (int)r[17], (int)r[18], (int)r[19], (int)r[20], (int)r[21], (int)r[22], (int)r[23], (int)r[13], (int)r[14], (unsigned)r[15]);   /* 24 konverzi = 24 argumentu */
+}
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
 {
     if (!sd_abort) { sd_abort = 1; t0_log("   OCHRANA KARTY: %s ⇒ dalsi kroky s REC vynechany, sd_fix\n", why); }
@@ -1846,7 +1858,14 @@ static void step_finish(int end_bad)
     }
     if (step_bad) { static char r[200]; reasons(step_bad, r, sizeof(r)); t0_log("   krok: CHYBA: %s\n", r); }
     if (any & F_SDPART) sd_protect("SD cast klipu chybi");
-    if (step_bad & F_REC) sd_protect("REC selhal");
+    if (step_bad & F_REC) {
+        /* RD2 (FX817): raw detect FAIL nastane pred vytvorenim souboru (mlv_lite goto cleanup, SD vlakno od b7b6e3a0 konci bez zapisu)
+         * ⇒ ochrana proti chybam zapisu se ho netyka; max 2x za beh a jen pri tabulce uloh <= 101 (CL8: visici uloha po Raw detect error) */
+        int ta, tm; tasks_count(&ta, &tm);
+        if (rd2_fail_step && rd2_nfail <= 2 && ta <= 101) t0_log("   OCHRANA KARTY nezapnuta: REC selhal na raw detect (FAIL %d z max 2, soubor nevznikl, uloh %d) ⇒ dalsi REC pokracuji\n", rd2_nfail, ta);
+        else sd_protect("REC selhal");
+    }
+    rd2_fail_step = 0;
     if (hp1_arm && (step_bad & (F_LCDSTILL | F_LCDFRZ))) sd_protect("HP1 rameno B: LCD stoji (REC v tomto stavu + restart LV = ERR70 MovieRecorder, FX808/FX809)");
     if (any) n_fail++; else n_ok++;
     t40_prev_bad = any ? 1 : 0;   /* A_IFOK */
@@ -2843,7 +2862,7 @@ static void t0_tick(uint32_t now)
     case ST_REC_ON:   /* REC se rozbehl? */
         if (!RECORDING && now - rs_t >= 250u) { rs_y1 = rs_y0; rs_t1 = rs_t; rs_y0 = lcd_ys(); rs_t = now; }   /* T2E2 (INFO): predposledni vzorek = 250–500 ms pred RECORDING */
         if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d | T2E2 LCD Y pred startem REC %d (%d ms pred RECORDING, -1 nemereno)\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
-                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); go(ST_REC_RUN, now); return; }
+                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); rd2_log("REC bezi"); go(ST_REC_RUN, now); return; }
         if (rn_on && &lvfix_rrs[0] && lvfix_rrs[RRS_NEAT] != rn_neat && now - rn_t >= 300u && rn_n < 20u) { rn_neat = lvfix_rrs[RRS_NEAT]; rn_n++; rn_t = now; schedule_movie_start(); }   /* RR1 */
         if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n");
             {   /* RECF1 (FX813): REC start selhava od FX801 11/11 na klipu #10-17 (unik pameti / karta / A_LVRS vyvraceno) — stav v okamziku selhani, pasivne;
@@ -2858,7 +2877,9 @@ static void t0_tick(uint32_t now)
                        &mlvl_mem[0] ? (int)mlvl_mem[0] : -1, &mlvl_mem[0] ? (int)mlvl_mem[1] : -1, &mlvl_mem[0] ? (int)mlvl_mem[5] : -1, &mlvl_mem[0] ? (int)mlvl_mem[10] : -1);   /* 13 konverzi = 13 argumentu */
                 t0_log("   RECF3 (INFO): raw detect mlv_lite (opakovani pri startu REC) volani %d FAIL %d | posledni ok %d pokusu %d za %d ms v t=%d (ted %d)\n",
                        &lvdbg_rd[0] ? (int)lvdbg_rd[0] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[1] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[2] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[3] : -1,
-                       &lvdbg_rd[0] ? (int)lvdbg_rd[4] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[5] : -1, (int)now); }   /* 7 konverzi = 7 argumentu */
+                       &lvdbg_rd[0] ? (int)lvdbg_rd[4] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[5] : -1, (int)now);   /* 7 konverzi = 7 argumentu */
+                rd2_log("REC selhal");
+                if (&mlvl_rd2[0] && mlvl_rd2[0] != rd2_s0 && !mlvl_rd2[1]) { rd2_fail_step = 1; rd2_nfail++; } }
             act_next(now); }
         return;
     case ST_REC_RUN:
