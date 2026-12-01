@@ -10539,7 +10539,7 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
  * (8 words) (min/max/median/head). No reads outside the RAM table, no MMIO. */
 #define HF_N 2080u
 #define HF_SL 4u   /* measured: bad 6076/6486 = Canon reads the table from more than 2 addresses => key by CONTENT (signature), 4 slots */
-static uint16_t hf_buf[HF_SL][HF_N] __attribute__((aligned(64)));
+static uint16_t *hf_buf;   /* HF_SL x HF_N u16 (x5: 2 x HF_N5), 64-B aligned; v1.0: allocated at init (fh_alloc) instead of 16.6 kB .bss in the module blob; 0 = no flat table (Canon) */
 static volatile uint32_t hf_nsl = 0;
 /* In x5 (X0 4K/UHD/3K, 3.5K = crop_preset_index 5) Canon uploads the Hivshd H table THE SAME way, only with another descriptor and length:
  * SetEDmac(0x18, r4[0x30]+0x1D40 / r4[0x30], desc 0x329AC, 0x40000000), 7488 B = 3744 u16 (ROM FF4942B4..C8, FF4943C4..D4) => in X0 12 bit
@@ -10548,7 +10548,7 @@ static volatile uint32_t hf_nsl = 0;
  * (1x3 = x1, index 5 = x5) => an occasional x1 table in X0 (measured: seen +12 / 68 s) does not break them. */
 #define HF_N5 3744u
 static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
-static inline uint16_t *hf_slot(uint32_t k) { return hf_kind == 5u ? (uint16_t *)hf_buf + k * HF_N5 : hf_buf[k]; }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
+static inline uint16_t *hf_slot(uint32_t k) { return hf_buf + k * (hf_kind == 5u ? HF_N5 : HF_N); }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
 static uint16_t hf_tmp[HF_N5 / 2u];
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
@@ -10601,6 +10601,7 @@ static void hflat_sed(uint32_t *regs)
     const uint32_t kind = regs[2] == 0x325C0u ? 1u : regs[2] == 0x329ACu ? 5u : 0u;   /* x1 H (2080) / x5 H (3744) */
     if (!kind) return;
     if (kind == 1u) hf_seen++; else hf5_seen++;
+    if (!hf_buf) return;   /* allocation at init failed => Canon's table, no passive copy */
     const int pi = &crop_preset_index ? crop_preset_index : -1;
     if (pi != (kind == 5u ? 5 : 1)) return;   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
     if (kind != hf_kind) { hf_kind = kind; hf_nsl = 0; }   /* shared buffer => a different kind rebuilds the slots */
@@ -10647,8 +10648,12 @@ static uint32_t diag_mem(void *pv, uint32_t got)   /* p = 0 => required size; ot
     mem1_pool = (uint32_t)p; mem1_sz = n + 32u;
     return 0;
 }
-static void fh_alloc(void)   /* F-H buffers at init (like the kit's diag pool): heap only (below MEM1_LOW), never Canon image memory */
+static void *hf_mem;
+static void fh_alloc(void)   /* F-H buffers at init (like the kit's diag pool): heap only (below MEM1_LOW), never Canon image memory; + the H flat slots */
 {
+    {   void *m = malloc(HF_SL * HF_N * 2u + 64u);
+        if (m && !mem1_low((uint32_t)m)) { free(m); m = 0; }
+        hf_mem = m; hf_buf = m ? (uint16_t *)(((uint32_t)m + 63u) & ~63u) : 0; }
     for (int k = 0; k < 2; k++) {
         void *m = malloc(FH_WORDS * 4u + 64u);
         if (m && !mem1_low((uint32_t)m)) { free(m); m = 0; }
