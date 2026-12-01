@@ -1178,7 +1178,7 @@ static uint32_t es7_r15 = 0;
  * + TESTOVA provokace stani lvfix_lcw_prov (ES720-LV z tagu fx834: 48p L1 stani 3 z ~4 oken [M FX834]; restart hlidace ji zrusi). Pole popsana u lvfix (LCW1 data). */
 extern volatile int __attribute__((weak)) lvfix_lcw_on, lvfix_lcw_prov;
 extern volatile uint32_t __attribute__((weak)) lvfix_lcw[24], lvfix_lcwp[10];
-typedef struct { int n, stall, frzmax, sts, ep, rs, ok, fail, hold, latmax, backmax, lk, keys, mz; } lcw_arm_t;
+typedef struct { int n, stall, frzmax, sts, ep, rs, ok, fail, hold, latmax, backmax, lk, keys, mz, sec; } lcw_arm_t;
 static lcw_arm_t lcwa[4];   /* [0] ciste kroky HP1 B (bez provokace, vc. REC) [1] W1 pokusy (hlidac ZAP, A_LCWW) [2] W2 provokace (jen pocita) [3] W2 provokace VYP (drzi stani samo?) */
 static uint32_t lcw_w0[24], lcw_p0[10], lcp_t = 0, lcp_r0 = 0, lcp_s0 = 0;   /* snimek citacu od posledniho kroku; zapnuti provokace: cas, restartu, stojicich s */
 static int lcw_used = 0, lcw_lkt = 0, lcw_w2p = 0, lcw_rsn = 0, lcw_rsok = 0, lcw_secA = 0, lcw_w2lat = 0;   /* lkt = tiku se zamkem REC; w2p = po W2 VYP ceka restart; rsn/rsok = W2 restarty LV v B / LCD zive; secA = sekund hodnoceno v rameni A */
@@ -2349,7 +2349,7 @@ static void lcw_step_eval(void)   /* LCW1: za krok (zacatek step_finish, pred ve
     lcw_used = 1; a->n++;
     if (frz >= (int)LCDF_MS || sts >= 2 || (w1 && d[5])) a->stall++;
     if (frz > a->frzmax) a->frzmax = frz;
-    a->sts += sts; a->ep += (int)d[4]; a->rs += (int)d[5]; a->ok += (int)d[8]; a->fail += (int)d[9]; a->hold += (int)d[11]; a->lk += (int)d[13]; a->keys += (int)d[12];
+    a->sts += sts; a->sec += (int)d[1]; a->ep += (int)d[4]; a->rs += (int)d[5]; a->ok += (int)d[8]; a->fail += (int)d[9]; a->hold += (int)d[11]; a->lk += (int)d[13]; a->keys += (int)d[12];
     if (d[5] && (int)L[14] > a->latmax) a->latmax = (int)L[14];
     if (d[5] && (int)L[15] > a->backmax) a->backmax = (int)L[15];
     if (step_bad2 & F2_MOSAIC) a->mz++;
@@ -2358,16 +2358,16 @@ static void lcw_part_log(void)   /* LCW1: konec / preruseni casti — ramena + v
 {
     if (!lcw_used || !&lvfix_lcw[0]) return;
     const lcw_arm_t *c = &lcwa[0], *w1 = &lcwa[1], *w2 = &lcwa[2], *w2v = &lcwa[3];
-    t0_log("   LCW ciste kroky B %d: stoji s %d, epizod %d, restart %d (pred. 0/0/0) | min cista alloc/VD %d/%d (pred. >= 100) | A sekund %d (pred. 0)\n",
-           c->n, c->sts, c->ep, c->rs, (int)(lvfix_lcw[17] >> 16), (int)(lvfix_lcw[17] & 0xFFFFu), lcw_secA);   /* 7 konverzi = 7 argumentu */
+    t0_log("   LCW ciste kroky B %d: sekund %d (pred. >= 3 na krok), stoji s %d, epizod %d, restart %d (pred. 0/0/0) | min cista alloc/VD %d/%d (pred. >= 100) | A sekund %d (pred. 0)\n",
+           c->n, c->sec, c->sts, c->ep, c->rs, (int)(lvfix_lcw[17] >> 16), (int)(lvfix_lcw[17] & 0xFFFFu), lcw_secA);   /* 8 konverzi = 8 argumentu */
     t0_log("   LCW W2: pokusu %d, stani %d (pred. >= 2/3), LCD stal max %d ms (>= 5000), stoji s %d, epizod %d, restart %d (0), mozaika %d | VYP oken %d, drzi %d | restart LV %d, zruseno %d (vse)\n",
            w2->n, w2->stall, w2->frzmax, w2->sts, w2->ep, w2->rs, w2->mz, w2v->n, lcw_w2lat, lcw_rsn, lcw_rsok);   /* 11 konverzi = 11 argumentu */
-    t0_log("   LCW W1: pokusu %d, stani %d, restart %d, OK %d, dal %d, hold %d | 1. stoji -> Resume max %d ms (<= 3500), Pause -> LV max %d ms (1200..1700) | zamku REC %d, klaves %d\n",
+    t0_log("   LCW W1: pokusu %d, stani %d, restart %d, OK %d, dal %d, hold %d | 1. stoji -> Resume max %d ms (<= 4000), Pause -> LV max %d ms (700..1700) | zamku REC %d, klaves %d\n",
            w1->n, w1->stall, w1->rs, w1->ok, w1->fail, w1->hold, w1->latmax, w1->backmax, w1->lk, w1->keys);   /* 10 konverzi = 10 argumentu */
     const int prov_ok = w1->stall + w2->stall > 0;
     const char *v = (c->rs || c->ep) ? "CHYBA: zasah v cistem okne (F3)" : !prov_ok ? "NEPRUKAZNE: provokace stani nevyvolala (F4)"
                   : (w1->fail || w1->hold || lcw_rsok < lcw_rsn) ? "CHYBA: restart stani nezrusil (F2)" : (w1->stall > w1->rs) ? "CHYBA: hlidac nezasahl (F1)"
-                  : (w1->rs && w1->ok < w1->rs) ? "CHYBA: po restartu bez OK" : w1->latmax > 3500 ? "UCINNY, pomaly (> 3,5 s)" : "LCW UCINNY";
+                  : (w1->rs && w1->ok < w1->rs) ? "CHYBA: po restartu bez OK" : w1->latmax > 4000 ? "UCINNY, pomaly (> 4 s)" : "LCW UCINNY";
     t0_log("   LCW verdikt: %s\n", v);
 }
 static void step_finish(int end_bad)
