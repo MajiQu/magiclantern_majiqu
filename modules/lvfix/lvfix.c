@@ -3726,6 +3726,10 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 #define HP1_S      928u            /* SSLT */
 #define HP1_P84    (HP1_S + 35u)   /* 08184 / PSET hi = SSLT + 35 (native 691 = 656 + 35) => 963; [M FX799 LVM01] Canon derives 38024 0x3C3 /
                                       * 383DC 0x3C4 / DSET +272 from SSLT 928 itself — the emulated 966 was 3 rows off (incoherent set) */
+#define HP1_F2S_S  896u            /* F2 (FX824): SSLT 896 = 32 x 28 => prepro 932 rows (08184 931 = HEAD3 990 - 59 >= 43, FIRE h3_off; HP1 S 928 gives 27).
+                                    * Canon SSLT FF344BD0 itself derives 38024 0x03A30207 / 383DC 0x03A40207 / DSET 0x038601E6 0x03840002 0x03870000 from S 896
+                                    * [E F2_emu_sada.py, calibrated on S 656 = M0 native and S 928 = FX799 / FX822 measured]; EEKO cmd2 with slot 2 C 960 / S 896:
+                                    * 0 asserts, DEV 856 (1A00C 0x0357076F), i1 960 == C, 04A10 0x03C00A00 = the S 928 signature; the LCD row (te2) does not read S */
 #define HP1_C      960u            /* canvas rows: multiple of 120 (i1 round trip exact, FX815); DEV = 856 <= S - 14 */
 #define HP1_LCD    324u            /* LCD output rows [E emu_lcd960.py: 960 /2 = 480 x 27/40 = 324, 118B0 0x014302CF] */
 #define HP1_SIG    0x01DF04FFu     /* C0F11590 after an init with the set: LCD input 1280 x 480 = 960 rows decimated /2 (te2 +0x34 = 1) [E emu_lcd960.py]; FX812 1025: 0x01FF04FF
@@ -3747,13 +3751,23 @@ static uint32_t hp1_rbl = 0;   /* R-B latched for the current te2 ownership (te2
 static inline uint32_t hp1_vdec(void) { return hp1_rbl ? 0u : 1u; }
 static inline uint32_t hp1_vd(void) { return hp1_rbl ? HP1_RB_VD : HP1_VD; }
 static inline uint32_t hp1_sig(void) { return hp1_rbl ? HP1_RB_SIG : HP1_SIG; }
+/* F2 (FX824, research_2026_12_01_nahled_artefakty_pred_FIRE/F2_HP1_sada_HEAD3.md): HP1 B with a shorter prepro stream (SSLT 896, 08184 / PSET 931, F-H 932 rows)
+ * — the whole input set follows S (SSLT shadow, slot 2 V188 / pyramid / +0x178, pair lists 08184 / 37A70 / 37B8C / 37AD0, EngDrvOut 2E02C / 2E03C / 38024 /
+ * 383DC / DSET, F-H descriptor yb + table rows); canvas C 960 / DEV 856 / te2 / FACE2 / histogram window unchanged (DEV <= S - 14 = 882). RAW (06800 / 06804,
+ * slurp 960 rows) untouched. Latched at hp1_on like R-B (every hook of one te2 ownership uses the same S); default 0 = the FX822 set. */
+volatile int __attribute__((used, section(".data"))) lvfix_hp1_f2s = 0;   /* lever F2 (lvtest: 2nd arm B only) */
+static uint32_t hp1_f2sl = 0;   /* F2 latched for the current te2 ownership */
+static inline uint32_t hp1_s(void) { return hp1_f2sl ? HP1_F2S_S : HP1_S; }
+static inline uint32_t hp1_p84(void) { return hp1_s() + 35u; }   /* 08184 / PSET hi = S + 35 (Canon SSLT rule, [E] F2_emu_sada.py 4 points) */
 volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): C wanted / C prepared (te2 + histogram window), 0 = native */
 /* export (lvtest log): [0] SSLT key seen [1] SSLT shadow [2] slot key seen [3] slot written [4] slot read-back OK [5] lists with a key [6] list values
  * written in place [7] ROM list too long [8] ROM lists copied [9] EngDrvOut written [10] te2 on [11] te2 back [12] te2 key miss / foreign write
  * [13] init OK [14] init lost / no init (=> OFF until a mode change) [15] last 11590 | at INIT OK: [16] 1A00C [17] 04A10 [18] 11590 [19] 118B0 [20] 04010
  * [21] 08184 [22] 37A70 [23] 2E03C | [24] list values restored to native by hp1_off [25] in-place list table full
  * [26] FACE2 row 2 set [27] FACE2 restored to ROM [28] FACE2 refused (row 2 not ROM / ours => slot left native) [29] C0F11410 (FACE size) at INIT OK */
-volatile uint32_t lvfix_hp1[44];   /* FX812: [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184 there */
+volatile uint32_t lvfix_hp1[48];   /* FX812: [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184 there
+                                    * [42] R-B latch | 0x100; FX824 F2: [43] 08184 of the latched set << 16 | 0x100 (latched at least once) | F2 latch, at INIT OK: [44] 38024
+                                    * [45] 383DC [46] 38070 (Canon derives them from the SSLT shadow), [47] SSLT shadow +0x1C written at the last substitution */
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
@@ -3784,7 +3798,8 @@ static inline int hp1_mode(void) { return video_mode_resolution == 1 && &crop_pr
  * Passive recon (always, both arms; FH_ROM_HIV_720p.md §5 R1-R6): V / H / Mem1 key calls, Canon source, descriptor, header after the
  * table, gain profile, and at the 720p STOP list where ch 0x18 and ch 4 ended. Export lvfix_fh[] for lvtest (indices FH_*). */
 #define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */
-#define FH_N     (HP1_P84 + 1u)       /* 964 rows = 08184 + 1 */
+#define FH_NMAX  (HP1_P84 + 1u)       /* 964 rows = 08184 + 1 of the S 928 set = buffer size; F2 (FX824) builds 932 rows into the same buffers */
+static inline uint32_t fh_n(void) { return hp1_p84() + 1u; }   /* rows of the table for the latched set (yb = 08184) */
 #define FH_DESC  0x00032F5Cu          /* V descriptor (RAM, data image ROM 0xFFA2371C) */
 #define FH_HDESC 0x00032F30u          /* H1st / H2nd descriptor (untouched; recon R2) */
 #define FH_MDESC 0x00032F88u          /* Mem1 ch 0x12 descriptor (recon R6) */
@@ -3795,18 +3810,22 @@ enum { FH_SEEN = 0, FH_SUB, FH_LSRC, FH_NOTAB, FH_M84, FH_STALE, FH_BUILD, FH_RE
        FH_E692, FH_EOTH, FH_EOFF, FH_SZ18, FH_C4L, FH_C4MAX, FH_C4FULL, FH_C4LOW, FH_C4MID, FH_PASS,      /* 20..29 */
        FH_PASSYB, FH_GMIN, FH_GMAX, FH_R0, FH_R345, FH_R690, FH_R691, FH_FMT, FH_STOPC, FH_DEFER,        /* 30..39 */
        FH_NIDX };
-/* export (lvtest): [0] V key calls [1] substituted [2] last Canon regs[1] [3] lever on, no table [4] lever on, 08184 not 0x3C3 [5] substituted
+/* export (lvtest): [0] V key calls [1] substituted [2] last Canon regs[1] [3] lever on, no table (F2: or a table of the other set) [4] lever on, 08184 not the set's (0x3C3 / F2 0x3A3) [5] substituted
  * while Canon's source differs from the table source [6] build attempts [7] last build result (0 OK, -1 address, -2 descriptor not native,
  * -4 read-back) [8] own table (physical) [9] its source [10] read-back bad words [11] sample check mismatches (1x/s) [12]/[13] the 2 words
  * after Canon's table (+0x2B40) [14] Canon descriptor yb << 16 | xb [15] mask of its other non-zero words [16] H key calls [17] Mem1 ch 0x12
- * calls [18] 720p STOP lists [19] ch 0x18 ended at table + 964 x 16 [20] at + 692 x 16 [21] elsewhere [22] last other offset (B)
+ * calls [18] 720p STOP lists [19] ch 0x18 ended at the end of our table (964 x 16, F2 932 x 16) [20] at + 692 x 16 [21] elsewhere [22] last other offset (B)
  * [23] C0F26810 at the last STOP [24] ch 4 rows at the last STOP [25] max [26] STOPs with ch 4 full (yb + 1) [27] <= 692 rows [28] between
  * [29] last passed regs[1] [30] last passed descriptor yb [31]/[32] gain min / max of Canon's table [33]..[36] gain bytes of rows 0 / 345 /
  * 690 / 691 (cols 0..3) [37] words with bits outside 16..23 [38] STOP lists matched by content at another address [39] builds deferred
  * (both buffers busy: the published one not yet taken by the hook) */
 volatile uint32_t lvfix_fh[FH_NIDX];   /* 40 words (lvtest declares the same size) */
-static uint32_t fh_buf[2][4u * FH_N + 8u] __attribute__((aligned(64)));   /* 2 x own V-table 964 x 16 B + canary; EDMAC reads them => written only through the uncached alias */
-static uint32_t fh_desc[11];   /* copy of Canon's descriptor with yb 0x3C3 (read by SetEDmac on the CPU) */
+static uint32_t fh_buf[2][4u * FH_NMAX + 8u] __attribute__((aligned(64)));   /* 2 x own V-table <= 964 x 16 B + canary; EDMAC reads them => written only through the uncached alias */
+static uint32_t fh_desc[2][11];   /* per buffer: copy of Canon's descriptor with yb = rows - 1 (read by SetEDmac on the CPU) */
+static volatile uint32_t fh_tn[2];   /* rows built into each buffer (0 = being built / none); the hook substitutes only a table with rows == 08184 + 1 */
+static inline uint32_t fh_phys(uint32_t k) { return (uint32_t)fh_buf[k] & 0x1FFFFFFFu; }
+static inline uint32_t fh_bi(uint32_t t) { return t == fh_phys(1u) ? 1u : 0u; }
+static volatile uint32_t fh_curn = 0;   /* rows of our table at fh_curad (0 = Canon's table) */
 static volatile uint32_t fh_src = 0, fh_curad = 0, fh_tab = 0, fh_utab = 0, fh_csrc = 0, fh_hsrc = 0, fh_asrc = 0, fh_ta = 0, fh_tv = 0;   /* fh_tab published, fh_utab used by the last substitution */
 static void __attribute__((noinline)) fh_sed(uint32_t *regs)   /* sed_hook: 720p V-table ch 0x18 (+ recon R1 / R2 / R6) */
 {
@@ -3816,14 +3835,16 @@ static void __attribute__((noinline)) fh_sed(uint32_t *regs)   /* sed_hook: 720p
     if (d == FH_HDESC) { lvfix_fh[FH_HSEEN]++; return; }
     if (d != FH_DESC) return;
     const uint32_t sa = regs[1] & 0x1FFFFFFFu;
-    lvfix_fh[FH_SEEN]++; lvfix_fh[FH_LSRC] = regs[1]; fh_src = sa; fh_curad = sa;   /* passive: last Canon V-table */
+    lvfix_fh[FH_SEEN]++; lvfix_fh[FH_LSRC] = regs[1]; fh_src = sa; fh_curad = sa; fh_curn = 0;   /* passive: last Canon V-table */
     if (!lvfix_fh_on || !lvfix_hp1_on) return;
     if (!fh_tab) { lvfix_fh[FH_NOTAB]++; return; }
-    if ((uint32_t)shamem_read(0xC0F08184u) != HP1_P84) { lvfix_fh[FH_M84]++; return; }   /* coherence 08184 == yb, otherwise Canon */
+    const uint32_t p84 = hp1_p84();
+    if ((uint32_t)shamem_read(0xC0F08184u) != p84) { lvfix_fh[FH_M84]++; return; }   /* coherence 08184 == yb, otherwise Canon */
+    const uint32_t t = fh_tab, k = fh_bi(t);
+    if (fh_tn[k] != p84 + 1u) { lvfix_fh[FH_NOTAB]++; return; }   /* F2: published table built for the other set (fh_tick rebuilds it) */
     if (sa != fh_csrc) lvfix_fh[FH_STALE]++;
-    const uint32_t t = fh_tab;
-    regs[1] = t | (regs[1] & 0x40000000u); regs[2] = (uint32_t)&fh_desc[0];
-    fh_curad = t; fh_utab = t; lvfix_fh[FH_SUB]++; lvfix_fh[FH_PASS] = regs[1]; lvfix_fh[FH_PASSYB] = ((const uint32_t *)regs[2])[8];
+    regs[1] = t | (regs[1] & 0x40000000u); regs[2] = (uint32_t)&fh_desc[k][0];
+    fh_curad = t; fh_curn = p84 + 1u; fh_utab = t; lvfix_fh[FH_SUB]++; lvfix_fh[FH_PASS] = regs[1]; lvfix_fh[FH_PASSYB] = ((const uint32_t *)regs[2])[8];
 }
 static int fh_isstop(uint32_t a)   /* rov_hook_b: 720p STOP list (exact address, or the same content elsewhere while a 720p V-table is pending) */
 {
@@ -3837,10 +3858,10 @@ static void __attribute__((noinline)) fh_stop(void)   /* recon R5 at the 720p ST
 {
     tim_ts = (uint32_t)get_us_clock() | 1u; lvfix_tim[1]++;   /* TIM (FX822): time of this 720p STOP for the next ML slurp */
     lvfix_fh[FH_STOPN]++;
-    const uint32_t t = fh_curad; fh_curad = 0;
+    const uint32_t t = fh_curad, n = fh_curn; fh_curad = 0;
     if (t) {
         const uint32_t o = (MEM(0xC0F26808u) & 0x1FFFFFFFu) - t;   /* EDMAC is not a locked block (like a1h_endnote) */
-        if (o == FH_N * 16u) lvfix_fh[FH_E964]++; else if (o == FH_N0 * 16u) lvfix_fh[FH_E692]++; else { lvfix_fh[FH_EOTH]++; lvfix_fh[FH_EOFF] = o; }
+        if (n && o == n * 16u) lvfix_fh[FH_E964]++; else if (o == FH_N0 * 16u) lvfix_fh[FH_E692]++; else { lvfix_fh[FH_EOTH]++; lvfix_fh[FH_EOFF] = o; }   /* [19] = end of OUR table (964 / F2 932 rows) */
         lvfix_fh[FH_SZ18] = (uint32_t)shamem_read(0xC0F26810u);
     }
     const uint32_t st = (uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu, sz = (uint32_t)shamem_read(0xC0F04410u), xb = sz & 0xFFFFu;
@@ -3865,37 +3886,44 @@ static void fh_scan(uint32_t sa)   /* ctl_task, passive (both arms), once per so
     for (uint32_t k = 0; k < 11u; k++) if (k != 6u && k != 8u && MEM(FH_DESC + 4u * k)) nz |= 1u << k;
     lvfix_fh[FH_DSC] = (MEM(FH_DESC + 0x20u) << 16) | (MEM(FH_DESC + 0x18u) & 0xFFFFu); lvfix_fh[FH_DSCNZ] = nz;
 }
-static inline uint32_t fh_phys(uint32_t k) { return (uint32_t)fh_buf[k] & 0x1FFFFFFFu; }
 static int fh_build(uint32_t sa)   /* ctl_task: own table from Canon's current one; 0 OK, 1 deferred (both buffers busy), -1 address, -2 descriptor not native, -4 read-back */
 {
-    const uint32_t pt = fh_tab, ut = fh_utab;   /* busy = published + used by the last substitution (the EDMAC may read it until the next SetEDmac) */
-    if (pt && ut && pt != ut) return 1;
-    const uint32_t bi = (pt == fh_phys(0u) || ut == fh_phys(0u)) ? 1u : 0u;   /* the free buffer */
+    const uint32_t n = fh_n(), pt = fh_tab, ut = fh_utab;   /* busy = used by the last substitution (the EDMAC may read it until the next SetEDmac)
+                                                              * + published for THIS set (a table of the other set is never taken by fh_sed, F2) */
+    const int pb = pt && fh_tn[fh_bi(pt)] == n;
+    const int b0 = ut == fh_phys(0u) || (pb && pt == fh_phys(0u)), b1 = ut == fh_phys(1u) || (pb && pt == fh_phys(1u));
+    if (b0 && b1) return 1;
+    const uint32_t bi = b0 ? 1u : 0u;   /* the free buffer */
+    if (pt == fh_phys(bi)) fh_tab = 0;   /* rebuilding the published table of the other set: unpublish first */
+    fh_tn[bi] = 0;
     lvfix_fh[FH_BUILD]++;
     if (!fh_okad(sa)) { fh_tab = 0; return -1; }
     uint32_t dsc[11];
     for (uint32_t k = 0; k < 11u; k++) dsc[k] = MEM(FH_DESC + 4u * k);
     if (dsc[6] != 0x10u || dsc[8] != FH_N0 - 1u) { fh_tab = 0; return -2; }   /* native xb 0x10 / yb 0x2B3 */
-    dsc[8] = FH_N - 1u;
+    dsc[8] = n - 1u;
     const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u);
     volatile uint32_t *d = (volatile uint32_t *)(fh_phys(bi) | 0x40000000u);
-    for (uint32_t r = 0; r < FH_N; r++) { const uint32_t s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) d[4u * r + k] = q[4u * s + k]; }
-    for (uint32_t k = 0; k < 8u; k++) d[4u * FH_N + k] = 0xF1F1CAFEu;   /* canary */
+    for (uint32_t r = 0; r < n; r++) { const uint32_t s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) d[4u * r + k] = q[4u * s + k]; }
+    for (uint32_t k = 0; k < 8u; k++) d[4u * n + k] = 0xF1F1CAFEu;   /* canary */
     uint32_t bad = 0;
-    for (uint32_t r = 0; r < FH_N; r++) { const uint32_t s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
+    for (uint32_t r = 0; r < n; r++) { const uint32_t s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
     lvfix_fh[FH_RBBAD] = bad;
     if (bad) { fh_tab = 0; return -4; }
-    for (uint32_t i = 0; i < 11u; i++) fh_desc[i] = dsc[i];   /* constant content (a live hook reading it concurrently sees the same words) */
-    __asm__ __volatile__("" ::: "memory");   /* table + descriptor complete before publishing */
+    for (uint32_t i = 0; i < 11u; i++) fh_desc[bi][i] = dsc[i];   /* the buffer's own descriptor (the hook reads only the published buffer's copy) */
+    __asm__ __volatile__("" ::: "memory");   /* table + descriptor complete before the row count and publishing */
+    fh_tn[bi] = n;
     fh_csrc = sa; fh_tab = fh_phys(bi); lvfix_fh[FH_TAB] = fh_tab; lvfix_fh[FH_CSRC] = sa;
     return 0;
 }
 static void fh_verify(uint32_t sa)   /* ctl_task 1x/s: sample rows + canary against the source (content change / foreign write => rebuild) */
 {
-    static const uint16_t rr[8] = { 0, 345, 690, 691, 692, 693, 900, 963 };
-    const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u), *d = (const volatile uint32_t *)(fh_tab | 0x40000000u);
-    uint32_t bad = d[4u * FH_N] != 0xF1F1CAFEu || d[4u * FH_N + 7u] != 0xF1F1CAFEu;
-    for (uint32_t i = 0; i < 8u; i++) { const uint32_t r = rr[i], s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
+    static const uint16_t rr[7] = { 0, 345, 690, 691, 692, 693, 900 };   /* + the last row (963, F2 931) */
+    const uint32_t t = fh_tab, n = fh_tn[fh_bi(t)];
+    if (!t || n <= 900u) return;
+    const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u), *d = (const volatile uint32_t *)(t | 0x40000000u);
+    uint32_t bad = d[4u * n] != 0xF1F1CAFEu || d[4u * n + 7u] != 0xF1F1CAFEu;
+    for (uint32_t i = 0; i < 8u; i++) { const uint32_t r = i < 7u ? rr[i] : n - 1u, s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
     if (bad) { lvfix_fh[FH_VBAD]++; fh_csrc = 0; }   /* the table stays in use until the rebuild (next tick) */
 }
 static void __attribute__((noinline)) fh_tick(uint32_t now)   /* ctl_task 20x/s (after hp1_tick), also during REC; ctl_task only sleeps after the power switch */
@@ -3904,7 +3932,7 @@ static void __attribute__((noinline)) fh_tick(uint32_t now)   /* ctl_task 20x/s 
     if (!fh_okad(sa)) return;
     if (sa != fh_hsrc) { fh_hsrc = sa; fh_scan(sa); }
     if (!lvfix_fh_on || !lvfix_hp1_on) return;   /* the table is needed only in HP1 arm B */
-    if (sa != fh_csrc || !fh_tab) {
+    if (sa != fh_csrc || !fh_tab || fh_tn[fh_bi(fh_tab)] != fh_n()) {   /* F2: rows follow the latched set */
         if (sa == fh_asrc && (int32_t)(now - fh_ta) < 1000) return;   /* failed build of the same source: retry 1x/s */
         const int r = fh_build(sa);
         if (r == 1) { lvfix_fh[FH_DEFER]++; return; }   /* next tick (after the hook took the published table) */
@@ -4240,8 +4268,8 @@ static void ssd_apply(uint32_t d)
 /* HP1 hook helpers (definitions at the HP1 block above rov_hook_b). Keys: native 720p x1 values [M M0 all four HFR presets, FX795 Canon path log]. */
 static inline uint32_t hp1_rmap(uint32_t r, uint32_t v)   /* pair list registers */
 {
-    if (r == 0xC0F08184u) return v == 0x2B3u ? HP1_P84 : v;
-    if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == 0x02B30207u ? ((HP1_P84 << 16) | 0x0207u) : v;
+    if (r == 0xC0F08184u) return v == 0x2B3u ? hp1_p84() : v;
+    if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == 0x02B30207u ? ((hp1_p84() << 16) | 0x0207u) : v;
     return v;
 }
 static void __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (lever on): substitute in place (RAM list) or in a copy (ROM list) */
@@ -4264,8 +4292,8 @@ static void __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (l
 }
 static inline uint32_t hp1_rnat(uint32_t r, uint32_t v)   /* inverse of hp1_rmap (only our exact values) */
 {
-    if (r == 0xC0F08184u) return v == HP1_P84 ? 0x2B3u : v;
-    if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == ((HP1_P84 << 16) | 0x0207u) ? 0x02B30207u : v;
+    if (r == 0xC0F08184u) return v == hp1_p84() ? 0x2B3u : v;
+    if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == ((hp1_p84() << 16) | 0x0207u) ? 0x02B30207u : v;
     return v;
 }
 static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to native — a reused buffer is written only at an exact (register, our value) pair */
@@ -4279,12 +4307,12 @@ static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to nati
 static inline uint32_t hp1_emap(uint32_t r, uint32_t v)   /* _EngDrvOut registers (x1 entry) */
 {
     switch (r) {
-    case 0xC0F2E02Cu: case 0xC0F38024u: return v == 0x02B30207u ? ((HP1_P84 << 16) | 0x0207u) : v;
-    case 0xC0F2E03Cu: return v == 0x02AD0204u ? (((HP1_P84 - 6u) << 16) | 0x0204u) : v;
-    case 0xC0F383DCu: return v == 0x02B40207u ? (((HP1_P84 + 1u) << 16) | 0x0207u) : v;
-    case 0xC0F38070u: case 0xC0F42014u: case 0xC0F4204Cu: return v == 0x029601E6u ? (((HP1_S + 6u) << 16) | 0x01E6u) : v;
-    case 0xC0F38080u: return v == 0x02940002u ? (((HP1_S + 4u) << 16) | 0x0002u) : v;
-    case 0xC0F38094u: return v == 0x02970000u ? ((HP1_S + 7u) << 16) : v;
+    case 0xC0F2E02Cu: case 0xC0F38024u: return v == 0x02B30207u ? ((hp1_p84() << 16) | 0x0207u) : v;
+    case 0xC0F2E03Cu: return v == 0x02AD0204u ? (((hp1_p84() - 6u) << 16) | 0x0204u) : v;
+    case 0xC0F383DCu: return v == 0x02B40207u ? (((hp1_p84() + 1u) << 16) | 0x0207u) : v;
+    case 0xC0F38070u: case 0xC0F42014u: case 0xC0F4204Cu: return v == 0x029601E6u ? (((hp1_s() + 6u) << 16) | 0x01E6u) : v;
+    case 0xC0F38080u: return v == 0x02940002u ? (((hp1_s() + 4u) << 16) | 0x0002u) : v;
+    case 0xC0F38094u: return v == 0x02970000u ? ((hp1_s() + 7u) << 16) : v;
     }
     return v;
 }
@@ -4304,8 +4332,8 @@ static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b 
     hp1_kseen |= 1u; lvfix_hp1[0]++;
     if (!hp1_arm()) return;
     for (uint32_t k = 0; k < 0x11Cu / 4u; k++) hp1_sh[k] = p[k];
-    hp1_sh[0x1Cu / 4u] = HP1_S;
-    regs[0] = (uint32_t)hp1_sh; lvfix_hp1[1]++;
+    hp1_sh[0x1Cu / 4u] = hp1_s();
+    regs[0] = (uint32_t)hp1_sh; lvfix_hp1[1]++; lvfix_hp1[47] = hp1_sh[0x1Cu / 4u];   /* F2: S of the set Canon derives 38024 / 383DC / DSET from */
 }
 /* FACE2 (FX802, research_2026_11_29_clr_calc): stage FACE scales the develop output by row 2 of table 0x01E4C284 (slot 2 = 720p x1) into the
  * FaceYuv image for lvface (must be exactly 428x286 = 183 612 B, rule FACE1). Slot V C (taller canvas) with the ROM row gives ~428x407 => FaceYuv never
@@ -4334,11 +4362,11 @@ static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (i
     if (!key || !hp1_mode()) { hp1_f2(0); return; }
     hp1_kseen |= 2u; lvfix_hp1[2]++;
     if (!hp1_arm() || !hp1_f2(1)) { hp1_f2(0); return; }   /* slot V 1025 only together with FACE2 */
-    MEM(d + 0x144u) = HP1_C; MEM(d + 0x164u) = HP1_C; MEM(d + 0x188u) = HP1_S - 6u;
-    for (uint32_t i = 0, r = HP1_S; i < 5u; i++, r >>= 1) MEM(d + 0x44u + i * 0x34u) = r << 16;   /* pyramid V, lo16 0 (ROM k2 656 >> i) */
-    MEM(d + 0x178u) = ((HP1_S >> 1) << 16) | ((uint32_t)MEM(d + 0x178u) & 0xFFFFu);   /* +0x178 hi = S / 2 (ROM k2 328) */
+    MEM(d + 0x144u) = HP1_C; MEM(d + 0x164u) = HP1_C; MEM(d + 0x188u) = hp1_s() - 6u;
+    for (uint32_t i = 0, r = hp1_s(); i < 5u; i++, r >>= 1) MEM(d + 0x44u + i * 0x34u) = r << 16;   /* pyramid V, lo16 0 (ROM k2 656 >> i) */
+    MEM(d + 0x178u) = ((hp1_s() >> 1) << 16) | ((uint32_t)MEM(d + 0x178u) & 0xFFFFu);   /* +0x178 hi = S / 2 (ROM k2 328) */
     lvfix_hp1[3]++;
-    if ((uint32_t)MEM(d + 0x144u) == HP1_C && (uint32_t)MEM(d + 0x164u) == HP1_C && (uint32_t)MEM(d + 0x188u) == HP1_S - 6u) lvfix_hp1[4]++;   /* read-back */
+    if ((uint32_t)MEM(d + 0x144u) == HP1_C && (uint32_t)MEM(d + 0x164u) == HP1_C && (uint32_t)MEM(d + 0x188u) == hp1_s() - 6u) lvfix_hp1[4]++;   /* read-back */
 }
 static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -6360,6 +6388,7 @@ static int hp1_on(uint32_t now)   /* take over the native (2,4) row => C + 27/80
      * FX812 (D1, research_2026_11_30_hp1_p5): no Canon te2 row has an LCD input above 852 rows without the /2 decimation (+0x34 = 1; 1274 and 1080 rows: +34 1,
      * V >= 0.561) [R te2 ROM 35 rows] => the same pattern: C rows /2 x 27/40 (FX815: 960 /2 = 480 x 27/40 = 324; FX811 sent 1025 rows undecimated x 0.3375: LCD no frame [M]). */
     hp1_rbl = lvfix_hp1_rb ? 1u : 0u; lvfix_hp1[42] = hp1_rbl | 0x100u;   /* R-B latched (0x100 = latched at least once) */
+    hp1_f2sl = lvfix_hp1_f2s ? 1u : 0u; lvfix_hp1[43] = (hp1_p84() << 16) | 0x100u | hp1_f2sl;   /* F2 (FX824) latched with the same te2 ownership (all set hooks read hp1_s()) */
     te2_w(rw + 0x08u, HP1_C); te2_w(rw + 0x0Cu, HP1_C); te2_w(rw + 0x34u, hp1_vdec()); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, hp1_vd());
     if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
     hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[3]; lvfix_hp1[10]++;
@@ -6392,7 +6421,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
         return;
     }
     const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u);
-    if ((uint32_t)shamem_read(0xC0F08184u) == HP1_P84 && sg == hp1_sig()) {   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
+    if ((uint32_t)shamem_read(0xC0F08184u) == hp1_p84() && sg == hp1_sig()) {   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
                                                                              * = LCD 243 rows < histogram window 344 = LCD hang [M FX802] => native from the next init) */
         if (!hp1_app) {
             hp1_app = 1; lvfix_hp1[13]++; lvfix_hp1[15] = sg;
@@ -6400,6 +6429,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
             lvfix_hp1[19] = (uint32_t)shamem_read(0xC0F118B0u); lvfix_hp1[20] = (uint32_t)shamem_read(0xC0F04010u);
             lvfix_hp1[21] = (uint32_t)shamem_read(0xC0F08184u); lvfix_hp1[22] = (uint32_t)shamem_read(0xC0F37A70u); lvfix_hp1[23] = (uint32_t)shamem_read(0xC0F2E03Cu);
             lvfix_hp1[29] = (uint32_t)shamem_read(0xC0F11410u);   /* FACE output size (h-1 << 16 | w-1): FACE2 => 0x011D01AB (428x286) */
+            lvfix_hp1[44] = (uint32_t)shamem_read(0xC0F38024u); lvfix_hp1[45] = (uint32_t)shamem_read(0xC0F383DCu); lvfix_hp1[46] = (uint32_t)shamem_read(0xC0F38070u);   /* F2: Canon's own derivation from S */
         }
         return;
     }
