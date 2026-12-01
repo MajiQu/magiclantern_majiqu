@@ -2602,8 +2602,8 @@ static void act_run(uint32_t now)
         if (!t1) {
             g0 = &lvfix_hp1_on ? lvfix_hp1_on : -1;
             if (a->c) hp1_bn++;
-            if (&lvfix_hp1_rb) lvfix_hp1_rb = 0;   /* FX824: R-B v obou blocich B 0 (FX822: 2. blok s R-B) */
-            if (&lvfix_hp1_f2s) lvfix_hp1_f2s = (a->c && hp1_bn >= 2) ? 1 : 0;   /* F2 (FX824): 1. blok B = F-H (= FX822 B1), 2. blok B = F-H + F2 (jedna promenna na srovnani) */
+            if (&lvfix_hp1_rb) lvfix_hp1_rb = (a->c && hp1_bn >= 2) ? 1 : 0;   /* FX826: R-B jen ve 2. bloku B (jedina promenna; B REC uz zdravy s F2) */
+            if (&lvfix_hp1_f2s) lvfix_hp1_f2s = a->c ? 1 : 0;   /* F2 (FX826): v obou blocich B (FX825: 2-cyklus za REC pryc, PLNY 3/5) */
             if (&lvfix_hp1_on) { lvfix_hp1_on = (int)a->c; hp1_used = 1; hp1_ever = 1; }
             hp1_arm = (int)a->c; t1 = now | 1u; return;
         }
