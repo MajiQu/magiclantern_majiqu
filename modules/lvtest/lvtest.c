@@ -557,7 +557,7 @@ static const tstep_t t1_steps[] = {
 #define T2_V7HN(NM, T) \
     { "3x3 720p " NM ": HP1 rameno " T " BEZ path logu + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 720p " NM ": HP1 rameno " T " stav po restartu", { { A_HP1S, 0 } } }
-/* Cast 24 (FX832 ES720): kazdy radek = rezim + HP1 B (sada presetu: 45 S 992 / C 1080, 48 = 50 S 896 / C 960, 59.94 jen te2; bez path logu) + LV krok se
+/* Cast 24 (FX833 ES720; poradi 45, 50, 59.94, 48; ochrana LCD jen na radek): kazdy radek = rezim + HP1 B (sada presetu: 45 S 992 / C 1080, 48 = 50 S 896 / C 960, 59.94 jen te2; bez path logu) + LV krok se
  * sondami R720 (F-H konec ch 0x18) + ABAB paky ES720 (E0 / E1 = zbrojeni ch4 na 720p STOP za REC) pri STEJNYCH bitech ve dvojici (14 / 12 / 10 b; 45p jen 14 b E0 E1
  * = inertnost) + ML menu + zpet A; dlouhy REC 20 s 59.94 v B s E1 (kandidat produktu). Sondy za REC nikdy (FX828). research_2026_12_01_hfr_rec_ch4_faze §5. */
 #define T2_E7(NM, E) { "3x3 720p " NM ": ES720 rameno E" #E " (zbrojeni ch4 na 720p STOP za REC)", { { A_ES7, (E) } } }
@@ -573,11 +573,11 @@ static const tstep_t t1_steps[] = {
 #define T2_V720 \
     { "3x3 720p: brana Canon 1280x720 50/60 fps", { { A_V720, 0 } } }, \
     T2_V7HB("45", 3), T2_V7E2("45"), T2_V7END("45"), \
-    T2_V7HB("48", 4), T2_V7E6("48"), T2_V7END("48"), \
     T2_V7HB("50", 5), T2_V7E6("50"), T2_V7END("50"), \
     T2_V7HB("59.94", 6), T2_V7E6("59.94"), \
     { "3x3 720p 59.94: dlouhy REC 20 s 14 b v B s ES720 E1 (zapis / buffer full) + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 20 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
-    T2_V7END("59.94")
+    T2_V7END("59.94"), \
+    T2_V7HB("48", 4), T2_V7E6("48"), T2_V7END("48")   /* FX833: 48p posledni (obcasne stani LCD v HP1 B, FX831/FX832) */
 /* T2F S4 (24.11.2026, audit B G5; zadani research_2026_11_24_prod/D_T2_final_spec.md): DUAL ISO — dual_iso.mo se vydava, T2 ho netestoval (posledni FX195 16.10.).
  * Crop mood > Dual ISO „Clean preview“ (crop_qm_diso 1 = jako menu: jedno ISO v LV, dual od PREPARING mlv_lite, line fix) v 1x3 5.7K 2.46 a 3x3 1080p 3:2 39:
  * rezim + LV 8 s, REC 3 s + kontrola ze souboru + LV po REC 8 s, prehrani; pak Dual ISO OFF + readback a navrat rezimu usera (A_MODE 0 = volby Crop mood usera zpet + LV v nich).
@@ -1057,6 +1057,7 @@ static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = ""
 /* T2f: ochrana karty */
 static int cfg_span = -1;    /* raw.card_spanning z ML/SETTINGS/mlv_lite.cfg (-1 = necteno) */
 static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kroky s REC vynechat */
+static int hp1_rec_block = 0;   /* FX833: LCD stal v HP1 B ⇒ REC kroky jen do navratu ramene A (A_HP1 0) vynechat (ERR70 FX808/FX809 = REC v tom stavu + restart) */
 static int cf_full = 0; static char cf_full_nm[16];   /* SP1: posledni KONTROLA — CF cast uplna (cisla 0..N bez mezer, mlv_lite <= N + 2 [M FX685 5/5]) ⇒ prazdna .M00 = CF stihl vse */
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
@@ -2108,6 +2109,7 @@ static void rx_slw_log(void)   /* step_finish: SLW za krok (rozdily lvfix_slw) *
 static void rx_reset(void)   /* zacatek behu T2: SLW rozdily od zacatku behu */
 {
     es7_r15 = &lvfix_slw[0] ? lvfix_slw[15] : 0u; memset(es7a, 0, sizeof(es7a)); es7_used = es7_arm = 0;   /* FX831 ES720 */
+    hp1_rec_block = 0;   /* FX833 */
     rx.pend = 0; for (int k = 0; k < 24; k++) rx_w0[k] = &lvfix_slw[0] ? lvfix_slw[k] : 0u;
 }
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
@@ -2167,7 +2169,10 @@ static void step_finish(int end_bad)
         else sd_protect("REC selhal");
     }
     rd2_fail_step = 0;
-    if (hp1_arm && (step_bad & (F_LCDSTILL | F_LCDFRZ))) sd_protect("HP1 rameno B: LCD stoji (REC v tomto stavu + restart LV = ERR70 MovieRecorder, FX808/FX809)");
+    if (hp1_arm && (step_bad & (F_LCDSTILL | F_LCDFRZ)) && !hp1_rec_block) {   /* FX833: ochrana radku (driv sd_protect = REC vynechany az do konce casti, FX831/FX832 bez dat) */
+        hp1_rec_block = 1;
+        t0_log("   OCHRANA RADKU: HP1 rameno B: LCD stoji (REC v tomto stavu + restart LV = ERR70 MovieRecorder, FX808/FX809) ⇒ REC kroky vynechany do navratu ramene A\n");
+    }
     if (any) n_fail++; else n_ok++;
     t40_prev_bad = any ? 1 : 0;   /* A_IFOK */
     if (t40_arm >= 0) { t40_n++; if (any) t40_bad++; if (any & (F_LVLAG | F_START)) t40_lag++;
@@ -2625,7 +2630,9 @@ static void act_run(uint32_t now)
             g0 = &lvfix_hp1_on ? lvfix_hp1_on : -1;
             if (a->c) hp1_bn++;
             if (&lvfix_hp1_on) { lvfix_hp1_on = (int)a->c; hp1_used = 1; hp1_ever = 1; }
-            hp1_arm = (int)a->c; t1 = now | 1u; return;
+            hp1_arm = (int)a->c; t1 = now | 1u;
+            if (!a->c && hp1_rec_block) { hp1_rec_block = 0; t0_log("   OCHRANA RADKU uvolnena: navrat ramene A (restart LV nasleduje)\n"); }
+            return;
         }
         const int rdy = &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want == lvfix_hp1_te2;
         const int32_t dt = (int32_t)(now - t1);
@@ -3173,7 +3180,7 @@ static void t0_tick(uint32_t now)
             if (napi || blk_skip) { api_skip(napi ? "crop_mood_play neprepne 1x1 preset bez sady nahledu (X0 Centre only)" : "navazuje na nedostupny rezim / Preview bloku", 0, now); return; } }
         if (p->act[0].a == A_IFOK && t40_prev_bad) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (predchozi krok CHYBA - v zaseknutem LV se netoci)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; }   /* A_IFOK */
         {   int has_rec = 0, rec_s = 0; for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if (p->act[k].a == A_REC || p->act[k].a == A_RECFULL) { has_rec = 1; rec_s = p->act[k].c & 0xFFFF; }   /* XT1: + A_RECFULL (strop s) */
-            if (sd_abort && has_rec) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (ochrana karty)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; }
+            if ((sd_abort || hp1_rec_block) && has_rec) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (ochrana %s)\n", step_no(), t0_rounds * SC[sc].n, p->name, sd_abort ? "karty" : "radku: LCD stal v HP1 B"); next_step(now); return; }
             if (has_rec) {   /* T2v8: 18 rezimu ≈ 9–12 GB ⇒ REC jen s >= 2 GB volna na karte zaznamu (jinak „Card full“ uprostred testu) */
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32, need = 2000 + (rec_s >= 30 ? rec_s * REC_MB_S : 0);   /* T2v16: dlouhy REC ~110 MB/s */
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
