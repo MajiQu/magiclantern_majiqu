@@ -3989,6 +3989,49 @@ static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
     lvfix_es720[0] = 1u; lvfix_es720[1] = es720_act;
     if (es720_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
 }
+/* === PL720 (02.12.2026): MLV player (lvplay) in Canon 720p (Movie rec. size 1280x720 50/60) - memory research_2026_12_02_prehravac_720p ===
+ * The player plays inside the RUNNING 720p LV (native 720p or a 3x3 HFR preset with HP1) through the native HW path (hg_nat: IN-A pad = shadow
+ * + 3 rows, RD H + 62 rows, source = ps.show); lvplay starts such a session only with its lever lvplay_pl720. The 1080p-only pieces of that
+ * path are covered here, all gated by a session in Canon 720p (video_mode_resolution 1), so nothing changes in any other mode:
+ *   - end of every HW path frame (e2_rollback) at the 720p STOP list FF966940 (x1 does it at FF95C360 in sw_stop_wait); the list is bitwise the
+ *     x1 list [R ROM 02.12.] and the SSLT state is the same (SSLT init FF344BD0 gets r1 = 0 => +0x18 = 0, output A, in all 5 LV modes incl. the
+ *     720p caller FF49A604 [R]) => e2_hookA / e2_hook / e2_rollback run unchanged;
+ *   - decoder list substitution (dec_sup: list without the C0F08090 PACK32 pair) also on the 720p STOP / START lists FF966940 / FF9668D8
+ *     (bitwise copies of x1 FF95C360 / FF95C2F8 [R]);
+ *   - LV reinit after the session = full restart Pause/Resume (= closing the Crop mood menu, crop_rec cm_lv_apply), NOT the zoom bounce: the
+ *     x1 -> x5 -> x1 bounce in 720p HFR lost the timer override (freeze FX507 [M]) and HP1 + bounce gave the x5 hybrid 3/4 [M]; Pause/Resume
+ *     re-inits HP1 [M FX836: 24 restarts];
+ *   - nat_enter accepts the 720p IN-A height (38094 hi: native 663, HP1 S + 7 = 663..999 [M M0, FX826]).
+ * Counters lvfix_pl7[] (read by lvtest / the kit through a weak symbol). Nothing after the power switch. */
+#define PL7_STOP  0xFF966940u   /* 720p STOP list (ROM; pointer in RAM 0x33058) */
+#define PL7_START 0xFF9668D8u   /* 720p START list (ROM) */
+enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, PL7_H, PL7_N };
+volatile uint32_t lvfix_pl7[PL7_N];   /* [0] 720p STOP lists in a session (ROM address) [1] the same list matched by content elsewhere [2] e2_rollback from them
+                                       * [3] dec_sup substitutions of the 720p STOP / START [4] LV restarts Pause/Resume [5] last restart: ms until LV runs again
+                                       * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p */
+static inline int pl7_v720(void) { return video_mode_resolution == 1; }   /* Canon 720p */
+static int pl7_isstop(uint32_t a)   /* 720p STOP list: ROM address or the same content elsewhere (x1 / x5 lists are not used in 720p) */
+{
+    if (a == PL7_STOP) { lvfix_pl7[PL7_SEEN]++; return 1; }
+    if (a < 0x1000u || (a & 3u) || a == 0xFF95C360u || a == 0xFF95FD6Cu) return 0;
+    const volatile uint32_t *b = (const volatile uint32_t *)a;
+    if (b[0] != 0xC0F37450u || b[1] != 0x80000000u || b[14] != 0xC0F08180u || b[15] != 0x80000000u || b[22] != 0xC0F08090u || b[24] != 0xFFFFFFFFu) return 0;
+    lvfix_pl7[PL7_SEENC]++; return 1;
+}
+static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b outside REC, HW path (native) in Canon 720p; the original list address (before the dec_sup chain) */
+{
+    const uint32_t a = regs[0];
+    if ((e2_arm || e3_left || e2_state) && !fx_pwr_ev && pl7_isstop(a)) {   /* end of the frame as sw_stop_wait does at the x1 STOP */
+        if (e2_state == 2u) { e2_rollback(); lvfix_pl7[PL7_RB]++; }
+        else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
+    }
+    if (dec_sup == 1u || dec_sup == 2u) {   /* decode in live LV: 720p STOP / START = same content as x1 [R] => the same copies without C0F08090 (dec_sup 3 empties all lists below) */
+        static uint32_t empty7[2] = { 0xFFFFFFFFu, 0 };
+        const uint32_t m = a & 0x0FFFFFFFu;
+        if (m == (PL7_STOP & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_stop); lvfix_pl7[PL7_DSUP]++; }
+        else if (m == (PL7_START & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_start); lvfix_pl7[PL7_DSUP]++; }
+    }
+}
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();   /* 1x3 mode (24p / 25x) for the STOP list and the list substitution */
@@ -3998,6 +4041,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
     if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
+    if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
     else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
         uint32_t a = regs[0] & 0x0FFFFFFFu;
@@ -8148,8 +8192,23 @@ static uint32_t ser_dev_hash(void)   /* as wd_step: 64 Y samples of the last wri
 }
 static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && (lv_dispsize == 1 || (x5a1_on && lv_dispsize == 5)) && !gui_menu_shown() && PL_HW_ON; }   /* x5 only during a tester step */
 static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms) return 0; msleep(100); } return 1; }
+static int pl7_restart(void)   /* PL720: full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call) */
+{
+    if (fx_pwr_ev || ml_shutdown_requested || RECORDING || !lv || LV_PAUSED || gui_menu_shown()) return 0;
+    const uint32_t t0 = (uint32_t)get_ms_clock();
+    gui_uilock(UILOCK_EVERYTHING); PauseLiveView(); ResumeLiveView(); gui_uilock(UILOCK_NONE);
+    lvfix_pl7[PL7_RS]++;
+    for (int i = 0; i < 30 && (!lv || LV_PAUSED) && !fx_pwr_ev; i++) msleep(100);
+    lvfix_pl7[PL7_RSMS] = (uint32_t)get_ms_clock() - t0;
+    if (!lv || LV_PAUSED) { lvfix_pl7[PL7_RSBAD]++; return 0; }
+    msleep(700);   /* first frames after the re-init (as crop_rec) */
+    return 1;
+}
 static int ser_bounce(void)
 {
+    if (pl7_v720()) {   /* PL720: in Canon 720p never the zoom bounce (FX507 freeze, HP1 x5 hybrid) => Pause/Resume */
+        for (int k = 0; k < 8; k++) { if (fx_pwr_ev || ml_shutdown_requested) return 0; if (ser_ok_lv() && pl7_restart()) return 1; msleep(250); }
+        lvfix_pl7[PL7_RSBAD]++; return 0; }
     for (int k = 0; k < 20; k++) { if (ser_ok_lv() && lvg_bounce(LVG_TEST, 1, 0)) return 1; msleep(250); }
     return 0;
 }
@@ -9400,9 +9459,11 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
 {
     pn_80 = (uint32_t)shamem_read(0xC0F38080u); pn_88 = (uint32_t)shamem_read(0xC0F38088u); pn_90 = (uint32_t)shamem_read(0xC0F38090u); pn_94 = (uint32_t)shamem_read(0xC0F38094u);
     uint32_t H = PN_H();
+    const int v720 = pl7_v720();   /* PL720: Canon 720p IN-A height = native 663 / HP1 S + 7 (663..999) */
     DIAG_LOG(LVFIX_LOG_SP | (10 << 8), 0, 0, 0);
-    if (H < 1000u || H > 1400u || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {   /* other relation than in 1x3 => do not touch LV */
-        snprintf(msg, n, "1080p LiveView: unexpected IN-A %x/%x", (unsigned)pn_80, (unsigned)pn_94); return 0; }
+    if (H < (v720 ? 600u : 1000u) || H > (v720 ? 1100u : 1400u) || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {   /* other relation than in 1x3 => do not touch LV */
+        snprintf(msg, n, "%s LiveView: unexpected IN-A %x/%x", v720 ? "720p" : "1080p", (unsigned)pn_80, (unsigned)pn_94); return 0; }
+    if (v720) lvfix_pl7[PL7_H] = H;
     pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_learn = 1;
     { uint32_t t = (uint32_t)get_ms_clock(); while (pn_nL < 2u && (uint32_t)get_ms_clock() - t < 1500u) msleep(20); }
     pn_learn = 0;
