@@ -3838,7 +3838,10 @@ enum { FH_SEEN = 0, FH_SUB, FH_LSRC, FH_NOTAB, FH_M84, FH_STALE, FH_BUILD, FH_RE
  * 690 / 691 (cols 0..3) [37] words with bits outside 16..23 [38] STOP lists matched by content at another address [39] builds deferred
  * (both buffers busy: the published one not yet taken by the hook) */
 volatile uint32_t lvfix_fh[FH_NIDX];   /* 40 words (lvtest declares the same size) */
-static uint32_t fh_buf[2][4u * FH_NMAX + 8u] __attribute__((aligned(64)));   /* 2 x own V-table <= 964 x 16 B + canary; EDMAC reads them => written only through the uncached alias */
+#define FH_WORDS (4u * FH_NMAX + 8u)
+static uint32_t *fh_buf[2];   /* 2 x own V-table <= FH_NMAX x 16 B + canary, 64-B aligned; EDMAC reads them => written only through the uncached alias.
+                               * v1.0: allocated at init from the heap below MEM1_LOW (fh_alloc, cam_dump_init) instead of 33 kB .bss in the module blob; 0 = none (Canon's table) */
+static void *fh_mem[2];
 static uint32_t fh_desc[2][11];   /* per buffer: copy of Canon's descriptor with yb = rows - 1 (read by SetEDmac on the CPU) */
 static volatile uint32_t fh_tn[2];   /* rows built into each buffer (0 = being built / none); the hook substitutes only a table with rows == 08184 + 1 */
 static inline uint32_t fh_phys(uint32_t k) { return (uint32_t)fh_buf[k] & 0x1FFFFFFFu; }
@@ -3903,8 +3906,9 @@ static void fh_scan(uint32_t sa)   /* ctl_task, passive (both arms), once per so
     for (uint32_t k = 0; k < 11u; k++) if (k != 6u && k != 8u && MEM(FH_DESC + 4u * k)) nz |= 1u << k;
     lvfix_fh[FH_DSC] = (MEM(FH_DESC + 0x20u) << 16) | (MEM(FH_DESC + 0x18u) & 0xFFFFu); lvfix_fh[FH_DSCNZ] = nz;
 }
-static int fh_build(uint32_t sa)   /* ctl_task: own table from Canon's current one; 0 OK, 1 deferred (both buffers busy), -1 address, -2 descriptor not native, -4 read-back */
+static int fh_build(uint32_t sa)   /* ctl_task: own table from Canon's current one; 0 OK, 1 deferred (both buffers busy), -1 address, -2 descriptor not native, -4 read-back, -5 no buffers */
 {
+    if (!fh_buf[0] || !fh_buf[1]) { fh_tab = 0; return -5; }   /* allocation at init failed => Canon's table */
     const uint32_t n = fh_n(), pt = fh_tab, ut = fh_utab;   /* busy = used by the last substitution (the EDMAC may read it until the next SetEDmac)
                                                               * + published for THIS set (a table of the other set is never taken by fh_sed, F2) */
     const int pb = pt && fh_tn[fh_bi(pt)] == n;
@@ -10221,11 +10225,21 @@ static uint32_t diag_mem(void *pv, uint32_t got)   /* p = 0 => required size; ot
     mem1_pool = (uint32_t)p; mem1_sz = n + 32u;
     return 0;
 }
+static void fh_alloc(void)   /* F-H buffers at init (like the kit's diag pool): heap only (below MEM1_LOW), never Canon image memory */
+{
+    for (int k = 0; k < 2; k++) {
+        void *m = malloc(FH_WORDS * 4u + 64u);
+        if (m && !mem1_low((uint32_t)m)) { free(m); m = 0; }
+        fh_mem[k] = m; fh_buf[k] = m ? (uint32_t *)(((uint32_t)m + 63u) & ~63u) : 0;
+    }
+    sync_caches();   /* no dirty cache line over the buffers: they are written only through the uncached alias and read by EDMAC */
+}
 static unsigned int cam_dump_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* ROM patches and MMIO only for 5D3 1.2.3; init error => ML disables the cbr + prop handlers, API returns 0 */
     {   int mx = 0; mem1_free0 = (uint32_t)GetFreeMemForAllocateMemory(); if (!GetSizeOfMaxRegion(&mx)) mem1_max0 = (uint32_t)mx;   /* AllocateMemory state right after module load */
         const struct lvfix_diag_hooks *k = dh[LVFIX_DIAG_SLOT_DBG]; if (k && k->init) k->init(); }   /* the kit allocates its diag pool (nothing in prod) */
+    fh_alloc();   /* F-H (HP1 B 720p) buffers, 2 x ~16.5 kB */
     sk_fn =((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* frames are dropped only at clip start (SK_OK) */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* MLV_REC_EVENT_STOPPED (1 << 3) */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) r0_cbr = mlv_rec_register_cbr((1u << 7) | (1u << 3), (void *)r0_rec_cbr, 0) ? 1u : 0u;
