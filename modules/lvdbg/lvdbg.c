@@ -17,6 +17,7 @@
 #include <dryos.h>
 #include <menu.h>
 #include <config.h>
+#include <property.h>   /* E80: PROP_SHOOTING_TYPE / PROP_LV_ACTION / PROP_LV_MOVIE_SELECT / PROP_ICU_UILOCK */
 #include "lvdbg_menu.h"
 #include "../lvfix/lvfix_diag.h"
 
@@ -177,10 +178,27 @@ static unsigned int lvdbg_init(void)
 
 static unsigned int lvdbg_deinit(void) { if (LD) { LD->attach(LVFIX_DIAG_SLOT_DBG, 0); LD = 0; } return 0; }
 
+/* ERR1 / E80 (02.12.2026, lvdbg_e80.c): udalosti zmeny typu snimani pro ERR80 foto <-> video — handler JEN ulozi (ms, hodnota) do kruhu (PropMgr, pravidlo 4) */
+#define PROP_ERROR_FOR_DISPLAY 0x80030023   /* MPU vlastnost (ROM tabulka FF9257E0), hodnota = cislo Err v GUI (research_2026_12_01_err80 §2) */
+void e80_prop(int kind, uint32_t v);
+PROP_HANDLER(PROP_SHOOTING_TYPE)     { e80_prop(1, buf[0]); }
+PROP_HANDLER(PROP_LV_ACTION)         { e80_prop(2, buf[0]); }
+PROP_HANDLER(PROP_LV_MOVIE_SELECT)   { e80_prop(3, buf[0]); }
+PROP_HANDLER(PROP_ERROR_FOR_DISPLAY) { e80_prop(4, buf[0]); }
+PROP_HANDLER(PROP_ICU_UILOCK)        { e80_prop(5, buf[0]); }
+
 MODULE_INFO_START()
     MODULE_INIT(lvdbg_init)
     MODULE_DEINIT(lvdbg_deinit)
 MODULE_INFO_END()
+
+MODULE_PROPHANDLERS_START()   /* E80 (lvdbg_e80.c) */
+    MODULE_PROPHANDLER(PROP_SHOOTING_TYPE)
+    MODULE_PROPHANDLER(PROP_LV_ACTION)
+    MODULE_PROPHANDLER(PROP_LV_MOVIE_SELECT)
+    MODULE_PROPHANDLER(PROP_ERROR_FOR_DISPLAY)
+    MODULE_PROPHANDLER(PROP_ICU_UILOCK)
+MODULE_PROPHANDLERS_END()
 
 MODULE_CONFIGS_START()
     MODULE_CONFIG(dbg_m1)

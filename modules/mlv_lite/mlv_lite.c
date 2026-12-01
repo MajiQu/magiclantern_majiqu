@@ -453,6 +453,27 @@ volatile uint32_t mlvl_tc[16] = { 0 };
  * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without memory,
  * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
 volatile uint32_t mlvl_mem[11] = { 0 };
+/* ── ERR80 (02.12.2026, memory research_2026_12_02_err80_oprava/SYNTEZA.md) ─────────────────────────────────────────────────────────
+ * Foto -> video meni Canon typ snimani (NORMAL -> LV -> MOVIE: SRM ImgVram, SubExMem1, MPU potvrzeni typu) a mlv_lite pritom hned v pollu
+ * sebere celou shoot + SRM pamet pod UILOCK_EVERYTHING (realloc_buffers, 1-2 s) [H1]. Paka mlvl_e80_gate (runtime .data, VYCHOZI 0 = chovani
+ * beze zmeny), bity:
+ *   1 (H1) realloc z pollu (i nomem obnova) a realloc pri startu REC az kdyz movie LV (lv, movie, ne pauza) bezi nepretrzite >= mlvl_e80_tms od hrany
+ *          a shooting_type je stabilni >= 500 ms; T plati jen pro hranu LV se zmenou typu snimani (foto <-> video), Pause/Resume / menu beze zmeny;
+ *   2 (H2) uvolneni pameti v pollu pri odchodu z movie LV bez gui_uilock (free je rychle; UILOCK = cekani na PROP_ICU_UILOCK uprostred Canon zmeny typu).
+ * Pasivne (bez ohledu na paku; cte kit lvdbg, radek PV1): [0]/[1] t zacatek/konec realloc_buffers, [2]/[3] t zacatek/konec free_buffers,
+ * [4] realloc z pollu, [5] zpozdeni posledniho z nich od pozadavku (ms), [6] icu_uilock pred zamkem, [7] paka pri nem, [8] realloc z pollu drzenych
+ * branou, [9] t hrany movie LV (0 = nebezi), [10] t posledni zmeny shooting_type, [11] free z pollu (RAW neaktivni), [12] icu_uilock pred nim,
+ * [13] paka pri nem, [14] cekani pri startu REC, [15] posledni cekani (ms), [16] shoot MB / [17] SRM bloku po poslednim realloc_buffers. Casy = ms | 1. */
+volatile int __attribute__((used, section(".data"))) mlvl_e80_gate = 0;
+volatile int __attribute__((used, section(".data"))) mlvl_e80_tms = 1500;
+volatile uint32_t mlvl_e80[18] = { 0 };
+static volatile uint32_t e80_lvt = 0, e80_stt = 0;   /* t hrany movie LV / posledni zmeny typu snimani (poll) */
+static int e80_settled(uint32_t now)   /* H1: typ snimani stabilni >= 500 ms a po hrane LV se zmenou typu uplynulo T */
+{
+    if (!e80_lvt || !e80_stt || (int32_t)(now - e80_stt) < 500) return 0;
+    const int typ = (int32_t)(e80_stt - e80_lvt) > -3000;   /* typ se zmenil nejvys 3 s pred hranou LV nebo po ni = foto <-> video */
+    return !typ || (int32_t)(now - e80_lvt) >= mlvl_e80_tms;
+}
 /* Passive recon of SRM blocks: 5.8K REC is long only with 78 MB of SRM
  * (2 blocks => 5th slot), otherwise 39 MB; after og1_tick ("SRM 3 -> 2") a block can get lost between reallocs. Ring of 6 events x 6 words: [0] count,
  * then { t ms | reason << 28 (1 allocation, 2 og1_tick, 3 REC start, 4 before release), number of SRM suite blocks, address of block 1 and 2, raw_info.buffer, fullsize_buffers[0] }.
@@ -1847,6 +1868,7 @@ int setup_slots(int fullres_buf_size, int want)
 static REQUIRES(settings_sem)
 void free_buffers()
 {
+    mlvl_e80[2] = (uint32_t)get_ms_clock() | 1u;   /* ERR80: cas (pasivne) */
     /* invalidate current buffers */
     configured_max_frame_size = 0;
     configured_fullres_buf_size = 0;
@@ -1877,12 +1899,14 @@ void free_buffers()
         srm_mem_suite = 0;
     }
     mlvl_mem[10] = 0;
+    mlvl_e80[3] = (uint32_t)get_ms_clock() | 1u;
 }
 
 static REQUIRES(settings_sem)
 void realloc_buffers()
 {
     /* reallocate all memory from Canon */
+    mlvl_e80[0] = (uint32_t)get_ms_clock() | 1u;   /* ERR80: cas (pasivne) */
     info_led_on();
     free_buffers();
 
@@ -1894,6 +1918,8 @@ void realloc_buffers()
     info_led_off();
     mlvl_mem[0]++; if (!shoot_mem_suite && !srm_mem_suite) mlvl_mem[1]++; mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
     srm1_rec(1);
+    mlvl_e80[16] = shoot_mem_suite ? (uint32_t)shoot_mem_suite->size >> 20 : 0; mlvl_e80[17] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
+    mlvl_e80[1] = (uint32_t)get_ms_clock() | 1u;
 
     printf("Shoot memory: %s\n", shoot_mem_suite ? format_memory_size(shoot_mem_suite->size) : "N/A");
     printf("SRM memory: %s\n", srm_mem_suite ? format_memory_size(srm_mem_suite->size) : "N/A");
@@ -2450,6 +2476,13 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     /* auto-disable raw video in photo mode or outside LiveView */
     int raw_video_active = raw_video_enabled && lv && is_movie_mode();
 
+    /* ERR80: hrana movie LV a posledni zmena typu snimani (pasivne; paka mlvl_e80_gate jen rozhoduje, viz e80_settled) */
+    const uint32_t e80_now = (uint32_t)get_ms_clock();
+    {   static int e80_st = -1;
+        if (lv && is_movie_mode() && !LV_PAUSED) { if (!e80_lvt) e80_lvt = e80_now | 1u; } else e80_lvt = 0;
+        if (shooting_type != e80_st) { e80_st = shooting_type; e80_stt = e80_now | 1u; }
+        mlvl_e80[9] = e80_lvt; mlvl_e80[10] = e80_stt; }
+
     /* when Canon state changes, their memory layout may change too
      * reallocate the memory when this happens */
     static int prev_state = -1;
@@ -2494,12 +2527,14 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         /* raw video turned off? free any resources we might have got */
         if (shoot_mem_suite || srm_mem_suite)
         {
-            gui_uilock(UILOCK_EVERYTHING);
+            const int e80_g = mlvl_e80_gate;   /* ERR80 H2: bit 1 = bez UILOCK */
+            mlvl_e80[11]++; mlvl_e80[12] = (uint32_t)icu_uilock; mlvl_e80[13] = (uint32_t)e80_g;
+            if (!(e80_g & 2)) gui_uilock(UILOCK_EVERYTHING);
             take_semaphore(settings_sem, 0);
             free_buffers();
             mlvl_mem[4]++;
             give_semaphore(settings_sem);
-            gui_uilock(UILOCK_NONE);
+            if (!(e80_g & 2)) gui_uilock(UILOCK_NONE);
         }
         return 0;
     }
@@ -2513,9 +2548,18 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     else if (!nomem_t) nomem_t = (uint32_t)get_ms_clock() | 1;
     else if (!heal_fail && (int32_t)((uint32_t)get_ms_clock() - nomem_t) > 2000 && gui_state == GUISTATE_IDLE) { realloc = 2; nomem_t = 0; mlvl_mem[5]++; }
 
+    /* ERR80 H1 (bit 0): realloc drzet, dokud se Canon po zmene typu snimani neusadi (e80_settled); casy a zpozdeni pasivne */
+    static uint32_t e80_pend = 0; static int e80_held = 0;
+    if (!realloc) e80_pend = 0; else if (!e80_pend) e80_pend = e80_now | 1u;
+    const int e80_hold = (mlvl_e80_gate & 1) && !e80_settled(e80_now);
+
     /* reallocate buffers if needed (only if not recording) */
-    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
+    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE && e80_hold) e80_held = 1;
+    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE && !e80_hold)
     {
+        mlvl_e80[4]++; mlvl_e80[5] = (int32_t)(e80_now - e80_pend) > 0 ? e80_now - e80_pend : 0u; mlvl_e80[6] = (uint32_t)icu_uilock; mlvl_e80[7] = (uint32_t)mlvl_e80_gate;
+        if (e80_held) mlvl_e80[8]++;
+        e80_held = 0;
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);
         realloc_buffers();
@@ -4161,6 +4205,19 @@ void raw_video_rec_task(uint32_t thread)
         {
             NotifyBox(5000, "Raw detect error");
             goto cleanup;
+        }
+
+        /* ERR80 H1 (bit 0): REC hned po prepnuti foto -> video ceka na usazeni Canonu (zbytek T) a na realloc z pollu (ten ho v PREPARING udela);
+         * pak pripadny realloc nize. Strop T + 1,5 s. */
+        if ((mlvl_e80_gate & 1) && (!e80_settled((uint32_t)get_ms_clock()) || mlvl_rlc))
+        {
+            const uint32_t w0 = (uint32_t)get_ms_clock();
+            mlvl_e80[14]++;
+            while (lv && (!e80_settled((uint32_t)get_ms_clock()) || mlvl_rlc) && (int32_t)((uint32_t)get_ms_clock() - w0) < mlvl_e80_tms + 1500)
+            {
+                msleep(50);
+            }
+            mlvl_e80[15] = (uint32_t)get_ms_clock() - w0;
         }
 
         take_semaphore(settings_sem, 0);
