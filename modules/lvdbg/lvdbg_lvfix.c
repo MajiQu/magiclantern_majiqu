@@ -7,7 +7,6 @@
 #include "lvfix_dst_kit.h"
 #include "lvfix_inl.h"
 #include "../mlv_lite/mlvl_diag.h"   /* telemetrie mlv_lite: mlvl_xxx = makra nad mlvl_get_diag() */
-#include "lvdbg_hfr8.h"   /* HFR8 (28.11.): hlidac sekce komprese v Canon 720p (lvdbg_mods.c) */
 #include "../ui/ui_diag.h"           /* telemetrie ui: ui_k6_xxx = makra nad ui_get_diag() */
 #include "../crop_rec/crop_diag.h"     /* stav crop_rec pro log: crop_xxx = makra nad crop_get_diag() */
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
@@ -79,8 +78,6 @@ static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) 
 static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a 0x10–0x16 (C0F26x08) pri poslednim vzorku */
 static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
-extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];   /* HFR7C: passive mlv_lite probe in Canon 720p (LVR line "HFR7C klip"); kitgen 02.12. dropped the stale copy from lvfix_decl.h */
-extern volatile int __attribute__((weak)) mlvl_hfr_srm2;   /* HFR7C: mlv_lite lever (experiment, default 0) */
 extern volatile int __attribute__((weak)) crop_hp_rearm;
 #define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
 #define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
@@ -716,37 +713,6 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d | FPS1 radek A %d B %d HEAD3 0x%x HEAD4 0x%x\n",
                  rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk, rl_ab >> 16, rl_ab & 0xFFFF, rl_h34 >> 16, rl_h34 & 0xFFFF);
     rl_app(b, n);
-    if (&mlvl_h7[0] != 0 && video_mode_resolution == 1) {   /* HFR7C: paka + pasivni sonda mlv_lite (jen Canon 720p) */
-        n = snprintf(b, sizeof(b), "HFR7C klip: paka %d (pri setupu %d) | setupu 720p %d, buffer[1] ze sady %d | buffer[0] %x buffer[1] %x | komprese b0 %d b1 %d | cizi zapis behem komprese b0 %d (maska %x) b1 %d (maska %x) | -3 b0 %d b1 %d, posl. sn %d slovo %x buf %x\n",
-                     &mlvl_hfr_srm2 ? mlvl_hfr_srm2 : -1, (int)mlvl_h7[2], (int)mlvl_h7[0], (int)mlvl_h7[1], (unsigned)mlvl_h7[15], (unsigned)mlvl_h7[3], (int)mlvl_h7[4], (int)mlvl_h7[5],
-                     (int)mlvl_h7[6], (unsigned)mlvl_h7[8], (int)mlvl_h7[7], (unsigned)mlvl_h7[9], (int)mlvl_h7[10], (int)mlvl_h7[11], (int)mlvl_h7[12], (unsigned)mlvl_h7[13], (unsigned)mlvl_h7[14]);
-        rl_app(b, n); }
-    if (video_mode_resolution == 1) {   /* HFR8 (28.11.): hlidac sekce komprese per trida buffer x vysledek (lvdbg_mods.c), pak nulovat pro dalsi klip */
-        static const char *const hn[4] = { "b0 OK", "b0 -3", "b1 OK", "b1 -3" };
-        for (int k = 0; k < 4; k++) {
-            volatile struct hfr8_cls *c = &hfr8_c[k];
-            if (!c->n) continue;
-            const uint32_t nd = c->n - c->nocbr;
-            n = snprintf(b, sizeof(b), "HFR8 klip %s: n %d | HW start->CBR us prum %d min %d max %d posl %d | bez CBR po startu %d | CBR pred startem %d | kanal 0x11 start != WR1 %d, zapsal <= 0 B %d, bezi po CBR %d | zmena Start->CBR: 375B4 %d 13068 %d conn1 %d wr11 %d | posl: 0x11 %x..%x slot %x WR1 %x conn1 %x wr11 %d 375B4 %x 13068 %x\n",
-                         hn[k], (int)c->n, nd ? (int)(c->dsum / nd) : -1, (int)c->dmin, (int)c->dmax, (int)c->ld, (int)c->nocbr, (int)c->cbrpre, (int)c->amis, (int)c->wneg, (int)c->run11,
-                         (int)c->r375, (int)c->r130, (int)c->c1, (int)c->c11, (unsigned)c->la11, (unsigned)c->lp11, (unsigned)c->lout, (unsigned)c->lwr1, (unsigned)c->lc1, (int)c->lc11,
-                         (unsigned)c->l375, (unsigned)c->l130);
-            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-            rl_app(b, n);
-            n = snprintf(b, sizeof(b), "HFR9 klip %s: n %d | vstup %x (nizke bity OR %x) | lichych snimku %d | zapsano 0x11 prum %d B (n %d) | RD1 kratsi nez ocekavano %d, posl %d / %d B | vstup stejny jako predchozi snimek bufferu: aspon 1 bod %d, vsech 8 %d, maska %x | EDMAC bezi pri startu OR %x %x AND %x %x, pri CBR OR %x %x AND %x %x\n",
-                         hn[k], (int)c->n, (unsigned)c->lin, (unsigned)c->inlo, (int)c->fodd, c->wn ? (int)(c->wsum / c->wn) : -1, (int)c->wn, (int)c->rdinc, (int)c->lrd, (int)c->lexp,
-                         (int)c->stany, (int)c->stall, (unsigned)c->stmask, (unsigned)c->sor[0], (unsigned)c->sor[1], (unsigned)c->sand[0], (unsigned)c->sand[1],
-                         (unsigned)c->wor[0], (unsigned)c->wor[1], (unsigned)c->wand[0], (unsigned)c->wand[1]);
-            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-            rl_app(b, n);
-            n = snprintf(b, sizeof(b), "HFR10 klip %s: n %d | slurp kanal 4 (proud senzoru dalsiho snimku): cil = vstup komprese %d | pri startu bezi %d, postup promile prum %d min %d max %d | pri CBR bezi %d, postup promile prum %d min %d max %d (n %d) | posl cil %x\n",
-                         hn[k], (int)c->n, (int)c->s4same, (int)c->s4rs, c->s4n ? (int)(c->s4ps / c->s4n) : -1, (int)c->s4mins, (int)c->s4maxs,
-                         (int)c->s4rw, c->s4n ? (int)(c->s4pw / c->s4n) : -1, (int)c->s4minw, (int)c->s4maxw, (int)c->s4n, (unsigned)c->ls4a);
-            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-            rl_app(b, n);
-        }
-        memset((void *)hfr8_c, 0, sizeof(hfr8_c));
-    }
     if (rl_cpi == 12 || rl_cpi == 13) {   /* OG3: klip Crop mood 5.8K / 5.7K 1.53 (nebo starych Presets 12/13) */
         n = snprintf(b, sizeof(b), "OG3 klip: rezim %d (cfg %d) | fps cil x1000 %d, B %d, hak reg %d | zaznam mlv_lite %dx%d | raw_info %dx%d roztec %d buf %x | OG2 sezeni %d, start selhal %d, stav %d (0 OFF 1 ON 2 STOP 3 FAULT)\n",
                      &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
