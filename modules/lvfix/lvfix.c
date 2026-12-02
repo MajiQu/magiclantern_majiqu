@@ -2983,6 +2983,14 @@ volatile int __attribute__((used, section(".data"))) lvfix_rcn720 = 0;
  * [2] aborted [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
 volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
+/* R5994 (02.12.2026, RECON, passive constant; memory research_2026_12_02_5994_stani_regrese §6): in Canon 720p HFR LV (x1, no REC, no player) the time of the
+ * 720p STOP list FF966940 -> 720p START list FF9668D8 and -> the ML slurp (ch4 arming) of the same frame. The LCD develop in HP1 B follows a slurp before the next
+ * stream (T_d 3.02 ms 59.94 / 3.11 ms 48 after STOP [M FX822]) - this measures where the slurp lands per frame. RAM counters only, no MMIO write; rov_hook_b /
+ * slr_hook return after the power switch. Cost: 2 compares per list call + 2 clock reads per frame. lvfix_r59[12] (lvtest declares the same size): [0] 1 = active
+ * [1] 720p STOPs [2] slurps with a STOP stamp [3] last dt STOP->slurp (us) [4] last dt STOP->START (us) [5] STARTs [6] slurps without a STOP stamp
+ * [7] SSLT S buffer base MEM(0x567C8 + 0x90) at the last STOP [8] min / [9] max dt slurp [10] sum dt slurp (us) [11] dropped (REC / dt >= 16 ms) */
+volatile uint32_t lvfix_r59[12];
+static volatile uint32_t r59_ts = 0;   /* time of the last 720p STOP (us | 1), 0 = consumed */
 /* === LCW1 data (02.12.2026): HP1 B LCD stall watchdog (logic at lcw_tick, next to rr_tick) + its TEST-ONLY provocation ================================
  * lvfix_lcw_on (.data): 1 = ON (product default), 0 = OFF, 2 = log-only (detect + count, no restart, no REC lock; lvtest arm W2).
  * lvfix_lcw[24] (lvtest declares the same size): [0] lever at the last tick [1] quiet HP1 B seconds evaluated [2] stalled seconds F (alloc ~ VD)
@@ -3003,6 +3011,15 @@ volatile int __attribute__((used, section(".data"))) lvfix_lcw_prov = 0;
 volatile uint32_t lvfix_lcwp[10];
 static volatile uint32_t lcwp_sn = 0, lcwp_vsn = 0xFFFFFFFFu, lcwp_armed = 0, lcwp_dst = 0;
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
+static inline int r59_on(void) { return !RECORDING && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no REC, no player */
+static void __attribute__((noinline)) r59_slurp(void)   /* R5994: slr_hook in Canon 720p, the first ML slurp after a 720p STOP (noinline: slr_hook stays small) */
+{
+    volatile uint32_t *const c = lvfix_r59;
+    if (!r59_ts) { if (r59_on()) c[6]++; return; }
+    const uint32_t d = (uint32_t)get_us_clock() - r59_ts; r59_ts = 0;
+    if (RECORDING || d >= 16000u) { c[11]++; return; }
+    c[2]++; c[3] = d; c[10] += d; if (!c[8] || d < c[8]) c[8] = d; if (d > c[9]) c[9] = d;
+}
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
     volatile uint32_t *s = &lvfix_ch4r[2u + 6u * k];
@@ -3089,6 +3106,7 @@ int lvfix_ttl_prio(void)   /* mlv_lite compress_task before waiting for RD: prio
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch (see fx_pwr_hook) */
+    if (video_mode_resolution == 1) r59_slurp();   /* R5994 (recon): dt 720p STOP -> ML slurp */
     if (!RECORDING && !lvfix_on && !es_ing) {   /* K4 (c): before ML re-arms (intervention => ML then arms a stopped channel) */
         static uint32_t z0 = 0;
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
@@ -4093,6 +4111,12 @@ static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b ou
         else if (m == (PL7_START & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_start); lvfix_pl7[PL7_DSUP]++; }
     }
 }
+static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R5994: rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
+{
+    if (!r59_on()) return;
+    if (a == FH_STOP) { r59_ts = (uint32_t)get_us_clock() | 1u; lvfix_r59[0] = 1u; lvfix_r59[1]++; lvfix_r59[7] = MEM(0x567C8u + 0x90u); }
+    else if (a == PL7_START && r59_ts) { lvfix_r59[4] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[5]++; }
+}
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();   /* 1x3 mode (24p / 25x) for the STOP list and the list substitution */
@@ -4101,6 +4125,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
     else if (lvfix_lcw_prov == 1 && !RECORDING && !fx_pwr_ev && es_ok && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720() && fh_isstop(regs[0])) lcwp_stop();   /* LCW TEST provocation (lvtest only) */
+    if (video_mode_resolution == 1) r59_rov(regs[0]);   /* R5994 (recon): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
     if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
@@ -6985,6 +7010,8 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     r += snprintf(b + r, n - r, " | LCW1 HP1 B stall watch (lever %d, test prov. %d): s %d stalled F %d Z %d ep %d restart %d (budget %d REC %d) ok %d still %d none %d hold %d | REC lock %d keys %d",
                   (int)lvfix_lcw_on, (int)lvfix_lcw_prov, (int)lvfix_lcw[1], (int)lvfix_lcw[2], (int)lvfix_lcw[3], (int)lvfix_lcw[4], (int)lvfix_lcw[5], (int)lvfix_lcw[6], (int)lvfix_lcw[7],
                   (int)lvfix_lcw[8], (int)lvfix_lcw[9], (int)lvfix_lcw[10], (int)lvfix_lcw[11], (int)lvfix_lcw[13], (int)lvfix_lcw[12]);   /* 15 conversions = 15 arguments */
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | R5994 recon 720p STOP->slurp (const): STOP %d slurp %d START %d dt %d..%d", (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[5], (int)lvfix_r59[8], (int)lvfix_r59[9]);   /* 5 conversions = 5 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
