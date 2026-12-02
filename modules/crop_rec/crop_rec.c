@@ -5922,6 +5922,29 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
  * (cm_lv_apply 0, commit already with the verified output). Max 3x per 60 s (against a loop). Counter crop_hp_rearm. */
 volatile int crop_hp_rearm = 0;   /* export (lvfix weak): number of set re-arms done */
 extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loading / switch / player return */
+/* HB1 (02.12.2026): after power-on in Canon 720p HFR the LV starts before lvfix => Canon's preview of the HFR readout (stretched x1.67, LCD rect
+ * 0x0 [M FX858]) until two LV inits (user: "2x trash" twice). lvfix_hp1_need says an init is needed (1 keys not seen, 2 set prepared); the restart is
+ * the menu-close path cm_lv_apply(0) = Pause/Resume in Canon 720p HFR with all waits (cm_hp1_wait) - never the zoom bounce there (FX507 / FX846
+ * froze). Only outside menu / REC / player / overlay, after the intro screen, when the need lasts 1.5 s (and 1.5 s after the last one); at most 2
+ * per preset (no loop). Lever cm_hb_on (runtime), counters crop_hb (lvdbg KRYT2 line). */
+extern volatile uint32_t __attribute__((weak)) lvfix_hp1_need;
+extern WEAK_FUNC(ret_0) int lvfix_bs_over(void);   /* lvfix: the intro screen is over */
+static volatile int __attribute__((used, section(".data"))) cm_hb_on = 1;
+volatile uint32_t crop_hb[5] = { 0 };   /* [0] restarts [1] ticks with need 1 [2] ticks with need 2 [3] refused (2 per preset) [4] ms of the last restart */
+static void cm_hb_tick(void)
+{
+    static uint32_t ts = 0, tl = 0, n = 0; static int pi = -1;
+    if (crop_preset_index != pi) { pi = crop_preset_index; n = 0; }   /* budget per preset */
+    const uint32_t need = (cm_hb_on && &lvfix_hp1_need) ? lvfix_hp1_need : 0u, now = (uint32_t)get_ms_clock() | 1u;
+    if (!need || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !cm_rs720() || cm_ov_on || cm_play_ovr || cm_exit_ov || !lvfix_bs_over()) { ts = 0; return; }
+    crop_hb[need == 1u ? 1 : 2]++;
+    if (!ts) ts = now;
+    if (now - ts < 1500u || (tl && now - tl < 1500u)) return;
+    ts = 0;
+    if (n >= 2u) { crop_hb[3]++; return; }
+    n++; crop_hb[0]++; tl = now; crop_hb[4] = now;
+    cm_menu_applied = 1; cm_lv_apply(0);   /* = closing the ML menu by hand ("2x trash") */
+}
 static void cm_hp_rearm_tick(void)
 {
     static int ok_t = 0, win_t = 0, win_n = 0;
@@ -5974,6 +5997,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                        * measured). Verified HDMI with an X5H set (cm_x5h) => the change waits for the restart at menu close
                        * (cm_x5_pend => cm_lv_apply) as on the LCD. */
     cm_hp_rearm_tick();   /* Centre only because of an unverified output => restore the set after verification */
+    cm_hb_tick();         /* HB1: Canon 720p HFR after power-on => LV restart until the HP1 preview runs */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* the menu did not close */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu closed (and the exit handled) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* after cm_lv_apply; do not switch lvfix during REC */

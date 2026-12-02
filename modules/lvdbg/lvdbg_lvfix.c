@@ -43,7 +43,7 @@ static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pr
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
-static char ky_lb[400];
+static char ky_lb[448];
 static volatile int ky_ln = 0;
 static volatile uint32_t ky_llost = 0;
 static uint32_t og2_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
@@ -3490,6 +3490,7 @@ static void ky_flush_k(void)   /* kit: zapis radku posledni epizody z tiku */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ky_lb, (size_t)ky_ln); FIO_CloseFile(f); }
     ky_ln = 0;
 }
+extern volatile uint32_t __attribute__((weak)) crop_hb[5], lvfix_hp1_need, lvfix_hp1[48];   /* HB1 (crop_rec auto restart HP1 po zapnuti v 720p HFR) */
 static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (bez FIO, i v uloze lvplay pri ustupu); zapise ky_flush z tiku */
 {
     if (ky_ln) ky_llost++;
@@ -3498,7 +3499,14 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
                            (int)now, (int)ky_ep, ky_ken[ky_ke], (int)(now - ky_t0), ky_tok ? (int)(ky_tok - ky_t0) : -1, ky_ktn[ky_tgt], ky_rdy_t ? (int)(ky_rdy_t - ky_t0) : -1,
                            ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, (int)kl_eat[1], (int)kl_eat[2], ky_hd, ky_gd,
                            ky_og_t ? (int)(ky_og_t - ky_t0) : -1, (int)ky_ogn, (int)ky_ogcap);   /* 24 konverzi = 24 argumentu */
-    ky_ln = n > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : n;
+    int m = n > (int)sizeof(ky_lb) - 2 ? (int)sizeof(ky_lb) - 2 : n;
+    if (m > 0 && b[m - 1] == '\n') m--;   /* HB1 pripojit na tentyz radek */
+    if (&crop_hb[0] && &lvfix_hp1[0])
+        m += snprintf(b + m, sizeof(ky_lb) - m, " | HB1 auto restart %d (need1 %d need2 %d odmit %d posl t %d) need %d | HP1 klic init %d/%d aplik %d vyp %d\n",
+                      (int)crop_hb[0], (int)crop_hb[1], (int)crop_hb[2], (int)crop_hb[3], (int)crop_hb[4], (int)lvfix_hp1_need,
+                      (int)lvfix_hp1[0], (int)lvfix_hp1[2], (int)lvfix_hp1[13], (int)lvfix_hp1[14]);   /* 10 konverzi = 10 argumentu */
+    else m += snprintf(b + m, sizeof(ky_lb) - m, "\n");
+    ky_ln = m > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : m;
 }
 static void ky_cfg_log_k(uint32_t now)   /* kit: 1 radek KRYT2 konfig (KR1) po zapnuti */
 {

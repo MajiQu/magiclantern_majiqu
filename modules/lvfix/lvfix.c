@@ -3769,6 +3769,7 @@ static inline int hp1_pre(void) { return hp1_s() != HP1_S_NAT; }   /* the set ch
 static inline uint32_t hp1_tok(const hp1_set_t *t) { return t ? ((uint32_t)t->idx << 16) | t->c : 0u; }   /* crop_rec handshake (48 / 50 fps share C 960) */
 static inline uint32_t hp1_sig(void) { return ((hp1_c() - 1u) << 16) | 0x4FFu; }    /* C0F11590 after an init with the set: LCD input 1280 x C */
 static inline uint32_t hp1_sig8(void) { return ((hp1_lcd() - 1u) << 16) | 0x2CFu; }  /* C0F118B0: LCD output 720 x LCD rows (59.94: the only member that differs) */
+volatile uint32_t lvfix_hp1_need = 0;   /* HB1 export (crop_rec cm_hb_tick): the HP1 preview needs an LV init: 1 = native keys not seen yet (LV started before lvfix), 2 = set prepared, no slot 2 init since arming; 0 = nothing */
 volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): token idx << 16 | C wanted / prepared (te2 + histogram window), 0 = native */
 /* export (lvtest log): [0] SSLT key seen [1] SSLT shadow [2] slot key seen [3] slot written [4] slot read-back OK [5] lists with a key [6] list values
  * written in place [7] ROM list too long [8] ROM lists copied [9] EngDrvOut written [10] te2 on [11] te2 back [12] te2 key miss / foreign write
@@ -6688,8 +6689,13 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     static const hp1_set_t *ws0 = 0;
     if (!ws || ws != ws0) hp1_dis = 0;   /* mode / preset / lever change => retry after a disable */
     ws0 = ws;
-    const int ok = lvfix_cfg && (!lvfix_ext || hd7_hp1ok()) && !lvfix_blocked && !hp1_dis && hp1_kseen == 3u;   /* HD7: on HDMI 1080 only with lever lvfix_hd7_on 2 */
+    const int ok0 = lvfix_cfg && (!lvfix_ext || hd7_hp1ok()) && !lvfix_blocked && !hp1_dis, ok = ok0 && hp1_kseen == 3u;   /* HD7: on HDMI 1080 only with lever lvfix_hd7_on 2 */
     lvfix_hp1_want = (ws && ok) ? hp1_tok(ws) : 0u;
+    /* HB1 (02.12.2026, user: after power-on in Canon 720p HFR the stretched Canon preview needed "2x trash" twice [M FX858: rect 0x0 until a restart]):
+     * the LV starts before lvfix => its init is not seen (hp1_kseen 0); after the keys are seen the set applies only from the NEXT init, and at boot
+     * nobody restarts LV (crop_rec RS7 does it at a menu close). crop_rec restarts LV (Pause/Resume) while this says an init is needed. */
+    lvfix_hp1_need = (!ws || !ok0 || !lv || LV_PAUSED || lv_dispsize != 1 || RECORDING) ? 0u : hp1_kseen != 3u ? 1u
+                   : (hp1_own && !hp1_app && hp1_cur == ws && lvfix_hp1_te2 == hp1_tok(ws) && lvfix_hp1[2] == hp1_sub0) ? 2u : 0u;
     if (RECORDING) return;   /* the clip's set does not change during REC */
     if (!hp1_own) {
         lvfix_hp1_te2 = 0;
