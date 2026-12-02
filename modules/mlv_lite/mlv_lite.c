@@ -532,11 +532,10 @@ static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
  * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white written to RAWI (in BPP), [4] output_format */
 volatile uint32_t mlvl_bits[5] = { 0 };
-/* RD2 (FX817, kit): raw detection at every REC start - [0] REC starts, [1] ok, [2] tries, [3] ms, [4..11] core failures by reason 1..8
- * during this detection (kib_rdh deltas), [13] raw bpp, [14] black level, [15] C0F06804, [16..23] copy of kib_rdf at the end */
-volatile uint32_t mlvl_rd2[24] = { 0 };
-extern volatile uint32_t __attribute__((weak)) kib_rdf[8];   /* core raw.c (RD2) */
-extern volatile uint32_t __attribute__((weak)) kib_rdh[10];
+/* RD2 (FX817): result of the raw detection at every REC start, read-only state for the test kit (lvtest: a REC that failed on raw detect
+ * created no file => no card protection) - [0] REC starts (written last), [1] ok, [2] tries, [3] ms. The per-reason core failure copy
+ * (kib_rdh / kib_rdf, bpp, black, 6804) answered FX817-FX825 and was removed 02.12. (tag fx840); reasons stay in the kit (mlvl_rawdet_hook). */
+volatile uint32_t mlvl_rd2[4] = { 0 };
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D and newer have a fixed black level) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
@@ -4180,8 +4179,6 @@ void raw_video_rec_task(uint32_t thread)
         /* 5D3: raw_update_params fails while the LiveView raw geometry is still changing ("Raw detect error" right after
          * switching to 1x3 5.7K: Crop mood restarts LV; the core retries only 3 frames) => keep retrying up to 2 s,
          * and report every attempt that was not first-time OK to the debug kit (it logs why it failed). */
-        uint32_t rd_h0[10];   /* RD2: core failure counters by reason before this detection */
-        for (int k = 0; k < 10; k++) rd_h0[k] = &kib_rdh[0] ? kib_rdh[k] : 0;
         raw_set_dirty();
         int rd_ok = raw_update_params(), rd_n = 1;
         int rd_t0 = get_ms_clock();
@@ -4193,9 +4190,6 @@ void raw_video_rec_task(uint32_t thread)
             rd_n++;
         }
         mlvl_rd2[1] = rd_ok; mlvl_rd2[2] = rd_n; mlvl_rd2[3] = get_ms_clock() - rd_t0;
-        for (int k = 1; k <= 8; k++) mlvl_rd2[3 + k] = &kib_rdh[0] ? kib_rdh[k] - rd_h0[k] : 0;
-        mlvl_rd2[13] = raw_info.bits_per_pixel; mlvl_rd2[14] = raw_info.black_level; mlvl_rd2[15] = shamem_read(0xC0F06804);
-        for (int k = 0; k < 8; k++) mlvl_rd2[16 + k] = &kib_rdf[0] ? kib_rdf[k] : 0;
         mlvl_rd2[0]++;   /* last: the kit reads [0] as "this start is complete" */
         if ((!rd_ok || rd_n > 1) && mlvl_rawdet_hook)
         {
