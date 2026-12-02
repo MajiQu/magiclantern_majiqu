@@ -4218,13 +4218,13 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();
         if (r->cp7 && !CM_T2FR) {   /* 45-59.94: original 720p preset, recording = full readout */
-            MENU_SET_VALUE("%dp %s %sfps 3x3", r->h, cm_hfr_ar(r), r->lbl);   /* like the 1080p rows: "1050p 1.83:1 48fps 3x3"; Canon 720p is only the mode (help) */
+            MENU_SET_VALUE("%dp %s 3x3", r->h, cm_hfr_ar(r));   /* like the other modes ("5.7K 2.46 1x3"): size ratio binning, fps in Q (user 02.12.); Canon 720p is only the mode (help) */
             MENU_SET_HELP("1920x%d (%s), %d.%03d fps, needs Canon 1280x720 50/60.", r->h, cm_hfr_ar(r), r->fps1k / 1000, r->fps1k % 1000);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
             return;
         }
         if (r->a) {   /* row with its own timers */
-            MENU_SET_VALUE("1080p %s %sfps 3x3", cm_33ar(), r->lbl);   /* the ratio is shown also for 3:2, and "3x3" also for 16:9 (like the other modes) */
+            MENU_SET_VALUE("1080p %s 3x3", cm_33ar());   /* like the other modes: no fps on the line (user 02.12.); the ratio also for 3:2 */
             MENU_SET_HELP("1920x%d, %s, %d.%03d fps: Canon 1080p 23.976 + own timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
             if (lv && !is_1080p()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_1080);
             else if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 1920x1080 23.976 fps. Now native video.", r->lbl);
@@ -4292,7 +4292,6 @@ static MENU_UPDATE_FUNC(cm_resl_update)
     cm_lists(); cm_vis_sync();
     cm_pick2(entry, info, &cm_ui_res);
     MENU_SET_VALUE("%s", cm_rch[cm_ui_res]);
-    if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }   /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
@@ -4306,7 +4305,6 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     cm_lists();
     cm_pick2(entry, info, &cm_ui_ar);
     MENU_SET_VALUE("%s", cm_ach[cm_ui_ar]);
-    if (cm_nar < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }
@@ -4498,7 +4496,6 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         entry->max = n - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
-        if (n < 2) MENU_SET_RINFO("only option");
         if (r->cp7) {   /* 45-59.94: original 720p preset */
             MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, full sensor readout. Needs Canon 1280x720 50/60.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
