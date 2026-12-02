@@ -5926,16 +5926,15 @@ extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loadi
  * FX507 / FX846 froze). UNDER the intro screen (FX862, user: "during the intro, so the user comes to a clean preview"; lvfix holds the intro while
  * the need lasts, bs_hp1hold) after 300 ms of need and without blanking the display (cm_hb_nd: the intro covers LV, bs_task redraws it - the
  * intro's own UNHEALTHY reinit works the same way); after the intro (e.g. intro OFF) after 1.5 s with the display blanked as at a menu close. Only outside menu / REC /
- * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Lever cm_hb_on (runtime), counters crop_hb (lvdbg KRYT2 line). */
+ * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured FX861 / FX863); counters crop_hb (lvdbg KRYT2 line). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1_need;
 extern WEAK_FUNC(ret_0) int lvfix_bs_over(void);   /* lvfix: the intro screen is over */
-static volatile int __attribute__((used, section(".data"))) cm_hb_on = 1;
 volatile uint32_t crop_hb[6] = { 0 };   /* [0] restarts [1] ticks with need 1 [2] ticks with need 2 [3] refused (2 per preset) [4] ms of the last restart [5] of them under the intro */
 static void cm_hb_tick(void)
 {
     static uint32_t ts = 0, tl = 0, n = 0; static int pi = -1;
     if (crop_preset_index != pi) { pi = crop_preset_index; n = 0; }   /* budget per preset */
-    const uint32_t need = (cm_hb_on && &lvfix_hp1_need) ? lvfix_hp1_need : 0u, now = (uint32_t)get_ms_clock() | 1u;
+    const uint32_t need = &lvfix_hp1_need ? lvfix_hp1_need : 0u, now = (uint32_t)get_ms_clock() | 1u;
     if (!need || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !cm_rs720() || cm_ov_on || cm_play_ovr || cm_exit_ov) { ts = 0; return; }
     const int intro = !lvfix_bs_over();   /* lvfix holds the intro while the need lasts (bs_hp1hold) */
     crop_hb[need == 1u ? 1 : 2]++;
