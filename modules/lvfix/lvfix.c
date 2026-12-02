@@ -3012,9 +3012,10 @@ volatile uint32_t lvfix_lcwp[10];
 static volatile uint32_t lcwp_sn = 0, lcwp_vsn = 0xFFFFFFFFu, lcwp_armed = 0, lcwp_dst = 0;
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static inline int r59_on(void) { return !RECORDING && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no REC, no player */
-static void __attribute__((noinline)) r59_slurp(void)   /* R5994: slr_hook, the first ML slurp after a 720p STOP */
+static void __attribute__((noinline)) r59_slurp(void)   /* R5994: slr_hook in Canon 720p, the first ML slurp after a 720p STOP (noinline: slr_hook stays small) */
 {
     volatile uint32_t *const c = lvfix_r59;
+    if (!r59_ts) { if (r59_on()) c[6]++; return; }
     const uint32_t d = (uint32_t)get_us_clock() - r59_ts; r59_ts = 0;
     if (RECORDING || d >= 16000u) { c[11]++; return; }
     c[2]++; c[3] = d; c[10] += d; if (!c[8] || d < c[8]) c[8] = d; if (d > c[9]) c[9] = d;
@@ -3105,7 +3106,7 @@ int lvfix_ttl_prio(void)   /* mlv_lite compress_task before waiting for RD: prio
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch (see fx_pwr_hook) */
-    if (r59_ts) r59_slurp(); else if (r59_on()) lvfix_r59[6]++;   /* R5994 (recon): dt 720p STOP -> ML slurp */
+    if (video_mode_resolution == 1) r59_slurp();   /* R5994 (recon): dt 720p STOP -> ML slurp */
     if (!RECORDING && !lvfix_on && !es_ing) {   /* K4 (c): before ML re-arms (intervention => ML then arms a stopped channel) */
         static uint32_t z0 = 0;
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
@@ -4108,6 +4109,12 @@ static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b ou
         else if (m == (PL7_START & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_start); lvfix_pl7[PL7_DSUP]++; }
     }
 }
+static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R5994: rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
+{
+    if (!r59_on()) return;
+    if (a == FH_STOP) { r59_ts = (uint32_t)get_us_clock() | 1u; lvfix_r59[0] = 1u; lvfix_r59[1]++; lvfix_r59[7] = MEM(0x567C8u + 0x90u); }
+    else if (a == PL7_START && r59_ts) { lvfix_r59[4] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[5]++; }
+}
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();   /* 1x3 mode (24p / 25x) for the STOP list and the list substitution */
@@ -4116,11 +4123,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
     else if (lvfix_lcw_prov == 1 && !RECORDING && !fx_pwr_ev && es_ok && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720() && fh_isstop(regs[0])) lcwp_stop();   /* LCW TEST provocation (lvtest only) */
-    if (r59_on()) {   /* R5994 (recon): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
-        const uint32_t a = regs[0];
-        if (a == FH_STOP) { r59_ts = (uint32_t)get_us_clock() | 1u; lvfix_r59[0] = 1u; lvfix_r59[1]++; lvfix_r59[7] = MEM(0x567C8u + 0x90u); }
-        else if (a == PL7_START && r59_ts) { lvfix_r59[4] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[5]++; }
-    }
+    if (video_mode_resolution == 1) r59_rov(regs[0]);   /* R5994 (recon): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
     if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
