@@ -600,13 +600,13 @@ static const tstep_t t1_steps[] = {
  * pak E6 48 + REC 14 b + PL720 (az na konci: sezeni drzi ~233 kB) a E7 59.94 po prehravaci (M0 M0). Pred kazdym oknem restart LV v B (stav vstupu restart
  * nemeni [M FX838 4/4]). Bez sond R720, bez W2 / W1; LCW1 = produkt (paka 1), jeho restart v okne = zasah, ne vyreseni (lcw_step_eval). */
 #define T2_R9E(NM, ID, E) \
-    { "3x3 720p " NM " " E ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
-    { "3x3 720p " NM " " E ": HP1 B + restart LV + LV 8 s", { { A_MH, 0 }, { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 720p " NM " " E ": HP1 B stav po restartu", { { A_HP1S, 0 } } }
-#define T2_R9M(NM, E, M) { "3x3 720p " NM " " E ": M" #M " + restart LV v B + LV 8 s", { { A_MH, M }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+    { "3x3 720p " NM " " E ": rezim + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p " NM " " E ": HP1 B + restart + LV 8 s", { { A_MH, 0 }, { A_HP1, 1 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p " NM " " E ": HP1 stav", { { A_HP1S, 0 } } }
+#define T2_R9M(NM, E, M) { "3x3 720p " NM " " E ": M" #M " restart + LV 8 s", { { A_MH, M }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
 #define T2_R9AB(NM, E) T2_R9M(NM, E, 1), T2_R9M(NM, E, 0), T2_R9M(NM, E, 1), T2_R9M(NM, E, 0)
 #define T2_R9AA(NM, E) T2_R9M(NM, E, 0), T2_R9M(NM, E, 0)
-#define T2_R9X(NM, E) { "3x3 720p " NM " " E ": HP1 zpet A + restart LV + LV 8 s", { { A_MH, 0 }, { A_HP1, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
+#define T2_R9X(NM, E) { "3x3 720p " NM " " E ": zpet A + LV 8 s", { { A_MH, 0 }, { A_HP1, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
 #define T2_V720 \
     { "3x3 720p: brana Canon 1280x720 50/60 fps", { { A_V720, 0 } } }, \
     T2_R9E("59.94", 6, "E1"), T2_R9AB("59.94", "E1"), T2_R9X("59.94", "E1"), \
@@ -1645,9 +1645,8 @@ static volatile uint8_t st1_r[64];
  * „8A“); histogram dt po 50 us (0 = < 2,2 ms, 1..30 = 2,2..3,7 ms, 31 = >= 3,7 ms) + P(develop | dt < T_d - 50 / +-50 / > T_d + 50). V CBR_VSYNC jen cteni RAM
  * a pricteni (pred slurpem: < 0,5 us, v obou ramenech). T_d [M FX822]: 45p 3240 (dolni mez), 48p 3110, 50p 3180, 59.94 3020 us. */
 extern volatile uint32_t __attribute__((weak)) lvfix_r59[12];
-static volatile uint32_t r9_al, r9_sn, r9_stn, r9_td, r9_fr, r9_da, r9_mn, r9_mx, r9_ss, r9_sc, r9_smn, r9_smx, r9_b6, r9_h[32], r9_n[3], r9_d[3];
+static volatile uint32_t r9_al, r9_sn, r9_stn, r9_td, r9_fr, r9_da, r9_ss, r9_sc, r9_b6, r9_h[32], r9_n[3], r9_d[3];
 static int r9_mhon = 0;   /* M1: 300 kB drzeno v tomto okne */
-static int r9_t[2][2][9];   /* souhrn [59.94 / 48][M0 / M1]: oken, snimku, suma alokaci, n/develop pro dt < T_d-50, +-50, > T_d+50 */
 static unsigned int hz_vsync_cbr(unsigned int unused)
 {
     hz_vs++;
@@ -1655,10 +1654,8 @@ static unsigned int hz_vsync_cbr(unsigned int unused)
         const uint32_t al = hz_alloc(), sn = lvfix_r59[2], tn = lvfix_r59[5], da = al - r9_al;
         r9_al = al; r9_fr++; r9_da += da;
         if (sn != r9_sn) { r9_sn = sn; const uint32_t d = lvfix_r59[3], k = d + 50u < r9_td ? 0u : d > r9_td + 50u ? 2u : 1u;
-            r9_h[d < 2200u ? 0u : d >= 3700u ? 31u : 1u + (d - 2200u) / 50u]++; r9_n[k]++; if (da >= 6u) r9_d[k]++;
-            if (!r9_mn || d < r9_mn) r9_mn = d;
-            if (d > r9_mx) r9_mx = d; }
-        if (tn != r9_stn) { r9_stn = tn; const uint32_t q = lvfix_r59[4]; r9_ss += q; r9_sc++; if (!r9_smn || q < r9_smn) r9_smn = q; if (q > r9_smx) r9_smx = q; }
+            r9_h[d < 2200u ? 0u : d >= 3700u ? 31u : 1u + (d - 2200u) / 50u]++; r9_n[k]++; if (da >= 6u) r9_d[k]++; }
+        if (tn != r9_stn) { r9_stn = tn; r9_ss += lvfix_r59[4]; r9_sc++; }
     }
     if (st1_on && !st1_frz) {
         const uint32_t al = hz_alloc(), rl = &lvfix_slw[0] ? lvfix_slw[14] : 0u, ab = &lvfix_s720[0] ? lvfix_s720[2] : 0u, sk = &lvfix_s720[0] ? lvfix_s720[3] : 0u;
@@ -1675,7 +1672,7 @@ static void st1_arm(void)   /* lvtest uloha: baseline, pak zapnout (st1_on posle
     st1_on = 0; st1_al = hz_alloc(); st1_rl = &lvfix_slw[0] ? lvfix_slw[14] : 0u; st1_ab = &lvfix_s720[0] ? lvfix_s720[2] : 0u; st1_sk = &lvfix_s720[0] ? lvfix_s720[3] : 0u;
     st1_low = st1_hi = st1_pos = st1_frz = st1_ft = st1_lowt = st1_fr = 0;
     {   const int pi = &crop_preset_index ? crop_preset_index : -1;   /* R5994: baseline okna */
-        r9_td = pi == 9 ? 3020u : pi == 7 ? 3110u : pi == 8 ? 3180u : 3240u; r9_fr = r9_da = r9_mn = r9_mx = r9_ss = r9_sc = r9_smn = r9_smx = 0;
+        r9_td = pi == 9 ? 3020u : pi == 7 ? 3110u : pi == 8 ? 3180u : 3240u; r9_fr = r9_da = r9_ss = r9_sc = 0;
         for (int k = 0; k < 32; k++) r9_h[k] = 0;
         for (int k = 0; k < 3; k++) r9_n[k] = r9_d[k] = 0;
         r9_al = hz_alloc(); if (&lvfix_r59[0]) { r9_sn = lvfix_r59[2]; r9_stn = lvfix_r59[5]; r9_b6 = lvfix_r59[6]; } }
@@ -1685,7 +1682,7 @@ static void st1_arm(void)   /* lvtest uloha: baseline, pak zapnout (st1_on posle
 #define R9_MHN 4
 #define R9_MHSZ 76800u
 static void *r9_mh[R9_MHN];
-static void r9_mhfree(void) { for (int k = 0; k < R9_MHN; k++) if (r9_mh[k]) { free(r9_mh[k]); r9_mh[k] = 0; } r9_mhon = 0; }
+static void __attribute__((noinline)) r9_mhfree(void) { for (int k = 0; k < R9_MHN; k++) if (r9_mh[k]) { free(r9_mh[k]); r9_mh[k] = 0; } r9_mhon = 0; }
 static int r9_q(uint32_t pm)   /* kvantil histogramu (promile) -> stred kose v us */
 {
     uint32_t n = 0, c = 0; for (int k = 0; k < 32; k++) n += r9_h[k];
@@ -1693,34 +1690,13 @@ static int r9_q(uint32_t pm)   /* kvantil histogramu (promile) -> stred kose v u
     for (int k = 0; k < 32; k++) { c += r9_h[k]; if (c * 1000u >= pm * n) return k == 0 ? 2175 : k == 31 ? 3725 : 2200 + 50 * (k - 1) + 25; }
     return 3725;
 }
-static int r9_pm(uint32_t a, uint32_t b) { return b ? (int)(a * 1000u / b) : -1; }
-static void __attribute__((noinline)) r9_win_log(int b)   /* R5994: radek R59 okna (v bloku ST1) + souhrn ramen (b = HP1 rameno B) */
+static void __attribute__((noinline)) r9_win_log(void)   /* R5994: radek R59 okna (v bloku ST1); souhrn ramen a verdikt offline (README TMP_r5994_1) */
 {
     if (!&lvfix_r59[0]) return;
-    const int pi = &crop_preset_index ? crop_preset_index : -1, pr = pi == 9 ? 0 : pi == 7 ? 1 : -1, ns = (int)(r9_n[0] + r9_n[1] + r9_n[2]);
-    const uint32_t s = lvfix_r59[7];
-    t0_log("   R59 %s M%d: dt STOP->slurp n %d med %d p10 %d p90 %d (%d..%d) us | T_d %d: <-50 %d dev %d, +-50 %d dev %d, >+50 %d dev %d | START n %d prum %d (%d..%d) us"
-           " | alloc/sn x10 %d | SSLT S %x | bez STOP %d | AllocMem %d max %d\n",
-           pr == 0 ? "59.94" : pr == 1 ? "48" : "?", r9_mhon, ns, r9_q(500u), r9_q(100u), r9_q(900u), (int)r9_mn, (int)r9_mx, (int)r9_td,
-           (int)r9_n[0], (int)r9_d[0], (int)r9_n[1], (int)r9_d[1], (int)r9_n[2], (int)r9_d[2], (int)r9_sc, r9_sc ? (int)(r9_ss / r9_sc) : -1, (int)r9_smn, (int)r9_smx,
-           r9_fr ? (int)(r9_da * 10u / r9_fr) : -1, (unsigned)s, (int)(lvfix_r59[6] - r9_b6), GetFreeMemForAllocateMemory(), am_max());   /* 1 %s + 21 %d + 1 %x + 2 %d = 25 argumentu */
-    if (pr < 0 || !b) return;
-    int *t = r9_t[pr][r9_mhon ? 1 : 0];
-    t[0]++; t[1] += (int)r9_fr; t[2] += (int)r9_da; for (int k = 0; k < 3; k++) { t[3 + 2 * k] += (int)r9_n[k]; t[4 + 2 * k] += (int)r9_d[k]; }
-}
-static void r9_part_log(void)   /* R5994: souhrn ramen + verdikt P1 / P5 (README TMP_r5994_1) */
-{
-    for (int p = 0; p < 2; p++) {
-        const int fps = p ? 48 : 60; int al[2] = { -1, -1 }, e = 0, ed = 0, l = 0, ld = 0;
-        for (int m = 0; m < 2; m++) { const int *t = r9_t[p][m]; if (!t[0]) continue;
-            al[m] = t[1] ? t[2] * fps / t[1] : -1; e += t[3]; ed += t[4]; l += t[7]; ld += t[8];
-            t0_log("   R59 souhrn %s M%d: oken %d snimku %d alloc %d /s | develop po dt < T_d-50 %d/%d (%d promile), +-50 %d/%d, > T_d+50 %d/%d (%d promile)\n",
-                   p ? "48" : "59.94", m, t[0], t[1], al[m], t[4], t[3], r9_pm((uint32_t)t[4], (uint32_t)t[3]), t[6], t[5], t[8], t[7], r9_pm((uint32_t)t[8], (uint32_t)t[7])); }   /* 1 %s + 13 %d = 14 */
-        if (!r9_t[p][0][0] && !r9_t[p][1][0]) continue;
-        const int pe = r9_pm((uint32_t)ed, (uint32_t)e), pl = r9_pm((uint32_t)ld, (uint32_t)l), dal = al[0] >= 0 && al[1] >= 0 ? al[1] - al[0] : 9999;
-        t0_log("   R59 verdikt %s: P1 develop pred %d / po %d promile (pred. >= 850 / <= 100) %s | P5 M1 - M0 alloc %d /s (pred. |x| < 20) %s\n", p ? "48" : "59.94",
-               pe, pl, pe >= 850 && pl >= 0 && pl <= 100 ? "OK" : "NE", dal, dal == 9999 ? "-" : (dal < 20 && dal > -20) ? "OK" : "NE");   /* 1 %s + 2 %d + 1 %s + 1 %d + 1 %s = 6 */
-    }
+    const int pi = &crop_preset_index ? crop_preset_index : -1;
+    t0_log("   R59 %s M%d: dt STOP->slurp n %d med %d p10 %d p90 %d us | T_d %d: <-50 %d dev %d, +-50 %d dev %d, >+50 %d dev %d | START n %d prum %d us | alloc/sn x10 %d | SSLT S %x | bez STOP %d\n",
+           pi == 9 ? "59.94" : pi == 7 ? "48" : "?", r9_mhon, (int)(r9_n[0] + r9_n[1] + r9_n[2]), r9_q(500u), r9_q(100u), r9_q(900u), (int)r9_td, (int)r9_n[0], (int)r9_d[0], (int)r9_n[1], (int)r9_d[1],
+           (int)r9_n[2], (int)r9_d[2], (int)r9_sc, r9_sc ? (int)(r9_ss / r9_sc) : -1, r9_fr ? (int)(r9_da * 10u / r9_fr) : -1, (unsigned)lvfix_r59[7], (int)(lvfix_r59[6] - r9_b6));   /* 1 %s + 16 %d + 1 %x + 1 %d = 19 argumentu */
 }
 static int st1_wa = 0;   /* ST1 zapnut v tomto okne */
 static uint32_t hw_vs0 = 0, hw_vd0 = 0, hw_vs_rate = 0, hw_vd_rate = 0;
@@ -2695,7 +2671,6 @@ static void lcw_step_eval(void)   /* LCW1: za krok (zacatek step_finish, pred ve
 }
 static void lcw_part_log(void)   /* LCW1: konec / preruseni casti — ramena + verdikt proti predikcim (SYNTEZA §6) */
 {
-    if (sc == 2 && t2_run == T2P_V720 && !hd7_prog) r9_part_log();   /* R5994 */
     if (!lcw_used || !&lvfix_lcw[0]) return;
     const lcw_arm_t *c = &lcwa[0], *w1 = &lcwa[1], *w2 = &lcwa[2], *w2v = &lcwa[3];
     t0_log("   LCW ciste kroky B %d: sekund %d (pred. >= 3 na krok), stoji s %d, epizod %d, restart %d (pred. 0/0/0) | min cista alloc/VD %d/%d (pred. >= 100) | A sekund %d (pred. 0)\n",
@@ -3270,8 +3245,7 @@ static void act_run(uint32_t now)
         const int f0 = GetFreeMemForAllocateMemory(); r9_mhfree(); const int f1 = GetFreeMemForAllocateMemory();
         int got = 0; if (a->c) { for (int k = 0; k < R9_MHN; k++) if ((r9_mh[k] = malloc(R9_MHSZ)) != 0) got++; r9_mhon = 1; }
         const int f2 = GetFreeMemForAllocateMemory();
-        t0_log("   R59 M%d: kusu %d x %d B | AllocateMemory %d, po uvolneni %d, po alokaci %d (drzeno %d), max %d%s\n", (int)a->c, got, (int)R9_MHSZ, f0, f1, f2, f1 - f2, am_max(),
-               a->c && (got < R9_MHN || f1 - f2 < 250000) ? " ⇒ M1 MIMO AllocateMemory / neuplne (rameno neplatne)" : "");   /* 8 %d + 1 %s = 9 argumentu */
+        t0_log("   R59 M%d: kusu %d | AllocMem %d -> %d -> %d (drzeno %d) max %d%s\n", (int)a->c, got, f0, f1, f2, f1 - f2, am_max(), a->c && (got < R9_MHN || f1 - f2 < 250000) ? " NEPLATNE" : "");   /* 7 %d + 1 %s = 8 argumentu */
         act_next(now); return;
     }
     if (a->a == A_LCWW) {   /* LCW1 rameno W1: cekat na restart LV hlidacem (lvfix_lcw[5] od zapnuti provokace) a LV zpet >= 1 s; strop c s, pak provokace VYP */
@@ -4260,7 +4234,7 @@ static void t0_tick(uint32_t now)
             t0_log("   ST1 (FX836): snimku %d, s alloc <= 1 %d | nastup stani %s (v %d ms okna) | pred nastupem %d sn.: zive prezbrojeni R %d (posledni %d sn. pred), abort A %d, vynechano S %d | kruh: %s\n",
                    (int)st1_fr, (int)st1_lowt, st1_frz ? "ANO" : (st1_lowt >= 8u && st1_hi < 16u) ? "od zacatku okna" : "ne", st1_frz ? (int)(st1_ft - ms_t0) : -1,
                    on, nr, lr >= 0 ? on - lr : -1, na, ns, sb);   /* 2 %d + 1 %s + 6 %d + 1 %s = 10 argumentu */
-            r9_win_log(hp1_arm);   /* R5994 */
+            r9_win_log();   /* R5994 */
         }
         uint32_t d = n ? (uint32_t)n : 1u; reasons(bad, r, sizeof(r));
         t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x%s%s): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s (zobrazovany buffer zmen %d, vram %x %x, disp %x %x) | HEAD1 %d (shadow %d, seznamu 1x3 %d) ⇒ %s%s\n",
