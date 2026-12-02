@@ -4044,6 +4044,36 @@ int crop_mood_rec_res(int *w, int *h, int raw_ok)
     *w = CM_P11.w; *h = CM_P11.h;
     return 1;
 }
+/* mlv_lite Aspect ratio index cm_mlv_set writes for the current choice (-1 = none): often not the real ratio but the setting
+ * that gives the maximum height (1:2 for 45-59.94, 16:9 for 1x3 5.7K 2.46, 2.67:1 for 4K 2.71, 3:2 for 3K 1.60 / 5.7K 1.53). */
+static const int    cm_13ai[CM_AR_N] = { 10, 5, 6, 10, 7, 8, 10 };   /* + 2.20:1 (7), 2:1 (8), UHD 16:9 (10; max_res_x 1280 from cm_13sk) */
+static const char * cm_13as[CM_AR_N] = { "16:9", "2.39:1", "2.35:1", "16:9", "2.20:1", "2:1", "16:9" };
+static int cm_mlv_ai(void)
+{
+    if (cm_ogc()) return 12;
+    if (cm_mode == 1) return cm_13ai[cm_ari()];
+    if (cm_mode == 2) return cm_fr_cfg()->cp7 ? 17 : cm_p33 == 1 ? 10 : 12;
+    if (cm_mode == 3) return CM_P11.ai;
+    return -1;
+}
+/* Export (mlv_lite weak, RAW video > Aspect ratio): the REAL ratio of the Crop mood recording (= Crop mood > Aspect ratio, e.g. "1.83:1")
+ * while mlv_lite has the index Crop mood wrote (ai); 0 = Crop mood not active / native / the user changed the RAW video ratio => mlv_lite text.
+ * Display only (user 02.12.: "why not really 1.83?"). */
+static void cm_split(const char * n, char * r, char * a);
+static const char * cm_pn(int i);
+static int cm_pcur(void);
+const char * crop_mood_ar(int ai)
+{
+    static char a[12];
+    char r[8];
+    if (!is_5D3 || !cm_mode || cm_play_ovr || cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) || ai != cm_mlv_ai()) return 0;
+    cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83:1" => "1.83:1", "5.7K 2.46" => "2.46" */
+    int n = 0, c = 0;
+    while (a[n]) { if (a[n] == ':') c = 1; n++; }
+    if (!n) return 0;
+    if (!c) { a[n] = ':'; a[n + 1] = '1'; a[n + 2] = 0; }   /* "2.46" => "2.46:1" (n <= 7) */
+    return a;
+}
 static void cm_mlv_set(void)
 {
     if (cm_ogc()) {   /* 5796 => mlv_lite clamps to max_res_x (5784 / 1920); 3:2 => 5784x3856, in 1x3 (squeeze 1/3) 3841 => full height 3760 */
@@ -4052,10 +4082,8 @@ static void cm_mlv_set(void)
         return;
     }
     if (cm_mode == 1) {   /* 5.7K: full width; aspect ratio like custom mode 5.7K2.46 / crop_rec_needs_lv_refresh */
-        static const int    ai[CM_AR_N] = { 10, 5, 6, 10, 7, 8, 10 };   /* + 2.20:1 (7), 2:1 (8), UHD 16:9 (10; max_res_x 1280 from cm_13sk) */
-        static const char * as[CM_AR_N] = { "16:9", "2.39:1", "2.35:1", "16:9", "2.20:1", "2:1", "16:9" };
         cm_pick(cm_raw_res, 11, "5796");
-        cm_pick(cm_raw_ar, ai[cm_ari()], as[cm_ari()]);
+        cm_pick(cm_raw_ar, cm_13ai[cm_ari()], cm_13as[cm_ari()]);
     }
     if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2; 16:9 = 1920x1080 */
         cm_pick(cm_raw_res, 4, "1920");

@@ -560,6 +560,7 @@ extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* 
  * ~1-2.5 s, measured), 1x1 after confirming in the menu in x1 (x5 only after the menu is closed) => the RAW video resolution would update late.
  * So the menu shows the RECORDING resolution of the selected mode from crop_rec. DISPLAY only; settings, buffers and recording still use raw_info. 1 = taken from crop_rec. */
 static int menu_res(int *w, int *h) { *w = res_x; *h = res_y; return crop_mood_rec_res(w, h, raw_info.buffer ? 1 : 0); }
+extern WEAK_FUNC(ret_0) const char * crop_mood_ar(int ai);   /* crop_rec: real ratio of the Crop mood recording while it drives this index (display only) */
 extern int get_global_draw_setting(void);
 static volatile uint32_t mlvl_gd[6] = { 0 };   /* for the lvfix log: [0] should_preview queries, [1] returned 0 by the gate, [2] Framing drawn, [3] cropmarks from lvfix, [4] GD killed during REC, [5] Frozen LV skipped */
 static const int gd1_kill = 1;   /* overlays off during REC (0 = overlays stay during REC, kill_gd only from the menu) */
@@ -1466,7 +1467,8 @@ static MENU_UPDATE_FUNC(aspect_ratio_update)
     
     refresh_raw_settings(0);
 
-    {   int vw, vh; if (menu_res(&vw, &vh)) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; } }   /* no "Could not get" from the live readout of a different mode */
+    {   int vw, vh; const int cm = menu_res(&vw, &vh); const char * a = crop_mood_ar(aspect_ratio_index);   /* Crop mood writes e.g. 1:2 = max height => show the real ratio */
+        if (cm || a) { if (a) MENU_SET_VALUE("%s", a); MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; } }   /* no "Could not get" from the live readout of a different mode */
     int num = aspect_ratio_presets_num[aspect_ratio_index];
     int den = aspect_ratio_presets_den[aspect_ratio_index];
     int selected_y = calc_res_y(res_x, max_res_y, num, den, squeeze_factor);
