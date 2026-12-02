@@ -4366,10 +4366,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     if (cm_prv_none()) {   /* nothing to choose: greyed, says what the preview is (5.7K: "Full") */
         entry->max = 0; entry->choices = 0;
         MENU_SET_VALUE("%s", !cm_mode ? "-" : cm_hfrm() ? "Almost full" : "Full");   /* 45-59.94: top ~80-89 % of the frame (user 02.12.: "almost full") */
-        MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF."
-                          : cm_hfrm() ? "45-59.94 fps: the preview shows the top ~80-89 % of the frame, REC the full height."
-                          : cm_ogc() ? (cm_og_ram() ? "5.7K 1.53: whole frame from RAM." : "5.7K 1.53: Canon preview.")
-                          : cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : cm_mode == 2 ? "3x3: the whole frame is always shown (Full)." : "2K 3:2: whole frame (Full).");
+        MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF." : cm_hfrm() ? "Top ~80-89 % of the frame shown, REC full height." : "Whole frame, nothing to choose.");
         MENU_SET_ENABLED(0);
         return;
     }
@@ -5713,6 +5710,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
     return 1;
 }
 
+static int cm_hb_nd = 0;   /* HB1 restart under the intro screen: the display stays on (the intro covers LV, bs_task redraws it) */
 static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the open menu */
 {
     if (in_menu) { if (cm_change_pending()) { if (cm_rs720()) crop_rs7[1]++; else cm_lv_apply_menu(); } return; }   /* RS7: in Canon 720p HFR the menu close applies it (full restart) */
@@ -5725,10 +5723,10 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
      * here the display is turned off right on the menu close edge and back on only after the new mode settled. A black BMP
      * is not enough: clrscr in PauseLiveView and ML redraws erase it; a display that is off has nothing to redraw. */
     cm_a1_off();                                   /* a1 off before Pause/Resume */
-    display_off();
+    if (!cm_hb_nd) display_off();
     crop_lv_target = crop_preset_index;            /* lvfix switches only NOW, behind the blanked display */
     msleep(300);                                   /* the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV */
-    if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
+    if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; if (!cm_hb_nd) display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
     cm_x5_commit();
@@ -5739,7 +5737,7 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
     msleep(700);                                   /* first frames after the re-init */
     cm_exit_ov = 0;
-    display_on();                                  /* after uilock NONE (fake button) */
+    if (!cm_hb_nd) display_on();                   /* after uilock NONE (fake button) */
     info_led_off();
     lv_dirty = 0;                                  /* no zoom bounce after the restart */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
@@ -5924,34 +5922,15 @@ volatile int crop_hp_rearm = 0;   /* export (lvfix weak): number of set re-arms 
 extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loading / switch / player return */
 /* HB1 (02.12.2026): after power-on in Canon 720p HFR the LV starts before lvfix => Canon's preview of the HFR readout (stretched x1.67, LCD rect
  * 0x0 [M FX858]) until two LV inits (user: "2x trash" twice). lvfix_hp1_need says an init is needed (1 keys not seen, 2 set prepared).
- * UNDER the intro screen (FX862, user: "during the intro, so the user comes to a clean preview"; lvfix holds the intro while the need lasts,
- * bs_hp1hold): Pause/Resume right away (need 300 ms) WITHOUT blanking the display - the intro covers LV and bs_task redraws it (the intro's own
- * UNHEALTHY reinit works the same way). After the intro (e.g. intro OFF): the menu-close path cm_lv_apply(0) (display off, need 1.5 s).
- * Both = Pause/Resume with the waits (cm_hp1_wait) - never the zoom bounce in Canon 720p HFR (FX507 / FX846 froze). Only outside menu / REC /
+ * Restart = the menu-close path cm_lv_apply(0) (Pause/Resume in Canon 720p HFR with the waits incl. cm_hp1_wait; never the zoom bounce there -
+ * FX507 / FX846 froze). UNDER the intro screen (FX862, user: "during the intro, so the user comes to a clean preview"; lvfix holds the intro while
+ * the need lasts, bs_hp1hold) after 300 ms of need and without blanking the display (cm_hb_nd: the intro covers LV, bs_task redraws it - the
+ * intro's own UNHEALTHY reinit works the same way); after the intro (e.g. intro OFF) after 1.5 s with the display blanked as at a menu close. Only outside menu / REC /
  * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Lever cm_hb_on (runtime), counters crop_hb (lvdbg KRYT2 line). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1_need;
 extern WEAK_FUNC(ret_0) int lvfix_bs_over(void);   /* lvfix: the intro screen is over */
 static volatile int __attribute__((used, section(".data"))) cm_hb_on = 1;
 volatile uint32_t crop_hb[6] = { 0 };   /* [0] restarts [1] ticks with need 1 [2] ticks with need 2 [3] refused (2 per preset) [4] ms of the last restart [5] of them under the intro */
-static void cm_hb_quiet(void)   /* HB1 under the intro: the RS7 re-init of cm_lv_apply_menu (Pause/Resume + the same waits), display untouched */
-{
-    crop_lv_target = crop_preset_index;
-    for (int i = 0; i < 40 && (cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);
-    cm_x5_commit();
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { crop_rs7[6]++; return; }   /* nothing after the power switch */
-    const uint32_t zt = (uint32_t)get_ms_clock();
-    gui_uilock(UILOCK_EVERYTHING);
-    PauseLiveView();
-    ResumeLiveView();
-    int i = 0; for (; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
-    if (i == 30 && LV_PAUSED && !ml_shutdown_requested) { crop_rs7[5]++; ResumeLiveView(); for (i = 0; i < 20 && (!lv || LV_PAUSED); i++) msleep(100); }   /* safeguard: one more Resume */
-    gui_uilock(UILOCK_NONE);
-    const uint32_t d = (uint32_t)get_ms_clock() - zt;
-    crop_rs7[0]++; crop_rs7[2] = d; if (d > crop_rs7[3]) crop_rs7[3] = d; if (!lv || LV_PAUSED) crop_rs7[4]++;
-    lv_dirty = 0;
-    cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
-    crop_e1[0]++;   /* application done => the lvfix watcher re-learns */
-}
 static void cm_hb_tick(void)
 {
     static uint32_t ts = 0, tl = 0, n = 0; static int pi = -1;
@@ -5965,8 +5944,8 @@ static void cm_hb_tick(void)
     ts = 0;
     if (n >= 2u) { crop_hb[3]++; return; }
     n++; crop_hb[0]++; tl = now; crop_hb[4] = now;
-    if (intro) { crop_hb[5]++; cm_hb_quiet(); }   /* under the intro: Pause/Resume, display untouched */
-    else { cm_menu_applied = 1; cm_lv_apply(0); }   /* = closing the ML menu by hand ("2x trash") */
+    if (intro) crop_hb[5]++;
+    cm_hb_nd = intro; cm_menu_applied = 1; cm_lv_apply(0); cm_hb_nd = 0;   /* = closing the ML menu by hand ("2x trash"); under the intro without blanking the display */
 }
 static void cm_hp_rearm_tick(void)
 {

@@ -7660,16 +7660,14 @@ static int bs_oghold(uint32_t now)
 /* HB1 (02.12.2026, user: "do the reinit during the intro, so the user comes to a clean preview"): starting in Canon 720p HFR the HP1 preview needs
  * 1-2 LV inits, which crop_rec (cm_hb_tick) does UNDER the intro (Pause/Resume, the intro is drawn by bs_task) => hold the intro while
  * lvfix_hp1_need says an init is still needed; cap BS_OG_CAP from the hold start (like 5.8K), total intro cap 15 s unchanged.
- * bs_hpw = extra hold in ms (bit 31 = ended by the cap). */
-static volatile uint32_t bs_hpw = 0; static uint32_t bs_hpt = 0;
+ * The hold shows as a later intro end (CL6 INTRO line in BOOTFIX). */
+static uint32_t bs_hpt = 0;
 static int bs_hp1hold(uint32_t now)
 {
-    if (!lvfix_hp1_need) { if (bs_hpt) { bs_hpw = now - bs_hpt; bs_hpt = 0; } return 0; }
+    if (!lvfix_hp1_need) { bs_hpt = 0; return 0; }
     if (!bs_hpt) bs_hpt = now | 1u;
-    if ((int32_t)(now - bs_hpt) >= (int32_t)BS_OG_CAP) { bs_hpw = (now - bs_hpt) | 0x80000000u; bs_hpt = 0; return 0; }
-    return 1;
+    return (int32_t)(now - bs_hpt) < (int32_t)BS_OG_CAP;
 }
-uint32_t lvfix_bs_hpw(void) { return bs_hpw; }   /* export (lvdbg weak): HB1 intro hold */
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
