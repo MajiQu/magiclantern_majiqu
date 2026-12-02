@@ -4365,7 +4365,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
 {
     if (cm_prv_none()) {   /* nothing to choose: greyed, says what the preview is (5.7K: "Full") */
         entry->max = 0; entry->choices = 0;
-        MENU_SET_VALUE("%s", cm_mode ? "Full" : "-");
+        MENU_SET_VALUE("%s", !cm_mode ? "-" : cm_hfrm() ? "Almost full" : "Full");   /* 45-59.94: top ~80-89 % of the frame (user 02.12.: "almost full") */
         MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF."
                           : cm_hfrm() ? "45-59.94 fps: the preview shows the top ~80-89 % of the frame, REC the full height."
                           : cm_ogc() ? (cm_og_ram() ? "5.7K 1.53: whole frame from RAM." : "5.7K 1.53: Canon preview.")
