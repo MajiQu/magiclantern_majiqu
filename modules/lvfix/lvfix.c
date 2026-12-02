@@ -7408,6 +7408,10 @@ void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(ui
  * during the boot screen + our events (reinit, redraw by the watchdog, bmp_on by the watchdog, lv change). Written to BOOTFIX.TXT at the end. */
 #define BE_N 96
 static uint16_t be_t[BE_N]; static uint8_t be_k[BE_N]; static volatile uint32_t be_n = 0;
+/* BE2 (02.12.2026 noc, user FX864: „pri startu 720p blikne behem intra ML overlay“ = smazani nasi vrstvy pri Resume HB1 + 2x o 1,2–1,4 s pozdeji; clrscr / FB enable /
+ * NotifyBox jsou pod intrem NOP a BS1 drzi redraw jadra ⇒ pisatel neznamy). Pasivne: pri kazdem „nase_prekresleni“ cas (x10 ms) | maska bodu kontroly, ktere
+ * nejsou cerne (8 bodu bs_task) | barva 1. takoveho bodu (index palety: Canon GUI vs. ML). Jen zapis do RAM pod intrem; vypisuje kit (BOOTFIX, radek BOOT SCREEN). */
+volatile uint32_t lvfix_bepx[8] = { 0 };   /* [0] pocet, [1..7] prvnich 7: t10 << 16 | maska << 8 | barva */
 static void be_add(int k) { if (!bs_active) return; uint32_t i = be_n++; if (i < BE_N) { be_t[i] = (uint16_t)(((uint32_t)get_ms_clock()) / 10u); be_k[i] = (uint8_t)k; } }
 static void be_h0(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(0); }
 static void be_h1(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(1); }
@@ -7616,12 +7620,13 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); }
         boot_screen_keep();   /* Canon overwrote the palette => cover black again (counter boot_screen_reiso) */
-        int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
+        int bad = 0, bcol = 0; for (int k = 0; k < 8; k++) { const int c = bmp_getpixel(px[k][0], px[k][1]); if (c != COLOR_BLACK) { if (!bad) bcol = c; bad |= 1 << k; } }   /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
         if (!bad && bs_hd() && (bmp_getpixel(-100, 240) != COLOR_BLACK || bmp_getpixel(820, 240) != COLOR_BLACK)) bad = 1;   /* HDMI detected later / borders overwritten */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* plain black without text */
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (ia_cand && lv && !fx_pwr_ev) ia_on = 1; }   /* INTRO: phase 2 => redraw everything */
-        if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; }   /* only when needed (not every 500 ms) */
+        if (bad || !lt) { if (bad) { be_add(7); if (bs_active) { const uint32_t i = lvfix_bepx[0]++; if (i < 7u) lvfix_bepx[1u + i] = (((now / 10u) & 0xFFFFu) << 16) | (((uint32_t)bad & 0xFFu) << 8) | ((uint32_t)bcol & 0xFFu); } }   /* BE2 */
+            bs_draw(now); lt = now; }   /* only when needed (not every 500 ms) */
         else {   /* text only (spinner) */
             ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u));   /* spinner + LED blink */
         }

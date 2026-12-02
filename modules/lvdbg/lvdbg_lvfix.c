@@ -1758,12 +1758,17 @@ static int kg_text(char *b, int n)   /* do KONFIG radku */
     for (int i = 0; i < KG_N && r < n - 24; i++) if (kg_ret[i] != 0) r += snprintf(b + r, n - r, " %s:%d", kg_nm[i], kg_ret[i]);
     return r;
 }
+extern volatile uint32_t __attribute__((weak)) lvfix_bepx[8];   /* BE2 (lvfix bs_task) */
 #define b ks_be_dump_b   /* [3072] ve sdilenem scratch (KS1) */
 static void be_dump(void)
 {
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     /* b[3072]: KS1 */ int n = snprintf(b, sizeof(b), "=== BOOT SCREEN udalosti (cas x10 ms od zapnuti), hacky %d %d %d %d %d %d nop %d %d %d, celkem %d:", be_ret[0], be_ret[1], be_ret[2], be_ret[3], be_ret[4], be_ret[5], be_nop_ret[0], be_nop_ret[1], be_nop_ret[2], (int)be_n);
     for (uint32_t i = 0; i < be_n && i < BE_N && n < (int)sizeof(b) - 40; i++) n += snprintf(b + n, sizeof(b) - n, " %d:%s", (int)be_t[i], be_name[be_k[i]]);
+    if (&lvfix_bepx[0]) {   /* BE2 (02.12.): smazani nasi vrstvy pod intrem — cas x10 ms, maska necernych bodu kontroly (b0..b7 = rohy LH PH LD PD, stred nahore / dole, vlevo / vpravo), barva */
+        n += snprintf(b + n, sizeof(b) - n, " | BE2 smazani vrstvy %d:", (int)lvfix_bepx[0]);
+        for (uint32_t i = 0; i < lvfix_bepx[0] && i < 7u && n < (int)sizeof(b) - 40; i++) { const uint32_t w = lvfix_bepx[1u + i];
+            n += snprintf(b + n, sizeof(b) - n, " %d maska %x barva %d", (int)(w >> 16), (int)((w >> 8) & 0xFFu), (int)(w & 0xFFu)); } }
     n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 #undef b
