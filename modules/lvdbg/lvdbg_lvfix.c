@@ -3490,7 +3490,8 @@ static void ky_flush_k(void)   /* kit: zapis radku posledni epizody z tiku */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ky_lb, (size_t)ky_ln); FIO_CloseFile(f); }
     ky_ln = 0;
 }
-extern volatile uint32_t __attribute__((weak)) crop_hb[5], lvfix_hp1_need, lvfix_hp1[48];   /* HB1 (crop_rec auto restart HP1 po zapnuti v 720p HFR) */
+extern volatile uint32_t __attribute__((weak)) crop_hb[6], lvfix_hp1_need, lvfix_hp1[48];   /* HB1 (crop_rec auto restart HP1 po zapnuti v 720p HFR) */
+extern uint32_t __attribute__((weak)) lvfix_bs_hpw(void);   /* HB1: drzeni intra (ms, bit 31 = strop) */
 static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (bez FIO, i v uloze lvplay pri ustupu); zapise ky_flush z tiku */
 {
     if (ky_ln) ky_llost++;
@@ -3502,9 +3503,9 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
     int m = n > (int)sizeof(ky_lb) - 2 ? (int)sizeof(ky_lb) - 2 : n;
     if (m > 0 && b[m - 1] == '\n') m--;   /* HB1 pripojit na tentyz radek */
     if (&crop_hb[0] && &lvfix_hp1[0])
-        m += snprintf(b + m, sizeof(ky_lb) - m, " | HB1 auto restart %d (need1 %d need2 %d odmit %d posl t %d) need %d | HP1 klic init %d/%d aplik %d vyp %d\n",
-                      (int)crop_hb[0], (int)crop_hb[1], (int)crop_hb[2], (int)crop_hb[3], (int)crop_hb[4], (int)lvfix_hp1_need,
-                      (int)lvfix_hp1[0], (int)lvfix_hp1[2], (int)lvfix_hp1[13], (int)lvfix_hp1[14]);   /* 10 konverzi = 10 argumentu */
+        m += snprintf(b + m, sizeof(ky_lb) - m, " | HB1 auto restart %d (pod intrem %d, need1 %d need2 %d odmit %d posl t %d) need %d intro drzeno %x | HP1 klic init %d/%d aplik %d vyp %d\n",
+                      (int)crop_hb[0], (int)crop_hb[5], (int)crop_hb[1], (int)crop_hb[2], (int)crop_hb[3], (int)crop_hb[4], (int)lvfix_hp1_need,
+                      &lvfix_bs_hpw ? (unsigned)lvfix_bs_hpw() : 0u, (int)lvfix_hp1[0], (int)lvfix_hp1[2], (int)lvfix_hp1[13], (int)lvfix_hp1[14]);   /* 12 konverzi = 12 argumentu */
     else m += snprintf(b + m, sizeof(ky_lb) - m, "\n");
     ky_ln = m > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : m;
 }
