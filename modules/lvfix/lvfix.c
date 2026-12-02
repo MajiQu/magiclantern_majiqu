@@ -3804,7 +3804,29 @@ static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the su
 static uint32_t hp1_sv[5];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C / +0x34 */
 static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
                                                               * where rq may skip rov_hook_b) => hp1_off restores them [M FX799: 0x03C60207 stayed in 48 fps] */
-static void hp1_rov(uint32_t *regs);
+static uint32_t hp1_rov(uint32_t *regs);
+/* HP1F (02.12.2026, runtime lever lvfix_hp1fast, .data, default 0 = every list scanned as before; memory research_2026_12_02_hfr_cista_oprava): hp1_rov
+ * scans EVERY list Canon writes (12 / frame in 720p, <= 256 pairs each) although the keys come only at init (FX839 [M]: lists with a key 10 per session,
+ * in place 4, ROM copies 6) - 51 us per frame inside the Canon ReadOutDone handler (STOP -> START) in HP1 B [M FX840 R59B], where the slurp phase vs
+ * T_d decides the LCD develop. With the lever: the full scan (= hp1_rov, unchanged) runs during a window of HP1F_WIN calls after every init event
+ * (SSLT / slot key, HP1 armed again, lever switched on) and for every list address not seen yet; a list seen without a key returns at once; an
+ * in-place list checks only its learned pair indices (same rewrite rule, same counters); ROM lists with a key are copied as before (never "known").
+ * Canary: 12 calls in every 1024 take the full path; a key found in a list the fast path would skip is counted (miss, prediction 0) and handled as
+ * before. WHAT is written does not change - only when a list is tested. The same lever turns on the engio prefilter in Canon 720p HFR LV (h7f_filt:
+ * Canon's EngDrvOut outside the LVF1 set and the HP1 keys return before hp1_eng / engio_hook_b, which in 720p LV without the player only sync the mode).
+ * lvfix_hp1f[16] (lvtest declares the same size): [0] window calls left at the last armed call [1] armed rov calls (lever 1) [2] fast returns
+ * (known list, no key) [3] in-place index checks [4] full scans (window / unknown / not learned / canary) [5] windows opened [6] canary scans
+ * [7] canary misses [8] values rewritten by the index check [9] known lists now [10] known table full [11] 720p frames with the engio prefilter
+ * [12] engio calls filtered [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5 tracking / kit tap) [15] passed: HP1 keys */
+#define HP1F_WIN 2048u   /* full-scan calls after an init event (~170 frames at 12 lists / frame) */
+#define HP1F_KN  16u     /* list addresses seen without a key */
+volatile int __attribute__((used, section(".data"))) lvfix_hp1fast = 0;
+volatile uint32_t lvfix_hp1f[16];
+static uint32_t hp1f_kl[HP1F_KN], hp1f_kn = 0, hp1f_win = 0, hp1f_cn = 0, hp1f_a0 = 0;
+static uint16_t hp1f_ik[4][4]; static uint8_t hp1f_in[4];   /* learned pair indices per hp1_ipl slot: count 1..4, 0 = not learned, 5 = scan fully */
+static volatile uint32_t h7f_act = 0;   /* engio prefilter in this 720p frame (decided at the 720p STOP) */
+static void hp1f_rov(uint32_t *regs);
+static void h7f_upd(void);
 static inline int hp1_arm(void) { return lvfix_hp1_on && hp1_cur && lvfix_hp1_te2 == hp1_tok(hp1_cur) && hp1_kseen == 3u && !hp1_dis; }
 static inline int hp1_live(void) { return hp1_cur && (uint32_t)shamem_read(0xC0F06804u) == hp1_cur->r6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [M FX795]) */
 static inline int hp1_mode(void) { return hp1_tset() != 0; }   /* init hooks: any 720p HFR preset with a set (order vs the 6804 commit not measured) */
@@ -4026,9 +4048,15 @@ static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R5994: rov_hook_b
         c[4] = (uint32_t)get_us_clock() - r59_ts; c[5]++;
     }
 }
+static inline void hp1_rov_d(uint32_t *regs) { if (lvfix_hp1fast) hp1f_rov(regs); else { hp1f_a0 = 0; hp1_rov(regs); } }   /* HP1F lever: fast path / full scan */
 static void __attribute__((noinline)) r59_hp1(uint32_t *regs)   /* R59B timing frame: hp1_rov timed between the 720p STOP and START (HP1 arm B) */
 {
-    const uint32_t t = R59_US(); hp1_rov(regs); r59_hp += (R59_US() - t) & 0xFFFFFu;
+    const uint32_t t = R59_US(); hp1_rov_d(regs); r59_hp += (R59_US() - t) & 0xFFFFFu;
+}
+static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
+{
+    if (lvfix_r59_on) r59_rov(a);   /* R5994 (diagnostics): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
+    if (a == FH_STOP) h7f_upd();   /* HP1F: engio prefilter decision for this frame */
 }
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -4037,7 +4065,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
-    if (lvfix_r59_on && video_mode_resolution == 1) r59_rov(regs[0]);   /* R5994 (diagnostics): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
+    if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R5994 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
@@ -4059,7 +4087,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
     if (e2_arm || e3_left || e3_route) { if (A1F() && e3_done >= 4u) a1f_e12skip++; else e12_list((uint32_t *)regs[0]); }
     }
-    if (lvfix_hp1_on) { if (r59_tf) r59_hp1(regs); else hp1_rov(regs); }   /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame); R59B timing frame STOP->START */
+    if (lvfix_hp1_on) { if (r59_tf) r59_hp1(regs); else hp1_rov_d(regs); }   /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame); R59B timing frame STOP->START */
     if (!lvfix_on) return;   /* LV fix menu switch */
     rov_fast(regs); return;
 }
@@ -4363,23 +4391,24 @@ static inline uint32_t hp1_rmap(uint32_t r, uint32_t v)   /* pair list registers
     if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == 0x02B30207u ? ((hp1_p84() << 16) | 0x0207u) : v;
     return v;
 }
-static void __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (lever on): substitute in place (RAM list) or in a copy (ROM list) */
+static uint32_t __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (lever on): substitute in place (RAM list) or in a copy (ROM list); 1 = key in the list */
 {
     uint32_t *b = (uint32_t *)regs[0];
-    if (!b || ((uint32_t)b & 3u) || !hp1_arm()) return;
+    if (!b || ((uint32_t)b & 3u) || !hp1_arm()) return 0;
     uint32_t q = 0, hit = 0;
     for (; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) if (hp1_rmap(b[2u * q], b[2u * q + 1u]) != b[2u * q + 1u]) hit = 1u;
-    if (!hit || !hp1_live()) return;
+    if (!hit || !hp1_live()) return hit;
     lvfix_hp1[5]++;
     if ((uint32_t)b >= 0xF0000000u) {   /* ROM list cannot be rewritten => copy (like dec_sup) */
-        if (q >= 256u) { lvfix_hp1[7]++; return; }
+        if (q >= 256u) { lvfix_hp1[7]++; return 1; }
         for (uint32_t k = 0; k < q; k++) { hp1_cp[2u * k] = b[2u * k]; hp1_cp[2u * k + 1u] = hp1_rmap(b[2u * k], b[2u * k + 1u]); }
         hp1_cp[2u * q] = 0xFFFFFFFFu; hp1_cp[2u * q + 1u] = 0u; regs[0] = (uint32_t)hp1_cp; lvfix_hp1[8]++;
-        return;
+        return 1;
     }
     uint32_t i = 0; for (; i < hp1_ipn && hp1_ipl[i] != b; i++) ;
-    if (i == hp1_ipn) { if (hp1_ipn < 4u) hp1_ipl[hp1_ipn++] = b; else { lvfix_hp1[25]++; return; } }   /* no return path => no rewrite */
+    if (i == hp1_ipn) { if (hp1_ipn < 4u) hp1_ipl[hp1_ipn++] = b; else { lvfix_hp1[25]++; return 1; } }   /* no return path => no rewrite */
     for (uint32_t k = 0; k < q; k++) { const uint32_t n = hp1_rmap(b[2u * k], b[2u * k + 1u]); if (n != b[2u * k + 1u]) { b[2u * k + 1u] = n; lvfix_hp1[6]++; } }
+    return 1;
 }
 static inline uint32_t hp1_rnat(uint32_t r, uint32_t v)   /* inverse of hp1_rmap (only our exact values) */
 {
@@ -4393,7 +4422,68 @@ static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to nati
         uint32_t *b = hp1_ipl[i];
         for (uint32_t q = 0; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) { const uint32_t n = hp1_rnat(b[2u * q], b[2u * q + 1u]); if (n != b[2u * q + 1u]) { b[2u * q + 1u] = n; lvfix_hp1[24]++; } }
     }
-    hp1_ipn = 0;
+    hp1_ipn = 0; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;   /* HP1F: nothing learned survives a set change */
+}
+static void hp1f_open(void)   /* HP1F: init event => full scanning window, forget the known lists and the learned indices */
+{
+    hp1f_win = HP1F_WIN; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;
+    lvfix_hp1f[5]++; lvfix_hp1f[9] = 0;
+}
+static void hp1f_learn(const uint32_t *b, uint32_t i)   /* in-place list: pair indices holding a key (native or our value); none / > 4 => scan fully */
+{
+    uint32_t m = 0;
+    for (uint32_t q = 0; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) {
+        const uint32_t r = b[2u * q], v = b[2u * q + 1u];
+        if (hp1_rmap(r, v) == v && hp1_rnat(r, v) == v) continue;
+        if (m < 4u) hp1f_ik[i][m] = (uint16_t)q;
+        m++;
+    }
+    hp1f_in[i] = (uint8_t)((m && m <= 4u) ? m : 5u);
+}
+static void hp1f_full(uint32_t *regs, uint32_t a)   /* full scan (= hp1_rov) + bookkeeping: learn an in-place list, remember a list without a key */
+{
+    lvfix_hp1f[4]++;
+    const uint32_t hit = hp1_rov(regs);
+    for (uint32_t i = 0; i < hp1_ipn; i++) if ((uint32_t)hp1_ipl[i] == a) { if (!hp1f_in[i]) hp1f_learn((const uint32_t *)a, i); return; }
+    if (hit) return;
+    for (uint32_t k = 0; k < hp1f_kn; k++) if (hp1f_kl[k] == a) return;
+    if (hp1f_kn < HP1F_KN) { hp1f_kl[hp1f_kn++] = a; lvfix_hp1f[9] = hp1f_kn; } else lvfix_hp1f[10]++;
+}
+static void hp1f_ipchk(uint32_t *b, uint32_t i)   /* in-place list: only the learned indices (hp1_rov rule: native key => the set's value, only while live) */
+{
+    uint32_t w = 0;
+    lvfix_hp1f[3]++;
+    for (uint32_t j = 0; j < hp1f_in[i]; j++) {
+        const uint32_t k = hp1f_ik[i][j], v = b[2u * k + 1u], n = hp1_rmap(b[2u * k], v);
+        if (n == v) continue;
+        if (!hp1_live()) return;
+        b[2u * k + 1u] = n; lvfix_hp1[6]++; lvfix_hp1f[8]++; w = 1u;
+    }
+    if (w) lvfix_hp1[5]++;
+}
+static void __attribute__((noinline)) hp1f_rov(uint32_t *regs)   /* rov_hook_b with lvfix_hp1fast: O(1) for the lists of a running frame */
+{
+    const uint32_t a = regs[0];
+    if (!a || (a & 3u) || !hp1_arm()) { hp1f_a0 = 0; return; }
+    volatile uint32_t *const c = lvfix_hp1f;
+    c[1]++;
+    if (!hp1f_a0) { hp1f_a0 = 1u; hp1f_open(); }   /* armed again (set latched / keys seen) or the lever just switched on */
+    c[0] = hp1f_win;
+    if (hp1f_win) { hp1f_win--; hp1f_full(regs, a); return; }
+    const int cy = (++hp1f_cn & 1023u) < 12u;   /* canary: one frame of full scans every ~85 frames */
+    for (uint32_t i = 0; i < hp1_ipn; i++) if ((uint32_t)hp1_ipl[i] == a) {
+        if (cy) { c[6]++; hp1f_in[i] = 0; hp1f_full(regs, a); }   /* relearn */
+        else if (!hp1f_in[i] || hp1f_in[i] > 4u) hp1f_full(regs, a);
+        else hp1f_ipchk((uint32_t *)a, i);
+        return;
+    }
+    for (uint32_t k = 0; k < hp1f_kn; k++) if (hp1f_kl[k] == a) {
+        if (!cy) { c[2]++; return; }
+        c[6]++;
+        if (hp1_rov(regs)) { c[7]++; hp1f_kl[k] = hp1f_kl[--hp1f_kn]; c[9] = hp1f_kn; }   /* key in a "known" list = miss (handled as before) */
+        return;
+    }
+    hp1f_full(regs, a);   /* list not seen yet */
 }
 static inline uint32_t hp1_emap(uint32_t r, uint32_t v)   /* _EngDrvOut registers (x1 entry) */
 {
@@ -4421,6 +4511,7 @@ static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b 
     const volatile uint32_t *p = (const volatile uint32_t *)a;
     if (p[0] != 6u || p[0x1Cu / 4u] != 656u) return;   /* key: native 720p descriptor (ROM 0xFF967D5C: +00 6, +1C 656) */
     hp1_kseen |= 1u; lvfix_hp1[0]++;
+    if (lvfix_hp1fast) hp1f_open();   /* HP1F: init => full scanning window */
     if (!hp1_arm() || !hp1_pre()) return;   /* 59.94: native SSLT */
     for (uint32_t k = 0; k < 0x11Cu / 4u; k++) hp1_sh[k] = p[k];
     hp1_sh[0x1Cu / 4u] = hp1_s();
@@ -4453,6 +4544,7 @@ static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (i
     const int key = (uint32_t)MEM(d + 0x144u) == 720u && (uint32_t)MEM(d + 0x164u) == 720u && (uint32_t)MEM(d + 0x188u) == 650u;   /* native slot 2 (= ROM k2 [M FX792 HP1R]) */
     if (!key || !hp1_mode()) { hp1_f2(0); return; }
     hp1_kseen |= 2u; lvfix_hp1[2]++;
+    if (lvfix_hp1fast) hp1f_open();   /* HP1F: init => full scanning window */
     if (!hp1_arm() || !hp1_pre() || !hp1_f2(1)) { hp1_f2(0); return; }   /* slot V C only together with FACE2; 59.94: slot + FACE native */
     MEM(d + 0x144u) = hp1_c(); MEM(d + 0x164u) = hp1_c(); MEM(d + 0x188u) = hp1_s() - 6u;
     for (uint32_t i = 0, r = hp1_s(); i < 5u; i++, r >>= 1) MEM(d + 0x44u + i * 0x34u) = r << 16;   /* pyramid V, lo16 0 (ROM k2 656 >> i) */
@@ -6917,6 +7009,10 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     r += snprintf(b + r, n - r, " | src BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d ref %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | HP1F fast path lever %d: armed calls %d fast %d index %d full %d windows %d canary %d miss %d | engio prefilter frames %d filtered %d",
+                  (int)lvfix_hp1fast, (int)lvfix_hp1f[1], (int)lvfix_hp1f[2], (int)lvfix_hp1f[3], (int)lvfix_hp1f[4], (int)lvfix_hp1f[5], (int)lvfix_hp1f[6], (int)lvfix_hp1f[7],
+                  (int)lvfix_hp1f[11], (int)lvfix_hp1f[12]);   /* 10 conversions = 10 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R5994 diag switch %d: STOP %d slurp %d START %d dt %d..%d timing frames %d",
                   (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[5], (int)lvfix_r59[8], (int)lvfix_r59[9], (int)lvfix_r59[20]);   /* 7 conversions = 7 arguments */
@@ -10341,6 +10437,22 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
     lvfix_lvf1[2]++;
     lvf1_act = 1u; lvfix_lvf1[1] = 1u; lvfix_lvf1[3]++;
 }
+static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls; RAM only */
+{
+    if (!lvfix_hp1fast || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || !hfr720()) { h7f_act = 0; return; }
+    h7f_act = 1u; lvfix_hp1f[11]++;
+}
+static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut (Canon 720p HFR LV, lever on); live state RAM only, like lvf1_filt */
+{
+    if (RECORDING) { h7f_act = 0; return 0; }
+    if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio) { h7f_act = 0; lvfix_hp1f[14]++; return 0; }
+    switch (regs[0]) {
+    case 0xC0F42000u: case 0xC0F380F0u: case 0xC0F383D4u: case 0xC0F383DCu: lvfix_hp1f[13]++; return 0;   /* the LVF1 set (e2_hook / x5 window registers) */
+    case 0xC0F2E02Cu: case 0xC0F38024u: case 0xC0F2E03Cu: case 0xC0F38070u: case 0xC0F42014u: case 0xC0F4204Cu: case 0xC0F38080u: case 0xC0F38094u:
+        lvfix_hp1f[15]++; return 0;   /* HP1 keys (hp1_emap): always reach hp1_eng */
+    }
+    lvfix_hp1f[12]++; return 1;
+}
 static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut; live state RAM only - REC / arming / mode change between STOPs => act 0 until the next STOP */
 {
     if (RECORDING) { lvf1_act = 0; return 0; }
@@ -10363,6 +10475,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
 static inline void engio_lv(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio_hook after the REC returns */
 {
     if (lvf1_act && lvf1_filt(regs)) return;   /* prefilter outside REC in 3x3 40p - only AFTER the REC returns (REC path unchanged); body noinline (keeps the REC path registers) */
+    if (h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (lever lvfix_hp1fast) */
     if (x5d_trk) x5d_poll();   /* x5 tracking poll */
     uint32_t xa;
     if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_wm) >= 3270u && xa <= 3273u

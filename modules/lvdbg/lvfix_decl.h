@@ -284,6 +284,8 @@ typedef struct { uint8_t idx; uint32_t r6804; uint16_t s, c, lcd, f2d, f2n; } hp
 #define HP1_VD     80u
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
+#define HP1F_WIN 2048u   /* full-scan calls after an init event (~170 frames at 12 lists / frame) */
+#define HP1F_KN  16u     /* list addresses seen without a key */
 #define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */
 #define FH_NMAX  1028u                /* buffer rows = max 08184 + 1 of hp1_sets (45 fps 1027); fh_build refuses a larger set */
 #define FH_DESC  0x00032F5Cu          /* V descriptor (RAM, data image ROM 0xFFA2371C) */
