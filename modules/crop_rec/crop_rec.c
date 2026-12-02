@@ -3986,35 +3986,20 @@ static const char * cm_ar11(void)
 #define CM_UI_N 5
 static const int cm_ui2m[CM_UI_N] = { 0, 3, 1, 2, 2 };
 static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? (cm_fr_hfr(cm_hfr) ? 4 : 3) : 0; }
-/* Modes offered by the Canon movie mode (user 02.12.2026): 3x3 HFR only in Canon 1280x720 50/60, the other modes only in Canon 1920x1080,
- * OFF always. The same index x serves the Crop mood modes and the Crop presets categories (0 OFF, 1-3 = 1080p, 4 = HFR). Only offered
- * entries are in the pick box / SET cycle (the core cannot grey a single row). A stored mode that does not fit (Canon mode changed later)
- * stays stored and runs native (cm_sync: cm_fps_off / cm_hfr_off / cm_fr_720) until the Canon mode fits again; meanwhile its lines are
- * greyed with what to set in the Canon menu and their values are locked. */
+/* Mode vs Canon movie mode (user 02.12.2026): 3x3 HFR runs only in Canon 1280x720 50/60, the other modes only in Canon 1920x1080, OFF always.
+ * The same index x serves the Crop mood modes and the Crop presets categories (0 OFF, 1-3 = 1080p, 4 = HFR). All modes stay in the pick box /
+ * SET cycle (user 02.12. evening: "show them, greyed when chosen"); a chosen mode that does not fit stays stored and runs native (cm_sync:
+ * cm_fps_off / cm_hfr_off / cm_fr_720) until the Canon mode fits; meanwhile its lines are greyed with what to set in the Canon menu
+ * (cm_main_update) and the submenu values are locked (cm_bad_lock). */
 static int cm_okx(int x) { return !x || (x == 4 ? is_720p() && (video_mode_fps == 50 || video_mode_fps == 60) : is_1080p()); }
 static int cm_ui_bad(void) { return !cm_okx(cm_m2ui(cm_mode)); }   /* the stored mode does not fit the Canon movie mode */
 static const char * cm_ui_txt(void) { return cm_m2ui(cm_mode) == 4 ? CM_TXT_720 : CM_TXT_1080; }
-static int cm_nextx(int x, int d)   /* next offered entry in menu order (wraps); an entry that does not fit counts as OFF (= the pick box row shown) */
-{
-    if (!cm_okx(x)) x = 0;
-    for (int i = 0; i < CM_UI_N; i++) { x = (x + (d < 0 ? CM_UI_N - 1 : 1)) % CM_UI_N; if (cm_okx(x)) return x; }
-    return 0;
-}
-static int cm_oli = 0;   /* Crop mood line (both styles): row of the current entry in the offered list */
-static const char * cm_och[CM_UI_N] = { "OFF", "1x1", "1x3", "3x3", "3x3 HFR" };   /* offered rows (cm_olist) */
-static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int * var);
-static void cm_olist(struct menu_entry * e, struct menu_display_info * info, const char * const * nm, int x)   /* pick box of the line = offered entries; x = current */
-{
-    int n = 0;
-    if (!cm_okx(x)) x = 0;
-    for (int i = 0; i < CM_UI_N; i++) if (cm_okx(i)) { if (i == x) cm_oli = n; cm_och[n++] = nm[i]; }
-    e->choices = cm_och; e->max = n - 1;
-    cm_pick2(e, info, &cm_oli);   /* 2 rows (720p: OFF / 3x3 HFR) = list too */
-}
+static int cm_nextx(int x, int d) { return (x + (d < 0 ? CM_UI_N - 1 : 1)) % CM_UI_N; }   /* next entry in menu order (wraps); all modes / categories */
+static int cm_mode_ui = 0;   /* Crop mood line (Crop mood style): index in menu order (RAM only) = the pick box row */
 static MENU_SELECT_FUNC(cm_mode_select)
 {
-    const int p = cm_nextx(cm_m2ui(cm_mode), delta);   /* scrolls in menu order over the offered modes */
-    cm_mode = cm_ui2m[p];
+    const int p = cm_nextx(cm_m2ui(cm_mode), delta);   /* scrolls in menu order */
+    cm_mode = cm_ui2m[p]; cm_mode_ui = p;
     if (cm_mode == 2) cm_33fam(p == 4);   /* 3x3 <-> 3x3 HFR: the family's last Frame rate */
     cm_sync();
     cm_mlv_set();
@@ -4044,12 +4029,16 @@ static void cm_pick(struct menu_entry * e, int idx, const char * val)
  * raw_info = x1 readout (~1920 width) and mlv_lite would show that. Dimensions = preset table (CM_P11 w x h = mlv_lite recording,
  * measured 4096x1510 / 3520x1472 / 3264x1836). DISPLAY only; mlv_lite still computes recording and buffers from raw_info
  * (REC only outside the menu, after x5). 5.8K / 5.7K 1.53: the RAW buffer appears only later => table only without a RAW buffer
- * (raw_ok 0). 1x3 / 3x3 are applied in the menu in x1 => live raw_info is valid. */
+ * (raw_ok 0). 1x3 / 3x3 / 3x3 HFR: live raw_info once applied; while the choice still waits (cm_change_pending: browsing, SET not yet
+ * done, Canon 720p HFR applies only when the menu closes = RS7) the table of the chosen mode (crop_mood_rec_dims; 0 = native / OFF => live). */
+static int cm_change_pending(void);
+static int crop_mood_rec_dims(int *w, int *h);
 int crop_mood_rec_res(int *w, int *h, int raw_ok)
 {
     const int k = cm_ogc();
     if (k) { if (raw_ok) return 0; *w = cm_ogt[k].w; *h = cm_ogt[k].h; return 1; }
-    if (!is_5D3 || cm_mode != 3 || cm_play_ovr) return 0;
+    if (!is_5D3 || cm_play_ovr) return 0;
+    if (cm_mode != 3) return (cm_mode == 1 || cm_mode == 2) && !cm_ui_bad() && cm_change_pending() && crop_mood_rec_dims(w, h);   /* not fitting the Canon mode = native => live */
     const int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     if (lv && lv_dispsize == 5 && active == CROP_PRESET_MENU && !cm_x5_pend()) return 0;   /* x5 with the chosen set / crop => live raw_info = recording */
     *w = CM_P11.w; *h = CM_P11.h;
@@ -4188,7 +4177,6 @@ static void cm_vis_sync(void)   /* Preview only where it has more options (1x1 3
     if (p) p->shidden = cm_ogc() ? cm_ogc() != 1 : !(cm_mode == 1 || cm_mode == 2 || (cm_mode == 3 && (CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641)));   /* + 1x3 / 3x3 (shows "Full", so the user sees which preview is used) */   /* + 3.5K (Centre / Fast / Fast no H) */   /* + 2K (Full / 1:1) */   /* 5.8K Full / Centre, 5.7K 1.53 single option */
 }
 /* Crop mood menu texts for 5.8K / 5.7K 1.53 (shared main line, Resolution, Aspect ratio) */
-static int cm_change_pending(void);
 static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || cm_og_ext_ok()); }   /* 5.8K and 5.7K 1.53 preview from RAM (LCD; HDMI 1080 with HDOG) */
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
@@ -4206,6 +4194,7 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
+    cm_mode_ui = cm_m2ui(cm_mode);
     cm_vis_sync();   /* also in OFF (an early return before hiding left both "Preset" items visible) */
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }
@@ -4251,13 +4240,6 @@ static MENU_UPDATE_FUNC(cm_main_update)
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* zoom x1 / 1080p warnings like Presets */
-}
-static const char * const cm_mnm[CM_UI_N] = { "OFF", "1x1", "1x3", "3x3", "3x3 HFR" };
-static MENU_UPDATE_FUNC(cm_mode_update)   /* Crop mood line (Crop mood style): offered modes; a stored mode that does not fit is greyed by cm_main_update
-                                           * (CM_TXT_720 / CM_TXT_1080 / Canon 1080p 23.976) */
-{
-    cm_olist(entry, info, cm_mnm, cm_m2ui(cm_mode));
-    cm_main_update(entry, info);
 }
 static void cm_pset(int i)   /* preset i of the mode => stored keys + crop_rec/mlv_lite (like the former Preset) */
 {
@@ -4435,7 +4417,6 @@ static MENU_UPDATE_FUNC(cm_fr_update)
  * (priv &cm_fps, max 0). Everything runs in Canon 1080p 23.976 => labels fixed from the table, another Canon mode = warning. */
 static int cm_ui_fps = 0;
 static const char * cm_fpsch[CM_FR_N];   /* filled by cm_fps_update from cm_frt[].lbl */
-static int cm_change_pending(void);
 /* Frame rate in 1x3 / 1x1 = list 23.976 / 25 (2 choices => cm_pick2); a preset without 25p = single choice 23.976.
  * Kept separate from the 3x3 table (a row "25" with cm_25p_ok(cm_mode) would also work) so the branches do not overlap. */
 static int cm_ui_25 = 0;
@@ -4861,7 +4842,6 @@ static MENU_UPDATE_FUNC(cm_ps_main_update)   /* Crop mood line in Crop presets: 
     cm_main_update(entry, info);
     const int k = cm_ps_cur();
     cm_cat_ui = k < 0 ? 0 : cm_ps[k].cat;
-    cm_olist(entry, info, cm_catn, cm_cat_ui);   /* offered categories (HFR only in Canon 720p 50/60, the others only in 1080p); not fitting = greyed by cm_main_update */
     cm_lp_note();
     if (k < 0) { MENU_SET_HELP("OFF = native Canon video. SET: choose a category."); return; }
     char b[20]; cm_ps_name(k, b, sizeof(b));
@@ -4885,7 +4865,7 @@ static void cm_cat_go(int c)   /* category c like SET on the Crop mood line: its
 static MENU_SELECT_FUNC(cm_cat_select)   /* each step applies the category's remembered preset => browsing does not change other categories */
 {
     (void)priv;
-    cm_cat_go(cm_nextx(cm_ps_cat(), delta));   /* offered categories only */
+    cm_cat_go(cm_nextx(cm_ps_cat(), delta));   /* all categories; one that does not fit the Canon mode = greyed (cm_main_update) */
 }
 #define CM_PS_CMAX 20   /* presets of the largest category (Anamorphic 18) */
 static int cm_ui_ps = 0, cm_nps = 0, cm_pmap[CM_PS_CMAX];
@@ -4925,11 +4905,11 @@ static struct menu_entry cm_menu[] =
 {
     {
         .name       = "Crop mood",
-        .priv       = &cm_oli,   /* row in the offered list (cm_olist); cm_mode_select maps it to the saved cm_mode */
+        .priv       = &cm_mode_ui,   /* index in menu order; cm_mode_select maps it to the saved cm_mode */
         .max        = CM_UI_N - 1,
-        .choices    = cm_och,    /* OFF / 1x1 / 1x3 / 3x3 / 3x3 HFR as offered by the Canon movie mode; 1x1 = 3.3K; 3x3 HFR = 45-59.94 fps in Canon 1280x720 */
+        .choices    = CHOICES("OFF", "1x1", "1x3", "3x3", "3x3 HFR"),   /* 1x1 = 3.3K; 3x3 HFR = 45-59.94 fps in Canon 1280x720 (chosen in 1080p = greyed, native) */
         .select     = cm_mode_select,
-        .update     = cm_mode_update,
+        .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
         .help2      = "Q: settings.",
         .submenu_width = 710,
@@ -5013,6 +4993,7 @@ static MENU_SELECT_FUNC(cm_style_select)   /* Crop mood <-> Original (coherently
     (void)priv; (void)delta;
     if (!cm_legacy) { cm_legacy_ret = cm_mode; cm_legacy = 1; cm_mode = 0; }
     else { cm_legacy = 0; cm_mode = (unsigned)cm_legacy_ret <= 3u ? cm_legacy_ret : 0; }
+    cm_mode_ui = cm_m2ui(cm_mode);
     cm_sync();   /* -> cm_legacy_sync -> cm_menu_vis + reset of the hidden switches */
     cm_mlv_set();
 }
@@ -5025,7 +5006,7 @@ static void cm_ui_vis(void)
     struct menu_entry * e = &cm_menu[0];
     if (!cm_cl.sel) { cm_cl.priv = e->priv; cm_cl.max = e->max; cm_cl.ch = e->choices; cm_cl.sel = e->select; cm_cl.upd = e->update; }
     const int p = cm_ui == 1;
-    e->priv = cm_cl.priv; e->max = cm_cl.max; e->choices = cm_cl.ch;   /* both styles: offered list (cm_olist, rebuilt by the update) */
+    e->priv = p ? (void *)&cm_cat_ui : cm_cl.priv; e->max = p ? CM_CAT_N - 1 : cm_cl.max; e->choices = p ? cm_catn : cm_cl.ch;
     e->select = p ? cm_cat_select : cm_cl.sel; e->update = p ? cm_ps_main_update : cm_cl.upd;
     static const char * const cl[3] = { "Resolution", "Aspect ratio", "Frame rate" };
     for (int i = 0; i < 3; i++) { struct menu_entry * c = cm_ent(cl[i]); if (c) c->shidden = p; }
