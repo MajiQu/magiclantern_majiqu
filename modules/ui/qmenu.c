@@ -269,7 +269,7 @@ static int qm_resw(const char *r)   /* "5.7K" => 57, "3K" => 30, "UHD" => 38, "1
     }
     return 0;
 }
-static void qm_rows(void)   /* "2.8K 2.39" => resolution "2.8K" + ratio "2.39:1" */
+static void qm_rows(void)   /* "2.8K 2.39" => resolution "2.8K" + ratio "2.39" (no ":1", user 02.12.2026) */
 {
     qr_n = 0;
     const int n = qm_mn();
@@ -277,13 +277,12 @@ static void qm_rows(void)   /* "2.8K 2.39" => resolution "2.8K" + ratio "2.39:1"
         const char *s = crop_qm_name(i);
         if (!s) break;
         char *r = qr_res[qr_n], *a = qr_ar[qr_n];
-        int k = 0, j = 0, colon = 0;
+        int k = 0, j = 0;
         while (s[k] && s[k] != ' ' && k < 7) { r[k] = s[k]; k++; }
         r[k] = 0;
         while (s[k] && s[k] != ' ') k++;
         while (s[k] == ' ') k++;
-        while (s[k] && j < 7) { if (s[k] == ':') colon = 1; a[j++] = s[k++]; }
-        if (!colon && j && j <= 7) { a[j++] = ':'; a[j++] = '1'; }
+        while (s[k] && j < 7) a[j++] = s[k++];
         a[j] = 0;
         qr_m[qr_n] = crop_qm_mode(i) & 0xFF;
         qr_w[qr_n] = qm_resw(r);

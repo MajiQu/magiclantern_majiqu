@@ -2320,15 +2320,15 @@ typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, cp7; cons
  * (mlv_lite Aspect 1:2 = max height): RAW height = 6804 hi - 6800 hi (0x1D) - 1, skip_top 0 in 720p (calc_skip_offsets), even
  * (mlv_lite max_res_y & ~1): 45 0x456 => 1080, 48 0x438 => 1050, 50 0x3DE => 960, 59.94 0x343 => 805 => 804 [K; 45 / 50 measured
  * 1920x1080 / 1920x960]. Until FX849 Crop mood forced the aspect 1.85 / 2.50 => 48 / 59.94 recorded 1038 / 768 (and the menu said
- * 1040 / 800). Aspect ratio in hn = 1920 / h rounded (16:9, 1.83:1, 2:1, 2.39:1) - shown only, nothing to choose. */
+ * 1040 / 800). Aspect ratio in hn = 1920 / h rounded (16:9, 1.83, 2:1, 2.39; decimal ratios without ":1" like the 1x1 / 1x3 names, user 02.12.) - shown only. */
 static const cm_fr_t cm_frt[] = {
     { 0, 23976, "23.976",   0,    0,     0,     0, 1280, 0, 0 },   /* native Canon 1080p 23.976 (crop_rec OFF) */
     { 2, 25000, "25",     480, 2000, 0x559, 0x527, 1280, 0, 0 },   /* timers of the native Canon 25p */
     { 1, 38977, "39",     397, 1551, 0x51D, 0x4C3, 1280, 0, 0 },   /* B 1512 -> 1551 = START margin +0.63 ms => no HeadErrors (measured) */
     { 3, 45000, "45",     401, 1330, 0x467, 0x427, 1080, 6, "1080p 16:9" },
-    { 4, 48000, "48",     400, 1250, 0x417, 0x3E7, 1050, 7, "1050p 1.83:1" },
+    { 4, 48000, "48",     400, 1250, 0x417, 0x3E7, 1050, 7, "1050p 1.83" },
     { 5, 50000, "50",     400, 1200, 0x3E5, 0x3A7,  960, 8, "960p 2:1" },
-    { 6, 59940, "59.94",  400, 1001, 0x31E, 0x2E7,  804, 9, "804p 2.39:1" },
+    { 6, 59940, "59.94",  400, 1001, 0x31E, 0x2E7,  804, 9, "804p 2.39" },
 };
 #define CM_FR_N  ((int)(sizeof(cm_frt) / sizeof(cm_frt[0])))
 #define CM_FR_H0 3   /* first row of the family "3x3 HFR" (rows CM_FR_H0 .. CM_FR_N - 1 have cp7; rows before it are "3x3") */
@@ -3641,7 +3641,7 @@ static int cm_ari(void) { return (unsigned)cm_ar < (unsigned)CM_AR_N ? (int)cm_a
 static int cm_13w(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57w[a]; }   /* 1x3 recording width (23.976 only) */
 static int cm_13h(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57h[a]; }
 static int cm_13mbs(int r) { return cm_13w(r) * cm_13h(r) / 1000 * 2277 / 100000; }   /* estimated 14-bit lossless data rate MB/s = px x 23.976 x 0.95 B/px (5.7K measured 4.1-4.4 MB/frame; scaled by px) */
-static const char * cm_arn[CM_AR_N] = { "2.46:1", "2.39:1", "2.35:1", "16:9", "2.20:1", "2:1", "16:9" };
+static const char * cm_arn[CM_AR_N] = { "2.46", "2.39", "2.35", "16:9", "2.20", "2:1", "16:9" };   /* decimal ratios without ":1" (user 02.12.) */
 static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };   /* ratios (read-out 6804 / HEAD3 / calc_skip_offsets in the hooks) for the 1x3 ratio; 4..6 = read-out of 2.46 */
 static const short cm_13sk[CM_AR_N][3] = { { 0 }, { 0 }, { 0 }, { 0 }, { 256, 112, 0 }, { 336, 192, 0 }, { 472, 328, 60 } };   /* skip_left/right/bottom (RAW width 2080):
                      * 2.20 RAW x 256..1968, 2:1 336..1888, UHD 472..1752 and rows 60..2281 (mlv_lite sy 120 => recording RAW 120..2279 inside the develop even with +-17 rows of model error) */
@@ -3972,13 +3972,10 @@ static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }  
 /* Help line for 1x1: summary of the chosen configuration - RECORDING aspect ratio (from the preset name; .as is the mlv_lite choice,
  * for 4K 2.71 "2.67:1" and 3K 1.60 "3:2" before the height crop) and the CHOSEN preview. */
 static const char * cm_pv11(void);
-static const char * cm_ar11(void)
+static const char * cm_ar11(void)   /* "4K 2.71" => "2.71" (no ":1", user 02.12.) */
 {
-    static char b[12]; const char * n = CM_P11.name, * sp = n; while (*sp && *sp != ' ') sp++;
-    if (!*sp) return CM_P11.as;
-    sp++; int c = 0; for (const char * q = sp; *q; q++) if (*q == ':') c = 1;
-    snprintf(b, sizeof(b), c ? "%s" : "%s:1", sp);
-    return b;
+    const char * sp = CM_P11.name; while (*sp && *sp != ' ') sp++;
+    return *sp ? sp + 1 : CM_P11.as;
 }
 #define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())   /* from the table; fps of the choice */
 
@@ -4056,7 +4053,7 @@ static int cm_mlv_ai(void)
     if (cm_mode == 3) return CM_P11.ai;
     return -1;
 }
-/* Export (mlv_lite weak, RAW video > Aspect ratio): the REAL ratio of the Crop mood recording (= Crop mood > Aspect ratio, e.g. "1.83:1")
+/* Export (mlv_lite weak, RAW video > Aspect ratio): the REAL ratio of the Crop mood recording (= Crop mood > Aspect ratio, e.g. "1.83", "2.46")
  * while mlv_lite has the index Crop mood wrote (ai); 0 = Crop mood not active / native / the user changed the RAW video ratio => mlv_lite text.
  * Display only (user 02.12.: "why not really 1.83?"). */
 static void cm_split(const char * n, char * r, char * a);
@@ -4064,15 +4061,11 @@ static const char * cm_pn(int i);
 static int cm_pcur(void);
 const char * crop_mood_ar(int ai)
 {
-    static char a[12];
+    static char a[8];
     char r[8];
     if (!is_5D3 || !cm_mode || cm_play_ovr || cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) || ai != cm_mlv_ai()) return 0;
-    cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83:1" => "1.83:1", "5.7K 2.46" => "2.46" */
-    int n = 0, c = 0;
-    while (a[n]) { if (a[n] == ':') c = 1; n++; }
-    if (!n) return 0;
-    if (!c) { a[n] = ':'; a[n + 1] = '1'; a[n + 2] = 0; }   /* "2.46" => "2.46:1" (n <= 7) */
-    return a;
+    cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83" => "1.83", "5.7K 2.46" => "2.46" (no ":1", user 02.12.) */
+    return a[0] ? a : 0;
 }
 static void cm_mlv_set(void)
 {
@@ -4850,7 +4843,7 @@ static int cm_lp_k(int c)   /* remembered preset of category c (none / unknown i
     for (int k = 0; k < CM_PS_N; k++) if (cm_ps[k].cat == c) { if (first < 0) first = k; if (cm_ps_id(k) == *cm_lpv[c]) return k; }
     return first;
 }
-static void cm_ps_name(int k, char * b, int n)   /* "<binning> <size> <ratio> <fps>"; 3x3 HFR without ":1" after a decimal ratio (as the 1x1 / 1x3 names) */
+static void cm_ps_name(int k, char * b, int n)   /* "<binning> <size> <ratio> <fps>" */
 {
     const cm_ps_t * p = &cm_ps[k];
     if (p->u == 1 && p->i == CM_P11_N) snprintf(b, n, "1x1 %s %s", cm_ogt[1].name, cm_ogft[p->f].lbl);
@@ -4858,13 +4851,7 @@ static void cm_ps_name(int k, char * b, int n)   /* "<binning> <size> <ratio> <f
     else if (p->u == 2 && p->i == CM_P13_N) snprintf(b, n, "1x3 %s 15", cm_ogt[2].name);
     else if (p->u == 2) snprintf(b, n, "1x3 %s 24", cm_p13[p->i].name);
     else if (p->u == 3) snprintf(b, n, "3x3 1080p %s %s", p->i ? "16:9" : "3:2", p->f ? cm_frt[cm_fr_row(p->f)].lbl : "24");
-    else {
-        const cm_fr_t * r = &cm_frt[CM_FR_H0 + p->i];
-        char h[16]; int l = snprintf(h, sizeof(h), "%s", r->hn), dot = 0;
-        for (int j = 0; h[j]; j++) if (h[j] == '.') dot = 1;
-        if (dot && l > 2 && h[l - 2] == ':' && h[l - 1] == '1') h[l - 2] = 0;   /* "1.83:1" => "1.83" (not "2:1", "16:9") */
-        snprintf(b, n, "3x3 %s %s", h, r->lbl);
-    }
+    else { const cm_fr_t * r = &cm_frt[CM_FR_H0 + p->i]; snprintf(b, n, "3x3 %s %s", r->hn, r->lbl); }   /* "3x3 1050p 1.83 48" */
 }
 static int cm_cat_ui = 0;   /* Crop presets: Crop mood line = category of the current preset */
 static MENU_UPDATE_FUNC(cm_ps_main_update)   /* Crop mood line in Crop presets: help and warnings of the Crop mood line (cm_main_update), value = category, right = preset */

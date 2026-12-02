@@ -3228,7 +3228,7 @@ static void act_run(uint32_t now)
         snprintf(ex_r, sizeof(ex_r), "%dp", eh);
         if (eh * 16 == 1920 * 9) snprintf(ex_a, sizeof(ex_a), "16:9");
         else if (eh * 2 == 1920) snprintf(ex_a, sizeof(ex_a), "2:1");
-        else { const int r = (192000 + eh / 2) / eh; snprintf(ex_a, sizeof(ex_a), "%d.%02d:1", r / 100, r % 100); }   /* 1050 ⇒ 1.83:1, 804 ⇒ 2.39:1 (nezavisle na tabulce crop_rec) */
+        else { const int r = (192000 + eh / 2) / eh; snprintf(ex_a, sizeof(ex_a), "%d.%02d", r / 100, r % 100); }   /* 1050 ⇒ 1.83, 804 ⇒ 2.39 (bez „:1“ od fx858):1 (nezavisle na tabulce crop_rec) */
         snprintf(ex_d, sizeof(ex_d), "1920x%d", eh);
         {   struct menu_display_info info; const char *v;
             v = menu_get_str_value_from_script("Crop mood", "Resolution", &info);   snprintf(v_r, sizeof(v_r), "%s", v ? v : "-");
