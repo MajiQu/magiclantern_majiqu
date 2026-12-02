@@ -3983,7 +3983,7 @@ static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 }
 /* === PL720 (02.12.2026): MLV player (lvplay) in Canon 720p (Movie rec. size 1280x720 50/60) - memory research_2026_12_02_prehravac_720p ===
  * The player plays inside the RUNNING 720p LV (native 720p or a 3x3 HFR preset with HP1) through the native HW path (hg_nat: IN-A pad = shadow
- * + 3 rows, RD H + 62 rows, source = ps.show); lvplay starts such a session only with its lever lvplay_pl720. The 1080p-only pieces of that
+ * + 3 rows, RD H + 62 rows, source = ps.show); lvplay starts such a session only in the 720p modes of its mask lvplay_pl720. The 1080p-only pieces of that
  * path are covered here, all gated by a session in Canon 720p (video_mode_resolution 1), so nothing changes in any other mode:
  *   - end of every HW path frame (e2_rollback) at the 720p STOP list FF966940 (x1 does it at FF95C360 in sw_stop_wait); the list is bitwise the
  *     x1 list [R ROM 02.12.] and the SSLT state is the same (SSLT init FF344BD0 gets r1 = 0 => +0x18 = 0, output A, in all 5 LV modes incl. the
