@@ -3820,7 +3820,7 @@ static uint32_t hp1_rov(uint32_t *regs);
  * [12] engio calls filtered [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5 tracking / kit tap) [15] passed: HP1 keys */
 #define HP1F_WIN 2048u   /* full-scan calls after an init event (~170 frames at 12 lists / frame) */
 #define HP1F_WIN0 24u    /* full-scan calls when armed again / the lever switched on live (2 frames; the known lists are forgotten) */
-#define HP1F_KN  16u     /* list addresses seen without a key */
+#define HP1F_KN  32u     /* list addresses seen without a key (12 lists / frame; room for double-buffered RAM lists) */
 volatile int __attribute__((used, section(".data"))) lvfix_hp1fast = 0;
 volatile uint32_t lvfix_hp1f[16];
 static uint32_t hp1f_kl[HP1F_KN], hp1f_kn = 0, hp1f_win = 0, hp1f_cn = 0, hp1f_a0 = 0;
