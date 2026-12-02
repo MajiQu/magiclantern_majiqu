@@ -3018,15 +3018,9 @@ static volatile uint32_t r59a_armed = 0;
  * [20] state 0 watch / 1 check / 2 hold [21] restarts in this HP1 session [22] ms clock of the last restart [23] provocation cleared by the restart. */
 volatile int __attribute__((used, section(".data"))) lvfix_lcw_on = 1;
 volatile uint32_t lvfix_lcw[24] = { [17] = 0xFFFF0000u };
-/* LCW TEST PROVOCATION (lvtest part 24 only, never the product; to be removed with the watchdog validated): ES720-LV of tag fx834 = at the Canon 720p STOP in
- * LV arm ch4 for the ML LV target, cutting a ch4 still running (c4_stop_abort), ML slurp skipped by es_gate. [M FX834] 48p L1 LCD stall 5.0 / 4.9 / 5.0 s
- * (whole windows), L0 0/8; 59.94 L1 mosaic 7/9 (DEAD END #59 as a fix). Lever lvfix_lcw_prov (.data, 0) read at every STOP, set only by lvtest; one-shot:
- * the watchdog restart clears it (lvfix_lcw[23]) so that the restarted LV runs without it. lvfix_lcwp[10] cumulative = the former lvfix_es7lv: [0] lever
- * at the last STOP [1] 720p STOPs in LV with the lever [2] no vsync since the last STOP [3] no ML target / size yet [4] OUR ch4 running at STOP [5] foreign
- * running [6] finished within the wait [7] aborted (stood still) [8] armed [9] ML slurp skipped (es_gate). */
-volatile int __attribute__((used, section(".data"))) lvfix_lcw_prov = 0;
-volatile uint32_t lvfix_lcwp[10];
-static volatile uint32_t lcwp_sn = 0, lcwp_vsn = 0xFFFFFFFFu, lcwp_armed = 0, lcwp_dst = 0;
+/* The LCW TEST provocation (ES720-LV of tag fx834, lever lvfix_lcw_prov, lcwp_stop) was measured in FX838 (W2: stall provoked, W1: watchdog restart) and
+ * removed 02.12. (code under tag fx839). es_lvdst = the ML LV slurp target (es_gate, outside REC), used by R59A. */
+static volatile uint32_t es_lvdst = 0;
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static inline int r59_on(void) { return !RECORDING && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no REC, no player */
 static void __attribute__((noinline)) r59_slurp(void)   /* R5994: slr_hook in Canon 720p, the first ML slurp after a 720p STOP (noinline: slr_hook stays small) */
@@ -3214,11 +3208,11 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     es2_vsn = r0_n;   /* ES2: vsync of this frame has run (mlvl_next_raw points to the next frame) */
     e40_vsn = e40_sn;   /* E40: the same for the x1 STOP */
     es720_vsn = es720_sn;   /* ES720: the same for the 720p STOP */
-    lcwp_vsn = lcwp_sn; if (!RECORDING) lcwp_dst = (uint32_t)dst & 0x1FFFFFFFu;   /* LCW test provocation: vsync done + the ML LV target */
+    if (!RECORDING) es_lvdst = (uint32_t)dst & 0x1FFFFFFFu;   /* ML LV target (R59A) */
     const uint32_t a = es_dst, ra = r59a_armed; es_dst = 0; r59a_armed = 0;   /* R59A: was it our START arming */
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (!RECORDING && lcwp_armed) lvfix_lcwp[9]++; if (ra) lvfix_r59a[7]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
+        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (ra) lvfix_r59a[7]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
         if (!run) { es_lost++; if (ra) lvfix_r59a[11]++; }   /* arming was cancelled by someone else (or already finished) => normal slurp */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
         else { es_mis++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* different target and the stream already flows into ours => leave it */
@@ -4061,26 +4055,6 @@ static void __attribute__((noinline)) es720_stop(void)   /* rov_hook_b: 720p STO
     if (((uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu) != (nd & 0x1FFFFFFFu)) c[10]++;
     const uint32_t d = (uint32_t)get_us_clock() - t0; c[9] += d; if (d > c[8]) c[8] = d;
 }
-static void __attribute__((noinline)) lcwp_stop(void)   /* rov_hook_b: 720p STOP in LV with the LCW TEST provocation (= es7lv_stop of tag fx834, before the list is written) */
-{
-    volatile uint32_t *const c = lvfix_lcwp;
-    const uint32_t t0 = (uint32_t)get_us_clock(), armed = lcwp_armed;
-    lcwp_armed = 0; c[0] = 1u; c[1]++;
-    const uint32_t vs = lcwp_vsn == lcwp_sn; lcwp_sn++;
-    if (!vs) { c[2]++; return; }
-    const uint32_t nd = lcwp_dst;
-    if (!nd || !es_w || !es_h) { c[3]++; return; }
-    if (MEM(0xC0F04400u) & 1u) {
-        c[armed ? 4u : 5u]++;
-        if (MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) return;   /* 0 B: K4 (c) in slr_hook */
-        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);
-        c[ab == 0u ? 6u : 7u]++;
-        if (ab == 2u) return;
-    }
-    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    es_dst = nd; lcwp_armed = 1u; c[8]++;
-}
 static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 {
     for (uint32_t k = 0; k < 20u; k++) lvfix_es720[k] = 0;
@@ -4137,7 +4111,7 @@ static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b ou
 static void __attribute__((noinline)) r59a_arm(void)   /* R59A: arm ch4 for the ML LV target now (SLW720 rule; task / ISR context, nothing waits > 220 us) */
 {
     volatile uint32_t *const c = lvfix_r59a;
-    const uint32_t t0 = MEM(0xC0242014u), nd = lcwp_dst;   /* raw 20-bit us counter; lcwp_dst = ML LV slurp target (es_gate, outside REC) */
+    const uint32_t t0 = MEM(0xC0242014u), nd = es_lvdst;   /* raw 20-bit us counter; es_lvdst = ML LV slurp target (es_gate, outside REC) */
     r59a_armed = 0;
     if (fx_pwr_ev || RECORDING || !es_ok || lvfix_on || !nd || !es_w || !es_h) { c[6]++; return; }
     if (MEM(0xC0F04400u) & 1u) {   /* running: flowing => leave (never cut a live stream), standing => clean abort */
@@ -4180,7 +4154,6 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
-    else if (lvfix_lcw_prov == 1 && !RECORDING && !fx_pwr_ev && es_ok && !lvfix_on && !ps.on && lv_dispsize == 1 && hfr720() && fh_isstop(regs[0])) lcwp_stop();   /* LCW TEST provocation (lvtest only) */
     if (video_mode_resolution == 1) r59_rov(regs[0]);   /* R5994 (recon): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
     if (lvfix_rcn720 && fh_isstop(regs[0])) fh_stop();   /* FH1 recon R5: 720p STOP list (also during REC; read only; R720 lever) */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
@@ -7063,9 +7036,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | LCW1 HP1 B stall watch (lever %d, test prov. %d): s %d stalled F %d Z %d ep %d restart %d (budget %d REC %d) ok %d still %d none %d hold %d | REC lock %d keys %d",
-                  (int)lvfix_lcw_on, (int)lvfix_lcw_prov, (int)lvfix_lcw[1], (int)lvfix_lcw[2], (int)lvfix_lcw[3], (int)lvfix_lcw[4], (int)lvfix_lcw[5], (int)lvfix_lcw[6], (int)lvfix_lcw[7],
-                  (int)lvfix_lcw[8], (int)lvfix_lcw[9], (int)lvfix_lcw[10], (int)lvfix_lcw[11], (int)lvfix_lcw[13], (int)lvfix_lcw[12]);   /* 15 conversions = 15 arguments */
+    r += snprintf(b + r, n - r, " | LCW1 HP1 B stall watch (lever %d): s %d stalled F %d Z %d ep %d restart %d (budget %d REC %d) ok %d still %d none %d hold %d | REC lock %d keys %d",
+                  (int)lvfix_lcw_on, (int)lvfix_lcw[1], (int)lvfix_lcw[2], (int)lvfix_lcw[3], (int)lvfix_lcw[4], (int)lvfix_lcw[5], (int)lvfix_lcw[6], (int)lvfix_lcw[7],
+                  (int)lvfix_lcw[8], (int)lvfix_lcw[9], (int)lvfix_lcw[10], (int)lvfix_lcw[11], (int)lvfix_lcw[13], (int)lvfix_lcw[12]);   /* 14 conversions = 14 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R5994 STOP %d slurp %d START %d dt %d..%d | R59A lever %d: armed %d left %d abort %d skip %d",
                   (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[5], (int)lvfix_r59[8], (int)lvfix_r59[9], (int)lvfix_r59a_on, (int)lvfix_r59a[2], (int)lvfix_r59a[3], (int)lvfix_r59a[4], (int)lvfix_r59a[7]);   /* 10 conversions = 10 arguments */
@@ -9620,7 +9593,6 @@ static void __attribute__((noinline)) lcw_restart(uint32_t now)   /* rl_task: fu
     volatile uint32_t *const c = lvfix_lcw;
     if (fx_pwr_ev || ml_shutdown_requested) return;
     lvg_log(now, LVG_WD, 0x4C000000u | (lvfix_lcw[16] & 0xFFFFFFu), "LCW: HP1 B develop input stalled => LV restart (Pause/Resume)");
-    if (lvfix_lcw_prov) { lvfix_lcw_prov = 0; c[23]++; }   /* lvtest provocation is one-shot: the restarted LV runs without it */
     lb_ph = 1; gui_uilock(UILOCK_EVERYTHING); PauseLiveView();
     lcw_tp = (uint32_t)get_ms_clock();
     msleep(600);
