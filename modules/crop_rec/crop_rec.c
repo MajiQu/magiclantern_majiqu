@@ -3982,18 +3982,39 @@ static const char * cm_ar11(void)
 #define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())   /* from the table; fps of the choice */
 
 /* Menu order OFF / 1x1 / 1x3 / 3x3 / 3x3 HFR. The stored crop.cm_mode keeps its values (0 OFF, 1 1x3, 2 3x3, 3 1x1); "3x3" and
- * "3x3 HFR" are both cm_mode 2, the family follows the Frame rate row (crop.cm_hfr, cm_33fam) => no config migration.
- * The menu shows cm_mode_ui (RAM only) => the pick box and scrolling use the same order. */
-static int cm_mode_ui = 0;
+ * "3x3 HFR" are both cm_mode 2, the family follows the Frame rate row (crop.cm_hfr, cm_33fam) => no config migration. */
 #define CM_UI_N 5
 static const int cm_ui2m[CM_UI_N] = { 0, 3, 1, 2, 2 };
 static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? (cm_fr_hfr(cm_hfr) ? 4 : 3) : 0; }
+/* Modes offered by the Canon movie mode (user 02.12.2026): 3x3 HFR only in Canon 1280x720 50/60, the other modes only in Canon 1920x1080,
+ * OFF always. The same index x serves the Crop mood modes and the Crop presets categories (0 OFF, 1-3 = 1080p, 4 = HFR). Only offered
+ * entries are in the pick box / SET cycle (the core cannot grey a single row). A stored mode that does not fit (Canon mode changed later)
+ * stays stored and runs native (cm_sync: cm_fps_off / cm_hfr_off / cm_fr_720) until the Canon mode fits again; meanwhile its lines are
+ * greyed with what to set in the Canon menu and their values are locked. */
+static int cm_okx(int x) { return !x || (x == 4 ? is_720p() && (video_mode_fps == 50 || video_mode_fps == 60) : is_1080p()); }
+static int cm_ui_bad(void) { return !cm_okx(cm_m2ui(cm_mode)); }   /* the stored mode does not fit the Canon movie mode */
+static const char * cm_ui_txt(void) { return cm_m2ui(cm_mode) == 4 ? CM_TXT_720 : CM_TXT_1080; }
+static int cm_nextx(int x, int d)   /* next offered entry in menu order (wraps); an entry that does not fit counts as OFF (= the pick box row shown) */
+{
+    if (!cm_okx(x)) x = 0;
+    for (int i = 0; i < CM_UI_N; i++) { x = (x + (d < 0 ? CM_UI_N - 1 : 1)) % CM_UI_N; if (cm_okx(x)) return x; }
+    return 0;
+}
+static int cm_oli = 0;   /* Crop mood line (both styles): row of the current entry in the offered list */
+static const char * cm_och[CM_UI_N] = { "OFF", "1x1", "1x3", "3x3", "3x3 HFR" };   /* offered rows (cm_olist) */
+static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int * var);
+static void cm_olist(struct menu_entry * e, struct menu_display_info * info, const char * const * nm, int x)   /* pick box of the line = offered entries; x = current */
+{
+    int n = 0;
+    if (!cm_okx(x)) x = 0;
+    for (int i = 0; i < CM_UI_N; i++) if (cm_okx(i)) { if (i == x) cm_oli = n; cm_och[n++] = nm[i]; }
+    e->choices = cm_och; e->max = n - 1;
+    cm_pick2(e, info, &cm_oli);   /* 2 rows (720p: OFF / 3x3 HFR) = list too */
+}
 static MENU_SELECT_FUNC(cm_mode_select)
 {
-    int p = cm_m2ui(cm_mode) + delta;   /* scrolls in menu order */
-    while (p < 0) p += CM_UI_N;
-    while (p >= CM_UI_N) p -= CM_UI_N;
-    cm_mode = cm_ui2m[p]; cm_mode_ui = p;
+    const int p = cm_nextx(cm_m2ui(cm_mode), delta);   /* scrolls in menu order over the offered modes */
+    cm_mode = cm_ui2m[p];
     if (cm_mode == 2) cm_33fam(p == 4);   /* 3x3 <-> 3x3 HFR: the family's last Frame rate */
     cm_sync();
     cm_mlv_set();
@@ -4185,7 +4206,6 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
-    cm_mode_ui = cm_m2ui(cm_mode);
     cm_vis_sync();   /* also in OFF (an early return before hiding left both "Preset" items visible) */
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }
@@ -4231,6 +4251,13 @@ static MENU_UPDATE_FUNC(cm_main_update)
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* zoom x1 / 1080p warnings like Presets */
+}
+static const char * const cm_mnm[CM_UI_N] = { "OFF", "1x1", "1x3", "3x3", "3x3 HFR" };
+static MENU_UPDATE_FUNC(cm_mode_update)   /* Crop mood line (Crop mood style): offered modes; a stored mode that does not fit is greyed by cm_main_update
+                                           * (CM_TXT_720 / CM_TXT_1080 / Canon 1080p 23.976) */
+{
+    cm_olist(entry, info, cm_mnm, cm_m2ui(cm_mode));
+    cm_main_update(entry, info);
 }
 static void cm_pset(int i)   /* preset i of the mode => stored keys + crop_rec/mlv_lite (like the former Preset) */
 {
@@ -4725,6 +4752,15 @@ static MENU_SELECT_FUNC(cm_hk_select)
     v = (v + (delta < 0 ? mx : 1)) % (mx + 1);
     if (menu_set_value_from_script(mn, en, v) == 1) *(int *)priv = v;
 }
+/* Resolution / Aspect ratio / Frame rate while the stored mode does not fit the Canon movie mode (cm_ui_bad): greyed, max 0, select does
+ * nothing (greyed = not clickable); the functions themselves are unchanged. */
+static void cm_bad_lock(struct menu_entry * entry, struct menu_display_info * info) { if (cm_ui_bad()) { entry->max = 0; MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", cm_ui_txt()); } }
+static MENU_UPDATE_FUNC(cm_resl_upd) { cm_resl_update(entry, info); cm_bad_lock(entry, info); }
+static MENU_UPDATE_FUNC(cm_ar_upd)   { cm_ar_update(entry, info);   cm_bad_lock(entry, info); }
+static MENU_UPDATE_FUNC(cm_fps_upd)  { cm_fps_update(entry, info);  cm_bad_lock(entry, info); }
+static MENU_SELECT_FUNC(cm_resl_sel) { if (!cm_ui_bad()) cm_resl_select(priv, delta); }
+static MENU_SELECT_FUNC(cm_ar_sel)   { if (!cm_ui_bad()) cm_ar_select(priv, delta); }
+static MENU_SELECT_FUNC(cm_fps_sel)  { if (!cm_ui_bad()) cm_fps_select(priv, delta); }
 /* === Prefs > Movie menu "Crop presets" (user 02.12.2026): the Crop mood line SET = category OFF / Anamorphic / 16:9 / 3:2 / HFR, the line shows
  * category + preset; Q > Preset = the complete presets of the category "<binning> <size> <ratio> <fps>" (24 = 23.976 as in the Canon movie
  * menu). Same stored keys as Crop mood (cm_st_t) => switching the style changes only the display, never the active preset; the category
@@ -4825,6 +4861,7 @@ static MENU_UPDATE_FUNC(cm_ps_main_update)   /* Crop mood line in Crop presets: 
     cm_main_update(entry, info);
     const int k = cm_ps_cur();
     cm_cat_ui = k < 0 ? 0 : cm_ps[k].cat;
+    cm_olist(entry, info, cm_catn, cm_cat_ui);   /* offered categories (HFR only in Canon 720p 50/60, the others only in 1080p); not fitting = greyed by cm_main_update */
     cm_lp_note();
     if (k < 0) { MENU_SET_HELP("OFF = native Canon video. SET: choose a category."); return; }
     char b[20]; cm_ps_name(k, b, sizeof(b));
@@ -4848,10 +4885,7 @@ static void cm_cat_go(int c)   /* category c like SET on the Crop mood line: its
 static MENU_SELECT_FUNC(cm_cat_select)   /* each step applies the category's remembered preset => browsing does not change other categories */
 {
     (void)priv;
-    int c = cm_ps_cat() + (delta < 0 ? -1 : 1);
-    if (c < 0) c = CM_CAT_N - 1;
-    if (c >= CM_CAT_N) c = 0;
-    cm_cat_go(c);
+    cm_cat_go(cm_nextx(cm_ps_cat(), delta));   /* offered categories only */
 }
 #define CM_PS_CMAX 20   /* presets of the largest category (Anamorphic 18) */
 static int cm_ui_ps = 0, cm_nps = 0, cm_pmap[CM_PS_CMAX];
@@ -4870,7 +4904,7 @@ static MENU_SELECT_FUNC(cm_ps_select)
 {
     (void)priv;
     cm_ps_list();
-    if (cm_nps < 2) return;   /* OFF: greyed, nothing to choose */
+    if (cm_nps < 2 || cm_ui_bad()) return;   /* OFF / category not for this Canon mode: greyed, nothing to choose */
     int p = cm_ui_ps + (delta < 0 ? -1 : 1);
     if (p < 0) p = cm_nps - 1;
     if (p >= cm_nps) p = 0;
@@ -4879,33 +4913,34 @@ static MENU_SELECT_FUNC(cm_ps_select)
 static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood line (cm_main_update) */
 {
     cm_ps_list();
-    entry->max = cm_nps > 1 ? cm_nps - 1 : 0;
+    const int bad = cm_ui_bad();   /* category not for this Canon mode: greyed (cm_main_update), locked (max 0, cm_ps_select) */
+    entry->max = cm_nps > 1 && !bad ? cm_nps - 1 : 0;
     cm_pick2(entry, info, &cm_ui_ps);
     cm_main_update(entry, info);
     if (!cm_nps) { MENU_SET_VALUE("-"); MENU_SET_ENABLED(0); MENU_SET_HELP("Choose a category on the Crop mood line (SET)."); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
     MENU_SET_VALUE("%s", cm_pch[cm_ui_ps]);
-    if (cm_change_pending() || (cm_mode == 3 && cm_x5_pend())) MENU_SET_RINFO("on LV restart");
+    if (!bad && (cm_change_pending() || (cm_mode == 3 && cm_x5_pend()))) MENU_SET_RINFO("on LV restart");
 }
 static struct menu_entry cm_menu[] =
 {
     {
         .name       = "Crop mood",
-        .priv       = &cm_mode_ui,   /* index in menu order; cm_mode_select maps it to the saved cm_mode */
+        .priv       = &cm_oli,   /* row in the offered list (cm_olist); cm_mode_select maps it to the saved cm_mode */
         .max        = CM_UI_N - 1,
-        .choices    = CHOICES("OFF", "1x1", "1x3", "3x3", "3x3 HFR"),   /* 1x1 = 3.3K; 3x3 HFR = 45-59.94 fps in Canon 1280x720 */
+        .choices    = cm_och,    /* OFF / 1x1 / 1x3 / 3x3 / 3x3 HFR as offered by the Canon movie mode; 1x1 = 3.3K; 3x3 HFR = 45-59.94 fps in Canon 1280x720 */
         .select     = cm_mode_select,
-        .update     = cm_main_update,
+        .update     = cm_mode_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
         .help2      = "Q: settings.",
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
-            { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_update, .icon_type = IT_DICE, .choices = cm_rch,
+            { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_sel, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
               .help = "Recorded size (2.8K = 2880 px wide, 3x3 HFR: height).",
               .help2 = "1x1: 3.3K readout + crops; 3.5K/4K/UHD/3K 1.60 own. 1x3: 5.7K, 4.1K." },   /* includes the X0 readouts */
-            { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE, .choices = cm_ach,
+            { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_sel, .update = cm_ar_upd, .icon_type = IT_DICE, .choices = cm_ach,
               .help = "Aspect ratios available for this resolution.",
               .help2 = "1x1: height is cropped (2.8K 2.39 = 2880x1206). 1x3: fixed height." },
-            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_select, .update = cm_fps_update,  .icon_type = IT_DICE,   /* e.g. 3x3: Canon rates or the high frame rate */
+            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_sel, .update = cm_fps_upd,  .icon_type = IT_DICE,   /* e.g. 3x3: Canon rates or the high frame rate */
               .help = "Frame rates available for this mode." },
             { .name = "Preset",       .priv = &cm_ui_ps,  .max = 0, .select = cm_ps_select, .update = cm_ps_update, .icon_type = IT_DICE, .choices = cm_pch, .shidden = 1,   /* Crop presets only (cm_ui_vis) */
               .help = "Presets of the category: binning, size, ratio, fps (24 = 23.976).",
@@ -4978,7 +5013,6 @@ static MENU_SELECT_FUNC(cm_style_select)   /* Crop mood <-> Original (coherently
     (void)priv; (void)delta;
     if (!cm_legacy) { cm_legacy_ret = cm_mode; cm_legacy = 1; cm_mode = 0; }
     else { cm_legacy = 0; cm_mode = (unsigned)cm_legacy_ret <= 3u ? cm_legacy_ret : 0; }
-    cm_mode_ui = cm_m2ui(cm_mode);
     cm_sync();   /* -> cm_legacy_sync -> cm_menu_vis + reset of the hidden switches */
     cm_mlv_set();
 }
@@ -4991,7 +5025,7 @@ static void cm_ui_vis(void)
     struct menu_entry * e = &cm_menu[0];
     if (!cm_cl.sel) { cm_cl.priv = e->priv; cm_cl.max = e->max; cm_cl.ch = e->choices; cm_cl.sel = e->select; cm_cl.upd = e->update; }
     const int p = cm_ui == 1;
-    e->priv = p ? (void *)&cm_cat_ui : cm_cl.priv; e->max = p ? CM_CAT_N - 1 : cm_cl.max; e->choices = p ? cm_catn : cm_cl.ch;
+    e->priv = cm_cl.priv; e->max = cm_cl.max; e->choices = cm_cl.ch;   /* both styles: offered list (cm_olist, rebuilt by the update) */
     e->select = p ? cm_cat_select : cm_cl.sel; e->update = p ? cm_ps_main_update : cm_cl.upd;
     static const char * const cl[3] = { "Resolution", "Aspect ratio", "Frame rate" };
     for (int i = 0; i < 3; i++) { struct menu_entry * c = cm_ent(cl[i]); if (c) c->shidden = p; }
@@ -5067,7 +5101,7 @@ static int cm_change_pending(void)
         || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
         || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d()))   /* 5.8K Frame rate 7.4 / 6 / 5 = timer B (+ HEAD3 at 7.4) => restart */
         || (cm_c169_lv >= 0 && crop_mood_c169() != cm_c169_lv)   /* player gallery / 3:2 clip (cm_play_ovr) and back; crop_rec state only, not lvfix success (no restart loop) */
-        || (cm_mode == 2 && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* 3:2 <-> 16:9 => zoom bounce => EEKO takes over the lvfix preview crop (cmd2 at init) */   /* 25 <-> 40 fps: same preset, other timers => restart */   /* + 3.5K Centre <-> Fast */   /* + recording crop (3K -> 2.5K = same register set) */
+        || (cm_mode == 2 && !cm_hfrm() && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* 3x3 HFR has no 3:2 / 16:9 (height and ratio = row, cm_33h / cm_c169_row) => p33 left from 3x3 is no change */   /* 3:2 <-> 16:9 => zoom bounce => EEKO takes over the lvfix preview crop (cmd2 at init) */   /* 25 <-> 40 fps: same preset, other timers => restart */   /* + 3.5K Centre <-> Fast */   /* + recording crop (3K -> 2.5K = same register set) */
 }
 /* the ML menu cursor is on Crop mood (or in its submenu) in the Movie tab */
 static int cm_on_cursor(void)
@@ -5076,6 +5110,7 @@ static int cm_on_cursor(void)
     return m && m->selected && cm_menu[0].selected;
 }
 static volatile int cm_confirm = 0;
+static int cm_rs720(void);
 static volatile int cm_ov_on = 0;                  /* "Applying..." overlay active (key lock) */
 static unsigned int crop_rec_keypress_cbr(unsigned int key)
 {
@@ -5092,11 +5127,13 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     /* CONFIRM in the menu = SET (ML translates a short joystick press to SET, menu.c joystick_longpress).
      * Browsing values (arrows / wheel / pickbox) applies nothing; only SET on Crop mood with a choice other than the running
      * one => LV restart right away (in polling, the GUI task is not blocked). In a pickbox SET passes (it closes the pickbox),
-     * otherwise we swallow it so the pickbox does not open after confirming. */
+     * otherwise we swallow it so the pickbox does not open after confirming. RS7 (Canon 720p HFR): nothing is applied in the
+     * open menu (the menu close restarts LV) => SET outside a pickbox is no confirmation and passes: it opens the pickbox again,
+     * so the choice can be changed until the menu closes (swallowing it locked the Crop mood items while "on LV restart"). */
     if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor() && cm_change_pending())
     {
-        cm_confirm = 1;
-        if (!get_menu_edit_mode()) return 0;
+        if (get_menu_edit_mode()) cm_confirm = 1;
+        else if (!cm_rs720()) { cm_confirm = 1; return 0; }
     }
     
     /* iso climbing feature */
