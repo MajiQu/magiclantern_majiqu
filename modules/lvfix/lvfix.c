@@ -2953,40 +2953,20 @@ volatile uint32_t lvfix_slw[6];   /* lvtest declares the same size */
  * [2] aborted [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
 volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
-/* R5994 / R59B (02.12.2026, DIAGNOSTICS behind the switch lvfix_r59_on, .data, 0 = product: no stamp, no clock read; lvtest part 24 sets 1; memory
- * research_2026_12_02_5994_stani_regrese §6 / §11): in Canon 720p HFR LV (x1, no REC, no player) the time of the 720p STOP list FF966940 -> 720p START list
- * FF9668D8, -> the 1st SetEDmac(0x18) / SSLT hook and -> the ML slurp (ch4 arming) of the same frame. The LCD develop in HP1 B follows a slurp before the
- * next stream (T_d 3.02 ms 59.94 / 3.11 ms 48 after STOP [M FX822]). Timing frames (every 8th STOP): the cost of our hooks between STOP and START is timed
- * (hp1_rov, the engio path after the REC returns; raw 20-bit us counter C0242014) and none of the stamps of that frame is taken (the timing itself costs).
- * RAM counters only, no MMIO write; nothing after the power switch (the hooks return). lvfix_r59[24] (lvtest declares the same size): [0] 1 = active
- * [1] 720p STOPs [2] slurps with a STOP stamp [3] last dt STOP->slurp (us) [4] last dt STOP->START (us) [5] STARTs stamped [6] slurps without a STOP stamp
- * [7] SSLT S buffer base MEM(0x567C8 + 0x90) at the last STOP [8] min / [9] max dt slurp [10] sum dt slurp (us) [11] dropped (REC / dt >= 16 ms)
- * [12] last dt STOP->1st SetEDmac(0x18) [13] last dt STOP->1st SSLT hook [14] us in hp1_rov STOP->START (last timing frame) [15] / [16] / [17] last engio
- * (passed the prefilters) / rov / SetEDmac hook calls STOP->START [18] / [19] frames with [12] / [13] stamped [20] timing frames [21] sum us hp1_rov
- * over the timing frames [22] us in the engio path STOP->START (last timing frame) [23] sum us engio over the timing frames */
+/* R59 (02.12.2026, DIAGNOSTICS behind the switch lvfix_r59_on, .data, 0 = product: no stamp, no clock read; lvtest part 24 sets 1). Rule [M FX847,
+ * HLAVNI_POZNATEK_HP1_stani_hrana_rezervy_hp1fast_2026_12_02]: every hook in the Canon 720p HFR ReadOutDone handler must be O(1) outside init; new code in
+ * this hot path => measure the 720p START list time in HP1 B before and after. In Canon 720p HFR LV (x1, no REC, no player): dt 720p STOP list FF966940 ->
+ * START list FF9668D8 [M FX847: B 2741 us with the old full scan, 2662-2696 with HP1F; A ~2580], and on timing frames (every 8th STOP; no START stamp
+ * there, the timing itself costs) the us spent in the HP1 rov hook (raw counter C0242014). RAM counters only; nothing after the power switch.
+ * lvfix_r59[8] (lvtest declares the same size): [0] 1 = active [1] 720p STOPs [2] STARTs stamped [3] last dt STOP->START (us) [4] sum dt STOP->START
+ * [5] timing frames [6] sum us in the HP1 rov hook over the timing frames [7] last of them. The slurp / SetEDmac(0x18) / SSLT stamps, hook call counts and
+ * the engio timing of R5994 / R59B answered FX839-FX847 and were removed (tag fx847). */
 volatile int __attribute__((used, section(".data"))) lvfix_r59_on = 0;
-volatile uint32_t lvfix_r59[24];
-static volatile uint32_t r59_ts = 0;   /* time of the last 720p STOP (us | 1), 0 = consumed */
-static volatile uint32_t r59_st = 0, r59_sd = 0, r59_sl = 0, r59_hp = 0, r59_k1 = 0, r59_k5 = 0, r59_k6 = 0;   /* R59B: START seen / SetEDmac(0x18) / SSLT stamped, hp1_rov us, hook calls at STOP */
-static volatile uint32_t r59_tf = 0, r59_eu = 0, r59_nsl = 0;   /* timing frame (STOP..START) / us in the engio path / its slurp is not stamped */
+volatile uint32_t lvfix_r59[8];
+static volatile uint32_t r59_ts = 0, r59_st = 0, r59_hp = 0, r59_tf = 0;   /* 720p STOP time (us | 1) / START seen / us in the rov hook / timing frame (STOP..START) */
 #define R59_US() MEM(0xC0242014u)   /* raw 20-bit us counter (timing frames) */
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static inline int r59_on(void) { return !RECORDING && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no REC, no player */
-static void __attribute__((noinline)) r59_slurp(void)   /* R5994: slr_hook in Canon 720p, the first ML slurp after a 720p STOP (noinline: slr_hook stays small) */
-{
-    volatile uint32_t *const c = lvfix_r59;
-    if (r59_nsl) { r59_nsl = 0; return; }   /* slurp of a timing frame */
-    if (!r59_ts) { if (r59_on()) c[6]++; return; }
-    const uint32_t d = (uint32_t)get_us_clock() - r59_ts; r59_ts = 0;
-    if (RECORDING || d >= 16000u) { c[11]++; return; }
-    c[2]++; c[3] = d; c[10] += d; if (!c[8] || d < c[8]) c[8] = d; if (d > c[9]) c[9] = d;
-}
-static void __attribute__((noinline)) r59_mark(uint32_t k)   /* R59B: 1st SetEDmac(0x18) (k 0) / SSLT hook (k 1) after the 720p STOP, before START */
-{
-    volatile uint32_t *const f = k ? &r59_sl : &r59_sd;
-    if (!r59_ts || r59_st || r59_tf || *f) return;
-    *f = 1u; lvfix_r59[12u + k] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[18u + k]++;
-}
 static void r4b_tick(int last_expiry, void *priv)   /* R4b1: end of the fictitious RD (STOP + 8.9 ms), give only to a waiting compression */
 {
     (void)last_expiry; (void)priv;
@@ -3068,7 +3048,6 @@ int lvfix_ttl_prio(void)   /* mlv_lite compress_task before waiting for RD: prio
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch (see fx_pwr_hook) */
-    if (lvfix_r59_on && video_mode_resolution == 1) r59_slurp();   /* R5994 (diagnostics): dt 720p STOP -> ML slurp */
     if (!RECORDING && !lvfix_on && !es_ing) {   /* K4 (c): before ML re-arms (intervention => ML then arms a stopped channel) */
         static uint32_t z0 = 0;
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
@@ -4034,29 +4013,28 @@ static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b ou
         else if (m == (PL7_START & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_start); lvfix_pl7[PL7_DSUP]++; }
     }
 }
-static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R5994: rov_hook_b in Canon 720p with the switch on (noinline: rov_hook stays small, REC timing depends on its layout) */
+static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R59: rov_hook_b in Canon 720p with the switch on (noinline: rov_hook stays small, REC timing depends on its layout) */
 {
     if (!r59_on()) { r59_tf = 0; return; }
     volatile uint32_t *const c = lvfix_r59;
     if (a == FH_STOP) {
         const uint32_t n = ++c[1];
-        r59_ts = (uint32_t)get_us_clock() | 1u; c[0] = 1u; c[7] = MEM(0x567C8u + 0x90u); r59_nsl = 0;
-        r59_st = r59_sd = r59_sl = r59_hp = r59_eu = 0; r59_k1 = hk_calls[1]; r59_k5 = hk_calls[5]; r59_k6 = hk_calls[6];
+        r59_ts = (uint32_t)get_us_clock() | 1u; c[0] = 1u; r59_st = r59_hp = 0;
         r59_tf = (n & 7u) == 0u;   /* timing frame */
     }
     else if (a == PL7_START && r59_ts && !r59_st) {
-        r59_st = 1u; c[15] = hk_calls[1] - r59_k1; c[16] = hk_calls[5] - r59_k5; c[17] = hk_calls[6] - r59_k6;
-        if (r59_tf) { r59_tf = 0; r59_ts = 0; r59_nsl = 1u; c[20]++; c[14] = r59_hp; c[21] += r59_hp; c[22] = r59_eu; c[23] += r59_eu; return; }   /* costs only, no stamps */
-        c[4] = (uint32_t)get_us_clock() - r59_ts; c[5]++;
+        r59_st = 1u;
+        if (r59_tf) { r59_tf = 0; c[5]++; c[6] += r59_hp; c[7] = r59_hp; return; }   /* costs only, no stamp */
+        const uint32_t d = (uint32_t)get_us_clock() - r59_ts; c[2]++; c[3] = d; c[4] += d;
     }
 }
-static void __attribute__((noinline)) r59_hp1(uint32_t *regs)   /* R59B timing frame: hp1_rov timed between the 720p STOP and START (HP1 arm B) */
+static void __attribute__((noinline)) r59_hp1(uint32_t *regs)   /* R59 timing frame: the HP1 rov hook timed between the 720p STOP and START (HP1 arm B) */
 {
     const uint32_t t = R59_US(); hp1f_rov(regs); r59_hp += (R59_US() - t) & 0xFFFFFu;
 }
 static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
 {
-    if (lvfix_r59_on) r59_rov(a);   /* R5994 (diagnostics): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
+    if (lvfix_r59_on) r59_rov(a);   /* R59 (diagnostics): 720p STOP -> START list time (original address, before dec_sup / HP1 substitutions) */
     if (a == FH_STOP) { lvf1_act = 0; h7f_upd(); }   /* not 3x3 40p: LVF1 is decided only at the x1 STOP, so after 40p -> 720p its decision stayed 1 and filtered
                                                      * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
 }
@@ -4067,7 +4045,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
-    if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R5994 diagnostics + HP1F prefilter decision at the 720p STOP */
+    if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
@@ -4089,7 +4067,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
     if (e2_arm || e3_left || e3_route) { if (A1F() && e3_done >= 4u) a1f_e12skip++; else e12_list((uint32_t *)regs[0]); }
     }
-    if (lvfix_hp1_on) { if (r59_tf) r59_hp1(regs); else hp1f_rov(regs); }   /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame); R59B timing frame STOP->START */
+    if (lvfix_hp1_on) { if (r59_tf) r59_hp1(regs); else hp1f_rov(regs); }   /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame); R59 timing frame STOP->START */
     if (!lvfix_on) return;   /* LV fix menu switch */
     rov_fast(regs); return;
 }
@@ -7016,8 +6994,8 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                   (int)lvfix_hp1f[1], (int)lvfix_hp1f[2], (int)lvfix_hp1f[3], (int)lvfix_hp1f[4], (int)lvfix_hp1f[5], (int)lvfix_hp1f[6], (int)lvfix_hp1f[7],
                   (int)lvfix_hp1f[11], (int)lvfix_hp1f[12]);   /* 9 conversions = 9 arguments */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | R5994 diag switch %d: STOP %d slurp %d START %d dt %d..%d timing frames %d",
-                  (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[5], (int)lvfix_r59[8], (int)lvfix_r59[9], (int)lvfix_r59[20]);   /* 7 conversions = 7 arguments */
+    r += snprintf(b + r, n - r, " | R59 diag switch %d: 720p STOP %d START %d (last %d us) timing frames %d (last rov hook %d us)",
+                  (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[3], (int)lvfix_r59[5], (int)lvfix_r59[7]);   /* 6 conversions = 6 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
@@ -10464,18 +10442,12 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
     lvfix_lvf1[6]++; return 0;
 }
 /* hook wrappers (time measurement in the STOP->START window) */
-static inline void engio_lv(uint32_t *regs, uint32_t *stack, uint32_t pc);
-static void r59_eng(uint32_t *regs, uint32_t *stack, uint32_t pc);
-static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; if (lvfix_r59_on && video_mode_resolution == 1) r59_mark(1u); sslt_hook_b(regs, stack, pc); }   /* R59B stamp */
+static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
     if (RECORDING) {
         if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */
     }
-    if (r59_tf) { r59_eng(regs, stack, pc); return; }   /* R59B timing frame (diagnostics switch): the same path, timed */
-    engio_lv(regs, stack, pc); }
-static inline void engio_lv(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio_hook after the REC returns */
-{
     if (lvf1_act && lvf1_filt(regs)) return;   /* prefilter outside REC in 3x3 40p - only AFTER the REC returns (REC path unchanged); body noinline (keeps the REC path registers) */
     if (h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (HP1 arm B) */
     if (x5d_trk) x5d_poll();   /* x5 tracking poll */
@@ -10489,12 +10461,7 @@ static inline void engio_lv(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* e
         return; }   /* during REC return at once (Canon window measured +130 us otherwise); r5: a1 hook also during REC (no m15; x5: lvfix_on 0 => no engio_fast) */
     { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* diag tap (lvtest Canon path log); 0 without the kit */
     if (lvfix_hp1_on) hp1_eng(regs);   /* HP1 (Canon 720p 50 fps, x1 entry) after the tap: the kit sees Canon's values */
-    hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc);
-}
-static void __attribute__((noinline)) r59_eng(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* R59B timing frame: the engio path timed (raw us counter) */
-{
-    const uint32_t t = R59_US(); engio_lv(regs, stack, pc); r59_eu += (R59_US() - t) & 0xFFFFFu;
-}
+    hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return;
     if (lvf1_act && !PL_HW_ON && !(e2_arm | e3_left | e3_route | e2_state) && !dh_edo) { lvfix_lvf1[7]++; return; }   /* prefilter outside REC in 3x3 40p */
     lm_sync();
@@ -10590,7 +10557,7 @@ static void hflat_sed(uint32_t *regs)
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; if (lvfix_r59_on && video_mode_resolution == 1 && regs[0] == 0x18u) r59_mark(0u); hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
