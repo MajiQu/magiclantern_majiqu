@@ -127,7 +127,7 @@ static const struct lv_geo * volatile lg = &lg_13;
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
 /* -- clip list on CF (dynamic, capacity doubles, ~330 B per clip) -- */
-typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; uint8_t inf_sy; } ser_mlv_t;   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */   /* inf_sy = vertical sampling of the readout from RAWC (binning_y + skipping_y: 3 = 3x3, 5 = Canon 720p 3x5, 1 = 1x1 / 1x3; 0 = unknown) */
 #define SER_MLV_N 4096   /* safety limit only */
 static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = all .MLV files on the card */
 static int ser_mlv_grow(void)   /* capacity x2 (from 64); out of memory => 0 and the list keeps the newest clips */
@@ -158,7 +158,7 @@ static void ser_mlv_scan(void)
             else { for (int i = 0; i < ser_nmlv; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
             if (slot < 0) continue;
             snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
-            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0; ser_mlv[slot].inf_diso = 0;
+            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0; ser_mlv[slot].inf_diso = 0; ser_mlv[slot].inf_sy = 0;
         } while (FIO_FindNextEx(e, &ff) == 0);
         FIO_FindClose(e);
     } while (FIO_FindNextEx(d, &fd) == 0);
@@ -454,6 +454,7 @@ static int pl_head(ser_mlv_t *m)
         if (!memcmp(h, "MLVI", 4) && whole) { pl_inf.vcls = *(uint16_t *)(h + 32); pl_inf.nfr = *(uint32_t *)(h + 36);
             if (*(uint32_t *)(h + 44) && *(uint32_t *)(h + 48)) { pl_inf.fpsn = *(uint32_t *)(h + 44); pl_inf.fpsd = *(uint32_t *)(h + 48); } }
         if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); m->inf_rw = (uint16_t)pl_inf.rw; pl_inf.rp = *(uint32_t *)(h + 36);   /* RAW buffer of the recording; also stored in the list (gallery, .THM) */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); pl_inf.ay1 = *(uint32_t *)(h + 72); }   /* RAWI raw_info.active_area.y1 (top OB band of the recording) */
+        if (!memcmp(h, "RAWC", 4) && whole) m->inf_sy = (uint8_t)(h[26] + h[27]);   /* RAWC binning_y + skipping_y (mlv_lite copies raw_capture_info: crop_rec 3x3 / 1x3, raw.c Canon 720p 5) */
         if (!memcmp(h, "EXPO", 4) && whole) { pl_inf.iso = *(uint32_t *)(h + 20); pl_inf.shut_us = *(uint32_t *)(h + 32); }
         if (!memcmp(h, "LENS", 4) && whole) { pl_inf.focal = *(uint16_t *)(h + 16); pl_inf.apert = *(uint16_t *)(h + 20); memcpy(pl_inf.lens, h + 32, 32); pl_inf.lens[32] = 0; }
         if (!memcmp(h, "RTCI", 4) && whole) { pl_inf.mi = *(uint16_t *)(h + 18); pl_inf.h = *(uint16_t *)(h + 20); pl_inf.d = *(uint16_t *)(h + 22); pl_inf.mo = *(uint16_t *)(h + 24) + 1u; pl_inf.y = *(uint16_t *)(h + 26) + 1900u; }
@@ -611,13 +612,18 @@ static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in L
 /* PL720 (02.12.2026, memory research_2026_12_02_prehravac_720p): player in Canon 720p (Movie rec. size 1280x720 50/60). The session plays INSIDE the
  * running 720p LV (native 720p or a 3x3 HFR preset 45 / 48 / 50 / 59.94 with the HP1 preview) through the native HW path (kind LVM_NAT, lvfix hg_nat:
  * IN-A = shadow + 3 rows, RD H + 62 rows; lvfix PL720 adds the 720p STOP / START lists and Pause/Resume instead of the zoom bounce). No LV mode switch
- * in 720p (crop_mood_play would land in native 720p, the player waited 12 s and cancelled). Lever lvplay_pl720 (.data, 0 = old behaviour: in 720p the
- * player does not start, PLAY opens the Canon viewer); lvtest part 24 arms it with a readback. lvplay_pl7[]: [0] 720p sessions [1] 720p geometry
- * entered (lvfix nat_enter) [2] clips refused in 720p (need 1080p) [3] gallery requests refused in 720p. */
-volatile int __attribute__((used, section(".data"))) lvplay_pl720 = 0;
+ * in 720p (crop_mood_play would land in native 720p, the player waited 12 s and cancelled). lvplay_pl7[]: [0] 720p sessions [1] 720p geometry
+ * entered (lvfix nat_enter) [2] clips refused in 720p (need 1080p) [3] gallery requests refused in 720p.
+ * Enable mask lvplay_pl720 (.data, FX871; was a 0/1 lever): one bit per Canon 720p LV mode (pl7_bit, LVPLAY_PL7_*). A mode without its bit keeps
+ * the old behaviour (the player does not start in it, PLAY opens the Canon viewer). Default = the modes whose 720p sessions were measured OK
+ * (3x3 45 1/1, 50 4/4 [M lvtest part 24 FX838-FX869]); 48 and 59.94 never played in a healthy LV (refused by the lvfix gate removed in FX871;
+ * the only 59.94 session, FX838, hung inside an HP1 B stall) and native 720p never played => they follow once lvtest part 24 plays them
+ * (the test arms LVPLAY_PL7_ALL and restores the value). */
+volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_45 | LVPLAY_PL7_50;
 volatile uint32_t lvplay_pl7[4];
-static int pl7_on(void) { return lvplay_pl720 && video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p with the lever */
-static int pl7_r6804_ok(uint32_t r) { return r == 0x02B6011Bu || r == 0x0456011Bu || r == 0x0438011Bu || r == 0x03DE011Bu || r == 0x0343011Bu; }   /* native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
+static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
+static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p movie mode (any LV state) */
+static int pl7_on(void) { return pl7_720() && (lvplay_pl720 & pl7_bit((uint32_t)shamem_read(0xC0F06804u))) != 0; }   /* the player plays inside this 720p LV mode */
 #define PL7_GAL_TXT "gallery: needs Movie rec. size 1920x1080"
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
 /* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
@@ -1508,6 +1514,7 @@ static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32
 #define GAL_DI_DUAL  0x2000u
 #define GAL_DI_KNOWN 0x4000u
 static uint32_t gal_dbits(const ser_mlv_t *m) { return m->inf_diso ? GAL_DI_KNOWN | (m->inf_diso == 2u ? GAL_DI_DUAL : 0u) : 0u; }
+#define GAL_SY(m) ((uint32_t)((m)->inf_sy & 7u) << 4)   /* FX871: h[5] bits 4-6 = RAWC vertical sampling (0 = unknown; old caches => unknown => label 3x3 as before) */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* header of the last loaded .THM (cursor diagnostics) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, straight from the card); 1 OK, 2 invalid, 0 none */
@@ -1520,6 +1527,7 @@ static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, 
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
     if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
     if (ok && !m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* DI1: old cache without the bits => the clip header is read in the gallery */
+    if (ok && !m->inf_sy) m->inf_sy = (uint8_t)(h[5] >> 4 & 7u);   /* FX871: RAWC vertical sampling */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* 2 = cached, but invalid */
 }
@@ -1527,7 +1535,7 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path); FIO_CreateDirectory("ML/DATA");
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | gal_dbits(m) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
+    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | gal_dbits(m) | GAL_SY(m) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
 static volatile uint32_t gal_ok_t = 0;   /* first gallery page drawn (time) => the cover may be revealed */
@@ -1558,6 +1566,7 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
     if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
     if (ok && !m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* DI1: old cache without the bits => the clip header is read in the gallery */
+    if (ok && !m->inf_sy) m->inf_sy = (uint8_t)(h[5] >> 4 & 7u);   /* FX871: RAWC vertical sampling */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;
 }
@@ -1580,7 +1589,7 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* pa
     sync_caches();
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0x80FFu) | gal_dbits(m) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
+    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0x80FFu) | gal_dbits(m) | GAL_SY(m) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)small | 0x40000000u), GT3_SZ); FIO_CloseFile(f);
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp);
@@ -2810,16 +2819,16 @@ static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with
      * => descriptor lg_nat in x5 => "START native 1080p" => RAW could not be switched off (ch4 kept running) => "cannot stop
      * RAW video". The working flow waits here with "1x1: waiting for preview (Full)" ~1 s until "START 1x1 (a1)". So the
      * take-over is limited to the idle state (no request, no switch in progress). */
-    if (!pl7_on() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }   /* PL720: x5 zoom in 720p is not a 1x1 mode */
+    if (!pl7_720() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }   /* PL720: x5 zoom in Canon 720p is not a 1x1 mode */
     /* By design PLAY opens our player in all modes, also in Crop mood 5.8K / 5.7K 1.53 LV (crop_mood_og(0) != 0), where
      * neither FIRE nor our develop runs => below it would say "needs 1x3 or 1080p LiveView" and the key fell through to Canon.
      * Switching away from OG is already available: the session (rl_task, pl_xm) takes the clip's target (1x3 / 3x3 / 1x1
      * preset; a 5.8K / 5.7K 1.53 clip => 3x3 + message) and at the end the crop_mood_play query returns cm_ogc (back to
      * 5.8K). So, as above, only take the key - no request or switch here (GUI hook, must not block). */
-    if (!pl7_on() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
+    if (!pl7_720() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
     if (pl7_on()) {   /* PL720: play inside the running 720p LV; HDMI 1080 only with lvfix HD7 (the decoded frame takes the LV path develop -> canvas -> te2 (2,0)) */
         const char *w7 = (pl_ext() && !pl7_hdmi()) ? "HDMI: 720p player is LCD only" : !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
-                         gui_menu_shown() ? "menu open" : !pl7_r6804_ok(r6804) ? "720p: unknown LiveView mode" : 0;
+                         gui_menu_shown() ? "menu open" : 0;   /* pl7_on() = a known 720p mode with its bit */
         if (w7) snprintf(pl_why, sizeof(pl_why), "%s [720p 6804 %x d%d]", w7, (unsigned)r6804, (int)lv_dispsize); else pl_why[0] = 0;
         return w7 == 0;
     }
@@ -3039,8 +3048,10 @@ static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
 /* aspect ratio of the image after desqueeze (width * sx / height), shown at the top of the tile */
 static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 {
-    uint32_t a = m->yr ? (m->xr * (uint32_t)sx * 100u + m->yr / 2u) / m->yr : 0;   /* round, do not truncate: 3264/1366 = 2.3895 would show as 2.38 */
+    const uint32_t ys = (sx == 1 && m->inf_sy == 5u) ? 5u : 3u;   /* Canon 720p 3x5: rows sampled 5 : 3 against the columns (FX871) */
+    uint32_t a = m->yr ? (m->xr * (uint32_t)sx * 300u + m->yr * ys / 2u) / (m->yr * ys) : 0;   /* round, do not truncate: 3264/1366 = 2.3895 would show as 2.38 */
     if (a >= 175u && a <= 180u) snprintf(o, n, "16:9"); else if (a >= 148u && a <= 152u) snprintf(o, n, "3:2"); else if (a >= 132u && a <= 134u) snprintf(o, n, "4:3");
+    else if (a >= 199u && a <= 201u) snprintf(o, n, "2:1");   /* as the Crop mood name "960p 2:1" (FX871: was "2.00") */
     else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
 }
 /* Gallery label in front of the ratio: 1x1 = Crop mood preset name ("3.3K 2.39", "2.8K 16:9", "2K 16:9"),
@@ -3058,6 +3069,15 @@ static int gal_p11(ser_mlv_t *m)
     if (m->inf_rw ? m->inf_rw < 3000u : (m->xr == 1920u && m->yr == 1280u)) return -1;
     return &crop_mood_p11_gal ? crop_mood_p11_gal((int)m->xr, (int)m->yr, (int)m->inf_rw) : crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);   /* without it X0 clips were labelled "3x3" */
 }   /* crop_mood_13_name: 1x3 preset name from crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
+/* Binning shown for a clip (gallery tile centre, player info bar): 1x3 = taller than wide, 1x1 = Crop mood 1x1 preset size or wider than 4096 (5.8K),
+ * 3x5 = Canon 720p native readout (RAWC vertical sampling 5, FX871), otherwise 3x3 (incl. the 3x3 HFR presets 45-59.94). */
+static const char *pl_bin(ser_mlv_t *m, int sx) { return sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : m->inf_sy == 5u ? "3x5" : "3x3"; }
+static void pl_info_bar(char *o, int n)   /* player info bar (top left) of the clip playing now: resolution, binning, fps, exposure, date */
+{
+    const uint32_t f100 = pl_fps100();
+    snprintf(o, n, "%dx%d %s %d.%02dp ISO%d%s 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, pr_m ? pl_bin(pr_m, gal_sx(pr_m->xr, pr_m->yr)) : "-", (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso, pl_inf.diso ? " DUAL" : "",
+             pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);   /* + binning (FX871) */
+}
 static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
 {
     char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
@@ -3068,7 +3088,8 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     if (nog) snprintf(o, n, "%s", nog);
     else if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
     else if (n13) snprintf(o, n, "%s", n13);
-    else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
+    else if (sx == 1 && w == 1920u) snprintf(o, n, "%dp %s", m->inf_sy == 5u ? 720 : (m->yr == 1080u || m->yr > 1200u) ? 1080 : (int)m->yr, ar);   /* 3x3 1920 x 1080 / 1280 = "1080p 16:9 / 3:2"; other heights = their
+                                     * own name like Crop mood (FX871: HFR "1050p 1.83", "960p 2:1", "804p 2.39" showed as "1080p"); Canon 720p 3x5 = "720p" */
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
     if (m->inf_bpp >= 8u && m->inf_bpp <= 16u) { const int l = strlen(o); if (l < n - 5) snprintf(o + l, n - l, " %db", (int)m->inf_bpp); }   /* bit depth after the ratio */
 }
@@ -3090,7 +3111,7 @@ static void pl_gal_badges_img(void)   /* tile labels (mode in the centre, resolu
         if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* invalid preview -> grey (the raw field would look pink after WB) */
         if (m->xr && m->yr) {
             int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
-            snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : "3x3");   /* 1x1 clip: Crop mood preset size, or wider than 4096 (5.8K) */
+            snprintf(md, sizeof(md), "%s", pl_bin(m, sx));   /* 1x1 clip: Crop mood preset size, or wider than 4096 (5.8K); 3x5 Canon 720p */
             snprintf(rs, sizeof(rs), "%dx%d%s", (int)m->xr * sx, (int)m->yr, m->inf_diso == 2u ? " DI" : "");   /* DI1 (user 27.11.): Dual ISO next to the resolution (bottom has room in every grid) */
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
@@ -3384,11 +3405,7 @@ static void pl_draw(uint32_t now)
     int fg = idle ? COLOR_GRAY(18) : playing ? COLOR_GRAY(40) : FG, dim = idle ? COLOR_GRAY(10) : playing ? COLOR_GRAY(28) : DIM;   /* dimmed colours while playing */
     {   int ld = pl_switching || pl_loading; static char ib[80], nb[48], lk[132];
         if (ld) snprintf(ib, sizeof(ib), "Loading...");
-        else {
-            uint32_t f100 = pl_fps100();
-            snprintf(ib, sizeof(ib), "%dx%d %d.%02dp ISO%d%s 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso, pl_inf.diso ? " DUAL" : "",
-                     pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);
-        }
+        else pl_info_bar(ib, sizeof(ib));
         snprintf(nb, sizeof(nb), "%s %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv);
         {   char k[132]; snprintf(k, sizeof(k), "%s|%s", ib, nb); if (strcmp(lk, k)) { snprintf(lk, sizeof(lk), "%s", k); bmp_fill(TB, 0, 8, 720, 16); } }   /* text changed -> erase the row */
         bmp_printf(FONT(FONT_SMALL, ld ? COLOR_YELLOW : dim, TB), 16, 10, "%s", ib);
@@ -3492,14 +3509,17 @@ static void pl_stall_check(uint32_t now)
  * above RATE); ML 5D3 gui.h has BGMT_PICSTYLE 0x13 (-> 0x10000013, nothing in IDLE) -> the module never got the button
  * (translated to 0, swallowed by pl_keypress). So use the raw event (no ML core change): param 0x23 = mute. */
 #define PL_BGMT_CREATIVE 0x23
+static void pl_slow_set(int on)   /* high frame rate clip: real time with sound <-> slow motion 23.976 fps without sound (flag + pl_seek only, like Q) */
+{
+    pl_slow = on ? 1 : 0; pl_key_t = (uint32_t)get_ms_clock(); pl_seek((int32_t)pl_cur_k, pl_pause);
+    PL_MSG("%s", pl_slow ? "slow motion 23.976 fps (no sound)" : "real time");
+}
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
     struct event *e = (struct event *)raw;
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_nrawk++;
-    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) {   /* high frame rate clip: real time with sound / slow motion without sound (flag + pl_seek only, like Q) */
-        pl_slow = !pl_slow; pl_key_t = (uint32_t)get_ms_clock(); pl_seek((int32_t)pl_cur_k, pl_pause);
-        PL_MSG("%s", pl_slow ? "slow motion 23.976 fps (no sound)" : "real time"); return 0; }
+    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) { pl_slow_set(!pl_slow); return 0; }   /* high frame rate clip: real time / slow motion */
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute on / off, stays until unmuted */
         pl_mute = !pl_mute; pl_key_t = (uint32_t)get_ms_clock();
         PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0; }
@@ -3714,6 +3734,7 @@ static void tapi_stat(struct lvplay_tstat *s)
     if (pl_tprobe) pl_tprobe->stat(s);   /* probe fields (lvtest) */
     s->b_frames = pl_last_nb; { uint32_t d = sd_dev(); s->sd_f50 = d ? MEM(d + 0x50u) : 0xFFFFFFFFu; s->sd_f4c = d ? MEM(d + 0x4Cu) : 0xFFFFFFFFu; }   /* SD device lock flags (+0x50 / +0x4C) */
     s->sd_unlocks = sd_wd_n;   /* SD lock watchdog count */
+    s->cur_fr = pl_cur_fr; s->slow = pl_slow_on(); s->rt = pl_rt;   /* v12 */
     snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
 }
 static int tapi_find(const char *name) { for (int i = 0; i < ser_nmlv; i++) if (!strcmp(pl_base(ser_mlv[i].path), name)) return i; return -1; }
@@ -3740,10 +3761,21 @@ static int tapi_lv_goto(int w)
 static void tapi_lv_goto_stat(int *busy, int *ret, int *health, uint32_t *ms) { *busy = tx_busy; *ret = tx_ret; *health = tx_hz; *ms = tx_ms; }
 static void tapi_sd_fix(void) { if (!pl_on) pl_sd_fix(); }   /* outside a session only; in a session the SD reader (B) does it itself */
 static void tapi_set_probe(const struct lvplay_tprobe *p) { pl_tprobe = p; }
+static int tapi_clip_text(int i, char *o, int n)   /* v12: the texts the user sees (gallery tile / bottom bar of clip i, or the player info bar), read only */
+{
+    if (!o || n < 8) return 0;
+    if (i < 0) { if (!pl_on || !pl_streaming || pl_mode != 0 || pl_switching) return 0; pl_info_bar(o, n); return 1; }
+    if (i >= ser_nmlv) return 0;
+    ser_mlv_t *m = &ser_mlv[i]; if (m->inf_ok != 1 || !m->xr || !m->yr) return 0;
+    const int sx = gal_sx(m->xr, m->yr); char lb[28], in[96]; gal_klabel(lb, sizeof(lb), m, sx); gal_info_text(in, sizeof(in), m);
+    snprintf(o, n, "%s|%s|%dx%d|%s", pl_bin(m, sx), lb, (int)m->xr * sx, (int)m->yr, in);
+    return 1;
+}
+static int tapi_slow(int on) { if (!pl_on || !pl_streaming || pl_mode != 0 || !pl_rt || !pl_hfr()) return -1; if (!pl_slow != !on) pl_slow_set(on); return pl_slow_on(); }   /* v12: = Creative photo key */
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
     .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
-    .set_probe = tapi_set_probe, .menu = &pl_tmenu, .c2_take = &pl_c2_take,
+    .set_probe = tapi_set_probe, .menu = &pl_tmenu, .c2_take = &pl_c2_take, .clip_text = tapi_clip_text, .slow = tapi_slow,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* module init order is not defined -> no condition on lf here (the actions check lf) */
 

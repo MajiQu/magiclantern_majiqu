@@ -12,7 +12,9 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 11   /* interface version: append fields only at the end and bump it (v11: tframe READ/FRAME events, menu, c2_take) */
+#define LVPLAY_TAPI_VER 12   /* interface version: append fields only at the end and bump it (v11: tframe READ/FRAME events, menu, c2_take; v12: clip_text, slow, tstat cur_fr / slow / rt) */
+/* PL720 enable mask lvplay_pl720 (lvplay .data, FX871): one bit per Canon 720p LV mode the player plays in (6804 native 720p, 3x3 45 / 48 / 50 / 59.94) */
+enum { LVPLAY_PL7_NAT = 1, LVPLAY_PL7_45 = 2, LVPLAY_PL7_48 = 4, LVPLAY_PL7_50 = 8, LVPLAY_PL7_5994 = 16, LVPLAY_PL7_ALL = 31 };
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* clip type: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), native 1080p */
 
@@ -39,6 +41,8 @@ struct lvplay_tstat {
     uint32_t sd_f50, sd_f4c;             /* flags of the Canon SD driver (dev+0x50 = locked after a transfer error, dev+0x4C = reconfigure); RAM only */
     uint32_t sd_unlocks;                 /* how many times the watcher in pl_tick released the lock (outside a session and outside REC) */
     char why[64];                        /* why it cannot start / state */
+    uint32_t cur_fr;                     /* v12: clip frame number shown now (advances with the player clock: clip fps in real time, 23.976 in slow motion) */
+    int slow, rt;                        /* v12: slow motion active (high frame rate clip in real time), real-time playback */
 };
 
 /* Frame events for the lvtest sampler (PB2/PB4 image watcher). Called by the player session task (decode); the sampler
@@ -99,6 +103,10 @@ struct lvplay_tapi {
     void (*set_probe)(const struct lvplay_tprobe *p);   /* attach the frame sampler (NULL = detach); without it lvplay measures nothing */
     const struct lvplay_tmenu *menu;                    /* developer menu of the player (debug kit) */
     const volatile uint32_t *c2_take;                   /* how many times PLAY in 1x1 was taken over without our preview running; read-only */
+    /* v12: texts the user sees. i >= 0: clip i after clip() (header loaded): "binning|gallery label|resolution|gallery info line"
+     * (tile centre / top / bottom and the bottom bar); i = -1: the player info bar of the running stream. 0 = not available. Read only. */
+    int  (*clip_text)(int i, char *o, int n);
+    int  (*slow)(int on);                    /* during the stream: like the Creative photo key on a high frame rate clip (1 slow motion, 0 real time); returns slow motion active, -1 = not applicable */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);
