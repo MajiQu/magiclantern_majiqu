@@ -824,7 +824,9 @@ static const tstep_t t2p_kd1[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { {
     { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"), T2_X0L("3K 1.60"), T2_BACK };
 static const tstep_t t2p_pmx[] = { T2_PMX, T2_BACK };   /* PMX1: samostatne (T2P19.TXT) */
 static const tstep_t t2p_mx2[] = { T2_MX2, T2_BACK };   /* MX2: samostatne (T2P23.TXT) */
-static const tstep_t t2p_v720[] = { T2_V720, T2_PSM(25, 38), T2_PSM(34, 38), T2_BACK };   /* CMPEND1: + Crop mood v menu (k0 = 40, 59.94; p33 -> 1 a -> 0) */
+static const tstep_t t2p_v720[] = { T2_V720, T2_PSM(25, 38), T2_PSM(34, 38),
+    { "3x3 720p: Crop mood OFF (nativ Canon 720p, reference PL1) + LV 8 s", { { A_CMS, CMS(0, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },   /* PL2 (02.12.): plynulost Canon 720p bez nasi cesty */
+    T2_BACK };   /* CMPEND1: + Crop mood v menu (k0 = 40, 59.94; p33 -> 1 a -> 0) */
 /* HD7 (02.12.2026, memory research_2026_12_02_hdmi_720p/SYNTEZA.md): cast 24 spustena s HDMI 1080 (hdmi_code >= 5 pri startu) = HDMI PROGRAM misto LCD (HP1 B
  * na LCD chce HDMI odpojene). Na radek (45, 50, 59.94, 48): A0 nahled Canon (paka lvfix_hd7_on 0) → A1 pomer stran (paka 1 + restart LV) + REC 14 b → B = HP1 B
  * i na HDMI (paka 2 + lvfix_hp1_on 1 + restart LV) + REC 14 b (59.94 bez REC: prepro nativ = A1) → ML menu → zpet A0 (restart LV); po kazdem rameni stav HD7
@@ -1653,6 +1655,18 @@ static uint32_t r9_t0[8];   /* lvfix_r59 na zacatku okna */
  * H1 nesoulad obnovy LCD s fps ⇒ tady 100 % novych (vidi jen oko). Jen INFO (prvni kalibracni beh). */
 #define PL_N 512u
 static uint32_t pl_t[PL_N], pl_a[PL_N], pl_h[PL_N];
+/* PL2 (02.12. noc, FX865 [M]: 48 / 59.94 jen ~480 promile novych obrazu, „buffer beze zmeny 0“ ⇒ ztrata pred displejem): pri kazdem vzorku i stav automatu
+ * SsDevelopStage (MEM(MEM(MEM(0x26408+4)+8)+0x1C): 1 volno, 2 ceka na pamet, 3 cesta EEKO bezi, 4 zruseno [R reference_LV_pipeline]) a pocet obsazenych
+ * jobu LV (pool 0x463D4, 5 x 0x8C, [0] 0 = obsazen). Bajt = stav | jobu << 4. Jen cteni RAM ARM (vlastni data Canon uloh). */
+static uint8_t pl_s[PL_N];
+static inline uint32_t __attribute__((always_inline)) pl_ssdev(void)
+{
+    const uint32_t c = MEM(0x26408u + 4u); if (c < 0x1000u || c >= 0x40000000u || (c & 3u)) return 0x0Fu;
+    const uint32_t o = MEM(c + 8u); if (o < 0x1000u || o >= 0x40000000u || (o & 3u)) return 0x0Fu;
+    uint32_t st = MEM(o + 0x1Cu), nb = 0; if (st > 14u) st = 14u;
+    for (uint32_t j = 0; j < 5u; j++) if (MEM(0x463D4u + j * 0x8Cu) == 0u) nb++;
+    return st | (nb << 4);
+}
 static volatile uint32_t pl_n = 0, pl_on = 0;
 static uint32_t pl_n0 = 0; static int pl_wa = 0;
 static const uint32_t pl_off[12] = { 180u * 360u + 45u, 180u * 360u + 135u, 180u * 360u + 225u, 180u * 360u + 315u,
@@ -1664,7 +1678,7 @@ static unsigned int hz_vsync_cbr(unsigned int unused)
     if (pl_on && !(&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* PL1: 1 vzorek za snimek */
         const uint32_t i = pl_n & (PL_N - 1u), a = disp_addr(); uint32_t h = 2166136261u;
         if (a) { const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u); for (int k = 0; k < 12; k++) h = (h ^ p[pl_off[k]]) * 16777619u; }
-        pl_t[i] = (uint32_t)get_us_clock(); pl_a[i] = a; pl_h[i] = h; pl_n++;
+        pl_t[i] = (uint32_t)get_us_clock(); pl_a[i] = a; pl_h[i] = h; pl_s[i] = (uint8_t)pl_ssdev(); pl_n++;
     }
     if (st1_on && !st1_frz) {
         const uint32_t al = hz_alloc(), rl = &lvfix_slw[0] ? lvfix_slw[2] : 0u, ab = &lvfix_s720[0] ? lvfix_s720[2] : 0u, sk = &lvfix_s720[0] ? lvfix_s720[3] : 0u;
@@ -2002,17 +2016,20 @@ static void hr_tick(uint32_t now, int eval)
 typedef struct { uint32_t win, fr, nw, r1, r2, r3, gmax, gstep, pmin; } pl_ag_t;   /* oken, snimku, novych, opakovani 1x / 2x / 3+x, nejdelsi mezera us + krok, nejhorsi okno promile */
 static pl_ag_t pl_ag[5];
 static void pl_ag_reset(void) { memset(pl_ag, 0, sizeof(pl_ag)); for (int k = 0; k < 5; k++) pl_ag[k].pmin = 1000u; }
-static int pl_slot(void) { const uint32_t c = hr_cil(); return c == 45000u ? 0 : c == 48000u ? 1 : c == 50000u ? 2 : c == 59940u ? 3 : 4; }   /* poradi = hfr_nm */
+static int pl_slot(void) { const int h = &crop_mood_hfr ? crop_mood_hfr(0) : 0; const uint32_t c = (uint32_t)h; return h <= 1000 ? 4 : c == 45000u ? 0 : c == 48000u ? 1 : c == 50000u ? 2 : c == 59940u ? 3 : 4; }   /* poradi = hfr_nm; 4 = nativ / jiny (Crop mood bez HFR) */
 static void __attribute__((noinline)) pl_log(void)
 {
     const uint32_t end = pl_n, n = end - pl_n0 > PL_N - 1u ? PL_N - 1u : end - pl_n0, b = end - n;
     if (n < 10u) { t0_log("   PL1 plynulost LCD (INFO): malo vzorku (%d) - nehodnoceno\n", (int)n); return; }
     if (lw_yn && lw_ysum / lw_yn < LW_DARK) { t0_log("   PL1 plynulost LCD (INFO): tma (Y %d) - nehodnoceno\n", (int)(lw_ysum / lw_yn)); return; }
     uint32_t nw = 0, run = 0, r1 = 0, r2 = 0, r3 = 0, pa = 0, na = 0, gmax = 0, dmin = 0xFFFFFFFFu, dmax = 0, tn = pl_t[b & (PL_N - 1u)];
+    uint32_t sv[5] = { 0 }, sr[5] = { 0 }, jb = 0, jmx = 0, jr = 0;   /* PL2: stav developu pri vzorku (vse / u opakovani), jobu soucet / max / u opakovani */
     for (uint32_t j = 1; j < n; j++) {
         const uint32_t i = (b + j) & (PL_N - 1u), q = (b + j - 1u) & (PL_N - 1u), dt = pl_t[i] - pl_t[q];
         if (dt < dmin) dmin = dt;
         if (dt > dmax) dmax = dt;
+        {   const uint32_t e = pl_s[i], st = e & 15u, nj = e >> 4; sv[st < 4u ? st : 4u]++; jb += nj; if (nj > jmx) jmx = nj;
+            if (pl_a[i] && pl_h[i] == pl_h[q]) { sr[st < 4u ? st : 4u]++; jr += nj; } }   /* PL2 */
         if (!pl_a[i]) { na++; continue; }
         if (pl_a[i] == pl_a[q]) pa++;
         if (pl_h[i] == pl_h[q]) { run++; continue; }   /* LCD ukazuje tyz obraz jako pri minulem snimku */
@@ -2023,6 +2040,9 @@ static void __attribute__((noinline)) pl_log(void)
     const uint32_t m = n - 1u, pm = nw * 1000u / m;
     t0_log("   PL1 plynulost LCD (INFO, %d snimku senzoru, odstup %d..%d us): novy obraz %d (%d promile) | tyz obraz znovu 1x %d 2x %d 3+x %d | nejdelsi bez noveho %d ms | buffer beze zmeny %d, bez bufferu %d\n",
            (int)m, (int)dmin, (int)dmax, (int)nw, (int)pm, (int)r1, (int)r2, (int)r3, (int)(gmax / 1000u), (int)pa, (int)na);   /* 11 %d = 11 argumentu */
+    {   const uint32_t nr = m - nw - na;   /* opakovani */
+        t0_log("   PL2 develop pri snimku (INFO): stav 0/1 volno %d, 2 ceka na pamet %d, 3 EEKO bezi %d, 4+ %d | joby LV prum x10 %d max %d | u opakovani (%d): 0/1 %d, 2 %d, 3 %d, 4+ %d, jobu prum x10 %d\n",
+               (int)(sv[0] + sv[1]), (int)sv[2], (int)sv[3], (int)sv[4], (int)(jb * 10u / m), (int)jmx, (int)nr, (int)(sr[0] + sr[1]), (int)sr[2], (int)sr[3], (int)sr[4], nr ? (int)(jr * 10u / nr) : -1); }   /* 12 %d */
     pl_ag_t *g = &pl_ag[pl_slot()];
     g->win++; g->fr += m; g->nw += nw; g->r1 += r1; g->r2 += r2; g->r3 += r3;
     if (gmax > g->gmax) { g->gmax = gmax; g->gstep = (uint32_t)step_no(); }
@@ -2609,7 +2629,7 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
                (int)(b->fps / 1000), (int)(b->fps % 1000), b->cerr, b->ok ? "OK" : "CHYBA", (int)b->frz); }
     for (int k = 0; k < 5; k++) { const pl_ag_t *g = &pl_ag[k]; if (!g->win) continue;   /* PL1: plynulost LCD po fps (vsechna okna LV casti) */
         t0_log("   PL1 souhrn %s: oken %d, snimku %d, novy obraz %d promile (nejhorsi okno %d), tyz obraz znovu 1x %d 2x %d 3+x %d, nejdelsi bez noveho %d ms (krok %d)\n",
-               k < 4 ? hfr_nm[k] : "jiny", (int)g->win, (int)g->fr, g->fr ? (int)(g->nw * 1000u / g->fr) : -1, (int)g->pmin, (int)g->r1, (int)g->r2, (int)g->r3, (int)(g->gmax / 1000u), (int)g->gstep); }   /* 1 %s + 9 %d */
+               k < 4 ? hfr_nm[k] : "nativ / jiny", (int)g->win, (int)g->fr, g->fr ? (int)(g->nw * 1000u / g->fr) : -1, (int)g->pmin, (int)g->r1, (int)g->r2, (int)g->r3, (int)(g->gmax / 1000u), (int)g->gstep); }   /* 1 %s + 9 %d */
     if (hp1_ever) t0_log("   HP1 (vsechny radky HFR): rameno A (nahled Canon) klipu s chybami komprese %d z %d | rameno B (HP1) %d z %d | init OK %d ztracen %d\n",
                          hp1_e[0], hp1_n[0], hp1_e[1], hp1_n[1], &lvfix_hp1[0] ? (int)lvfix_hp1[13] : -1, &lvfix_hp1[0] ? (int)lvfix_hp1[14] : -1);
     if (hp1_ever) hp1_clip_log("konec casti");
