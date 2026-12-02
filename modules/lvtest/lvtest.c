@@ -97,7 +97,7 @@ enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
-typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
+typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play); UK863 (02.12.): packed — 5 B misto 8 B (krok 24 B misto 36 B, tabulky T2 -29 kB blobu), hodnoty beze zmeny */
 #define W11(p) (4 | ((p) << 16))
 /* MX2: A_CMS c = rezim | radek << 8 (crop_rec crop_mood_t2set: rezim 0 OFF / 1 1x3 / 2 3x3 / 3 1x1 / 4 3x3 HFR, radek tabulky rezimu; 1x3 radek 7 = 5.7K 1.53, 1x1 radek 20 = 5.8K,
  * 3x3 HFR radek 0 1080p 45 / 1 1050p 48 / 2 960p 50 / 3 804p 59.94 = Resolution v menu, Frame rate s ni svazany),
