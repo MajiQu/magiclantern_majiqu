@@ -5206,6 +5206,22 @@ volatile uint32_t crop_zb[6] = { 0 };
 extern void __attribute__((weak)) lvfix_zb_ph(int src, int ph);
 extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
 #define CM_ZB_SRC 7   /* phase source = lvfix_api.h ZB_SRC_CR */
+/* RS7 (02.12.2026, runtime lever crop_rs720, .data, default 0 = zoom bounce as before; memory research_2026_12_02_hfr_cista_oprava): a preset change
+ * inside Canon 720p HFR (45 / 48 / 50 / 59.94) applied by the zoom bounce 1 -> 5 -> 1 froze once in ~30 [M FX846: ZB1 "zoom 1 -> 5 crop_preset 8",
+ * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p (FX803 [R+E+M]: VIN 720 => HP1 LCD hang; the test and PL720
+ * restart with Pause/Resume for that reason). With the lever, in Canon 720p HFR (source or target preset): outside the ML menu (player / test /
+ * quick list) the re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same
+ * waits (lvfix handshake, te2, 25p, C169, HP1, HD7) and cm_x5_commit; with the ML menu open (SET) the application is left pending and the existing
+ * menu-close path (cm_lv_apply(0): full restart with all waits) applies it. Nothing after the power switch. crop_rs7[8] (lvtest): [0] restarts
+ * [1] deferred to the menu close [2] ms Pause -> LV running (last) [3] max [4] LV not back within 3 s [5] Resume retried [6] refused (power switch)
+ * [7] lever at the last application */
+volatile int __attribute__((used, section(".data"))) crop_rs720 = 0;
+volatile uint32_t crop_rs7[8] = { 0 };
+static int cm_rs720(void)   /* lever on and Canon 720p HFR on either side of the change */
+{
+    crop_rs7[7] = (uint32_t)crop_rs720;
+    return crop_rs720 && video_mode_resolution == 1 && ((crop_preset_index >= 6 && crop_preset_index <= 9) || (crop_lv_target >= 6 && crop_lv_target <= 9));
+}
 static void cm_wait(uint32_t ms)   /* same loop as the former e1_wait (steps of ~5 ms until ms elapsed), without samples => same wait length */
 {
     const uint32_t tw = (uint32_t)get_ms_clock();
@@ -5230,6 +5246,25 @@ static void cm_lv_apply_menu(void)
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         uint32_t zt = (uint32_t)get_ms_clock();   /* passive timing */
+        if (cm_rs720() && !gui_menu_shown()) {   /* RS7: full re-init instead of the zoom bounce (Resume + unlock in this same call); callers here run with the menu closed */
+            if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { crop_rs7[6]++; gui_uilock(UILOCK_NONE); info_led_off(); if (!cm_quiet) cm_ov_stop(); return; }
+            PauseLiveView();
+            ResumeLiveView();
+            int i = 0; for (; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+            if (i == 30 && LV_PAUSED && !ml_shutdown_requested) { crop_rs7[5]++; ResumeLiveView(); for (i = 0; i < 20 && (!lv || LV_PAUSED); i++) msleep(100); }   /* safeguard: one more Resume */
+            const uint32_t d = (uint32_t)get_ms_clock() - zt;
+            crop_rs7[0]++; crop_rs7[2] = d; if (d > crop_rs7[3]) crop_rs7[3] = d; if (!lv || LV_PAUSED) crop_rs7[4]++;
+            canon_gui_disable_front_buffer(0);
+            gui_uilock(UILOCK_NONE);
+            info_led_off();
+            lv_dirty = 0;
+            cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
+            if (!cm_quiet) cm_wait(300);           /* mlv_lite: raw_info of the new mode (as after the bounce) */
+            crop_e1[0]++;                          /* application done => the lvfix watcher re-learns */
+            if (!cm_quiet) cm_ov_stop();
+            cm_menu_applied = 1;
+            return;
+        }
         if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 0);   /* before x5 */
         int z = 5; crop_zb[1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
         crop_zb[2] = (uint32_t)get_ms_clock() - zt;
@@ -5384,7 +5419,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
 
 static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the open menu */
 {
-    if (in_menu) { if (cm_change_pending()) cm_lv_apply_menu(); return; }
+    if (in_menu) { if (cm_change_pending()) { if (cm_rs720()) crop_rs7[1]++; else cm_lv_apply_menu(); } return; }   /* RS7: in Canon 720p HFR the menu close applies it (full restart) */
     /* leaving the menu: restart even after an in-menu application (zoom bounce); a full restart guarantees a clean LV */
     int force = cm_menu_applied;
     cm_menu_applied = 0;
