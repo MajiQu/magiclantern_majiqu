@@ -3840,7 +3840,7 @@ static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_
 static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 || video_mode_resolution != 0); }
 static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }   /* unknown id (config from a newer build) => 23.976 */
 static int cm_fr_hfr(int id) { return cm_frt[cm_fr_row(id)].cp7 != 0; }   /* the row belongs to the family "3x3 HFR" (45 / 48 / 50 / 59.94) */
-static int cm_hfrm(void) { return cm_mode == 2 && cm_fr_hfr(cm_hfr); }    /* Crop mood mode "3x3 HFR" (stored as cm_mode 2 + an HFR row id => old configs open in it) */
+static int cm_hfrm(void) { return cm_mode == 2 && cm_fr_hfr(cm_hfr); }    /* 3x3 with a 45-59.94 row (Canon 720p presets): Crop mood 1080p 16:9 45 / 1050p / 960p / 804p, Crop presets category HFR */
 /* Switch the 3x3 family (0 = "3x3" 23.976 / 25 / 39, 1 = "3x3 HFR" 45 / 48 / 50 / 59.94): each family keeps its last Frame rate
  * (crop.cm_hfr = active family, crop.cm_hfr_x = the other one); an id of the wrong family (first switch) => first row of the family. */
 static void cm_33fam(int f)
@@ -3858,6 +3858,7 @@ static int cm_fr_720(const cm_fr_t * r) { return r->cp7 && is_720p() && (video_m
 static const cm_fr_t * cm_fr_req(void) { return CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg(); }   /* target (T2 override; without it = cm_fr_cfg) */
 static int cm_33h(void) { const cm_fr_t * r = cm_fr_req(); return (cm_p33 == 1 && !r->cp7 && r->h > 1080) ? 1080 : r->h; }   /* 3x3 recording height (HFR: full readout) */
 static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
+static int cm_33w169(void) { return cm_p33 == 1 || cm_fr_row(cm_hfr) == CM_FR_H0; }   /* 3x3 1080p 16:9 (45 fps is 1080p 16:9 whatever p33 says) */
 static const char * cm_hfr_ar(const cm_fr_t * r) { const char * a = r->hn ? r->hn : "- -"; while (*a && *a != ' ') a++; return *a ? a + 1 : a; }   /* aspect ratio of an HFR row (2nd word of hn) */
 /* Export (weak) for lvfix - Crop mood 3x3 16:9 with a row without dev (23.976 / 25 / 40) => lvfix crops the preview to the
  * recorded lines; without lvfix (LV fix OFF, HDMI / AV) the Canon bars depend only on ui.cbars. Not for the player (cm_play_ovr).
@@ -3981,26 +3982,25 @@ static const char * cm_ar11(void)
 }
 #define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())   /* from the table; fps of the choice */
 
-/* Menu order OFF / 1x1 / 1x3 / 3x3 / 3x3 HFR. The stored crop.cm_mode keeps its values (0 OFF, 1 1x3, 2 3x3, 3 1x1); "3x3" and
- * "3x3 HFR" are both cm_mode 2, the family follows the Frame rate row (crop.cm_hfr, cm_33fam) => no config migration. */
+/* Crop mood line (Crop mood style, user spec 02.12.2026 [project_SPEC_menu_3_styly]): OFF / 1x1 / 1x3 / 3x3 - no own "HFR" mode; 45-59.94 fps
+ * are 3x3 Resolution / Frame rate choices (1050p / 960p / 804p, 45 under 1080p 16:9). The stored crop.cm_mode keeps its values (0 OFF, 1 1x3,
+ * 2 3x3, 3 1x1). Index 4 (3x3 + an HFR row) exists only for the Crop presets style (category HFR, cm_ps) and lvtest (crop_mood_t2set 4). */
 #define CM_UI_N 5
+#define CM_MODE_N 4   /* rows of the Crop mood line */
 static const int cm_ui2m[CM_UI_N] = { 0, 3, 1, 2, 2 };
-static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? (cm_fr_hfr(cm_hfr) ? 4 : 3) : 0; }
-/* Mode vs Canon movie mode (user 02.12.2026): 3x3 HFR runs only in Canon 1280x720 50/60, the other modes only in Canon 1920x1080, OFF always.
- * The same index x serves the Crop mood modes and the Crop presets categories (0 OFF, 1-3 = 1080p, 4 = HFR). All modes stay in the pick box /
- * SET cycle (user 02.12. evening: "show them, greyed when chosen"); a chosen mode that does not fit stays stored and runs native (cm_sync:
- * cm_fps_off / cm_hfr_off / cm_fr_720) until the Canon mode fits; meanwhile its lines are greyed with what to set in the Canon menu
- * (cm_main_update) and the submenu values are locked (cm_bad_lock). */
-static int cm_okx(int x) { return !x || (x == 4 ? is_720p() && (video_mode_fps == 50 || video_mode_fps == 60) : is_1080p()); }
-static int cm_ui_bad(void) { return !cm_okx(cm_m2ui(cm_mode)); }   /* the stored mode does not fit the Canon movie mode */
-static const char * cm_ui_txt(void) { return cm_m2ui(cm_mode) == 4 ? CM_TXT_720 : CM_TXT_1080; }
-static int cm_nextx(int x, int d) { return (x + (d < 0 ? CM_UI_N - 1 : 1)) % CM_UI_N; }   /* next entry in menu order (wraps); all modes / categories */
+static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? 3 : 0; }
+/* Choice vs Canon movie mode (user 02.12.2026): 45-59.94 fps (3x3 HFR rows) run only in Canon 1280x720 50/60, everything else only in Canon
+ * 1920x1080, OFF always. Everything stays in the lists (user: "show it, greyed when chosen"); a choice that does not fit stays stored and runs
+ * native (cm_sync: cm_fps_off / cm_hfr_off / cm_fr_720) until the Canon mode fits; meanwhile its lines are greyed with what to set in the
+ * Canon menu (pink hint, cm_main_update / cm_bad_lock). */
+static int cm_ui_bad(void) { return cm_mode && (cm_hfrm() ? !(is_720p() && (video_mode_fps == 50 || video_mode_fps == 60)) : !is_1080p()); }   /* the stored choice does not fit the Canon movie mode */
+static const char * cm_ui_txt(void) { return cm_hfrm() ? CM_TXT_720 : CM_TXT_1080; }
+static int cm_nextx(int x, int d, int n) { return (x + (d < 0 ? n - 1 : 1)) % n; }   /* next entry in menu order (wraps); all modes / categories */
 static int cm_mode_ui = 0;   /* Crop mood line (Crop mood style): index in menu order (RAM only) = the pick box row */
 static MENU_SELECT_FUNC(cm_mode_select)
 {
-    const int p = cm_nextx(cm_m2ui(cm_mode), delta);   /* scrolls in menu order */
+    const int p = cm_nextx(cm_m2ui(cm_mode), delta, CM_MODE_N);   /* scrolls in menu order; 3x3 keeps its Resolution / Frame rate (incl. 1050p / 960p / 804p) */
     cm_mode = cm_ui2m[p]; cm_mode_ui = p;
-    if (cm_mode == 2) cm_33fam(p == 4);   /* 3x3 <-> 3x3 HFR: the family's last Frame rate */
     cm_sync();
     cm_mlv_set();
 }
@@ -4117,11 +4117,12 @@ static char cm_rbuf[CM_RMAX][8], cm_abuf[4][8];
 static const char * cm_rch[CM_RMAX] = { "-" }, * cm_ach[4] = { "-" };
 static int cm_amap[4];
 static char cm_want[8] = "";   /* last chosen ratio (RAM) - passing through a resolution without it (2K: 16:9 / 3:2) does not lose it while scrolling resolutions */
-static int cm_np0(void) { return cm_mode == 3 ? CM_P11_N : cm_hfrm() ? CM_FR_N - CM_FR_H0 : cm_mode == 2 ? 2 : CM_P13_N; }   /* 3x3 3:2 + 16:9; 3x3 HFR = its cm_frt rows; otherwise the presets of the mode table (without the virtual item) */
+#define CM_33_N (2 + CM_FR_N - CM_FR_H0 - 1)   /* 3x3 rows: 1080p 3:2, 1080p 16:9, then the cm_frt rows after 45 (1050p / 960p / 804p) */
+static int cm_np0(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? CM_33_N : CM_P13_N; }   /* otherwise the presets of the mode table (without the virtual item) */
 static int cm_ogi(void) { return cm_mode == 3 ? 1 : cm_mode == 1 ? 2 : 0; }   /* open-gate choice of the mode after the end of the table (index cm_np0()); 0 = the mode has none (OFF, 3x3) */
-static const char * cm_pn(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].name; return cm_mode == 3 ? cm_p11t[i].name : cm_hfrm() ? cm_frt[CM_FR_H0 + i].hn : cm_mode == 2 ? (i ? "1080p 16:9" : "1080p 3:2") : cm_p13[i].name; }   /* OFF = 1x3 list */
+static const char * cm_pn(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].name; return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? (i > 1 ? cm_frt[CM_FR_H0 - 1 + i].hn : i ? "1080p 16:9" : "1080p 3:2") : cm_p13[i].name; }   /* OFF = 1x3 list */
 static int cm_np(void) { return cm_np0() + (cm_ogi() ? 1 : 0); }   /* + 5.8K (1x1) / 5.7K 1.53 (1x3) */
-static int cm_pcur(void) { if (cm_ogc()) return cm_np0(); int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_hfrm() ? cm_fr_row(cm_hfr) - CM_FR_H0 : cm_mode == 2 ? (cm_p33 == 1) : cm_p13_idx(); return i < 0 ? 0 : i; }
+static int cm_pcur(void) { if (cm_ogc()) return cm_np0(); const int fr = cm_fr_row(cm_hfr); int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? (fr > CM_FR_H0 ? fr - CM_FR_H0 + 1 : cm_33w169()) : cm_p13_idx(); return i < 0 ? 0 : i; }
 static void cm_split(const char * n, char * r, char * a)   /* "2.8K 2.39" => "2.8K" + "2.39" (8 B buffers) */
 {
     int k = 0, j = 0;
@@ -4216,8 +4217,8 @@ static MENU_UPDATE_FUNC(cm_main_update)
         int f = fps_get_current_x1000();
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();
-        if (r->cp7 && !CM_T2FR) {   /* 3x3 HFR: original 720p preset, recording = full readout */
-            MENU_SET_VALUE("%dp %sfps 3x3 HFR", r->h, r->lbl);   /* recording 1920 x h (labelled as e.g. 960p); Canon 720p is only the mode (help) */
+        if (r->cp7 && !CM_T2FR) {   /* 45-59.94: original 720p preset, recording = full readout */
+            MENU_SET_VALUE("%dp %s %sfps 3x3", r->h, cm_hfr_ar(r), r->lbl);   /* like the 1080p rows: "1050p 1.83:1 48fps 3x3"; Canon 720p is only the mode (help) */
             MENU_SET_HELP("1920x%d (%s), %d.%03d fps, needs Canon 1280x720 50/60.", r->h, cm_hfr_ar(r), r->fps1k / 1000, r->fps1k % 1000);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
             return;
@@ -4247,8 +4248,8 @@ static void cm_pset(int i)   /* preset i of the mode => stored keys + crop_rec/m
     if (cm_ogi()) cm_og &= ~cm_ogi();   /* table preset => the open-gate choice of this mode is cleared */
     if (cm_mode == 3) cm_p11 = i;
     else if (cm_mode == 1) { cm_preset = i; cm_ar = cm_p13[i].ar; }
-    else if (cm_hfrm()) cm_hfr = cm_frt[CM_FR_H0 + i].id;   /* 3x3 HFR: Resolution = the preset row => Frame rate moves with it */
-    else if (cm_mode == 2) cm_p33 = (i == 1);
+    else if (cm_mode == 2 && i > 1) { if (!cm_fr_hfr(cm_hfr)) cm_hfr_x = cm_hfr; cm_hfr = cm_frt[CM_FR_H0 - 1 + i].id; }   /* 1050p / 960p / 804p = its frame rate row; the 1080p rate is kept in cm_hfr_x */
+    else if (cm_mode == 2) { const int fr = cm_fr_row(cm_hfr); if (fr > CM_FR_H0 || (fr == CM_FR_H0 && !i)) cm_33fam(0); cm_p33 = (i == 1); }   /* back to 1080p (45 only with 16:9): the last 23.976 / 25 / 39 */
     else return;   /* OFF: nothing */
     cm_sync();
     cm_mlv_set();
@@ -4294,8 +4295,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)
     if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d at %s fps. Each size has its own frame rate.", r->h, r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }   /* 3x3 HFR: Resolution = preset (moves Frame rate) */
-    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("%s = 1920x%d, full sensor readout at %s fps.", cm_hfr_ar(r), r->h, r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }   /* 3x3 HFR: shown only (one choice) */
+    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }   /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
     if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the preset list - choose a resolution."); }
     cm_help(info);
@@ -4309,6 +4309,7 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     if (cm_nar < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
+    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
     if (cm_p13_idx() < 0) MENU_SET_VALUE("%s", cm_arn[cm_ari()]);
     cm_help(info);
@@ -4394,7 +4395,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     if (cm_mode == 1 || cm_mode == 2) {   /* 1x3 / 3x3 = always the whole frame; the item still shows "Full" so the user knows what the preview is */
         entry->max = 0; entry->choices = 0;
         MENU_SET_VALUE("%s", cm_hfrm() ? "Upper part" : "Full");
-        MENU_SET_HELP("%s", cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : cm_hfrm() ? "3x3 HFR: preview shows the upper part, REC the full height." : "3x3: the whole frame is always shown (Full).");
+        MENU_SET_HELP("%s", cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : cm_hfrm() ? "45-59.94 fps: preview shows the upper part, REC the full height." : "3x3: the whole frame is always shown (Full).");
         MENU_SET_ENABLED(0);
         return;
     }
@@ -4473,28 +4474,33 @@ static MENU_SELECT_FUNC(cm_fps_select)
     }
     if (cm_mode == 1 || cm_mode == 3) { if (cm_25p_ok(cm_mode)) p25_select(); return; }
     if (cm_mode != 2) return;
-    const int lo = cm_hfrm() ? CM_FR_H0 : 0, n = cm_hfrm() ? CM_FR_N - CM_FR_H0 : CM_FR_H0;   /* only the rows of the family (3x3 / 3x3 HFR) */
-    int k = cm_fr_row(cm_hfr) - lo + (delta < 0 ? -1 : 1);
+    const int k0 = cm_fr_row(cm_hfr);
+    if (k0 > CM_FR_H0) return;   /* 1050p / 960p / 804p: one frame rate (chosen by Resolution) */
+    const int n = cm_33w169() ? CM_FR_H0 + 1 : CM_FR_H0;   /* 1080p: 23.976 / 25 / 39, + 45 with 16:9 */
+    int k = k0 + (delta < 0 ? -1 : 1);
     while (k < 0) k += n;
     while (k >= n) k -= n;
-    cm_hfr = cm_frt[lo + k].id; cm_ui_fps = k;
+    if (cm_fr_hfr(cm_frt[k].id) != cm_fr_hfr(cm_hfr)) cm_hfr_x = cm_hfr;   /* 39 <-> 45: the 1080p rate stays in cm_hfr_x (RATE, back from 1050p ...) */
+    cm_hfr = cm_frt[k].id; cm_ui_fps = k;
+    if (k == CM_FR_H0) cm_p33 = 1;   /* 45 = 16:9 */
     cm_sync();
-    cm_mlv_set();   /* like Resolution (3x3 HFR: the Frame rate row is the preset) */
+    cm_mlv_set();   /* like Resolution (45: the Frame rate row is the preset) */
 }
 static MENU_UPDATE_FUNC(cm_fps_update)
 {
     if (cm_ogc()) { cm_og_fps_update(entry, info); return; }
     if (cm_mode == 1 || cm_mode == 3) { p25_update(entry, info); return; }
-    if (cm_mode == 2) {   /* list of the family: 3x3 = 23.976 / 25 / 39, 3x3 HFR = 45 / 48 / 50 / 59.94 */
-        const int lo = cm_hfrm() ? CM_FR_H0 : 0, n = cm_hfrm() ? CM_FR_N - CM_FR_H0 : CM_FR_H0;
+    if (cm_mode == 2) {   /* 1080p: 23.976 / 25 / 39 (+ 45 with 16:9); 1050p / 960p / 804p: their own rate only */
+        const int k0 = cm_fr_row(cm_hfr), lo = k0 > CM_FR_H0 ? k0 : 0, n = k0 > CM_FR_H0 ? 1 : cm_33w169() ? CM_FR_H0 + 1 : CM_FR_H0;
         for (int i = 0; i < n; i++) cm_fpsch[i] = cm_frt[lo + i].lbl;
         const int k = cm_fr_row(cm_hfr); const cm_fr_t * r = &cm_frt[k];
         cm_ui_fps = k - lo;
         entry->max = n - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
-        if (r->cp7) {   /* 3x3 HFR: original 720p preset, Resolution moves with it */
-            MENU_SET_HELP("%s fps (%d.%03d): 1920x%d. Each frame rate has its own size.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
+        if (n < 2) MENU_SET_RINFO("only option");
+        if (r->cp7) {   /* 45-59.94: original 720p preset */
+            MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, full sensor readout. Needs Canon 1280x720 50/60.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
             return;
         }
@@ -4538,7 +4544,7 @@ static void cm_t2s_restore(void)
     cm_t2s_u.on = 0; cm_t2s_on = 0;
     cm_sync();   /* the caller restores the user's mlv_lite choices (crop_t2_restore => cm_t2_mlv(0)) */
 }
-/* mode 0 OFF / 1 1x3 / 2 3x3 / 3 1x1 (stored cm_mode value) / 4 3x3 HFR (= menu mode "3x3 HFR", cm_mode 2 + HFR family),
+/* mode 0 OFF / 1 1x3 / 2 3x3 / 3 1x1 (stored cm_mode value) / 4 3x3 with a 45-59.94 row (cm_mode 2; pi 0 = 1080p 16:9 45),
  * pi = row of the mode table (1x3 cm_p13, 3x3 0 = 3:2 / 1 = 16:9, 3x3 HFR 0 1080p 45 / 1 1050p 48 / 2 960p 50 / 3 804p 59.94,
  * 1x1 cm_p11t), pi = cm_np0() = 5.7K 1.53 (1x3) / 5.8K (1x1); mode -1 = restore the user's choices.
  * Returns 0 = set (applies on return to Crop mood), -1 = invalid / not possible now (REC). */
@@ -4547,9 +4553,10 @@ static int crop_mood_t2set(int mode, int pi)
     if (mode < 0) { cm_t2s_restore(); return 0; }
     if (mode > 4 || RECORDING) return -1;   /* the T2 override (cm_play_ovr) may be running - it ends only with the return to Crop mood (crop_mood_play(0)), which applies the choices */
     cm_t2s_save();
-    cm_mode = mode == 4 ? 2 : mode; if (cm_mode == 2) cm_33fam(mode == 4); cm_sync(); cm_mlv_set();   /* like cm_mode_select (3x3 / 3x3 HFR) */
+    cm_mode = mode == 4 ? 2 : mode; if (cm_mode == 2) cm_33fam(mode == 4); cm_sync(); cm_mlv_set();   /* like cm_mode_select; 4 = 3x3 with a 45-59.94 row */
     if (!mode) return 0;
-    if (pi < 0 || pi > cm_np0() || (pi == cm_np0() && !cm_ogi())) return -1;
+    if (mode == 4) { if ((unsigned)pi >= (unsigned)(CM_FR_N - CM_FR_H0)) return -1; cm_hfr = cm_frt[CM_FR_H0 + pi].id; if (!pi) cm_p33 = 1; cm_sync(); cm_mlv_set(); return 0; }   /* = Resolution 1080p 16:9 Frame rate 45 / 1050p / 960p / 804p */
+    if (pi < 0 || pi > cm_np0() || (pi == cm_np0() && !cm_ogi()) || (mode == 2 && pi > 1)) return -1;   /* 3x3: 0 = 3:2, 1 = 16:9 */
     cm_pset(pi);   /* like a Resolution selection in the menu (open-gate bit / table + cm_sync + cm_mlv_set) */
     return 0;
 }
@@ -4733,15 +4740,13 @@ static MENU_SELECT_FUNC(cm_hk_select)
     v = (v + (delta < 0 ? mx : 1)) % (mx + 1);
     if (menu_set_value_from_script(mn, en, v) == 1) *(int *)priv = v;
 }
-/* Resolution / Aspect ratio / Frame rate while the stored mode does not fit the Canon movie mode (cm_ui_bad): greyed, max 0, select does
- * nothing (greyed = not clickable); the functions themselves are unchanged. */
-static void cm_bad_lock(struct menu_entry * entry, struct menu_display_info * info) { if (cm_ui_bad()) { entry->max = 0; MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", cm_ui_txt()); } }
+/* Resolution / Aspect ratio / Frame rate while the stored choice does not fit the Canon movie mode (cm_ui_bad): greyed with the pink hint
+ * what to set in the Canon menu, but still selectable - 45-59.94 fps are Resolution / Frame rate choices, so a lock would trap the user in
+ * e.g. 1050p under Canon 1080p (deliberate exception to "greyed = not clickable", user spec 02.12.2026). */
+static void cm_bad_lock(struct menu_entry * entry, struct menu_display_info * info) { if (cm_ui_bad()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", cm_ui_txt()); }
 static MENU_UPDATE_FUNC(cm_resl_upd) { cm_resl_update(entry, info); cm_bad_lock(entry, info); }
 static MENU_UPDATE_FUNC(cm_ar_upd)   { cm_ar_update(entry, info);   cm_bad_lock(entry, info); }
 static MENU_UPDATE_FUNC(cm_fps_upd)  { cm_fps_update(entry, info);  cm_bad_lock(entry, info); }
-static MENU_SELECT_FUNC(cm_resl_sel) { if (!cm_ui_bad()) cm_resl_select(priv, delta); }
-static MENU_SELECT_FUNC(cm_ar_sel)   { if (!cm_ui_bad()) cm_ar_select(priv, delta); }
-static MENU_SELECT_FUNC(cm_fps_sel)  { if (!cm_ui_bad()) cm_fps_select(priv, delta); }
 /* === Prefs > Movie menu "Crop presets" (user 02.12.2026): the Crop mood line SET = category OFF / Anamorphic / 16:9 / 3:2 / HFR, the line shows
  * category + preset; Q > Preset = the complete presets of the category "<binning> <size> <ratio> <fps>" (24 = 23.976 as in the Canon movie
  * menu). Same stored keys as Crop mood (cm_st_t) => switching the style changes only the display, never the active preset; the category
@@ -4865,7 +4870,7 @@ static void cm_cat_go(int c)   /* category c like SET on the Crop mood line: its
 static MENU_SELECT_FUNC(cm_cat_select)   /* each step applies the category's remembered preset => browsing does not change other categories */
 {
     (void)priv;
-    cm_cat_go(cm_nextx(cm_ps_cat(), delta));   /* all categories; one that does not fit the Canon mode = greyed (cm_main_update) */
+    cm_cat_go(cm_nextx(cm_ps_cat(), delta, CM_CAT_N));   /* all categories; one that does not fit the Canon mode = greyed (cm_main_update) */
 }
 #define CM_PS_CMAX 20   /* presets of the largest category (Anamorphic 18) */
 static int cm_ui_ps = 0, cm_nps = 0, cm_pmap[CM_PS_CMAX];
@@ -4906,21 +4911,21 @@ static struct menu_entry cm_menu[] =
     {
         .name       = "Crop mood",
         .priv       = &cm_mode_ui,   /* index in menu order; cm_mode_select maps it to the saved cm_mode */
-        .max        = CM_UI_N - 1,
-        .choices    = CHOICES("OFF", "1x1", "1x3", "3x3", "3x3 HFR"),   /* 1x1 = 3.3K; 3x3 HFR = 45-59.94 fps in Canon 1280x720 (chosen in 1080p = greyed, native) */
+        .max        = CM_MODE_N - 1,
+        .choices    = CHOICES("OFF", "1x1", "1x3", "3x3"),   /* 1x1 = 3.3K; 3x3 45-59.94 fps = Resolution 1050p / 960p / 804p and 1080p 16:9 45 (Canon 1280x720) */
         .select     = cm_mode_select,
         .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
         .help2      = "Q: settings.",
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
-            { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_sel, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
-              .help = "Recorded size (2.8K = 2880 px wide, 3x3 HFR: height).",
+            { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
+              .help = "Recorded size (2.8K = 2880 px wide, 3x3: height, e.g. 1050p).",
               .help2 = "1x1: 3.3K readout + crops; 3.5K/4K/UHD/3K 1.60 own. 1x3: 5.7K, 4.1K." },   /* includes the X0 readouts */
-            { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_sel, .update = cm_ar_upd, .icon_type = IT_DICE, .choices = cm_ach,
+            { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_select, .update = cm_ar_upd, .icon_type = IT_DICE, .choices = cm_ach,
               .help = "Aspect ratios available for this resolution.",
               .help2 = "1x1: height is cropped (2.8K 2.39 = 2880x1206). 1x3: fixed height." },
-            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_sel, .update = cm_fps_upd,  .icon_type = IT_DICE,   /* e.g. 3x3: Canon rates or the high frame rate */
+            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_select, .update = cm_fps_upd,  .icon_type = IT_DICE,   /* e.g. 3x3: Canon rates or the high frame rate */
               .help = "Frame rates available for this mode." },
             { .name = "Preset",       .priv = &cm_ui_ps,  .max = 0, .select = cm_ps_select, .update = cm_ps_update, .icon_type = IT_DICE, .choices = cm_pch, .shidden = 1,   /* Crop presets only (cm_ui_vis) */
               .help = "Presets of the category: binning, size, ratio, fps (24 = 23.976).",
