@@ -79,6 +79,8 @@ static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) 
 static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a 0x10–0x16 (C0F26x08) pri poslednim vzorku */
 static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
+extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];   /* HFR7C: passive mlv_lite probe in Canon 720p (LVR line "HFR7C klip"); kitgen 02.12. dropped the stale copy from lvfix_decl.h */
+extern volatile int __attribute__((weak)) mlvl_hfr_srm2;   /* HFR7C: mlv_lite lever (experiment, default 0) */
 extern volatile int __attribute__((weak)) crop_hp_rearm;
 #define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
 #define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
@@ -2823,8 +2825,6 @@ static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
                   (unsigned)shamem_read(0xC0F38048u), (unsigned)shamem_read(0xC0F3804Cu), (unsigned)shamem_read(0xC0F08030u), (unsigned)shamem_read(0xC0F08024u), (unsigned)shamem_read(0xC0F37AE4u), (unsigned)shamem_read(0xC0F37014u));
     n += snprintf(b + n, sizeof(b) - n, " | CZ8 ch4 pri STOP:");
     for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (cz8_n - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)cz8_so[q], (cz8_run >> q) & 1u ? "b" : ""); }
-    n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP us:");
-    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)cz8_dt[q]); }
     n += snprintf(b + n, sizeof(b) - n, " | CZ9 osa us od STOP (sstop/latch/sstart/e2out/RD/slurp ch4):");
     for (uint32_t k = 1; k <= 16u && n < (int)sizeof(b) - 60; k++) { const cz9_t *e = &cz9_r[(cz8_n + k) & 15u];   /* nejstarsi → nejnovejsi (posledni = rozpracovane okno) */
         n += snprintf(b + n, sizeof(b) - n, " %d/%d/%d/%d/%d/%d:%d", (int)e->ss, (int)e->la, (int)e->st, (int)e->eo, (int)e->rd, (int)e->sl, (int)e->c4); }
@@ -3019,8 +3019,7 @@ static void x0_tick(uint32_t now)   /* rl_task (m0_tick) */
     n = snprintf(b, sizeof(b), "t=%d X0 %s VERDIKT: OB %d | stara sl. 192..3711 %d (zive %d/%d) | NOVA sl. >= 3744 %d (zive %d/%d) | svisle stara r. 96..1887 %d (zive %d/%d) | NOVA r. >= 1888 %d (zive %d/%d) | ch4 pri STOP:",
                  (int)now, vnm[var & 3], (int)ob, (int)so, (int)lo_, (int)no, (int)sn, (int)ln, (int)nn, (int)vo, (int)vl, (int)vno, (int)vn, (int)vln, (int)vnn);
     for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (cz8_n - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)cz8_so[q], (cz8_run >> q) & 1u ? "b" : ""); }
-    n += snprintf(b + n, sizeof(b) - n, " (cely snimek %d) | slurp po STOP us:", (int)(pitch * h));
-    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)cz8_dt[q]); }
+    n += snprintf(b + n, sizeof(b) - n, " (cely snimek %d)", (int)(pitch * h));
     if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     FIO_WriteFile(f, b, (size_t)n);
     for (uint32_t i = 0; i < X0_NR; i++) {   /* 1 radek na radek RAW: pasma 64 sl. baseline/vzorek */

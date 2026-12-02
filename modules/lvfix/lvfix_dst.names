@@ -148,7 +148,6 @@ cs_write
 ctl_loops
 cz0_hash
 cz5_m
-cz8_dt
 cz8_n
 cz8_run
 cz8_so
@@ -996,7 +995,6 @@ sk_n4
 slr_b
 slr_n
 slr_t
-slr_ton
 slw_ab
 slw_busy
 slw_to

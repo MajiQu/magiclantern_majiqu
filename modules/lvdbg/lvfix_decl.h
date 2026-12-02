@@ -65,8 +65,6 @@ extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
-extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];   /* HFR7C: pasivni sonda mlv_lite v Canon 720p (radek LVR „HFR7C klip“) */
-extern volatile int __attribute__((weak)) mlvl_hfr_srm2;   /* HFR7C: paka mlv_lite (experiment, vychozi 0) */
 #define FIO_CreateFile(p)         fio_create(p)
 #define FIO_CreateFileOrAppend(p) fio_append(p)
 #define FIO_RemoveFile(p)         fio_remove(p)
@@ -279,6 +277,22 @@ typedef struct { uint16_t tp, pk; int16_t ee; uint8_t tq, tl, eh, ne, nl, rb; } 
 #define RB_ACC(s, m, v) do { (s) += (v); if ((v) > (m)) (m) = (v); } while (0)
 #define E12_N 1200
 #define E14_REG(r) ((r) == 0xC0F37000u || (r) == 0xC0F37004u || (r) == 0xC0F37008u || (r) == 0xC0F37010u || (r) == 0xC0F3702Cu || (r) == 0xC0F37074u)
+typedef struct { uint8_t idx; uint32_t r6804; uint16_t s, c, lcd, f2d, f2n; } hp1_set_t;
+#define HP1_S_NAT  656u            /* native 720p SSLT (+0x1C of ROM 0xFF967D5C) */
+#define HP1_VN     27u             /* te2 (2,4) V fraction without the decimation (R-B): C x 27/80 LCD rows */
+#define HP1_VD     80u
+#define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
+#define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
+#define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */
+#define FH_NMAX  1028u                /* buffer rows = max 08184 + 1 of hp1_sets (45 fps 1027); fh_build refuses a larger set */
+#define FH_DESC  0x00032F5Cu          /* V descriptor (RAM, data image ROM 0xFFA2371C) */
+#define FH_STOP  0xFF966940u          /* 720p STOP list (pointer in RAM 0x33058); Canon aborts ch 0x18 only after it (FF49AE9C) */
+enum { FH_SEEN = 0, FH_SUB, FH_LSRC, FH_NOTAB, FH_M84, FH_STALE, FH_BUILD, FH_RES, FH_TAB, FH_CSRC,   /* 0..9 */
+       FH_RBBAD, FH_VBAD, FH_PASS, FH_PASSYB, FH_STOPC, FH_DEFER, FH_NIDX };
+#define FH_WORDS (4u * FH_NMAX + 8u)
+#define PL7_STOP  0xFF966940u   /* 720p STOP list (ROM; pointer in RAM 0x33058) */
+#define PL7_START 0xFF9668D8u   /* 720p START list (ROM) */
+enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, PL7_H, PL7_STALL, PL7_PROG, PL7_N };
 #define TE2R_BASE 0x01E4C52Cu
 #define TE2_LCD_I 1u   /* te2 row of the LCD at x1 = (mi1 1, mi2 4), measured; other j = HDMI / AV outputs (see ctl_apply) */
 #define TE2_LCD_J 4u
@@ -286,6 +300,8 @@ typedef struct { uint16_t tp, pk; int16_t ee; uint8_t tq, tl, eh, ne, nl, rb; } 
 #define TE2R_VIN  (lm_te2->dev_v)   /* height of the develop output of the mode the te2 row is written for (the selected target) */          /* +0x08 = resizer input (native 1274) */
 #define TE2_SZ 0x1FB8u   /* 6*0x488 + 4*0xE8 + 0xE8 */
 #define MEM1_LOW 0x01E00000u   /* physical addresses below the EEKO regions = heap / AllocateMemory; above = Canon image memory (shoot / SRM) */
+extern volatile uint32_t kib_r1_st __attribute__((weak));
+extern volatile uint32_t kib_r1_copy __attribute__((weak));
 #define SSD_HOOK_ADDR 0xFF183EC0u   /* 2nd instruction after BL 0xFF342DF4 (0xFF183EBC is left free for the pyramid write-side hook) */
 #define SSD_HOOK_ORIG 0xE5900014u   /* ldr r0,[r0,#20], read from ROM1.BIN; ssd_hook uses only regs[4], which this instruction does not change */
 #define SSD_OBJP      0x00026408u   /* literal [0xFF183B44]: fallback pointer to the handle */
@@ -382,6 +398,10 @@ extern int __attribute__((weak)) crop_mood_c169(void);
 #define C169H_GATE  0x04370F00u     /* C0F04010 of the 1920x1080 canvas (on (1,0) only with the target set; native 04370CA8, measured) */
 #define C169H_NW    7
 #define c169h_log(now, what) DIAG_LOG(LVFIX_LOG_C169H, (now), (uint32_t)(what), 0)   /* log line = kit (c169h_log_k), the product only has the tap */
+#define HD7_W  1280u   /* canvas width = HDMI buffer pitch of (2,0) */
+#define HD7_BH 540u    /* HDMI buffer rows in 720p */
+#define HD7_VN 9u      /* canvas V fraction: 1280 x 0.75 x DEV / 1904 = VIN x 0.4496 */
+#define HD7_VD 20u
 extern void console_puts(const char *str);
 extern const char *get_assert_msg(void);
 #define CS_W 80u
@@ -442,6 +462,7 @@ typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; co
 #define CAP_L0  (2368u * 512u)
 #define CAP_DEV (142u * 3808u)
 #define CAP_V   (1440u * 486u)
+#define SV_PROG_MS 2000u   /* >= 14 frames at 7.4 fps, 120 at 59.94 */
 typedef struct { uint32_t n, ms, al, jobs, c3c, f[4], run13, run14, run4, smp, alg, mis, unk, chg, d_n, d_0a, d_13, d_2a, d_4, sl_n, sl_b, sl_a, sl_t; } x5a_st;
 typedef struct { uint32_t frames, step, v1, g8, tap, p, h, p1s; int32_t r0; } a1e_cfg_t;
 #define o4l_log(now, end) DIAG_LOG(LVFIX_LOG_O4L, (now), (end), 0)   /* the line is formatted by the kit (o4l_log_k), the product only taps */
@@ -493,6 +514,7 @@ typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
+#define X5F_TN ((int)(sizeof(x5f_tab) / sizeof(x5f_tab[0])))
 extern int __attribute__((weak)) crop_mood_play_now(void);
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG2_CALM_MENU 300
@@ -513,6 +535,7 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_C4N       10u   /* session frames without ch4 running at STOP before 7.4 fps Centre during REC is allowed */
 #define H4B_N 6u
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
+#define HD7_NB 6u
 extern volatile int __attribute__((weak)) ui_hszoom, ui_hszlvl;
 extern void set_lv_zoom(int zoom);
 extern int is_manual_focus(void);
