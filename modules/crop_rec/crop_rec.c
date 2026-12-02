@@ -4196,7 +4196,7 @@ static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int
 static void cm_vis_sync(void)   /* Preview only where it has more options (1x1 3.3K / 3K / 2.8K / 2.5K = set 1635); not 3.5K, 2K, 1x3, 3x3 */
 {
     struct menu_entry * p = cm_ent("Preview");
-    if (p) p->shidden = cm_ogc() ? cm_ogc() != 1 : !(cm_mode == 1 || cm_mode == 2 || (cm_mode == 3 && (CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641)));   /* + 1x3 / 3x3 (shows "Full", so the user sees which preview is used) */   /* + 3.5K (Centre / Fast / Fast no H) */   /* + 2K (Full / 1:1) */   /* 5.8K Full / Centre, 5.7K 1.53 single option */
+    if (p) p->shidden = cm_ogc() ? cm_ogc() != 1 : !(cm_mode == 1 || (cm_mode == 2 && !cm_hfrm()) || (cm_mode == 3 && (CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641)));   /* + 1x3 / 3x3 (shows "Full", so the user sees which preview is used) */   /* + 3.5K (Centre / Fast / Fast no H) */   /* + 2K (Full / 1:1) */   /* 5.8K Full / Centre, 5.7K 1.53 single option */
 }
 /* Crop mood menu texts for 5.8K / 5.7K 1.53 (shared main line, Resolution, Aspect ratio) */
 static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || cm_og_ext_ok()); }   /* 5.8K and 5.7K 1.53 preview from RAM (LCD; HDMI 1080 with HDOG) */
@@ -4313,8 +4313,8 @@ static MENU_UPDATE_FUNC(cm_resl_update)
     cm_lists(); cm_vis_sync();
     cm_pick2(entry, info, &cm_ui_res);
     MENU_SET_VALUE("%s", cm_rch[cm_ui_res]);
-    if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
+    if (cm_ogc()) { cm_og_help(entry, info); return; }
+    if (cm_mode == 3) { cm_help11(info); return; }
     if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }   /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
     if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the preset list - choose a resolution."); }
@@ -4326,8 +4326,8 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     cm_lists();
     cm_pick2(entry, info, &cm_ui_ar);
     MENU_SET_VALUE("%s", cm_ach[cm_ui_ar]);
-    if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
+    if (cm_ogc()) { cm_og_help(entry, info); return; }
+    if (cm_mode == 3) { cm_help11(info); return; }
     if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720); return; }
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
     if (cm_p13_idx() < 0) MENU_SET_VALUE("%s", cm_arn[cm_ari()]);
@@ -4378,7 +4378,6 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_VALUE("%s", cm_2kch[cm_2kp ? 1 : 0]);
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper). While recording: no preview (black)." : "Full: whole frame, every 5th row - preview stays on while recording.");
-        if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
         return;
     }
     if (cm_mode == 3 && cm_czf(CM_P11.x5w)) {   /* + UHD / 3K 1.60 */   /* 3.5K = Full / Centre (2 choices => toggle via cm_pick2, cm_35p) */
@@ -4413,8 +4412,8 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     }
     if (cm_mode == 1 || cm_mode == 2) {   /* 1x3 / 3x3 = always the whole frame; the item still shows "Full" so the user knows what the preview is */
         entry->max = 0; entry->choices = 0;
-        MENU_SET_VALUE("%s", cm_hfrm() ? "Upper part" : "Full");
-        MENU_SET_HELP("%s", cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : cm_hfrm() ? "45-59.94 fps: preview shows the upper part, REC the full height." : "3x3: the whole frame is always shown (Full).");
+        MENU_SET_VALUE("Full");   /* 3x3 45-59.94: the item is hidden (cm_vis_sync), like 5.7K 1.53 - nothing to choose (user 02.12.) */
+        MENU_SET_HELP("%s", cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : "3x3: the whole frame is always shown (Full).");
         MENU_SET_ENABLED(0);
         return;
     }
@@ -4428,10 +4427,8 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_RINFO("LCD: %s", ch);
         MENU_SET_HELP("Centre: centre 1:1 (focus check). No %s on HDMI here yet.", ch);
         MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Centre preview on the monitor (%s on the camera LCD).", ch);
-        if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
         return;
     }
-    if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
 }
 /* 3x3 Frame rate = list of cm_frt rows (order = table, fps ascending); the other modes have the single choice 23.976
  * (priv &cm_fps, max 0). Everything runs in Canon 1080p 23.976 => labels fixed from the table, another Canon mode = warning. */
@@ -4453,7 +4450,7 @@ static void p25_update(struct menu_entry * entry, struct menu_display_info * inf
     cm_ui_25 = cm_25p ? 1 : 0;
     entry->max = 1; entry->choices = cm_25ch; cm_pick2(entry, info, &cm_ui_25);
     MENU_SET_VALUE("%s", cm_25ch[cm_ui_25]);
-    if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else if (cm_ui_25) MENU_SET_RINFO("%s", p25_fpstxt(crop_p25_req));   /* no "tested" label */
+    if (cm_ui_25) MENU_SET_RINFO("%s", p25_fpstxt(crop_p25_req));   /* no "tested" / "on LV restart" label */
     MENU_SET_HELP("%s", !cm_ui_25 ? "23.976 fps."
                       : "25.000 fps: same frame, shorter sensor readout (1712 lines).");   /* 1x1 only (1x3 returns above: p25_cap) */
     if (cm_ui_25 && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "25 fps needs Canon 1080p 23.976 - now native video.");
@@ -4474,7 +4471,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     cm_ui_ogf = fi;   /* do not change entry->min, the other modes share the item */
     entry->max = CM_OGF_N - 1; entry->choices = cm_ogfch; cm_pick2(entry, info, &cm_ui_ogf);
     MENU_SET_VALUE("%s", cm_ogfch[fi]);
-    if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
+    MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
     MENU_SET_HELP("%s", fi == 0 ? "7.4 fps: 14-bit ~155 MB/s > card write (~145): REC may stop."   /* measured at 7.4 fps 14 bit: frame ~21.5 MB, CF+SD wrote ~146 MB/s */
                       : fi == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
                                        : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* 7.4 / 6 / 5 fps verified on the camera: Full + Centre, REC 8-14 bit, playback (T2 All 24.11.2026) */
@@ -4516,7 +4513,7 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         cm_ui_fps = k - lo;
         entry->max = n - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
-        if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
+        MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);   /* no "on LV restart" label (user 02.12.) */
         if (r->cp7) {   /* 45-59.94: original 720p preset */
             MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, full sensor readout. Needs Canon 1280x720 50/60.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
@@ -4916,7 +4913,6 @@ static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood lin
     cm_main_update(entry, info);
     if (!cm_nps) { MENU_SET_VALUE("-"); MENU_SET_ENABLED(0); MENU_SET_HELP("Choose a category on the Crop mood line (SET)."); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
     MENU_SET_VALUE("%s", cm_pch[cm_ui_ps]);
-    if (!bad && (cm_change_pending() || (cm_mode == 3 && cm_x5_pend()))) MENU_SET_RINFO("on LV restart");
 }
 static struct menu_entry cm_menu[] =
 {
