@@ -19,7 +19,6 @@
 #include "../ui/ui_dlog.h"
 #include <edmac.h>
 #include <mem.h>
-#include "lvdbg_hfr8.h"
 
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 
@@ -55,119 +54,8 @@ volatile uint32_t __attribute__((used, section(".data"))) lossless_seg_on = 0;
 extern void (*lossless_stage_hook)(int stage, uint32_t arg) __attribute__((weak));
 enum { LOSSLESS_STAGE_PREPARED, LOSSLESS_STAGE_START, LOSSLESS_STAGE_STARTED, LOSSLESS_STAGE_WOKEN, LOSSLESS_STAGE_STOPPED, LOSSLESS_STAGE_DONE };   /* = silent/lossless.h */
 static uint32_t mods_sg = 0;
-/* ── HFR8 (28.11.2026, memory research_2026_11_28_hfr_minus3_h2): hlidac sekce komprese v Canon 720p za REC (HFR 45–59.94: v ~10–45 % klipu
- * -3 u VSECH snimku jednoho bufferu; vystup bez hlavicky, na slotu entropicka data [M FX790]). Jen cteni: casy (us), CBR kodéru (lossless_cbr_t),
- * kanaly kodéru 0x11 (zapis) / 0x19 (cteni) — start / ukazatel / stav / pripojeni, stin C0F375B4 / C0F13068 (RABBIT jen shamem_read), smerovani
- * read conn 1 (C0F05024). Zaznam komprese se zatridi pri DALSI kompresi podle citacu mlv_lite (mlvl_h7 [4]/[5] komprese b0/b1, [10]/[11] -3).
- * Vypis radek LVR „HFR8“ (lvdbg_lvfix.c rl_write). Nic nezapisuje do HW, nic po vypinaci (za REC jen; compress_task). */
-extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;
-extern volatile uint32_t __attribute__((weak)) mlvl_h7[16];
-extern volatile uint32_t __attribute__((weak)) mlvl_h8[5];   /* HFR9: [2] vstup, [3] cislo snimku, [4] ocekavane bajty RD1 */
-volatile struct hfr8_cls hfr8_c[4];
-static struct { uint32_t act, ok, cbp, cbs, ts, out, wr1, a11, c1, c11, r375, r130, p11, cbw, c1w, c11w, r375w, r130w, run11;
-                uint32_t in, fn, exp, a19, p19, st, ms[2], mw[2];
-                uint32_t a4s, p4s, r4s, a4w, p4w, r4w; } h8;   /* HFR9; HFR10 slurp ch 4 at start / CBR */
-static uint32_t h8_n[2], h8_e[2];
-static uint32_t h9_pa[2], h9_ps[2][8], h9_old = 0;   /* HFR9: vzorky vstupu predchoziho snimku per adresa bufferu (2 zaznamy) */
-static void h9_mask(uint32_t *m)   /* EDMAC kanaly 0..47: bezi (stav & 1) — jen cteni */
-{
-    m[0] = m[1] = 0;
-    for (uint32_t ch = 0; ch < 48u; ch++) if (edmac_get_state(ch) & 1u) m[ch >> 5] |= 1u << (ch & 31u);
-}
-static uint32_t h9_stale(uint32_t in, uint32_t exp)   /* 8 vzorku po 16 B rovnomerne pres ctenou oblast; bit k = vzorek k stejny jako u predchoziho snimku TEHOZ bufferu */
-{
-    if (!in || exp < 4096u) return 0;
-    uint32_t s[8];
-    for (uint32_t k = 0; k < 8u; k++) {
-        const volatile uint32_t *w = (const volatile uint32_t *)((((in & 0x1FFFFFFFu) + ((exp / 8u) * k + 64u)) & ~15u) | 0x40000000u);
-        s[k] = w[0] ^ (w[1] << 7 | w[1] >> 25) ^ (w[2] << 13 | w[2] >> 19) ^ (w[3] << 21 | w[3] >> 11);
-    }
-    int e = h9_pa[0] == in ? 0 : h9_pa[1] == in ? 1 : -1;
-    uint32_t m = 0;
-    if (e >= 0) { for (uint32_t k = 0; k < 8u; k++) if (s[k] == h9_ps[e][k]) m |= 1u << k; }
-    else { e = (int)h9_old; h9_old ^= 1u; h9_pa[e] = in; m = 0x100u; }   /* 0x100 = bez predchoziho vzorku (1. snimek bufferu) */
-    for (uint32_t k = 0; k < 8u; k++) h9_ps[e][k] = s[k];
-    return m;
-}
-static void hfr8_class(void)   /* predchozi zaznam podle citacu mlv_lite (h7_note po navratu kompresi zvysi [4+b], pri -3 i [10+b]) */
-{
-    if (&mlvl_h7[0] == 0) return;
-    const uint32_t n0 = mlvl_h7[4], n1 = mlvl_h7[5], e0 = mlvl_h7[10], e1 = mlvl_h7[11];
-    if (h8.ok) {
-        int b = -1;
-        if (n0 == h8_n[0] + 1u && n1 == h8_n[1]) b = 0; else if (n1 == h8_n[1] + 1u && n0 == h8_n[0]) b = 1;   /* jinak novy klip (reset citacu) */
-        if (b >= 0) {
-            const int bad = (b ? e1 != h8_e[1] : e0 != h8_e[0]) ? 1 : 0;
-            volatile struct hfr8_cls *c = &hfr8_c[2 * b + bad];
-            const int32_t d = (int32_t)(h8.cbw - h8.ts);
-            if (h8.cbw != h8.cbs && d > 0) { const uint32_t u = (uint32_t)d; c->dsum += u; if (!c->dmin || u < c->dmin) c->dmin = u; if (u > c->dmax) c->dmax = u; c->ld = u; }
-            else { c->nocbr++; c->ld = 0; }
-            if (h8.cbs != h8.cbp) c->cbrpre++;
-            if (((h8.a11 ^ h8.wr1) & 0x1FFFFFFFu) != 0u) c->amis++;
-            if ((int32_t)(h8.p11 - h8.a11) <= 0) c->wneg++;
-            if (h8.r375w != h8.r375) c->r375++;
-            if (h8.r130w != h8.r130) c->r130++;
-            if (h8.c1w != h8.c1) c->c1++;
-            if (h8.c11w != h8.c11) c->c11++;
-            if (h8.run11) c->run11++;
-            c->la11 = h8.a11; c->lp11 = h8.p11; c->lout = h8.out; c->lwr1 = h8.wr1; c->lc1 = h8.c1; c->lc11 = h8.c11; c->l375 = h8.r375; c->l130 = h8.r130;
-            /* HFR9 */
-            c->lin = h8.in; c->inlo |= h8.in & 0xFFFu; if (h8.fn & 1u) c->fodd++;
-            if ((int32_t)(h8.p11 - h8.a11) > 0) { c->wsum += h8.p11 - h8.a11; c->wn++; }
-            c->lrd = h8.p19 - h8.a19; c->lexp = h8.exp; if (h8.exp && c->lrd + 64u < h8.exp) c->rdinc++;
-            if (!(h8.st & 0x100u)) { if (h8.st & 0xFFu) c->stany++; if ((h8.st & 0xFFu) == 0xFFu) c->stall++; c->stmask |= h8.st & 0xFFu; }
-            {   /* HFR10: slurp ch 4 progress in permille of the raw frame (pointer - address); only while it targets the same buffer at both points */
-                const uint32_t fs = raw_info.frame_size > 0 ? (uint32_t)raw_info.frame_size : 0u;
-                if (((h8.a4s ^ h8.in) & 0x1FFFFFFFu) == 0u) c->s4same++;
-                if (h8.r4s) c->s4rs++;
-                if (h8.r4w) c->s4rw++;
-                if (fs && ((h8.a4s ^ h8.a4w) & 0x1FFFFFFFu) == 0u) {
-                    const int32_t ds = (int32_t)((h8.p4s & 0x1FFFFFFFu) - (h8.a4s & 0x1FFFFFFFu)), dw = (int32_t)((h8.p4w & 0x1FFFFFFFu) - (h8.a4w & 0x1FFFFFFFu));
-                    const uint32_t k = fs / 1000u ? fs / 1000u : 1u;   /* 32-bit: no 64-bit division helper in modules */
-                    const uint32_t ps = ds <= 0 ? 0u : (uint32_t)ds / k, pw = dw <= 0 ? 0u : (uint32_t)dw / k;
-                    if (!c->s4n) { c->s4mins = c->s4maxs = ps; c->s4minw = c->s4maxw = pw; }
-                    c->s4ps += ps; c->s4pw += pw; c->s4n++;
-                    if (ps < c->s4mins) c->s4mins = ps;
-                    if (ps > c->s4maxs) c->s4maxs = ps;
-                    if (pw < c->s4minw) c->s4minw = pw;
-                    if (pw > c->s4maxw) c->s4maxw = pw;
-                }
-                c->ls4a = h8.a4s;
-            }
-            for (int i = 0; i < 2; i++) {
-                if (!c->n) { c->sand[i] = h8.ms[i]; c->wand[i] = h8.mw[i]; }
-                c->sor[i] |= h8.ms[i]; c->sand[i] &= h8.ms[i]; c->wor[i] |= h8.mw[i]; c->wand[i] &= h8.mw[i];
-            }
-            c->n++;
-        }
-    }
-    h8.ok = 0; h8_n[0] = n0; h8_n[1] = n1; h8_e[0] = e0; h8_e[1] = e1;
-}
-static void hfr8_stage(int stage, uint32_t arg)   /* compress_task: jen cist a ulozit */
-{
-    if (stage == LOSSLESS_STAGE_PREPARED) {
-        hfr8_class();
-        h8.act = (video_mode_resolution == 1 && RECORDING && &lossless_cbr_t != 0 && &mlvl_h8[0] != 0) ? 1u : 0u;
-        if (h8.act) h8.cbp = lossless_cbr_t;
-        return;
-    }
-    if (!h8.act) return;
-    switch (stage) {
-    case LOSSLESS_STAGE_START:   h8.cbs = lossless_cbr_t; h8.ts = arg; h8.out = mlvl_h8[0]; h8.wr1 = mlvl_h8[1];
-                                 h8.in = mlvl_h8[2]; h8.fn = mlvl_h8[3]; h8.exp = mlvl_h8[4]; h8.st = h9_stale(h8.in, h8.exp); h9_mask(h8.ms);   /* HFR9 */
-                                 h8.a4s = edmac_get_address(4); h8.p4s = edmac_get_pointer(4); h8.r4s = edmac_get_state(4) & 1u; break;   /* HFR10 */
-    case LOSSLESS_STAGE_STARTED: h8.a11 = edmac_get_address(0x11); h8.c11 = edmac_get_connection(0x11, EDMAC_DIR_WRITE); h8.c1 = shamem_read(0xC0F05024u);
-                                 h8.r375 = shamem_read(0xC0F375B4u); h8.r130 = shamem_read(0xC0F13068u); break;
-    case LOSSLESS_STAGE_WOKEN:   h8.p11 = edmac_get_pointer(0x11); h8.cbw = lossless_cbr_t; h8.run11 = edmac_get_state(0x11) & 1u;
-                                 h8.c11w = edmac_get_connection(0x11, EDMAC_DIR_WRITE); h8.c1w = shamem_read(0xC0F05024u);
-                                 h8.a19 = edmac_get_address(0x19); h8.p19 = edmac_get_pointer(0x19); h9_mask(h8.mw);   /* HFR9: cteni RD1, kanaly pri CBR */
-                                 h8.a4w = edmac_get_address(4); h8.p4w = edmac_get_pointer(4); h8.r4w = edmac_get_state(4) & 1u;   /* HFR10 */
-                                 h8.r375w = shamem_read(0xC0F375B4u); h8.r130w = shamem_read(0xC0F13068u); h8.ok = 1; break;
-    }
-}
 static void mods_lossless_stage(int stage, uint32_t arg)   /* compress_task: jen ulozit a vratit */
 {
-    hfr8_stage(stage, arg);   /* HFR8 (jen Canon 720p za REC) */
     if (stage == LOSSLESS_STAGE_PREPARED) mods_sg = lossless_seg_on;
     if (!mods_sg) return;
     switch (stage) {
