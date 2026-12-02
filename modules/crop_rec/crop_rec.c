@@ -4193,10 +4193,11 @@ static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int
     e->priv = (!two || (get_menu_edit_mode() && e->selected)) ? (void *)var : 0;
     if (!e->priv) MENU_SET_ICON(MNI_DICE, (*var - e->min) | ((e->max - e->min + 1) << 16));
 }
-static void cm_vis_sync(void)   /* Preview only where it has more options (1x1 3.3K / 3K / 2.8K / 2.5K = set 1635); not 3.5K, 2K, 1x3, 3x3 */
+static int cm_prv_none(void)   /* Preview has nothing to choose: OFF, 1x3, 3x3, 5.7K 1.53, 1x1 2K 3:2. The item stays VISIBLE (greyed) in every mode:
+                                * hiding it changed the submenu height and the list jumped while browsing presets (user 02.12.: Crop presets 3:2, items 4 and 6) */
 {
-    struct menu_entry * p = cm_ent("Preview");
-    if (p) p->shidden = cm_ogc() ? cm_ogc() != 1 : !(cm_mode == 1 || (cm_mode == 2 && !cm_hfrm()) || (cm_mode == 3 && (CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641)));   /* + 1x3 / 3x3 (shows "Full", so the user sees which preview is used) */   /* + 3.5K (Centre / Fast / Fast no H) */   /* + 2K (Full / 1:1) */   /* 5.8K Full / Centre, 5.7K 1.53 single option */
+    if (cm_ogc()) return cm_ogc() != 1;
+    return cm_mode != 3 || !(CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641);
 }
 /* Crop mood menu texts for 5.8K / 5.7K 1.53 (shared main line, Resolution, Aspect ratio) */
 static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || cm_og_ext_ok()); }   /* 5.8K and 5.7K 1.53 preview from RAM (LCD; HDMI 1080 with HDOG) */
@@ -4217,7 +4218,6 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
 static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);
-    cm_vis_sync();   /* also in OFF (an early return before hiding left both "Preset" items visible) */
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1080p 23.976 - now native video.");
@@ -4225,7 +4225,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, crop_x5_w_req == 1637 ? "HDMI: 1x1 Half preview." : "HDMI: 1x1 Full preview.");   /* Half = X5HC 1280 (lvfix x5h_tab); also the X0 sets (X0 rows in x5h_tab) */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, REC OK. Full preview on the camera LCD.");
     if (cm_ogc()) { cm_og_main(entry, info); return; }
-    /* submenu only for the mode (like EOSM); visibility of Preset/Preview = cm_vis_sync */
+    /* submenu only for the mode (like EOSM); visibility of Preset = cm_ui_vis */
     if (cm_mode == 3) {
         MENU_SET_VALUE("%s 1x1", CM_P11.name);
         MENU_SET_ENABLED(1);
@@ -4294,7 +4294,7 @@ static MENU_SELECT_FUNC(cm_resl_select)   /* next resolution; ratio = last chose
         if (!strcmp(a, cm_want)) { best = i; break; }
     }
     if (best >= 0) cm_pset(best);
-    cm_lists(); cm_vis_sync();
+    cm_lists();
 }
 static MENU_SELECT_FUNC(cm_ar_select)   /* next ratio within the resolution */
 {
@@ -4310,7 +4310,7 @@ static MENU_SELECT_FUNC(cm_ar_select)   /* next ratio within the resolution */
 }
 static MENU_UPDATE_FUNC(cm_resl_update)
 {
-    cm_lists(); cm_vis_sync();
+    cm_lists();
     cm_pick2(entry, info, &cm_ui_res);
     MENU_SET_VALUE("%s", cm_rch[cm_ui_res]);
     if (cm_ogc()) { cm_og_help(entry, info); return; }
@@ -4339,7 +4339,7 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* Preview (Full / Half / Centre, 3.5K F
     (void)priv; (void)delta;
     cm_norm();
     if (cm_ogc() == 1) { cm_ogp = !cm_ogp; return; }   /* 5.8K Full / Centre (lvfix takes the choice at the next preview start - after the menu closes) */
-    if (cm_mode == 1 || cm_mode == 2) return;   /* 1x3 / 3x3: "Full" only (a key press must not silently change the 1x1 choice) */
+    if (cm_prv_none()) return;   /* nothing to choose (1x3, 3x3, OFF, 5.7K 1.53, 2K 3:2): a key press must not silently change the 1x1 choice */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* 2K Full / 1:1 */
     if (cm_mode == 3 && cm_czf(CM_P11.x5w)) { static const int s35x0[4] = { 3, 5, 2, 0 }; cm_35p = CM_P11.czw ? cm_step(cm_35p, delta, s35x0, 4) : cm_35p ? 0 : 3; cm_sync(); return; }   /* X0 Full / Full half / Half / Centre */   /* 3.5K: Full <-> Centre */
     static const int sfr1[3] = { 3, 2, 4 };   /* v1.0 Full / Half / Centre */
@@ -4363,6 +4363,16 @@ static const char * cm_pv11(void)   /* chosen 1x1 preview = value of the Preview
 }
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
+    if (cm_prv_none()) {   /* nothing to choose: greyed, says what the preview is (5.7K: "Full") */
+        entry->max = 0; entry->choices = 0;
+        MENU_SET_VALUE("%s", cm_mode ? "Full" : "-");
+        MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF."
+                          : cm_hfrm() ? "45-59.94 fps: the preview shows the top ~80-89 % of the frame, REC the full height."
+                          : cm_ogc() ? (cm_og_ram() ? "5.7K 1.53: whole frame from RAM." : "5.7K 1.53: Canon preview.")
+                          : cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : cm_mode == 2 ? "3x3: the whole frame is always shown (Full)." : "2K 3:2: whole frame (Full).");
+        MENU_SET_ENABLED(0);
+        return;
+    }
     if (cm_ogc() == 1) {   /* 5.8K - 2 choices (list via cm_pick2) */
         cm_ui_prv = cm_ogp ? 1 : 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
@@ -4409,13 +4419,6 @@ static MENU_UPDATE_FUNC(cm_fr_update)
                           : hi == 1 ? "Half: frame centre, full detail (sharp focus) - live in REC."   /* also 3.3K 16:9 */
                                     : "Full: whole frame - preview stays on while recording.");
         if (hi == 3 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full records with the Full half preview.");   /* on HDMI K9 (cm_fs_lcd) */
-    }
-    if (cm_mode == 1 || cm_mode == 2) {   /* 1x3 / 3x3 = always the whole frame; the item still shows "Full" so the user knows what the preview is */
-        entry->max = 0; entry->choices = 0;
-        MENU_SET_VALUE("Full");   /* 3x3 45-59.94: the item is hidden (cm_vis_sync), like 5.7K 1.53 - nothing to choose (user 02.12.) */
-        MENU_SET_HELP("%s", cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : "3x3: the whole frame is always shown (Full).");
-        MENU_SET_ENABLED(0);
-        return;
     }
     if (cm_mode != 3) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1."); return; }
     if (!CM_P11.x5w) { MENU_SET_VALUE("Centre"); MENU_SET_HELP("Centre: centre 1:1 (focus check)."); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only."); return; }   /* 4K / UHD / 3K 1.60 (x5w 0, X0) */
@@ -6533,7 +6536,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
-    if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); menu_add("Display", cm_disp_menu, COUNT(cm_disp_menu)); }
+    if (is_5D3) { cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); menu_add("Display", cm_disp_menu, COUNT(cm_disp_menu)); }
     cm_menu_vis();   /* visibility and the Resolution / Aspect ratio lists ready before the 1st draw */
     if (is_5D3) cm_ui_vis();   /* Crop presets style from the config */
     lvinfo_add_items (info_items, COUNT(info_items));
