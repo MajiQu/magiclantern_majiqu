@@ -1011,26 +1011,25 @@ static const tstep_t t2p_hdf[] = {
     { "HDF: konec - paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDOG, 0 }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* X5HF (02.12.2026, memory research_2026_12_02_hdmi_1x1_x5hf/SYNTEZA.md): cast 33 „HDMI 1x1 width“ — paka lvfix_x5hf_on (platno 1x1 Full na HDMI do 1920 px
  * misto X5HZ 1620; bit 1 = X0 Full do 1920 misto X5HC 1280). Jen s HDMI (A_BLK BLK_HDMI, jinak VYNECHANO), HDMI preview Fill width, 12 b.
- * I: paka 1, 16 sad Full (kazda zmena presetu = restart LV ⇒ te2 s X5HF): na konci okna LV radky HDF1 (brana, obdelnik obrazu snimku M) + X5F1
- *    (paka, aktivni platno 0/1/2/4, brana te2 = C0F04010, prevzeti geometrie, kopie us) + X5F2 (pasy sloupcu platna od 1280 / 1792: tma / zaluzie
- *    V stupne inst2) a snimek M vzdy ⇒ /ml_5d/analysis_x5hf/check_x5hf.py. Ia: paka 3, X0 4K 2.71 Full + 3K 1.60 Full jen obraz v LV (bez REC).
+ * I: paka 1, 7 sad Full (kazda zmena presetu = restart LV ⇒ te2 s X5HF; 1x1 sady se lisi jen tabulkou, vsech 17 [E]): na konci okna LV radky
+ *    HDF1 (brana, obdelnik obrazu snimku M) + X5F1 (paka, aktivni platno 0/1/2/4, brana te2 = C0F04010, prevzeti geometrie, kopie us) a snimek M
+ *    vzdy ⇒ /ml_5d/analysis_x5hf/check_x5hf.py (obdelnik vs predikce, tma / zaluzie od sl. 1280 / 1792). Ia: paka 3, X0 4K 2.71 Full + 3K 1.60 Full
+ *    jen obraz v LV (bez REC).
  * II: REC ABAB (A paka 0 = X5HZ, B paka 1 = X5HF) na 3.3K 16:9 Full (K9), 3.3K 2.39, 3.5K 2.39 Full: rameno = paka + 1x3 + zpet (restart LV;
  *    nikdy A_MODE do tehoz rezimu), LV 8 s s overenim (X5F1: aktivni platno ramene, brana, prevzeti +1), REC do samovolneho zastaveni / 40 s
  *    + kontrola; radek X5F3 na klip. Po 1. B klipu 3.3K 2.39 prehrani (prehravac 1x1 na HDMI s X5HF). Souhrn X5FS: „X5HF REC nezkracen“
- *    (B >= 0,95 A v kazdem paru nebo oba strop) / „zkracen o X %“. T2P33.TXT, ~25 min, CF+SD ~30-45 GB. */
+ *    (B >= 0,95 A v kazdem paru nebo oba strop) / „zkracen o X %“. T2P33.TXT, ~22 min, CF+SD ~30-45 GB. */
 #define X5FA(L, S) ((L) | ((S) << 4))   /* A_X5F c: paka L (0 X5HZ / 1 X5HF 1x1 / 3 + X0) + slot REC souhrnu S (1..3, 0 = bez REC) */
 #define X5F_SUMC 0x100                  /* A_X5F c: souhrn ABAB X5FS + paka 0 */
 #define T2_X5FI(NM, P) { "1x1 " NM ": X5F LV 10 s", { { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
 #define T2_X5FR(NM, P, S, L, AN) \
-    { "1x1 " NM ": X5F rameno " AN " (1x3 + rezim) LV 8 s", { { A_X5F, X5FA(L, S) }, { A_MODE, 1 }, { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
-    { "1x1 " NM ": X5F rameno " AN " REC do zastaveni / 40 s + kontrola", { { A_RECFULL, 40 }, { A_CHECK, 0 } } }
+    { "1x1 " NM ": X5F " AN " 1x3 + LV 8 s", { { A_X5F, X5FA(L, S) }, { A_MODE, 1 }, { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 " NM ": X5F " AN " REC 40 s", { { A_RECFULL, 40 }, { A_CHECK, 0 } } }
 #define T2_X5FAB(NM, P, S) T2_X5FR(NM, P, S, 0, "A"), T2_X5FR(NM, P, S, 1, "B"), T2_X5FR(NM, P, S, 0, "A"), T2_X5FR(NM, P, S, 1, "B")
 static const tstep_t t2p_x5f[] = {
     { "X5F: zacatek (jen s HDMI; HDMI preview Fill width, paka X5HF 0, 12 b)", { { A_BLK, BLK_HDMI | 1 }, { A_HDMI, 2 }, { A_X5F, 0 }, { A_BITS, 4 } } },
     { "1x3 5.7K 2.46: X5F Preview Full (3.3K i CENTER_Z) + paka X5HF 1", { { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 }, { A_X5F, X5FA(1, 0) } } },
-    T2_X5FI("3.3K 16:9", 0), T2_X5FI("3.3K 2.39", 1), T2_X5FI("3.3K 2.35", 2), T2_X5FI("3.5K 2.39", 3), T2_X5FI("3.5K 2.35", 4),
-    T2_X5FI("3K 16:9", 5), T2_X5FI("3K 2.39", 6), T2_X5FI("3K 2.35", 7), T2_X5FI("2.8K 16:9", 8), T2_X5FI("2.8K 2.39", 9), T2_X5FI("2.8K 2.35", 10),
-    T2_X5FI("2.5K 16:9", 11), T2_X5FI("2.5K 2.39", 12), T2_X5FI("2.5K 2.35", 13), T2_X5FI("2K 16:9", 14), T2_X5FI("2K 3:2", 18),
+    T2_X5FI("3.3K 16:9", 0), T2_X5FI("3.3K 2.39", 1), T2_X5FI("3.5K 2.39", 3), T2_X5FI("3K 16:9", 5), T2_X5FI("2.8K 16:9", 8), T2_X5FI("2.5K 2.35", 13), T2_X5FI("2K 16:9", 14),
     { "1x1 4K 2.71: X5F paka 3 (+ X0) + LV 10 s", { { A_X5F, X5FA(3, 0) }, { A_MODE, W11(15) }, { A_LVMEAS, 10 } } }, T2_X5FI("3K 1.60", 17),
     T2_X5FAB("3.3K 16:9", 0, 1),
     T2_X5FR("3.3K 2.39", 1, 2, 0, "A"), T2_X5FR("3.3K 2.39", 1, 2, 1, "B"),
@@ -1077,7 +1076,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "ZBS zoom bounce ABAB kratka (S2 1x3 24p 6x50, S3 Crop mood 8x26; ~55 min)", t2p_zbk, (int)COUNT(t2p_zbk) },   /* ZBK1: bez S1 */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "HDMI full (HDF: 5.8K / 5.7K 1.53 nahled z RAM ABAB + REC + PLAY, 1x3 7 pomeru, 3x3, 1x1 sady Full / Half; jen s HDMI)", t2p_hdf, (int)COUNT(t2p_hdf) },   /* HDF */
-    { "HDMI 1x1 sirka (X5HF: 16 sad Full + X0 s pakou, REC ABAB X5HZ / X5HF na 3.3K 16:9, 3.3K 2.39, 3.5K 2.39; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) } };   /* X5HF */
+    { "HDMI 1x1 sirka (X5HF: 7 sad Full + 2 X0, REC ABAB X5HZ / X5HF; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) } };   /* X5HF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2191,10 +2190,9 @@ enum { F2_MOSAIC = 1, F2_LCDPART = 2 };   /* MZ1 / LZ1 (01.12.): bity step_bad2 
 extern volatile int __attribute__((weak)) lvfix_x5hf_on;              /* lvfix X5HF: bit 0 = 1x1 Full do 1920 (jinak X5HZ 1620), bit 1 = X0 Full (jinak X5HC 1280); vychozi 0 */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5hf_n[X5F_N];   /* citace, indexy X5F_* (lvfix_api.h) */
 #define X5F_C(i) (&lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[(i)] : -1)
-static int x5f_used = 0, x5f_slot = 0, x5f_lev = 0, x5f_armbad = 0, x5f_imgbad = 0;
+static int x5f_used = 0, x5f_slot = 0, x5f_lev = 0, x5f_armbad = 0;
 static uint32_t x5f_take0 = 0, x5f_zn0 = 0, x5f_zus0 = 0, x5f_dl0 = 0;   /* citace pri akci A_X5F (prevzeti) / pred REC (kopie, DL) */
-typedef struct { int fr, self, sig10, qk, cpn, cpus, cpmx, tc, tcmx, dl; } x5f_clip_t;   /* klip ramene: snimky, sam stop, zapis x10, fronta KiB, kopii, prum / max us, Tc prum / max us, DL */
-static x5f_clip_t x5f_res[4][2][2]; static int x5f_rn[4][2];   /* [slot][rameno A/B][opakovani] */
+static int16_t x5f_fr[4][2][2]; static int8_t x5f_self[4][2][2], x5f_rn[4][2];   /* snimky / zastavil se sam [slot][rameno A/B][opakovani]; detail klipu = radek X5F3 */
 static const char *const x5f_snm[4] = { "-", "3.3K 16:9 Full K9", "3.3K 2.39", "3.5K 2.39 Full" };
 static void x5f_restore(void)   /* konec / preruseni casti ⇒ paka na vychozi 0 (plati od dalsiho restartu LV; konec casti vraci rezim usera) */
 {
@@ -2204,25 +2202,7 @@ static void x5f_restore(void)   /* konec / preruseni casti ⇒ paka na vychozi 0
     if (&lvfix_x5hf_on) lvfix_x5hf_on = 0;
     t0_log("   X5HF paka zpet: lvfix_x5hf_on %d -> %d (vychozi 0)\n", g0, &lvfix_x5hf_on ? lvfix_x5hf_on : -1);   /* 2 konverze = 2 argumenty */
 }
-/* pas sloupcu HDMI [xa, xb), radky snimku M r0..r1 (krok 4 px): o[0] Y prumer, o[1] svisla hrubost |Y(r) - Y(r+1)| x10, o[2] vodorovna |Y0 - Y1| x10, o[3] vzorku.
- * Zaluzie V stupne inst2 (FX518 [M]: za sl. 1280 vystup = f * radek) = svisla hrubost >> vodorovna; tma = Y blizko 0 (svetla scena). */
-static void x5f_band(const uint8_t *b, uint32_t xa, uint32_t xb, uint32_t r0, uint32_t r1, int *o)
-{
-    const uint32_t ww = SNAP_W / 2u; int32_t sy = 0, sv = 0, sh = 0, n = 0;
-    for (uint32_t r = r0; r < r1 && r + 1u < SNAP_H; r++) for (uint32_t w = (xa + 9u) / 10u; w < ww && 10u * w + 1u < xb; w++) {
-        const uint8_t *q = b + (r * ww + w) * 4u, *q2 = q + ww * 4u;
-        sy += q[1]; sv += q[1] > q2[1] ? q[1] - q2[1] : q2[1] - q[1]; sh += q[1] > q[3] ? q[1] - q[3] : q[3] - q[1]; n++;
-    }
-    o[0] = n ? sy / n : -1; o[1] = n ? sv * 10 / n : -1; o[2] = n ? sh * 10 / n : -1; o[3] = n;
-}
-static int x5f_bad(const int *L, const int *o)   /* 0 OK, 1 tma, 2 zaluzie (prahy: Y < 20 pri L > 50; dV > 2 dH + 8 a dV > dV(L) + 8) */
-{
-    if (o[3] <= 0 || L[3] <= 0) return 0;
-    if (o[0] < 20 && L[0] > 50) return 1;
-    if (o[1] > 2 * o[2] + 80 && o[1] > L[1] + 80) return 2;
-    return 0;
-}
-static void x5f_log(const uint8_t *b)   /* konec okna LV v casti X5F: HDF1 + aktivni platno (overeni ramene citacem) + pasy sloupcu */
+static void x5f_log(const uint8_t *b)   /* konec okna LV v casti X5F: HDF1 + aktivni platno (overeni ramene citacem); tma / zaluzie offline ze snimku M (check_x5hf.py) */
 {
     hdf_log(b);
     if (!&lvfix_x5hf_n[0] || !&lvfix_x5hf_on) { t0_log("   X5F1: export lvfix chybi ⇒ CHYBA\n"); step_bad |= F_MODE; x5f_armbad++; return; }
@@ -2231,23 +2211,9 @@ static void x5f_log(const uint8_t *b)   /* konec okna LV v casti X5F: HDF1 + akt
     const uint32_t exp = x0s ? ((lev & 2) ? 4u : 0u) : ((lev & 1) ? 2u : 1u);   /* X0 bez bitu 1 = X5HC (bez zoomu) */
     const int ok = act == exp && (!exp || (tg && g == tg));
     if (!ok) { step_bad |= F_MODE; x5f_armbad++; }
-    t0_log("   X5F1 platno: paka %d sada %s ⇒ chci akt %d | akt %d (0 X5HC, 1 X5HZ 1620, 2 X5HF 1x1, 4 X5HF X0) brana te2 %x C0F04010 %x | prevzeti od akce +%d | kopii %d (X5HF %d) max od prevzeti %d us ⇒ %s\n",
+    t0_log("   X5F1 paka %d %s: platno chci %d akt %d (1 X5HZ, 2 X5HF, 4 X0, 0 X5HC) | brana te2 %x C0F04010 %x | prevzeti +%d | kopii %d X5HF %d max %d us ⇒ %s\n",
            lev, x0s ? "X0" : "1x1", (int)exp, (int)act, (unsigned)tg, (unsigned)g, (int)(lvfix_x5hf_n[X5F_TAKE] - x5f_take0), X5F_C(X5F_ZN), X5F_C(X5F_CPN), X5F_C(X5F_ZMX),
-           ok ? "OK (rameno plati)" : "CHYBA: rameno neplati (restart / Z-test / brana)");   /* 11 konverzi = 11 argumentu */
-    if (!b || !tg || g != tg) return;
-    const uint32_t W = (g & 0xFFFFu) / 2u, H = (g >> 16) + 1u;
-    if (W < 1300u || W > 1920u || H > 1080u) return;
-    const uint32_t x0 = ((1920u - W) / 2u) & ~1u, y0 = (1080u - H) / 2u, r0 = (y0 + 11u) / 4u, r1 = ((y0 + H - 8u) < 956u ? (y0 + H - 8u) : 956u) / 4u;   /* platno vystredene (x5h_ptick) */
-    int L[4], M[4] = { -1, -1, -1, 0 }, R[4] = { -1, -1, -1, 0 };
-    x5f_band(b, x0 + 16u, x0 + 1264u, r0, r1, L);
-    x5f_band(b, x0 + 1296u, x0 + (W < 1776u ? W : 1776u) - 16u, r0, r1, M);
-    if (W >= 1840u) x5f_band(b, x0 + 1808u, x0 + W - 16u, r0, r1, R);
-    const int bm = x5f_bad(L, M), br = x5f_bad(L, R);
-    if (bm || br) { step_warn |= W_IMG; x5f_imgbad++; }
-    t0_log("   X5F2 pasy platna %dx%d @%d,%d (snimek M, r. %d..%d): L 16..1263 Y %d dV %d.%d dH %d.%d | od 1296 Y %d dV %d.%d dH %d.%d | od 1808 Y %d dV %d.%d dH %d.%d ⇒ %s\n",
-           (int)W, (int)H, (int)x0, (int)y0, (int)(4u * r0), (int)(4u * r1), L[0], L[1] / 10, L[1] % 10, L[2] / 10, L[2] % 10, M[0], M[1] / 10, (M[1] < 0 ? 0 : M[1] % 10), M[2] / 10, (M[2] < 0 ? 0 : M[2] % 10),
-           R[0], R[1] / 10, (R[1] < 0 ? 0 : R[1] % 10), R[2] / 10, (R[2] < 0 ? 0 : R[2] % 10),
-           bm == 1 ? "PODEZRENI: tma od sl. 1280 (V stupen inst2)" : bm == 2 ? "PODEZRENI: zaluzie od sl. 1280" : br == 1 ? "PODEZRENI: tma od sl. 1792" : br == 2 ? "PODEZRENI: zaluzie od sl. 1792" : "OK (bez tmy / zaluzie)");   /* 22 konverzi = 22 argumentu */
+           ok ? "OK" : "CHYBA: rameno neplati");   /* 11 konverzi = 11 argumentu */
 }
 static void x5f_rec_pre(void) { if (&lvfix_x5hf_n[0]) { x5f_zn0 = lvfix_x5hf_n[X5F_ZN]; x5f_zus0 = lvfix_x5hf_n[X5F_ZUS]; x5f_dl0 = lvfix_x5hf_n[X5F_DL]; } }
 static void x5f_rec_post(int fr, int self, int sig10, int qk)   /* z rf_post (REC do samovolneho zastaveni): radek X5F3 + zaznam ramene */
@@ -2255,32 +2221,26 @@ static void x5f_rec_post(int fr, int self, int sig10, int qk)   /* z rf_post (RE
     if (!&lvfix_x5hf_n[0]) return;
     const uint32_t cn = lvfix_x5hf_n[X5F_ZN] - x5f_zn0, cus = lvfix_x5hf_n[X5F_ZUS] - x5f_zus0, dl = lvfix_x5hf_n[X5F_DL] - x5f_dl0;
     const int tn = &mlvl_tc[0] ? (int)mlvl_tc[4] : 0, arm = (x5f_lev & 1) ? 1 : 0, s = x5f_slot & 3;
-    const x5f_clip_t c = { fr, self, sig10, qk, (int)cn, cn ? (int)(cus / cn) : -1, X5F_C(X5F_ZMX), tn > 0 ? (int)(mlvl_tc[5] / (uint32_t)tn) : -1, &mlvl_tc[0] ? (int)mlvl_tc[7] : -1, (int)dl };
-    t0_log("   X5F3 REC rameno %s (paka %d) slot %d %s: snimku %d, %s, zapis %d.%d MiB/s, fronta %d KiB | kopie za REC %d sn. prum %d us, max od prevzeti %d us | Tc prum %d max %d us (nad 41.7 ms %d) | DL %d\n",
-           arm ? "B X5HF" : "A X5HZ", x5f_lev, s, x5f_snm[s], fr, self ? "ZASTAVIL SE SAM" : "strop", sig10 / 10, sig10 % 10, qk, c.cpn, c.cpus, c.cpmx, c.tc, c.tcmx, &mlvl_tc[0] ? (int)mlvl_tc[8] : -1, c.dl);   /* 16 konverzi = 16 argumentu */
-    if (s >= 1 && x5f_rn[s][arm] < 2) x5f_res[s][arm][x5f_rn[s][arm]++] = c;
+    t0_log("   X5F3 REC %s %s: snimku %d %s, zapis %d.%d MiB/s, fronta %d KiB | kopie %d sn. prum %d max %d us | Tc prum %d max %d us, nad 41.7 ms %d | DL %d\n",
+           arm ? "B X5HF" : "A X5HZ", x5f_snm[s], fr, self ? "SAM" : "strop", sig10 / 10, sig10 % 10, qk, (int)cn, cn ? (int)(cus / cn) : -1, X5F_C(X5F_ZMX),
+           tn > 0 ? (int)(mlvl_tc[5] / (uint32_t)tn) : -1, tn > 0 ? (int)mlvl_tc[7] : -1, tn > 0 ? (int)mlvl_tc[8] : -1, (int)dl);   /* 14 konverzi = 14 argumentu */
+    if (s >= 1 && x5f_rn[s][arm] < 2) { x5f_fr[s][arm][(int)x5f_rn[s][arm]] = (int16_t)fr; x5f_self[s][arm][(int)x5f_rn[s][arm]++] = (int8_t)(self ? 1 : 0); }
 }
 static void x5f_summary(void)   /* X5FS: na sadu paru A/B ⇒ „X5HF REC nezkracen“ (B >= 0,95 A v kazdem paru nebo oba strop) / „zkracen o X proc.“ */
 {
-    int nz = 0, sh = 0;
     for (int s = 1; s <= 3; s++) {
         const int np = x5f_rn[s][0] < x5f_rn[s][1] ? x5f_rn[s][0] : x5f_rn[s][1];
-        if (!np) { t0_log("   X5FS %s: bez paru A/B (A %d, B %d klipu) ⇒ NEROZHODNUTO\n", x5f_snm[s], x5f_rn[s][0], x5f_rn[s][1]); continue; }
-        int ok = 1, cap = 1, sa = 0, sb = 0, dq = 0;
+        int ok = np > 0, cap = 1, sa = 0, sb = 0;
         for (int k = 0; k < np; k++) {
-            const x5f_clip_t *A = &x5f_res[s][0][k], *B = &x5f_res[s][1][k];
-            const int both = !A->self && !B->self, okp = both || B->fr * 100 >= A->fr * 95;
-            if (!okp) ok = 0;
+            const int a = x5f_fr[s][0][k], b = x5f_fr[s][1][k], both = !x5f_self[s][0][k] && !x5f_self[s][1][k];
+            if (!both && b * 100 < a * 95) ok = 0;
             if (!both) cap = 0;
-            sa += A->fr; sb += B->fr; dq += B->qk - A->qk;
-            t0_log("   X5FS %s par %d: A %d sn. (%s, Tc %d us, kopie %d us, DL %d) / B %d sn. (%s, Tc %d us, kopie %d us, DL %d) | B/A %d proc. | fronta B - A %d KiB ⇒ %s\n",
-                   x5f_snm[s], k + 1, A->fr, A->self ? "sam" : "strop", A->tc, A->cpus, A->dl, B->fr, B->self ? "sam" : "strop", B->tc, B->cpus, B->dl,
-                   A->fr > 0 ? B->fr * 100 / A->fr : -1, B->qk - A->qk, okp ? "OK" : "B KRATSI");   /* 15 konverzi = 15 argumentu */
+            sa += a; sb += b;
         }
-        if (ok) { nz++; t0_log("   X5FS %s: X5HF REC nezkracen (paru %d%s; fronta B - A celkem %d KiB)\n", x5f_snm[s], np, cap ? ", obe ramena strop 40 s" : "", dq); }
-        else { sh++; t0_log("   X5FS %s: X5HF REC zkracen o %d proc. (snimky B %d / A %d)\n", x5f_snm[s], sa > 0 ? 100 - sb * 100 / sa : 0, sb, sa); }
+        t0_log("   X5FS %s: paru %d, snimky A %d B %d%s ⇒ %s %d proc.\n", x5f_snm[s], np, sa, sb, cap ? " (oba strop 40 s)" : "",
+               !np ? "NEROZHODNUTO" : ok ? "X5HF REC nezkracen, B/A" : "X5HF REC zkracen o", !np ? 0 : ok ? (sa > 0 ? sb * 100 / sa : 0) : (sa > 0 ? 100 - sb * 100 / sa : 0));   /* 7 konverzi = 7 argumentu */
     }
-    t0_log("   X5FS souhrn: sad nezkraceno %d, zkraceno %d | oken s neplatnym ramenem (X5F1) %d, s podezrenim tma / zaluzie (X5F2) %d\n", nz, sh, x5f_armbad, x5f_imgbad);
+    t0_log("   X5FS oken s neplatnym ramenem (X5F1) %d; obraz (tma / zaluzie od sl. 1280 / 1792) offline check_x5hf.py\n", x5f_armbad);
 }
 static void seg_eval(int k, int fail_start)
 {
@@ -3184,10 +3144,10 @@ static void act_run(uint32_t now)
     if (a->a == A_X5F) {   /* X5HF (02.12.): paka lvfix_x5hf_on (bit 0 1x1 Full, bit 1 X0) + slot REC souhrnu; plati od dalsiho restartu LV (zmena presetu v kroku) */
         if (!&lvfix_x5hf_on || !&lvfix_x5hf_n[0]) { t0_log("   X5HF export lvfix chybi (lvfix bez X5HF) ⇒ CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
         if (a->c == X5F_SUMC) { x5f_summary(); x5f_restore(); act_next(now); return; }
-        if (!x5f_used) { memset(x5f_rn, 0, sizeof(x5f_rn)); x5f_armbad = 0; x5f_imgbad = 0; }   /* novy beh casti */
+        if (!x5f_used) { memset(x5f_rn, 0, sizeof(x5f_rn)); x5f_armbad = 0; }   /* novy beh casti */
         const int L = (int)(a->c & 0xF), g0 = lvfix_x5hf_on;
         lvfix_x5hf_on = L; x5f_used = 1; x5f_lev = L; x5f_slot = (int)((a->c >> 4) & 0xF); x5f_take0 = lvfix_x5hf_n[X5F_TAKE];
-        t0_log("   X5HF paka lvfix_x5hf_on: %d -> %d (chci %d, rameno %s, slot REC %d) | ozbrojeno %d odmitnuto %d prevzeti %d akt %d%s\n",
+        t0_log("   X5HF paka %d -> %d (chci %d, %s, slot %d) | ozbrojeno %d odmitnuto %d prevzeti %d akt %d%s\n",
                g0, lvfix_x5hf_on, L, (L & 1) ? "B X5HF" : "A X5HZ", x5f_slot, X5F_C(X5F_ARM), X5F_C(X5F_REF), X5F_C(X5F_TAKE), X5F_C(X5F_ACT),
                lvfix_x5hf_on == L ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 10 konverzi = 10 argumentu */
         if (lvfix_x5hf_on != L) step_bad |= F_MODE;
@@ -3742,8 +3702,7 @@ static void t0_tick(uint32_t now)
                      &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
         if (sc == 2 && t2_run == T2P_HDF) t0_log("   HDF HDMI full: paka lvfix_hdog_on %d (%s; 0 = 5.8K / 5.7K 1.53 na HDMI nahled Canonu, 1 = nahled z RAM na overenem HDMI 1080) | HDMI preview usera %d | radek HDF1 + snimek M v kazdem okne LV\n",
                      &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_on ? "export ano" : "export NE", hd_get());   /* pravidlo 13: 3 konverze = 3 argumenty */
-        if (sc == 2 && t2_run == T2P_X5F) t0_log("   X5HF HDMI 1x1 width: paka lvfix_x5hf_on %d (%s; bit 0 = 1x1 Full X5HF do 1920 misto X5HZ 1620, bit 1 = X0 Full misto X5HC 1280) | ozbrojeno %d odmitnuto %d kopii X5HF %d prevzeti %d | HDMI preview usera %d"
-                                                 " | radky HDF1 + X5F1 + X5F2 + snimek M v kazdem okne LV, X5F3 na klip, souhrn X5FS\n",
+        if (sc == 2 && t2_run == T2P_X5F) t0_log("   X5HF: paka lvfix_x5hf_on %d (%s; bit 0 1x1 Full 1920 / X5HZ 1620, bit 1 X0) | ozbrojeno %d odmitnuto %d kopii X5HF %d prevzeti %d | HDMI preview usera %d\n",
                      &lvfix_x5hf_on ? lvfix_x5hf_on : -1, &lvfix_x5hf_on ? "export ano" : "export NE", X5F_C(X5F_ARM), X5F_C(X5F_REF), X5F_C(X5F_CPN), X5F_C(X5F_TAKE), hd_get());   /* pravidlo 13: 7 konverzi = 7 argumentu */
         if (sc == 2) t0_log("   SLW720 lvfix: KONSTANTA (v LV Canon 720p HFR bezici ch4 nikdy neprezbrojit: tece ⇒ slurp ML vynechat, stoji ⇒ abort; bezel %d) | ES720 za REC konstanta (lvfix_es720[0] %d)"
                             " | cast 24: 45 / 50 HP1 B LV 4x, 59.94 / 48 12 restartu LV v B, REC 14 b; ST1 kruh nastupu stani\n",
@@ -4167,7 +4126,7 @@ static void t0_tick(uint32_t now)
                    frz >= LCDF_MS ? "CHYBA: LCD stal" : dev ? "INFO: odchylka obrazu" : "OK");
             if ((int)frz > es7_sfrz) es7_sfrz = (int)frz;   /* FX834: max stani LCD v kroku (ES720-LV rameno) */
             if (sc == 2 && t2_run == T2P_HDF) hdf_log(have ? snap[2] : 0);   /* HDF: platno HDMI, obdelnik obrazu, HDOG citace */
-            if (sc == 2 && t2_run == T2P_X5F) x5f_log(have ? snap[2] : 0);   /* X5HF: HDF1 + aktivni platno ramene + pasy sloupcu */
+            if (sc == 2 && t2_run == T2P_X5F) x5f_log(have ? snap[2] : 0);   /* X5HF: HDF1 + aktivni platno ramene */
             mz_t mz = { 0, 0, 0, 0, -1 }; int mv = 0; const char *mzs = "M";   /* MZ1: mozaika na snimku M (konec okna) a L (po rozjezdu / 1. magenta vzorek) */
             if (have) { mz_calc(snap[2], &mz); mv = mz_v(&mz); }
             if (snap_have[1]) { static mz_t z1; mz_calc(snap[1], &z1); const int v1 = mz_v(&z1); if (v1 > mv || (!have && v1 >= mv)) { mv = v1; mz = z1; mzs = "L"; } }

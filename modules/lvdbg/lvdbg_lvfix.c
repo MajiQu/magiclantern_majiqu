@@ -1496,7 +1496,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[0] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[1] : -1,
                   &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[2] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[3] : -1);   /* 5 konverzi = 5 argumentu */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | X5HF platno 1x1 Full na HDMI paka %d (0 = X5HZ 1620, 1 = X5HF do 1920) ozbrojeno %d odmitnuto %d kopii X5HF %d akt %d brana %x prevzeti %d",
+    r += snprintf(b + r, n - r, " | X5HF HDMI 1920 paka %d (b0 1x1 Full, b1 X0) ozbr %d odm %d kopii %d akt %d brana %x prevz %d",
                   &lvfix_x5hf_on ? lvfix_x5hf_on : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[0] : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[1] : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[2] : -1,
                   &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[6] : -1, &lvfix_x5hf_n[0] ? (unsigned)lvfix_x5hf_n[7] : 0u, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[8] : -1);   /* 7 konverzi = 7 argumentu */
     if (r > n - 1) r = n - 1;
