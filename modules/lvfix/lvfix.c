@@ -3809,7 +3809,7 @@ static uint32_t hp1_rov(uint32_t *regs);
  * scans EVERY list Canon writes (12 / frame in 720p, <= 256 pairs each) although the keys come only at init (FX839 [M]: lists with a key 10 per session,
  * in place 4, ROM copies 6) - 51 us per frame inside the Canon ReadOutDone handler (STOP -> START) in HP1 B [M FX840 R59B], where the slurp phase vs
  * T_d decides the LCD develop. With the lever: the full scan (= hp1_rov, unchanged) runs during a window of HP1F_WIN calls after every init event
- * (SSLT / slot key, HP1 armed again, lever switched on) and for every list address not seen yet; a list seen without a key returns at once; an
+ * (SSLT / slot key; HP1F_WIN0 when HP1 is armed again or the lever is switched on live) and for every list address not seen yet; a list seen without a key returns at once; an
  * in-place list checks only its learned pair indices (same rewrite rule, same counters); ROM lists with a key are copied as before (never "known").
  * Canary: 12 calls in every 1024 take the full path; a key found in a list the fast path would skip is counted (miss, prediction 0) and handled as
  * before. WHAT is written does not change - only when a list is tested. The same lever turns on the engio prefilter in Canon 720p HFR LV (h7f_filt:
@@ -3819,6 +3819,7 @@ static uint32_t hp1_rov(uint32_t *regs);
  * [7] canary misses [8] values rewritten by the index check [9] known lists now [10] known table full [11] 720p frames with the engio prefilter
  * [12] engio calls filtered [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5 tracking / kit tap) [15] passed: HP1 keys */
 #define HP1F_WIN 2048u   /* full-scan calls after an init event (~170 frames at 12 lists / frame) */
+#define HP1F_WIN0 24u    /* full-scan calls when armed again / the lever switched on live (2 frames; the known lists are forgotten) */
 #define HP1F_KN  16u     /* list addresses seen without a key */
 volatile int __attribute__((used, section(".data"))) lvfix_hp1fast = 0;
 volatile uint32_t lvfix_hp1f[16];
@@ -4425,9 +4426,9 @@ static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to nati
     }
     hp1_ipn = 0; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;   /* HP1F: nothing learned survives a set change */
 }
-static void hp1f_open(void)   /* HP1F: init event => full scanning window, forget the known lists and the learned indices */
+static void hp1f_open(uint32_t w)   /* HP1F: init event => full scanning window, forget the known lists and the learned indices */
 {
-    hp1f_win = HP1F_WIN; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;
+    hp1f_win = w; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;
     lvfix_hp1f[5]++; lvfix_hp1f[9] = 0;
 }
 static void hp1f_learn(const uint32_t *b, uint32_t i)   /* in-place list: pair indices holding a key (native or our value); none / > 4 => scan fully */
@@ -4468,7 +4469,7 @@ static void __attribute__((noinline)) hp1f_rov(uint32_t *regs)   /* rov_hook_b w
     if (!a || (a & 3u) || !hp1_arm()) { hp1f_a0 = 0; return; }
     volatile uint32_t *const c = lvfix_hp1f;
     c[1]++;
-    if (!hp1f_a0) { hp1f_a0 = 1u; hp1f_open(); }   /* armed again (set latched / keys seen) or the lever just switched on */
+    if (!hp1f_a0) { hp1f_a0 = 1u; hp1f_open(HP1F_WIN0); }   /* armed again (set latched / keys seen) or the lever just switched on live */
     c[0] = hp1f_win;
     if (hp1f_win) { hp1f_win--; hp1f_full(regs, a); return; }
     const int cy = (++hp1f_cn & 1023u) < 12u;   /* canary: one frame of full scans every ~85 frames */
@@ -4512,7 +4513,7 @@ static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b 
     const volatile uint32_t *p = (const volatile uint32_t *)a;
     if (p[0] != 6u || p[0x1Cu / 4u] != 656u) return;   /* key: native 720p descriptor (ROM 0xFF967D5C: +00 6, +1C 656) */
     hp1_kseen |= 1u; lvfix_hp1[0]++;
-    if (lvfix_hp1fast) hp1f_open();   /* HP1F: init => full scanning window */
+    if (lvfix_hp1fast) hp1f_open(HP1F_WIN);   /* HP1F: init => full scanning window */
     if (!hp1_arm() || !hp1_pre()) return;   /* 59.94: native SSLT */
     for (uint32_t k = 0; k < 0x11Cu / 4u; k++) hp1_sh[k] = p[k];
     hp1_sh[0x1Cu / 4u] = hp1_s();
@@ -4545,7 +4546,7 @@ static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (i
     const int key = (uint32_t)MEM(d + 0x144u) == 720u && (uint32_t)MEM(d + 0x164u) == 720u && (uint32_t)MEM(d + 0x188u) == 650u;   /* native slot 2 (= ROM k2 [M FX792 HP1R]) */
     if (!key || !hp1_mode()) { hp1_f2(0); return; }
     hp1_kseen |= 2u; lvfix_hp1[2]++;
-    if (lvfix_hp1fast) hp1f_open();   /* HP1F: init => full scanning window */
+    if (lvfix_hp1fast) hp1f_open(HP1F_WIN);   /* HP1F: init => full scanning window */
     if (!hp1_arm() || !hp1_pre() || !hp1_f2(1)) { hp1_f2(0); return; }   /* slot V C only together with FACE2; 59.94: slot + FACE native */
     MEM(d + 0x144u) = hp1_c(); MEM(d + 0x164u) = hp1_c(); MEM(d + 0x188u) = hp1_s() - 6u;
     for (uint32_t i = 0, r = hp1_s(); i < 5u; i++, r >>= 1) MEM(d + 0x44u + i * 0x34u) = r << 16;   /* pyramid V, lo16 0 (ROM k2 656 >> i) */
