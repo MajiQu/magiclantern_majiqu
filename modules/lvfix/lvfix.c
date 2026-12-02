@@ -2860,13 +2860,6 @@ volatile uint32_t lvfix_es720[20];   /* per clip (PREPARING): [0] 1 = constant [
                                       * [13] aborted (stood still) [14] abort did not take [15] 0 B ch4 at STOP (left to K4 in the ML slurp) [16] K4 at the ML slurp [17] of them stopped
                                       * [18] K4 budget exhausted [19] max us of c4_stop_abort at STOP; lvtest declares the same size */
 static volatile uint32_t es720_act = 0, es720_sn = 0, es720_vsn = 0xFFFFFFFFu, es720_armed = 0, es720_k4n = 0, es720_k4l = 0;
-/* RC720 (02.12.2026 noc, FX869 RECON; memory research_2026_12_02_hfr_plynulost): [M FX867 / FX868] any extra call at the 720p STOP in rov_hook_b collapsed the
- * HP1 B preview (59.94: ~420 -> 0-34 per mille new images), even the half-rate lever of FX868 that did nothing (its fps condition never held) = ~1-3 us.
- * Hypothesis: the I-cache footprint of our per-frame code (ARM946) slows Canon's ReadOutDone handlers, not the time itself. Recon levers (.data, 0 = product
- * unchanged), only in Canon 720p HFR LV at the 720p STOP (not REC): lvfix_t720 = busy wait N us on the raw us counter C0242014 (tiny loop, ~no code);
- * lvfix_f720 = run K KB (1..8) of straight NOPs (code footprint, ~2-12 us). Counters lvfix_rc720[2]: STOPs with t720 / with f720. FX868 lever: tag fx868. */
-volatile int __attribute__((used, section(".data"))) lvfix_t720 = 0, lvfix_f720 = 0;
-volatile uint32_t lvfix_rc720[2];   /* lvtest declares the same size */
 static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame (3x3 40p during REC), like es2_cbr */
 {
     (void)ctx;
@@ -3788,7 +3781,18 @@ volatile uint32_t lvfix_hp1[48];   /* FX812: [30..36] why the init check waits (
                                     * [45] 383DC [46] 38070 (Canon derives them from the SSLT shadow), [47] SSLT shadow +0x1C written at the last substitution */
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
-static uint32_t hp1_cp[2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
+static uint32_t hp1_cp[2u * 256u + 2u];
+/* HP1C (02.12.2026 noc, FX870 EXPERIMENT; memory research_2026_12_02_hfr_plynulost): [M FX869] every us of our work at the 720p STOP costs the HFR preview
+ * (59.94: ~-14 per mille new images per us, code footprint worse); the HP1 rov hook costs ~41 us / frame [M R59] because a ROM pair list WITH a key is
+ * scanned and copied on every frame (HP1F learns only RAM lists and lists without a key). A ROM list is constant and the substitution depends only on the
+ * latched set (hp1_cur->s) => keep the substituted copy per (list address, set) and hand it over (O(1)). Canary: every 256th hit recomputes the substitution
+ * from the ROM list and compares (mismatch => cache dropped, old path). Lever lvfix_hp1c_on (.data, 0 = old path). lvfix_hp1c[6]: [0] hits [1] copies built
+ * [2] canary checks [3] canary mismatches [4] key list while not live (no rewrite, as hp1_rov) [5] copy without a free slot (old path). Reset at every HP1F
+ * window (init event) and set change. */
+#define HP1C_N 4u
+volatile int __attribute__((used, section(".data"))) lvfix_hp1c_on = 0;
+volatile uint32_t lvfix_hp1c[6];   /* lvtest declares the same size */
+static uint32_t hp1c_a[HP1C_N], hp1c_n = 0; static const void *hp1c_set[HP1C_N]; static uint32_t hp1c_buf[HP1C_N][2u * 256u + 2u];   /* copy of a ROM pair list with the substitution (consumed synchronously, like dec_sup) */
 static uint32_t hp1_sv[5];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C / +0x34 */
 static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
                                                               * where rq may skip rov_hook_b) => hp1_off restores them [M FX799: 0x03C60207 stayed in 48 fps] */
@@ -3969,14 +3973,6 @@ static void __attribute__((noinline)) es720_stop(void)   /* rov_hook_b: 720p STO
     if (((uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu) != (nd & 0x1FFFFFFFu)) c[10]++;
     const uint32_t d = (uint32_t)get_us_clock() - t0; c[9] += d; if (d > c[8]) c[8] = d;
 }
-static void __attribute__((noinline, naked)) f720_sled(void) { asm volatile(".rept 2048\n nop\n .endr\n bx lr\n"); }   /* 8 KB of NOPs */
-static void __attribute__((noinline)) rc720_stop(uint32_t list)   /* rov_hook_b with an RC720 lever on (1 RAM read each in the hook with the levers 0) */
-{
-    if (RECORDING || fx_pwr_ev || ps.on || lv_dispsize != 1 || !hfr720() || !fh_isstop(list)) return;
-    const int t = lvfix_t720, k = lvfix_f720;
-    if (t > 0 && t <= 200) { lvfix_rc720[0]++; const uint32_t t0 = MEM(0xC0242014u); while (((MEM(0xC0242014u) - t0) & 0xFFFFFu) < (uint32_t)t) { } }
-    if (k > 0 && k <= 8) { lvfix_rc720[1]++; void (*const f)(void) = (void (*)(void))((uint32_t)&f720_sled + (uint32_t)(8 - k) * 1024u); f(); }
-}
 static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 {
     for (uint32_t k = 0; k < 20u; k++) lvfix_es720[k] = 0;
@@ -4062,7 +4058,6 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
-    else if (lvfix_t720 || lvfix_f720) rc720_stop(regs[0]);   /* RC720 (FX869 recon: time vs code footprint at the 720p STOP; levers 0 = 2 RAM reads) */
     if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
@@ -4420,10 +4415,11 @@ static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to nati
         uint32_t *b = hp1_ipl[i];
         for (uint32_t q = 0; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) { const uint32_t n = hp1_rnat(b[2u * q], b[2u * q + 1u]); if (n != b[2u * q + 1u]) { b[2u * q + 1u] = n; lvfix_hp1[24]++; } }
     }
-    hp1_ipn = 0; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;   /* HP1F: nothing learned survives a set change */
+    hp1_ipn = 0; hp1f_kn = 0; hp1c_n = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;   /* HP1F / HP1C: nothing learned survives a set change */
 }
 static void hp1f_open(uint32_t w)   /* HP1F: init event => full scanning window, forget the known lists and the learned indices */
 {
+    hp1c_n = 0;   /* HP1C: cached ROM copies dropped too */
     hp1f_win = w; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;
     lvfix_hp1f[5]++; lvfix_hp1f[9] = 0;
 }
@@ -4459,6 +4455,29 @@ static void hp1f_ipchk(uint32_t *b, uint32_t i)   /* in-place list: only the lea
     }
     if (w) lvfix_hp1[5]++;
 }
+static void __attribute__((noinline)) hp1c_rom(uint32_t *regs, uint32_t a)   /* HP1C: ROM list not known as key-free => cached substituted copy (O(1)) or build it */
+{
+    volatile uint32_t *const c = lvfix_hp1c;
+    for (uint32_t i = 0; i < hp1c_n; i++) if (hp1c_a[i] == a && hp1c_set[i] == (const void *)hp1_cur) {
+        if (!hp1_live()) { c[4]++; return; }   /* = hp1_rov: key present, not live => no rewrite */
+        if ((++c[0] & 255u) == 0u) {   /* canary: recompute from ROM */
+            c[2]++;
+            const uint32_t *b = (const uint32_t *)a, *k = hp1c_buf[i]; uint32_t q = 0, bad = 0;
+            for (; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) if (k[2u * q] != b[2u * q] || k[2u * q + 1u] != hp1_rmap(b[2u * q], b[2u * q + 1u])) bad = 1u;
+            if (k[2u * q] != 0xFFFFFFFFu) bad = 1u;
+            if (bad) { c[3]++; hp1c_n = 0; hp1f_full(regs, a); return; }   /* mismatch => drop the cache, old path */
+        }
+        lvfix_hp1[5]++; lvfix_hp1[8]++; regs[0] = (uint32_t)hp1c_buf[i];   /* same counters as the copy in hp1_rov */
+        return;
+    }
+    hp1f_full(regs, a);   /* old path: scan + copy into hp1_cp */
+    if (regs[0] != (uint32_t)hp1_cp) return;   /* no key / not live => nothing copied */
+    if (hp1c_n >= HP1C_N) { c[5]++; return; }
+    uint32_t *d = hp1c_buf[hp1c_n], q = 0;
+    for (; q < 256u && hp1_cp[2u * q] != 0xFFFFFFFFu; q++) { d[2u * q] = hp1_cp[2u * q]; d[2u * q + 1u] = hp1_cp[2u * q + 1u]; }
+    d[2u * q] = 0xFFFFFFFFu; d[2u * q + 1u] = 0u;
+    hp1c_a[hp1c_n] = a; hp1c_set[hp1c_n] = (const void *)hp1_cur; hp1c_n++; c[1]++; regs[0] = (uint32_t)d;
+}
 static void __attribute__((noinline)) hp1f_rov(uint32_t *regs)   /* rov_hook_b (HP1 arm B): O(1) for the lists of a running frame, full scan only after init */
 {
     const uint32_t a = regs[0];
@@ -4481,6 +4500,7 @@ static void __attribute__((noinline)) hp1f_rov(uint32_t *regs)   /* rov_hook_b (
         if (hp1_rov(regs)) { c[7]++; hp1f_kl[k] = hp1f_kl[--hp1f_kn]; c[9] = hp1f_kn; }   /* key in a "known" list = miss (handled as before) */
         return;
     }
+    if (a >= 0xF0000000u && lvfix_hp1c_on == 1) { hp1c_rom(regs, a); return; }   /* HP1C (FX870 experiment): ROM list with a key => cached copy */
     hp1f_full(regs, a);   /* list not seen yet */
 }
 static inline uint32_t hp1_emap(uint32_t r, uint32_t v)   /* _EngDrvOut registers (x1 entry) */
@@ -7020,8 +7040,8 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     r += snprintf(b + r, n - r, " | R59 diag switch %d: 720p STOP %d START %d (last %d us) timing frames %d (last rov hook %d us)",
                   (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[3], (int)lvfix_r59[5], (int)lvfix_r59[7]);   /* 6 conversions = 6 arguments */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | RC720 recon levers t720 %d us f720 %d KB (FX869: delay / code footprint at the 720p STOP in LV): STOPs %d / %d",
-                  (int)lvfix_t720, (int)lvfix_f720, (int)lvfix_rc720[0], (int)lvfix_rc720[1]);   /* 4 conversions = 4 arguments */
+    r += snprintf(b + r, n - r, " | HP1C lever %d (FX870: cached HP1 copies of the ROM pair lists): hits %d built %d canary %d mismatch %d not live %d no slot %d",
+                  (int)lvfix_hp1c_on, (int)lvfix_hp1c[0], (int)lvfix_hp1c[1], (int)lvfix_hp1c[2], (int)lvfix_hp1c[3], (int)lvfix_hp1c[4], (int)lvfix_hp1c[5]);   /* 7 conversions = 7 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
