@@ -1281,11 +1281,12 @@ static lcw_arm_t lcwa[4];   /* [0] ciste kroky HP1 B (bez provokace, vc. REC) [1
 static uint32_t lcw_w0[24], lcw_p0[10], lcp_t = 0, lcp_r0 = 0, lcp_s0 = 0;   /* snimek citacu od posledniho kroku; zapnuti provokace: cas, restartu, stojicich s */
 static int lcw_used = 0, lcw_lkt = 0, lcw_w2p = 0, lcw_rsn = 0, lcw_rsok = 0, lcw_secA = 0, lcw_w2lat = 0;   /* lkt = tiku se zamkem REC; w2p = po W2 VYP ceka restart; rsn/rsok = W2 restarty LV v B / LCD zive; secA = sekund hodnoceno v rameni A */
 /* PL720 (02.12.2026): prehravac v Canon 720p — paka lvplay_pl720 (lvplay, vychozi 0), citace lvfix_pl7[8] (0 STOP 720p, 1 STOP obsahem, 2 rollback, 3 dec_sup 720p,
- * 4 restart Pause/Resume, 5 ms posledniho restartu, 6 restart selhal, 7 IN-A H) a lvplay_pl7[4] (0 sezeni 720p, 1 geometrie OK, 2 odmitnute klipy, 3 odmitnuta galerie) */
+ * 4 restart Pause/Resume, 5 ms posledniho restartu, 6 restart selhal, 7 IN-A H, 8 odmitnuto - LV stoji, 9 konec hlidacem postupu) a lvplay_pl7[4] (0 sezeni 720p, 1 geometrie OK, 2 odmitnute klipy, 3 odmitnuta galerie) */
 extern volatile int __attribute__((weak)) lvplay_pl720;
-extern volatile uint32_t __attribute__((weak)) lvfix_pl7[8];
+extern volatile uint32_t __attribute__((weak)) lvfix_pl7[10];
+extern volatile uint32_t __attribute__((weak)) lvplay_pl9;   /* PL9: konec sezeni hlidacem odkryti (8 s) */
 extern volatile uint32_t __attribute__((weak)) lvplay_pl7[4];
-static uint32_t pl7_f0[8], pl7_p0[4]; static int pl7_used = 0;
+static uint32_t pl7_f0[10], pl7_p0[4], pl9_0; static int pl7_used = 0, pl7_ref = 0;   /* pl7_ref: usek odmitnut lvfixem (LV stoji) = samostatny stav kroku */
 static int pl7_h_exp(uint32_t r6804)   /* IN-A H = 38094 hi = S + 7 [M HP1 DSET, M0]: 45 S 992, 48 / 50 S 896, 59.94 a nativ 720p S 656 */
 {
     return r6804 == 0x0456011Bu ? 999 : (r6804 == 0x0438011Bu || r6804 == 0x03DE011Bu) ? 903 : (r6804 == 0x0343011Bu || r6804 == 0x02B6011Bu) ? 663 : -1;
@@ -2671,7 +2672,8 @@ static void step_finish(int end_bad)
         hp1_rec_block = 1;
         t0_log("   OCHRANA RADKU: HP1 rameno B: LCD stoji (REC v tomto stavu + restart LV = ERR70 MovieRecorder, FX808/FX809) ⇒ REC kroky vynechany do navratu ramene A\n");
     }
-    if (any || any2) n_fail++; else n_ok++;
+    const int ref = pl7_ref && !((any & ~F_START) | any2); pl7_ref = 0;   /* PL720 odmitnut (usek „nespustilo se“), jinak bez chyby => VYNECHANO; jina chyba zustava CHYBA */
+    if (ref) n_skip++; else if (any || any2) n_fail++; else n_ok++;
     t40_prev_bad = (any || any2) ? 1 : 0;   /* A_IFOK */
     if (t40_arm >= 0) { t40_n++; if (any || any2) t40_bad++; if (any & (F_LVLAG | F_START)) t40_lag++;
         if (step_pyr10 >= 50u || (any & F_START)) t40_hv++; }   /* tezky zasek: prumer pyramidy >= 5/s nebo prehravac nespustil */
@@ -2691,7 +2693,7 @@ static void step_finish(int end_bad)
         if ((any || any2) && !pl) n_fail_lr++; }
     if (!any && !any2 && (step_warn & W_VERD)) n_warn++;
     static char w[160], wi[80]; wreasons((any || any2) ? 0 : (step_warn & W_VERD), w, sizeof(w)); wreasons(step_warn & ~W_VERD, wi, sizeof(wi));
-    t0_log("KROK %d/%d %s ⇒ %s%s%s%s%s\n", step_no(), t0_rounds * SC[sc].n, SC[sc].st[step_i].name, (any || any2) ? "CHYBA" : "OK", w[0] ? " | VAROVANI: " : "", w, wi[0] ? " | INFO: " : "", wi);
+    t0_log("KROK %d/%d %s ⇒ %s%s%s%s%s\n", step_no(), t0_rounds * SC[sc].n, SC[sc].st[step_i].name, ref ? "VYNECHANO (odmitnuto: LV stoji)" : (any || any2) ? "CHYBA" : "OK", w[0] ? " | VAROVANI: " : "", w, wi[0] ? " | INFO: " : "", wi);
     t0_flush();
 }
 
@@ -3157,21 +3159,26 @@ static void act_run(uint32_t now)
         if (!&lvplay_pl720 || !&lvfix_pl7[0] || !&lvplay_pl7[0]) { t0_log("   PL720 export chybi (%s %s %s)\n", &lvplay_pl720 ? "ano" : "NE", &lvfix_pl7[0] ? "ano" : "NE", &lvplay_pl7[0] ? "ano" : "NE"); step_bad |= F_MODE; act_next(now); return; }   /* 3 konverze = 3 argumenty */
         if (a->c == 1) {
             const int g0 = lvplay_pl720; lvplay_pl720 = 1; pl7_used = 1;
-            for (int k = 0; k < 8; k++) pl7_f0[k] = lvfix_pl7[k];
+            for (int k = 0; k < 10; k++) pl7_f0[k] = lvfix_pl7[k];
+            pl7_ref = 0; pl9_0 = &lvplay_pl9 ? lvplay_pl9 : 0u;
             for (int k = 0; k < 4; k++) pl7_p0[k] = lvplay_pl7[k];
             t0_log("   PL720 paka %d -> %d | video %d 6804 %x ds %d\n", g0, lvplay_pl720, video_mode_resolution, (unsigned)shamem_read(0xC0F06804u), lv_dispsize);   /* 5 konverzi = 5 argumentu */
             if (lvplay_pl720 != 1) step_bad |= F_MODE;
             act_next(now); return;
         }
-        uint32_t f[8], q[4]; for (int k = 0; k < 8; k++) f[k] = lvfix_pl7[k] - pl7_f0[k]; for (int k = 0; k < 4; k++) q[k] = lvplay_pl7[k] - pl7_p0[k];
+        uint32_t f[10], q[4]; for (int k = 0; k < 10; k++) f[k] = lvfix_pl7[k] - pl7_f0[k]; for (int k = 0; k < 4; k++) q[k] = lvplay_pl7[k] - pl7_p0[k];
         const uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u); const int hx = pl7_h_exp(r6), h = (int)lvfix_pl7[7];
+        const uint32_t w9 = &lvplay_pl9 ? lvplay_pl9 - pl9_0 : 0u;
         /* predikce (sezeni 6 s v 45-59.94 fps + start / konec): 1 sezeni 720p s geometrii, H = S + 7, rollback >= 150 (konec snimku HW cesty u 720p STOP), STOP 720p >= rollback,
          * dec_sup na 720p listech >= 20 (dekod v zivem LV prekryva STOP / START), presne 1 restart Pause/Resume <= 4000 ms bez selhani, 0 odmitnutych klipu (novy klip je z 720p) */
-        const int ok_ses = q[0] == 1u && q[1] == 1u, ok_h = hx > 0 && h == hx, ok_rb = f[2] >= 150u && f[0] + f[1] >= f[2], ok_ds = f[3] >= 20u, ok_rs = f[4] == 1u && f[6] == 0u && lvfix_pl7[5] <= 4000u, ok_cl = q[2] == 0u;
-        t0_log("   PL720 sezeni %d geo %d | H %d (%d) | STOP %d+%d rb %d | dec_sup %d | restart %d %d ms bad %d | odmit %d gal %d | %s%s%s%s%s%s\n",
-               (int)q[0], (int)q[1], h, hx, (int)f[0], (int)f[1], (int)f[2], (int)f[3], (int)f[4], (int)lvfix_pl7[5], (int)f[6], (int)q[2], (int)q[3],
-               ok_ses ? "" : "SEZENI ", ok_h ? "" : "H ", ok_rb ? "" : "ROLLBACK ", ok_ds ? "" : "DEC_SUP ", ok_rs ? "" : "RESTART ", ok_cl ? "OK" : "KLIP");   /* 19 konverzi = 19 argumentu */
-        if (!(ok_ses && ok_h && ok_rb && ok_ds && ok_rs && ok_cl)) step_bad |= F_MODE;
+        /* odmitnuti lvfixem (LV stoji) jen cele: 1 odmitnuti, sezeni bez geometrie, bez rollbacku / restartu / hlidacu => krok VYNECHANO (step_finish) */
+        const int rf = f[8] == 1u && q[0] == 1u && q[1] == 0u && f[2] == 0u && f[4] == 0u && f[9] == 0u && w9 == 0u;
+        const int ok_ses = q[0] == 1u && q[1] == 1u, ok_h = hx > 0 && h == hx, ok_rb = f[2] >= 150u && f[0] + f[1] >= f[2], ok_ds = f[3] >= 20u, ok_rs = f[4] == 1u && f[6] == 0u && lvfix_pl7[5] <= 4000u, ok_cl = q[2] == 0u, ok_pg = f[8] == 0u && f[9] == 0u && w9 == 0u;
+        t0_log("   PL720 %ssezeni %d geo %d | H %d (%d) | STOP %d+%d rb %d | dec_sup %d | restart %d %d ms bad %d | odmit %d gal %d | hlidace %d %d %d | %s%s%s%s%s%s%s\n",
+               rf ? "ODMITNUTO " : "", (int)q[0], (int)q[1], h, hx, (int)f[0], (int)f[1], (int)f[2], (int)f[3], (int)f[4], (int)lvfix_pl7[5], (int)f[6], (int)q[2], (int)q[3], (int)f[8], (int)f[9], (int)w9,
+               ok_ses ? "" : "SEZENI ", ok_h ? "" : "H ", ok_rb ? "" : "ROLLBACK ", ok_ds ? "" : "DEC_SUP ", ok_rs ? "" : "RESTART ", ok_pg ? "" : "HLIDAC ", ok_cl ? "OK" : "KLIP");   /* 24 konverzi = 24 argumentu */
+        if (rf) pl7_ref = 1;
+        else if (!(ok_ses && ok_h && ok_rb && ok_ds && ok_rs && ok_cl && ok_pg)) step_bad |= F_MODE;
         pl7_restore();
         act_next(now); return;
     }
@@ -3713,8 +3720,8 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"
                             " | F2 + R-B konstanty | paka lvfix_hp1_on %d, F-H lvfix_fh_on %d | cast 24: vsechny 4 radky rameno B (HP1) + LV krok se sondami R720\n",
                      &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
-        if (sc == 2) t0_log("   PL720 prehravac v 720p: paka lvplay_pl720 %d (export %s, cast 24 jen krok prehrani), lvfix_pl7 %s, lvplay_pl7 %s\n",
-                     &lvplay_pl720 ? lvplay_pl720 : -1, &lvplay_pl720 ? "ano" : "NE", &lvfix_pl7[0] ? "ano" : "NE", &lvplay_pl7[0] ? "ano" : "NE");   /* pravidlo 13: 4 konverze = 4 argumenty */
+        if (sc == 2) t0_log("   PL720 prehravac v 720p: paka lvplay_pl720 %d (export %s, cast 24 jen krok prehrani), lvfix_pl7 %s, lvplay_pl7 %s, pl9 %s\n",
+                     &lvplay_pl720 ? lvplay_pl720 : -1, &lvplay_pl720 ? "ano" : "NE", &lvfix_pl7[0] ? "ano" : "NE", &lvplay_pl7[0] ? "ano" : "NE", &lvplay_pl9 ? "ano" : "NE");   /* pravidlo 13: 5 konverzi = 5 argumentu */
         if (sc == 2) t0_log("   R720 lvfix (FX828): sondy lvfix_rcn720 %d (%s; 0 = produkt bez FH1 R5 / SLW kosu v hacich 720p, se sondami −3 [M FX828]) | cast 24 = produktova podoba (50 fps HP1 B F2 + R-B)\n",
                      &lvfix_rcn720 ? lvfix_rcn720 : -1, &lvfix_rcn720 ? "export ano" : "export NE");   /* pravidlo 13: 2 konverze = 2 argumenty */
         if (sc == 2) t0_log("   HD7 lvfix: paka lvfix_hd7_on %d (%s) | cast 24 %s\n", &lvfix_hd7_on ? lvfix_hd7_on : -1, &lvfix_hd7_on ? "export" : "export NE",
@@ -3838,7 +3845,7 @@ static void t0_tick(uint32_t now)
                 if (x != seg_px) seg_bad[seg_i] |= F_MODE;
                 seg_px = 0; }
             s0 = s; seg_t = now; go(ST_RUN, now); return; }
-        if (now - st_t > START_TO) {
+        if (now - st_t > START_TO || (pl7_used && lvfix_pl7[8] != pl7_f0[8])) {   /* PL720: lvfix sezeni odmitl (LV stoji) => hned, vyhodnoti A_PL7 2 */
             s0 = s1 = s; seg_eval(seg_i, 1);
             t0_log("   usek %s nespustil do %d s: %s (on %d req %d stream %d prep %d klip %d)\n", SEG[seg_i], (int)(START_TO / 1000u), s.why, s.on, s.req, s.streaming, s.switching, s.cur_clip);
             T->quit(); go_end(now); }
