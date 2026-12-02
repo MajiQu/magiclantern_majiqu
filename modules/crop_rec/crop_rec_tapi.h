@@ -10,7 +10,7 @@
 #ifndef CROP_REC_TAPI_H
 #define CROP_REC_TAPI_H
 
-#define CROP_TAPI_VER 1
+#define CROP_TAPI_VER 2   /* 2: + Crop presets style; a version 1 caller gets the same structure */
 
 struct crop_tapi {
     int ver;
@@ -25,6 +25,11 @@ struct crop_tapi {
     int  (*push_bits)(void);               /* preview push during REC in EV, from the analog bit depth (0 = 14 bit) */
     const volatile uint32_t *push_n;       /* number of REC starts with the C0F42744 push (since power on) */
     const volatile int *h1n;               /* number of 1x3 HEAD1 mode lists applied since power on (info) */
+    int  (*style)(int st);                 /* v2: Prefs > Movie menu 0 Crop mood / 1 Crop presets (user options saved first) => readback */
+    int  (*ps)(int k);                     /* v2: Crop presets > Preset k like the menu => preset read back from the keys; -1 = count, -2 = read back only */
+    int  (*cat)(int c);                    /* v2: category c (0 OFF, 1 Anamorphic, 2 16:9, 3 3:2, 4 HFR) like SET on the Crop mood line => preset applied (-1 OFF) */
+    int  (*psmap)(int k, int z);           /* v2: mapping only (no key written): preset k from start state z (0 current, 1 zero, 2 + j after preset j) => read back | category << 8 */
+    const char * (*psname)(int k);         /* v2: name of preset k as in the menu ("1x3 5.4K 2.39 24"), 0 = invalid */
 };
 
 const struct crop_tapi *crop_get_tapi(int ver);

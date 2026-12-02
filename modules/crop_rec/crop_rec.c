@@ -3534,7 +3534,17 @@ static CONFIG_INT("crop.cm_ar",     cm_ar,     0);   /* 0 2.46, 1 2.39, 2 2.35, 
 static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (the only verified one) */
 static CONFIG_INT("crop.cm_hfr",    cm_hfr,    0);   /* 3x3 Frame rate = row id in cm_frt: 0 = 23.976 native, 1 = 39 fps (timers A 397 / B 1551), 2 = 25p;
                                                       * 3..6 = 45 / 48 / 50 / 59.94 = mode "3x3 HFR" (same cm_mode 2, the family follows the row) */
-static CONFIG_INT("crop.cm_hfr_x",  cm_hfr_x,  3);   /* Frame rate id of the OTHER 3x3 family (3x3 <-> 3x3 HFR keeps each family's last choice, cm_33fam) */
+static CONFIG_INT("crop.cm_hfr_x",  cm_hfr_x,  3);
+/* Prefs > Movie menu "Crop presets" (user 02.12.2026): 0 = Crop mood (mode / Resolution / Aspect ratio / Frame rate), 1 = Crop presets
+ * (category / Preset); both over the same keys. Original = crop.legacy (unchanged). */
+static CONFIG_INT("crop.cm_ui",     cm_ui,     0);
+/* Crop presets: last preset of each category (cm_ps_id; 0 = none => the category's first preset): 1 Anamorphic, 2 16:9, 3 3:2, 4 HFR */
+static CONFIG_INT("crop.cm_lp1",    cm_lp1,    0);
+static CONFIG_INT("crop.cm_lp2",    cm_lp2,    0);
+static CONFIG_INT("crop.cm_lp3",    cm_lp3,    0);
+static CONFIG_INT("crop.cm_lp4",    cm_lp4,    0);
+#define CM_CAT_N 5   /* OFF, Anamorphic, 16:9, 3:2, HFR */
+static int * const cm_lpv[CM_CAT_N] = { 0, &cm_lp1, &cm_lp2, &cm_lp3, &cm_lp4 };   /* Frame rate id of the OTHER 3x3 family (3x3 <-> 3x3 HFR keeps each family's last choice, cm_33fam) */
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (the only verified one) */
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* 1x1 preset (index into cm_p11t) */
 static CONFIG_INT("crop.cm_p33",    cm_p33,    0);   /* 3x3 preset 0 = 1080p 3:2 (1920x1280), 1 = 1080p 16:9 (1920x1080)
@@ -4068,6 +4078,7 @@ static void cm_t2_mlv(int on)
 static int cm_t2_fr0 = -1;   /* the user's Preview (cm_fr) before the first lvtest A_PREV; restored by crop_t2_restore */
 static int cm_t2_35p0 = -1;   /* the user's Preview of the CENTER_Z family (cm_35p) before the first A_PREV 0x100/0x103 */
 static void cm_t2s_restore(void);   /* defined below, after cm_pset */
+static void cm_ui_vis(void);       /* Crop mood / Crop presets style (after cm_menu) */
 static void crop_t2_restore(void) { cm_play_fr = -1; cm_t2s_restore(); cm_t2_mlv(0); if (cm_t2_fr0 >= 0) { cm_fr = cm_t2_fr0; cm_t2_fr0 = -1; cm_sync(); } if (cm_t2_35p0 >= 0) { cm_35p = cm_t2_35p0; cm_t2_35p0 = -1; cm_sync(); } }   /* lvtest on test abort (weak); also the T2 row and Preview */
 static void crop_mood_t2fr(int id) { cm_play_fr = (id < 0 || (cm_fr_row(id) == 0 && id != 0) || cm_frt[cm_fr_row(id)].cp7) ? -1 : id; }   /* weak, lvtest A_FR: Frame rate row (23.976 / 25 / 39) for the next T2 3x3 override (unknown / 720p row => -1) */
 /* once after mlv_lite is loaded: find its entries in Movie (same list as Crop mood) */
@@ -4498,12 +4509,14 @@ int crop_mood_bitget(void) { return bitdepth_cfg; }
  * production path (the player override cm_play_ovr bypasses it). The user's choices are saved at the first change and restored
  * by crop_t2_restore (end / abort of the test, lvtest return step); the user's mlv_lite Resolution / Aspect are held in slot
  * cm_t2_res (cm_t2_mlv). Config variables only in RAM (saved only at power off - the test always restores them). */
-static struct { int on, mode, preset, ar, p11, p33, og, hfr, hfrx, ogfps, ogp, kp2; } cm_t2s_u = { 0 };
+static struct { int on, mode, preset, ar, p11, p33, og, hfr, hfrx, ogfps, ogp, kp2, ui, lp[CM_CAT_N]; } cm_t2s_u = { 0 };
 static void cm_t2s_save(void)
 {
     if (cm_t2s_u.on) return;
     cm_t2s_u.mode = cm_mode; cm_t2s_u.preset = cm_preset; cm_t2s_u.ar = cm_ar; cm_t2s_u.p11 = cm_p11; cm_t2s_u.p33 = cm_p33; cm_t2s_u.og = cm_og;
     cm_t2s_u.hfr = cm_hfr; cm_t2s_u.hfrx = cm_hfr_x; cm_t2s_u.ogfps = cm_ogfps; cm_t2s_u.ogp = cm_ogp; cm_t2s_u.kp2 = cm_2kp; cm_t2s_u.on = 1;
+    cm_t2s_u.ui = cm_ui; cm_ui = 0; cm_ui_vis();   /* tests run in the Crop mood style (Crop presets: lvtest t2style) */
+    for (int c = 1; c < CM_CAT_N; c++) { cm_t2s_u.lp[c] = *cm_lpv[c]; *cm_lpv[c] = 0; }   /* no remembered presets (first of each category) */
     if (cm_t2_res < 0 && cm_raw_res && cm_raw_ar && IS_ML_PTR(cm_raw_res->priv) && IS_ML_PTR(cm_raw_ar->priv)) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
     cm_t2s_on = 1;
 }
@@ -4512,6 +4525,8 @@ static void cm_t2s_restore(void)
     if (!cm_t2s_u.on) return;
     cm_mode = cm_t2s_u.mode; cm_preset = cm_t2s_u.preset; cm_ar = cm_t2s_u.ar; cm_p11 = cm_t2s_u.p11; cm_p33 = cm_t2s_u.p33; cm_og = cm_t2s_u.og;
     cm_hfr = cm_t2s_u.hfr; cm_hfr_x = cm_t2s_u.hfrx; cm_ogfps = cm_t2s_u.ogfps; cm_ogp = cm_t2s_u.ogp; cm_2kp = cm_t2s_u.kp2;
+    cm_ui = cm_t2s_u.ui; cm_ui_vis();
+    for (int c = 1; c < CM_CAT_N; c++) *cm_lpv[c] = cm_t2s_u.lp[c];
     cm_t2s_u.on = 0; cm_t2s_on = 0;
     cm_sync();   /* the caller restores the user's mlv_lite choices (crop_t2_restore => cm_t2_mlv(0)) */
 }
@@ -4710,6 +4725,167 @@ static MENU_SELECT_FUNC(cm_hk_select)
     v = (v + (delta < 0 ? mx : 1)) % (mx + 1);
     if (menu_set_value_from_script(mn, en, v) == 1) *(int *)priv = v;
 }
+/* === Prefs > Movie menu "Crop presets" (user 02.12.2026): the Crop mood line SET = category OFF / Anamorphic / 16:9 / 3:2 / HFR, the line shows
+ * category + preset; Q > Preset = the complete presets of the category "<binning> <size> <ratio> <fps>" (24 = 23.976 as in the Canon movie
+ * menu). Same stored keys as Crop mood (cm_st_t) => switching the style changes only the display, never the active preset; the category
+ * follows from the preset. Categories by aspect ratio, every preset in exactly one: Anamorphic = wider than 16:9 (2:1 .. 2.71:1), 16:9,
+ * 3:2 = 1.50 .. 1.60:1 incl. open gate 5.8K / 5.7K 1.53, HFR = 3x3 HFR only (Canon 720p). Order = widest first, fps ascending.
+ * 1x3 / 1x1 25p are not offered (p25_cap: off). Each category remembers its last preset (crop.cm_lp1..4).
+ * The classic Crop mood functions stay as they were (cm_pset / cm_33fam / cm_m2ui ...); the pure twins below work on a copy of the keys
+ * (lvtest maps all presets without writing a key: with LV running, polling would switch lvfix to a half-set state) - equality with the
+ * classic functions is checked on the host (builds TMP_cmstyle_1/patch/host). */
+typedef struct { int mode, preset, ar, p11, p33, og, hfr, hfrx, ogfps; } cm_st_t;   /* the stored keys */
+static void cm_st_get(cm_st_t * s) { s->mode = cm_mode; s->preset = cm_preset; s->ar = cm_ar; s->p11 = cm_p11; s->p33 = cm_p33; s->og = cm_og; s->hfr = cm_hfr; s->hfrx = cm_hfr_x; s->ogfps = cm_ogfps; }
+static void cm_st_put(const cm_st_t * s) { cm_mode = s->mode; cm_preset = s->preset; cm_ar = s->ar; cm_p11 = s->p11; cm_p33 = s->p33; cm_og = s->og; cm_hfr = s->hfr; cm_hfr_x = s->hfrx; cm_ogfps = s->ogfps; }
+static void cm_33fam_st(cm_st_t * s, int f)   /* = cm_33fam on a copy */
+{
+    f = f ? 1 : 0;
+    if (cm_fr_hfr(s->hfr) == f) return;
+    const int o = s->hfr; s->hfr = s->hfrx; s->hfrx = o;
+    if (cm_fr_hfr(s->hfr) != f) s->hfr = cm_frt[f ? CM_FR_H0 : 0].id;
+}
+static int cm_m2u(int m, int hfr) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? (cm_fr_hfr(hfr) ? 4 : 3) : 0; }   /* = cm_m2ui for given keys: 0 OFF, 1 1x1, 2 1x3, 3 3x3, 4 3x3 HFR */
+static int cm_np0u(int u) { return u == 1 ? CM_P11_N : u == 4 ? CM_FR_N - CM_FR_H0 : u == 3 ? 2 : CM_P13_N; }   /* = cm_np0 of mode u */
+static int cm_ogiu(int u) { return u == 1 ? 1 : u == 2 ? 2 : 0; }   /* = cm_ogi of mode u */
+static void cm_pset_st(cm_st_t * s, int u, int i)   /* = cm_pset (keys only) for row i of mode u */
+{
+    const int g = cm_ogiu(u);
+    if (g && i >= cm_np0u(u)) { s->og |= g; return; }
+    if (g) s->og &= ~g;
+    if (u == 1) s->p11 = i;
+    else if (u == 2) { s->preset = i; s->ar = cm_p13[i].ar; }
+    else if (u == 4) s->hfr = cm_frt[CM_FR_H0 + i].id;
+    else if (u == 3) s->p33 = (i == 1);
+}
+typedef struct { uint8_t cat, u, i, f; } cm_ps_t;   /* u = mode, i = row of the mode (cm_pset_st), f = fps: 3x3 cm_frt id, 5.8K cm_ogft index */
+static const cm_ps_t cm_ps[] = {
+    { 1, 2, 0, 0 }, { 1, 2, 1, 0 }, { 1, 2, 2, 0 }, { 1, 2, 3, 0 }, { 1, 2, 4, 0 },        /* 1x3 5.7K 2.46, 5.4K 2.39 / 2.35, 5.1K 2.20, 4.7K 2:1 */
+    { 1, 1, 15, 0 }, { 1, 1, 16, 0 }, { 1, 1, 3, 0 }, { 1, 1, 4, 0 }, { 1, 1, 19, 0 },   /* 1x1 4K 2.71, UHD 2.50, 3.5K 2.39 / 2.35 / 2.20 */
+    { 1, 1, 1, 0 }, { 1, 1, 2, 0 }, { 1, 1, 6, 0 }, { 1, 1, 7, 0 },                     /* 1x1 3.3K / 3K 2.39 / 2.35 */
+    { 1, 1, 9, 0 }, { 1, 1, 10, 0 }, { 1, 1, 12, 0 }, { 1, 1, 13, 0 },                   /* 1x1 2.8K / 2.5K 2.39 / 2.35 */
+    { 2, 2, 5, 0 }, { 2, 2, 6, 0 },                                                     /* 1x3 4.1K, UHD 16:9 */
+    { 2, 1, 0, 0 }, { 2, 1, 5, 0 }, { 2, 1, 8, 0 }, { 2, 1, 11, 0 }, { 2, 1, 14, 0 },    /* 1x1 3.3K, 3K, 2.8K, 2.5K, 2K 16:9 */
+    { 2, 3, 1, 0 }, { 2, 3, 1, 2 }, { 2, 3, 1, 1 },                                     /* 3x3 1080p 16:9 24 / 25 / 39 */
+    { 3, 1, 20, 2 }, { 3, 1, 20, 1 }, { 3, 1, 20, 0 }, { 3, 2, 7, 0 },                   /* 1x1 5.8K 3:2 5 / 6 / 7.4 (5 = default), 1x3 5.7K 1.53 15 */
+    { 3, 1, 17, 0 }, { 3, 1, 18, 0 },                                                   /* 1x1 3K 1.60, 2K 3:2 */
+    { 3, 3, 0, 0 }, { 3, 3, 0, 2 }, { 3, 3, 0, 1 },                                     /* 3x3 1080p 3:2 24 / 25 / 39 */
+    { 4, 4, 0, 0 }, { 4, 4, 1, 0 }, { 4, 4, 2, 0 }, { 4, 4, 3, 0 },                     /* 3x3 HFR 1080p 45, 1050p 48, 960p 50, 804p 59.94 */
+};
+#define CM_PS_N ((int)(sizeof(cm_ps) / sizeof(cm_ps[0])))
+static const char * cm_catn[CM_CAT_N] = { "OFF", "Anamorphic", "16:9", "3:2", "HFR" };
+static int cm_ps_id(int k) { return cm_ps[k].u << 12 | cm_ps[k].i << 4 | cm_ps[k].f; }   /* stable id for the config (not the table index) */
+static int cm_ps_of(const cm_st_t * s)   /* preset of the keys (-1 = OFF); every key combination maps to a preset */
+{
+    const int u = cm_m2u(s->mode, s->hfr);
+    if (!u) return -1;
+    const int i = u == 1 ? ((s->og & 1) ? CM_P11_N : (unsigned)s->p11 < (unsigned)CM_P11_N ? s->p11 : 0)
+                : u == 2 ? ((s->og & 2) ? CM_P13_N : cm_p13_of(s->ar))
+                : u == 4 ? cm_fr_row(s->hfr) - CM_FR_H0 : s->p33 == 1;
+    const int f = (u == 1 && i == CM_P11_N) ? ((unsigned)s->ogfps < (unsigned)CM_OGF_N ? s->ogfps : 2) : u == 3 ? cm_frt[cm_fr_row(s->hfr)].id : 0;
+    for (int k = 0; k < CM_PS_N; k++) if (cm_ps[k].u == u && cm_ps[k].i == i && cm_ps[k].f == f) return k;
+    return -1;
+}
+static void cm_ps_keys(int k, cm_st_t * s)   /* preset k => keys, as Crop mood mode + Resolution + Frame rate would set them */
+{
+    const cm_ps_t * p = &cm_ps[k];
+    s->mode = cm_ui2m[p->u];
+    if (p->u >= 3) cm_33fam_st(s, p->u == 4);
+    if (p->u == 3) s->hfr = p->f;
+    if (p->u == 1 && p->i == CM_P11_N) s->ogfps = p->f;
+    cm_pset_st(s, p->u, p->i);
+}
+static int cm_ps_cur(void) { cm_st_t s; cm_st_get(&s); return cm_ps_of(&s); }
+static int cm_ps_cat(void) { const int k = cm_ps_cur(); return k < 0 ? 0 : cm_ps[k].cat; }
+static void cm_lp_note(void) { const int k = cm_ps_cur(); if (k >= 0) *cm_lpv[cm_ps[k].cat] = cm_ps_id(k); }   /* the category remembers the current preset */
+static int cm_lp_k(int c)   /* remembered preset of category c (none / unknown id => the first preset of the category) */
+{
+    int first = -1;
+    for (int k = 0; k < CM_PS_N; k++) if (cm_ps[k].cat == c) { if (first < 0) first = k; if (cm_ps_id(k) == *cm_lpv[c]) return k; }
+    return first;
+}
+static void cm_ps_name(int k, char * b, int n)   /* "<binning> <size> <ratio> <fps>"; 3x3 HFR without ":1" after a decimal ratio (as the 1x1 / 1x3 names) */
+{
+    const cm_ps_t * p = &cm_ps[k];
+    if (p->u == 1 && p->i == CM_P11_N) snprintf(b, n, "1x1 %s %s", cm_ogt[1].name, cm_ogft[p->f].lbl);
+    else if (p->u == 1) snprintf(b, n, "1x1 %s 24", cm_p11t[p->i].name);
+    else if (p->u == 2 && p->i == CM_P13_N) snprintf(b, n, "1x3 %s 15", cm_ogt[2].name);
+    else if (p->u == 2) snprintf(b, n, "1x3 %s 24", cm_p13[p->i].name);
+    else if (p->u == 3) snprintf(b, n, "3x3 1080p %s %s", p->i ? "16:9" : "3:2", p->f ? cm_frt[cm_fr_row(p->f)].lbl : "24");
+    else {
+        const cm_fr_t * r = &cm_frt[CM_FR_H0 + p->i];
+        char h[16]; int l = snprintf(h, sizeof(h), "%s", r->hn), dot = 0;
+        for (int j = 0; h[j]; j++) if (h[j] == '.') dot = 1;
+        if (dot && l > 2 && h[l - 2] == ':' && h[l - 1] == '1') h[l - 2] = 0;   /* "1.83:1" => "1.83" (not "2:1", "16:9") */
+        snprintf(b, n, "3x3 %s %s", h, r->lbl);
+    }
+}
+static int cm_cat_ui = 0;   /* Crop presets: Crop mood line = category of the current preset */
+static MENU_UPDATE_FUNC(cm_ps_main_update)   /* Crop mood line in Crop presets: help and warnings of the Crop mood line (cm_main_update), value = category, right = preset */
+{
+    cm_main_update(entry, info);
+    const int k = cm_ps_cur();
+    cm_cat_ui = k < 0 ? 0 : cm_ps[k].cat;
+    cm_lp_note();
+    if (k < 0) { MENU_SET_HELP("OFF = native Canon video. SET: choose a category."); return; }
+    char b[20]; cm_ps_name(k, b, sizeof(b));
+    MENU_SET_VALUE("%s", cm_catn[cm_cat_ui]);
+    MENU_SET_RINFO("%s", b);
+}
+static void cm_ps_set(int k)   /* preset k => keys + crop_rec / mlv_lite; applied on SET / menu close like Crop mood (cm_lv_apply, RS7 in 720p) */
+{
+    cm_st_t s; cm_st_get(&s); cm_ps_keys(k, &s); cm_st_put(&s);
+    cm_sync();
+    cm_mlv_set();
+    cm_lp_note();
+}
+static void cm_cat_go(int c)   /* category c like SET on the Crop mood line: its remembered preset; OFF keeps the keys (return to the same preset) */
+{
+    cm_lp_note();   /* the category being left keeps its current preset */
+    cm_cat_ui = c;
+    if (!c) { cm_mode = 0; cm_sync(); cm_mlv_set(); return; }
+    cm_ps_set(cm_lp_k(c));
+}
+static MENU_SELECT_FUNC(cm_cat_select)   /* each step applies the category's remembered preset => browsing does not change other categories */
+{
+    (void)priv;
+    int c = cm_ps_cat() + (delta < 0 ? -1 : 1);
+    if (c < 0) c = CM_CAT_N - 1;
+    if (c >= CM_CAT_N) c = 0;
+    cm_cat_go(c);
+}
+#define CM_PS_CMAX 20   /* presets of the largest category (Anamorphic 18) */
+static int cm_ui_ps = 0, cm_nps = 0, cm_pmap[CM_PS_CMAX];
+static char cm_pnb[CM_PS_CMAX][20];
+static const char * cm_pch[CM_PS_CMAX] = { "-" };   /* Preset choices = the presets of the category (cm_ps_list) */
+static void cm_ps_list(void)
+{
+    const int k = cm_ps_cur(), c = k < 0 ? 0 : cm_ps[k].cat;
+    cm_nps = 0; cm_ui_ps = 0;
+    if (c) for (int j = 0; j < CM_PS_N && cm_nps < CM_PS_CMAX; j++) if (cm_ps[j].cat == c) {
+        if (j == k) cm_ui_ps = cm_nps;
+        cm_pmap[cm_nps] = j; cm_ps_name(j, cm_pnb[cm_nps], sizeof(cm_pnb[0])); cm_pch[cm_nps] = cm_pnb[cm_nps]; cm_nps++;
+    }
+}
+static MENU_SELECT_FUNC(cm_ps_select)
+{
+    (void)priv;
+    cm_ps_list();
+    if (cm_nps < 2) return;   /* OFF: greyed, nothing to choose */
+    int p = cm_ui_ps + (delta < 0 ? -1 : 1);
+    if (p < 0) p = cm_nps - 1;
+    if (p >= cm_nps) p = 0;
+    cm_ps_set(cm_pmap[p]);
+}
+static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood line (cm_main_update) */
+{
+    cm_ps_list();
+    entry->max = cm_nps > 1 ? cm_nps - 1 : 0;
+    cm_pick2(entry, info, &cm_ui_ps);
+    cm_main_update(entry, info);
+    if (!cm_nps) { MENU_SET_VALUE("-"); MENU_SET_ENABLED(0); MENU_SET_HELP("Choose a category on the Crop mood line (SET)."); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
+    MENU_SET_VALUE("%s", cm_pch[cm_ui_ps]);
+    if (cm_change_pending() || (cm_mode == 3 && cm_x5_pend())) MENU_SET_RINFO("on LV restart");
+}
 static struct menu_entry cm_menu[] =
 {
     {
@@ -4731,6 +4907,9 @@ static struct menu_entry cm_menu[] =
               .help2 = "1x1: height is cropped (2.8K 2.39 = 2880x1206). 1x3: fixed height." },
             { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_select, .update = cm_fps_update,  .icon_type = IT_DICE,   /* e.g. 3x3: Canon rates or the high frame rate */
               .help = "Frame rates available for this mode." },
+            { .name = "Preset",       .priv = &cm_ui_ps,  .max = 0, .select = cm_ps_select, .update = cm_ps_update, .icon_type = IT_DICE, .choices = cm_pch, .shidden = 1,   /* Crop presets only (cm_ui_vis) */
+              .help = "Presets of the category: binning, size, ratio, fps (24 = 23.976).",
+              .help2 = "1x3 records anamorphic (desqueeze 3x). HFR needs Canon 1280x720." },
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* index 0..4 = 14/12/10/9/8 bit */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
               .help = "Applied while recording." },   /* replaces the separate Bitdepth menu */
@@ -4803,15 +4982,42 @@ static MENU_SELECT_FUNC(cm_style_select)   /* Crop mood <-> Original (coherently
     cm_sync();   /* -> cm_legacy_sync -> cm_menu_vis + reset of the hidden switches */
     cm_mlv_set();
 }
+/* Style of the Crop mood line and its submenu (both over the same keys => switching never changes the active preset). The classic fields
+ * of the Crop mood line are taken from cm_menu at the first call and given back in the Crop mood style. */
+static struct { void * priv; int max; const char ** ch; menu_select_func sel; menu_update_func upd; } cm_cl = { 0 };
+static void cm_ui_vis(void)
+{
+    if (!is_5D3) return;
+    struct menu_entry * e = &cm_menu[0];
+    if (!cm_cl.sel) { cm_cl.priv = e->priv; cm_cl.max = e->max; cm_cl.ch = e->choices; cm_cl.sel = e->select; cm_cl.upd = e->update; }
+    const int p = cm_ui == 1;
+    e->priv = p ? (void *)&cm_cat_ui : cm_cl.priv; e->max = p ? CM_CAT_N - 1 : cm_cl.max; e->choices = p ? cm_catn : cm_cl.ch;
+    e->select = p ? cm_cat_select : cm_cl.sel; e->update = p ? cm_ps_main_update : cm_cl.upd;
+    static const char * const cl[3] = { "Resolution", "Aspect ratio", "Frame rate" };
+    for (int i = 0; i < 3; i++) { struct menu_entry * c = cm_ent(cl[i]); if (c) c->shidden = p; }
+    struct menu_entry * q = cm_ent("Preset"); if (q) q->shidden = !p;
+}
+static int cm_style_ui = 0;   /* Prefs > Movie menu: 0 Crop mood, 1 Crop presets, 2 Original (crop.legacy / crop.cm_ui) */
+static MENU_SELECT_FUNC(cm_style3_select)
+{
+    int t = (cm_legacy ? 2 : cm_ui == 1 ? 1 : 0) + (delta < 0 ? -1 : 1);
+    if (t < 0) t = 2;
+    if (t > 2) t = 0;
+    if ((t == 2) != (cm_legacy != 0)) cm_style_select(priv, delta);   /* to / from Original exactly as before (cm_mode <-> crop.legacy_ret) */
+    if (t < 2) cm_ui = t;   /* Crop mood <-> Crop presets: display only, the keys (= active preset) stay */
+    cm_style_ui = t;
+    cm_ui_vis();
+}
+static MENU_UPDATE_FUNC(cm_style3_update) { cm_style_ui = cm_legacy ? 2 : cm_ui == 1 ? 1 : 0; }
 static MENU_UPDATE_FUNC(cm_d3x3_update)   /* Expo > Dual ISO > 3x3 modes (crop_diso_3x3); added only with dual_iso.mo loaded */
 {
     if (crop_diso_hkerr) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available (no free patch slot) - Standard is used.");
 }
 static struct menu_entry cm_prefs_menu[] =   /* Prefs: Movie menu style (Crop mood / Original) */
 {
-    { .name = "Movie menu", .priv = &cm_legacy, .max = 1, .choices = CHOICES("Crop mood", "Original"), .select = cm_style_select, .icon_type = IT_BOOL_NEG,   /* green = Crop mood (0) */
-      .help = "Crop mood: simplified movie menu. Original: crop_rec presets.",
-      .help2 = "One at a time. Original = Crop mood OFF; back restores its mode." },
+    { .name = "Movie menu", .priv = &cm_style_ui, .max = 2, .choices = CHOICES("Crop mood", "Crop presets", "Original"), .select = cm_style3_select, .update = cm_style3_update, .icon_type = IT_DICE,
+      .help = "Crop mood: mode + resolution. Crop presets: category + preset.",   /* both = the same settings, only shown differently */
+      .help2 = "Original: the old Presets menu (Crop mood OFF, back restores it)." },
 };
 static struct menu_entry cm_d3x3_menu[] =   /* Expo > Dual ISO > 3x3 modes (user 27.11.: next to Recovery ISO; formerly an item in Prefs) */
 {
@@ -5389,12 +5595,38 @@ const char * crop_mood_og_name(int w, int h)   /* (lvplay gallery, weak): name o
 }
 static int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* effective 1x1 preset (config / override) regardless of the preview set; p11_now returns player sets only (not 1649, Fast, Centre) */
 /* lvtest T2 interface (crop_rec_tapi.h) instead of loose weak exports; RAM only, never called without lvtest. */
+/* lvtest, style Crop presets (user's choices saved first): t2style(s) = style 0 Crop mood / 1 Crop presets (readback);
+ * t2ps(k) = Preset k like the menu => preset read back from the keys (-1 = count, -2 = read back only); t2cat(c) = category c like SET on the
+ * Crop mood line => preset applied (-1 = OFF). Applied on return to Crop mood (cm_change_pending => LV restart). */
+static int crop_mood_t2style(int st) { if (RECORDING || st < 0 || st > 1) return -1; cm_t2s_save(); cm_ui = st; cm_ui_vis(); return cm_ui; }
+static int crop_mood_t2ps(int k)
+{
+    if (k == -1) return CM_PS_N;
+    if (k == -2) return cm_ps_cur();
+    if (RECORDING || k < 0 || k >= CM_PS_N) return -1;
+    cm_t2s_save();
+    cm_ps_set(k);
+    return cm_ps_cur();
+}
+static int crop_mood_t2cat(int c) { if (RECORDING || c < 0 || c >= CM_CAT_N) return -2; cm_t2s_save(); cm_cat_go(c); return cm_ps_cur(); }
+/* Mapping only, no key is written: start state z = 0 the current keys, 1 all keys 0, 2 + j = keys 0 after preset j; apply preset k;
+ * returns the preset read back | category of k << 8 (-1 = invalid). */
+static int crop_mood_t2psmap(int k, int z)
+{
+    if (k < 0 || k >= CM_PS_N || z < 0 || z >= CM_PS_N + 2) return -1;
+    cm_st_t s; memset(&s, 0, sizeof(s));
+    if (!z) cm_st_get(&s); else if (z >= 2) cm_ps_keys(z - 2, &s);
+    cm_ps_keys(k, &s);
+    return (cm_ps_of(&s) & 0xFF) | cm_ps[k].cat << 8;
+}
+static const char * crop_mood_t2psname(int k) { static char b[2][20]; static int t = 0; if (k < 0 || k >= CM_PS_N) return 0; t ^= 1; cm_ps_name(k, b[t], sizeof(b[t])); return b[t]; }   /* 2 buffers: two names valid at once */
 static const struct crop_tapi crop_tapi_v1 = {
     .ver = CROP_TAPI_VER, .t2set = crop_mood_t2set, .t2opt = crop_mood_t2opt, .t2fr = crop_mood_t2fr, .prevset = crop_mood_prevset,
     .restore = crop_t2_restore, .pending = crop_mood_pending, .rec_dims = crop_mood_rec_dims, .p11_eff = crop_mood_p11_eff,
     .push_bits = crop_push_bits, .push_n = &crop_push_n, .h1n = &crop_13_h1n,
+    .style = crop_mood_t2style, .ps = crop_mood_t2ps, .cat = crop_mood_t2cat, .psmap = crop_mood_t2psmap, .psname = crop_mood_t2psname,
 };
-const struct crop_tapi *crop_get_tapi(int ver) { return ver == CROP_TAPI_VER ? &crop_tapi_v1 : 0; }
+const struct crop_tapi *crop_get_tapi(int ver) { return (ver >= 1 && ver <= CROP_TAPI_VER) ? &crop_tapi_v1 : 0; }   /* an older version = the same structure (appended only) */
 /* read-only state for the debug kit / lvtest (crop_diag.h) instead of loose weak exports. */
 static const struct crop_diag crop_diag_v1 = {
     .ver = CROP_DIAG_VER, .size = sizeof(struct crop_diag),
@@ -6272,6 +6504,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
     if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); menu_add("Display", cm_disp_menu, COUNT(cm_disp_menu)); }
     cm_menu_vis();   /* visibility and the Resolution / Aspect ratio lists ready before the 1st draw */
+    if (is_5D3) cm_ui_vis();   /* Crop presets style from the config */
     lvinfo_add_items (info_items, COUNT(info_items));
     mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* dual ISO line fix: recording from PREPARING (without mlv_lite a ret_0 stub) */
     
@@ -6300,6 +6533,11 @@ MODULE_CONFIG(cm_fps)
 MODULE_CONFIG(cm_25p)   /* Frame rate 1x3 / 1x1: 0 = 23.976, 1 = 25 */
 MODULE_CONFIG(cm_hfr)   /* 3x3 Frame rate */
 MODULE_CONFIG(cm_hfr_x)   /* Frame rate of the other 3x3 family (3x3 / 3x3 HFR) */
+MODULE_CONFIG(cm_ui)      /* Prefs > Movie menu: Crop mood / Crop presets */
+MODULE_CONFIG(cm_lp1)     /* Crop presets: last preset of Anamorphic / 16:9 / 3:2 / HFR */
+MODULE_CONFIG(cm_lp2)
+MODULE_CONFIG(cm_lp3)
+MODULE_CONFIG(cm_lp4)
 MODULE_CONFIG(cm_legacy)   /* legacy menu Presets / Ratio / Bitdepth */
 MODULE_CONFIG(cm_hdmi2)   /* HDMI preview */
 MODULE_CONFIG(cm_bits)
