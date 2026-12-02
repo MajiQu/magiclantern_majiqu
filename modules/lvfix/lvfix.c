@@ -4056,7 +4056,8 @@ static void __attribute__((noinline)) r59_hp1(uint32_t *regs)   /* R59B timing f
 static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
 {
     if (lvfix_r59_on) r59_rov(a);   /* R5994 (diagnostics): 720p STOP / START list time (original address, before dec_sup / HP1 substitutions) */
-    if (a == FH_STOP) h7f_upd();   /* HP1F: engio prefilter decision for this frame */
+    if (a == FH_STOP) { lvf1_act = 0; h7f_upd(); }   /* not 3x3 40p: LVF1 is decided only at the x1 STOP, so after 40p -> 720p its decision stayed 1 and filtered
+                                                     * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
 }
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
