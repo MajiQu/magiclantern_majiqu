@@ -1649,7 +1649,6 @@ extern volatile uint32_t __attribute__((weak)) lvfix_r59[20], lvfix_r59a[12];
 extern volatile int __attribute__((weak)) lvfix_r59a_on;
 static volatile uint32_t r9_al, r9_sn, r9_stn, r9_td, r9_fr, r9_da, r9_ss, r9_sc, r9_b6, r9_h[32], r9_n[3], r9_d[3];
 static volatile uint32_t r9_x[8], r9_b18, r9_b19, r9a0[12];   /* R59B okna: [0]/[1] suma/n STOP->SetEDmac(0x18) [2]/[3] STOP->SSLT [4] hp1_rov us [5] engio [6] rov [7] sed haku; R59A snimek citacu */
-static int r9_mhon = 0;   /* M1: 300 kB drzeno v tomto okne */
 static unsigned int hz_vsync_cbr(unsigned int unused)
 {
     hz_vs++;
@@ -1685,11 +1684,6 @@ static void st1_arm(void)   /* lvtest uloha: baseline, pak zapnout (st1_on posle
         if (&lvfix_r59[0]) { r9_sn = lvfix_r59[2]; r9_stn = lvfix_r59[5]; r9_b6 = lvfix_r59[6]; r9_b18 = lvfix_r59[18]; r9_b19 = lvfix_r59[19]; } }
     st1_on = 1;
 }
-/* R5994: M1 = drzet 300 kB (4 x 75 kB malloc jako indexy prehravace pl_mem_once 3 x 64 + 16 + 20 kB), M0 = uvolnit; jedina promenna ABAB casti */
-#define R9_MHN 4
-#define R9_MHSZ 76800u
-static void *r9_mh[R9_MHN];
-static void __attribute__((noinline)) r9_mhfree(void) { for (int k = 0; k < R9_MHN; k++) if (r9_mh[k]) { free(r9_mh[k]); r9_mh[k] = 0; } r9_mhon = 0; }
 static int r9_q(uint32_t pm)   /* kvantil histogramu (promile) -> stred kose v us */
 {
     uint32_t n = 0, c = 0; for (int k = 0; k < 32; k++) n += r9_h[k];
@@ -1704,11 +1698,11 @@ static void __attribute__((noinline)) r9_win_log(void)   /* R5994 / R59A: radky 
     t0_log("   R59 %s L%d: dt STOP->slurp n %d med %d p10 %d p90 %d us | T_d %d: <-50 %d dev %d, +-50 %d dev %d, >+50 %d dev %d | START n %d prum %d us | alloc/sn x10 %d | SSLT S %x | bez STOP %d\n",
            pi == 9 ? "59.94" : pi == 7 ? "48" : pi == 8 ? "50" : pi == 6 ? "45" : "?", lv, (int)(r9_n[0] + r9_n[1] + r9_n[2]), r9_q(500u), r9_q(100u), r9_q(900u), (int)r9_td, (int)r9_n[0], (int)r9_d[0], (int)r9_n[1], (int)r9_d[1],
            (int)r9_n[2], (int)r9_d[2], (int)r9_sc, r9_sc ? (int)(r9_ss / r9_sc) : -1, r9_fr ? (int)(r9_da * 10u / r9_fr) : -1, (unsigned)lvfix_r59[7], (int)(lvfix_r59[6] - r9_b6));   /* 1 %s + 16 %d + 1 %x + 1 %d = 19 argumentu */
-    t0_log("   R59B: STOP->SED18 prum %d (n %d) STOP->SSLT prum %d (n %d) us | hp1_rov %d us/sn | haku/sn engio %d rov %d sed %d\n",
+    t0_log("   R59B: SED18 %d (%d) SSLT %d (%d) | hp1_rov %d | eng %d rov %d sed %d\n",
            r9_x[1] ? (int)(r9_x[0] / r9_x[1]) : -1, (int)r9_x[1], r9_x[3] ? (int)(r9_x[2] / r9_x[3]) : -1, (int)r9_x[3], (int)(r9_x[4] / (uint32_t)n), (int)(r9_x[5] / (uint32_t)n), (int)(r9_x[6] / (uint32_t)n), (int)(r9_x[7] / (uint32_t)n));   /* 8 %d */
     if (!&lvfix_r59a[0]) return;
     uint32_t q[12]; for (int k = 0; k < 12; k++) { q[k] = lvfix_r59a[k] - r9a0[k]; r9a0[k] = lvfix_r59a[k]; }
-    t0_log("   R59A L%d: STARTu %d zbrojeno %d tece %d abort %d nebralo %d bez cile %d | slurp vynechan %d, dobehl %d | HP %d chyb %d | max %d us\n",
+    t0_log("   R59A L%d: START %d zbr %d tece %d abort %d nebralo %d bez %d | skip %d dobehl %d | HP %d chyb %d | max %d\n",
            lv, (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[11], (int)q[8], (int)q[9], (int)lvfix_r59a[10]);   /* 12 %d */
 }
 static int st1_wa = 0;   /* ST1 zapnut v tomto okne */
@@ -3260,13 +3254,6 @@ static void act_run(uint32_t now)
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
-    if (a->a == A_MH) {   /* R5994: M1 = drzet 300 kB malloc, M0 = uvolnit; volno AllocateMemory pred / po uvolneni / po alokaci */
-        const int f0 = GetFreeMemForAllocateMemory(); r9_mhfree(); const int f1 = GetFreeMemForAllocateMemory();
-        int got = 0; if (a->c) { for (int k = 0; k < R9_MHN; k++) if ((r9_mh[k] = malloc(R9_MHSZ)) != 0) got++; r9_mhon = 1; }
-        const int f2 = GetFreeMemForAllocateMemory();
-        t0_log("   R59 M%d: kusu %d | AllocMem %d -> %d -> %d (drzeno %d) max %d%s\n", (int)a->c, got, f0, f1, f2, f1 - f2, am_max(), a->c && (got < R9_MHN || f1 - f2 < 250000) ? " NEPLATNE" : "");   /* 7 %d + 1 %s = 8 argumentu */
-        act_next(now); return;
-    }
     if (a->a == A_R9A) {   /* R59A: paka lvfix_r59a_on (0 puvodni slurp, 1 zbrojit pri START listu, 2 100 us po nem) + readback + snimek citacu okna */
         const int g0 = &lvfix_r59a_on ? lvfix_r59a_on : -1;
         if (&lvfix_r59a_on) lvfix_r59a_on = (int)a->c;
@@ -3549,7 +3536,6 @@ static void hp1_restore(void)   /* HP1: konec / preruseni casti ⇒ paka lvfix n
 static void lcw_restore(void)   /* LCW1: konec / preruseni casti ⇒ hlidac na vychozi 1 (produkt), provokace 0 */
 {
     if (&lvfix_r59a_on) lvfix_r59a_on = 0;   /* R59A: paka zpet (konec / preruseni casti) */
-    r9_mhfree();   /* R5994: drzena pamet M1 zpet (konec / preruseni casti) */
     if (!lcw_used) return;
     lcw_used = 0;
     const int g0 = &lvfix_lcw_on ? lvfix_lcw_on : -1, p0 = &lvfix_lcw_prov ? lvfix_lcw_prov : -1;

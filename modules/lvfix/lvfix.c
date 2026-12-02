@@ -3037,15 +3037,11 @@ static void __attribute__((noinline)) r59_slurp(void)   /* R5994: slr_hook in Ca
     if (RECORDING || d >= 16000u) { c[11]++; return; }
     c[2]++; c[3] = d; c[10] += d; if (!c[8] || d < c[8]) c[8] = d; if (d > c[9]) c[9] = d;
 }
-static void __attribute__((noinline)) r59_sed(void)   /* R59B: sed_hook in Canon 720p, 1st SetEDmac(0x18) after the 720p STOP (Hiv table, StartPreproPath) */
+static void __attribute__((noinline)) r59_mark(uint32_t k)   /* R59B: 1st SetEDmac(0x18) (k 0) / SSLT hook (k 1) after the 720p STOP, before START */
 {
-    if (!r59_ts || r59_st || r59_sd) return;
-    r59_sd = 1u; lvfix_r59[12] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[18]++;
-}
-static void __attribute__((noinline)) r59_sslt(void)   /* R59B: sslt_hook in Canon 720p, 1st SSLT after the 720p STOP */
-{
-    if (!r59_ts || r59_st || r59_sl) return;
-    r59_sl = 1u; lvfix_r59[13] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[19]++;
+    volatile uint32_t *const f = k ? &r59_sl : &r59_sd;
+    if (!r59_ts || r59_st || *f) return;
+    *f = 1u; lvfix_r59[12u + k] = (uint32_t)get_us_clock() - r59_ts; lvfix_r59[18u + k]++;
 }
 static void ch4r_snap(uint32_t k)   /* CH4R: PREPARING (raw_rec_task) / first 3 compressions (compress_task) */
 {
@@ -4141,25 +4137,25 @@ static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b ou
 static void __attribute__((noinline)) r59a_arm(void)   /* R59A: arm ch4 for the ML LV target now (SLW720 rule; task / ISR context, nothing waits > 220 us) */
 {
     volatile uint32_t *const c = lvfix_r59a;
-    const uint32_t t0 = (uint32_t)get_us_clock(), nd = lcwp_dst;   /* lcwp_dst = ML LV slurp target (es_gate, outside REC) */
+    const uint32_t t0 = MEM(0xC0242014u), nd = lcwp_dst;   /* raw 20-bit us counter; lcwp_dst = ML LV slurp target (es_gate, outside REC) */
     r59a_armed = 0;
     if (fx_pwr_ev || RECORDING || !es_ok || lvfix_on || !nd || !es_w || !es_h) { c[6]++; return; }
     if (MEM(0xC0F04400u) & 1u) {   /* running: flowing => leave (never cut a live stream), standing => clean abort */
         const uint32_t a0 = MEM(0xC0F04408u); uint32_t mv = 0;
-        while (MEM(0xC0F04400u) & 1u) { if (MEM(0xC0F04408u) != a0) { mv = 1u; break; } if ((uint32_t)get_us_clock() - t0 >= 20u) break; }
+        while (MEM(0xC0F04400u) & 1u) { if (MEM(0xC0F04408u) != a0) { mv = 1u; break; } if (((MEM(0xC0242014u) - t0) & 0xFFFFFu) >= 20u) break; }
         if (mv) { c[3]++; return; }
         if (MEM(0xC0F04400u) & 1u) {
             AbortEDmac(4u); c[4]++;
-            const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+            const uint32_t ta = MEM(0xC0242014u); while ((MEM(0xC0F04400u) & 1u) && ((MEM(0xC0242014u) - ta) & 0xFFFFFu) < 200u) { }
             if (MEM(0xC0F04400u) & 1u) { c[5]++; return; }
         }
     }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;
     ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
     es_dst = nd; r59a_armed = 1u; c[2]++;
-    const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[10]) c[10] = d;
+    const uint32_t d = (MEM(0xC0242014u) - t0) & 0xFFFFFu; if (d > c[10]) c[10] = d;
 }
-static void r59a_cb(int last_expiry, void *priv) { if (!fx_pwr_ev && lvfix_r59a_on == 2 && r59_on() && lvfix_hp1_on) r59a_arm(); }   /* R59A lever 2: HPTimer (ISR) */
+static void r59a_cb(int last_expiry, void *priv) { if (lvfix_r59a_on == 2) r59a_arm(); }   /* R59A lever 2: HPTimer (ISR); r59a_arm checks power switch / REC / es_gate */
 static void __attribute__((noinline)) r59a_hp(void) { const uint32_t r = (uint32_t)SetHPTimerAfterNow(100, r59a_cb, r59a_cb, 0); if (r & 1u) lvfix_r59a[9]++; else lvfix_r59a[8]++; }
 static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R5994: rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
 {
@@ -7071,7 +7067,7 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                   (int)lvfix_lcw_on, (int)lvfix_lcw_prov, (int)lvfix_lcw[1], (int)lvfix_lcw[2], (int)lvfix_lcw[3], (int)lvfix_lcw[4], (int)lvfix_lcw[5], (int)lvfix_lcw[6], (int)lvfix_lcw[7],
                   (int)lvfix_lcw[8], (int)lvfix_lcw[9], (int)lvfix_lcw[10], (int)lvfix_lcw[11], (int)lvfix_lcw[13], (int)lvfix_lcw[12]);   /* 15 conversions = 15 arguments */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | R5994 recon 720p STOP->slurp (const): STOP %d slurp %d START %d dt %d..%d | R59A arm at START (lever %d): armed %d left %d abort %d skip %d",
+    r += snprintf(b + r, n - r, " | R5994 STOP %d slurp %d START %d dt %d..%d | R59A lever %d: armed %d left %d abort %d skip %d",
                   (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[5], (int)lvfix_r59[8], (int)lvfix_r59[9], (int)lvfix_r59a_on, (int)lvfix_r59a[2], (int)lvfix_r59a[3], (int)lvfix_r59a[4], (int)lvfix_r59a[7]);   /* 10 conversions = 10 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
@@ -10623,7 +10619,7 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
     lvfix_lvf1[6]++; return 0;
 }
 /* hook wrappers (time measurement in the STOP->START window) */
-static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; if (video_mode_resolution == 1) r59_sslt(); sslt_hook_b(regs, stack, pc); }   /* R59B stamp */
+static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; if (video_mode_resolution == 1) r59_mark(1u); sslt_hook_b(regs, stack, pc); }   /* R59B stamp */
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
     if (RECORDING) {
@@ -10737,7 +10733,7 @@ static void hflat_sed(uint32_t *regs)
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; if (video_mode_resolution == 1 && regs[0] == 0x18u) r59_sed(); hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; if (video_mode_resolution == 1 && regs[0] == 0x18u) r59_mark(0u); hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
