@@ -354,6 +354,8 @@ static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
 extern volatile int __attribute__((weak)) lvfix_hdog_on;          /* HDOG (02.12.): lvfix paka nahledu z RAM (5.8K / 5.7K 1.53) na HDMI 1080 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* HDOG: povoleno / odmitnuto / sezeni OG2 s ext. vystupem / snimku bezici */
+extern volatile int __attribute__((weak)) lvfix_x5hf_on;          /* X5HF (02.12.): lvfix paka platna 1x1 Full na HDMI do 1920 px (0 = X5HZ 1620) */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5hf_n[10];   /* X5HF: indexy X5F_* v lvfix_api.h (0 ozbrojeno, 1 odmitnuto, 2 kopii X5HF, 6 akt, 7 brana, 8 prevzeti) */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
 extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
@@ -1493,6 +1495,10 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | HDOG nahled z RAM na HDMI paka %d (0 = Canon, 1 = z RAM na overenem HDMI 1080) povoleno %d odmitnuto %d sezeni %d snimku %d",
                   &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[0] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[1] : -1,
                   &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[2] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[3] : -1);   /* 5 konverzi = 5 argumentu */
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | X5HF platno 1x1 Full na HDMI paka %d (0 = X5HZ 1620, 1 = X5HF do 1920) ozbrojeno %d odmitnuto %d kopii X5HF %d akt %d brana %x prevzeti %d",
+                  &lvfix_x5hf_on ? lvfix_x5hf_on : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[0] : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[1] : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[2] : -1,
+                  &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[6] : -1, &lvfix_x5hf_n[0] ? (unsigned)lvfix_x5hf_n[7] : 0u, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[8] : -1);   /* 7 konverzi = 7 argumentu */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", menu_get_value_from_script("Movie", "SD Overclock"));
     if (r > n - 1) r = n - 1;

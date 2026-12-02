@@ -1258,6 +1258,14 @@ static void r5cp_cleanup(void)
 static volatile uint32_t x5z_p = 0, x5z_q = 0, x5z_y0 = 0, x5z_ch = 0, x5z_H = 0;   /* q > 0 = te2 with zoom (active copy geometry) */
 static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5cp_o4b = 0;
 static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* gate C0F04010 of the zoom canvas - the copy triples lines only when EEKO really runs with this canvas (te2 reads only cmd2) */
+/* X5HF (02.12.2026, memory research_2026_12_02_hdmi_1x1_x5hf): the X5HZ path with a canvas up to 1920 px (rows x5f_tab in lvfix_m0.inc).
+ * Lever bits: bit 0 = X5HF rows of the 1x1 Full sets (otherwise X5HZ 1620 px as before), bit 1 = X5HF rows of the X0 Full / Full half sets
+ * (otherwise X5HC 1280 as before; predicted REC cost much larger, memory research_2026_12_02_hdmi_1x1_x0half). Applies like the X5HZ choice: at the next te2 write that is not held
+ * (set / recording change = LV restart; never during REC or in a running a1 of the same set). Counters (export, lvtest part 33 / kit), indices X5F_*
+ * in lvfix_api.h; RAM only. */
+volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* bit 0 1x1 Full sets, bit 1 X0 Full / Full half */
+volatile uint32_t lvfix_x5hf_n[X5F_N] = { 0u };
+static volatile uint32_t x5z_f = 0;   /* the active copy geometry (taken over by x5z_tick) comes from an X5HF row */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
 /* PH5: PASSIVE X5HZ copy during 1x1 playback (pml = ML channels 0x19/0x11, never in LV) - counter snapshot when a1 attaches (api_x5_attach 1),
  * per session max time and number of copies > 25 ms (measured: transfer 0x19 during decode up to 62.8 ms), last error code. RAM only, no MMIO. */
@@ -1318,7 +1326,8 @@ static int x5z_copy(uint32_t own)   /* from x5cp_task (channel lock held): copy 
     const uint32_t t0 = (uint32_t)get_us_clock();
     const int e = x5z_copy_buf(own ? R5_RCH : 0x19u, own ? R5_WCH : 0x11u, b, W, P, (x5cp_src - b) / P, y0, ch, p, q);
     const uint32_t dt = (uint32_t)get_us_clock() - t0;
-    if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt; }
+    if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt;
+              lvfix_x5hf_n[X5F_ZN]++; lvfix_x5hf_n[X5F_ZUS] += dt; if (dt > lvfix_x5hf_n[X5F_ZMX]) lvfix_x5hf_n[X5F_ZMX] = dt; if (x5z_f) lvfix_x5hf_n[X5F_CPN]++; }   /* X5HF counters (X5HZ and X5HF copies) */
     return e;
 }
 static void pz7_sample(void)   /* PZ7: from x5cp_task after the copy (channel lock held, RAM reads only, ~32 uncached words) */
@@ -1378,7 +1387,7 @@ static void x5cp_task(void)
         if (x5_o4(x5_wm)) { o4_cpend_buf = o4_cpbuf; o4_cpend_t = (uint32_t)get_us_clock();   /* copy into o4_cpbuf done */
             if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) { e->kc = r5_t10(o4_cpend_t, r5_tprev);   /* new image on the LCD (preview cadence during REC) */
                 if (!(e->x3 & 0x80u) && evf_ctx_ok()) e->x3 |= (MEM(EVF_CTX + 0x3Cu) ? 1u : 0u) | (MEM(EVF_CTX + 0x38u) ? 2u : 0u); else e->x3 |= 0x80u;   /* +0x3C after VD */
-                if ((e->x3 & 0x81u) == 1u) kc_c[0]++;   /* DeadLine count (whole clip) */
+                if ((e->x3 & 0x81u) == 1u) { kc_c[0]++; lvfix_x5hf_n[X5F_DL]++; }   /* DeadLine count (whole clip; X5HF: cumulative for lvtest) */
                 if (es2_ref_req) { es2_rsample(es2_ref, es2_ref_req, -1); es2_ref_req = 0; }   /* moved here from the STOP hook */
                 if (aw7_act && !fx_pwr_ev && (e->x3 & 1u) && !(e->x3 & 0x82u)) {   /* aw7_dl (nothing after the power switch) */
                     if (MEM(EVF_CTX + 0x30u) != 4u) aw7_nv++;
