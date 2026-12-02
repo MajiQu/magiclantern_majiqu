@@ -4064,10 +4064,12 @@ static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
  * Counters lvfix_pl7[] (read by lvtest / the kit through a weak symbol). Nothing after the power switch. */
 #define PL7_STOP  0xFF966940u   /* 720p STOP list (ROM; pointer in RAM 0x33058) */
 #define PL7_START 0xFF9668D8u   /* 720p START list (ROM) */
-enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, PL7_H, PL7_N };
+enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, PL7_H, PL7_STALL, PL7_PROG, PL7_N };
 volatile uint32_t lvfix_pl7[PL7_N];   /* [0] 720p STOP lists in a session (ROM address) [1] the same list matched by content elsewhere [2] e2_rollback from them
                                        * [3] dec_sup substitutions of the 720p STOP / START [4] LV restarts Pause/Resume [5] last restart: ms until LV runs again
-                                       * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p */
+                                       * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p
+                                       * [8] 720p sessions refused: LV stalled (develop does not alternate the pyramid sets, nat_enter)
+                                       * [9] streams ended by the progress watchdog (no frame end for SV_PROG_MS, any mode) */
 static inline int pl7_v720(void) { return video_mode_resolution == 1; }   /* Canon 720p */
 static int pl7_isstop(uint32_t a)   /* 720p STOP list: ROM address or the same content elsewhere (x1 / x5 lists are not used in 720p) */
 {
@@ -8427,6 +8429,10 @@ static void ser_emergency(void)   /* test did not finish => cleanup from the tas
 /* Test variant / player stream (lvplay through the API): begin arms the HW path, poll (~every 20 ms) watches for the end,
  * end = verdict + LV reinit. Split so that the player can drive the stream from its own decoder loop (one task less). */
 static struct { const ser_var_t *v; int have_src; uint32_t cf0, cs0, t_arm, tmo, ok; } svx;
+/* Progress watchdog (ser_var_poll): after the 1st frame only the 2.8 h timeout remained and the end after quit waits for 2 more frames -
+ * without a STOP (LV stalled / paused) the session hung [M FX838 P02, 59.94 HP1 B stall]. No frame end (e2_rollback sets e2_rb_t, us)
+ * for SV_PROG_MS => emergency cleanup from the session task. The 1st frame stays under the 4 s check. */
+#define SV_PROG_MS 2000u   /* >= 14 frames at 7.4 fps, 120 at 59.94 */
 static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing armed) */
 {
     ser_vi++;
@@ -8469,6 +8475,10 @@ static int ser_var_poll(uint32_t now)   /* 1 = finished */
         DIAG_LOG(LVFIX_LOG_SP | (2 << 8), 0, 0, 0);
         svx.ok = 0; ser_emergency(); return 1; }
     if (ps.on && ps.shut) { svx.ok = 0; return 1; }   /* power-off: deinit has already cancelled the routing (ser_emergency) */
+    {   const uint32_t rb = e2_rb_t, d = (uint32_t)get_us_clock() - rb;   /* rb read before the clock (written in the STOP hook) */
+        if (e3_done && !fx_pwr_ev && (int32_t)d > (int32_t)(SV_PROG_MS * 1000u)) {   /* also while waiting for the last frames after quit */
+            lvfix_pl7[PL7_PROG]++;   /* summary: V1 "NOUZOVY UKLID (timeout)" without the 4 s line */
+            svx.ok = 0; ser_emergency(); return 1; } }
     return 0;
 }
 static void ser_var_end(void)
@@ -9776,6 +9786,8 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
     pn_learn = 0;
     if (pn_nL == 2u) { uint32_t d = pn_L0[1] > pn_L0[0] ? pn_L0[1] - pn_L0[0] : pn_L0[0] - pn_L0[1]; pn_span = d <= 0x6000000u ? d : 0u; }
     DIAG_LOG(LVFIX_LOG_SP | (11 << 8), 0, 0, 0);
+    if (v720 && pn_nL < 2u) {   /* PL720: develop does not alternate the pyramid sets in 1.5 s = HP1 B stall; the only such session hung (FX838 59.94; 277/278 sessions learned 2) */
+        lvfix_pl7[PL7_STALL]++; snprintf(msg, n, "Live view not ready - try again"); return 0; }   /* before any write of ours: the session ends, LV untouched */
     return 1;
 }
 static uint32_t api_nat_H(void) { return PN_H(); }
@@ -10375,14 +10387,20 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
         hz_why = 0x10000u | ((uint32_t)lv_dispsize << 20) | ((&crop_zm && crop_zm) ? 0x20000u : 0u) | (x5_act() ? 0x40000u : 0u);
     }
 }
+/* Recon (PL9): rl_task phase and the time of the last loop pass, read by lvplay (session task) while the image is not revealed (the reveal,
+ * the player tick and the test tick run here; FX838 59.94: none of them ran for >= 60 s). [0] 0 sleeping, 1 start (logs, E2 cleanup),
+ * 2 lvfix steps (boot screen .. 13X), 3 FIRE / REC / cover, 4 player tick and the rest of the loop; [1] ms | 1. RAM only. */
+volatile uint32_t lvfix_rl_ph[2];
 static void rl_task(void *unused)
 {
     int was = 0;
     for (;;) {
+        lvfix_rl_ph[0] = 0u;
         msleep(100);
         /* After the power switch rl_task ONLY sleeps (no FIRE health check / lv_bounce / watchdogs / lvplay client / logs / hook install);
          * the only exception: close the card gate once REC ends (power switch during REC). */
         if (fx_pwr_ev) { if (!kg_on && !RECORDING) kg_on = 1; continue; }
+        lvfix_rl_ph[1] = (uint32_t)get_ms_clock() | 1u; lvfix_rl_ph[0] = 1u;
         lm_sync();
         DIAG_EV(LVFIX_EV_OSD, (uint32_t)get_ms_clock());   /* On-screen stats (kit) */
         DIAG_EV(LVFIX_EV_CON, (uint32_t)get_ms_clock());   /* ML console snapshot (only after the power-switch check above) = kit */
@@ -10401,6 +10419,7 @@ static void rl_task(void *unused)
         }
         DIAG_EV(LVFIX_EV_HEAPW, now);   /* heap header check (kit) */
         DIAG_EV(LVFIX_EV_DG1, now);   /* DG1 line for each Add (DMA guard) = kit */
+        lvfix_rl_ph[0] = 2u;
         bootscr_step(now);
         lck_step(now);
         hz_step(now);        /* HZ1 half-shutter 10x zoom */
@@ -10410,6 +10429,7 @@ static void rl_task(void *unused)
         ho1_tick(now);                /* external output gate (end of REC, LV stop) + HDMI1 recon */
         DIAG_EV(LVFIX_EV_P25, now);   /* P25 (kit): passive Frame rate 25 check (1 BOOTFIX line per LV session; call placed after the hot hooks in .text) */
         DIAG_EV(LVFIX_EV_C13X, now);  /* 13X (kit): passive check of the 1x3 preview crop (1 BOOTFIX line per LV session and geometry) */
+        lvfix_rl_ph[0] = 3u;
         /* FIRE restore after REC - 1: wait for running LV; 2 s measurement (dv_s_* 1x/s); unhealthy => lv_bounce (MENU => retry up to 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* without callback: end of RECORDING */
         /* The same FIRE health check also after EVERY other LV start (Crop mood restart 3x3 -> 1x3, Canon MENU), not only after boot and REC:
@@ -10460,6 +10480,7 @@ static void rl_task(void *unused)
                 if (!fbw_t) fbw_t = now | 1u; else if (now - fbw_t > lvfix_cr86[10]) lvfix_cr86[10] = now - fbw_t;
             } else fbw_t = 0; }
         if (!kg_on && ml_shutdown_requested && !RECORDING) kg_on = 2;   /* fallback: SHUT_REQ without a power-switch event / end of REC */
+        lvfix_rl_ph[0] = 4u;
         if (cl && cl->tick) cl->tick(now);   /* player (lvplay) - pl_step + pl_draw */
         for (int k = 0; k < LVFIX_DIAG_NSLOT; k++) { const struct lvfix_diag_hooks *h = dh[k]; if (h && h->tick) h->tick(now); }   /* kit (lvdbg/lvtest); prod: dh = 0 */
         { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* 5x/s */

@@ -858,6 +858,7 @@ static void pl_fb_enable(int s)
     canon_gui_enable_front_buffer(0);
 }
 extern volatile uint32_t lvfix_cr86[] __attribute__((weak));   /* lvfix_cr86: lvfix counters of GUI 86 redraws (L1/L0/P/M/N, FBW) */
+extern volatile uint32_t lvfix_rl_ph[] __attribute__((weak));   /* lvfix rl_task: [0] phase, [1] ms of the last loop pass (PL9) */
 extern volatile uint32_t lvfix_pz7[] __attribute__((weak));    /* lvfix_pz7: lvfix fingerprint of the HDMI zoom copy source */
 /* The fingerprint of the decoded frame content ("image frozen" check) is computed by the lvtest sampler from the FRAME event (tapi v11). */
 /* While handing over from Loading to the session, the Loading patches (enable / clrscr / NotifyBox / bmp_off = bx lr)
@@ -2045,6 +2046,19 @@ static void pb2_dump(const char *tag)   /* on clip change and at session end */
     SP(48, 0, 0, 0, 0,
        (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
 }
+/* Reveal watchdog (session task): the reveal, its 3 s fallback and the test quit run in lvfix rl_task (prio 0x1f, lowest of ours) - in FX838
+ * 59.94 none of them ran, the session stayed under Loading with sound. Not revealed 8 s after the stream start (gallery 11 s) => quit
+ * (the stream then ends; lvfix progress watchdog <= 2 s) + PL9 line with the rl_task phase / age and the player tick phase. */
+static volatile uint32_t pl_tick_ph = 0;   /* phase of pl_tick (rl_task): 1 guard / cover / SD / step, 2 draw / push, 3 test tick, 0 done */
+volatile uint32_t lvplay_pl9;   /* export (lvtest): sessions ended by the reveal watchdog */
+static void __attribute__((noinline)) pl9_tick(uint32_t tn)
+{
+    const uint32_t d = tn - pl_t_start;
+    if (pl_revealed || !pl_streaming || pl_quit || pl_shut || pl_pwr_ev || (int32_t)d < (pl_mode == 1 ? 11000 : 8000)) return;
+    pl_quit = 1; lvplay_pl9++;
+    const int age = &lvfix_rl_ph[0] && lvfix_rl_ph[1] ? (int)(tn - lvfix_rl_ph[1]) : -1, ph = &lvfix_rl_ph[0] ? (int)lvfix_rl_ph[0] : -1;
+    PW(9, (int)d, age, ph, (int)pl_tick_ph, lv, (int)ser_shown_n, (int)pr_ok);   /* 7 conversions = 7 arguments */
+}
 /* The decoder runs in the session task (no task of its own): the DryOS task table is full from boot (101/104), so the
  * player uses 3 tasks (lvplay + 2 readers). The HW path stream (lvfix stream_poll) is polled here at the start of every
  * round (every >= 20 ms, immediately on pr_stop) - end of stream = end of the loop. The stall watch runs from rl_task
@@ -2057,6 +2071,7 @@ static void pl_dec_loop(void)
         {   uint32_t tn = (uint32_t)get_ms_clock();
             if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop only with quit/shut => poll ends soon; x5: end of a1 / quit */
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
+            pl9_tick(tn);
             tlast = tn; }
         au_tick();
         if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* the cover only says "Loading gallery" */ SP(54, gal_full ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
@@ -2391,9 +2406,10 @@ static void pl_session(void)
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         SP(83, (unsigned)ta, (unsigned)tb, (int)xs_run);
-        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
+        const int rd_ok = (uint32_t)ta >= 0x10000u && (uint32_t)tb >= 0x10000u;
+        if (!rd_ok) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
         pl_ph[0] = 0; PL_T("stream on"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* PB7/PZ7 counters per session */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* black overlay until the stream runs */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
-        if (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u)) {   /* HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
+        if (rd_ok && (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u))) {   /* without the readers no stream (nothing to show); HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
             pl_dec_loop();
             PL_TW("stream done");   /* timing mark (summary and PLWAIT log) */
             if (pl_pwr_ev) return;   /* power switch during playback => NO cleanup: pl_fast_stop already turned off the HW routing; stream_end
@@ -2403,7 +2419,7 @@ static void pl_session(void)
             if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD of the last frame from the slot completes before free */   /* a1 source back to the live RAW (no LV reinit); GUI as in cl->release */
             else { if (&lvfix_nobnc && pl_nobnc_ok()) lvfix_nobnc = 1; lf->stream_end(); }
             PL_TA("stream_end");   /* timing mark */
-        } else { if (x5) PL_MSG("1x1 preview stopped - try again"); au_session_end(); pl_push_end(); }
+        } else { if (x5 && rd_ok) PL_MSG("1x1 preview stopped - try again"); au_session_end(); pl_push_end(); }
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
         pl_streaming = 0; pl_keys_free = 1;
         pr_stop = 1; { uint32_t t = (uint32_t)get_ms_clock(); while ((pr_run || rd_runn) && (uint32_t)get_ms_clock() - t < 3000u) msleep(20); }
@@ -3796,7 +3812,8 @@ static void cov_tick(uint32_t now)   /* from rl_task (10x/s): keep the palette i
         bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); cov_orph++; pl_wlog("PC1 cover without owner ⇒ shown");
     }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now); pl_draw(now); pl_push_tick(); if (pl_ttick) pl_ttick(now); }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
+static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_tick_ph = 1; pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now);
+                                    pl_tick_ph = 2; pl_draw(now); pl_push_tick(); pl_tick_ph = 3; if (pl_ttick) pl_ttick(now); pl_tick_ph = 0; }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
 static struct lvfix_client pl_client = {   /* .log is set later in pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
