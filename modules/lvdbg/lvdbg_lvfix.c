@@ -3722,8 +3722,8 @@ static void sp_log_k(int k, uint32_t a0, uint32_t a1, uint32_t a2)   /* kit: sou
            (unsigned)MEM(0x0002D324u + 0x18u), (unsigned)MEM(0x0002D324u + 0x24u), (unsigned)MEM(0x0002D324u + 0x28u));
         } break;
     case 11: {
-        SP("NATIV sady pyramidy: nauceno %d | L0 A %x B %x | rozpeti %x%s\n", (int)pn_nL, (unsigned)pn_L0[0], (unsigned)(pn_nL > 1u ? pn_L0[1] : 0u), (unsigned)pn_span,
-           pn_nL < 2u ? " ⇒ BEZ substituce developu" : "");
+        SP("NATIV sady pyramidy (diagnostika): nauceno %d | L0 A %x B %x | rozpeti %x | zivost LV: VD %d alloc %d za %d ms\n", (int)pn_nL, (unsigned)pn_L0[0],
+           (unsigned)(pn_nL > 1u ? pn_L0[1] : 0u), (unsigned)pn_span, (int)a0, (int)a1, (int)a2);   /* lvfix api_nat_enter: dvd, dal, dt (brana PL720 v HP1 B) */
         } break;
     case 12: {
         SP("NATIV SADY: STOP stejna sada %d x, zmena %d x ⇒ Shrek %s | substituce poli %d\nNATIV DENIK (t_us typ hodnota sada/nsub/same):", (int)pn_eq, (int)pn_chg,

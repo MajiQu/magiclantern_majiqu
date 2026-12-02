@@ -3988,7 +3988,7 @@ enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, P
 volatile uint32_t lvfix_pl7[PL7_N];   /* [0] 720p STOP lists in a session (ROM address) [1] the same list matched by content elsewhere [2] e2_rollback from them
                                        * [3] dec_sup substitutions of the 720p STOP / START [4] LV restarts Pause/Resume [5] last restart: ms until LV runs again
                                        * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p
-                                       * [8] 720p sessions refused: LV stalled (develop does not alternate the pyramid sets, nat_enter)
+                                       * [8] 720p sessions refused: HP1 B develop input stalled (MEMNAVI alloc <= VD + 2 per s, nat_enter)
                                        * [9] streams ended by the progress watchdog (no frame end for SV_PROG_MS, any mode) */
 static inline int pl7_v720(void) { return video_mode_resolution == 1; }   /* Canon 720p */
 static int pl7_isstop(uint32_t a)   /* 720p STOP list: ROM address or the same content elsewhere (x1 / x5 lists are not used in 720p) */
@@ -9673,12 +9673,19 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
     if (H < (v720 ? 600u : 1000u) || H > (v720 ? 1100u : 1400u) || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {   /* other relation than in 1x3 => do not touch LV */
         snprintf(msg, n, "%s LiveView: unexpected IN-A %x/%x", v720 ? "720p" : "1080p", (unsigned)pn_80, (unsigned)pn_94); return 0; }
     if (v720) lvfix_pl7[PL7_H] = H;
+    /* PL720 gate = the develop input of HP1 B lives (the stall: MEMNAVI alloc = VD, LCD repeats [M FX838]; a session started in it hung).
+     * The pyramid sets are diagnostics only here (the native path does not substitute: dev subst 0 in 269/269 sessions [M]); with hp1fast
+     * Canon develops into ONE set (nauceno 1 at alloc 190-360/s [M FX847/FX848]) => not a liveness sign. Same signature as the LCW1 / HR1
+     * stall: alloc <= VD + 2 per s, measured over >= 1 s inside the learning window. Native 720p (without HP1) has no stall => no gate. */
+    const int b720 = v720 && hp1_own && hp1_app && hp1_live();
+    const uint32_t t0 = (uint32_t)get_ms_clock(), vd0 = MEM(0x25EF4u), al0 = a1a_alloc();
     pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_learn = 1;
-    { uint32_t t = (uint32_t)get_ms_clock(); while (pn_nL < 2u && (uint32_t)get_ms_clock() - t < 1500u) msleep(20); }
+    for (;;) { const uint32_t t = (uint32_t)get_ms_clock() - t0; if (t >= 1500u || (pn_nL == 2u && (!b720 || t >= 1000u))) break; msleep(20); }
     pn_learn = 0;
+    const uint32_t al1 = a1a_alloc(), dvd = MEM(0x25EF4u) - vd0, dal = al1 - al0;
     if (pn_nL == 2u) { uint32_t d = pn_L0[1] > pn_L0[0] ? pn_L0[1] - pn_L0[0] : pn_L0[0] - pn_L0[1]; pn_span = d <= 0x6000000u ? d : 0u; }
-    DIAG_LOG(LVFIX_LOG_SP | (11 << 8), 0, 0, 0);
-    if (v720 && pn_nL < 2u) {   /* PL720: develop does not alternate the pyramid sets in 1.5 s = HP1 B stall; the only such session hung (FX838 59.94; 277/278 sessions learned 2) */
+    DIAG_LOG(LVFIX_LOG_SP | (11 << 8), dvd, dal, (uint32_t)get_ms_clock() - t0);
+    if (b720 && al0 && al1 && dvd >= 20u && dal <= dvd + 2u) {   /* HP1 B develop input stalled (FX838 59.94: alloc 50-60 at VD 51-60; live >= 66 [M]) */
         lvfix_pl7[PL7_STALL]++; snprintf(msg, n, "Live view not ready - try again"); return 0; }   /* before any write of ours: the session ends, LV untouched */
     return 1;
 }
