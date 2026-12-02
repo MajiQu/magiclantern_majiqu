@@ -5206,21 +5206,20 @@ volatile uint32_t crop_zb[6] = { 0 };
 extern void __attribute__((weak)) lvfix_zb_ph(int src, int ph);
 extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
 #define CM_ZB_SRC 7   /* phase source = lvfix_api.h ZB_SRC_CR */
-/* RS7 (02.12.2026, runtime lever crop_rs720, .data, default 0 = zoom bounce as before; memory research_2026_12_02_hfr_cista_oprava): a preset change
+/* RS7 (constant since FX848; memory research_2026_12_02_hfr_cista_oprava): a preset change
  * inside Canon 720p HFR (45 / 48 / 50 / 59.94) applied by the zoom bounce 1 -> 5 -> 1 froze once in ~30 [M FX846: ZB1 "zoom 1 -> 5 crop_preset 8",
  * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p (FX803 [R+E+M]: VIN 720 => HP1 LCD hang; the test and PL720
- * restart with Pause/Resume for that reason). With the lever, in Canon 720p HFR (source or target preset): outside the ML menu (player / test /
+ * restart with Pause/Resume for that reason). In Canon 720p HFR (source or target preset): outside the ML menu (player / test /
  * quick list) the re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same
  * waits (lvfix handshake, te2, 25p, C169, HP1, HD7) and cm_x5_commit; with the ML menu open (SET) the application is left pending and the existing
- * menu-close path (cm_lv_apply(0): full restart with all waits) applies it. Nothing after the power switch. crop_rs7[8] (lvtest): [0] restarts
- * [1] deferred to the menu close [2] ms Pause -> LV running (last) [3] max [4] LV not back within 3 s [5] Resume retried [6] refused (power switch)
- * [7] lever at the last application */
-volatile int __attribute__((used, section(".data"))) crop_rs720 = 0;
-volatile uint32_t crop_rs7[8] = { 0 };
-static int cm_rs720(void)   /* lever on and Canon 720p HFR on either side of the change */
+ * menu-close path (cm_lv_apply(0): full restart with all waits) applies it. Nothing after the power switch. FX847 [M] (lever crop_rs720 1):
+ * 16 preset changes, Pause -> LV 833-1563 ms, LV not back 0, Resume retried 0 => the lever became this constant (the zoom bounce stays only
+ * outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] deferred to the menu close [2] ms Pause -> LV running (last) [3] max
+ * [4] LV not back within 3 s [5] Resume retried [6] refused (power switch) */
+volatile uint32_t crop_rs7[7] = { 0 };
+static int cm_rs720(void)   /* Canon 720p HFR on either side of the change */
 {
-    crop_rs7[7] = (uint32_t)crop_rs720;
-    return crop_rs720 && video_mode_resolution == 1 && ((crop_preset_index >= 6 && crop_preset_index <= 9) || (crop_lv_target >= 6 && crop_lv_target <= 9));
+    return video_mode_resolution == 1 && ((crop_preset_index >= 6 && crop_preset_index <= 9) || (crop_lv_target >= 6 && crop_lv_target <= 9));
 }
 static void cm_wait(uint32_t ms)   /* same loop as the former e1_wait (steps of ~5 ms until ms elapsed), without samples => same wait length */
 {
