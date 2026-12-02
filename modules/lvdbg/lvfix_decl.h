@@ -242,6 +242,7 @@ extern void raw_lv_vsync(void);
 #define R5_TTLMAX 39500u   /* REC with preview only when RD end + T_c <= this (us after STOP); measured: 16:9 3.3K breaks from 41.2 ms, OK <= 40.4 */   /* 16:9 Full REC with preview during REC overloads the bus (measured) - experiment only */
 #define R5_RDLATE 5000u   /* us: frames went incomplete (10/10) with RD 5.09-5.16 ms after the ISR, normal clips max 4.45 ms => recording safeguard */
 #define SLW_WAIT_US 150u
+#define R59_US() MEM(0xC0242014u)   /* raw 20-bit us counter (timing frames) */
 #define KB_TAIL 750u   /* us: SW tail after the HW end of compression with FS5 (measured "SW end - HW" ~0.72 ms) */
 #define KB_REZ  200u   /* us: margin */
 extern void (*task_dispatch_hook)();
