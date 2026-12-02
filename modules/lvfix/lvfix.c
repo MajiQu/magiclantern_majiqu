@@ -3730,7 +3730,8 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
  * SSLT descriptor (+0x1C 656 => S) and SSDEV slot 2 (V144 = V164 = C, V188 = S - 6, pyramid S >> i, +0x178 hi S / 2 = ROM k2 0xFF93FC90 rules);
  * te2 (2,4) +0x08 = C, +0x40 / +0x44 = 27/80 (read by EEKO only in cmd2 at init => ctl_task before the bounce, crop_rec waits). Keys = native 720p x1
  * values (x5 / x10 values differ => untouched). Not changed: 6804, timers, HEAD3 / HEAD4 (DEAD END #24), EEKO outputs (rule 8; 11590 only read back).
- * Lever lvfix_hp1_on (.data, default 0: outside Canon 720p and with lever 0 nothing changes; the hooks only count keys); LCD only, LV fix ON.
+ * Lever lvfix_hp1_on (.data, default 1 = product since FX850 (user 01.12. decision 2d: HP1 without a menu switch, the 3x3 HFR preview);
+ * 0 = arm A (Canon preview) only for lvtest; outside Canon 720p 3x3 HFR nothing changes (hp1_tset 0, the hooks only count keys); LCD only, LV fix ON.
  * Substitution only while armed (lever, te2 (2,4) + histogram window ready for C, SSLT and slot keys seen at an earlier init) and live 6804 = 50 fps. */
 /* HP1 sets per Canon 720p 3x3 HFR preset (HP4, FX830; memory research_2026_12_01_hp1_hfr_presety/SYNTEZA.md §2): emulated 0 asserts in Canon SSLT FF344BD0,
  * EEKO cmd2 slot 2, te2 FUN_01e17834 and SetEDmac ch 0x18; the emulation reproduces the 50 fps set measured on the camera (11/11 FX826/FX827 B2, 7/7 FX828).
@@ -3752,7 +3753,7 @@ static const hp1_set_t hp1_sets[4] = {
 #define HP1_VD     80u
 #define HP1_F2     (0x41E4C284u + 2u * 0x38u + 0x28u)   /* FACE2: EEKO FACE row 2 (slot 2 = 720p x1) +0x28 V large, uncached alias (like FACE1 row 5) */
 #define NAT_HP1    3u              /* nat_own: te2 (2,4) owner */
-volatile int __attribute__((used, section(".data"))) lvfix_hp1_on = 0;   /* lever (lvtest part 24 arms it), not saved */
+volatile int __attribute__((used, section(".data"))) lvfix_hp1_on = 1;   /* default 1 = product; lvtest part 24 sets 0 for arm A and restores it, not saved */
 static const hp1_set_t *hp1_cur = 0;   /* set latched at hp1_on: every hook of one te2 ownership reads only this one */
 static inline const hp1_set_t *hp1_tset(void)   /* set of the current preset (Canon 720p 3x3 HFR), 0 = none */
 {
@@ -3827,7 +3828,7 @@ static inline int hp1_mode(void) { return hp1_tset() != 0; }   /* init hooks: an
  * Canon's source address changes (ISO / aperture); meanwhile the hook keeps the previous table (counted as stale). Two buffers: ctl_task builds
  * only into a buffer the EDMAC cannot be reading (neither published nor used by the last substitution) and publishes it; the hook switches
  * to it synchronously at the next SetEDmac (rule 7: nothing HW reads live is rewritten from a tick).
- * Lever lvfix_fh_on (.data, default 1): effective only with lvfix_hp1_on (HP1 arm B, default 0) and 08184 0x3C3 => the default stays native.
+ * Lever lvfix_fh_on (.data, default 1): effective only with lvfix_hp1_on (HP1 arm B, default 1) and 08184 0x3C3 (HP1 sets only).
  * Export lvfix_fh[] for lvtest (indices FH_*). The passive recon (descriptor / header / gain profile R1 R3, H / Mem1 keys R2 R6, end of ch 0x18 / ch 4
  * at the 720p STOP R5) answered FX819-FX824 and was removed 02.12. (code under tag fx840). */
 #define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */

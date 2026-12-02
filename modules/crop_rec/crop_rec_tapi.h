@@ -14,7 +14,7 @@
 
 struct crop_tapi {
     int ver;
-    int  (*t2set)(int mode, int pi);       /* mode (0 OFF / 1 1x3 / 2 3x3 / 3 1x1) + table row, like the menu; mode -1 = restore user options */
+    int  (*t2set)(int mode, int pi);       /* mode (0 OFF / 1 1x3 / 2 3x3 / 3 1x1 / 4 3x3 HFR) + table row, like the menu; mode -1 = restore user options */
     int  (*t2opt)(int key, int val);       /* option like the menu (1 3x3 Frame rate id, 2 5.8K Frame rate, 3 5.8K Preview, 4 2K Preview); readback, -1 = invalid */
     void (*t2fr)(int id);                  /* 3x3 Frame rate row (23.976 / 25 / 39) for the next 3x3 override crop_mood_play 2 | 0x1000; -1 = default */
     void (*prevset)(int fr);               /* Preview 3.3K/3K/2.8K/2.5K like the menu (2 Half, 3 Full, 4 Centre; 0x100.. CENTER_Z family); applied from the next LV restart */
