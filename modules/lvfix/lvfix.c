@@ -2423,6 +2423,11 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * 20 s phase: seconds, pyramid repeats, windows > 2.7 ms, max window, hits / full computations / check mismatches + reasons
  * for the full computations => LVR (last 12) + BOOTFIX in pairs. */
 extern volatile int crop_aclive __attribute__((weak));
+/* AC720 (03.12.2026, FX873 EXPERIMENT; memory research_2026_12_03_hfr_stop_start): the Canon 720p HFR STOP->START window (2.5-2.75 ms) is ~70 % CPU, part of it ours;
+ * the crop_rec adtg_hook runs there WITHOUT its cache (crop_aclive is 1 only in 1x3) - in 1x3 LV it cost 340-446 us/frame and the cache cut it to ~107 [M CM7/CM8].
+ * The HFR skip rate follows the STOP->START time (R1: rho 1.0, ~1.3-1.5 skips/us above ~2620 us at 59.94). Lever lvfix_ac720_on (.data, 0 = unchanged): the cache
+ * also in Canon 720p HFR LV x1 outside REC / menu / player session (same crop_rec flush rules: preset / ISO / zoom signature, gap > 300 ms, menu). Applied 5x/s. */
+volatile int __attribute__((used, section(".data"))) lvfix_ac720_on = 0;
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
                                                            * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
@@ -7016,8 +7021,8 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                   (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_pl7a_on,
                   (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));   /* 8 conversions = 8 arguments */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PL7A lever %d (FX872: 59.94 player session in HP1 arm A): to A %d failed %d back at bounce %d back at end %d",
-                  (int)lvfix_pl7a_on, (int)lvfix_pl7a[0], (int)lvfix_pl7a[1], (int)lvfix_pl7a[2], (int)lvfix_pl7a[3]);   /* 5 conversions = 5 arguments */
+    r += snprintf(b + r, n - r, " | PL7A lever %d (FX872: 59.94 player session in HP1 arm A): to A %d failed %d back at bounce %d back at end %d | AC720 lever %d (FX873: crop_rec ADTG cache in 720p HFR)",
+                  (int)lvfix_pl7a_on, (int)lvfix_pl7a[0], (int)lvfix_pl7a[1], (int)lvfix_pl7a[2], (int)lvfix_pl7a[3], (int)lvfix_ac720_on);   /* 6 conversions = 6 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
@@ -7316,6 +7321,8 @@ static void fx8_step(uint32_t now)
 static volatile int bs_active; static int rr_busy(uint32_t now);   /* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
 static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statistics 1x/s */
 {
+    const int ac720 = lvfix_ac720_on == 1 && hfr720() && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && !fx_pwr_ev && lv_dispsize == 1 && !ps.on;   /* AC720 */
+    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before */
     r1_tick(now, sec);   /* uncached te2 copy (r1_set) */
     if (sec) DIAG_EV(LVFIX_EV_APO, now);   /* kit event, once per second */
     fx8_step(now);    /* LCD stall detector (LAD / LAD-OFF) */
@@ -7328,7 +7335,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_mean_last = ow_n ? ow_sum / ow_n : 0u; ow_sum = 0; ow_n = 0;
             ow_i++; ow_max = 0; ow_26 = 0;
-            if (&crop_aclive && &crop_ac_lhit) {   /* crop_rec live counters, outside REC in 1x3 */
+            if (&crop_aclive && &crop_ac_lhit && !ac720) {   /* crop_rec live counters, outside REC in 1x3 (AC720: the 720p arm above owns crop_aclive) */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
                 if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
                 else {
