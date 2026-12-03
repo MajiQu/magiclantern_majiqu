@@ -336,6 +336,10 @@ static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* default OSD
  * For HFR clips the sound button (Creative photo) toggles this instead of mute; only with Speed = real time (all frames plays at
  * the decoder pace). */
 static int pl_slow = 0;
+/* SLOW2 (03.12.2026, FX872; memory research_2026_12_03_prehravac_slow): the slow motion toggle went through pl_seek => flush of every read buffer + re-read of
+ * the current frame = 290-480 ms without a new frame on every toggle [M FX871 decode timeline 45 / 48 / 50p; otherwise max 110-184 ms]. The control loop now
+ * rebases the clock in place (same task as every other rebase); the buffers read ahead stay. 1 = slow motion, 2 = real time, 0 = nothing pending. */
+static volatile int pl_slow_req = 0;
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0;
 static volatile int32_t pl_seek_k = -1;
 static volatile uint32_t pl_gen = 1, pl_t_base = 0, pl_fr_base = 0, pl_cur_k = 0, pl_cur_fr = 0, pl_eof = 0, pl_skip = 0, pl_t_start = 0, pl_key_t = 0, pl_clear = 0;
@@ -2154,6 +2158,8 @@ static void pl_dec_loop(void)
                 lr = tn; pl_eof = 0; pl_key_t = tn; pl_seek((int32_t)pl_cur_k + pl_hold_dir * st, 1);
             }
         }
+        if (pl_slow_req) { const int on = pl_slow_req == 1; pl_slow_req = 0;   /* SLOW2: rebase the clock from the shown frame, no seek */
+            if (!pl_slow != !on) { pl_slow = on; pl_fr_base = pl_cur_fr; pl_t_base = (uint32_t)get_ms_clock(); } }
         if (pl_seek_k >= 0) { pl_want_k = pl_seek_k; pl_seek_k = -1; pl_fr_base = pv_fr[pl_want_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_need1 = 1; pl_gen++; }
         if (!pv_n || pl_loading) { msleep(20); continue; }
         if (pl_clk_wait) {   /* start: wait until the LV path shows the 1st frame, then run the clock from it (otherwise a ~0.5 s jump) */
@@ -3008,7 +3014,7 @@ static void pl_step(uint32_t now)
     {   const int x5 = pl_x5_live();   /* 1x1 Full preview -> lg_x5; reserve a1 BEFORE pl_on (otherwise ps.on stops it, reason 32) */
         if (x5 && !lf->x5_attach(2)) { ok_since = 0; return; }   /* a1 not running right now -> next tick */
         pl_set_lg(x5 ? &lg_x5 : fire_on() ? &lg_13 : pl7_on() ? &lg_720 : &lg_nat); if (lg == &lg_720) lvplay_pl7[0]++; }   /* session mode descriptor: 1x1 (a1), 1x3 FIRE or native (the gallery works in native too) */
-    pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0;
+    pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0; pl_slow_req = 0;
     pl_hd_ses = pl_ext() ? 1 : 0;   /* session output: external (HDMI) or LCD */
     pl_w169s = (PH_HD() && lg == &lg_nat && &lvfix_c169h) ? (int)lvfix_c169h : 0;   /* 16:9 gallery / OSD layout for the whole session */
     if (!xs_on && !pl_xs_style) { xs_start("Opening player"); ov1_n++; }   /* a session started straight from LV (no mode switch) also runs under the protected Loading cover, like after a switch
@@ -3509,17 +3515,17 @@ static void pl_stall_check(uint32_t now)
  * above RATE); ML 5D3 gui.h has BGMT_PICSTYLE 0x13 (-> 0x10000013, nothing in IDLE) -> the module never got the button
  * (translated to 0, swallowed by pl_keypress). So use the raw event (no ML core change): param 0x23 = mute. */
 #define PL_BGMT_CREATIVE 0x23
-static void pl_slow_set(int on)   /* high frame rate clip: real time with sound <-> slow motion 23.976 fps without sound (flag + pl_seek only, like Q) */
+static void pl_slow_set(int on)   /* high frame rate clip: real time with sound <-> slow motion 23.976 fps without sound (SLOW2: request; the control loop rebases the clock, no seek) */
 {
-    pl_slow = on ? 1 : 0; pl_key_t = (uint32_t)get_ms_clock(); pl_seek((int32_t)pl_cur_k, pl_pause);
-    PL_MSG("%s", pl_slow ? "slow motion 23.976 fps (no sound)" : "real time");
+    pl_slow_req = on ? 1 : 2; pl_key_t = (uint32_t)get_ms_clock();   /* SLOW2: applied by the control loop within one decode */
+    PL_MSG("%s", on ? "slow motion 23.976 fps (no sound)" : "real time");
 }
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
     struct event *e = (struct event *)raw;
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_nrawk++;
-    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) { pl_slow_set(!pl_slow); return 0; }   /* high frame rate clip: real time / slow motion */
+    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) { pl_slow_set(!(pl_slow_req ? pl_slow_req == 1 : pl_slow)); return 0; }   /* SLOW2: 2 presses within one decode */   /* high frame rate clip: real time / slow motion */
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute on / off, stays until unmuted */
         pl_mute = !pl_mute; pl_key_t = (uint32_t)get_ms_clock();
         PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0; }
@@ -3771,7 +3777,7 @@ static int tapi_clip_text(int i, char *o, int n)   /* v12: the texts the user se
     snprintf(o, n, "%s|%s|%dx%d|%s", pl_bin(m, sx), lb, (int)m->xr * sx, (int)m->yr, in);
     return 1;
 }
-static int tapi_slow(int on) { if (!pl_on || !pl_streaming || pl_mode != 0 || !pl_rt || !pl_hfr()) return -1; if (!pl_slow != !on) pl_slow_set(on); return pl_slow_on(); }   /* v12: = Creative photo key */
+static int tapi_slow(int on) { if (!pl_on || !pl_streaming || pl_mode != 0 || !pl_rt || !pl_hfr()) return -1; pl_slow_set(on); return on ? 1 : 0; }   /* v12: = Creative photo key */
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
     .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
