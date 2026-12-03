@@ -417,8 +417,6 @@ extern const char *get_assert_msg(void);
 #define WD_NR 19
 #include "lvfix_zb.h"
 #define lvg_log(now, src, why, what) DIAG_LOG(LVFIX_LOG_LVG | (int)(((uint32_t)(src) & 0xFFu) << 8), (now), (why), (uint32_t)(what))   /* the log line is in the kit (lvg_log_k), the product only has the tap */
-extern volatile int lvfix_pl7a_on;
-extern volatile uint32_t lvfix_pl7a[4];
 extern int handle_common_events_startup(struct event * event);
 extern int config_autosave, module_autoload_disabled;
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
