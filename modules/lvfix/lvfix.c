@@ -7731,6 +7731,25 @@ static void bootscr_step(uint32_t now)
  * Only via fio_ok (not during REC, not after the power switch); gate closed => again on the next tick. */
 #define LCK_MIN_MS 10000u
 static volatile int lck_done = 0, lck_ret = -99;   /* lck_ret = return of FIO_RemoveFile (0 = deleted, otherwise there was no lock) */
+/* MP1 (03.12.2026; user: after power off / on the ML menu does not open where I left it): the ML core saves the config when the menu closes only if a
+ * setting changed (menu.c config_dirty); the last top-level tab (CONFIG menu.first, set by menu_move without config_dirty) reaches the card in upstream only
+ * through the save at shutdown - which lvfix disables at the power switch since FX94 (no card write after it, rules 1/2). => 1 s after the menu closes,
+ * if menu.first differs from the last value we saved / loaded, save the config once (core config_save = the path of any changed setting).
+ * Never after the power switch, during REC or when fio_ok() refuses. lvfix_mp1[3]: [0] saves [1] skipped (REC / power / card) [2] last saved value. */
+volatile uint32_t lvfix_mp1[3];
+static int mp_prev = 0, mp_saved = 0x7FFFFFFF; static uint32_t mp_close_t = 0;
+static void mp_step(uint32_t now)
+{
+    if (mp_saved == 0x7FFFFFFF) mp_saved = get_config_var("menu.first");   /* value loaded at boot = value on the card */
+    if (gui_menu_shown()) { mp_prev = 1; mp_close_t = 0; return; }
+    if (mp_prev) { mp_prev = 0; mp_close_t = now | 1u; return; }
+    if (!mp_close_t || now - mp_close_t < 1000u) return;   /* the core's own save (config_dirty) runs first */
+    mp_close_t = 0;
+    const int cur = get_config_var("menu.first");
+    if (cur == mp_saved) return;
+    if (!config_autosave || RECORDING || fx_pwr_ev || ml_shutdown_requested || !fio_ok()) { lvfix_mp1[1]++; return; }
+    config_save(); mp_saved = cur; lvfix_mp1[0]++; lvfix_mp1[2] = (uint32_t)cur;
+}
 static void lck_step(uint32_t now)
 {
     if (lck_done || bs_active || (!bs_ended && now < LCK_MIN_MS) || !fio_ok()) return;   /* intro ended => now; intro OFF => after LCK_MIN_MS */
@@ -10366,6 +10385,7 @@ static void rl_task(void *unused)
         lvfix_rl_ph[0] = 2u;
         bootscr_step(now);
         lck_step(now);
+        mp_step(now);        /* MP1: last ML menu tab saved after the menu closes */
         hz_step(now);        /* HZ1 half-shutter 10x zoom */
         hm_step(now);        /* REC stall watchdog */
         rl_beat = now ? now : 1u; DIAG_EV(LVFIX_EV_HDLOG, now);   /* CL3 line (LV FREEZE) = kit */
