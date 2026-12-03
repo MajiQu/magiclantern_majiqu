@@ -166,7 +166,7 @@ static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness an
 }
 static int ky_foreign(void)   /* another cover / screen owner (they cover by themselves) */
 {
-    return bs_active || ps.on || ps.ui_lock || (&lvplay_busy && lvplay_busy()) || MEM((uint32_t)&clrscr) == 0xE12FFF1Eu || FATAL_UP;   /* clrscr = bx lr: Applying crop_rec / Loading lvplay;
+    return bs_active || lvfix_hb2_quiet || ps.on || ps.ui_lock || (&lvplay_busy && lvplay_busy()) || MEM((uint32_t)&clrscr) == 0xE12FFF1Eu || FATAL_UP;   /* lvfix_hb2_quiet: boot restart at the intro end (HB2) is covered by the blanked display */   /* clrscr = bx lr: Applying crop_rec / Loading lvplay;
                                      * lv_bounce (fb_by_bounce, lb_ph) is not: it only closes the gate; post-REC restore runs under the cover */
 }
      /* the line of the last episode waits to be written from the tick (the yield runs in the lvplay task) */

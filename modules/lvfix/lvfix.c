@@ -7701,6 +7701,7 @@ static int bs_hp1hold(uint32_t now)
  * Now crop_rec waits until the intro would end except for the HP1 hold (lvfix_bs_hb_ready), blanks the display, asks lvfix to end the intro
  * (lvfix_bs_end_req, done here in rl_task) and restarts LV behind the blanked display = one black transition intro -> HFR preview. */
 volatile int lvfix_bs_end_req = 0;
+volatile int lvfix_hb2_quiet = 0;   /* HB2Q (FX880, user 03.12.: after the boot restart no "Loading live view", elsewhere the cover stays): crop_rec holds it for the HB2 restart only => ky_foreign() */
 int lvfix_bs_hb_ready(void) { const uint32_t now = (uint32_t)get_ms_clock(); return bs_active && !bs_closing && bs_lv0 && now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now); }
 static void bootscr_step(uint32_t now)
 {
