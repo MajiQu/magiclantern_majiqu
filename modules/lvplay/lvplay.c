@@ -2063,6 +2063,24 @@ static void pb2_dump(const char *tag)   /* on clip change and at session end */
  * 59.94 none of them ran, the session stayed under Loading with sound. Not revealed 8 s after the stream start (gallery 11 s) => quit
  * (the stream then ends; lvfix progress watchdog <= 2 s) + PL9 line with the rl_task phase / age and the player tick phase. */
 static volatile uint32_t pl_tick_ph = 0;   /* phase of pl_tick (rl_task): 1 guard / cover / SD / step, 2 draw / push, 3 test tick, 0 done */
+/* RLY1 (03.12.2026, FX873 EXPERIMENT; memory research_2026_12_03_sd_watchdog_prehravac): during a stream lvfix rl_task (0x1F, runs pl_tick) gets no CPU for 0.75-4.5 s
+ * [M FX871 indirect: lvtest tick late, reveal 0.8-1.4 s, 59.94 6.6 s] - the session tasks (0x1E, decoder always behind the clock) eat what Canon leaves (TK2 47-51 ms/s
+ * free after REC). Card safety does not depend on it (sd_watchdog is off in a session on purpose, the reader unlocks the SD itself; power switch / APO synchronous),
+ * but the reveal, OSD, the SHUT_REQ fallback and the lvtest tick do. Lever lvplay_rly_on (.data, 0 = unchanged): when pl_tick has not run for RLY_MS, the decode
+ * loop yields msleep(10), at most RLY_CAP times in a row (then only after the next pl_tick). Nothing after the power switch / stop. Passive export always:
+ * lvplay_rly[7]: [0] pl_tick runs during the stream [1] stream ms [2] max gap ms [3] phase rl << 4 | pl at the max [4] yields [5] cap hits [6] reveal ms after stream on. */
+volatile int __attribute__((used, section(".data"))) lvplay_rly_on = 0;
+volatile uint32_t lvplay_rly[7];
+#define RLY_MS  200u
+#define RLY_CAP 8u
+static volatile uint32_t pl_tick_t = 0;   /* end of the last pl_tick (ms | 1), written by rl_task */
+static void __attribute__((noinline)) rly_tick(uint32_t tn)   /* session task, next to pl9_tick: passive gap of pl_tick during the stream */
+{
+    if (!pl_streaming || pl_pwr_ev) return;
+    const uint32_t b = (int32_t)(pl_tick_t - pl_t_start) > 0 ? pl_tick_t : pl_t_start, g = tn - b;
+    lvplay_rly[1] = tn - pl_t_start;
+    if (g > lvplay_rly[2]) { lvplay_rly[2] = g; lvplay_rly[3] = ((&lvfix_rl_ph[0] ? lvfix_rl_ph[0] : 9u) << 4) | pl_tick_ph; }
+}
 volatile uint32_t lvplay_pl9;   /* export (lvtest): sessions ended by the reveal watchdog */
 static void __attribute__((noinline)) pl9_tick(uint32_t tn)
 {
@@ -2084,7 +2102,7 @@ static void pl_dec_loop(void)
         {   uint32_t tn = (uint32_t)get_ms_clock();
             if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop only with quit/shut => poll ends soon; x5: end of a1 / quit */
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
-            pl9_tick(tn);
+            pl9_tick(tn); rly_tick(tn);
             tlast = tn; }
         au_tick();
         if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* the cover only says "Loading gallery" */ SP(54, gal_full ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
@@ -2170,6 +2188,12 @@ static void pl_dec_loop(void)
         pl_flush_stale(g);
         fbg_tick();
         if (pl_pause && !pl_need1) { dc_wait++; msleep(10); continue; }
+        {   static uint32_t ry = 0, rb = 0;   /* RLY1: yield to rl_task when pl_tick has not run for RLY_MS (lever lvplay_rly_on) */
+            const uint32_t tn2 = (uint32_t)get_ms_clock(), b = (int32_t)(pl_tick_t - pl_t_start) > 0 ? pl_tick_t : pl_t_start;
+            if (rb != b) { rb = b; ry = 0; }   /* a new episode = pl_tick ran */
+            if (lvplay_rly_on == 1 && pl_streaming && !pr_stop && !pl_pwr_ev && !pl_need1 && (int32_t)(tn2 - b) > (int32_t)RLY_MS) {
+                if (ry < RLY_CAP) { ry++; lvplay_rly[4]++; msleep(10); continue; }
+                if (ry == RLY_CAP) { ry++; lvplay_rly[5]++; } } }
         int pick = -1;
         if (pl_need1 || !pl_rt) {   /* exactly pl_want_k (seek, step, all frames) */
             if (!pl_need1) { int32_t w = (int32_t)pl_cur_k + 1; if (w >= (int32_t)pv_n) { pl_end_or_loop(); continue; } pl_want_k = w; }
@@ -2423,6 +2447,7 @@ static void pl_session(void)
         SP(83, (unsigned)ta, (unsigned)tb, (int)xs_run);
         const int rd_ok = (uint32_t)ta >= 0x10000u && (uint32_t)tb >= 0x10000u;
         if (!rd_ok) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
+        for (int k = 0; k < 7; k++) lvplay_rly[k] = 0;   /* RLY1: per stream */
         pl_ph[0] = 0; PL_T("stream on"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* PB7/PZ7 counters per session */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* black overlay until the stream runs */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (rd_ok && (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u))) {   /* without the readers no stream (nothing to show); HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
             pl_dec_loop();
@@ -3275,7 +3300,7 @@ static void pl_draw(uint32_t now)
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* reveal once the image runs (2 new frames), or the gallery is drawn / pause / timeout */
         if ((pl_mode == 1 ? (gal_ok_t && now - gal_ok_t >= 60u) : (ser_show_new >= 2u || pl_pause)) || now - pl_t_start > (pl_mode == 1 ? 6000u : 3000u)) {   /* gallery only when fully drawn
-                                     * (+ 60 ms = the display already shows the canvas), fallback 6 s; revealing at entry flashed live LV */ xs_stop(0); xs_unpatch(); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* only after the text is erased */ pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* redraw the gallery labels (the reveal erased BMP) */
+                                     * (+ 60 ms = the display already shows the canvas), fallback 6 s; revealing at entry flashed live LV */ xs_stop(0); xs_unpatch(); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* only after the text is erased */ pu_help_on = 0; pl_revealed = 1; if (pl_streaming) lvplay_rly[6] = (uint32_t)get_ms_clock() - pl_t_start; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* redraw the gallery labels (the reveal erased BMP) */
             pl_wlog(pl_mode == 1 ? "SHOWN gallery" : ser_show_new >= 2u ? "SHOWN image" : "SHOWN pause / 3 s"); }   /* hand-over done; decimation bars; phase to the log */
     }
     if (!pl_streaming || !pl_revealed) {   /* preparing: black background (no LV flashing) + loading text */
@@ -3851,7 +3876,7 @@ static void cov_tick(uint32_t now)   /* from rl_task (10x/s): keep the palette i
     }
 }
 static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_tick_ph = 1; pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now);
-                                    pl_tick_ph = 2; pl_draw(now); pl_push_tick(); pl_tick_ph = 3; if (pl_ttick) pl_ttick(now); pl_tick_ph = 0; }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
+                                    pl_tick_ph = 2; pl_draw(now); pl_push_tick(); pl_tick_ph = 3; if (pl_ttick) pl_ttick(now); pl_tick_ph = 0; pl_tick_t = (uint32_t)get_ms_clock() | 1u; if (pl_streaming) lvplay_rly[0]++; }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
 static struct lvfix_client pl_client = {   /* .log is set later in pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
