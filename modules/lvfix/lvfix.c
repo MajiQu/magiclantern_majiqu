@@ -2423,14 +2423,13 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * 20 s phase: seconds, pyramid repeats, windows > 2.7 ms, max window, hits / full computations / check mismatches + reasons
  * for the full computations => LVR (last 12) + BOOTFIX in pairs. */
 extern volatile int crop_aclive __attribute__((weak));
-/* AC720 (03.12.2026, FX873 EXPERIMENT; memory research_2026_12_03_hfr_stop_start): the Canon 720p HFR STOP->START window (2.5-2.75 ms) is ~70 % CPU, part of it ours;
+/* AC720 (03.12.2026, FX873 experiment => FX875 constant; memory research_2026_12_03_hfr_stop_start): the Canon 720p HFR STOP->START window (2.5-2.75 ms) is ~70 % CPU, part of it ours;
  * the crop_rec adtg_hook runs there WITHOUT its cache (crop_aclive is 1 only in 1x3) - in 1x3 LV it cost 340-446 us/frame and the cache cut it to ~107 [M CM7/CM8].
- * The HFR skip rate follows the STOP->START time (R1: rho 1.0, ~1.3-1.5 skips/us above ~2620 us at 59.94). Lever lvfix_ac720_on (.data): the cache
+ * The HFR skip rate follows the STOP->START time (R1: rho 1.0, ~1.3-1.5 skips/us above ~2620 us at 59.94). wd_step therefore keeps the cache
  * also in Canon 720p HFR LV x1 outside REC / menu / player session (same crop_rec flush rules: preset / ISO / zoom signature, gap > 300 ms, menu). Applied 5x/s.
- * [M FX873 ABAB A B A B in 59.94 and 48, memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md]: STOP->START -352 / -400 us, PL1 490 -> 993-1000 / 485 -> 987-991,
- * skipped slurps ~20 -> 0-2 per window, 0 mismatches in ~163 kit checks => PRODUCT DEFAULT 1 (FX874). The lever stays for one more run only: part 24 ABAB of the
- * CPU cost (TK2 step window: the LV now develops every frame) and the 50p effect; then a constant. 0 = the FX872 behaviour. */
-volatile int __attribute__((used, section(".data"))) lvfix_ac720_on = 1;
+ * CONSTANT since FX875 (lever lvfix_ac720_on removed): [M FX873 ABAB 59.94 + 48] STOP->START -352 / -400 us, PL1 490 -> 993-1000 / 485 -> 987-991, 0 mismatches;
+ * [M FX874 ABAB 59.94 + 50] PL1 445-753 -> 1000, START -320..-345 us, TK2: free CPU +14..+16 ms/s, Evf -18..-19 ms/s (memory research_2026_12_03_hfr_stop_start/
+ * VYSLEDEK_FX874.md). Return: tag fx874 (lever) or drop the hfr720() arm below. */
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
                                                            * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
@@ -7019,11 +7018,11 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     /* ADR1 (FX872, memory research_2026_12_03_hfr_boot_rozptyl): where this boot placed lvfix (the module block shifts per boot: +0xC0 FX836 -> FX841, high layout ~0xCA0000)
      * = only entries whose address is taken anyway (patched hooks / BL target) + a .bss / .data anchor; every other symbol offline: nm lvfix.mo + offset.
      * Cache set (32 B line, 8 kB way: bits 12..5) of each hot entry for the I-cache hypothesis HB. */
-    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x ac720 %x | set %d %d %d",
-                  (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_ac720_on,
+    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x hp1_on %x | set %d %d %d",
+                  (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_hp1_on,
                   (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));   /* 8 conversions = 8 arguments */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | AC720 lever %d (FX874: crop_rec ADTG cache in 720p HFR LV, product default 1)", (int)lvfix_ac720_on);   /* 1 conversion = 1 argument */
+    r += snprintf(b + r, n - r, " | AC720 constant (FX875: crop_rec ADTG cache in 720p HFR LV x1)");
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
@@ -7322,7 +7321,7 @@ static void fx8_step(uint32_t now)
 static volatile int bs_active; static int rr_busy(uint32_t now);   /* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
 static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statistics 1x/s */
 {
-    const int ac720 = lvfix_ac720_on == 1 && hfr720() && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && !fx_pwr_ev && lv_dispsize == 1 && !ps.on;   /* AC720 */
+    const int ac720 = hfr720() && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && !fx_pwr_ev && lv_dispsize == 1 && !ps.on;   /* AC720 */
     if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before */
     r1_tick(now, sec);   /* uncached te2 copy (r1_set) */
     if (sec) DIAG_EV(LVFIX_EV_APO, now);   /* kit event, once per second */
