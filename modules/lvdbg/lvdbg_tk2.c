@@ -3,7 +3,8 @@
  * ⇒ vlastni retezeny task_dispatch_hook (precedent FX54 ts_hook, bezel na kamere): pri kazdem prepnuti pricte cas od minuleho prepnuti uloze,
  * ktera do ted bezela (casovac DIGIC 20 b us C0242014 = tentyz zdroj jako tskmon). Cas preruseni (ISR, napr. VD tik AEWB) dostane prerusena
  * uloha (5D3 bez ISR haku). Odber 1×/s z ticku rl_task (10×/s) pod cli; okna:
- *   W0 LV klid 10 s (1× za boot, LV ≥ 5 s bez REC / menu), W1 REC 0–3 s, W2 REC 3 s → konec (+ posledni cela s, max za s), W3 po REC 8 s (od 1,5 s po obnove LV).
+ *   W0 LV klid 10 s (1× za boot, LV ≥ 5 s bez REC / menu), W1 REC 0–3 s, W2 REC 3 s → konec (+ posledni cela s, max za s), W3 po REC 8 s (od 1,5 s po obnove LV),
+ *   W4 okno KROKU lvtest (FX874: start / stop lvdbg_tk2_step, mimo REC; souhrn vraci lvtest do T2 logu, na kartu nic).
  * Snimky tabulek (VD callbacky 0x56734, cleny dirigenta LV 0x46380/0x46398/0x463B0, handle AEWB / lvface) ve W0, REC +3 s, W3 +3 s.
  * Zivost FaceYuv: 10×/s soucet 4 × 16 B na 0x544C4000 (+0x8000 k), zmena = zivy zapis lvface/EEKO FACE.
  * Pravidla: za REC nic na kartu (radky klipu az po W3, jen pres fio_ok, ne po vypinaci); po udalosti vypinace hak = jen pruchod (*pwr), tick lvfix
@@ -41,7 +42,8 @@ static void tk2_disp(void *a, void *b, void *c)   /* dispecer DryOS (IRQ vypnute
 }
 
 typedef struct { uint32_t sum[TK2_N], wk[TK2_N]; uint32_t us, sw, sec, fy_chg, fy_n; } tk2_win_t;
-static tk2_win_t tk2_w[4];
+static tk2_win_t tk2_w[5];   /* W0..W3 klip, W4 okno kroku lvtest (FX874) */
+static volatile uint32_t tk2_sarm = 0;   /* W4 ozbrojene (lvdbg_tk2_step) */
 static uint32_t tk2_last[TK2_N], tk2_max[TK2_N], tk2_lastsw = 0, tk2_lastus = 0, tk2_loc[TK2_N], tk2_lwk[TK2_N];
 #define TK2_SNW 37
 static uint32_t tk2_sn[3][TK2_SNW]; static int tk2_snh[3];   /* 0 LV (W0), 1 REC +3 s, 2 po REC (W3 +3 s) */
@@ -223,6 +225,7 @@ void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr)
     {   const int o = cli(); for (uint32_t i = 0; i < TK2_N; i++) { tk2_loc[i] = tk2_acc[i]; tk2_acc[i] = 0; tk2_lwk[i] = tk2_wk[i]; tk2_wk[i] = 0; } sw = tk2_sw; tk2_sw = 0; sei(o); }
     for (uint32_t i = 0; i < TK2_N; i++) us += tk2_loc[i];
     const int same = st == tk2_prevst; tk2_prevst = st;
+    if (tk2_sarm && st != 2) tk2_add(&tk2_w[4], us, sw);   /* W4 (FX874): kazdy odber mimo REC; za hladoveni rl_task dispecer scita dal (tk2_acc) ⇒ odber po mezere ji pokryje */
     if (st == 2) {
         const int w = (now - tk2_rt0 <= 3000u) ? 1 : 2;
         tk2_add(&tk2_w[w], us, sw); tk2_names();   /* TK2b */
@@ -261,6 +264,30 @@ int lvdbg_tk2_clip(int32_t *o, int n)
     for (int k = 0; k < TK2_NM; k++) o[2 + k] = (int32_t)tk2_ps(v[k], w->us);
     o[11] = (int32_t)c[2]; o[12] = w->sec ? (int32_t)(w->sw / w->sec) : -1; o[13] = (int32_t)w->fy_chg; o[14] = (int32_t)w->fy_n; o[15] = (int32_t)tk2_clip;
     return 16;
+}
+/* lvtest (weak, FX874; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md): okno KROKU W4. cmd 1 = start (nulovat, ozbrojit), vraci 0;
+ * cmd 0 = stop + souhrn: o[0] busy promile (−1 = bez odberu), [1] PowerMgr (= volno) us/s, [2] ML us/s, [3] zapis+komprese us/s, [4] Canon us/s, [5] s, [6] prepnuti/s;
+ * txt = nejvetsi ulohy „id=jmeno:us/s“ (max 10); vraci 7. Vola lvtest z rl_task (tataz uloha jako tk2_tick ⇒ bez zamku). */
+int lvdbg_tk2_step(int cmd, int32_t *o, int n, char *txt, int tn)
+{
+    if (cmd) { tk2_wreset(&tk2_w[4]); tk2_sarm = 1; return 0; }
+    tk2_sarm = 0;
+    const tk2_win_t *w = &tk2_w[4]; uint32_t c[5];
+    if (txt && tn > 0) txt[0] = 0;
+    if (!o || n < 7) return 0;
+    tk2_cls(w, c);
+    const uint32_t idl = (c[0] + c[1]) > 1000000u ? 1000000u : (c[0] + c[1]);
+    o[0] = w->sec ? (int32_t)((1000000u - idl) / 1000u) : -1; o[1] = (int32_t)c[1]; o[2] = (int32_t)c[2]; o[3] = (int32_t)c[3]; o[4] = (int32_t)c[4];
+    o[5] = (int32_t)w->sec; o[6] = w->sec ? (int32_t)(w->sw / w->sec) : -1;
+    if (txt && tn > 48 && w->sec) {
+        uint8_t used[TK2_N]; memset(used, 0, sizeof(used)); int m = 0;
+        for (int q = 0; q < 10 && m < tn - 40; q++) {
+            uint32_t bi = 0, bv = 0; for (uint32_t i = 0; i < TK2_N; i++) if (!used[i] && w->sum[i] > bv) { bv = w->sum[i]; bi = i; }
+            if (!bv) break;
+            used[bi] = 1;
+            m += snprintf(txt + m, tn - m, " %d=%s:%d", (int)bi, bi ? tk2_name(bi) : "?", (int)tk2_ps(bv, w->us)); }
+    }
+    return 7;
 }
 /* lvtest (weak): zapnout / vypnout mereni na dobu testu; vraci predchozi stav (lvtest ho na konci vrati) */
 int lvdbg_tk2_set(int on) { const int p = tk2_en; tk2_en = on ? 1 : 0; return p; }
