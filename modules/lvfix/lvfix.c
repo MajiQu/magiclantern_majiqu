@@ -2960,7 +2960,9 @@ static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML sl
  * there, the timing itself costs) the us spent in the HP1 rov hook (raw counter C0242014). RAM counters only; nothing after the power switch.
  * lvfix_r59[8] (lvtest declares the same size): [0] 1 = active [1] 720p STOPs [2] STARTs stamped [3] last dt STOP->START (us) [4] sum dt STOP->START
  * [5] timing frames [6] sum us in the HP1 rov hook over the timing frames [7] last of them. The slurp / SetEDmac(0x18) / SSLT stamps, hook call counts and
- * the engio timing of R5994 / R59B answered FX839-FX847 and were removed (tag fx847). */
+ * the engio timing of R5994 / R59B answered FX839-FX847 and were removed (tag fx847).
+ * R59-lite (FX872, value 2; memory research_2026_12_03_hfr_boot_rozptyl): STOP -> START stamps only, no timing frames — the Canon STOP->START time predicts
+ * the HFR skip rate between boots (rho 1.0, 6 runs) => lvtest arms it only for the first 1.5 s of each 720p LV window (inside its 3 s grace). */
 volatile int __attribute__((used, section(".data"))) lvfix_r59_on = 0;
 volatile uint32_t lvfix_r59[8];
 static volatile uint32_t r59_ts = 0, r59_st = 0, r59_hp = 0, r59_tf = 0;   /* 720p STOP time (us | 1) / START seen / us in the rov hook / timing frame (STOP..START) */
@@ -4023,7 +4025,7 @@ static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R59: rov_hook_b i
     if (a == FH_STOP) {
         const uint32_t n = ++c[1];
         r59_ts = (uint32_t)get_us_clock() | 1u; c[0] = 1u; r59_st = r59_hp = 0;
-        r59_tf = (n & 7u) == 0u;   /* timing frame */
+        r59_tf = lvfix_r59_on == 1 && (n & 7u) == 0u;   /* timing frame (R59-lite 2: never) */
     }
     else if (a == PL7_START && r59_ts && !r59_st) {
         r59_st = 1u;
@@ -6985,6 +6987,8 @@ static void lvg_tick(uint32_t now)   /* rl_task: result of the last reinit */
     else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "after: FIRE BAD"); }
 }
 static volatile uint32_t hf_kind, hf5_seen, hf5_sub, hf5_reset, hf_nsl, hf_sub, hf_bad;   /* described at hflat_sed (printed in KONFIG) */
+static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc); static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);   /* ADR1 (defined at the install) */
+extern volatile int lvfix_pl7a_on; extern volatile uint32_t lvfix_pl7a[4];   /* PL7A (defined at ser_bounce) */
 static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFIG at start, LVR header) */
 {
     int r = snprintf(b, n, " | LVG1 Preview guard mode %d active %d (0 OFF 1 Log-only 2 ON; kit %d) gap %d ms cap %d/min watch %d/LV check %d ms | reinit %d ok %d bad %d deferred %d detect %d giveup %d retrain %d test %d",
@@ -7004,6 +7008,16 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R59 diag switch %d: 720p STOP %d START %d (last %d us) timing frames %d (last rov hook %d us)",
                   (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[3], (int)lvfix_r59[5], (int)lvfix_r59[7]);   /* 6 conversions = 6 arguments */
+    if (r > n - 1) r = n - 1;
+    /* ADR1 (FX872, memory research_2026_12_03_hfr_boot_rozptyl): where this boot placed lvfix (the module block shifts per boot: +0xC0 FX836 -> FX841, high layout ~0xCA0000)
+     * = only entries whose address is taken anyway (patched hooks / BL target) + a .bss / .data anchor; every other symbol offline: nm lvfix.mo + offset.
+     * Cache set (32 B line, 8 kB way: bits 12..5) of each hot entry for the I-cache hypothesis HB. */
+    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x pl7a %x | set %d %d %d",
+                  (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_pl7a_on,
+                  (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));   /* 8 conversions = 8 arguments */
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | PL7A lever %d (FX872: 59.94 player session in HP1 arm A): to A %d failed %d back at bounce %d back at end %d",
+                  (int)lvfix_pl7a_on, (int)lvfix_pl7a[0], (int)lvfix_pl7a[1], (int)lvfix_pl7a[2], (int)lvfix_pl7a[3]);   /* 5 conversions = 5 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
@@ -8430,9 +8444,34 @@ static int pl7_restart(void)   /* PL720: full LV restart like closing the Crop m
     msleep(700);   /* first frames after the re-init (as crop_rec) */
     return 1;
 }
+/* PL7A (03.12.2026, FX872 EXPERIMENT; memory research_2026_12_03_prehravac_5994/SYNTEZA.md): [M FX871 k68 / FX838] both 59.94 PL720 sessions started from an
+ * HP1 B stall (ST1 onset in the LV window before) and starved the whole session (HW decode 177 ms vs 14-22, CF read 724 ms vs 48-83, memset 1.4 s vs 0.8-1.0)
+ * while native 59.94 (no HP1) and 50p (no stall) played clean. In 59.94 the IN-A height is 663 in arm A and B => arm A shows the same rows.
+ * Lever lvfix_pl7a_on (.data, 0 = product unchanged): at the session start (api_nat_enter, before the shadow is read) in Canon 720p 3x3 59.94 with HP1 B
+ * owned: lvfix_hp1_on := 0, wait for hp1_off (ctl_task tick), Pause/Resume (= lvtest arm A); at the end (ser_bounce, before its restart) the lever back,
+ * wait for hp1_on, then the usual restart = arm B again. api_session(0) restores the lever too (power switch / no bounce: HB1 / RS7 restart later).
+ * lvfix_pl7a[4]: [0] sessions switched to A [1] restart to A failed [2] lever back at the bounce [3] lever back at the session end (no bounce). */
+volatile int __attribute__((used, section(".data"))) lvfix_pl7a_on = 0;
+volatile uint32_t lvfix_pl7a[4];   /* lvtest declares the same size */
+static int pl7a_hp1 = -1;   /* lvfix_hp1_on before the session switched to arm A, -1 = not switched */
+static void pl7a_wait_own(uint32_t want, uint32_t ms) { for (uint32_t t = 0; t < ms && hp1_own != want && !fx_pwr_ev; t += 50u) msleep(50); }
+static void pl7a_enter(void)
+{
+    if (!pl7_v720() || lvfix_pl7a_on != 1 || pl7a_hp1 >= 0 || !lvfix_hp1_on || !hp1_own || !hp1_cur || hp1_cur->r6804 != 0x0343011Bu || fx_pwr_ev) return;
+    pl7a_hp1 = lvfix_hp1_on; lvfix_hp1_on = 0; lvfix_pl7a[0]++;
+    pl7a_wait_own(0u, 1500u);   /* hp1_tick (ctl_task 20x/s): lever 0 => hp1_off (te2 row + lists back to native) before the init */
+    if (!pl7_restart()) lvfix_pl7a[1]++;
+}
+static void pl7a_back(int at_bounce)
+{
+    if (pl7a_hp1 < 0) return;
+    lvfix_hp1_on = pl7a_hp1; pl7a_hp1 = -1; lvfix_pl7a[at_bounce ? 2 : 3]++;
+    if (at_bounce) pl7a_wait_own(1u, 1500u);   /* hp1_tick latches the set (hp1_on) => the following restart inits arm B */
+}
 static int ser_bounce(void)
 {
-    if (pl7_v720()) {   /* PL720: in Canon 720p never the zoom bounce (FX507 freeze, HP1 x5 hybrid) => Pause/Resume */
+    if (pl7_v720()) {
+        pl7a_back(1);   /* PL7A: arm B again with the closing restart */   /* PL720: in Canon 720p never the zoom bounce (FX507 freeze, HP1 x5 hybrid) => Pause/Resume */
         for (int k = 0; k < 8; k++) { if (fx_pwr_ev || ml_shutdown_requested) return 0; if (ser_ok_lv() && pl7_restart()) return 1; msleep(250); }
         lvfix_pl7[PL7_RSBAD]++; return 0; }
     for (int k = 0; k < 20; k++) { if (ser_ok_lv() && lvg_bounce(LVG_TEST, 1, 0)) return 1; msleep(250); }
@@ -9690,6 +9729,7 @@ static void api_hw_rd(uint32_t step, int32_t row0)
 }
 static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow (BEFORE any write of ours) + learning the pyramid sets from develop messages */
 {
+    pl7a_enter();   /* PL7A (FX872 experiment, lever 0 = nothing): 59.94 session in HP1 arm A */
     pn_80 = (uint32_t)shamem_read(0xC0F38080u); pn_88 = (uint32_t)shamem_read(0xC0F38088u); pn_90 = (uint32_t)shamem_read(0xC0F38090u); pn_94 = (uint32_t)shamem_read(0xC0F38094u);
     uint32_t H = PN_H();
     const int v720 = pl7_v720();   /* PL720: Canon 720p IN-A height = native 663 / HP1 S + 7 (663..999) */
@@ -9722,6 +9762,7 @@ static void api_session(int on)   /* player session: "series" HW path (ser_on), 
 {
     if (on) { ser_vi = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* do not inherit e43 from the previous session */
     else { DIAG_LOG(LVFIX_LOG_SP | (13 << 8), 0, 0, 0);
+           pl7a_back(0);   /* PL7A: lever back also without the closing bounce (power switch: RAM only) */
            rc72_dec = 0; rc72_leak = 0;
            hr_step = 1; ser_on = a1e_on ? 1u : 0u; sp_cl = 0; }   /* a1 (x5) keeps running => keep its ser_on */
 }
