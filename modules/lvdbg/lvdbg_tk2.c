@@ -132,7 +132,7 @@ static void tk2_wline(FILE *f, int k, uint32_t now)
     const uint32_t idl = (c[0] + c[1]) > 1000000u ? 1000000u : (c[0] + c[1]);
     const uint32_t h = &mlvl_bst[0] ? mlvl_bst[1] : 0u;
     int m = snprintf(tk2_b, sizeof(tk2_b), "TK2 W%d klip %d t=%d: %d ms (%d s), prepnuti %d (%d/s), busy %d promile, idle %d PowerMgr %d us/s, ML %d us/s, zapis+komprese %d us/s, Canon %d us/s | hacks small %d more %d\n",
-                     k, (int)tk2_clip, (int)now, (int)ms, (int)w->sec, (int)w->sw, (int)(w->sec ? w->sw / w->sec : 0), (int)((1000000u - idl) / 1000u), (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)c[4],
+                     k, (int)tk2_clip, (int)now, (int)ms, (int)w->sec, (int)w->sw, (int)(w->sec ? tk2_ps(w->sw, w->us) : 0), (int)((1000000u - idl) / 1000u), (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)c[4],
                      h ? (int)((h >> 8) & 0xFFu) : -1, h ? (int)((h >> 16) & 0xFFu) : -1);
     tk2_line(f, m);
     if (w->sec) { char tg[4] = { 'T', (char)('0' + k), 0, 0 }; tk2_top(f, tg, tk2_clip, w->sum, w->wk, w->us, k == 1 ? 2 : k == 2 ? 6 : 4); }   /* TK2b: vsechny ulohy (W2 az 48, W3 32, W1 16; driv 16/16/8) */
@@ -262,11 +262,11 @@ int lvdbg_tk2_clip(int32_t *o, int n)
     const uint32_t i2 = c[0] + c[1] > 1000000u ? 1000000u : c[0] + c[1], i0 = c0[0] + c0[1] > 1000000u ? 1000000u : c0[0] + c0[1];
     o[0] = w->us ? (int32_t)((1000000u - i2) / 1000u) : -1; o[1] = tk2_w[0].us ? (int32_t)((1000000u - i0) / 1000u) : -1;
     for (int k = 0; k < TK2_NM; k++) o[2 + k] = (int32_t)tk2_ps(v[k], w->us);
-    o[11] = (int32_t)c[2]; o[12] = w->sec ? (int32_t)(w->sw / w->sec) : -1; o[13] = (int32_t)w->fy_chg; o[14] = (int32_t)w->fy_n; o[15] = (int32_t)tk2_clip;
+    o[11] = (int32_t)c[2]; o[12] = w->sec ? (int32_t)tk2_ps(w->sw, w->us) : -1; o[13] = (int32_t)w->fy_chg; o[14] = (int32_t)w->fy_n; o[15] = (int32_t)tk2_clip;
     return 16;
 }
 /* lvtest (weak, FX874; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md): okno KROKU W4. cmd 1 = start (nulovat, ozbrojit), vraci 0;
- * cmd 0 = stop + souhrn: o[0] busy promile (−1 = bez odberu), [1] PowerMgr (= volno) us/s, [2] ML us/s, [3] zapis+komprese us/s, [4] Canon us/s, [5] s, [6] prepnuti/s;
+ * cmd 0 = stop + souhrn: o[0] busy promile (−1 = bez odberu), [1] PowerMgr (= volno) us/s, [2] ML us/s, [3] zapis+komprese us/s, [4] Canon us/s, [5] s (skutecne), [6] prepnuti/s;
  * txt = nejvetsi ulohy „id=jmeno:us/s/probuzeni/s“ (max 10; FX875 + probuzeni = prepnuti NA ulohu, 59.94 sezeni 7600–9500 prepnuti/s); vraci 7.
  * cmd 2 (FX876, po stop) = txt ulohy serazene podle PROBUZENI/s „id=jmeno:probuzeni/s/us/s“ (max 10; FX875: 14449–18970 prepnuti/s, top podle CPU je nevysvetlil);
  * vraci soucet probuzeni/s. Vola lvtest z rl_task (tataz uloha jako tk2_tick ⇒ bez zamku). */
@@ -293,7 +293,7 @@ int lvdbg_tk2_step(int cmd, int32_t *o, int n, char *txt, int tn)
     tk2_cls(w, c);
     const uint32_t idl = (c[0] + c[1]) > 1000000u ? 1000000u : (c[0] + c[1]);
     o[0] = w->sec ? (int32_t)((1000000u - idl) / 1000u) : -1; o[1] = (int32_t)c[1]; o[2] = (int32_t)c[2]; o[3] = (int32_t)c[3]; o[4] = (int32_t)c[4];
-    o[5] = (int32_t)w->sec; o[6] = w->sec ? (int32_t)(w->sw / w->sec) : -1;
+    o[5] = (int32_t)(w->us / 1000000u); o[6] = w->sec ? (int32_t)tk2_ps(w->sw, w->us) : -1;   /* FX877: skutecny cas (w->us), ne pocet odberu — za hladoveni rl_task odber pokryva nekolik s (FX874/875 „14–19k prepnuti/s“ = chyba meridla) */
     if (txt && tn > 48 && w->sec) {
         uint8_t used[TK2_N]; memset(used, 0, sizeof(used)); int m = 0;
         for (int q = 0; q < 10 && m < tn - 40; q++) {
