@@ -229,6 +229,20 @@ static volatile int pl_keys_free = 0;
 static volatile uint32_t pl_nrawk = 0;   /* raw BGMT events (watchdog) */
 static volatile int pl_switching = 0;
 static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* the real-time clock starts only when the first frame is shown */
+/* PX59 (03.12.2026, FX881 EXPERIMENT; user: "finish the 59.94 player even at the cost of fewer shown frames"; memory research_2026_12_03_hfr_stop_start/
+ * VYSLEDEK_FX874..FX878): in a Canon 720p 3x3 59.94 session Canon's LV tasks take 89-97 % CPU (Canon 890-966 ms/s: Evf 0x0F, Epp 0x10, AeWb 0x13,
+ * PropMgr 0x14, CtrlSrv 0x18 ...) while the decoder / readers run at 0x1E and the reveal in rl_task (0x1F) => 0-1 decoded frames in 17-148 s, the
+ * "Opening player" cover never lifted. Lever lvplay_px_on (.data, 0 = unchanged): only in such a session the session task (decoder) and both
+ * readers get priority PX_PRI (above AeWb = live-sensor auto exposure, useless during playback; below Evf / Epp / DisplayMgr that show the frame),
+ * the decoder sleeps PX_GAP_MS after every decode (time for the GUI / keys) and reveals the picture itself after 2 shown frames (rl_task starves).
+ * lvplay_px[4]: [0] PX sessions [1] reveals by the session task [2] decodes in PX sessions [3] pacing sleeps. */
+volatile int __attribute__((used, section(".data"))) lvplay_px_on = 0;
+volatile uint32_t lvplay_px[4];
+#define PX_PRI 0x12
+#define PX_GAP_MS 25
+static volatile int px_ses = 0;   /* this session runs with PX59 */
+static volatile uint32_t pl_rv_guard = 0;
+static int pl_reveal_now(void);   /* defined at pl_draw (shared by rl_task and the PX59 session task) */
 static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* trash = delete clip (No/Yes), trash twice = exit */
 static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static volatile uint32_t pl_gal_mver = 0;
 /* While deleting (pl_del_n > 0, k-th of n) the gallery shows "Deleting k/n" with animated dots the whole time instead of
@@ -2228,6 +2242,11 @@ static void pl_dec_loop(void)
         }
         else if (r != 1) { pr_bad++; pr_last_err = (uint32_t)r; msleep(20); if (pl_need1) { pl_cur_k = k; pl_need1 = 0; } }
         pr_dsum += tus; if (tus > pr_dmax) pr_dmax = tus; pr_tsum += tt; if (tt > pr_tmax) pr_tmax = tt;
+        if (px_ses) {   /* PX59: reveal from here (rl_task starves), then leave the CPU to the GUI / lower tasks for PX_GAP_MS */
+            lvplay_px[2]++;
+            if (pl_streaming && !pl_revealed && ser_show_new >= 2u && pl_reveal_now()) lvplay_px[1]++;
+            msleep(PX_GAP_MS); lvplay_px[3]++;
+        }
     }
     pr_run = 0;
 }
@@ -2434,8 +2453,8 @@ static void pl_session(void)
         PL_TA("xs stop");   /* timing mark: "before stream" -> "stream start" took 310-390 ms in some sessions (measured) */
         SP(81, 0, 0, 0, (int)xs_tfail, (int)ov1_n);
         if (pl_log) { int a, m; tasks_count(&a, &m); SP(82, a, (int)task_max, m, (int)pl_tfail, &lvfix_x5cp_tfail ? (int)lvfix_x5cp_tfail : -1); }
-        void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
-        void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
+        void *ta = task_create("pl_rdA", px_ses ? PX_PRI : 0x1e, 0x2000, pl_reader_task, (void *)0);   /* PX59: above AeWb in a 59.94 session */
+        void *tb = task_create("pl_rdB", px_ses ? PX_PRI : 0x1e, 0x2000, pl_reader_task, (void *)1);
         SP(83, (unsigned)ta, (unsigned)tb, (int)xs_run);
         const int rd_ok = (uint32_t)ta >= 0x10000u && (uint32_t)tb >= 0x10000u;
         if (!rd_ok) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
@@ -3039,7 +3058,9 @@ static void pl_step(uint32_t now)
                                                                * bmp_fill every 500 ms without the patches let live LV show through under the text while RAW was off / in GUI mode 86. */
     pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : lg == &lg_720 ? "START 720p (PL720)" : pl_nat ? "START nat 1080p" : pl_gal_start ? "START gallery" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
-    if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop */
+    px_ses = lvplay_px_on == 1 && lg == &lg_720 && (uint32_t)shamem_read(0xC0F06804u) == 0x0343011Bu;   /* PX59: Canon 720p 3x3 59.94 session only */
+    if (px_ses) lvplay_px[0]++;
+    if ((uint32_t)task_create("lvplay", px_ses ? PX_PRI : 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop (PX59: PX_PRI) */
         /* task table full -> the session did not start; restore the state like a cancel before start (as above: pl_xm_restore / xs_stop) */
         pl_on = 0; pl_tfail++;
         if (lg->kind == LVM_X5) lf->x5_attach(0);   /* release the a1 reservation (x5_attach(2) above) */
@@ -3272,6 +3293,14 @@ static void pu_icon(int k, int cx, int y, int col)
         bmp_fill(col, x + 7, y + 3, 1, 1); bmp_fill(col, x + 8, y + 4, 1, 4); bmp_fill(col, x + 7, y + 8, 1, 1);
         bmp_fill(col, x + 9, y + 1, 1, 1); bmp_fill(col, x + 10, y + 2, 1, 1); bmp_fill(col, x + 11, y + 3, 1, 6); bmp_fill(col, x + 10, y + 9, 1, 1); bmp_fill(col, x + 9, y + 10, 1, 1); }
 }
+static int pl_reveal_now(void)   /* lift the "Opening player" cover once (rl_task pl_draw, or the PX59 session task); 1 = revealed now */
+{
+    const uint32_t st = cli(); const int go = !pl_revealed && !pl_rv_guard; if (go) pl_rv_guard = 1; sei(st);
+    if (!go) return 0;
+    xs_stop(0); xs_unpatch(); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* only after the text is erased */
+    pu_help_on = 0; pl_revealed = 1; if (pl_streaming) lvplay_rly[6] = (uint32_t)get_ms_clock() - pl_t_start; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* redraw the gallery labels (the reveal erased BMP) */
+    pl_rv_guard = 0; return 1;
+}
 static void pl_draw(uint32_t now)
 {
     pl_dec_tick();
@@ -3292,8 +3321,8 @@ static void pl_draw(uint32_t now)
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* reveal once the image runs (2 new frames), or the gallery is drawn / pause / timeout */
         if ((pl_mode == 1 ? (gal_ok_t && now - gal_ok_t >= 60u) : (ser_show_new >= 2u || pl_pause)) || now - pl_t_start > (pl_mode == 1 ? 6000u : 3000u)) {   /* gallery only when fully drawn
-                                     * (+ 60 ms = the display already shows the canvas), fallback 6 s; revealing at entry flashed live LV */ xs_stop(0); xs_unpatch(); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* only after the text is erased */ pu_help_on = 0; pl_revealed = 1; if (pl_streaming) lvplay_rly[6] = (uint32_t)get_ms_clock() - pl_t_start; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* redraw the gallery labels (the reveal erased BMP) */
-            pl_wlog(pl_mode == 1 ? "SHOWN gallery" : ser_show_new >= 2u ? "SHOWN image" : "SHOWN pause / 3 s"); }   /* hand-over done; decimation bars; phase to the log */
+                                     * (+ 60 ms = the display already shows the canvas), fallback 6 s; revealing at entry flashed live LV */
+            if (pl_reveal_now()) pl_wlog(pl_mode == 1 ? "SHOWN gallery" : ser_show_new >= 2u ? "SHOWN image" : "SHOWN pause / 3 s"); }   /* hand-over done; decimation bars; phase to the log */
     }
     if (!pl_streaming || !pl_revealed) {   /* preparing: black background (no LV flashing) + loading text */
         if (xs_on || pl_xs_style) {   /* session after a mode switch -> keep the same "Loading" screen (after the hand-over, drawn from rl_task without a task) */
