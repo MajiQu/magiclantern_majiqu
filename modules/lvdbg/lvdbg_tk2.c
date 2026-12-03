@@ -267,10 +267,25 @@ int lvdbg_tk2_clip(int32_t *o, int n)
 }
 /* lvtest (weak, FX874; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md): okno KROKU W4. cmd 1 = start (nulovat, ozbrojit), vraci 0;
  * cmd 0 = stop + souhrn: o[0] busy promile (−1 = bez odberu), [1] PowerMgr (= volno) us/s, [2] ML us/s, [3] zapis+komprese us/s, [4] Canon us/s, [5] s, [6] prepnuti/s;
- * txt = nejvetsi ulohy „id=jmeno:us/s/probuzeni/s“ (max 10; FX875 + probuzeni = prepnuti NA ulohu, 59.94 sezeni 7600–9500 prepnuti/s); vraci 7. Vola lvtest z rl_task (tataz uloha jako tk2_tick ⇒ bez zamku). */
+ * txt = nejvetsi ulohy „id=jmeno:us/s/probuzeni/s“ (max 10; FX875 + probuzeni = prepnuti NA ulohu, 59.94 sezeni 7600–9500 prepnuti/s); vraci 7.
+ * cmd 2 (FX876, po stop) = txt ulohy serazene podle PROBUZENI/s „id=jmeno:probuzeni/s/us/s“ (max 10; FX875: 14449–18970 prepnuti/s, top podle CPU je nevysvetlil);
+ * vraci soucet probuzeni/s. Vola lvtest z rl_task (tataz uloha jako tk2_tick ⇒ bez zamku). */
 int lvdbg_tk2_step(int cmd, int32_t *o, int n, char *txt, int tn)
 {
-    if (cmd) { tk2_wreset(&tk2_w[4]); tk2_sarm = 1; return 0; }
+    if (cmd == 1) { tk2_wreset(&tk2_w[4]); tk2_sarm = 1; return 0; }
+    if (cmd == 2) {   /* podle probuzeni (okno uz zastavene) */
+        const tk2_win_t *w = &tk2_w[4]; uint32_t sum = 0;
+        if (!txt || tn < 48) return 0;
+        txt[0] = 0; if (!w->sec) return 0;
+        uint8_t used[TK2_N]; memset(used, 0, sizeof(used)); int m = 0;
+        for (uint32_t i = 0; i < TK2_N; i++) sum += w->wk[i];
+        for (int q = 0; q < 10 && m < tn - 40; q++) {
+            uint32_t bi = 0, bv = 0; for (uint32_t i = 0; i < TK2_N; i++) if (!used[i] && w->wk[i] > bv) { bv = w->wk[i]; bi = i; }
+            if (!bv) break;
+            used[bi] = 1;
+            m += snprintf(txt + m, tn - m, " %d=%s:%d/%d", (int)bi, bi ? tk2_name(bi) : "?", (int)tk2_ps(bv, w->us), (int)tk2_ps(w->sum[bi], w->us)); }
+        return (int)tk2_ps(sum, w->us);   /* bez ×1000: 150 s × 19000/s by se blizilo 2^32 */
+    }
     tk2_sarm = 0;
     const tk2_win_t *w = &tk2_w[4]; uint32_t c[5];
     if (txt && tn > 0) txt[0] = 0;

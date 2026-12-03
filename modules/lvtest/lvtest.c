@@ -2467,6 +2467,8 @@ static void tk2w_act(int on, const char *tag)   /* TK2 okno kroku (lvdbg W4): st
     if (n < 7 || o[5] <= 0) { t0_log("   %s (INFO): bez odberu (TK2 vypnuty / okno < 1 s)\n", tag); return; }
     t0_log("   %s (INFO, %d s): busy %d promile | volno PowerMgr %d, ML %d, zapis %d, Canon %d us/s | prepnuti %d/s | ulohy:%s\n",
            tag, (int)o[5], (int)o[0], (int)o[1], (int)o[2], (int)o[3], (int)o[4], (int)o[6], tx);   /* 9 konverzi = 9 argumentu */
+    {   const int sw = lvdbg_tk2_step(2, 0, 0, tx, sizeof(tx));   /* FX876: podle probuzeni/s (H-CHURN) */
+        t0_log("   %s probuzeni (INFO): celkem %d/s | id=jmeno:probuzeni/s/us/s:%s\n", tag, sw, tx); }   /* 3 konverze = 3 argumenty */
 }
 static void ac7_restore(void) { ac7_b = 0; }   /* AC720: konec / preruseni casti ⇒ novy zaklad citacu pri dalsim behu */
 static void ac7_snap(uint32_t *c)   /* citace cache crop_rec: zasahy, plne, NESHODA, novy, plna, zmena, dlouhy, flush */
