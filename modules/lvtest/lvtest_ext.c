@@ -158,7 +158,7 @@ static void pb2_step(const struct lvplay_tframe *f)   /* po zobrazeni snimku: 1.
     {   uint32_t d[10] = { 0 }; if (LF) LF->dec_diag(d, 10);   /* FX67: posledni dekod = prave zobrazeny snimek */
         pb2_w0[q] = (int32_t)((d[2] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_w1[q] = (int32_t)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_wst[q] = (uint8_t)d[4];
         pb2s_wr = pb2_w1[q]; pb2s_wexp = (int32_t)((f->H - 1u) * f->pitch + f->W * 14u / 8u); }
-    if (gm_want && q == 3u) gm_take(f);   /* GM1 (FX871): 4. vzorek sezeni PL720, jednou */
+    if (gm_want && q >= 3u && (pls_ph < 0 || pls_ph >= 5)) gm_take(f);   /* GM1 (FX871): sezeni PL720, jednou; FX872 az po mereni rychlosti (gm_take blokoval dekod 224–1384 ms uvnitr okna [M R3]) */
     pb2s_n++; if (!pb2_rmx[q]) pb2s_rz++; if (pb2_ya[q] < 8u) pb2s_lb++;
     pb2s_ra += pb2_ra[q]; pb2s_rl += pb2_rl[q]; pb2s_ya += pb2_ya[q]; pb2s_yl += pb2_yl[q];
 }
@@ -235,7 +235,7 @@ static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni pr
 {
     switch (ev) {
         case LVPLAY_TP_DECODED:  pb4_probe(f->src, f->src_sz); if (EXT_DBGKIT) pb1_dec(f); return 0;
-        case LVPLAY_TP_SHOWN:    pb2_step(f); return 0;
+        case LVPLAY_TP_SHOWN:    pls_shown(f); pb2_step(f); return 0;   /* FX872: rychlost PL720 v uloze sezeni */
         case LVPLAY_TP_CLIP_N:   return (int)(pb2_n + tl_cnt + tr_n);
         case LVPLAY_TP_CLIP_END: pb1_clip_end(f); pb2_clip_end(f);
             PB_SP("PB7 obsah dekodu: snimku %d, shodnych s predchozim %d, nejdelsi beh %d (od k %d, t %d ms od startu proudu)\n", (int)pb7_n, (int)pb7_same, (int)pb7_max, (int)pb7_maxk, (int)pb7_maxt); return 0;
