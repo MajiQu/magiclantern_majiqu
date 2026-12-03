@@ -267,7 +267,7 @@ int lvdbg_tk2_clip(int32_t *o, int n)
 }
 /* lvtest (weak, FX874; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md): okno KROKU W4. cmd 1 = start (nulovat, ozbrojit), vraci 0;
  * cmd 0 = stop + souhrn: o[0] busy promile (−1 = bez odberu), [1] PowerMgr (= volno) us/s, [2] ML us/s, [3] zapis+komprese us/s, [4] Canon us/s, [5] s, [6] prepnuti/s;
- * txt = nejvetsi ulohy „id=jmeno:us/s“ (max 10); vraci 7. Vola lvtest z rl_task (tataz uloha jako tk2_tick ⇒ bez zamku). */
+ * txt = nejvetsi ulohy „id=jmeno:us/s/probuzeni/s“ (max 10; FX875 + probuzeni = prepnuti NA ulohu, 59.94 sezeni 7600–9500 prepnuti/s); vraci 7. Vola lvtest z rl_task (tataz uloha jako tk2_tick ⇒ bez zamku). */
 int lvdbg_tk2_step(int cmd, int32_t *o, int n, char *txt, int tn)
 {
     if (cmd) { tk2_wreset(&tk2_w[4]); tk2_sarm = 1; return 0; }
@@ -285,7 +285,7 @@ int lvdbg_tk2_step(int cmd, int32_t *o, int n, char *txt, int tn)
             uint32_t bi = 0, bv = 0; for (uint32_t i = 0; i < TK2_N; i++) if (!used[i] && w->sum[i] > bv) { bv = w->sum[i]; bi = i; }
             if (!bv) break;
             used[bi] = 1;
-            m += snprintf(txt + m, tn - m, " %d=%s:%d", (int)bi, bi ? tk2_name(bi) : "?", (int)tk2_ps(bv, w->us)); }
+            m += snprintf(txt + m, tn - m, " %d=%s:%d/%d", (int)bi, bi ? tk2_name(bi) : "?", (int)tk2_ps(bv, w->us), (int)tk2_ps(w->wk[bi] * 1000u, w->us) / 1000); }
     }
     return 7;
 }
