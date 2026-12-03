@@ -1502,6 +1502,8 @@ static MENU_UPDATE_FUNC(output_format_update)
         {
             if (bitdepth && crop_preset_index)
                 MENU_SET_WARNING(MENU_WARN_INFO, "Crop mood Bit depth (analog, %s) is used instead - 14-bit container.", OUTPUT_8BIT ? "8-bit" : OUTPUT_9BIT ? "9-bit" : OUTPUT_10BIT ? "10-bit" : "12-bit");
+            else if (video_mode_resolution == 1)   /* Canon 720p HFR presets: no digital gain above 728 rows (see raw_digital_gain_ok) */
+                MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "45-59.94 fps (Canon 720p presets) record 14-bit lossless.");
             else
                 MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Lossless 8...12-bit not working in video modes with increased resolution.");
         }

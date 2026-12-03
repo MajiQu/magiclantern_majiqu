@@ -4649,6 +4649,12 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 {
     static const char *bn[5] = { "14 bit", "8 bit", "9 bit", "10 bit", "12 bit" };
     cm_ui_bits = cm_b_ui2cfg[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0];
+    if (cm_hfrm()) {   /* 45-59.94: the digital gain works only on every other frame above 728 rows (memory HLAVNI_POZNATEK_HFR_minus3) => mlv_lite records 14 bit; the choice stays for 3x3 */
+        MENU_SET_VALUE("14 bit");
+        MENU_SET_HELP("45-59.94 fps (Canon 720p presets) always record 14 bit.");
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "HFR records 14 bit.");
+        return;
+    }
     MENU_SET_VALUE("%s", bn[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0]);
     /* no "shared" label (bitdepth_cfg is shared with crop_rec / mlv_lite - a note, not UI) */
     MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (Data format lossless)."
