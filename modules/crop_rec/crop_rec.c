@@ -5940,6 +5940,8 @@ extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loadi
  * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured FX861 / FX863); counters crop_hb (lvdbg KRYT2 line). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1_need;
 extern WEAK_FUNC(ret_0) int lvfix_bs_over(void);   /* lvfix: the intro screen is over */
+extern WEAK_FUNC(ret_0) int lvfix_bs_hb_ready(void);   /* HB2 (lvfix): the intro would end now except for the HP1 hold */
+extern volatile int __attribute__((weak)) lvfix_bs_end_req;   /* HB2 (lvfix): end the intro now (handled in lvfix rl_task) */
 volatile uint32_t crop_hb[6] = { 0 };   /* [0] restarts [1] ticks with need 1 [2] ticks with need 2 [3] refused (2 per preset) [4] ms of the last restart [5] of them under the intro */
 static void cm_hb_tick(void)
 {
@@ -5951,11 +5953,18 @@ static void cm_hb_tick(void)
     crop_hb[need == 1u ? 1 : 2]++;
     if (!ts) ts = now;
     if (now - ts < (intro ? 300u : 1500u) || (tl && now - tl < 1500u)) return;
+    if (intro && &lvfix_bs_end_req && !lvfix_bs_hb_ready()) return;   /* HB2: under the intro wait until only the HP1 hold keeps it (no restart mid-intro) */
     ts = 0;
     if (n >= 2u) { crop_hb[3]++; return; }
     n++; crop_hb[0]++; tl = now; crop_hb[4] = now;
     if (intro) crop_hb[5]++;
-    cm_hb_nd = intro; cm_menu_applied = 1; cm_lv_apply(0); cm_hb_nd = 0;   /* = closing the ML menu by hand ("2x trash"); under the intro without blanking the display */
+    if (intro && &lvfix_bs_end_req) {   /* HB2 (03.12.2026): blank the display, let lvfix end the intro, then restart behind the blanked display - Canon turns
+                                         * the display off at the LV stop anyway, so this makes it one black transition intro -> HFR preview (was a blink mid-intro) */
+        display_off(); lvfix_bs_end_req = 1;
+        for (int i = 0; i < 20 && !lvfix_bs_over(); i++) msleep(50);
+        cm_hb_nd = 0; }
+    else cm_hb_nd = intro;   /* lvfix without HB2: as FX863 (under the intro without our display_off) */
+    cm_menu_applied = 1; cm_lv_apply(0); cm_hb_nd = 0;   /* = closing the ML menu by hand ("2x trash") */
 }
 static void cm_hp_rearm_tick(void)
 {

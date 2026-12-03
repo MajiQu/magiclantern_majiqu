@@ -7695,10 +7695,18 @@ static int bs_hp1hold(uint32_t now)
     if (!bs_hpt) bs_hpt = now | 1u;
     return (int32_t)(now - bs_hpt) < (int32_t)BS_OG_CAP;
 }
+/* HB2 (03.12.2026; user: during the intro ("special thanks") the LCD blinks off / on <= 1 s in Canon 720p HFR, not in 1080p; memory
+ * project_HB1_problik_LCD_intro_720p_2026_12_03): the HB1 restart (crop_rec cm_hb_tick, Pause/Resume) ran in the middle of the intro and Canon turns
+ * the display off at PROP_LV_ACTION stop (src/powersave.c) - cm_hb_nd only skipped OUR display_off. [M BOOTFIX 720p: lv=0 5,03 s, resume 5,36 s, intro end 5,9 s.]
+ * Now crop_rec waits until the intro would end except for the HP1 hold (lvfix_bs_hb_ready), blanks the display, asks lvfix to end the intro
+ * (lvfix_bs_end_req, done here in rl_task) and restarts LV behind the blanked display = one black transition intro -> HFR preview. */
+volatile int lvfix_bs_end_req = 0;
+int lvfix_bs_hb_ready(void) { const uint32_t now = (uint32_t)get_ms_clock(); return bs_active && !bs_closing && bs_lv0 && now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
     if (!bs_on) { bs_active = 0; return; }
+    if (lvfix_bs_end_req) { lvfix_bs_end_req = 0; bs_end(); return; }   /* HB2: crop_rec blanked the display and restarts LV next */
     if (bs_closing) { if (now - bs_close_t >= 150u) bs_end(); return; }
     if (!bs_t0) bs_t0 = now ? now : 1u;
     if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("CAP 15 s"); bs_end(); return; }   /* alternate page: no time cap until a key */   /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
