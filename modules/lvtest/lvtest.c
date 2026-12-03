@@ -2784,7 +2784,9 @@ static void pm_tick(uint32_t now)
     } else if (pm_ph < 4) { r[pm_ph * 2] = get_menu_edit_mode(); if (pm_ph == 2) { c->ps(r[0]); r[5] = c->pending(); } }
     else {
         r[8] = c->pending(); r[9] = c->ps(-2) == r[0];
-        for (int i = 1; i < 10; i++) if (r[i] != pm_e[h][i]) bad |= 1 << i;
+        for (int i = 1; i < 10; i++) {   /* FX872: pending po zmene k1 / k2 = volba != bezici preset k0 (crop_rec cm_change_pending); FX871 k76/k77 k2 = k0 = 38 ⇒ 0 spravne, ne CHYBA 8 */
+            const int e = i == 2 ? (pm_c & 0xFF) != r[0] : i == 3 ? (pm_c >> 8) != r[0] : pm_e[h][i];
+            if (r[i] != e) bad |= 1 << i; }
         t0_log("   PSM %d: %d %d %d %d %d %d %d %d %d ⇒ %s %x\n", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], bad ? "CHYBA" : "OK", bad);   /* 12 konverzi = 12 argumentu */
         if (bad) step_bad |= F_MODE;
         pm_ph = 0; return;
