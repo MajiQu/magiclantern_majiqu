@@ -1294,7 +1294,7 @@ static void tk2_restore(void) { if (tk2_prev_en >= 0 && &lvdbg_tk2_set) lvdbg_tk
 extern int __attribute__((weak)) lvdbg_zb2_stat(uint32_t *o, int n);    /* ZB2 (lvdbg): souhrn sondy (lvfix_zb.h ZS_*) */
 extern int __attribute__((weak)) lvfix_zbs_bounce(uint32_t why);        /* ZBS (lvfix): bounce zdroje TEST pres arbitr lvg_bounce */
 extern volatile uint32_t __attribute__((weak)) lvfix_zb[ZB_N];          /* ZB3 (lvfix): citace brany a bounce (lvfix_api.h ZB_*) */
-extern volatile int __attribute__((weak)) lvfix_zb_gate, lvfix_lvg_stress;   /* ZB3 paka (A 0 / B 1), test-only stres */
+extern volatile int __attribute__((weak)) lvfix_zb_gate, lvfix_lvg_stress;   /* ZB3: od FX884 konstanta (export chybi = 1, rameno A ZBS nejde); test-only stres */
 void PauseLiveView(void); int ResumeLiveView(void);   /* ZB4 obnova (jen mereni v teto casti) */
 static int zb_used = 0, zb_n = 0, zb_i = 0, zb_arm = 0, zb_sec = 0, zb_blk = 0, zb_cr = 0, zb_ph = 0, zb_refuse = 0, zb_recfail = 0;
 static int zb_b6804 = 0, zb_blcd = 0, zb_bds = 0, zb_bh = 0, zb_brok = 0, zb_brf = 0, zb_bfail = 0;   /* blok: 6804 jiny, LCD stoji, ds != 1, hybridu, obnova ok / fail, blok neprobehl */
@@ -1387,13 +1387,13 @@ static void hd7_stav(void)   /* HD7: stav HDMI 720p */
  * indexy lvfix_fh[] = enum FH_* v lvfix.c (0 V klic, 1 subst, 2 posl Canon regs[1], 3 bez tabulky, 4 08184 jiny, 5 stary zdroj, 6 staveb, 7 vysledek,
  * 8 tabulka, 9 jeji zdroj, 10 rb chyb, 11 kontrola chyb, 12 predano regs[1], 13 predano yb, 14 STOP podle obsahu, 15 stavba odlozena); pasivni rekon
  * (H / Mem1 klic, konec ch 0x18 / ch4 pri STOP, sken Canon tabulky) odstranen 02.12. (tag fx840) */
-extern volatile int __attribute__((weak)) lvfix_fh_on;
+extern volatile int __attribute__((weak)) lvfix_fh_on;   /* F-H: od FX884 konstanta v lvfix (export chybi = 1) */
 extern volatile uint32_t __attribute__((weak)) lvfix_fh[16];
 #define FH_I(k) (&lvfix_fh[0] ? (int)lvfix_fh[k] : -1)
 #define FH_X(k) (&lvfix_fh[0] ? (unsigned)lvfix_fh[k] : 0u)
 static uint32_t hp1_p84x(void) { return (&lvfix_hp1[0] && (lvfix_hp1[43] & 0x100u)) ? lvfix_hp1[43] >> 16 : 0x2B3u; }   /* HP4: 08184 sady zachycene pri hp1_on (45p 0x403, 48/50p 0x3a3, 59.94 0x2b3 = nativ) */
 static unsigned fh_endx(void) { return (unsigned)((hp1_p84x() + 1u) * 16u); }   /* konec nasi F-H tabulky v B (964 r. = 3c40, F2 932 r. = 3a40) */
-static int fh_ucinna(void) { return &lvfix_fh_on && &lvfix_hp1_on && &lvfix_fh[0] && lvfix_fh_on && lvfix_hp1_on && lvfix_fh[8] && (uint32_t)shamem_read(0xC0F08184u) == hp1_p84x(); }
+static int fh_ucinna(void) { return &lvfix_hp1_on && &lvfix_fh[0] && (!&lvfix_fh_on || lvfix_fh_on) && lvfix_hp1_on && lvfix_fh[8] && (uint32_t)shamem_read(0xC0F08184u) == hp1_p84x(); }
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 #include "../mlv_lite/mlvl_diag.h"   /* mlv_lite: mlvl_bst ([2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC), mlvl_wr ([0] KiB, [1] ms ve FIO CF; [4] / [5] SD) */
@@ -1921,7 +1921,7 @@ static void pe_log(void)
     {   /* FH1 (FX819): F-H za okno (rozdily citacu lvfix_fh; V klic predikce 50/s v 50p, B: subst = V klic, STOP konec tab+3c40) + pasivni sken Canon tabulky 720p */
         static int dd[16]; for (int k = 0; k < 16; k++) dd[k] = (int)(lvfix_fh[k] - fh_w0[k]);   /* static: zasobnik rl_task */
         t0_log("   PIPE2 FH1 (okno %d vz.): paka %d ucinna %d | V klic %d (%d/s) | subst %d bez tab %d 08184 jiny %d stary zdroj %d | STOP obsahem %d | konec nasi tab. %x\n",
-               (int)pp_n, &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), dd[0], dd[0] * 10 / (int)pp_n, dd[1], dd[3], dd[4], dd[5], dd[14], fh_endx());   /* 11 konverzi = 11 argumentu */
+               (int)pp_n, &lvfix_fh_on ? lvfix_fh_on : 1, fh_ucinna(), dd[0], dd[0] * 10 / (int)pp_n, dd[1], dd[3], dd[4], dd[5], dd[14], fh_endx());   /* 11 konverzi = 11 argumentu */
         t0_log("   PIPE2 FH1 tabulka: Canon zdroj %x | nase %x (zdroj %x, vysledek %d, rb chyb %d, kontrola chyb %d) | predano %x yb %x\n",
                FH_X(2), FH_X(8), FH_X(9), FH_I(7), FH_I(10), FH_I(11), FH_X(12), FH_X(13));   /* 8 konverzi = 8 argumentu */
     }
@@ -2651,7 +2651,7 @@ static void hp1_clip_log(const char *w)   /* HP1: w „klip“ = na klip 50 fps,
            (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u));
     /* FH1 (FX819): F-H citace lvfix kumulativne od zapnuti (rameno A = jen pasivni klic / STOP; B = substituce) */
     t0_log("   HP1 %s FH1: paka %d ucinna %d | V klic %d subst %d bez tab %d 08184 jiny %d stary zdroj %d | STOP podle obsahu %d | konec nasi tab. %x\n",
-           w, &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), FH_I(0), FH_I(1), FH_I(3), FH_I(4), FH_I(5), FH_I(14), fh_endx());   /* 1 %s + 8 %d + 1 %x = 10 argumentu */
+           w, &lvfix_fh_on ? lvfix_fh_on : 1, fh_ucinna(), FH_I(0), FH_I(1), FH_I(3), FH_I(4), FH_I(5), FH_I(14), fh_endx());   /* 1 %s + 8 %d + 1 %x = 10 argumentu */
     t0_log("   HP1 %s FH1 tabulka: zdroj %x tab %x (zdroj tab %x) predano %x yb %x | stavba %d (odlozeno %d) vysl %d rb chyb %d kontrola chyb %d\n",
            w, FH_X(2), FH_X(8), FH_X(9), FH_X(12), FH_X(13), FH_I(6), FH_I(15), FH_I(7), FH_I(10), FH_I(11));   /* 1 %s + 5 %x + 5 %d = 11 argumentu */
     /* HP4 (FX830): zachycena sada (token idx << 16 | C, 08184 << 16 | 0x100 | idx) + co Canon SAM odvodil ze stinu SSLT pri INIT OK
@@ -3540,7 +3540,7 @@ static void zbs_set(int arm, int stres)   /* paky lvfix: zapis + readback (pre �
     const int g0 = &lvfix_zb_gate ? lvfix_zb_gate : -1, s0 = &lvfix_lvg_stress ? lvfix_lvg_stress : -1;
     if (&lvfix_zb_gate) lvfix_zb_gate = arm;
     if (&lvfix_lvg_stress) lvfix_lvg_stress = stres;
-    const int g1 = &lvfix_zb_gate ? lvfix_zb_gate : -1, s1 = &lvfix_lvg_stress ? lvfix_lvg_stress : -1, ok = g1 == arm && s1 == stres;
+    const int g1 = &lvfix_zb_gate ? lvfix_zb_gate : 1, s1 = &lvfix_lvg_stress ? lvfix_lvg_stress : -1, ok = g1 == arm && s1 == stres;
     if (g0 != g1 || s0 != s1 || !ok) t0_log("   ZBS paky: zb_gate %d -> %d (chci %d), lvg_stress %d -> %d (chci %d)%s\n", g0, g1, arm, s0, s1, stres, ok ? "" : " ⇒ NEPRESLO (krok CHYBA)");
     if (!ok) step_bad |= F_MODE;
 }
@@ -3770,7 +3770,7 @@ static void t0_tick(uint32_t now)
                SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, canon_vm(), video_mode_fps,
                (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
-               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max(), &lvfix_fh_on ? lvfix_fh_on : -1);   /* T2F S6: + Canon Movie rec. size */   /* FH1 (FX819, pravidlo 13): + paka F-H; 21 konverzi = 21 argumentu */
+               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max(), &lvfix_fh_on ? lvfix_fh_on : 1);   /* T2F S6: + Canon Movie rec. size */   /* FH1 (FX819, pravidlo 13): + paka F-H; 21 konverzi = 21 argumentu */
         t0_log("   ADR2 poloha modulu (boot, R1 HB): lvtest %x | lvfix s720 %x | lvplay %x | crop_rec %x | mlv_lite %x\n", (unsigned)(uint32_t)&hz_vsync_cbr,
                &lvfix_s720[0] ? (unsigned)(uint32_t)lvfix_s720 : 0u, &lvplay_pl720 ? (unsigned)(uint32_t)&lvplay_pl720 : 0u, &crop_preset_index ? (unsigned)(uint32_t)&crop_preset_index : 0u,
                &mlvl_tc[0] ? (unsigned)(uint32_t)mlvl_tc : 0u);   /* 5 konverzi = 5 argumentu */
@@ -3788,7 +3788,7 @@ static void t0_tick(uint32_t now)
             if (need && !ok24) { t0_abort("set Canon movie size 1920x1080 23.976", now); return; } }
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         if (sc == 2) t0_log("   FH1 lvfix (vlastni HIV V-tabulka 964 r. jen v HP1 B): paka lvfix_fh_on %d, ucinna ted %d (lvfix_hp1_on %d, 08184 %x) | V klic 720p %d, Canon tabulka %x, nase %x\n",
-                     &lvfix_fh_on ? lvfix_fh_on : -1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
+                     &lvfix_fh_on ? lvfix_fh_on : 1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
         if (sc == 2 && t2_run == T2P_HDF) t0_log("   HDF HDMI full: paka lvfix_hdog_on %d (%s; 0 = 5.8K / 5.7K 1.53 na HDMI nahled Canonu, 1 = nahled z RAM na overenem HDMI 1080) | HDMI preview usera %d | radek HDF1 + snimek M v kazdem okne LV\n",
                      &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_on ? "export ano" : "export NE", hd_get());   /* pravidlo 13: 3 konverze = 3 argumenty */
         if (sc == 2 && t2_run == T2P_X5F) t0_log("   X5HF: paka lvfix_x5hf_on %d (%s; bit 0 1x1 Full 1920 / X5HZ 1620, bit 1 X0) | ozbrojeno %d odmitnuto %d kopii X5HF %d prevzeti %d | HDMI preview usera %d\n",
@@ -3799,7 +3799,7 @@ static void t0_tick(uint32_t now)
    /* pravidlo 13: 2 %s + 5 %d = 7 argumentu */
         if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"
                             " | F2 + R-B konstanty | paka lvfix_hp1_on %d, F-H lvfix_fh_on %d | cast 24: vsechny 4 radky rameno B (HP1), 3 okna + REC\n",
-                     &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
+                     &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : 1);   /* pravidlo 13: 2 konverze = 2 argumenty */
         if (sc == 2) t0_log("   PL720 prehravac v 720p: maska lvplay_pl720 %x (1 nativ, 2 45, 4 48, 8 50, 10 59.94; export %s; cast 24: krok prehrani kazdeho presetu + nativ s maskou 1f), lvfix_pl7 %s, lvplay_pl7 %s, pl9 %s, tapi v%d\n",
                      &lvplay_pl720 ? (unsigned)lvplay_pl720 : 0xFFFFFFFFu, &lvplay_pl720 ? "ano" : "NE", &lvfix_pl7[0] ? "ano" : "NE", &lvplay_pl7[0] ? "ano" : "NE", &lvplay_pl9 ? "ano" : "NE", LVPLAY_TAPI_VER);   /* pravidlo 13: 6 konverzi = 6 argumentu */
         if (sc == 2) t0_log("   HFRC (FX848): HP1F a RS7 konstanty (citace lvfix_hp1f %s, crop_rs7 %s), diag lvfix_r59_on %d (%s) | cast 24 = overeni bez ABAB, diag zapne sama\n",

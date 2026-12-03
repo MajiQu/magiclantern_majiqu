@@ -1,5 +1,5 @@
 /* lvfix_zb.h - zoom bounce state of Canon's LiveView manager (Gmt, WAKU, EVF, AEWB), READ FROM RAM ONLY.
- * Shared by the lvfix x1 request gate (lvfix_zb_gate), the ZB2 probe (lvdbg, debug kit) and the ZBS harness (lvtest):
+ * Shared by the lvfix x1 request gate (ZB3, always on), the ZB2 probe (lvdbg, debug kit) and the ZBS harness (lvtest):
  * one place for the addresses and predicates. Source: ROM 5D3 1.2.3 (key points verified by disassembly):
  *   FF0DDCA8 / FF0DDD58  gmt = *(0x240F8) (malloc 0xBA0, 0 outside LV); FF0DDD18-40 GMTState +0xC, WAKU +0x14
  *   FF170660-68          gmtCheckModeChangeStatus: +0x504 == 0x13 (done mask EVF 0x01 | AEWB 0x02 | OICU 0x10) => FF17068C +0xAD8 = 4

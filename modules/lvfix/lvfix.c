@@ -3838,7 +3838,7 @@ static inline int hp1_mode(void) { return hp1_tset() != 0; }   /* init hooks: an
  * Canon's source address changes (ISO / aperture); meanwhile the hook keeps the previous table (counted as stale). Two buffers: ctl_task builds
  * only into a buffer the EDMAC cannot be reading (neither published nor used by the last substitution) and publishes it; the hook switches
  * to it synchronously at the next SetEDmac (rule 7: nothing HW reads live is rewritten from a tick).
- * Lever lvfix_fh_on (.data, default 1): effective only with lvfix_hp1_on (HP1 arm B, default 1) and 08184 0x3C3 (HP1 sets only).
+ * Always on (former lever lvfix_fh_on, constant since FX884); effective only with lvfix_hp1_on (HP1 arm B, default 1) and 08184 0x3C3 (HP1 sets only).
  * Export lvfix_fh[] for lvtest (indices FH_*). The passive recon (descriptor / header / gain profile R1 R3, H / Mem1 keys R2 R6, end of ch 0x18 / ch 4
  * at the 720p STOP R5) answered FX819-FX824 and was removed 02.12. (code under tag fx840). */
 #define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */
@@ -3847,7 +3847,6 @@ static inline uint32_t fh_n(void) { return hp1_p84() + 1u; }   /* rows of the ta
 static inline int hp1_fhn(void) { return fh_n() > FH_N0; }   /* F-H needed: prepro taller than Canon's 692-row V-table (59.94: no) */
 #define FH_DESC  0x00032F5Cu          /* V descriptor (RAM, data image ROM 0xFFA2371C) */
 #define FH_STOP  0xFF966940u          /* 720p STOP list (pointer in RAM 0x33058); Canon aborts ch 0x18 only after it (FF49AE9C) */
-volatile int __attribute__((used, section(".data"))) lvfix_fh_on = 1;   /* lever F-H (effective only in HP1 arm B) */
 enum { FH_SEEN = 0, FH_SUB, FH_LSRC, FH_NOTAB, FH_M84, FH_STALE, FH_BUILD, FH_RES, FH_TAB, FH_CSRC,   /* 0..9 */
        FH_RBBAD, FH_VBAD, FH_PASS, FH_PASSYB, FH_STOPC, FH_DEFER, FH_NIDX };                             /* 10..15 */
 /* export (lvtest): [0] V key calls [1] substituted [2] last Canon regs[1] [3] lever on, no table (F2: or a table of the other set) [4] lever on, 08184 not the set's
@@ -3872,7 +3871,7 @@ static void __attribute__((noinline)) fh_sed(uint32_t *regs)   /* sed_hook: 720p
     if (ch != 0x18u || regs[3] != 0x40000000u || d != FH_DESC) return;
     const uint32_t sa = regs[1] & 0x1FFFFFFFu;
     lvfix_fh[FH_SEEN]++; lvfix_fh[FH_LSRC] = regs[1]; fh_src = sa; fh_curad = sa; fh_curn = 0;   /* passive: last Canon V-table */
-    if (!lvfix_fh_on || !lvfix_hp1_on || !hp1_fhn()) return;
+    if (!lvfix_hp1_on || !hp1_fhn()) return;
     if (!fh_tab) { lvfix_fh[FH_NOTAB]++; return; }
     const uint32_t p84 = hp1_p84();
     if ((uint32_t)shamem_read(0xC0F08184u) != p84) { lvfix_fh[FH_M84]++; return; }   /* coherence 08184 == yb, otherwise Canon */
@@ -3938,7 +3937,7 @@ static void __attribute__((noinline)) fh_tick(uint32_t now)   /* ctl_task 20x/s 
 {
     const uint32_t sa = fh_src;
     if (!fh_okad(sa)) return;
-    if (!lvfix_fh_on || !lvfix_hp1_on || !hp1_fhn()) return;   /* the table is needed only in HP1 arm B with a prepro taller than 692 rows */
+    if (!lvfix_hp1_on || !hp1_fhn()) return;   /* the table is needed only in HP1 arm B with a prepro taller than 692 rows */
     if (sa != fh_csrc || !fh_tab || fh_tn[fh_bi(fh_tab)] != fh_n()) {   /* F2: rows follow the latched set */
         if (sa == fh_asrc && (int32_t)(now - fh_ta) < 1000) return;   /* failed build of the same source: retry 1x/s */
         const int r = fh_build(sa);
@@ -6902,13 +6901,12 @@ static volatile uint32_t lb_ph = 0, lb_n = 0;   /* lv_bounce phase (0 = none), n
  * object matrix + COM_ACT handlers from ROM) fails => the gate is not used (plain 100 ms). Waits only where msleep already runs
  * (lvg_bounce in rl_task / lvplay task; crop_rec cm_lv_apply_menu in shoot_task / lvplay task), never in PropMgr / GuiMainTask
  * (a Canon GUI/prop task must not block); power switch / SHUT_REQ => stop waiting at once without further reads,
- * end of LV / REC => stop waiting. Switch lvfix_zb_gate (runtime .data, DEFAULT 1: this is the shipped fix and the release
- * tests must run on it; cap 1000 ms + fallback to the old behaviour; 0 = old behaviour = arm A of the lvtest ZBS test).
+ * end of LV / REC => stop waiting. Always on (former switch lvfix_zb_gate, constant since FX884 [M ZBS ABAB, STABLE_14 gate]); cap 1000 ms
+ * + fallback to the old behaviour.
  * Counters lvfix_zb[] (lvfix_api.h ZB_*), ZB3 segment in KONFIG (lvg_konfig). Bounce phases go to the kit
  * (lvfix_zb_ph -> hooks.ev; nothing without the kit). */
 #include "lvfix_zb.h"
 volatile uint32_t lvfix_zb[ZB_N] = { 0 };   /* bounce ack/ms + gate counters (read by lvdbg, lvtest ZBS via weak) */
-volatile int __attribute__((used, section(".data"))) lvfix_zb_gate = 1;      /* ZB3 gate switch (see above); lvtest ZBS ABAB A = 0 / B = 1 */
 volatile int __attribute__((used, section(".data"))) lvfix_lvg_stress = 0;   /* ZBS test-only: 1 = the LVG_MAX_MIN cap does not apply to source TEST (set only by lvtest ZBS, 0 at the end) */
 void lvfix_zb_ph(int src, int ph)   /* export, crop_rec weak: bounce phase 0 before x5, 1 after x5 wait, 2 before x1, 3 after x1 wait => kit (nothing without the kit) */
 {
@@ -6918,7 +6916,6 @@ void lvfix_zb_ph(int src, int ph)   /* export, crop_rec weak: bounce phase 0 bef
 int lvfix_zb_wait_x1(int min_ms, int max_ms)   /* ZB3 (export, crop_rec weak): -1 = gate not used (caller waits the old way), otherwise ms waited */
 {
     lvfix_zb[ZB_GSEEN]++; lvfix_zb[ZB_GW] = 0;
-    if (!lvfix_zb_gate) { lvfix_zb[ZB_GR] = ZBG_OFF; return -1; }
     if (fx_pwr_ev || ml_shutdown_requested || !lv || RECORDING) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_AB; return -1; }
     {   const char *tn = get_current_task_name();
         if (!tn || streq(tn, "PropMgr") || streq(tn, "GuiMainTask")) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_TASK; return -1; } }   /* never block a Canon task */
@@ -7030,10 +7027,10 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     r += snprintf(b + r, n - r, " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x",
                   (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | ZB3 gate x1 (lever zb_gate %d, lvg_stress %d): calls %d used %d ok %d cap %d aborted %d addr mismatch %d (mask %x) | last %d ms result %d max %d ms | stress seen %d cancelled %d | bounce %d timeouts %d last x5 %d/%d ms x1 %d/%d ms",
-                  (int)lvfix_zb_gate, (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],
+    r += snprintf(b + r, n - r, " | ZB3 gate x1 (lvg_stress %d): calls %d used %d ok %d cap %d aborted %d addr mismatch %d (mask %x) | last %d ms result %d max %d ms | stress seen %d cancelled %d | bounce %d timeouts %d last x5 %d/%d ms x1 %d/%d ms",
+                  (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],
                   (unsigned)lvfix_zb[ZB_ADR], (int)lvfix_zb[ZB_GW], (int)lvfix_zb[ZB_GR], (int)lvfix_zb[ZB_GMAX], (int)lvfix_zb[ZB_SSEEN], (int)lvfix_zb[ZB_SSUB],
-                  (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);   /* 20 conversions = 20 arguments */
+                  (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);   /* 19 conversions = 19 arguments */
     if (r > n - 1) r = n - 1;
     return r;
 }
@@ -9959,7 +9956,7 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "bootscr", &bs_on, 1 },
     { "vl", (const volatile int *)&vl_on, 0 },
     { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
-    { "zb_gate", &lvfix_zb_gate, 0 }, { "lvg_stress", &lvfix_lvg_stress, 0 },   /* zoom bounce gate in x1 (default 1), ZBS test-only (default 0) */
+    { "lvg_stress", &lvfix_lvg_stress, 0 },   /* ZBS test-only (default 0) */
 };
  
 /* bar geometry after the first detection (end of top / start of bottom) => watch partial redraws too */
