@@ -3719,8 +3719,11 @@ static inline int cm_czf(int x5w) { return x5w == 1795 || x5w == 1905 || x5w == 
  * (SSLT/SSDEV) switch at the same init. */
 
 /* Temporary mode for the player (crop_mood_play): RAM only, the config crop.cm_mode is not changed
- * (power-off during playback => original mode after start). 0 = none, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
+ * (power-off during playback => original mode after start). 0 = none, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2, 3 = 1x3 16:9, 4 = 1x1 preset,
+ * 5 = 3x3 HFR row cm_play_h7 in Canon 720p (PS7, 04.12.2026: the 59.94 player session runs in 50p - in 59.94 LV Canon's tasks take 89-97 % CPU
+ * and the decoder starves [M FX874-FX882]; memory research_2026_12_04_prehravac_5994_preset). */
 static volatile int cm_play_ovr = 0;
+static volatile int cm_play_h7 = CM_FR_H0 + 2;   /* cm_frt row of override 5 (CM_FR_H0 + pi; default 50p) */
 /* crop_mood_play | 0x1000 = override like a MENU CHOICE (Preview, sets 1649 / 2K / 3.5K, magnifier, 3x3 bit depth from the config),
  * only for the lvtest T2 test (recording 3.3K 16:9 via the plain player override used set 1643 instead of 1649 => RD 11.5 ms,
  * compression 1 s, ASSERT). The player itself (without the bit) is unchanged. */
@@ -3937,6 +3940,10 @@ static void cm_sync(void)
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* player of a 1x3 clip = 5.7K 2.46 (6804 0x0962011B, the only FIRE player mode);
                                                  * 3 = 1x3 16:9 (4.1K clip) => ratios 3 => lvfix LCD geometry (720x399) as in the LV preview */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : cm_rt13[cm_play_g13]; set_25fps = 0; bitdepth = bitdepth_cfg; return;   /* 1 | g => readout 2.39 / 2.35 (cm_geo = ratios = g) */
+    }
+    if (cm_play_ovr == 5) {   /* PS7: player session in another 3x3 HFR row (original 720p preset cp7; the same RS7 path as a menu choice; lvfix HP1 takes the set by crop_preset_index) */
+        const cm_fr_t * r = &cm_frt[(unsigned)cm_play_h7 < (unsigned)CM_FR_N ? cm_play_h7 : CM_FR_H0 + 2];
+        crop_preset_index = cm_fr_720(r) ? r->cp7 : 0; ratios = 0; set_25fps = 0; bitdepth = 0; return;
     }
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) {   /* Canon fps != 23.976 => native (crop_rec OFF, lvfix does not start) */
         crop_preset_index = 0; ratios = 0; set_25fps = 0; bitdepth = 0;
@@ -5679,10 +5686,19 @@ static const struct crop_diag crop_diag_v1 = {
     .pblk_n = &crop_pblk_n, .pblk_rst = &crop_pblk_rst, .zi_ret = &crop_zi_ret, .mood_prev = crop_mood_prev, .mood_legacy = crop_mood_legacy,
 };
 const struct crop_diag *crop_get_diag(int ver) { return ver == CROP_DIAG_VER ? &crop_diag_v1 : 0; }
+/* Export (weak) for lvplay PS7: cp7 preset index of the 3x3 HFR row CM_FR_H0 + pi (0..3 = 45 / 48 / 50 / 59.94) when crop_mood_play(5 | pi << 16)
+ * can switch to it now (Crop mood 3x3 HFR configured, Canon 720p 50/60 movie mode, not recording), else 0. Pure check - called from the GUI hook. */
+int crop_mood_h7(int pi)
+{
+    if (!is_5D3 || (unsigned)pi >= (unsigned)(CM_FR_N - CM_FR_H0) || !is_movie_mode() || RECORDING || !cm_hfrm()) return 0;
+    const cm_fr_t * r = &cm_frt[CM_FR_H0 + pi];
+    return cm_fr_720(r) ? r->cp7 : 0;
+}
 int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
 {
     int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* 0x2000 = 3x3 with 16:9 crop */   /* 0x1000 = as a menu selection */
-    if (!is_5D3 || mode < 0 || mode > 4) return -1;   /* 3 = 1x3 16:9; 4 = 1x1 preset p11 (bits 16..23) */
+    if (!is_5D3 || mode < 0 || mode > 5) return -1;   /* 3 = 1x3 16:9; 4 = 1x1 preset p11 (bits 16..23); 5 = 3x3 HFR row CM_FR_H0 + p11 (PS7) */
+    if (mode == 5 && !crop_mood_h7(p11)) return -1;   /* only from Crop mood 3x3 HFR in Canon 720p 50/60 (RS7 restart path, never a zoom bounce) */
     if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cfg && (!cm_p11t[p11].x5w || (cm_p11t[p11].czw && !cm_p5x0_ok(p11)))))) return -1;   /* T2 (0x1000) as a menu selection; the player with X0 only for the X0 Full set the output accepts */
     if (mode == 1 && p11 > 2) return -1;   /* 1 | g << 16 only for g 0 (2.46) / 1 (2.39) / 2 (2.35) */
     const int g13 = mode == 1 ? p11 : 0;   /* every other override and the restore (0) => 2.46 */
@@ -5702,6 +5718,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* no own refresh from polling meanwhile */
         if (mode == 4) { cm_play_p11 = p11; }
+        if (mode == 5) cm_play_h7 = CM_FR_H0 + p11;
         cm_play_g13 = g13;   /* before cm_sync (ratios) */
         cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* T2 row only with the 3x3 override 0x1000 */ cm_sync(); cm_t2_mlv(cm_play_cfg);
         cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* 1x1 target => enter x5 only after the restart */
@@ -5709,6 +5726,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
     }
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
     if (mode == 4) cm_play_p11 = p11;
+    if (mode == 5) cm_play_h7 = CM_FR_H0 + p11;
     cm_play_g13 = g13;   /* before cm_sync (ratios) */
     cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* T2 row only with the 3x3 override 0x1000 */
     cm_sync(); cm_t2_mlv(cm_play_cfg);

@@ -634,6 +634,22 @@ volatile uint32_t lvplay_pl7[4];
 static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
 static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p movie mode (any LV state) */
 static int pl7_on(void) { return pl7_720() && (lvplay_pl720 & pl7_bit((uint32_t)shamem_read(0xC0F06804u))) != 0; }   /* the player plays inside this 720p LV mode */
+/* PS7 (04.12.2026, memory research_2026_12_04_prehravac_5994_preset; user: "session in another preset"): in LV 3x3 59.94 Canon's LV tasks take
+ * 89-97 % CPU and the decoder starves (0-1 frames, [M FX874-FX882]); in 50p 300 ms/s stay free and sessions play 5-13 frames/s [M FX877].
+ * Lever lvplay_ps7_on (.data, 0 = unchanged): PLAY in LV 59.94 => crop_rec override 5 | PS7_PI << 16 (RAM only, power-off => 59.94 again)
+ * switches LV to 50p by the RS7 Pause/Resume path (never a zoom bounce), the session plays there (804-row clip fits whole: HP1 50p DEV 856),
+ * the existing return (pl_xm_restore -> crop_mood_play(0)) switches back. With the lever on a session never starts in 59.94 itself.
+ * lvplay_ps7[10]: [0] switch requests [1] switch OK (6804 = 50p) [2] switch failed [3] return OK (6804 = 59.94) [4] return to another mode
+ * [5] 6804 at the session entry [6] ms of the switch [7] ms of the return [8] session start blocked in 59.94 [9] last crop_mood_play result. */
+extern int __attribute__((weak)) crop_mood_h7(int pi);
+volatile int __attribute__((used, section(".data"))) lvplay_ps7_on = 0;
+volatile uint32_t lvplay_ps7[10];
+#define PS7_PI 2                 /* cm_frt row CM_FR_H0 + 2 = 3x3 50p (crop_presets_5d3[8]) */
+#define PS7_R50 0x03DE011Bu      /* C0F06804 of 3x3 50p */
+#define PS7_R59 0x0343011Bu      /* C0F06804 of 3x3 59.94 */
+static volatile int pl_ps7_ses = 0;   /* the active mode switch is a PS7 one (the return is counted) */
+static int pl7_sw(void) { return lvplay_ps7_on && &crop_mood_h7 && pl7_720() && !pl_ext() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59 && crop_mood_h7(PS7_PI) > 0; }   /* non-blocking (GUI hook) */
+static int pl7_ok(void) { return pl7_on() || pl7_sw(); }   /* PLAY is taken in this 720p LV (in place or via PS7) */
 #define PL7_GAL_TXT "gallery: needs Movie rec. size 1920x1080"
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
 /* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
@@ -664,7 +680,7 @@ static void pl_g13_miss(const char *kde, int g, int lv)
     pl_g13_bad++;
     SP(9, kde, lv, g, pl_g13_bad, PL_G13_MAX, pl_g13_bad >= PL_G13_MAX ? " => 2.39/2.35 stays in 2.46 until off" : "");
 }
-static int pl_xm_can(int k) { return !pl7_on() && &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())
+static int pl_xm_can(int k) { return !pl7_720() && &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())
                                      || ((k & 0xFFFF) == 1 && ((k >> 16) == 1 || (k >> 16) == 2) && fire_cfg() && pl_g13_ok())); }   /* 3 = 1x3 16:9; 4 | preset << 16 = 1x1; 1 | g << 16 = 1x3 with the clip geometry */
 /* lvfix draws the LCD by the crop_rec ratio (crop_rec_ratio): 16:9 = crop 278/1360 + H 9/17, V 3/17 => 720x399; others
  * (2.46/2.39/2.35) = whole input => 714x283. EEKO takes te2 only at the LCD path init => a clip of another class = session restart
@@ -1857,8 +1873,8 @@ static int lg_720_enter(void)
 {
     char msg[64]; msg[0] = 0;
     if (!lf->nat_enter(msg, sizeof(msg))) { PL_MSG("%s", msg); return 0; }   /* lvfix: IN-A shadow (720p H range) + pyramid sets */
-    lvplay_pl7[1]++;
-    { char t[64]; snprintf(t, sizeof(t), "PL720 720p session: IN-A H %d, 6804 %x", (int)lf->nat_H(), (unsigned)shamem_read(0xC0F06804u)); pl_wlog(t); }
+    lvplay_pl7[1]++; lvplay_ps7[5] = (uint32_t)shamem_read(0xC0F06804u);   /* PS7: mode the session really plays in */
+    { char t[80]; snprintf(t, sizeof(t), "PL720 720p session: IN-A H %d, 6804 %x, PS7 lever %d", (int)lf->nat_H(), (unsigned)lvplay_ps7[5], (int)lvplay_ps7_on); pl_wlog(t); }
     return 1;
 }
 static int lg_720_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) && (!pl_inf.rw || pl_inf.rw == 2080u); }   /* x1 RAW (1x1 clips have RAW >= 3000 px) */
@@ -2789,8 +2805,18 @@ static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl
     const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
         if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW OFF before switch to 1x1"); } }
+    const uint32_t tps7 = (uint32_t)get_ms_clock();
     int r = pl_lv_goto(w | ((w == 2 && pl_xm_169) ? 0x2000 : 0), &tp, &hz);
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* power switch during the switch => no RAW ON, display_on, FIO */
+    if ((w & 0xFF) == 5 || (!w && pl_ps7_ses)) {   /* PS7: result of the switch 59.94 -> 50p / of the return */
+        const uint32_t v = (uint32_t)shamem_read(0xC0F06804u), ms = (uint32_t)get_ms_clock() - tps7; char t[80];
+        lvplay_ps7[9] = (uint32_t)r;
+        if (w) { const int ok = r >= 0 && v == PS7_R50; lvplay_ps7[ok ? 1 : 2]++; lvplay_ps7[6] = ms; pl_ps7_ses = ok;
+                 if (!ok) { r = -1; crop_mood_play(0); }   /* override back (no session in a half-switched mode; the start check refuses 59.94) */
+                 snprintf(t, sizeof(t), "PS7 59.94 -> 50p: r %d, 6804 %x, %d ms => %s", (int)r, (unsigned)v, (int)ms, ok ? "OK" : "FAILED"); }
+        else { const int ok = v == PS7_R59; lvplay_ps7[ok ? 3 : 4]++; lvplay_ps7[7] = ms; pl_ps7_ses = 0;
+               snprintf(t, sizeof(t), "PS7 return 50p -> 59.94: r %d, 6804 %x, %d ms => %s", (int)r, (unsigned)v, (int)ms, ok ? "OK" : "OTHER MODE"); }
+        pl_wlog(t); }
     if (!w && pl_lg_fast == 1 && pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* RAW right away in the target x5, not after the logs */
     if (to11 && (roff || pl_raw_carry)) { pl_raw(1); pl_raw_carry = 0; pl_p5_ron++; pl_wlog(r >= 0 ? "P5 RAW ON in target 1x1" : "P5 RAW ON (switch failed)"); }   /* a1 needs live RAW */
     uint32_t full, rows, armed; lf->fire_stats(&full, &rows, &armed);
@@ -2855,7 +2881,7 @@ static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with
      * preset; a 5.8K / 5.7K 1.53 clip => 3x3 + message) and at the end the crop_mood_play query returns cm_ogc (back to
      * 5.8K). So, as above, only take the key - no request or switch here (GUI hook, must not block). */
     if (!pl7_720() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
-    if (pl7_on()) {   /* PL720: play inside the running 720p LV; HDMI 1080 only with lvfix HD7 (the decoded frame takes the LV path develop -> canvas -> te2 (2,0)) */
+    if (pl7_ok()) {   /* PL720: play inside the running 720p LV (PS7: after the switch 59.94 -> 50p); HDMI 1080 only with lvfix HD7 (the decoded frame takes the LV path develop -> canvas -> te2 (2,0)) */
         const char *w7 = (pl_ext() && !pl7_hdmi()) ? "HDMI: 720p player is LCD only" : !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                          gui_menu_shown() ? "menu open" : 0;   /* pl7_on() = a known 720p mode with its bit */
         if (w7) snprintf(pl_why, sizeof(pl_why), "%s [720p 6804 %x d%d]", w7, (unsigned)r6804, (int)lv_dispsize); else pl_why[0] = 0;
@@ -2977,6 +3003,15 @@ static void pl_step(uint32_t now)
         pl_g13_req = -1;     /* key check at session start only after a switch from THIS decision */
         if (pl_req_key || !ser_nmlv) { pl_rescan(); if (pl_req_key) pl_menu_sel = 0; }
         if (!ser_nmlv && !pl_xm_active) { ok_since = 0; pe1_cancel(now); return; }   /* before the mode switch (no mode switch for an empty card, also for the gallery from the menu) */
+        if (pl7_sw()) {   /* PS7: LV 59.94 => the session plays in 50p (whatever the clip; a clip 720p cannot play gets the PL720 message there) */
+            pl_xm_169 = 0; pw_cov = 0;
+            { char s[24]; snprintf(s, sizeof(s), "%s", xs_on && xs_sub[0] ? xs_sub : "Opening player"); xs_start(s); }
+            pl_req_key = 0; pl_g13_req = -1;
+            pl_xm_want = 5 | (PS7_PI << 16); pl_xm_state = 1; ok_since = 0; lvplay_ps7[0]++;
+            pl_wlog("PS7 59.94 -> 50p: switch request");
+            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {
+                pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("cannot start player tasks - restart camera"); }
+            return; }
         int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* wt = target (crop_mood_play code); c169x = from the crop to native 3:2 (gallery / 3:2 clip),
                                                                  * to169 = 3x3 16:9 clip => 3x3 with crop (band outside the clip black, not stale VRAM - measured) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
@@ -3032,6 +3067,10 @@ static void pl_step(uint32_t now)
     if (!ser_nmlv && !pl_xm_active) {   /* empty card -> do not start the session (if the player already switched the mode, take the normal path and show the message in the session) */
         ok_since = 0; pe1_cancel(now); return;   /* fallback when the mode-switch block above did not run (other LV state) */
     }
+    if (lvplay_ps7_on && pl7_720() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59) {   /* PS7 invariant: no session in LV 59.94 (switch failed / refused) */
+        pl_req = 0; pl_xm_state = 0; ok_since = 0; lvplay_ps7[8]++; pl_wlog("PS7 session start in 59.94 refused");
+        if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1);
+        PL_MSG("59.94: cannot switch to 50p for playback"); return; }
     int pl_req_key_was = pl_req_key; if (pl_req_key) pl_menu_sel = 0;
     pl_gal_selm = 0; pl_del_all = 0; pl_mk_clear();
     {   const int x5 = pl_x5_live();   /* 1x1 Full preview -> lg_x5; reserve a1 BEFORE pl_on (otherwise ps.on stops it, reason 32) */
@@ -3713,7 +3752,7 @@ static void tmenu_clip_sel(int delta)
 static void tmenu_gallery(void)
 {
     if (pl_on || !lf) return;
-    if (pl7_on()) { lvplay_pl7[3]++; snprintf(pl_stat, sizeof(pl_stat), "%s", PL7_GAL_TXT); return; }   /* PL720 */
+    if (pl7_720()) { lvplay_pl7[3]++; snprintf(pl_stat, sizeof(pl_stat), "%s", PL7_GAL_TXT); return; }   /* PL720 (any Canon 720p mode) */
     if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(gal_full ? 2 : 1)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
     pl_gal_start = 1; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
@@ -3722,7 +3761,7 @@ static void tmenu_play(void)
 {
     if (pl_on) { pl_quit = 1; return; }
     if (!lf) return;
-    if (!fire_on() && !pl7_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_stat, sizeof(pl_stat), "needs 1x3 or 1080p LiveView"); return; }   /* + PL720 */
+    if (!fire_on() && !pl7_ok() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_stat, sizeof(pl_stat), "needs 1x3 or 1080p LiveView"); return; }   /* + PL720 / PS7 */
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
@@ -3751,7 +3790,7 @@ static int tapi_clip(int i, struct lvplay_tclip *c)   /* header read like the mo
 static int tapi_play(int i)   /* = play from the menu with the given clip */
 {
     if (!lf || pl_on || pl_req || i < 0 || i >= ser_nmlv) { snprintf(pl_why, sizeof(pl_why), "test: busy or bad clip %d/%d", i, ser_nmlv); return 0; }
-    if (!fire_on() && !pl7_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_why, sizeof(pl_why), "needs 1x3 or 1080p LiveView"); return 0; }   /* + PL720 */
+    if (!fire_on() && !pl7_ok() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_why, sizeof(pl_why), "needs 1x3 or 1080p LiveView"); return 0; }   /* + PL720 / PS7 */
     pl_menu_sel = i; pl_gal_start = 0; pl_req_key = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting (test)...");
     return 1;
 }
