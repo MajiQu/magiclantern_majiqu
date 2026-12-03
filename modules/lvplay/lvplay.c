@@ -235,7 +235,13 @@ static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* the real-time clock s
  * "Opening player" cover never lifted. Lever lvplay_px_on (.data, 0 = unchanged): only in such a session the session task (decoder) and both
  * readers get priority PX_PRI (above AeWb = live-sensor auto exposure, useless during playback; below Evf / Epp / DisplayMgr that show the frame),
  * the decoder sleeps PX_GAP_MS after every decode (time for the GUI / keys) and reveals the picture itself after 2 shown frames (rl_task starves).
- * lvplay_px[4]: [0] PX sessions [1] reveals by the session task [2] decodes in PX sessions [3] pacing sleeps. */
+ * FX882 v2: [M FX881] creating the session task at 0x12 = ERR80 right after "TIME mem" - the session preparation (memset of the ~26 MB ring, then
+ * mode / clip load) ran at 0x12 without a pause and starved every Canon task below it for > 1 s. Now the session task stays at 0x1E for the
+ * preparation and only the playback loop (pl_dec_loop) runs at PX_PRI via the DryOS kernel ChangeTaskPriority (RAM 0x23F8 = ROM 0xFF9F2BB8,
+ * found from the ROM shell command "prio <task ID> <priority>" FF31F160 -> bl 0x23F8; returns 0 / -1; checks the priority range, writes
+ * task+0x46 and reschedules with IRQs off); called only after the expected first two instructions are verified. Readers exist only while
+ * streaming => created at PX_PRI directly.
+ * lvplay_px[4]: [0] PX sessions with the priority raised [1] reveals by the session task [2] decodes in PX sessions [3] pacing sleeps. */
 volatile int __attribute__((used, section(".data"))) lvplay_px_on = 0;
 volatile uint32_t lvplay_px[4];
 #define PX_PRI 0x12
@@ -243,6 +249,11 @@ volatile uint32_t lvplay_px[4];
 static volatile int px_ses = 0;   /* this session runs with PX59 */
 static volatile uint32_t pl_rv_guard = 0;
 static int pl_reveal_now(void);   /* defined at pl_draw (shared by rl_task and the PX59 session task) */
+static int px_prio(int prio)   /* PX59 v2: DryOS ChangeTaskPriority(current task, prio) at RAM 0x23F8, only with the expected code there; 1 = done */
+{
+    if (MEM(0x23F8u) != 0xE92D4070u || MEM(0x23FCu) != 0xE59F6150u || !current_task) return 0;   /* push {r4,r5,r6,lr}; ldr r6,[pc,#0x150] */
+    return ((int (*)(int, int))0x23F8u)((int)current_task->taskId, prio) == 0;
+}
 static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* trash = delete clip (No/Yes), trash twice = exit */
 static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static volatile uint32_t pl_gal_mver = 0;
 /* While deleting (pl_del_n > 0, k-th of n) the gallery shows "Deleting k/n" with animated dots the whole time instead of
@@ -2108,6 +2119,8 @@ static void __attribute__((noinline)) pl9_tick(uint32_t tn)
  * (pl_step). */
 static void pl_dec_loop(void)
 {
+    const int pxr = px_ses && px_prio(PX_PRI);   /* PX59 v2: raise only for the playback loop (the preparation stayed at 0x1E) */
+    if (pxr) lvplay_px[0]++;
     pr_run = 1;
     uint32_t slot = pl_nring > 1u ? 1u : 0u, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;   /* 5.8K: 1 slot (the compact buffer is displayed, not the slot) */
     for (;;) {
@@ -2248,6 +2261,7 @@ static void pl_dec_loop(void)
             msleep(PX_GAP_MS); lvplay_px[3]++;
         }
     }
+    if (pxr && !pl_pwr_ev) px_prio(0x1e);   /* back to the normal session priority (after the power switch nothing - the task ends anyway) */
     pr_run = 0;
 }
 /* -- session: memory, 1st clip, (once per boot) reference decode in paused LV + placement check, stream, cleanup -- */
@@ -3059,8 +3073,7 @@ static void pl_step(uint32_t now)
     pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : lg == &lg_720 ? "START 720p (PL720)" : pl_nat ? "START nat 1080p" : pl_gal_start ? "START gallery" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     px_ses = lvplay_px_on == 1 && lg == &lg_720 && (uint32_t)shamem_read(0xC0F06804u) == 0x0343011Bu;   /* PX59: Canon 720p 3x3 59.94 session only */
-    if (px_ses) lvplay_px[0]++;
-    if ((uint32_t)task_create("lvplay", px_ses ? PX_PRI : 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop (PX59: PX_PRI) */
+    if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop (PX59 v2 raises it only in pl_dec_loop) */
         /* task table full -> the session did not start; restore the state like a cancel before start (as above: pl_xm_restore / xs_stop) */
         pl_on = 0; pl_tfail++;
         if (lg->kind == LVM_X5) lf->x5_attach(0);   /* release the a1 reservation (x5_attach(2) above) */
