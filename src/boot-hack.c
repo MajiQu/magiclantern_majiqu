@@ -491,7 +491,7 @@ static void led_fade(int arg1, void * on)
  * stale VIN of row (2,4) => HP1 LCD stalls). This init task polls every 10 ms from the boot screen on: as soon as the EEKO image
  * is loaded (all 7 pools == table) it copies the table through the uncached alias and points the pools at the copy.
  * lvfix adopts it (kib_r1_st == 2: double write into kib_r1_copy); any other state => lvfix makes its own copy as before.
- * Only data writes: no hook, no task, no timer, no EEKO code change; stop conditions at kib_gpw below.
+ * Only data writes: no hook, no task, no timer, no EEKO code change; stop conditions below (kib_pwr_off).
  * The copy is in the core .bss (5D3: Canon's heap starts at _bss_end => 8 KB less malloc heap, AllocateMemory untouched).
  * Its physical address (~0x000F6000) is below the 1 MB margin of lvfix r1_set, which was a margin for the unverified EEKO TCM
  * size: the ATCM code is 0x6B8C B and the ARM TCM windows are 32 KB apart => 0x80000 is still 8x above any plausible TCM;
@@ -519,7 +519,6 @@ volatile uint32_t kib_r1_tt = 0;   /* ms at the start of my_big_init_task */
  * compares the RAM table with the copy word by word (any difference => pools back to the original, st 7 => lvfix makes its own copy). */
 #define KIB_TE2_ROM (0xFF8CE640u + (KIB_TE2 - 0x01E00000u))   /* te2 inside the ROM image of eeko_main */
 volatile uint32_t kib_r1_prep_ok = 0, kib_r1_pa = 0, kib_r1_dsp = 0, kib_r1_dpre = 0, kib_r1_src = 0, kib_r1_ver = 0, kib_r1_vd = 0;
-volatile uint32_t kib_gpw[4] = { 0 }, kib_gpw_n = 0;   /* GUI 95/91/89 seen by ml_gui_main_task (gui.c): param << 24 | ms; log only */
 /* The poll stops at lvfix's power flag (kib_pwr_off, from the lvfix load on), at ml_shutdown_requested or after 8 s. Before lvfix
  * is loaded (~1.2-2.5 s) the core cannot tell the power switch: GUI 95/91/89 also arrive at start-up (FX806). In that window the
  * core boot screen loop runs anyway; the poll only reads 7 words every 10 ms (no card, no HW, no hook). */

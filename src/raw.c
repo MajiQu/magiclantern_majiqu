@@ -679,23 +679,6 @@ static void raw_lv_free_buffer()
  * [1] successes, [2] raw_lv_buffer changes, [3] ms of the last change, [4] new address, [5] CBR_RAW_INFO_UPDATE */
 volatile uint32_t kib_hg[6];
 
-/* RD2 (FX817): why raw_update_params_work failed - passive, for the kit (720p HFR: "Raw detect error" at REC start since FX801).
- * kib_rdf: [0] reason (1 LV raw disabled, 2 LV raw invalid = next_retry_lv, 3 10x zoom, 4 buffer null, 5 resolution error,
- * 6 too small, 7 dimensions changed, 8 black check), [1]/[2] raw width/height (0 = not known yet), [3] next_retry_lv - now (ms),
- * [4] lv_dispsize, [5..7] detail (7: old width, old height, frame us; 8: segment * 10 + 1 mean / 2 stdev, local, reference);
- * kib_rdh[reason] = number of failures */
-volatile uint32_t kib_rdf[8];
-volatile uint32_t kib_rdh[10];
-static int kib_bk[3];   /* last black_level_check_left failure (segment code, local, reference) */
-static void kib_rd_fail(int why, int w, int h, int d5, int d6, int d7)
-{
-    kib_rdf[0] = why; kib_rdf[1] = w; kib_rdf[2] = h;
-    kib_rdf[3] = (uint32_t)(next_retry_lv - (int)get_ms_clock());
-    kib_rdf[4] = (uint32_t)lv_dispsize;
-    kib_rdf[5] = d5; kib_rdf[6] = d6; kib_rdf[7] = d7;
-    kib_rdh[why]++;
-}
-
 static void raw_lv_realloc_buffer()
 {
     int width, height;
@@ -798,7 +781,6 @@ int raw_update_params_work()
         if (!raw_lv_is_enabled())
         {
             dbg_printf("LV raw disabled\n");
-            kib_rd_fail(1, 0, 0, 0, 0, 0);
             return 0;
         }
 
@@ -806,7 +788,6 @@ int raw_update_params_work()
         {
             /* LiveView raw data is invalid, wait a bit and request a retry */
             dbg_printf("LV raw invalid\n");
-            kib_rd_fail(2, 0, 0, 0, 0, 0);
             return 0;
         }
 
@@ -814,7 +795,6 @@ int raw_update_params_work()
         if (lv_dispsize == 10)
         {
             dbg_printf("LV raw has trouble with 10x zoom\n");
-            kib_rd_fail(3, 0, 0, 0, 0, 0);
             return 0;
         }
         #endif
@@ -832,14 +812,12 @@ int raw_update_params_work()
         if (!raw_info.buffer)
         {
             dbg_printf("LV raw buffer null\n");
-            kib_rd_fail(4, 0, 0, 0, 0, 0);
             return 0;
         }
         
         if (!raw_lv_get_resolution(&width, &height))
         {
             dbg_printf("LV RAW size error\n");
-            kib_rd_fail(5, 0, 0, 0, 0, 0);
             return 0;
         }
         
@@ -848,7 +826,6 @@ int raw_update_params_work()
         if (width < 320 || height < 160)
         {
             dbg_printf("LV RAW size too small\n");
-            kib_rd_fail(6, width, height, 0, 0, 0);
             return 0;
         }
 
@@ -1108,7 +1085,6 @@ int raw_update_params_work()
             /* next valid call can be after two frames (until then, return failure) */
             int frame_duration = 1000000 / fps_get_current_x1000();
             raw_set_dirty_with_timeout(frame_duration * 2);
-            const int kib_ow = raw_info.width, kib_oh = raw_info.height;   /* RD2 */
             
             raw_info.width = width;
             raw_info.height = height;
@@ -1117,7 +1093,6 @@ int raw_update_params_work()
             raw_info.black_level = 0;
             
             dbg_printf("LV raw dimensions changed\n");
-            kib_rd_fail(7, width, height, kib_ow, kib_oh, frame_duration);
             return 0;
         }
     }
@@ -1196,7 +1171,6 @@ int raw_update_params_work()
             }
         }
 
-        kib_rd_fail(8, width, height, kib_bk[0], kib_bk[1], kib_bk[2]);
         dbg_printf("Black check error\n");
         return 0;
     }
@@ -1738,7 +1712,6 @@ static int black_level_check_left(int ref_mean, int ref_stdev_x100, int y1, int 
         if (ABS(local_mean - ref_mean) > 2 * ref_stdev_x100/100)
         {
             printf("Black %d/%d: mean too different (%d, ref %d"SYM_PLUSMINUS"%s%d.%02d)\n", i+1, N, local_mean, ref_mean, FMT_FIXEDPOINT2(ref_stdev_x100));
-            kib_bk[0] = (i+1) * 10 + 1; kib_bk[1] = local_mean; kib_bk[2] = ref_mean;   /* RD2 */
             return 0;
         }
 
@@ -1746,7 +1719,6 @@ static int black_level_check_left(int ref_mean, int ref_stdev_x100, int y1, int 
         if (local_stdev_x100 > ref_stdev_x100 * 3)
         {
             printf("Black %d/%d: stdev too large (%d/100, ref %d/100)\n", i+1, N, local_stdev_x100, ref_stdev_x100);
-            kib_bk[0] = (i+1) * 10 + 2; kib_bk[1] = local_stdev_x100; kib_bk[2] = ref_stdev_x100;   /* RD2 */
             return 0;
         }
         
