@@ -623,7 +623,7 @@ static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in L
  * (3x3 45 1/1, 50 4/4 [M lvtest part 24 FX838-FX869]); 48 and 59.94 never played in a healthy LV (refused by the lvfix gate removed in FX871;
  * the only 59.94 session, FX838, hung inside an HP1 B stall) and native 720p never played => they follow once lvtest part 24 plays them
  * (the test arms LVPLAY_PL7_ALL and restores the value). */
-volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86 - decode 10.6-10.7/s, slow 23.9-24.1, toggle freeze <= 183 ms) */
+volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86); FX881: + 48p (user 03.12.; [M] plays 5/5 FX873-FX877, decode 9.6-10.7/s) */
 volatile uint32_t lvplay_pl7[4];
 static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
 static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p movie mode (any LV state) */
