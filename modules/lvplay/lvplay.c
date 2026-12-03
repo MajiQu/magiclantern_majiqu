@@ -2066,13 +2066,11 @@ static volatile uint32_t pl_tick_ph = 0;   /* phase of pl_tick (rl_task): 1 guar
 /* RLY1 (03.12.2026, FX873 EXPERIMENT; memory research_2026_12_03_sd_watchdog_prehravac): during a stream lvfix rl_task (0x1F, runs pl_tick) gets no CPU for 0.75-4.5 s
  * [M FX871 indirect: lvtest tick late, reveal 0.8-1.4 s, 59.94 6.6 s] - the session tasks (0x1E, decoder always behind the clock) eat what Canon leaves (TK2 47-51 ms/s
  * free after REC). Card safety does not depend on it (sd_watchdog is off in a session on purpose, the reader unlocks the SD itself; power switch / APO synchronous),
- * but the reveal, OSD, the SHUT_REQ fallback and the lvtest tick do. Lever lvplay_rly_on (.data, 0 = unchanged): when pl_tick has not run for RLY_MS, the decode
- * loop yields msleep(10), at most RLY_CAP times in a row (then only after the next pl_tick). Nothing after the power switch / stop. Passive export always:
- * lvplay_rly[7]: [0] pl_tick runs during the stream [1] stream ms [2] max gap ms [3] phase rl << 4 | pl at the max [4] yields [5] cap hits [6] reveal ms after stream on. */
-volatile int __attribute__((used, section(".data"))) lvplay_rly_on = 0;
+ * but the reveal, OSD, the SHUT_REQ fallback and the lvtest tick do. The yield lever lvplay_rly_on (decode loop msleep(10) when pl_tick has not run for 200 ms)
+ * was SET ASIDE in FX874 ([M FX873 50p ABAB]: decodes -40 %, max gap still 540 / 699 ms with the cap hit; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md,
+ * patch archiv_kodu/2026_12_03_fx874/odlozeno). Passive export always (diagnostics of the starvation, read by lvtest):
+ * lvplay_rly[7]: [0] pl_tick runs during the stream [1] stream ms [2] max gap ms [3] phase rl << 4 | pl at the max [4] [5] 0 (were yields / cap hits) [6] reveal ms after stream on. */
 volatile uint32_t lvplay_rly[7];
-#define RLY_MS  200u
-#define RLY_CAP 8u
 static volatile uint32_t pl_tick_t = 0;   /* end of the last pl_tick (ms | 1), written by rl_task */
 static void __attribute__((noinline)) rly_tick(uint32_t tn)   /* session task, next to pl9_tick: passive gap of pl_tick during the stream */
 {
@@ -2188,12 +2186,6 @@ static void pl_dec_loop(void)
         pl_flush_stale(g);
         fbg_tick();
         if (pl_pause && !pl_need1) { dc_wait++; msleep(10); continue; }
-        {   static uint32_t ry = 0, rb = 0;   /* RLY1: yield to rl_task when pl_tick has not run for RLY_MS (lever lvplay_rly_on) */
-            const uint32_t tn2 = (uint32_t)get_ms_clock(), b = (int32_t)(pl_tick_t - pl_t_start) > 0 ? pl_tick_t : pl_t_start;
-            if (rb != b) { rb = b; ry = 0; }   /* a new episode = pl_tick ran */
-            if (lvplay_rly_on == 1 && pl_streaming && !pr_stop && !pl_pwr_ev && !pl_need1 && (int32_t)(tn2 - b) > (int32_t)RLY_MS) {
-                if (ry < RLY_CAP) { ry++; lvplay_rly[4]++; msleep(10); continue; }
-                if (ry == RLY_CAP) { ry++; lvplay_rly[5]++; } } }
         int pick = -1;
         if (pl_need1 || !pl_rt) {   /* exactly pl_want_k (seek, step, all frames) */
             if (!pl_need1) { int32_t w = (int32_t)pl_cur_k + 1; if (w >= (int32_t)pv_n) { pl_end_or_loop(); continue; } pl_want_k = w; }
