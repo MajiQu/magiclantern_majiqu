@@ -1600,12 +1600,12 @@ volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* ou
  * (The repeated pyramid after the menu is not caused by a full cache: expensive phases occur with 32 slots and without full
  * computations; the pyramid in those phases comes from player sessions.) */
 volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac_mlong = 0, crop_ac_fl = 0;
-/* LRU (03.12.2026, FX876 EXPERIMENT; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX875.md): the cache never evicted - after a flush (LV restart,
+/* LRU (03.12.2026, FX876 experiment => FX877 constant; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX875.md + VYSLEDEK_FX876.md): the cache never evicted - after a flush (LV restart,
  * preset switch: gap > 300 ms) the LV start-up lists (35-57 new keys) filled all 32 slots and the steady lists (~12 keys) then missed for good:
  * [M FX875, 720p HFR] windows with 15-34 % full computations had 91-97 % of them "full cache" and 0 flushes => START +100..+250 us, PL1 690-900.
- * Lever crop_ac_lru (.data, 0 = unchanged): outside REC a miss with a full cache replaces the least recently used slot (stamp per hit / store);
- * crop_ac_evict counts the replacements. During REC nothing changes (cap 16, cleared at every REC start). */
-volatile int __attribute__((used, section(".data"))) crop_ac_lru = 0;
+ * CONSTANT since FX877: outside REC a miss with a full cache replaces the least recently used slot (stamp per hit / store); crop_ac_evict counts the
+ * replacements. [M FX876 ABAB 59.94 + 48]: steady full computations 22-28 % -> 0 %, STOP->START -130..-175 us, 48 PL1 838-867 -> 987-995, only 5-7 evictions
+ * per LV restart, 0 mismatches. During REC nothing changes (cap 16, cleared at every REC start). Return: tag fx876 (lever crop_ac_lru). */
 volatile uint32_t crop_ac_evict = 0;
 static uint32_t ac_use[AC_N], ac_tick = 0;   /* LRU stamps (outside REC) */
 #define ac_live crop_aclive
@@ -1660,7 +1660,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) d = 1; if (d) ac_mism++; }
             if (m == n) {
                 if (k < 0 && ac_used < cap) k = (int)ac_used++;
-                else if (k < 0 && !RECORDING && crop_ac_lru == 1 && ac_used) {   /* LRU: replace the least recently used slot */
+                else if (k < 0 && !RECORDING && ac_used) {   /* LRU: replace the least recently used slot */
                     uint32_t bi = 0; for (uint32_t i = 1; i < ac_used; i++) if (ac_tick - ac_use[i] > ac_tick - ac_use[bi]) bi = i;
                     k = (int)bi; crop_ac_evict++; }
                 if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; if (!RECORDING) ac_use[k] = ++ac_tick; }
