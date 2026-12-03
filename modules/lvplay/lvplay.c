@@ -346,6 +346,12 @@ static int pl_slow = 0;
  * the current frame = 290-480 ms without a new frame on every toggle [M FX871 decode timeline 45 / 48 / 50p; otherwise max 110-184 ms]. The control loop now
  * rebases the clock in place (same task as every other rebase); the buffers read ahead stay. 1 = slow motion, 2 = real time, 0 = nothing pending. */
 static volatile int pl_slow_req = 0;
+/* SLOW3 (04.12.2026): real time reads up to ~250 ms of clip ahead of the clock (readers: lead rd_avg + 70 ms, cap 250 ms) and skips frames; slow motion
+ * restarted the clock at the SHOWN frame => the nearest buffered frame was 6-15 frames ahead = 0.26-0.62 s without a new frame at 24 fps [M FX883:
+ * 259 / 317 / 622 ms; 622 = 15 frames = the 250 ms cap at 59.94]. Slow motion now continues from the NEWEST frame already read ahead (a forward jump of
+ * <= 0.25 s of clip at the toggle; real time skips ~6 frames per shown frame anyway) and releases the older buffers for the readers.
+ * lvplay_slow3[3]: [0] toggles to slow motion [1] of them continued from a buffered frame [2] frames skipped at the last one. */
+volatile uint32_t lvplay_slow3[3];
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0;
 static volatile int32_t pl_seek_k = -1;
 static volatile uint32_t pl_gen = 1, pl_t_base = 0, pl_fr_base = 0, pl_cur_k = 0, pl_cur_fr = 0, pl_eof = 0, pl_skip = 0, pl_t_start = 0, pl_key_t = 0, pl_clear = 0;
@@ -636,19 +642,19 @@ static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode();
 static int pl7_on(void) { return pl7_720() && (lvplay_pl720 & pl7_bit((uint32_t)shamem_read(0xC0F06804u))) != 0; }   /* the player plays inside this 720p LV mode */
 /* PS7 (04.12.2026, memory research_2026_12_04_prehravac_5994_preset; user: "session in another preset"): in LV 3x3 59.94 Canon's LV tasks take
  * 89-97 % CPU and the decoder starves (0-1 frames, [M FX874-FX882]); in 50p 300 ms/s stay free and sessions play 5-13 frames/s [M FX877].
- * Lever lvplay_ps7_on (.data, 0 = unchanged): PLAY in LV 59.94 => crop_rec override 5 | PS7_PI << 16 (RAM only, power-off => 59.94 again)
- * switches LV to 50p by the RS7 Pause/Resume path (never a zoom bounce), the session plays there (804-row clip fits whole: HP1 50p DEV 856),
- * the existing return (pl_xm_restore -> crop_mood_play(0)) switches back. With the lever on a session never starts in 59.94 itself.
+ * PLAY in LV 59.94 (LCD) => crop_rec override 5 | PS7_PI << 16 (RAM only, power-off => 59.94 again) switches LV to 50p by the RS7 Pause/Resume
+ * path (never a zoom bounce), the session plays there (804-row clip fits whole: HP1 50p DEV 856), the existing return (pl_xm_restore ->
+ * crop_mood_play(0)) switches back; a session never starts in LV 59.94 itself. Constant since FX884 [M FX883 2/2: 8.5 / 9.7 decodes/s, switch
+ * 1.67 s, return 1.4 s, HP1 59.94 init and REC after the return OK]. HDMI: not used (the 720p player on HDMI needs lvfix HD7) => Canon viewer.
  * lvplay_ps7[10]: [0] switch requests [1] switch OK (6804 = 50p) [2] switch failed [3] return OK (6804 = 59.94) [4] return to another mode
  * [5] 6804 at the session entry [6] ms of the switch [7] ms of the return [8] session start blocked in 59.94 [9] last crop_mood_play result. */
 extern int __attribute__((weak)) crop_mood_h7(int pi);
-volatile int __attribute__((used, section(".data"))) lvplay_ps7_on = 0;
 volatile uint32_t lvplay_ps7[10];
 #define PS7_PI 2                 /* cm_frt row CM_FR_H0 + 2 = 3x3 50p (crop_presets_5d3[8]) */
 #define PS7_R50 0x03DE011Bu      /* C0F06804 of 3x3 50p */
 #define PS7_R59 0x0343011Bu      /* C0F06804 of 3x3 59.94 */
 static volatile int pl_ps7_ses = 0;   /* the active mode switch is a PS7 one (the return is counted) */
-static int pl7_sw(void) { return lvplay_ps7_on && &crop_mood_h7 && pl7_720() && !pl_ext() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59 && crop_mood_h7(PS7_PI) > 0; }   /* non-blocking (GUI hook) */
+static int pl7_sw(void) { return &crop_mood_h7 && pl7_720() && !pl_ext() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59 && crop_mood_h7(PS7_PI) > 0; }   /* non-blocking (GUI hook) */
 static int pl7_ok(void) { return pl7_on() || pl7_sw(); }   /* PLAY is taken in this 720p LV (in place or via PS7) */
 #define PL7_GAL_TXT "gallery: needs Movie rec. size 1920x1080"
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
@@ -1874,7 +1880,7 @@ static int lg_720_enter(void)
     char msg[64]; msg[0] = 0;
     if (!lf->nat_enter(msg, sizeof(msg))) { PL_MSG("%s", msg); return 0; }   /* lvfix: IN-A shadow (720p H range) + pyramid sets */
     lvplay_pl7[1]++; lvplay_ps7[5] = (uint32_t)shamem_read(0xC0F06804u);   /* PS7: mode the session really plays in */
-    { char t[80]; snprintf(t, sizeof(t), "PL720 720p session: IN-A H %d, 6804 %x, PS7 lever %d", (int)lf->nat_H(), (unsigned)lvplay_ps7[5], (int)lvplay_ps7_on); pl_wlog(t); }
+    { char t[80]; snprintf(t, sizeof(t), "PL720 720p session: IN-A H %d, 6804 %x, PS7 switches %d", (int)lf->nat_H(), (unsigned)lvplay_ps7[5], (int)lvplay_ps7[1]); pl_wlog(t); }
     return 1;
 }
 static int lg_720_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) && (!pl_inf.rw || pl_inf.rw == 2080u); }   /* x1 RAW (1x1 clips have RAW >= 3000 px) */
@@ -2197,7 +2203,12 @@ static void pl_dec_loop(void)
             }
         }
         if (pl_slow_req) { const int on = pl_slow_req == 1; pl_slow_req = 0;   /* SLOW2: rebase the clock from the shown frame, no seek */
-            if (!pl_slow != !on) { pl_slow = on; pl_fr_base = pl_cur_fr; pl_t_base = (uint32_t)get_ms_clock(); } }
+            if (!pl_slow != !on) { pl_slow = on; pl_fr_base = pl_cur_fr; pl_t_base = (uint32_t)get_ms_clock();
+                if (on) {   /* SLOW3: continue from the newest frame read ahead, older ready buffers back to the readers (same task as the decoder) */
+                    int nb = -1; const uint32_t g = pl_gen; lvplay_slow3[0]++;
+                    for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bg[b] == g && pl_bk[b] > pl_cur_k && pl_bk[b] < pv_n && (nb < 0 || pl_bk[b] > pl_bk[nb])) nb = b;
+                    if (nb >= 0) { const uint32_t kb = pl_bk[nb]; pl_fr_base = pv_fr[kb]; lvplay_slow3[1]++; lvplay_slow3[2] = kb - pl_cur_k;
+                        for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bk[b] < kb) pl_bst[b] = 0; } } } }
         if (pl_seek_k >= 0) { pl_want_k = pl_seek_k; pl_seek_k = -1; pl_fr_base = pv_fr[pl_want_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_need1 = 1; pl_gen++; }
         if (!pv_n || pl_loading) { msleep(20); continue; }
         if (pl_clk_wait) {   /* start: wait until the LV path shows the 1st frame, then run the clock from it (otherwise a ~0.5 s jump) */
@@ -3067,7 +3078,7 @@ static void pl_step(uint32_t now)
     if (!ser_nmlv && !pl_xm_active) {   /* empty card -> do not start the session (if the player already switched the mode, take the normal path and show the message in the session) */
         ok_since = 0; pe1_cancel(now); return;   /* fallback when the mode-switch block above did not run (other LV state) */
     }
-    if (lvplay_ps7_on && pl7_720() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59) {   /* PS7 invariant: no session in LV 59.94 (switch failed / refused) */
+    if (pl7_720() && !pl_ext() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59) {   /* PS7 invariant: no session in LV 59.94 on the LCD (switch failed / refused) */
         pl_req = 0; pl_xm_state = 0; ok_since = 0; lvplay_ps7[8]++; pl_wlog("PS7 session start in 59.94 refused");
         if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1);
         PL_MSG("59.94: cannot switch to 50p for playback"); return; }
