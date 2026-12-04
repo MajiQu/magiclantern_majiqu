@@ -6,6 +6,7 @@ MODULE_OBJS=lvdbg.o lvdbg_lvfix.o lvdbg_tk2.o lvdbg_zb2.o lvdbg_hf7.o lvdbg_mods
 LVDBG_BUILD := $(shell git describe --always --dirty --tags 2>/dev/null || echo dev)
 MODULE_CFLAGS += -I../lvfix -I../../src -Wno-comment   # UK8: lvfix_decl.h nese komentare lvfix 1:1
 MODULE_CFLAGS += -DLVDBG_BUILD='"$(LVDBG_BUILD)"' -DLVFIX_BUILD='"$(LVDBG_BUILD)"'   # UK8: presunuty kod lvfix pise ID lvfix (tyz git describe)
+MODULE_CFLAGS += -Werror=incompatible-pointer-types   # a stale generated lvfix_dst.h (kitgen.py gen not rerun) must fail the build (FX884: uk_cfg_tab [11] vs 10 entries => kit read past the end)
 $(shell echo '$(LVDBG_BUILD)' | cmp -s - .build_id || echo '$(LVDBG_BUILD)' > .build_id)
 
 include $(TOP_DIR)/modules/Makefile.modules
