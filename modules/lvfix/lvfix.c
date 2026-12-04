@@ -6990,6 +6990,56 @@ static void lvg_tick(uint32_t now)   /* rl_task: result of the last reinit */
     if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_fail_run = 0; lvg_log(now, src, 0, "after: FIRE OK"); }
     else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "after: FIRE BAD"); }
 }
+/* SWP1 (FX885, 04.12.2026; user: at power-off the sensor-cleaning icon is often missing, sometimes only a black screen - for a long time;
+ * memory project_cisteni_senzoru_pri_vypnuti_2026_12_04). PASSIVE: RAM reads only (no MMIO, no Canon writes, no hook, no task, no patch slot),
+ * from rl_task 1x/s; nothing after the power switch (rules 1/2: not even a read). Canon state verified in ROM 5D3 1.2.3 (04.12.):
+ *   power-off IDLEHandler ev 95 param 2 @FF35EDAC: FF1980E0 = MEM(0x26700 + 0x244) mode == 1, FF198210 = MEM(0x26700 + 0x24C) status == 0,
+ *   otherwise no cleaning; base [0xFF197EA0] = 0x26700. IsPossibleActiveSweep FF5D606C -> ASCheckOverrun FF5D5F44: struct [0xFF5D6194] = 0x36300,
+ *   [-1] 0x362FC timer state (7 = free; data image ROM 0xFFA26ABC = 7, then 4 / 3 / 10 / 60 = count limit / short s / long s / reset s).
+ *   Last cleaning record (prop 0x02070002, GUI_SetASDoneRecord FF19821C from Report_ActiveSweep_End FF5D60E0): T = MEM(0x26B00 + 0x84),
+ *   C = MEM(0x26B00 + 0x88); base [0xFF198460] = 0x26B00. Canon clock (seconds, the time base of T): FUN_00008DF0 -> FUN_00008910 reads
+ *   ((uint32_t *)MEM(0x890C))[3] - logged as a 6th RAM read only when the pointer is plausible.
+ * One BOOTFIX line for the first sample (boot) and one per change of any value, with ms since boot + RTC; events kept in RAM (32) and
+ * written when fio_ok() (not during REC / 6 s after the record key) - the time is the sample time. */
+#define SWP_N 32u
+static const uint32_t swp_adr[5] = { 0x00026944u, 0x0002694Cu, 0x000362FCu, 0x00026B84u, 0x00026B88u };   /* mode, status, overrun timer, T, C */
+static uint32_t swp_ev[SWP_N][8];   /* ms, 5 values, Canon clock, RTC ddhhmmss */
+static uint32_t swp_seen[5], swp_n = 0, swp_w = 0, swp_t1 = 0, swp_lost = 0;
+static uint32_t swp_cclk(void)   /* Canon seconds clock (time base of T), RAM read only; 0xFFFFFFFF = pointer not plausible */
+{
+    const uint32_t p = MEM(0x0000890Cu);
+    return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 0xCu) : 0xFFFFFFFFu;
+}
+static void swp_step(uint32_t now)   /* rl_task */
+{
+    if (fx_pwr_ev || ml_shutdown_requested) return;   /* rules 1/2: nothing after the power switch (not even a read) */
+    if (!swp_t1 || now - swp_t1 >= 1000u) {
+        swp_t1 = now | 1u;
+        uint32_t v[5]; int chg = !swp_n && !swp_lost;
+        for (int k = 0; k < 5; k++) { v[k] = MEM(swp_adr[k]); if (v[k] != swp_seen[k]) chg = 1; swp_seen[k] = v[k]; }
+        if (chg) {
+            if (swp_n < SWP_N) {
+                uint32_t *e = swp_ev[swp_n];
+                struct tm t; LoadCalendarFromRTC(&t);
+                e[0] = now; for (int k = 0; k < 5; k++) e[1 + k] = v[k]; e[6] = swp_cclk();
+                e[7] = (uint32_t)(t.tm_mday * 1000000 + t.tm_hour * 10000 + t.tm_min * 100 + t.tm_sec);
+                swp_n++;
+            } else swp_lost++;
+        }
+    }
+    if (swp_w < swp_n) {   /* one line per tick */
+        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");   /* fio_append: Log to card + fio_ok() */
+        if (!f) return;
+        const uint32_t *e = swp_ev[swp_w];
+        char b[320];
+        int n = snprintf(b, sizeof(b), "t=%d SWP1 %s #%d (cisteni senzoru, jen cteni RAM): rezim %d stav %d pojistka %d | posledni cisteni T %d C %d | Canon cas %d (T pred %d s) | RTC den %d %d:%02d:%02d | ztraceno %d\n",
+                               (int)e[0], swp_w ? "zmena" : "boot", (int)swp_w, (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (int)(e[6] - e[4]),
+                               (int)(e[7] / 1000000u), (int)(e[7] / 10000u % 100u), (int)(e[7] / 100u % 100u), (int)(e[7] % 100u), (int)swp_lost);   /* 15 conversions = 15 arguments */
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+        swp_w++;
+    }
+}
 static volatile uint32_t hf_kind, hf5_seen, hf5_sub, hf5_reset, hf_nsl, hf_sub, hf_bad;   /* described at hflat_sed (printed in KONFIG) */
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc); static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);   /* ADR1 (defined at the install) */
 static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFIG at start, LVR header) */
@@ -7031,6 +7081,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                   (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],
                   (unsigned)lvfix_zb[ZB_ADR], (int)lvfix_zb[ZB_GW], (int)lvfix_zb[ZB_GR], (int)lvfix_zb[ZB_GMAX], (int)lvfix_zb[ZB_SSEEN], (int)lvfix_zb[ZB_SSUB],
                   (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);   /* 19 conversions = 19 arguments */
+    if (r > n - 1) r = n - 1;
+    /* SWP1 at the end: the LVR header line (768 B) is already full, nothing earlier is displaced */
+    r += snprintf(b + r, n - r, " | SWP1 pasivni ano (cisteni senzoru, jen cteni RAM): udalosti %d zapsano %d ztraceno %d", (int)swp_n, (int)swp_w, (int)swp_lost);   /* 3 conversions = 3 arguments */
     if (r > n - 1) r = n - 1;
     return r;
 }
@@ -10396,6 +10449,7 @@ static void rl_task(void *unused)
         hm_step(now);        /* REC stall watchdog */
         rl_beat = now ? now : 1u; DIAG_EV(LVFIX_EV_HDLOG, now);   /* CL3 line (LV FREEZE) = kit */
         m0_tick(now);        /* log each new LV mode once */
+        swp_step(now);       /* SWP1: Canon sensor-cleaning state (RAM reads only), BOOTFIX on change */
         ho1_tick(now);                /* external output gate (end of REC, LV stop) + HDMI1 recon */
         DIAG_EV(LVFIX_EV_P25, now);   /* P25 (kit): passive Frame rate 25 check (1 BOOTFIX line per LV session; call placed after the hot hooks in .text) */
         DIAG_EV(LVFIX_EV_C13X, now);  /* 13X (kit): passive check of the 1x3 preview crop (1 BOOTFIX line per LV session and geometry) */

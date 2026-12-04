@@ -80,7 +80,10 @@ static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu,
 #define GM_RX 260    /* bloky 8 px klipu (1920 / 8 = 240) */
 static int gm_want = 0, gm_have = 0; static uint32_t gm_W, gm_H, gm_vh, gm_ms;
 static uint16_t gm_ly[480], gm_lx[360], gm_ry[GM_RY], gm_rx[GM_RX];
-static void gm_arm(int on) { gm_want = on ? 1 : 0; gm_have = 0; }
+/* GM1 VYPNUTO (FX885, 04.12.2026): recon hotovy FX871–FX884; gm_take bezi v uloze sezeni prehravace a blokuje dekoder 224–1384 ms [M R3],
+ * FX884 [M] v 4/7 sezenich casti 24 pauza dekodu 364–516 ms ~1 s po navratu ze zpomaleni (user videl „2x stat“) ⇒ vyp. Kod zustava (archivace pri uklidu). */
+static const int gm1_on = 0;
+static void gm_arm(int on) { gm_want = (on && gm1_on) ? 1 : 0; gm_have = 0; }
 static void gm_take(const struct lvplay_tframe *f)   /* uloha sezeni (SHOWN): ~19 tis. rozbaleni 8 px + 86 tis. bajtu LCD, jednou za krok */
 {
     struct vram_info *vi = get_yuv422_vram(); gm_want = 0;
@@ -128,6 +131,7 @@ static void gm_fit(const uint16_t *L, int nl, int li, const uint16_t *R, int nr,
 }
 static void gm_log(void)   /* A_PL7 2: radek GM1 (INFO) */
 {
+    if (!gm1_on) { t0_log("   GM1 (recon mapa galerie 720p): vypnuto (FX885: blokoval dekoder prehravace)\n"); return; }
     if (!gm_have) { t0_log("   GM1 (recon mapa galerie 720p): bez vzorku (%s)\n", hdmi_code >= 5 ? "HDMI" : "sezeni bez 4. vzorku PB2 / LCD neni 720x480 / klip mimo rozsah"); return; }
     gm_have = 0;
     uint32_t sum = 0; for (uint32_t r = 0; r < gm_H; r++) sum += gm_ry[r];
@@ -158,7 +162,7 @@ static void pb2_step(const struct lvplay_tframe *f)   /* po zobrazeni snimku: 1.
     {   uint32_t d[10] = { 0 }; if (LF) LF->dec_diag(d, 10);   /* FX67: posledni dekod = prave zobrazeny snimek */
         pb2_w0[q] = (int32_t)((d[2] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_w1[q] = (int32_t)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_wst[q] = (uint8_t)d[4];
         pb2s_wr = pb2_w1[q]; pb2s_wexp = (int32_t)((f->H - 1u) * f->pitch + f->W * 14u / 8u); }
-    if (gm_want && q >= 3u && (pls_ph < 0 || pls_ph >= 5)) gm_take(f);   /* GM1 (FX871): sezeni PL720, jednou; FX872 az po mereni rychlosti (gm_take blokoval dekod 224–1384 ms uvnitr okna [M R3]) */
+    if (gm1_on && gm_want && q >= 3u && (pls_ph < 0 || pls_ph >= 5)) gm_take(f);   /* GM1 (FX871): sezeni PL720, jednou; FX872 az po mereni rychlosti (gm_take blokoval dekod 224–1384 ms uvnitr okna [M R3]) */
     pb2s_n++; if (!pb2_rmx[q]) pb2s_rz++; if (pb2_ya[q] < 8u) pb2s_lb++;
     pb2s_ra += pb2_ra[q]; pb2s_rl += pb2_rl[q]; pb2s_ya += pb2_ya[q]; pb2s_yl += pb2_yl[q];
 }
