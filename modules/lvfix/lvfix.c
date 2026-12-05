@@ -7562,7 +7562,7 @@ static const char *const intro_names1[] = { "a1ex   g3gg0   Danne   asintes   Bi
 static const char *const intro_names2[] = { "Trammell Hudson  scrax  Miyake  pravdomil  Marsu42  Mathew Kelly  Albert Shih",
                                             "coon  jplxpto  escho  Pelican  Gr3g01  1%  nikfreak  tecgen  Arm.Indy  SztupY",
                                             "Maqs  Rafael Brune  Jarno Paananen  Vinicius Atique  GregoryO  Nicholas Sherlock",
-                                            "ArcziPL  Alessandro Profiti  Andreas Kotes  Ozcan Celik" };   /* Ozcan Celik (Crop Mor3): LJ92 Huffman table idea (Smaller files) */
+                                            "ArcziPL  Alessandro Profiti  Andreas Kotes  Ozcan" };   /* Ozcan Celik (Crop Mor3): LJ92 Huffman table idea (Smaller files); one name like the others (user 05.12.) */
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
 static volatile uint32_t intro_hd_t = 0;   /* first time the Evf path = HDMI (hp_pdm 3) */
 static volatile int ia_cand = 0, ia_on = 0, ia_key = 0, ia_drawn = 0, ia_cl = 0;   /* alternate intro page (see ia_step) */

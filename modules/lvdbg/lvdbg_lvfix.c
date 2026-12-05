@@ -390,6 +390,7 @@ static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
 static int x5h_cfg(char *b, int n);   /* X5HC: KONFIG segment (definice lvfix_m0.inc) */
 static int uk_cfg(char *b, int n);    /* UK0: KONFIG segment volby z karty + paky (definice za cbars_mode) */
 static const char *const kg_nm[KG_N] = { "create", "open", "write", "read", "remove", "mkdir", "find1", "findn", "size", "seek" };
+extern int mlvl_huff __attribute__((weak));   /* HUF1: mlv_lite Smaller files option (raw.smaller_files) */
 extern volatile uint32_t kib_bt[8] __attribute__((weak));   /* BT1: jadro boot-hack.c — casy ms kroku startu */
 extern volatile uint32_t kib_mod_place[4] __attribute__((weak));   /* PIN1: jadro mem.c mem_alloc_top_aligned (module.pin) */
 extern volatile uint32_t boot_screen_rd_n __attribute__((weak)), boot_screen_rd_pre __attribute__((weak)), boot_screen_rd_t __attribute__((weak)), boot_screen_rd_pal __attribute__((weak));   /* BS1: jadro boot_screen.c */
@@ -792,6 +793,15 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d | FPS1 radek A %d B %d HEAD3 0x%x HEAD4 0x%x\n",
                  rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk, rl_ab >> 16, rl_ab & 0xFFFF, rl_h34 >> 16, rl_h34 & 0xFFFF);
     rl_app(b, n);
+    if (&mlvl_huf[0] != 0) {   /* HUF1: Smaller files - Huffman table of the clip (mlv_lite huf_rec_start); every clip, also with the option OFF (= comparison) */
+        const volatile uint32_t *u = mlvl_huf;
+        const int avg = u[9] ? (int)(u[10] / u[9]) : 0;
+        n = snprintf(b, sizeof(b), "HUF1 klip: volba %d | startu s volbou %d | tabulka %d (0 Canon 1 klip 2 pevna) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | vzorku %d za %d us | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
+                     &mlvl_huff ? mlvl_huff : -1, (int)u[0], (int)u[1], (int)u[2], (int)(u[3] >> 8), (int)(u[3] & 0xFFu), (int)u[4], (int)u[5], (int)u[6], (int)u[7], (int)u[8],
+                     (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 16 konverzi = 16 argumentu */
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        rl_app(b, n);
+    }
     if (rl_cpi == 12 || rl_cpi == 13) {   /* OG3: klip Crop mood 5.8K / 5.7K 1.53 (nebo starych Presets 12/13) */
         n = snprintf(b, sizeof(b), "OG3 klip: rezim %d (cfg %d) | fps cil x1000 %d, B %d, hak reg %d | zaznam mlv_lite %dx%d | raw_info %dx%d roztec %d buf %x | OG2 sezeni %d, start selhal %d, stav %d (0 OFF 1 ON 2 STOP 3 FAULT)\n",
                      &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
@@ -825,15 +835,6 @@ static void rl_write(uint32_t t0)
                                                  (int)mlvl_bst[16], (int)mlvl_bst[17], mlvl_bst[18] == 0xFFFFFFFFu ? -1 : (int)mlvl_bst[18]);
             else b[n++] = '\n';
             rl_app(b, n);
-            if (&mlvl_huf[0] != 0) {   /* HUF1: Smaller files - tabulka Huffman pro klip (mlv_lite huf_rec_start); snimky i s volbou OFF = srovnani */
-                const volatile uint32_t *u = mlvl_huf;
-                const int avg = u[9] ? (int)(u[10] / u[9]) : 0;
-                n = snprintf(b, sizeof(b), "HUF1 klip: startu s volbou %d | tabulka %d (0 Canon 1 klip 2 pevna) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | vzorku %d za %d us | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
-                             (int)u[0], (int)u[1], (int)u[2], (int)(u[3] >> 8), (int)(u[3] & 0xFFu), (int)u[4], (int)u[5], (int)u[6], (int)u[7], (int)u[8],
-                             (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 15 konverzi = 15 argumentu */
-                if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-                rl_app(b, n);
-            }
             for (int k = 0; k < 2; k++) {
                 const volatile uint32_t *s = mlvl_sl[k];
                 n = snprintf(b, sizeof(b), "SLOT1 %s: total %d valid %d capture %d | i:stav(0 FREE 1 RES 2 CAP 4 FULL 5 WR)/KiB@adr>>16:", k ? "1. bez slotu" : "pred 1. snimkem", (int)s[16], (int)s[17], (int)s[18]);
