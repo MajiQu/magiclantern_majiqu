@@ -2340,6 +2340,12 @@ static void pl_session(void)
     const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* does mlv_lite still hold memory? (when it did, sources and ring came from SRM, otherwise from shoot - measured) */
     const int og = pl_og_ses; const uint32_t ral = og ? 0x3Fu : 0xFFFu;   /* 5.8K slot = a whole SRM block (41 058 304 B) => 64 B alignment instead of 4 kB */
     static uint8_t *ogc_raw[2]; ogc_raw[0] = ogc_raw[1] = 0; pl_ogc[0] = pl_ogc[1] = 0; pl_ogc_i = 0; pl_ogc_show = 0;   /* 5.8K compact buffers */
+    /* 1x3 / native session: sources of 7.25 MB first (as the 1x1 sessions) - a 14-bit 5.7K 2.46 frame of a detailed scene is 5.2-5.3 MB [M FX902 part 36:
+     * "first frame does not fit (max 4 980 736)" => gallery]; when they do not fit (memory, FIRE pools) everything is freed once and allocated again with 4.75 MB
+     * (the size used before). The PAMET line shows the size in use. */
+    int sb_big = !x5 && !og && !pl_af_ses;
+    if (sb_big) pl_sbsz = PL_SBSZ_X5;
+mem_again:
     if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* the big slot from SRM FIRST (the decoder can write to SRM, measured), then the sources from shoot */
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : og ? tmp_malloc(PL_SBSZ + 0x1000u) : malloc(PL_SBSZ + 0x1000u);
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* uncached alias => direct reads from the card */
@@ -2358,9 +2364,22 @@ static void pl_session(void)
             if (!a0) continue;
             if ((a0 < 0x0CE00000u && a0 + sz > 0x0B600000u) || (a0 < 0x11F00000u && a0 + sz > 0x10700000u)) { bad++; SP(67, (int)k, (unsigned)a0); }
         }
+        if (bad && sb_big) goto mem_small;
         if (bad) { PL_MSG("memory conflict - playback cancelled"); goto out; }
     }
-    if (!hraw || !sbraw[0] || !sbraw[1] || (pl_nsb > 2u && !sbraw[2]) || nb < NBW || (og && (!pl_ogc[0] || !pl_ogc[1])) || !gt_buf || !pv_off) { PL_MSG("not enough memory - restart camera"); goto out; }
+    if (!hraw || !sbraw[0] || !sbraw[1] || (pl_nsb > 2u && !sbraw[2]) || nb < NBW || (og && (!pl_ogc[0] || !pl_ogc[1])) || !gt_buf || !pv_off) {
+        if (sb_big) goto mem_small;
+        PL_MSG("not enough memory - restart camera"); goto out; }
+    if (0) {
+mem_small:   /* the 7.25 MB sources did not fit: free everything of this attempt (never og) and allocate again with 4.75 MB */
+        for (uint32_t k = 0; k < nb; k++) { free(raw_bufs[k]); raw_bufs[k] = 0; }
+        nb = 0;
+        for (int b = 0; b < PL_NSB; b++) if (sbraw[b]) { free(sbraw[b]); sbraw[b] = 0; }
+        if (hraw) { free(hraw); hraw = 0; }
+        if (gt_raw) { free(gt_raw); gt_raw = 0; } gt_buf = 0;
+        sb_big = 0; pl_sbsz = PL_SBSZ_13;
+        goto mem_again;
+    }
     PL_TW("mem");   /* timing mark (summary and PLWAIT log) */
     sync_caches();
     pl_hbuf = (uint8_t *)((((uint32_t)hraw + 63u) & ~63u) | 0x40000000u);

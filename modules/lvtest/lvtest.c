@@ -714,8 +714,9 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
 #define HUF_SUM 0x200
 #define HUF_ISO(r) (0x300 | (r))   /* HUF: raw ISO pro dalsi klip (lens_set_rawiso; 88 ISO 400, 112 3200, 120 6400, 128 12800, 136 25600), 0 = ISO usera zpet */
 #define HUF_SHUT(d) (0x400 | (d))   /* HUF (FX901): cas o d raw jednotek kratsi (8 = 1 EV; lens_set_rawshutter), 0 = cas usera zpet */
-#define HUF_ONM(m) (0x500 | (m))   /* HUF (FX902): Smaller files ON + rezim tabulky mlvl_huf_mode m (1 pevna, 2 podle nahranych snimku; readback), na konci rezim zpet */
-#define HUF_NS 33
+#define HUF_ONM(m) (0x500 | (m))   /* HUF (FX902): Smaller files ON + rezim tabulky mlvl_huf_mode m (1 pevna, 2 podle nahranych snimku, 3 Crop Mor3 = test; readback), na konci rezim zpet */
+#define HUF_NA 4    /* HUF (FX903): ramen na konfiguraci: A OFF, B nase pevna, C nase adaptivni, D Crop Mor3 */
+#define HUF_NS 40
 #define RF_STR 0x10000   /* XT1: A_RECFULL c | RF_STR = metrika pruhu LCD pred REC a za REC (X0) */
 #define T2_FIRST \
     { "1x1 3.3K 16:9: rezim + LV 8 s + 1. REC od zapnuti do samovolneho zastaveni (max 60 s) + kontrola", { { A_MODE, W11(0) }, { A_LVMEAS, 8 }, { A_RECFULL, 60 }, { A_CHECK, 0 } } }, \
@@ -1077,39 +1078,36 @@ static const tstep_t t2p_x5r[] = {
     T2_X5RS("2.5K 16:9", 11, 13), T2_X5RS("2.5K 2.39", 12, 14), T2_X5RS("2.5K 2.35", 13, 15),
     T2_X5RS("2K 16:9", 14, 16), T2_X5RS("2K 3:2", 18, 17),
     { "X5R: konec - souhrn X5FS, paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_X5F, X5F_SUMC }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
-/* HUF (05.12.): cast 36 „Smaller files ABAB“ — Huffman tabulka LJ92 (mlv_lite Smaller files). FX899 tabulka ze statistiky LV ❌; FX900 / FX901 PEVNA tabulka
- * [M] 12 b 0,73–0,86, 10 b 0,52–0,56, 8 b 0,53–0,55, ISO 12800 = 6400 v RAW, 0 chyb. FX902: TROJICE po 8 s A = OFF / B = ON pevna (mlvl_huf_mode 1) /
- * C = ON podle nahranych snimku (rezim 2: start pevnou, pak kazdych 16 snimku nejlepsi z Canon / pevna / klipova z histogramu nahranych snimku);
- * 14 b jen A / C (pevna 14 b neni). Konfigurace: 1x3 5.7K 2.46 12 b 2x, 10 b, 8 b, 14 b, 1x1 3.3K 16:9 12 b, 4K 2.71 12 b, 1x3 12 b ISO 6400,
- * tma (ISO 400, cas o 4 EV kratsi), 3x3 1080p 12 b a 14 b. PLAY (T4 = HW dekoder prehravace s nasi tabulkou): 12 b OFF + C, 10 / 8 / 14 b C, 3x3 12 b C
- * (radek prehrani: dek / chyb / RAW prum / lok — lok C ma sedet s OFF tehoz rezimu). Telemetrie mlvl_huf po kazde kontrole do slotu 3k / 3k+1 / 3k+2. */
+/* HUF (05.12.): cast 36 „Smaller files ABAB“ — Huffman tabulka LJ92 (mlv_lite Smaller files). FX899 tabulka ze statistiky LV ❌; FX900 / FX901 pevna [M];
+ * FX902 [M] adaptivni (rezim 2) proti pevne 8 LEPSI / 0 HORSI, pevna v detailni scene vetsi nez Canon (3.3K / 4K / ISO 6400). FX903 (user: „zakomponuj
+ * jeho hodnoty, at mame porovnani“): CTVERICE po 8 s A = OFF / B = nase pevna (rezim 1) / C = nase adaptivni (rezim 2) / D = tabulky Crop Mor3 (rezim 3,
+ * jen test); 14 b jen A / C (pevne 14 b tabulky nema nikdo). Konfigurace: 1x3 5.7K 2.46 12 / 10 / 8 / 14 b, 1x1 3.3K 16:9 12 b, 4K 2.71 12 b, 1x3 12 b
+ * ISO 6400, tma (ISO 400, cas -4 EV), 3x3 1080p 12 / 14 b. ISO ostatnich = ISO usera (user muze test zopakovat s nizsim ISO). PLAY: 12 / 8 / 14 b C
+ * (14 b = kontrola zdroju prehravace 7,25 MB) a 3x3 12 b C. Telemetrie mlvl_huf po kazde kontrole do slotu HUF_NA * k + rameno. */
 #define T2_HUFREC(NM, LBL, V, S, K) { NM ": " LBL " REC " #S " s + kontrola", { { A_HUF, V }, { A_REC, S }, { A_CHECK, 0 }, { A_HUF, HUF_SLOT(K) } } }
 #define T2_HUFLV(NM) { NM ": LV 8 s", { { A_LVMEAS, 8 } } }
 #define T2_HUFPLAY(NM) { NM ": prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
-#define T2_HUFTRI(NM, K) T2_HUFREC(NM, "A OFF", 0, 8, 3 * (K)), T2_HUFREC(NM, "B ON pevna", HUF_ONM(1), 8, 3 * (K) + 1), T2_HUFREC(NM, "C ON adaptivni", HUF_ONM(2), 8, 3 * (K) + 2)
-#define T2_HUFDUO(NM, K) T2_HUFREC(NM, "A OFF", 0, 8, 3 * (K)), T2_HUFREC(NM, "C ON adaptivni", HUF_ONM(2), 8, 3 * (K) + 2)
+#define T2_HUFQ(NM, K) T2_HUFREC(NM, "A OFF", 0, 8, HUF_NA * (K)), T2_HUFREC(NM, "B ON nase pevna", HUF_ONM(1), 8, HUF_NA * (K) + 1), \
+                       T2_HUFREC(NM, "D ON Crop Mor3", HUF_ONM(3), 8, HUF_NA * (K) + 3), T2_HUFREC(NM, "C ON nase adaptivni", HUF_ONM(2), 8, HUF_NA * (K) + 2)
+#define T2_HUFDUO(NM, K) T2_HUFREC(NM, "A OFF", 0, 8, HUF_NA * (K)), T2_HUFREC(NM, "C ON nase adaptivni", HUF_ONM(2), 8, HUF_NA * (K) + 2)
 static const tstep_t t2p_huf[] = {
     { "HUF: zacatek - Smaller files OFF, 12 b, 1x3 5.7K 2.46 Preview Full", { { A_HUF, 0 }, { A_BITS, 4 }, { A_MODE, 1 }, { A_PREV, 3 } } },
-    T2_HUFLV("1x3 5.7K 2.46 12 b"),
-    T2_HUFREC("1x3 5.7K 2.46 12 b #1", "A OFF", 0, 8, 0), T2_HUFPLAY("1x3 5.7K 2.46 12 b #1 A OFF"),
-    T2_HUFREC("1x3 5.7K 2.46 12 b #1", "B ON pevna", HUF_ONM(1), 8, 1), T2_HUFREC("1x3 5.7K 2.46 12 b #1", "C ON adaptivni", HUF_ONM(2), 8, 2),
-    T2_HUFPLAY("1x3 5.7K 2.46 12 b #1 C adaptivni"),
-    T2_HUFTRI("1x3 5.7K 2.46 12 b #2", 1),
-    { "1x3 5.7K 2.46: 10 b + LV 8 s", { { A_BITS, 3 }, { A_LVMEAS, 8 } } }, T2_HUFTRI("1x3 5.7K 2.46 10 b", 2), T2_HUFPLAY("1x3 5.7K 2.46 10 b C adaptivni"),
-    { "1x3 5.7K 2.46: 8 b + LV 8 s", { { A_BITS, 1 }, { A_LVMEAS, 8 } } }, T2_HUFTRI("1x3 5.7K 2.46 8 b", 3), T2_HUFPLAY("1x3 5.7K 2.46 8 b C adaptivni"),
-    { "1x3 5.7K 2.46: 14 b + LV 8 s", { { A_BITS, 0 }, { A_LVMEAS, 8 } } }, T2_HUFDUO("1x3 5.7K 2.46 14 b", 4), T2_HUFPLAY("1x3 5.7K 2.46 14 b C adaptivni"),
+    T2_HUFLV("1x3 5.7K 2.46 12 b"), T2_HUFQ("1x3 5.7K 2.46 12 b", 0), T2_HUFPLAY("1x3 5.7K 2.46 12 b C adaptivni"),
+    { "1x3 5.7K 2.46: 10 b + LV 8 s", { { A_BITS, 3 }, { A_LVMEAS, 8 } } }, T2_HUFQ("1x3 5.7K 2.46 10 b", 1),
+    { "1x3 5.7K 2.46: 8 b + LV 8 s", { { A_BITS, 1 }, { A_LVMEAS, 8 } } }, T2_HUFQ("1x3 5.7K 2.46 8 b", 2), T2_HUFPLAY("1x3 5.7K 2.46 8 b C adaptivni"),
+    { "1x3 5.7K 2.46: 14 b + LV 8 s", { { A_BITS, 0 }, { A_LVMEAS, 8 } } }, T2_HUFDUO("1x3 5.7K 2.46 14 b", 3), T2_HUFPLAY("1x3 5.7K 2.46 14 b C adaptivni"),
     { "1x1 3.3K 16:9: 1x3 + Preview Full + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 4 }, { A_MODE, W11(0) } } },   /* FX901: jmeno kroku = "1x1 <preset crop_rec>:" (kontrola T2v8) */
-    T2_HUFLV("3.3K 16:9 12 b"), T2_HUFTRI("1x1 3.3K 16:9 12 b", 5),
+    T2_HUFLV("3.3K 16:9 12 b"), T2_HUFQ("1x1 3.3K 16:9 12 b", 4),
     { "1x1 4K 2.71: 1x3 + Preview Full (X0) + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_BITS, 4 }, { A_MODE, W11(15) } } },
-    T2_HUFLV("4K 2.71 12 b"), T2_HUFTRI("4K 2.71 12 b", 6),
+    T2_HUFLV("4K 2.71 12 b"), T2_HUFQ("4K 2.71 12 b", 5),
     { "1x3 5.7K 2.46 12 b: rezim + Preview Full + ISO 6400", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 4 }, { A_HUF, HUF_ISO(120) } } },
-    T2_HUFLV("1x3 12 b ISO 6400"), T2_HUFTRI("1x3 5.7K 2.46 12 b ISO 6400", 7),
+    T2_HUFLV("1x3 12 b ISO 6400"), T2_HUFQ("1x3 5.7K 2.46 12 b ISO 6400", 6),
     { "1x3 5.7K 2.46 12 b: tmava scena = ISO 400 + cas o 4 EV kratsi + LV 8 s", { { A_HUF, HUF_ISO(88) }, { A_HUF, HUF_SHUT(32) }, { A_LVMEAS, 8 } } },
-    T2_HUFTRI("1x3 5.7K 2.46 12 b tma", 8),
+    T2_HUFQ("1x3 5.7K 2.46 12 b tma", 7),
     { "ISO + cas usera zpet + 3x3 1080p + 12 b", { { A_HUF, HUF_ISO(0) }, { A_HUF, HUF_SHUT(0) }, { A_MODE, 2 }, { A_BITS, 4 } } },
-    T2_HUFLV("3x3 1080p 12 b"), T2_HUFTRI("3x3 1080p 12 b", 9), T2_HUFPLAY("3x3 1080p 12 b C adaptivni"),
-    { "3x3 1080p: 14 b + LV 8 s", { { A_BITS, 0 }, { A_LVMEAS, 8 } } }, T2_HUFDUO("3x3 1080p 14 b", 10),
-    { "HUF: konec - souhrn trojic + Smaller files a rezim usera zpet", { { A_HUF, HUF_SUM } } }, T2_BACK };
+    T2_HUFLV("3x3 1080p 12 b"), T2_HUFQ("3x3 1080p 12 b", 8), T2_HUFPLAY("3x3 1080p 12 b C adaptivni"),
+    { "3x3 1080p: 14 b + LV 8 s", { { A_BITS, 0 }, { A_LVMEAS, 8 } } }, T2_HUFDUO("3x3 1080p 14 b", 9),
+    { "HUF: konec - souhrn ctveric + Smaller files a rezim usera zpet", { { A_HUF, HUF_SUM } } }, T2_BACK };
 /* CMSTYLE1 (02.12.): cast 34 „Crop mood presets“ — predikce z prelozeneho kodu crop_rec na hostu (/ml_5d/builds/TMP_cmcat_2/patch/host):
  * 41 presetu = Anamorphic 18, 16:9 10, 3:2 9, HFR 4; mapovani 41 x 43 = 1763 bez chyby; indexy: 1 = 1x3 5.4K 2.39 24, 11 = 1x1 3.3K 2.35 24,
  * 18 = 1x3 4.1K 16:9 24 (1. 16:9), 28 = 1x1 5.8K 3:2 5 (1. 3:2), 36 = 3x3 1080p 3:2 39, 37 = 3x3 1080p 16:9 45 (1. HFR). Test zacina s prazdnou pameti kategorii. */
@@ -1173,7 +1171,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 sirka (X5HF: 7 sad Full + 2 X0, REC ABAB X5HZ / X5HF; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* X5HF */
     { "Crop mood presets (CMSTYLE1)", t2p_ps, (int)COUNT(t2p_ps) },   /* CMCAT2 */
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
-    { "Smaller files ABAB (HUF: OFF / pevna / adaptivni tabulka, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) } };   /* HUF */
+    { "Smaller files ABAB (HUF: OFF / nase pevna / nase adaptivni / Crop Mor3, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -3223,7 +3221,7 @@ static void act_run(uint32_t now)
                 const int m = c & 0xF, m0 = &mlvl_huf_mode ? mlvl_huf_mode : -1;
                 if (&mlvl_huf_mode) { if (!hf_mode_have) { hf_mode_prev = m0; hf_mode_have = 1; } mlvl_huf_mode = m; }
                 mok = &mlvl_huf_mode && mlvl_huf_mode == m;
-                t0_log("   Smaller files rezim tabulky := %d (%s), predtim %d, readback %d%s\n", m, m == 2 ? "podle nahranych snimku" : m == 1 ? "pevna" : "LV statistika", m0,
+                t0_log("   Smaller files rezim tabulky := %d (%s), predtim %d, readback %d%s\n", m, m == 3 ? "Crop Mor3 (test)" : m == 2 ? "podle nahranych snimku" : "pevna", m0,
                        &mlvl_huf_mode ? mlvl_huf_mode : -1, mok ? "" : " ⇒ NEPRESLO (krok CHYBA)");   /* 4 konverze = 4 argumenty */
                 if (!mok) step_bad |= F_MODE;
             }
@@ -3246,7 +3244,7 @@ static void act_run(uint32_t now)
                 d[12] = u[14]; d[13] = u[17]; d[14] = u[18]; d[15] = u[19]; d[16] = u[23]; d[17] = u[20];   /* FX902: rezim, rozhodnuti, zmen, nouzove, tabulka na konci, max us */
                 const uint32_t mb100 = d[9] ? (uint32_t)((uint64_t)d[6] * 800u / d[9]) : 0u;   /* nejvetsi snimek v b/px x100 */
                 const uint32_t av100 = d[9] && d[4] ? (uint32_t)((uint64_t)d[5] * 1024u * 800u / d[4] / d[9]) : 0u;   /* prumerny snimek v b/px x100 (skutecnost) */
-                t0_log("   HUF slot %d: volba %d rezim %d tabulka %d (0 Canon 1 klip 2 pevna) duvod %d odhad %d promile | snimku %d (~%d s) prum %d KiB = %d b/px x100, max %d B | konec %d | ISO raw %d | max %d b/px x100, slot %d (%d promile slotu)"
+                t0_log("   HUF slot %d: volba %d rezim %d tabulka %d (0 Canon 1 klip 2 pevna 3 Crop Mor3) duvod %d odhad %d promile | snimku %d (~%d s) prum %d KiB = %d b/px x100, max %d B | konec %d | ISO raw %d | max %d b/px x100, slot %d (%d promile slotu)"
                        " | rozhodnuti %d zmen %d nouzove %d na konci %d max %d us\n",
                        k, (int)d[0], (int)d[12], (int)d[1], (int)d[2], (int)d[3], (int)d[4], (int)(d[4] * 1001u / 24000u), d[4] ? (int)(d[5] / d[4]) : 0, (int)av100, (int)d[6], (int)d[7],
                        (int)d[11], (int)mb100, (int)d[10], d[10] ? (int)(mb100 * 1000u / d[10]) : -1, (int)d[13], (int)d[14], (int)d[15], (int)d[16], (int)d[17]);   /* 21 konverzi = 21 argumentu */
@@ -3270,25 +3268,23 @@ static void act_run(uint32_t now)
             if (!dd) hf_sh_have = 0;
             act_next(now); return;
         }
-        if (c == HUF_SUM) {   /* trojice (A OFF, B ON pevna, C ON adaptivni) = sloty (3i, 3i+1, 3i+2); 14 b bez B */
-            static const char *const pn[HUF_NS / 3] = { "1x3 5.7K 2.46 12 b #1", "1x3 5.7K 2.46 12 b #2", "1x3 5.7K 2.46 10 b", "1x3 5.7K 2.46 8 b", "1x3 5.7K 2.46 14 b",
-                                                        "1x1 3.3K 16:9 12 b", "4K 2.71 12 b", "1x3 5.7K 2.46 12 b ISO 6400", "1x3 5.7K 2.46 12 b tma (ISO 400, -4 EV)",
-                                                        "3x3 1080p 12 b", "3x3 1080p 14 b" };
-            int ntr = 0, nzisk = 0, nlepsi = 0, nhorsi = 0;
-            for (int i = 0; i < HUF_NS / 3; i++) {
-                const uint32_t *A = hf_s[3 * i], *B = hf_s[3 * i + 1], *C = hf_s[3 * i + 2];
-                const uint32_t aa = A[4] ? A[5] / A[4] : 0, ab = B[8] && B[4] ? B[5] / B[4] : 0, ac = C[4] ? C[5] / C[4] : 0;   /* prumerna velikost snimku v KiB (32 b, bez 64b deleni) */
-                if (!A[8] || !C[8] || !aa || !ac) { t0_log("HUFS %s: neuplna trojice (A %d sn., B %d sn., C %d sn.)\n", pn[i], (int)A[4], (int)B[4], (int)C[4]); continue; }
-                const int rc = (int)(ac * 1000u / aa), rb = ab ? (int)(ab * 1000u / aa) : 0, rcb = ab ? (int)(ac * 1000u / ab) : 0;   /* promile */
-                ntr++; if (rc <= 950) nzisk++; if (ab && rcb <= 980) nlepsi++; if (ab && rcb > 1010) nhorsi++;
-                const uint32_t mbC = C[9] ? (uint32_t)((uint64_t)C[6] * 800u / C[9]) : 0u;   /* nejvetsi snimek C b/px x100 */
-                const uint32_t avC = C[9] && C[4] ? (uint32_t)((uint64_t)C[5] * 1024u * 800u / C[4] / C[9]) : 0u;
-                t0_log("HUFS %s: OFF %d sn. prum %d KiB | pevna %d KiB (%d promile) | adaptivni %d sn. prum %d KiB (%d promile OFF, %d promile pevne = %s) | adaptivni: zmen %d, nouzove %d, tabulka na konci %d, odhad %d promile Canonu vs skutecnost %d promile (%d b/px x100), max snimek %d promile slotu | ISO raw %d\n",
-                       pn[i], (int)A[4], (int)aa, (int)ab, rb, (int)C[4], (int)ac, rc, rcb, !ab ? "bez pevne" : rcb <= 980 ? "LEPSI" : rcb <= 1010 ? "stejne" : "HORSI",
-                       (int)C[14], (int)C[15], (int)C[16], (int)C[3], rc, (int)avC, C[10] ? (int)(mbC * 1000u / C[10]) : -1, (int)C[11]);   /* 18 konverzi = 18 argumentu */
+        if (c == HUF_SUM) {   /* ctverice (A OFF, B nase pevna, C nase adaptivni, D Crop Mor3) = sloty HUF_NA * i + 0..3; 14 b jen A / C */
+            static const char *const pn[HUF_NS / HUF_NA] = { "1x3 5.7K 2.46 12 b", "1x3 5.7K 2.46 10 b", "1x3 5.7K 2.46 8 b", "1x3 5.7K 2.46 14 b", "1x1 3.3K 16:9 12 b", "4K 2.71 12 b",
+                                                             "1x3 5.7K 2.46 12 b ISO 6400", "1x3 5.7K 2.46 12 b tma (ISO 400, -4 EV)", "3x3 1080p 12 b", "3x3 1080p 14 b" };
+            int nk = 0, ncd = 0, ncdh = 0, ncb = 0, ncbh = 0, ndv = 0, nbv = 0;
+            for (int i = 0; i < HUF_NS / HUF_NA; i++) {
+                const uint32_t *A = hf_s[HUF_NA * i], *B = hf_s[HUF_NA * i + 1], *C = hf_s[HUF_NA * i + 2], *Dd = hf_s[HUF_NA * i + 3];
+                const uint32_t aa = A[8] && A[4] ? A[5] / A[4] : 0, ab = B[8] && B[4] ? B[5] / B[4] : 0, ac = C[8] && C[4] ? C[5] / C[4] : 0, ad = Dd[8] && Dd[4] ? Dd[5] / Dd[4] : 0;   /* prumer KiB */
+                if (!aa || !ac) { t0_log("HUFS %s: neuplne (A %d sn., C %d sn.)\n", pn[i], (int)A[4], (int)C[4]); continue; }
+                const int rb = ab ? (int)(ab * 1000u / aa) : 0, rc = (int)(ac * 1000u / aa), rd = ad ? (int)(ad * 1000u / aa) : 0;   /* promile OFF */
+                const int cb = ab ? (int)(ac * 1000u / ab) : 0, cd = ad ? (int)(ac * 1000u / ad) : 0;   /* C proti B / D */
+                nk++; if (ad) { if (cd <= 980) ncd++; if (cd > 1010) ncdh++; if (rd > 1000) ndv++; } if (ab) { if (cb <= 980) ncb++; if (cb > 1010) ncbh++; if (rb > 1000) nbv++; }
+                const uint32_t mbC = C[9] ? (uint32_t)((uint64_t)C[6] * 800u / C[9]) : 0u;
+                t0_log("HUFS %s: Canon %d KiB = 1000 | nase pevna %d | Crop Mor3 %d | NASE ADAPTIVNI %d promile | adaptivni proti Crop Mor3 %d, proti nasi pevne %d promile | adaptivni: zmen %d nouzove %d na konci %d, odhad %d vs skutecnost %d, max snimek %d promile slotu | ISO raw %d\n",
+                       pn[i], (int)aa, rb, rd, rc, cd, cb, (int)C[14], (int)C[15], (int)C[16], (int)C[3], rc, C[10] ? (int)(mbC * 1000u / C[10]) : -1, (int)C[11]);   /* 14 konverzi = 14 argumentu */
             }
-            t0_log("HUFS celkem: trojic %d, adaptivni se ziskem proti OFF (<= 950 promile) %d, proti pevne LEPSI (<= 980) %d, HORSI (> 1010) %d | Smaller files usera zpet %d, rezim zpet %d\n",
-                   ntr, nzisk, nlepsi, nhorsi, hf_have ? hf_user : -1, hf_mode_have ? hf_mode_prev : -1);   /* 6 konverzi = 6 argumentu */
+            t0_log("HUFS celkem: konfiguraci %d | adaptivni proti Crop Mor3: LEPSI (<= 980) %d, HORSI (> 1010) %d | proti nasi pevne: LEPSI %d, HORSI %d | VETSI nez Canon: Crop Mor3 %d, nase pevna %d | Smaller files usera zpet %d, rezim zpet %d\n",
+                   nk, ncd, ncdh, ncb, ncbh, ndv, nbv, hf_have ? hf_user : -1, hf_mode_have ? hf_mode_prev : -1);   /* 9 konverzi = 9 argumentu */
             hf_restore();
             act_next(now); return;
         }

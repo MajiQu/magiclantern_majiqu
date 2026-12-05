@@ -517,11 +517,12 @@ static volatile uint32_t mlvl_og1b[2] = { 0 };
 static volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
 static volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] 5.8K clips without sound (since power-on) */
 static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer other than fullsize_buffers[1] (used to ASSERT) - lvdbg line SRM1 */
-/* Smaller files (menu RAW video): Huffman table of the lossless encoder chosen per clip (huf_rec_start, lj92_huff.h). Default OFF. */
+/* Smaller files (menu RAW video): Huffman table of the lossless encoder (huf_rec_start / huf_rec_adapt, lj92_huff.h). Default ON
+ * (camera FX900-FX902 [M]: 0 compression errors in 87 clips, never larger than Canon's table in mode 2, in-camera player decodes it). */
 extern int mlvl_huff __attribute__((section(".data")));
-CONFIG_INT("raw.smaller_files", mlvl_huff, 0);
+CONFIG_INT("raw.smaller_files", mlvl_huff, 1);
 /* telemetry for the kit (mlvl_diag huf), per clip unless noted: [0] REC starts with the option ON (since power-on), [1] table used
- * at the start (0 Canon's, 2 fixed for the bit depth), [2] why Canon's table stayed at the start (bits: 1 RAM copy != ROM table, 4 not a
+ * at the start (0 Canon's, 2 fixed for the bit depth, 3 Crop Mor3 test arm), [2] why Canon's table stayed at the start (bits: 1 RAM copy != ROM table, 4 not a
  * lossless format, 64 bad table shape, 128 read-back after the write failed, 256 not 5D3 1.2.3, 512 no fixed table for the bit depth,
  * 1024 14 bit), [3] path << 8 | bit depth (path 0 = 14 bit, 1 analog crop_rec, 2 digital gain), [6] slot bits per pixel x100,
  * [8] time at REC start (us), [9] frames compressed, [10] their size (KiB), [11] largest frame (B), [12] end of clip: 1 Canon's table
@@ -537,8 +538,9 @@ CONFIG_INT("raw.smaller_files", mlvl_huff, 0);
 static volatile uint32_t mlvl_huf[26] = { 0 };
 /* Smaller files table mode: 2 = the clip starts with the fixed table of the bit depth (8-12 bit; 14 bit with Canon's) and then the table
  * follows the RECORDED frames (huf_rec_adapt in compress_task: residual histogram of 2 rows of every recorded frame, every 16 frames the
- * best of Canon's / fixed / fitted table for the next frames); other values = the fixed table of the bit depth for the whole clip
- * (FX900 / FX901 [M] 12 b 0.73-0.86, 10 b 0.52-0.56, 8 b 0.53-0.55 of Canon's size, 0 compression errors). */
+ * best of Canon's / fixed / fitted table for the next frames); 3 = TEST ONLY: the Crop Mor3 table of the bit depth (huf_cm3, lvtest arm D);
+ * other values = the fixed table of the bit depth for the whole clip (FX900 / FX901 [M] 12 b 0.73-0.86, 10 b 0.52-0.56, 8 b 0.53-0.55 of
+ * Canon's size, 0 compression errors; FX902 [M] detailed scene: 3.3K 1.042, 4K 1.024, ISO 6400 1.092 = larger than Canon's). */
 volatile int __attribute__((used, section(".data"))) mlvl_huf_mode = 2;
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
@@ -3369,6 +3371,18 @@ static int huf_kind = 0;                 /* table in RAM: 0 Canon's, 1 fitted, 2
 static const ljh_table_t *huf_fx = 0;    /* fixed table of the clip's bit depth (8-12 bit) or 0 */
 static uint32_t huf_ah[16], huf_afr = 0, huf_arow = 0;   /* histogram collected over the recorded frames, frames, next row */
 
+/* TEST ONLY (lvtest part 36, comparison arm D; mlvl_huf_mode 3, never set by the product): the fixed tables of Crop Mor3 by Ozcan Celik
+ * (github.com/ozcancelik/crop_mor3, src/mlv_lite/mlv_lite.c lj92_opt_dht, GPL-2.0 like Magic Lantern), 12 / 11 / 10 / 9 / 8 bit,
+ * built there for the digital-gain path. Shape checked by /ml_5d/analysis_lj92/cm3_shape.c (ljh_shape_ok 5/5). Moves to the archive
+ * before the STABLE gate together with the mode lever. */
+static const ljh_table_t huf_cm3[5] = {
+    { { 0,2,3,1,1,1,1,0,1,5,0,0,0,0,0,0 }, { 3,4,2,5,6,1,0,7,8,9,10,11,12,13,14 } },
+    { { 0,3,1,1,1,1,0,2,1,5,0,0,0,0,0,0 }, { 2,3,4,1,5,0,6,7,8,12,9,10,11,13,14 } },
+    { { 0,3,1,1,1,1,0,2,1,5,0,0,0,0,0,0 }, { 1,2,3,0,4,5,6,7,11,8,9,10,12,13,14 } },
+    { { 0,3,1,1,1,0,2,2,2,3,0,0,0,0,0,0 }, { 0,1,2,3,4,5,6,10,7,8,9,11,12,13,14 } },
+    { { 1,1,1,1,1,0,2,2,1,5,0,0,0,0,0,0 }, { 0,1,2,3,4,5,9,6,7,10,8,11,12,13,14 } },
+};
+
 /* bit depth reduction of the clip: digital gain (mlv_lite) or analog (crop_rec Bit depth with a Crop mood preset) */
 static void huf_path(int *path, int *depth)
 {
@@ -3404,8 +3418,8 @@ static void huf_rec_start(void)
     if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));   /* slot in bit/px x100 (log) */
     if (why) { mlvl_huf[2] = why; mlvl_huf[8] = (uint32_t)get_us_clock() - t0; return; }
 
-    const ljh_table_t *best = (path && depth >= 8 && depth <= 12) ? ljh_fixed_for(path, depth) : 0;
-    const int kind = best ? 2 : 0;
+    const ljh_table_t *best = (path && depth >= 8 && depth <= 12) ? (mode == 3 ? &huf_cm3[12 - depth] : ljh_fixed_for(path, depth)) : 0;
+    const int kind = best ? (mode == 3 ? 3 : 2) : 0;   /* 3 = Crop Mor3 table (test arm) */
     if (!path) why |= 1024;   /* 14 bit: starts with Canon's table (a fixed 14-bit table is not better) */
     else if (!best) why |= 512;
     if (best && !ljh_shape_ok(best)) why |= 64;

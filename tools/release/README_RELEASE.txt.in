@@ -16,6 +16,8 @@ MODES (Movie -> Crop mood)
    (choices depend on the preset). 5.8K 3:2 at 7.4 / 6 / 5 fps (timelapse / full-resolution frames).
  - 3x3: 1080p 3:2 / 16:9, Frame rate 23.976 / 25 / 39; 45 / 48 / 50 / 59.94 in Canon 720p.
  - Bit depth 14 / 12 / 10 / 9 / 8, in-camera MLV player and gallery (PLAY), Dual ISO, RATE quick menu, HDMI monitor.
+ - Movie -> RAW video -> Smaller files (ON by default): lossless - the same pixels in smaller files. The Huffman table of the encoder
+   follows the recorded frames; 12 bit up to about 25 % smaller, 10 / 9 / 8 bit up to about 50 % (less in detailed or noisy scenes).
  For longer clips turn on Movie -> RAW video -> Card Spanning and Movie -> SD Overclock 160MHz (both OFF by default).
 
 CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
@@ -52,6 +54,6 @@ SOURCE AND LICENSE
 
 Built on the work of the Magic Lantern developers. Special thanks to everyone in the ML community.
 Special thanks to Ozcan Celik (Crop Mor3) - the idea of a bit-depth-tuned LJ92 Huffman table for the 5D3 encoder;
- our version computes the table per clip.
+ our version adapts the table to the recorded frames.
 Built on their work by MajiQu & Claude Opus.
 NO WARRANTIES. Use at your own risk (see ML/README).
