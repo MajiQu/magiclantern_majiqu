@@ -132,7 +132,7 @@ static const char *const pld_fmt[PLD_N] = {
     /* 127 pl_stall_check */ "PL STALL %d ms (t=%d): dek %d klip %d k %d/%d want %d need1 %d hold %d gen %d sw %d clk %d shown %d rt %d | ctecky idle %d/%d dead %d/%d pos %d/%d pgen %d/%d mode %d/%d B %s | buf st %d/%d/%d k %d/%d/%d g %d/%d/%d | dec_busy %d run %d rdrun %d\n",
     /* 128 pl_keypress */ "GALERIE vyber %s\n",
 };
-#define PWD_N 12
+#define PWD_N 13
 static const struct { int sz; const char *fmt; } pwd_fmt[PWD_N] = {   /* sz = buffer t[] v lvplay (stejne oriznuti) */
     /*  0 xs_stop */ { 200, "PH3 Loading \"%s\": %d ms, poskozeni %d, BMP vyp %d, hdmi_code %d, predano %d (F1 primo do real) | PC1 paleta %d, Canon prepsal %d x, tabulka %d x, displej %d x" },
     /*  1 pl_xm_task */ { 112, "PX6 rezim %x: priprava %d ms, navrat %d, FIRE %s (full %d rows %d armed %d) 6804 %x" },
@@ -146,4 +146,5 @@ static const struct { int sz; const char *fmt; } pwd_fmt[PWD_N] = {   /* sz = bu
     /*  9 pl9_tick */ { 128, "PL9 bez obrazu %d ms => konec | rl %d ms f %d t %d | lv %d shown %d dek %d" },
     /* 10 tapi_xm_task */ { 112, "PB8 test rezim %d: priprava %d ms, navrat %d, FIRE %s, 6804 %x" },
     /* 11 sd_watchdog */ { 64, "PB11 SD zamek odemknut #%d t=%d" },
+    /* 12 xs_stop (rucne, 05.12.: sonda pasu HDMI) */ { 120, "PH3P HDMI pasy Loading (vzorku %d): pas real %d idle %d, okno real %d idle %d" },
 };

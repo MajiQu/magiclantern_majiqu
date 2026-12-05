@@ -587,6 +587,7 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define ky_og_t (*lvdbg_lvd->ky_og_t)
 #define ky_ogcap (*lvdbg_lvd->ky_ogcap)
 #define ky_ogn (*lvdbg_lvd->ky_ogn)
+#define ky_pb (*lvdbg_lvd->ky_pb)
 #define ky_r6 (*lvdbg_lvd->ky_r6)
 #define ky_rd (*lvdbg_lvd->ky_rd)
 #define ky_rdy_t (*lvdbg_lvd->ky_rdy_t)

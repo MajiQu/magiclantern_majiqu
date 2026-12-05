@@ -43,6 +43,23 @@ static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_f
 static volatile uint32_t ky_t0 = 0, ky_tp = 0, ky_tok = 0, ky_real = 0, ky_ls = 0, ky_recseen = 0;
 static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_lh = 0, ky_r6 = 0, ky_ds = 0, ky_stab = 0;
 static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0;
+/* HDMI band probe (diagnostics: only with the debug kit "Log to card", RAM reads, no hook / task): on HDMI the BMP is 960x540
+ * (x -120..839, y -30..509) but the damage check points (ky_bad) lie inside the LCD window 0..720 x 0..480. Seen on the camera: during
+ * Loading the image stayed visible in the top and bottom bands. Each tick of a cover episode on HDMI samples 4 band points and 1 window
+ * point in the REAL and the IDLE buffer: band not black in real = punched after our fill (H1); real black but idle not = HDMI shows the
+ * idle buffer (H2); no episode at that moment = transition without this cover (H3). Per episode: [0] samples, [1] ticks with a band point
+ * not black in real, [2] in idle, [3] window point not black in real, [4] in idle. */
+static volatile uint32_t ky_pb[5];
+static void ky_probe(void)
+{
+    static const short pt[4][2] = { { 360, -26 }, { 360, 506 }, { -116, 240 }, { 836, 240 } };
+    const uint8_t *r = bmp_vram_real(), *i = bmp_vram_idle();
+    if (!r || !i) return;
+    uint32_t br = 0, bi = 0;
+    for (int k = 0; k < 4; k++) { const int o = pt[k][0] + pt[k][1] * BMPPITCH; if (r[o] != COLOR_BLACK) br = 1; if (i[o] != COLOR_BLACK) bi = 1; }
+    const int w = 360 + 100 * BMPPITCH;
+    ky_pb[0]++; ky_pb[1] += br; ky_pb[2] += bi; ky_pb[3] += r[w] != COLOR_BLACK; ky_pb[4] += i[w] != COLOR_BLACK;
+}
 static volatile uint32_t ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* OG target: time of the first OG2 frame in the episode (from ky_t0), episodes with target OG, of those ended by the cap (cumulative) */
 static uint32_t ky_orig[256];   /* Canon palette before isolation (1 kB .bss) */
@@ -177,6 +194,7 @@ static void ky_begin(int ke, uint32_t now)
     ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; 
     ky_rdy_t = ky_ziv_t = ky_ziv = ky_la = ky_lh = ky_stab = ky_r6 = ky_ds = 0; ky_og_t = 0;
     ky_rd = ky_tab = ky_dsp = ky_re = ky_bmpon = ky_keys = 0; ky_drawn = 0; ky_tgt = ky_target();
+    for (int k = 0; k < 5; k++) ky_pb[k] = 0;
     ky_hd = bs_hd(); ky_gd = 0;
     if (&kib_global_draw_lv) ky_gd = kib_global_draw_lv(0) & 1;   /* GD OFF (as on the boot screen): ML overlays do not draw over the cover (on HDMI they would be visible) */
     canon_gui_disable_front_buffer(0); ky_fb = 1;   /* Canon does not compose the GUI into the BMP (as the lvplay cover / cm_ov) */
@@ -251,6 +269,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         if (!bmp_is_on()) { bmp_on(); ky_bmpon++; ky_keep(); }   /* the core bmp_on restores Canon's palette => isolate again right away (ky_keep detects the shadow) */
         if (!ky_drawn || ky_bad()) { ky_draw(1, now); ky_drawn = 1; }
         else if (now - ky_ls >= 175u) ky_draw(0, now);
+        if (ky_hd && DBG(DBG_LOG) && !gui_menu_shown()) ky_probe();   /* diagnostics only (kit); the tick already stops after the power switch */
     }
     const int rdy = ky_ready(now);
     const int own = ky_ke == KE_REC ? !rr_busy(now) : 1;   /* REC: the camera is not ready while the "Saving" lock is active */

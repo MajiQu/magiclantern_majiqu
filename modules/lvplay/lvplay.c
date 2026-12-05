@@ -749,6 +749,21 @@ static uint32_t img_n = 0, img_ok_t = 0;   /* changes of the shown buffer since 
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
 static volatile uint32_t ov1_n = 0;   /* sessions without a mode switch started under the protected Loading screen (since boot) */
 static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* per Loading episode: redraws after damaged check points, BMP turned off (PLWAIT log at xs_stop) */
+/* HDMI band probe (diagnostics: only with the debug kit, RAM reads): on HDMI the BMP is 960x540 (x -120..839, y -30..509), xs_bad checks
+ * only points mapped from the LCD window. Seen on the camera: during Loading the image stayed visible in the top and bottom bands. Each
+ * pass of xs_task on HDMI samples 4 band points and 1 window point in the REAL and IDLE buffer (same points as the lvfix cover probe):
+ * [0] samples, [1] passes with a band point not black in real, [2] in idle, [3] window point not black in real, [4] in idle. */
+static volatile uint32_t xs_pb[5];
+static void xs_probe(void)
+{
+    static const short pt[4][2] = { { 360, -26 }, { 360, 506 }, { -116, 240 }, { 836, 240 } };
+    const uint8_t *r = bmp_vram_real(), *i = bmp_vram_idle();
+    if (!r || !i) return;
+    uint32_t br = 0, bi = 0;
+    for (int k = 0; k < 4; k++) { const int o = pt[k][0] + pt[k][1] * BMPPITCH; if (r[o] != COLOR_BLACK) br = 1; if (i[o] != COLOR_BLACK) bi = 1; }
+    const int w = 360 + 100 * BMPPITCH;
+    xs_pb[0]++; xs_pb[1] += br; xs_pb[2] += bi; xs_pb[3] += r[w] != COLOR_BLACK; xs_pb[4] += i[w] != COLOR_BLACK;
+}
 static volatile uint32_t pl_pwr_ev;   /* (defined below, near the power switch hook) */
 static volatile uint32_t pl_tfail = 0;   /* task_create failed (task table full), since boot */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* lvfix: the x5 copy task could not be created */
@@ -864,6 +879,7 @@ static void xs_task(void *unused)
             const int chg = strcmp(last, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* redraw only on real damage */
             if (bad || chg) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(bad ? 1 : 2, now); ls = now; if (bad) xs_rd_n++; }
             else if (now - ls >= 175u) { xs_draw(0, now); ls = now; }   /* dots only */
+            if (lvplay_dl && hdmi_code >= 5) xs_probe();   /* diagnostics only (kit) */
         }
         msleep(10);
     }
@@ -956,7 +972,9 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 
     if (!xs_on) return;
     xs_on = 0; pw_cov = 0;
     {   PW(0, xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
-                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, (int)cov_iso, (int)cov_re, (int)cov_tab, (int)cov_dsp); xs_rd_n = xs_bmpoff_n = 0; }
+                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, (int)cov_iso, (int)cov_re, (int)cov_tab, (int)cov_dsp); xs_rd_n = xs_bmpoff_n = 0;
+        if (xs_pb[0]) PW(12, (int)xs_pb[0], (int)xs_pb[1], (int)xs_pb[2], (int)xs_pb[3], (int)xs_pb[4]);   /* HDMI band probe */
+        for (int k = 0; k < 5; k++) xs_pb[k] = 0; }
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     if (xs_keep && !reveal_lv) { xs_hold = 1; }   /* hold the patches until the image is revealed */
     else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; if (i == 1) gl86e_rel++; }   /* the enable patch stays held while GUI 86 is grabbed */

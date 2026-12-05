@@ -590,6 +590,7 @@ static const struct lvfix_dst lvfix_dst = {
     .ky_og_t = &ky_og_t,
     .ky_ogcap = &ky_ogcap,
     .ky_ogn = &ky_ogn,
+    .ky_pb = &ky_pb,
     .ky_r6 = &ky_r6,
     .ky_rd = &ky_rd,
     .ky_rdy_t = &ky_rdy_t,

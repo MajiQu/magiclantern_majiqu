@@ -113,7 +113,7 @@ static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pr
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
-static char ky_lb[448];
+static char ky_lb[560];   /* + HDMI band probe segment */
 static volatile int ky_ln = 0;
 static volatile uint32_t ky_llost = 0;
 static uint32_t og2_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
@@ -3696,6 +3696,10 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
                            ky_og_t ? (int)(ky_og_t - ky_t0) : -1, (int)ky_ogn, (int)ky_ogcap);   /* 24 konverzi = 24 argumentu */
     int m = n > (int)sizeof(ky_lb) - 2 ? (int)sizeof(ky_lb) - 2 : n;
     if (m > 0 && b[m - 1] == '\n') m--;   /* HB1 pripojit na tentyz radek */
+    if (ky_hd) {   /* sonda pasu HDMI (H1 pas prorazeny v real / H2 HDMI ukazuje idle / H3 prechod bez tohoto krytu) */
+        m += snprintf(b + m, sizeof(ky_lb) - m, " | HDMI pasy (vzorku %d): pas real %d idle %d, okno real %d idle %d",
+                      (int)ky_pb[0], (int)ky_pb[1], (int)ky_pb[2], (int)ky_pb[3], (int)ky_pb[4]);   /* 5 konverzi = 5 argumentu */
+        if (m > (int)sizeof(ky_lb) - 2) m = (int)sizeof(ky_lb) - 2; }
     if (&crop_hb[0] && &lvfix_hp1[0])
         m += snprintf(b + m, sizeof(ky_lb) - m, " | HB1 restart %d (intro %d) n1 %d n2 %d odm %d t %d need %d | HP1 kl %d/%d apl %d vyp %d\n",
                       (int)crop_hb[0], (int)crop_hb[5], (int)crop_hb[1], (int)crop_hb[2], (int)crop_hb[3], (int)crop_hb[4], (int)lvfix_hp1_need,

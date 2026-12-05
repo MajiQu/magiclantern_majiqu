@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x9ab7bd52u
-#define LVFIX_DST_N 1249
+#define LVFIX_DST_HASH 0x1ff86dcfu
+#define LVFIX_DST_N 1250
 struct lvfix_dst {
     uint32_t (*a1a_alloc)(void);
     uint32_t (*a1a_hp);
@@ -595,6 +595,7 @@ struct lvfix_dst {
     volatile uint32_t (*ky_og_t);
     volatile uint32_t (*ky_ogcap);
     volatile uint32_t (*ky_ogn);
+    volatile uint32_t (*ky_pb)[5];
     volatile uint32_t (*ky_r6);
     volatile uint32_t (*ky_rd);
     volatile uint32_t (*ky_rdy_t);
