@@ -5,11 +5,11 @@ The outline is generated evenly around the whole body (distance <= 1.5 px white,
 is cropped at the bottom; the interior follows the source brightness (white / gray 80 / gray 60).
 Colours: 1 white, 2 LED, 3 gray 80, 4 gray 60 (all held by the isolated palette of the core boot screen). Output: src/boot_logo.h.
 Usage: python3 tools/gen_ml_logo.py <logo.png> <src/boot_logo.h> [scale]
-Current src/boot_logo.h: python3 tools/gen_ml_logo.py tools/ml_logo_src.png src/boot_logo.h 0.92 (palette version of the ML logo)."""
+Current src/boot_logo.h: python3 tools/gen_ml_logo.py tools/ml_logo_src.png src/boot_logo.h 0.874 (palette version of the ML logo)."""
 import sys, math
 from PIL import Image
 src, out = sys.argv[1], sys.argv[2]
-S = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0   # source scale before processing (current logo: 0.92)
+S = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0   # source scale before processing (current logo: 0.874)
 im = Image.open(src).convert('RGBA')
 if S != 1.0: im = im.resize((round(im.size[0] * S), round(im.size[1] * S)), Image.LANCZOS)
 W, H = im.size; px = im.load()

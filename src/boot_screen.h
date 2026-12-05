@@ -11,7 +11,7 @@
 #define _boot_screen_h_
 
 #define BOOT_SCREEN_LD_Y 410   /* former y of the core "Loading..." text (the core no longer draws it; lvfix draws its loading icon at the bottom centre) */
-#define BOOT_SCREEN_LOGO_Y 96  /* logo drawn at y 98..163, 28 px above the title (y 191); logo 94x70 (scale 0.92) */
+#define BOOT_SCREEN_LOGO_Y 90  /* logo drawn at y 92..154, 37 px above the title (y 191); logo 90x67 (scale 0.874) */
 
 int  boot_screen_show(void);        /* core (ml_init): 1 = screen shown */
 int  boot_screen_active(void);
