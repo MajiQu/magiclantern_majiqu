@@ -529,7 +529,8 @@ CONFIG_INT("raw.smaller_files", mlvl_huff, 0);
  * 2 read-back differs, 3 not restored (power switch), [13] checksum of our table, [14] table mode of the clip (0 fitted, 1 fixed),
  * [15] most frequent residual category of the LiveView statistics | its share (per mille) << 8, [16] mean residual category x100.
  * [9..11] are filled with the option OFF too. Extra reasons in [2]: 512 no fixed table for the bit depth, 1024 14 bit in the fixed mode,
- * 2048 raw ISO above mlvl_huf_isomax (auto ISO counts as above). [6] = slot (max_frame_size) in bit/px x100 for every clip with the option ON.
+ * (2048 was the ISO limit lever, archived: no limit needed [M FX901 ISO 3200-12800 all 0.73-0.80, ISO 12800 = 6400 in RAW]).
+ * [6] = slot (max_frame_size) in bit/px x100 for every clip with the option ON.
  * Mode 2 (table following the recorded frames, huf_rec_adapt): [4] / [5] = estimate of the table in use from the last recorded frames
  * (per mille of Canon's / bit/px x100; 0 before the first decision), [17] decisions, [18] table switches, [19] emergency switches to
  * Canon's table (a recorded frame above 70 % of the slot), [20] largest time of one frame's share (us), [21] kinds used (bit 1 << kind),
@@ -542,10 +543,6 @@ static volatile uint32_t mlvl_huf[26] = { 0 };
  * 12 b 0.73-0.86, 10 b 0.52-0.56, 8 b 0.53-0.55 of Canon's size, 0 compression errors); 0 = fitted to the LiveView statistics before REC
  * (FX899 [M]: LiveView before REC is 14-bit - crop_rec lowers the bit depth only during REC - so the tables were larger than Canon's). */
 volatile int __attribute__((used, section(".data"))) mlvl_huf_mode = 2;
-/* Smaller files ISO limit (raw ISO units: 88 = 400, 112 = 3200, 120 = 6400, 128 = 12800): above it Canon's table is kept, because offline
- * (research_2026_12_05_lj92_huffman/KROK1) the fixed tables get larger than Canon's with strong noise. 0 = no limit (FX901 test build: the
- * ISO sweep of lvtest part 36 decides the value). */
-volatile int __attribute__((used, section(".data"))) mlvl_huf_isomax = 0;
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
@@ -3443,7 +3440,6 @@ static void huf_rec_start(void)
     if (output_format < OUTPUT_14BIT_LOSSLESS) why |= 4;
     if (!why && memcmp(ram, rom, 96)) why |= 1;
     if (!why && ljh_lengths_of(rom, rom + 16, Lc)) why |= 64;
-    if (!why && mlvl_huf_isomax && (!lens_info.raw_iso || (int)lens_info.raw_iso > mlvl_huf_isomax)) why |= 2048;
     if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));   /* slot in bit/px x100 (log) */
     /* LiveView statistics: chooses the table in the fitted mode; in the fixed mode only logged (they do not match the recorded data, FX899);
      * mode 2 takes its statistics from the recorded frames (huf_rec_adapt) and skips them (~54 ms less at REC start) */
