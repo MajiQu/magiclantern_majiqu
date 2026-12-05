@@ -33,7 +33,7 @@ struct mlvl_diag {
     const int *linkcap;                    /* 1 = moving CAPTURING slots enabled (constant) */
     volatile uint32_t *cpb;                /* [6]  compress_task priority: raises, restores, errors, last code, run_prio before / after */
     const int *cprio;                      /* compress_task priority at creation (constant) */
-    volatile uint32_t *huf;                /* [14] Smaller files: Huffman table per clip (ver 2) */
+    volatile uint32_t *huf;                /* [17] Smaller files: Huffman table per clip (ver 2; [14..16] mode + LiveView statistics) */
 };
 
 #ifndef MLVL_DIAG_IMPL

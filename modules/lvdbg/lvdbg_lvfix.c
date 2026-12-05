@@ -796,9 +796,9 @@ static void rl_write(uint32_t t0)
     if (&mlvl_huf[0] != 0) {   /* HUF1: Smaller files - Huffman table of the clip (mlv_lite huf_rec_start); every clip, also with the option OFF (= comparison) */
         const volatile uint32_t *u = mlvl_huf;
         const int avg = u[9] ? (int)(u[10] / u[9]) : 0;
-        n = snprintf(b, sizeof(b), "HUF1 klip: volba %d | startu s volbou %d | tabulka %d (0 Canon 1 klip 2 pevna) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | vzorku %d za %d us | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
-                     &mlvl_huff ? mlvl_huff : -1, (int)u[0], (int)u[1], (int)u[2], (int)(u[3] >> 8), (int)(u[3] & 0xFFu), (int)u[4], (int)u[5], (int)u[6], (int)u[7], (int)u[8],
-                     (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 16 konverzi = 16 argumentu */
+        n = snprintf(b, sizeof(b), "HUF1 klip: volba %d | startu s volbou %d | rezim %d (0 klip 1 pevna) tabulka %d (0 Canon 1 klip 2 pevna) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | LV statistika: vzorku %d za %d us, nejcastejsi SSSS %d (%d promile), prumer SSSS x100 %d | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
+                     &mlvl_huff ? mlvl_huff : -1, (int)u[0], (int)u[14], (int)u[1], (int)u[2], (int)(u[3] >> 8), (int)(u[3] & 0xFFu), (int)u[4], (int)u[5], (int)u[6], (int)u[7], (int)u[8],
+                     (int)(u[15] & 0xFFu), (int)(u[15] >> 8), (int)u[16], (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 20 konverzi = 20 argumentu */
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         rl_app(b, n);
     }

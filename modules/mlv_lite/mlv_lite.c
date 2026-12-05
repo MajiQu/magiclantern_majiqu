@@ -526,8 +526,14 @@ CONFIG_INT("raw.smaller_files", mlvl_huff, 0);
  * write failed, 256 not 5D3 1.2.3), [3] path << 8 | bit depth (path 0 = 14 bit, 1 analog crop_rec, 2 digital gain), [4] expected size
  * vs Canon's table (per mille), [5] expected bits per pixel x100, [6] slot bits per pixel x100, [7] samples, [8] time (us),
  * [9] frames compressed, [10] their size (KiB), [11] largest frame (B), [12] end of clip: 1 Canon's table restored + read back,
- * 2 read-back differs, 3 not restored (power switch), [13] checksum of our table. [9..11] are filled with the option OFF too. */
-static volatile uint32_t mlvl_huf[14] = { 0 };
+ * 2 read-back differs, 3 not restored (power switch), [13] checksum of our table, [14] table mode of the clip (0 fitted, 1 fixed),
+ * [15] most frequent residual category of the LiveView statistics | its share (per mille) << 8, [16] mean residual category x100.
+ * [9..11] are filled with the option OFF too. Extra reasons in [2]: 512 no fixed table for the bit depth, 1024 14 bit in the fixed mode. */
+static volatile uint32_t mlvl_huf[17] = { 0 };
+/* Smaller files table mode: 1 = the fixed table of the bit depth (8-12 bit; 14 bit keeps Canon's), chosen by the bit depth alone;
+ * 0 = fitted to the LiveView statistics of each clip. Camera 05.12. (FX899, part 36): the LiveView statistics do not match the recorded
+ * data (estimate 10.6 bit/px vs 7.2 recorded) => fitted tables were larger than Canon's (12 b x1.014, 14 b x1.075); test build: fixed. */
+volatile int __attribute__((used, section(".data"))) mlvl_huf_mode = 1;
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
@@ -3408,38 +3414,73 @@ static void huf_rec_start(void)
     uint32_t why = 0, n = 0;
     int path = 0, depth = 14;
     huf_path(&path, &depth);
+    const int fixed = mlvl_huf_mode == 1;
     mlvl_huf[3] = (uint32_t)(path << 8 | depth);
+    mlvl_huf[14] = (uint32_t)fixed;
     if (!cam_5d3_123) why |= 256;
     if (output_format < OUTPUT_14BIT_LOSSLESS) why |= 4;
     if (!why && memcmp(ram, rom, 96)) why |= 1;
     if (!why && ljh_lengths_of(rom, rom + 16, Lc)) why |= 64;
-    if (!why && !huf_hist(h, &n)) why |= 2;
-    if (!why && n < 10000) why |= 8;
+    /* LiveView statistics: chooses the table in the fitted mode; in the fixed mode only logged (they do not match the recorded data, FX899) */
+    int have_h = 0;
+    if (!why)
+    {
+        have_h = huf_hist(h, &n) && n >= 10000;
+        if (have_h)
+        {
+            uint32_t top = 0, sum = 0;
+            for (int k = 1; k < 16; k++) if (h[k] > h[top]) top = (uint32_t)k;
+            for (int k = 0; k < 16; k++) sum += h[k] * (uint32_t)k;
+            mlvl_huf[15] = top | (uint32_t)((uint64_t)h[top] * 1000u / n) << 8;
+            mlvl_huf[16] = (uint32_t)((uint64_t)sum * 100u / n);
+        }
+        else if (!fixed) why |= n ? 8 : 2;
+    }
     mlvl_huf[7] = n;
     if (why) { mlvl_huf[2] = why; mlvl_huf[8] = (uint32_t)get_us_clock() - t0; return; }
 
-    ljh_lengths(h, Lb);
-    ljh_table_from_lengths(Lb, &fit);
-    const ljh_table_t *best = &fit;
-    int kind = 1;
-    ljh_lengths_of(fit.bits, fit.vals, Lb);
-    uint64_t cb = ljh_cost(h, Lb);
-    const ljh_table_t *fx = path ? ljh_fixed_for(path, depth) : 0;
-    uint8_t Lf[LJH_NSYM];
-    if (fx && !ljh_lengths_of(fx->bits, fx->vals, Lf))
+    const ljh_table_t *best = 0;
+    int kind = 0;
+    if (fixed)
     {
-        const uint64_t cf = ljh_cost(h, Lf);
-        if (cf * 100 <= cb * 101) { best = fx; cb = cf; kind = 2; }   /* within 1 %: prefer the table built from several scenes */
+        const ljh_table_t *fx = (path && depth >= 8 && depth <= 12) ? ljh_fixed_for(path, depth) : 0;
+        uint8_t Lf[LJH_NSYM];
+        if (!path) why |= 1024;   /* 14 bit: Canon's table (a fixed 14-bit table is not better) */
+        else if (!fx) why |= 512;
+        else { best = fx; kind = 2; }
+        if (best && have_h && !ljh_lengths_of(best->bits, best->vals, Lf))   /* estimates for the log only */
+        {
+            const uint64_t cf = ljh_cost(h, Lf), cc = ljh_cost(h, Lc);
+            mlvl_huf[4] = cc ? (uint32_t)(cf * 1000u / cc) : 0;
+            mlvl_huf[5] = (uint32_t)(cf * 100u / n);
+            mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));
+        }
     }
-    const uint64_t cc = ljh_cost(h, Lc);
-    const uint32_t slot100 = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));
-    const uint32_t est100 = (uint32_t)(cb * 100u / n);
-    mlvl_huf[4] = cc ? (uint32_t)(cb * 1000u / cc) : 0;
-    mlvl_huf[5] = est100; mlvl_huf[6] = slot100;
-    if (cb * 100 > cc * 97) why |= 32;
-    if (est100 * 10 > slot100 * 8) why |= 16;
-    if (!ljh_shape_ok(best)) why |= 64;
-    if (!why)
+    else
+    {
+        ljh_lengths(h, Lb);
+        ljh_table_from_lengths(Lb, &fit);
+        best = &fit;
+        kind = 1;
+        ljh_lengths_of(fit.bits, fit.vals, Lb);
+        uint64_t cb = ljh_cost(h, Lb);
+        const ljh_table_t *fx = path ? ljh_fixed_for(path, depth) : 0;
+        uint8_t Lf[LJH_NSYM];
+        if (fx && !ljh_lengths_of(fx->bits, fx->vals, Lf))
+        {
+            const uint64_t cf = ljh_cost(h, Lf);
+            if (cf * 100 <= cb * 101) { best = fx; cb = cf; kind = 2; }   /* within 1 %: prefer the table built from several scenes */
+        }
+        const uint64_t cc = ljh_cost(h, Lc);
+        const uint32_t slot100 = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));
+        const uint32_t est100 = (uint32_t)(cb * 100u / n);
+        mlvl_huf[4] = cc ? (uint32_t)(cb * 1000u / cc) : 0;
+        mlvl_huf[5] = est100; mlvl_huf[6] = slot100;
+        if (cb * 100 > cc * 97) why |= 32;
+        if (est100 * 10 > slot100 * 8) why |= 16;
+    }
+    if (best && !ljh_shape_ok(best)) why |= 64;
+    if (!why && best)
     {
         memset(img, 0, sizeof(img));
         memcpy(img, best->bits, 16);
