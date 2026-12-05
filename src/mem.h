@@ -125,4 +125,7 @@ extern void* edmac_memcpy(void* dest, void* srce, size_t n);
 int GetFreeMemForAllocateMemory();
 int GetFreeMemForMalloc();
 
+/* module code block at a fixed address (top end of the largest AllocateMemory region, aligned); 0 = no room */
+void* mem_alloc_top_aligned(size_t size, size_t align);
+
 #endif

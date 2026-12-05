@@ -41,6 +41,9 @@ static struct menu_entry module_menu[];
 CONFIG_INT("module.autoload", module_autoload_disabled, 0);
 CONFIG_INT("module.console", module_console_enabled, 0);
 CONFIG_INT("module.ignore_crashes", module_ignore_crashes, 0);
+/* ON: the module code block gets the same RAM address in every start-up (mem.c mem_alloc_top_aligned); OFF: the old malloc
+ * (bottom of the largest free region - moved between start-ups with Canon's temporary allocations). Takes effect at the next start. */
+CONFIG_INT("module.pin", module_pin, 1);
 char *module_lockfile = MODULE_PATH"LOADING.LCK";
 
 /* lvfix / lvplay / ui are core modules (always loaded, independent of the config preset and .EN files - otherwise a new
@@ -375,8 +378,11 @@ static void _module_load_all(uint32_t list_only)
     
     if (size > 0)
     {
-        void* buf = (void*) malloc(size);
-        
+        /* module.pin: fixed address, 8 kB aligned (the code is never freed: module_code is only a "loaded" flag);
+         * OFF or no room for it = the old placement */
+        void* buf = module_pin ? mem_alloc_top_aligned(size, 8192) : NULL;
+        if (!buf) buf = (void*) malloc(size);
+
         reloc_status = tcc_relocate(state, buf);
         module_code = buf;
     }
@@ -1657,6 +1663,13 @@ static struct menu_entry module_debug_menu[] = {
                 .priv = &module_ignore_crashes,
                 .max = 1,
                 .help = "Load modules even after camera crashed and you took battery out.",
+            },
+            {
+                .name = "Pinned module memory",
+                .priv = &module_pin,
+                .max = 1,
+                .help = "ON: modules at the same RAM address at every start.",
+                .help2 = "OFF: old placement. Takes effect at the next start.",
             },
             MENU_EOL,
         },

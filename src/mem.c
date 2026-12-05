@@ -119,6 +119,56 @@ static int GetMaxRegionForAllocateMemory()
     return a;
 }
 
+/* Fixed address for the module code block (module.c, option module.pin).
+ * 5D3 (measured in 505 start-ups): the largest AllocateMemory region always ENDS at the same address (block end + largest free
+ * region = constant in 285 of 285 start-ups of one core layout), but its START moves with temporary allocations that happen to be
+ * alive while the modules are linked (+0x1C0 ... +0x52080, the "high" layout in 69 of 505 start-ups). AllocateMemory carves a block
+ * from the start of a region, so the module block moved with them.
+ * Here a temporary filler takes the bottom of the largest region, the block goes right above it (= against the fixed end) and the
+ * filler is freed again. A filler that lands in another (smaller) free region stays allocated until the end, so the next one cannot
+ * go there. The block is aligned to `align` (8 kB = cache way size). Returns 0 when there is no room => caller uses malloc. */
+volatile uint32_t kib_mod_place[4];   /* [0] state | fillers << 4 | gap filler->block << 16, [1] raw block, [2] aligned block, [3] largest region before */
+
+void* mem_alloc_top_aligned(size_t size, size_t align)
+{
+    const int need = (int)(size + align);   /* slack for the alignment */
+    void* fill[4];
+    int nf = 0, st = 2, r = 0, f = 0;
+    void* raw = 0;
+    const int r0 = GetMaxRegionForAllocateMemory();
+    for (int i = 0; i < 4; i++)
+    {
+        r = GetMaxRegionForAllocateMemory();
+        f = r - need - 1024;
+        /* same limit as the AllocateMemory allocator above (minimum_free_space 512 kB, Canon allocates from here too) */
+        if (f < 16 * 1024 || GetFreeMemForAllocateMemory() - need - 1024 <= 512 * 1024) { st = 2; break; }
+        void* x = _AllocateMemory(f);
+        if (!x) { st = 3; break; }
+        fill[nf++] = x;
+        if (GetMaxRegionForAllocateMemory() < r - f / 2)
+        {
+            /* the filler took the bottom of the largest region => the block goes right above it */
+            raw = _AllocateMemory(need);
+            st = raw ? 1 : 4;
+            if (raw)
+            {
+                const uint32_t gap = (uint32_t)raw - ((uint32_t)x + (uint32_t)f);
+                st |= (gap < 0xFFFFu ? gap : 0xFFFFu) << 16;
+            }
+            break;
+        }
+        st = 5;   /* the filler landed in another free region: keep it there and try again */
+    }
+    for (int i = 0; i < nf; i++) _FreeMemory(fill[i]);
+    kib_mod_place[0] = (uint32_t)st | ((uint32_t)nf << 4);
+    kib_mod_place[1] = (uint32_t)raw;
+    kib_mod_place[3] = (uint32_t)r0;
+    if (!raw) return 0;
+    void* buf = (void*)(((uint32_t)raw + (uint32_t)align - 1u) & ~((uint32_t)align - 1u));
+    kib_mod_place[2] = (uint32_t)buf;
+    return buf;
+}
+
 int GetFreeMemForMalloc()
 {
     return MALLOC_FREE_MEMORY;
