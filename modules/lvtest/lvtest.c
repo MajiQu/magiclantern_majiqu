@@ -627,6 +627,7 @@ static const tstep_t t1_steps[] = {
     { "3x3 1080p 3:2 39: Dual ISO prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
     { "Dual ISO OFF + readback, volby Crop mood usera zpet", { { A_DRISO, 0 }, { A_DISO, 0 }, { A_MODE, 0 }, { A_BLK, BLK_DISO } } }   /* T2D1: A_MODE 0 misto A_CMS -1 */
 static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; plne: klid / REC / po REC / menu / prehravac / REC po prehrani */
+    { "Smaller files ON (vychozi produktu; volba usera se vrati na konci)", { { A_HUF, 1 } } },   /* HUF (05.12.): brana testuje vychozi stav produktu (raw.smaller_files 1), i kdyz ma karta ulozeno OFF */
     T2_ALL13,
     T2_MODE("3x3 1080p", 2, 8),
     T2_ALL11,
