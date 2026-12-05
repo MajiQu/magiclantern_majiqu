@@ -510,26 +510,24 @@ static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer othe
 extern int mlvl_huff __attribute__((section(".data")));
 CONFIG_INT("raw.smaller_files", mlvl_huff, 1);
 /* telemetry for the kit (mlvl_diag huf), per clip unless noted: [0] REC starts with the option ON (since power-on), [1] table used
- * at the start (0 Canon's, 2 fixed for the bit depth, 3 Crop Mor3 test arm), [2] why Canon's table stayed at the start (bits: 1 RAM copy != ROM table, 4 not a
+ * at the start (0 Canon's, 2 fixed for the bit depth), [2] why Canon's table stayed at the start (bits: 1 RAM copy != ROM table, 4 not a
  * lossless format, 64 bad table shape, 128 read-back after the write failed, 256 not 5D3 1.2.3, 512 no fixed table for the bit depth,
  * 1024 14 bit), [3] path << 8 | bit depth (path 0 = 14 bit, 1 analog crop_rec, 2 digital gain), [6] slot bits per pixel x100,
  * [8] time at REC start (us), [9] frames compressed, [10] their size (KiB), [11] largest frame (B), [12] end of clip: 1 Canon's table
  * restored + read back, 2 read-back differs, 3 not restored (power switch), [13] checksum of our table, [14] table mode of the clip
- * (1 fixed, 2 following the recorded frames). [9..11] are filled with the option OFF too. [7], [15], [16] and reasons 2 / 8 / 16 / 32 / 2048
+ * (always 2 = table following the recorded frames; log field). [9..11] are filled with the option OFF too. [7], [15], [16] and reasons 2 / 8 / 16 / 32 / 2048
  * belonged to the archived LiveView statistics and ISO limit (archiv-pred-uklid-fx902).
  * [6] = slot (max_frame_size) in bit/px x100 for every clip with the option ON.
- * Mode 2 (table following the recorded frames, huf_rec_adapt): [4] / [5] = estimate of the table in use from the last recorded frames
+ * Table following the recorded frames (huf_rec_adapt): [4] / [5] = estimate of the table in use from the last recorded frames
  * (per mille of Canon's / bit/px x100; 0 before the first decision), [17] decisions, [18] table switches, [19] emergency switches to
  * Canon's table (a recorded frame above 70 % of the slot), [20] largest time of one frame's share (us), [21] kinds used (bit 1 << kind),
  * [22] samples of the last decision, [23] table in RAM at the end (kind), [24] the estimate of the fixed table at the last decision
  * (per mille of Canon's; 0 = no fixed table), [25] the estimate of the fitted table at the last decision (per mille of Canon's). */
 static volatile uint32_t mlvl_huf[26] = { 0 };
-/* Smaller files table mode: 2 = the clip starts with the fixed table of the bit depth (8-12 bit; 14 bit with Canon's) and then the table
- * follows the RECORDED frames (huf_rec_adapt in compress_task: residual histogram of 2 rows of every recorded frame, every 16 frames the
- * best of Canon's / fixed / fitted table for the next frames); 3 = TEST ONLY: the Crop Mor3 table of the bit depth (huf_cm3, lvtest arm D);
- * other values = the fixed table of the bit depth for the whole clip (FX900 / FX901 [M] 12 b 0.73-0.86, 10 b 0.52-0.56, 8 b 0.53-0.55 of
- * Canon's size, 0 compression errors; FX902 [M] detailed scene: 3.3K 1.042, 4K 1.024, ISO 6400 1.092 = larger than Canon's). */
-volatile int __attribute__((used, section(".data"))) mlvl_huf_mode = 2;
+/* Smaller files: the clip starts with the fixed table of the bit depth (8-12 bit; 14 bit with Canon's) and then the table follows the RECORDED
+ * frames (huf_rec_adapt in compress_task: first decision right after the first frame, then every 16 frames the best of Canon's / fixed / fitted
+ * table) [M FX902-FX904: never larger than Canon's; vs fixed tables 0-19 % smaller, vs Crop Mor3's 0-26 %]. The test lever mlvl_huf_mode
+ * (1 fixed only, 3 Crop Mor3 tables) was archived (restore: git show archiv-pred-uklid-fx904:modules/mlv_lite/mlv_lite.c). */
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
@@ -3334,7 +3332,7 @@ static void edmac_cbr_w(void *ctx)
 
 /* === Smaller files: Huffman table of the lossless encoder (lj92_huff.h) ===
  * At REC start (PREPARING, before the first frame) a clip gets the fixed table of its bit depth (8-12 bit, analog crop_rec or digital
- * gain path); 14 bit starts with Canon's table. Mode 2 then lets the table follow the recorded frames (huf_rec_adapt / huf_decide in
+ * gain path); 14 bit starts with Canon's table. Then the table follows the recorded frames (huf_rec_adapt / huf_decide in
  * compress_task). The table is written into Canon's RAM copy of ParameterTable 0x00030005 (2 x 48 B), which the encoder setup loads for
  * every frame and the encoder writes into every frame header (files stay self-describing; MLV App / mlv_dump decode every frame with its
  * own table, unit test /ml_5d/analysis_lj92/huf_unit.py). Written only when the RAM copy equals Canon's ROM table, read back; Canon's
@@ -3344,7 +3342,7 @@ static void edmac_cbr_w(void *ctx)
 #define HUF_RAM 0x00058558u   /* RAM copy of ParameterTable 0x00030005 (Table0, Table1 at +0x30) */
 #define HUF_ROM 0xFFEA9BECu   /* Canon's table in ROM (2 x 48 B, CRC32 0x42E55C04) */
 static int huf_active = 0;    /* our table is in RAM for the running clip */
-/* mode 2: the table follows the recorded frames (huf_rec_adapt, compress_task only; huf_ad and the RAM table change together under cli) */
+/* the table follows the recorded frames (huf_rec_adapt, compress_task only; huf_ad and the RAM table change together under cli) */
 #define HUF_AD_ROWS 2         /* rows sampled per recorded frame: 8 segments of 64 px each (~1000 residuals, ~0.6 ms uncached) */
 #define HUF_AD_N    16        /* recorded frames per decision (32 rows spread over the frame, ~16 000 residuals; 0.67 s at 24 fps) */
 static volatile int huf_ad = 0;          /* adaptation armed for the running clip */
@@ -3353,18 +3351,6 @@ static uint8_t huf_Lcur[LJH_NSYM];       /* code lengths of the table in RAM */
 static int huf_kind = 0;                 /* table in RAM: 0 Canon's, 1 fitted, 2 fixed */
 static const ljh_table_t *huf_fx = 0;    /* fixed table of the clip's bit depth (8-12 bit) or 0 */
 static uint32_t huf_ah[16], huf_afr = 0, huf_arow = 0;   /* histogram collected over the recorded frames, frames, next row */
-
-/* TEST ONLY (lvtest part 36, comparison arm D; mlvl_huf_mode 3, never set by the product): the fixed tables of Crop Mor3 by Ozcan Celik
- * (github.com/ozcancelik/crop_mor3, src/mlv_lite/mlv_lite.c lj92_opt_dht, GPL-2.0 like Magic Lantern), 12 / 11 / 10 / 9 / 8 bit,
- * built there for the digital-gain path. Shape checked by /ml_5d/analysis_lj92/cm3_shape.c (ljh_shape_ok 5/5). Moves to the archive
- * before the STABLE gate together with the mode lever. */
-static const ljh_table_t huf_cm3[5] = {
-    { { 0,2,3,1,1,1,1,0,1,5,0,0,0,0,0,0 }, { 3,4,2,5,6,1,0,7,8,9,10,11,12,13,14 } },
-    { { 0,3,1,1,1,1,0,2,1,5,0,0,0,0,0,0 }, { 2,3,4,1,5,0,6,7,8,12,9,10,11,13,14 } },
-    { { 0,3,1,1,1,1,0,2,1,5,0,0,0,0,0,0 }, { 1,2,3,0,4,5,6,7,11,8,9,10,12,13,14 } },
-    { { 0,3,1,1,1,0,2,2,2,3,0,0,0,0,0,0 }, { 0,1,2,3,4,5,6,10,7,8,9,11,12,13,14 } },
-    { { 1,1,1,1,1,0,2,2,1,5,0,0,0,0,0,0 }, { 0,1,2,3,4,5,9,6,7,10,8,11,12,13,14 } },
-};
 
 /* bit depth reduction of the clip: digital gain (mlv_lite) or analog (crop_rec Bit depth with a Crop mood preset) */
 static void huf_path(int *path, int *depth)
@@ -3391,9 +3377,8 @@ static void huf_rec_start(void)
     uint32_t why = 0;
     int path = 0, depth = 14;
     huf_path(&path, &depth);
-    const int mode = mlvl_huf_mode;
     mlvl_huf[3] = (uint32_t)(path << 8 | depth);
-    mlvl_huf[14] = (uint32_t)mode;
+    mlvl_huf[14] = 2u;   /* table following the recorded frames (the former mode 2; log field kept) */
     if (!cam_5d3_123) why |= 256;
     if (output_format < OUTPUT_14BIT_LOSSLESS) why |= 4;
     if (!why && memcmp(ram, rom, 96)) why |= 1;
@@ -3401,8 +3386,8 @@ static void huf_rec_start(void)
     if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));   /* slot in bit/px x100 (log) */
     if (why) { mlvl_huf[2] = why; mlvl_huf[8] = (uint32_t)get_us_clock() - t0; return; }
 
-    const ljh_table_t *best = (path && depth >= 8 && depth <= 12) ? (mode == 3 ? &huf_cm3[12 - depth] : ljh_fixed_for(path, depth)) : 0;
-    const int kind = best ? (mode == 3 ? 3 : 2) : 0;   /* 3 = Crop Mor3 table (test arm) */
+    const ljh_table_t *best = (path && depth >= 8 && depth <= 12) ? ljh_fixed_for(path, depth) : 0;
+    const int kind = best ? 2 : 0;
     if (!path) why |= 1024;   /* 14 bit: starts with Canon's table (a fixed 14-bit table is not better) */
     else if (!best) why |= 512;
     if (best && !ljh_shape_ok(best)) why |= 64;
@@ -3428,7 +3413,7 @@ static void huf_rec_start(void)
             huf_active = 1;
         }
     }
-    if (mode == 2 && !(why & (64u | 128u)))   /* mode 2: from now on compress_task lets the table follow the recorded frames */
+    if (!(why & (64u | 128u)))   /* from now on compress_task lets the table follow the recorded frames */
     {
         memcpy(huf_Lc, Lc, LJH_NSYM);
         if (huf_active && best) ljh_lengths_of(best->bits, best->vals, huf_Lcur);
@@ -3443,7 +3428,7 @@ static void huf_rec_start(void)
     mlvl_huf[8] = (uint32_t)get_us_clock() - t0;
 }
 
-/* mode 2, compress_task between two frames: put a table into Canon's RAM copy (t = 0: Canon's table); 1 = written and read back */
+/* compress_task between two frames: put a table into Canon's RAM copy (t = 0: Canon's table); 1 = written and read back */
 static int huf_put(const ljh_table_t *t)
 {
     static uint8_t img[96];
@@ -3495,7 +3480,7 @@ static void huf_row_hist(const uint8_t *row, int x0, int W, uint32_t *h)
     }
 }
 
-/* mode 2, every HUF_AD_N recorded frames: the best of Canon's / fixed / fitted table for the histogram of these frames.
+/* every HUF_AD_N recorded frames (and after the first one): the best of Canon's / fixed / fitted table for the histogram of these frames.
  * The fitted table is built from 8 parts of the histogram + 1 part of the same residuals one category wider (twice the noise), so a
  * noisier or more detailed scene until the next decision costs less (offline krok6: <= 1 % of the gain). It is used only when it is
  * >= 1 % smaller than both Canon's and the fixed table; a switch needs >= 2 % against the table in use (or the table in use larger
@@ -3546,7 +3531,7 @@ static void huf_decide(void)
     memset(huf_ah, 0, sizeof(huf_ah));
 }
 
-/* mode 2, compress_task after every recorded frame (priority already back to normal): 2 rows of the frame just compressed into the
+/* compress_task after every recorded frame (priority already back to normal): 2 rows of the frame just compressed into the
  * histogram, a decision every HUF_AD_N frames; the FIRST frame of the clip gives all 32 rows at once (~10 ms once) and the first decision
  * right after it, so the clip leaves the start table after 1 frame instead of 16 (FX903 [M]: the clip average = 16 frames of the start table
  * + the rest of the chosen one, e.g. 8 bit (16 x 574 + 189 x 432) / 205 = 443 vs 441 measured, ISO 6400 1010 vs 1010 - larger than Canon's
@@ -3693,7 +3678,7 @@ static void compress_task()
             {
                 mlvl_huf[9]++; mlvl_huf[10] += (uint32_t)compressed_size >> 10;
                 if ((uint32_t)compressed_size > mlvl_huf[11]) mlvl_huf[11] = (uint32_t)compressed_size;
-                huf_rec_adapt(fullSizeBuffer, compressed_size);   /* Smaller files mode 2: the table follows the recorded frames */
+                huf_rec_adapt(fullSizeBuffer, compressed_size);   /* Smaller files: the table follows the recorded frames */
             }
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix: TTL vs STOP timing measurement */
 

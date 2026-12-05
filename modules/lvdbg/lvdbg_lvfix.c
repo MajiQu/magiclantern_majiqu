@@ -796,7 +796,7 @@ static void rl_write(uint32_t t0)
     if (&mlvl_huf[0] != 0) {   /* HUF1: Smaller files - Huffman table of the clip (mlv_lite huf_rec_start); every clip, also with the option OFF (= comparison) */
         const volatile uint32_t *u = mlvl_huf;
         const int avg = u[9] ? (int)(u[10] / u[9]) : 0;
-        n = snprintf(b, sizeof(b), "HUF1 klip: volba %d | startu s volbou %d | rezim %d (1 pevna 2 podle nahranych snimku 3 Crop Mor3) tabulka na startu %d (0 Canon 2 pevna 3 Crop Mor3) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | start %d us | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
+        n = snprintf(b, sizeof(b), "HUF1 klip: volba %d | startu s volbou %d | rezim %d (2 podle nahranych snimku) tabulka na startu %d (0 Canon 2 pevna) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | start %d us | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
                      &mlvl_huff ? mlvl_huff : -1, (int)u[0], (int)u[14], (int)u[1], (int)u[2], (int)(u[3] >> 8), (int)(u[3] & 0xFFu), (int)u[4], (int)u[5], (int)u[6], (int)u[8],
                      (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 16 konverzi = 16 argumentu */
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
