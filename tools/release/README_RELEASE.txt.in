@@ -44,6 +44,7 @@ KNOWN LIMITATIONS
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
+ - The first switch from photo to movie mode after power-on can show a black screen for about 5 s (later switches about 3 s).
 
 SOURCE AND LICENSE
  Magic Lantern is free software under the GNU General Public License v2 (ML/doc/COPYING).
