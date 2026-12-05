@@ -213,10 +213,11 @@ static volatile uint32_t og2_slw = 0, og2_slwab = 0;
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
-/* === HDOG (02.12.2026, memory research_2026_12_02_hdmi_full_nahledy): preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 ===
- * Lever + counters here (og2_tick in lvfix_og.inc counts sessions); the check lvfix_hdog_ok() follows lvfix_og.inc (needs x5h_hdmi_ver).
- * Description at lvfix_hdog_ok. */
-volatile int __attribute__((used, section(".data"))) lvfix_hdog_on = 0;   /* lever: 0 = HDMI keeps the Canon preview in 5.8K / 5.7K 1.53 (as before), 1 = preview from RAM on a verified HDMI 1080 */
+/* === HDOG: preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 ===
+ * Switch + counters here (og2_tick in lvfix_og.inc counts sessions); the check lvfix_hdog_ok() follows lvfix_og.inc (needs x5h_hdmi_ver).
+ * Description at lvfix_hdog_ok. Measured on the camera (lvtest part "HDMI full", A/B twice per mode): RAM preview on HDMI in 5.8K and
+ * 5.7K 1.53 = natural colours (U/V ~0 instead of the pink noise), 0 refused, recording full, playback OK, no freeze => ON by default. */
+volatile int __attribute__((used, section(".data"))) lvfix_hdog_on = 1;   /* 1 = preview from RAM on a verified HDMI 1080 (default); 0 = TEST ONLY (lvtest arm A): Canon preview on HDMI as before */
 volatile uint32_t lvfix_hdog_n[4] = { 0u, 0u, 0u, 0u };   /* export (lvtest, kit): [0] queries allowed, [1] refused (lever 1, output not verified), [2] OG2 sessions started with an external output, [3] frames (e3_done) of the running one */
 /* Preview from RAM also DURING REC -- 5.8K open gate (og2_k 1) at 5 / 6 fps (>= OG5_PMIN), 7.4 fps Centre only (OG5_PMINC),
  * 5.7K 1.53 at 15 fps (og2_k 2, OG5_PMIN_AF). The session runs through REC (og2_rec = clip in this mode). Measured at 5 fps:
@@ -10030,7 +10031,7 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
  * RAM reads only, no waiting. */
 int lvfix_hdog_ok(void)   /* export (crop_rec weak) */
 {
-    if (lvfix_hdog_on != 1) return 0;
+    if (lvfix_hdog_on != 1) return 0;   /* 0 only from the test (arm A) */
     if (!(lvfix_ext & 0x22u) && x5h_hdmi_ver()) { lvfix_hdog_n[0]++; return 1; }
     lvfix_hdog_n[1]++;
     return 0;

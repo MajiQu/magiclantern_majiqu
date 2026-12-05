@@ -1610,7 +1610,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), 5.8K nahled z RAM (konstanta od UK40)");
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HDOG nahled z RAM na HDMI paka %d (0 = Canon, 1 = z RAM na overenem HDMI 1080) povoleno %d odmitnuto %d sezeni %d snimku %d",
+    r += snprintf(b + r, n - r, " | HDOG nahled z RAM na HDMI paka %d (1 = z RAM na overenem HDMI 1080 = vychozi, 0 = TEST Canon) povoleno %d odmitnuto %d sezeni %d snimku %d",
                   &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[0] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[1] : -1,
                   &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[2] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[3] : -1);   /* 5 konverzi = 5 argumentu */
     if (r > n - 1) r = n - 1;

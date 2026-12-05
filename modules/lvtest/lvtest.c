@@ -995,8 +995,8 @@ static const tstep_t t2p_zbk[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1,   /* ZBK1: S1 vyne
 static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok Dual ISO samostatne (T2P31.TXT, ~4 min) — doplneni pokryti, kdyz ho All prosel naprazdno */
 /* HDF (02.12.2026, memory research_2026_12_02_hdmi_full_nahledy/SYNTEZA.md): „HDMI full“ = cely zaznamenavany zaber na HDMI 1080 ve vsech
  * rezimech mimo Canon 720p (ten = cast 24 / agent hd720). Jen s HDMI (A_BLK BLK_HDMI, jinak VYNECHANO), HDMI preview Fill width (usera vraci hd_restore).
- * I: 5.8K 3:2 5 fps Full a 5.7K 1.53 — paka lvfix_hdog_on ABAB (A 0 = nahled Canonu = dnesni stav, B 1 = nahled z RAM i na HDMI), v B REC 3 s
- *    + kontrola + prehrani noveho klipu (prehravac 5.8K / 5.7K 1.53 na HDMI nikdy nebezel); paka zpet 0.
+ * I: 5.8K 3:2 5 fps Full a 5.7K 1.53 — prepinac lvfix_hdog_on ABAB (A 0 = nahled Canonu = TEST, B 1 = nahled z RAM i na HDMI = vychozi od 05.12.
+ *    [M blok 1]), v B REC 3 s + kontrola + prehrani noveho klipu; prepinac zpet 1. Rameno A zustava jako dukaz ucinku v brane.
  * II: 1x3 vsech 7 pomeru (regrese Fill width [M FX498–FX501]); III: 3x3 3:2 23.976, 16:9 23.976 / 25 (C169-H), 16:9 39 (nativ 3:2 jako LCD);
  * IV: 1x1 sady Full, ktere na HDMI nikdy nebezely (X5HZ / X5HC jen [E]) + 3.3K 16:9 Full jako reference [M] + Half (X5HC) + 1 REC.
  * Na konci kazdeho okna LV radek HDF1 (brana platna C0F04010, obdelnik obrazu ze snimku M, U/V uvnitr, citace HDOG) a snimek M vzdy na kartu
@@ -1017,7 +1017,7 @@ static const tstep_t t2p_hdf[] = {
     T2_HDFAB("1x1 5.8K 3:2"), T2_HDFAB("1x1 5.8K 3:2"), T2_HDFRP("1x1 5.8K 3:2"),
     { "1x3 5.7K 1.53: HDF rezim (Crop mood jako menu), paka 0", { { A_HDOG, 0 }, { A_CMS, CMS(1, 7) }, { A_MODE, W_CFG } } },
     T2_HDFAB("1x3 5.7K 1.53"), T2_HDFAB("1x3 5.7K 1.53"), T2_HDFRP("1x3 5.7K 1.53"),
-    { "HDF: paka HDOG 0 (vychozi)", { { A_HDOG, 0 } } },
+    { "HDF: paka HDOG 1 (vychozi)", { { A_HDOG, 1 } } },
     T2_HDF13("5.7K 2.46", 0), T2_HDF13("5.4K 2.39", 1), T2_HDF13("5.4K 2.35", 2), T2_HDF13("5.1K 2.20", 3), T2_HDF13("4.7K 2:1", 4), T2_HDF13("4.1K 16:9", 5), T2_HDF13("UHD 16:9", 6),
     T2_HDF33("3:2 23.976", 0, 0), T2_HDF33("16:9 23.976", 1, 0), T2_HDF33("16:9 25", 1, 2), T2_HDF33("16:9 39", 1, 1),
     T2_HDFP("3.3K 16:9", 0, 3, "Full"),   /* reference [M]: na HDMI K9 1649 X5HZ 1620x900 */
@@ -1026,7 +1026,7 @@ static const tstep_t t2p_hdf[] = {
     T2_HDFM("2.8K 2.39", 9, "Full"), T2_HDFM("2.8K 2.35", 10, "Full"), T2_HDFM("2.5K 16:9", 11, "Full"), T2_HDFM("2.5K 2.35", 13, "Full"), T2_HDFM("2K 16:9", 14, "Full"), T2_HDFM("2K 3:2", 18, "Full"),
     T2_HDFP("3.5K 2.35", 4, 0x103, "Full"), T2_HDFM("3.5K 2.20", 19, "Full"),
     T2_HDFP("3K 16:9", 5, 2, "Half"), T2_HDFM("2.8K 2.39", 9, "Half"), T2_HDFM("2.5K 2.35", 13, "Half"),
-    { "HDF: konec - paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDOG, 0 }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
+    { "HDF: konec - paka 1 (vychozi), HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDOG, 1 }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* X5HF (02.12.2026, memory research_2026_12_02_hdmi_1x1_x5hf/SYNTEZA.md): cast 33 „HDMI 1x1 width“ — paka lvfix_x5hf_on (platno 1x1 Full na HDMI do 1920 px
  * misto X5HZ 1620; bit 1 = X0 Full do 1920 misto X5HC 1280). Jen s HDMI (A_BLK BLK_HDMI, jinak VYNECHANO), HDMI preview Fill width, 12 b.
  * I: paka 1, 7 sad Full (kazda zmena presetu = restart LV ⇒ te2 s X5HF; 1x1 sady se lisi jen tabulkou, vsech 17 [E]): na konci okna LV radky
@@ -2227,13 +2227,13 @@ extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* [0] povole
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;          /* lvfix: bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 Evf cesta, 4 HPD HDMI, 5 HPD AV */
 static int hdog_used = 0;
 static int hdf_a_step = -1;   /* krok s A_HDOG 0 v casti HDF (rameno A = nahled Canonu: ruzovy sum 5.8K = ocekavana mozaika MZ1 ⇒ jen INFO v tomto kroku) */
-static void hdog_restore(void)   /* konec / preruseni casti ⇒ paka na vychozi 0 (plati hned: og2_tick sezeni na HDMI ukonci) */
+static void hdog_restore(void)   /* konec / preruseni casti ⇒ prepinac na vychozi 1 (nahled z RAM i na HDMI; plati hned: og2_tick) */
 {
     if (!hdog_used) return;
     hdog_used = 0;
     const int g0 = &lvfix_hdog_on ? lvfix_hdog_on : -1;
-    if (&lvfix_hdog_on) lvfix_hdog_on = 0;
-    t0_log("   HDOG paka zpet: lvfix_hdog_on %d -> %d (vychozi 0)\n", g0, &lvfix_hdog_on ? lvfix_hdog_on : -1);   /* 2 konverze = 2 argumenty */
+    if (&lvfix_hdog_on) lvfix_hdog_on = 1;
+    t0_log("   HDOG paka zpet: lvfix_hdog_on %d -> %d (vychozi 1)\n", g0, &lvfix_hdog_on ? lvfix_hdog_on : -1);   /* 2 konverze = 2 argumenty */
 }
 /* Snimek M = cele HDMI 1920x1080 vzorkovane 360x240 (snap_take: slovo w radku i = HDMI x 10w, 10w+1, y 4i ⇒ vidi y 0..956).
  * Obdelnik obrazu = sloupce / radky, kde aspon 1/20 vzorku neni cerne pozadi (Y0 + Y1 > 32 nebo |U| + |V| > 8; pasy lvfix a okoli platna
@@ -3789,7 +3789,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame + CCQ1b (FACE1) v HZ1 | zamrz Half: bez paky, dalsi prepnuti az po REC\n", &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         if (sc == 2) t0_log("   FH1 lvfix (vlastni HIV V-tabulka 964 r. jen v HP1 B): paka lvfix_fh_on %d, ucinna ted %d (lvfix_hp1_on %d, 08184 %x) | V klic 720p %d, Canon tabulka %x, nase %x\n",
                      &lvfix_fh_on ? lvfix_fh_on : 1, fh_ucinna(), &lvfix_hp1_on ? lvfix_hp1_on : -1, (unsigned)shamem_read(0xC0F08184u), FH_I(0), FH_X(2), FH_X(8));   /* FH1 (FX819, pravidlo 13): 7 konverzi = 7 argumentu */
-        if (sc == 2 && t2_run == T2P_HDF) t0_log("   HDF HDMI full: paka lvfix_hdog_on %d (%s; 0 = 5.8K / 5.7K 1.53 na HDMI nahled Canonu, 1 = nahled z RAM na overenem HDMI 1080) | HDMI preview usera %d | radek HDF1 + snimek M v kazdem okne LV\n",
+        if (sc == 2 && t2_run == T2P_HDF) t0_log("   HDF HDMI full: paka lvfix_hdog_on %d (%s; 1 = nahled z RAM na overenem HDMI 1080 = vychozi, 0 = TEST rameno A nahled Canonu) | HDMI preview usera %d | radek HDF1 + snimek M v kazdem okne LV\n",
                      &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_on ? "export ano" : "export NE", hd_get());   /* pravidlo 13: 3 konverze = 3 argumenty */
         if (sc == 2 && t2_run == T2P_X5F) t0_log("   X5HF: paka lvfix_x5hf_on %d (%s; bit 0 1x1 Full 1920 / X5HZ 1620, bit 1 X0) | ozbrojeno %d odmitnuto %d kopii X5HF %d prevzeti %d | HDMI preview usera %d\n",
                      &lvfix_x5hf_on ? lvfix_x5hf_on : -1, &lvfix_x5hf_on ? "export ano" : "export NE", X5F_C(X5F_ARM), X5F_C(X5F_REF), X5F_C(X5F_CPN), X5F_C(X5F_TAKE), hd_get());   /* pravidlo 13: 7 konverzi = 7 argumentu */
