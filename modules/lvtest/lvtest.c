@@ -712,8 +712,9 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
  *    crop_rec nema T2 API (Preview 3.5K, open gate); prepnuti HDMI / LCD; vypnuti / zapnuti; MLV App; PROD cista karta. */
 #define HUF_SLOT(k) (0x100 | (k))   /* HUF: A_HUF snimek klipu do slotu k (0..HUF_NS-1) */
 #define HUF_SUM 0x200
-#define HUF_ISO(r) (0x300 | (r))   /* HUF: raw ISO pro dalsi klip (lens_set_rawiso; 112 = ISO 3200), 0 = ISO usera zpet */
-#define HUF_NS 18
+#define HUF_ISO(r) (0x300 | (r))   /* HUF: raw ISO pro dalsi klip (lens_set_rawiso; 88 ISO 400, 112 3200, 120 6400, 128 12800, 136 25600), 0 = ISO usera zpet */
+#define HUF_SHUT(d) (0x400 | (d))   /* HUF (FX901): cas o d raw jednotek kratsi (8 = 1 EV; lens_set_rawshutter), 0 = cas usera zpet */
+#define HUF_NS 28
 #define RF_STR 0x10000   /* XT1: A_RECFULL c | RF_STR = metrika pruhu LCD pred REC a za REC (X0) */
 #define T2_FIRST \
     { "1x1 3.3K 16:9: rezim + LV 8 s + 1. REC od zapnuti do samovolneho zastaveni (max 60 s) + kontrola", { { A_MODE, W11(0) }, { A_LVMEAS, 8 }, { A_RECFULL, 60 }, { A_CHECK, 0 } } }, \
@@ -1077,7 +1078,9 @@ static const tstep_t t2p_x5r[] = {
     { "X5R: konec - souhrn X5FS, paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_X5F, X5F_SUMC }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* HUF (05.12.): cast 36 „Smaller files ABAB“ — Huffman tabulka LJ92 (mlv_lite Smaller files) A = OFF / B = ON; FX900: mlv_lite rezim PEVNA tabulka
  * (FX899: tabulka ze statistiky LV byla vetsi nez Canon). Pary po 8 s: 1x3 5.7K 2.46 12 b 2x, 10 b, 9 b, 8 b, 1x1 3.3K 16:9 Full 12 b, 4K 2.71 12 b,
- * 1x3 12 b pri ISO 3200 (lens_set_rawiso, ISO usera zpet), 3x3 1080p 12 b. Telemetrie mlvl_huf po kazde kontrole do slotu; souhrn = pomer prumerne
+ * 1x3 12 b pri ISO 3200 (lens_set_rawiso, ISO usera zpet), 3x3 1080p 12 b. FX901: + 1x3 12 b ISO 6400 / 12800 / 25600, 10 b ISO 12800, tma (ISO 400 + cas
+ * o 4 EV kratsi, lens_set_rawshutter, cas usera zpet) — prah pojistky mlvl_huf_isomax; HUFS + ISO a nejvetsi snimek v promile slotu; KONTROLA data = hash 4 KiB
+ * 2 snimku (8 b ON: shodne velikosti nejsou prazdny klip, kdyz se data lisi). Telemetrie mlvl_huf po kazde kontrole do slotu; souhrn = pomer prumerne
  * velikosti snimku ON / OFF. Bez PLAY (user rucne 1 klip). */
 #define T2_HUFREC(NM, LBL, V, S, K) { NM ": " LBL " REC " #S " s + kontrola", { { A_HUF, V }, { A_REC, S }, { A_CHECK, 0 }, { A_HUF, HUF_SLOT(K) } } }
 #define T2_HUFLV(NM) { NM ": LV 8 s", { { A_LVMEAS, 8 } } }
@@ -1089,14 +1092,20 @@ static const tstep_t t2p_huf[] = {
     { "1x3 5.7K 2.46: 10 b + LV 8 s", { { A_BITS, 3 }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 10 b", 4),
     { "1x3 5.7K 2.46: 9 b + LV 8 s", { { A_BITS, 2 }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 9 b", 6),
     { "1x3 5.7K 2.46: 8 b + LV 8 s", { { A_BITS, 1 }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 8 b", 8),
-    { "1x1 3.3K 16:9 Full: 1x3 + Preview Full + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 4 }, { A_MODE, W11(0) } } },
+    { "1x1 3.3K 16:9: 1x3 + Preview Full + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 4 }, { A_MODE, W11(0) } } },   /* FX901: jmeno kroku = "1x1 <preset crop_rec>:" (kontrola T2v8; FX900 krok 16 „Full“ v nazvu = falesna CHYBA) */
     T2_HUFLV("3.3K 16:9 12 b"), T2_HUFPAIR("1x1 3.3K 16:9 12 b", 10),
     { "1x1 4K 2.71: 1x3 + Preview Full (X0) + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_BITS, 4 }, { A_MODE, W11(15) } } },
     T2_HUFLV("4K 2.71 12 b"), T2_HUFPAIR("4K 2.71 12 b", 12),
     { "1x3 5.7K 2.46 12 b: rezim + Preview Full + ISO 3200", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 4 }, { A_HUF, HUF_ISO(112) } } },
     T2_HUFLV("1x3 12 b ISO 3200"), T2_HUFPAIR("1x3 5.7K 2.46 12 b ISO 3200", 14),
-    { "ISO usera zpet + 3x3 1080p + 12 b + LV 8 s", { { A_HUF, HUF_ISO(0) }, { A_MODE, 2 }, { A_BITS, 4 }, { A_LVMEAS, 8 } } },
-    T2_HUFPAIR("3x3 1080p 12 b", 16),
+    { "1x3 5.7K 2.46 12 b: ISO 6400 + LV 8 s", { { A_HUF, HUF_ISO(120) }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 12 b ISO 6400", 16),
+    { "1x3 5.7K 2.46 12 b: ISO 12800 + LV 8 s", { { A_HUF, HUF_ISO(128) }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 12 b ISO 12800", 18),
+    { "1x3 5.7K 2.46 12 b: ISO 25600 + LV 8 s", { { A_HUF, HUF_ISO(136) }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 12 b ISO 25600", 20),
+    { "1x3 5.7K 2.46: 10 b + ISO 12800 + LV 8 s", { { A_BITS, 3 }, { A_HUF, HUF_ISO(128) }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("1x3 5.7K 2.46 10 b ISO 12800", 22),
+    { "1x3 5.7K 2.46 12 b: tmava scena = ISO 400 + cas o 4 EV kratsi + LV 8 s", { { A_BITS, 4 }, { A_HUF, HUF_ISO(88) }, { A_HUF, HUF_SHUT(32) }, { A_LVMEAS, 8 } } },
+    T2_HUFPAIR("1x3 5.7K 2.46 12 b tma", 24),
+    { "ISO + cas usera zpet + 3x3 1080p + 12 b", { { A_HUF, HUF_ISO(0) }, { A_HUF, HUF_SHUT(0) }, { A_MODE, 2 }, { A_BITS, 4 } } },
+    T2_HUFLV("3x3 1080p 12 b"), T2_HUFPAIR("3x3 1080p 12 b", 26),
     { "HUF: konec - souhrn paru + Smaller files usera zpet", { { A_HUF, HUF_SUM } } }, T2_BACK };
 /* CMSTYLE1 (02.12.): cast 34 „Crop mood presets“ — predikce z prelozeneho kodu crop_rec na hostu (/ml_5d/builds/TMP_cmcat_2/patch/host):
  * 41 presetu = Anamorphic 18, 16:9 10, 3:2 9, HFR 4; mapovani 41 x 43 = 1763 bez chyby; indexy: 1 = 1x3 5.4K 2.39 24, 11 = 1x1 3.3K 2.35 24,
@@ -1161,7 +1170,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 sirka (X5HF: 7 sad Full + 2 X0, REC ABAB X5HZ / X5HF; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* X5HF */
     { "Crop mood presets (CMSTYLE1)", t2p_ps, (int)COUNT(t2p_ps) },   /* CMCAT2 */
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
-    { "Smaller files ABAB (HUF: pevna Huffman tabulka, 1x3 12 / 10 / 9 / 8 b, 3.3K, 4K 2.71, ISO 3200, 3x3)", t2p_huf, (int)COUNT(t2p_huf) } };   /* HUF */
+    { "Smaller files ABAB (HUF: pevna Huffman tabulka, 1x3 12 / 10 / 9 / 8 b, 3.3K, 4K 2.71, ISO 3200 / 6400 / 12800 / 25600, tma, 3x3)", t2p_huf, (int)COUNT(t2p_huf) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1248,6 +1257,7 @@ static int ms_fps = 0;   /* MX2: fps rezimu pri startu okna LV (prah sw/s) */
  * se lisi (0 z 91 bloku, 676 656 z 737 648 slov); ~8 % slov shodnych i u bezneho paru = plocha mista tmave 8 b sceny) ⇒ kandidat ze stredu se potvrdi
  * 8 okny (cs_win8 v cscan_core.c, PC test): CHYBA jen pri >= 2 neplochych shodnych oknech (8 z 8 = opakovany, mene = castecne stara data) */
 static uint64_t chk_poff = 0; static uint32_t chk_cand = 0, chk_cpart = 0; static int32_t chk_dw8[2], chk_dinf[2];
+static uint32_t chk_h4[2], chk_h4fn[2], chk_h4n = 0; static uint8_t chk_h4b[4096] __attribute__((aligned(64)));   /* FX901: hash prvnich 4 KiB dat 2 snimku (1. a >= 10 dal) — stejne velikosti != prazdny klip, kdyz se data lisi */
 static int cs_win8(void *f, int (*rd)(void *, uint32_t, void *, uint32_t), uint32_t oa, uint32_t ob, uint32_t sz, int *inf);   /* cscan_core.c (vlozeno nize) */
 static int chk_rdw(void *f, uint32_t off, void *dst, uint32_t n)   /* cteni pro cs_win8 v T2 KONTROLE (bez stavu Clip scanu) */
 {
@@ -1289,10 +1299,12 @@ static int mh_have = 0, mh_user = 0;   /* MH1: More hacks usera pred 1. A_MHACK 
 static void mh_restore(void) { if (mh_have) { menu_set_value_from_script("RAW video", "More hacks", mh_user); mh_have = 0; } }
 extern int mlvl_huff __attribute__((weak));   /* HUF: mlv_lite Smaller files (raw.smaller_files) - readback paky */
 static int hf_have = 0, hf_user = 0;           /* HUF: Smaller files usera pred 1. A_HUF (vrati se na konci i pri preruseni) */
-static uint32_t hf_s[HUF_NS][9];               /* HUF: sloty klipu: volba, tabulka, duvod, odhad promile, snimku, souctu KiB, max B, konec, platny */
+static uint32_t hf_s[HUF_NS][12];              /* HUF: sloty klipu: volba, tabulka, duvod, odhad promile, snimku, souctu KiB, max B, konec, platny, pixelu klipu, slot b/px x100, raw ISO */
 static int hf_iso_have = 0, hf_iso_user = 0;   /* HUF: ISO usera pred HUF_ISO (vrati se HUF_ISO(0) / na konci / pri preruseni) */
+static int hf_sh_have = 0, hf_sh_user = 0;     /* HUF (FX901): cas usera pred HUF_SHUT (vrati se HUF_SHUT(0) / na konci / pri preruseni) */
 static void hf_restore(void) { if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
-                               if (hf_iso_have) { lens_set_rawiso(hf_iso_user); hf_iso_have = 0; } }
+                               if (hf_iso_have) { lens_set_rawiso(hf_iso_user); hf_iso_have = 0; }
+                               if (hf_sh_have) { lens_set_rawshutter(hf_sh_user); hf_sh_have = 0; } }
 /* T2F S4: Dual ISO jako menu (crop_rec crop_qm_diso: k < 0 cist, −1 = dual_iso.mo nenacten); volba usera pred 1. A_DISO se vrati na konci i pri preruseni */
 extern int __attribute__((weak)) crop_qm_diso(int k);
 extern volatile int crop_ps_off __attribute__((weak));   /* PSFIX (FX765): radek PowerSave OFF posledniho seznamu rezimu (crop_rec, jen cteni) */
@@ -3114,7 +3126,7 @@ static void act_run(uint32_t now)
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
         chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0; chk_blk = -1;   /* MX2; CERNA (FX822) */
-        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0; for (int q = 0; q < 2; q++) chk_qfn[q] = chk_qsz[q] = chk_qn[q] = chk_qeq[q] = chk_qrun[q] = chk_qmax[q] = 0;   /* FX821 KONTROLA parita */
+        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_h4n = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0; for (int q = 0; q < 2; q++) chk_qfn[q] = chk_qsz[q] = chk_qn[q] = chk_qeq[q] = chk_qrun[q] = chk_qmax[q] = 0;   /* FX821 KONTROLA parita */
         if (!chk_f) t0_log("   kontrola %s ze souboru: NEJDE OTEVRIT\n", c.path);   /* LG1 (FX608: 38× 70 B; jmeno klipu je v radku KONTROLA) — jen chyba */
         go(ST_CHECK, now); return;
     }
@@ -3213,8 +3225,11 @@ static void act_run(uint32_t now)
             if (k < HUF_NS && &mlvl_huf[0] != 0) {
                 const volatile uint32_t *u = mlvl_huf; uint32_t *d = hf_s[k];
                 d[0] = (uint32_t)(&mlvl_huff ? mlvl_huff : 0); d[1] = u[1]; d[2] = u[2]; d[3] = u[4]; d[4] = u[9]; d[5] = u[10]; d[6] = u[11]; d[7] = u[12]; d[8] = 1;
-                t0_log("   HUF slot %d: volba %d tabulka %d (0 Canon 1 klip 2 pevna) duvod %d odhad %d promile | snimku %d (~%d s) prum %d KiB max %d B | konec %d\n",
-                       k, (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)d[4], (int)(d[4] * 1001u / 24000u), d[4] ? (int)(d[5] / d[4]) : 0, (int)d[6], (int)d[7]);
+                d[9] = chk_rw * chk_rh; d[10] = u[6]; d[11] = (uint32_t)lens_info.raw_iso;   /* FX901: pixelu klipu (RAWI posledni KONTROLY), slot b/px x100 (mlv_lite), raw ISO */
+                const uint32_t mb100 = d[9] ? (uint32_t)((uint64_t)d[6] * 800u / d[9]) : 0u;   /* nejvetsi snimek v b/px x100 */
+                t0_log("   HUF slot %d: volba %d tabulka %d (0 Canon 1 klip 2 pevna) duvod %d odhad %d promile | snimku %d (~%d s) prum %d KiB max %d B | konec %d | ISO raw %d | max %d b/px x100, slot %d (%d promile slotu)\n",
+                       k, (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)d[4], (int)(d[4] * 1001u / 24000u), d[4] ? (int)(d[5] / d[4]) : 0, (int)d[6], (int)d[7],
+                       (int)d[11], (int)mb100, (int)d[10], d[10] ? (int)(mb100 * 1000u / d[10]) : -1);   /* 14 konverzi = 14 argumentu */
             } else { t0_log("   HUF slot %d: bez telemetrie mlv_lite (stara verze / nenacten) ⇒ krok CHYBA\n", k); step_bad |= F_MODE; }
             act_next(now); return;
         }
@@ -3226,9 +3241,20 @@ static void act_run(uint32_t now)
             if (!v) hf_iso_have = 0;
             act_next(now); return;
         }
+        if ((c & 0xF00) == 0x400) {   /* HUF_SHUT(d) (FX901): cas o d raw jednotek kratsi (tmava scena); 0 = cas usera zpet */
+            const int dd = c & 0xFF, pre = (int)lens_info.raw_shutter;
+            if (dd && !hf_sh_have) { hf_sh_user = pre; hf_sh_have = 1; }
+            const int want = dd ? hf_sh_user + dd : hf_sh_user, r = (dd || hf_sh_have) ? lens_set_rawshutter(want) : -1;
+            t0_log("   cas raw := %d (%s), predtim %d, vysledek %d, readback %d | usera %d%s\n", want, dd ? "test" : "usera zpet", pre, r, (int)lens_info.raw_shutter, hf_sh_user,
+                   dd && (int)lens_info.raw_shutter != want ? " ⇒ cas NEPRESEL (Canon Movie exposure = Auto?) - par tma rucne: Canon menu Movie exposure Manual, cas 1/800, ISO 400" : "");
+            if (!dd) hf_sh_have = 0;
+            act_next(now); return;
+        }
         if (c == HUF_SUM) {   /* pary (A OFF, B ON) = sloty (2i, 2i+1) */
             static const char *const pn[HUF_NS / 2] = { "1x3 5.7K 2.46 12 b #1", "1x3 5.7K 2.46 12 b #2", "1x3 5.7K 2.46 10 b", "1x3 5.7K 2.46 9 b", "1x3 5.7K 2.46 8 b",
-                                                        "1x1 3.3K 16:9 12 b", "4K 2.71 12 b", "1x3 5.7K 2.46 12 b ISO 3200", "3x3 1080p 12 b" };
+                                                        "1x1 3.3K 16:9 12 b", "4K 2.71 12 b", "1x3 5.7K 2.46 12 b ISO 3200", "1x3 5.7K 2.46 12 b ISO 6400",
+                                                        "1x3 5.7K 2.46 12 b ISO 12800", "1x3 5.7K 2.46 12 b ISO 25600", "1x3 5.7K 2.46 10 b ISO 12800", "1x3 5.7K 2.46 12 b tma (ISO 400, -4 EV)",
+                                                        "3x3 1080p 12 b" };
             int npar = 0, nzisk = 0;
             for (int i = 0; i < HUF_NS / 2; i++) {
                 const uint32_t *A = hf_s[2 * i], *B = hf_s[2 * i + 1];
@@ -3236,9 +3262,11 @@ static void act_run(uint32_t now)
                 if (!A[8] || !B[8] || !aa || !ab) { t0_log("HUFS %s: neuplny par (A %d sn., B %d sn.)\n", pn[i], (int)A[4], (int)B[4]); continue; }
                 const int r = (int)(ab * 1000u / aa);   /* prum. velikost snimku ON / OFF v promile */
                 npar++; if (r <= 950) nzisk++;
-                t0_log("HUFS %s: OFF %d sn. (~%d s) prum %d KiB | ON %d sn. (~%d s) prum %d KiB tabulka %d duvod %d | pomer ON/OFF %d promile (%s) | konec ON %d\n",
+                const uint32_t mbA = A[9] ? (uint32_t)((uint64_t)A[6] * 800u / A[9]) : 0u, mbB = B[9] ? (uint32_t)((uint64_t)B[6] * 800u / B[9]) : 0u;   /* FX901: max snimek b/px x100 */
+                t0_log("HUFS %s: OFF %d sn. (~%d s) prum %d KiB | ON %d sn. (~%d s) prum %d KiB tabulka %d duvod %d | pomer ON/OFF %d promile (%s) | konec ON %d | ISO raw %d/%d | max snimek slotu OFF %d ON %d promile\n",
                        pn[i], (int)A[4], (int)(A[4] * 1001u / 24000u), (int)aa, (int)B[4], (int)(B[4] * 1001u / 24000u), (int)ab, (int)B[1], (int)B[2],
-                       r, r <= 950 ? "mensi" : "bez zisku", (int)B[7]);
+                       r, r <= 950 ? "mensi" : r <= 1000 ? "bez zisku" : "VETSI", (int)B[7], (int)A[11], (int)B[11],
+                       A[10] ? (int)(mbA * 1000u / A[10]) : -1, B[10] ? (int)(mbB * 1000u / B[10]) : -1);   /* 16 konverzi = 16 argumentu */
             }
             t0_log("HUFS celkem: paru %d, se ziskem (<= 950 promile) %d | Smaller files usera zpet %d\n", npar, nzisk, hf_have ? hf_user : -1);
             hf_restore();
@@ -4124,6 +4152,11 @@ static void t0_tick(uint32_t now)
                         if (chk_cand < 2u) { chk_dfn[chk_cand] = fn; chk_ddt[chk_cand] = ts - chk_pts; chk_dw8[chk_cand] = w8; chk_dinf[chk_cand] = inf; }
                         chk_cand++; }
                     chk_pfn = fn; chk_psz = sz; chk_ph = hh; chk_pts = ts; chk_poff = doff; }
+                if (chk_h4n < 2u && sz >= 4096u && (!chk_h4n || fn >= chk_h4fn[0] + 10u)) {   /* FX901: 4 KiB od zacatku dat snimku */
+                    const uint64_t d0 = chk_off + 32u + fs;
+                    if (FIO_SeekSkipFile(chk_f, (int64_t)d0, SEEK_SET) == (int64_t)d0 && FIO_ReadFile(chk_f, chk_h4b, 4096) == 4096) {
+                        uint32_t x = 2166136261u; for (int q = 0; q < 1024; q++) x = (x ^ ((uint32_t *)chk_h4b)[q]) * 16777619u;
+                        chk_h4[chk_h4n] = x; chk_h4fn[chk_h4n] = fn; chk_h4n++; } }
                 {   const uint32_t q = fn & 1u;   /* FX821 KONTROLA parita (INFO) */
                     if (chk_qn[q] && fn == chk_qfn[q] + 2u && sz == chk_qsz[q]) { chk_qeq[q]++; if (++chk_qrun[q] > chk_qmax[q]) chk_qmax[q] = chk_qrun[q]; } else chk_qrun[q] = 0;
                     chk_qfn[q] = fn; chk_qsz[q] = sz; chk_qn[q]++; }
@@ -4138,7 +4171,8 @@ static void t0_tick(uint32_t now)
         /* T2c (10.10.): SD .M00 (B:) se NECTE — cteni SD na 160 MHz mimo sezeni prehravace po 1 chybe prenosu zamkne ovladac
          * (dev+0x50, lvplay.c pl_sd_fix) ⇒ vsechna dalsi SD cteni i zapisy selzou az do restartu: FX75 T2 ⇒ mlv_lite „Write error /
          * Card full?“, logy na SD s prazdnymi bloky, prehravac bez .M00. U spanningu se pocet snimku odhadne z nejvyssiho cisla v A. */
-        int empty = chk_n >= 5u && chk_min == chk_max;
+        const int h4diff = chk_h4n == 2u && chk_h4[0] != chk_h4[1];   /* FX901: data 2 snimku se lisi ⇒ shodne velikosti = silna komprese, ne prazdny klip */
+        int empty = chk_n >= 5u && chk_min == chk_max && !h4diff;
         const uint32_t fps1k = chk_fps > 1000u ? chk_fps : 23976u;   /* MX2: fps klipu z MLVI (5.8K 5–7,4, 3x3 25 / 40, 5.7K 1.53 15) */
         uint32_t expf = rec_len ? rec_len * (fps1k / 10u) / 100000u : 0u;   /* snimku za zmerenou delku REC */
         int spn = cfg_span == 1;   /* T2f: spanning z configu (lvplay uz .M00 mimo sezeni nezjistuje) */
@@ -4178,6 +4212,10 @@ static void t0_tick(uint32_t now)
                chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", cerr,
                chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : cerr > 0 ? "ROZBITY (chyby komprese)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)"
                : pbad ? "ROZBITY (neuplne snimky)" : chk_dup ? "ROZBITY (opakovane snimky)" : chk_cpart ? "ROZBITY (castecne opakovane snimky)" : "PLNY");
+        if (chk_min == chk_max || SC[sc].st == t2p_huf)   /* FX901: platnost dat pri shodnych velikostech (8 b + Smaller files) */
+            t0_log("   KONTROLA data: 4 KiB snimku #%d / #%d hash %x / %x ⇒ %s | rozptyl velikosti %d B\n", chk_h4n > 0u ? (int)chk_h4fn[0] : -1, chk_h4n > 1u ? (int)chk_h4fn[1] : -1,
+                   chk_h4n > 0u ? (unsigned)chk_h4[0] : 0u, chk_h4n > 1u ? (unsigned)chk_h4[1] : 0u, chk_h4n < 2u ? "nehodnoceno" : h4diff ? "data ruzna (platny klip)" : "data SHODNA",
+                   (int)(chk_max - chk_min));   /* 6 konverzi = 6 argumentu */
         if (rx_on() || chk_qmax[0] >= PQ_RUN || chk_qmax[1] >= PQ_RUN)   /* FX821: jen INFO, verdikt klipu beze zmeny */
             t0_log("   KONTROLA parita (INFO): sude snimku %d, velikost = snimek -2: %d, max rada %d (posl %d B) | liche %d, %d, max rada %d (posl %d B) ⇒ %s\n",
                    (int)chk_qn[0], (int)chk_qeq[0], (int)chk_qmax[0], (int)chk_qsz[0], (int)chk_qn[1], (int)chk_qeq[1], (int)chk_qmax[1], (int)chk_qsz[1],
