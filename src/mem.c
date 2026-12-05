@@ -126,7 +126,7 @@ static int GetMaxRegionForAllocateMemory()
  * from the start of a region, so the module block moved with them.
  * Here a temporary filler takes the bottom of the largest region, the block goes right above it (= against the fixed end) and the
  * filler is freed again. A filler that lands in another (smaller) free region stays allocated until the end, so the next one cannot
- * go there. The block is aligned to `align` (8 kB = cache way size). Returns 0 when there is no room => caller uses malloc. */
+ * go there. The block is aligned to `align` (8 kB, a multiple of the cache way size). Returns 0 when there is no room => caller uses malloc. */
 volatile uint32_t kib_mod_place[4];   /* [0] state | fillers << 4 | gap filler->block << 16, [1] raw block, [2] aligned block, [3] largest region before */
 
 void* mem_alloc_top_aligned(size_t size, size_t align)

@@ -390,8 +390,8 @@ static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
 static int x5h_cfg(char *b, int n);   /* X5HC: KONFIG segment (definice lvfix_m0.inc) */
 static int uk_cfg(char *b, int n);    /* UK0: KONFIG segment volby z karty + paky (definice za cbars_mode) */
 static const char *const kg_nm[KG_N] = { "create", "open", "write", "read", "remove", "mkdir", "find1", "findn", "size", "seek" };
-extern volatile uint32_t kib_bt[8] __attribute__((weak));
-extern volatile uint32_t kib_mod_place[4] __attribute__((weak));   /* MP1: jadro mem.c mem_alloc_top_aligned (module.pin) */   /* BT1: jadro boot-hack.c — casy ms kroku startu */
+extern volatile uint32_t kib_bt[8] __attribute__((weak));   /* BT1: jadro boot-hack.c — casy ms kroku startu */
+extern volatile uint32_t kib_mod_place[4] __attribute__((weak));   /* PIN1: jadro mem.c mem_alloc_top_aligned (module.pin) */
 extern volatile uint32_t boot_screen_rd_n __attribute__((weak)), boot_screen_rd_pre __attribute__((weak)), boot_screen_rd_t __attribute__((weak)), boot_screen_rd_pal __attribute__((weak));   /* BS1: jadro boot_screen.c */
 static const char *const be_name[] = { "bmp_off", "bmp_on", "clrscr", "redraw", "fb_ENABLE", "fb_disable", "REINIT", "nase_prekresleni", "nase_bmp_on", "lv=1", "lv=0", "paused", "resume" };
 /* UK0 (AUDIT 11.11.: od fx559 byl jediny radek KONFIG v bufferu 8 kB useknuty na 7906 znaku a radek KIB vypadl): KONFIG se sklada do bufferu
@@ -1807,9 +1807,9 @@ static void bf_bootend(void)   /* UK8 C3: BOOTFIX na konci uvodu (CL6, KIB, KONF
                           &boot_screen_rd_t ? (int)boot_screen_rd_t : -1, &boot_screen_rd_pal ? (unsigned)boot_screen_rd_pal : 0u);   /* BS1 (weak: older core -1) */
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             FIO_WriteFile(f, b, n); }
-        if (&kib_mod_place) {   /* MP1: umisteni bloku modulu (stav 0 = stara cesta malloc / module.pin OFF) */
+        if (&kib_mod_place) {   /* PIN1: umisteni bloku modulu (stav 0 = stara cesta malloc / module.pin OFF) */
             const uint32_t s = kib_mod_place[0];
-            n = snprintf(b, sizeof(b), "MP1 umisteni modulu: stav %d (1 nahore, 2 malo mista, 3 vypln selhala, 4 blok selhal, 5 vypln jinde, 0 stare) vypln %d mezera %d | blok %x surovy %x | oblast pred %d\n",
+            n = snprintf(b, sizeof(b), "PIN1 umisteni modulu: stav %d (1 nahore, 2 malo mista, 3 vypln selhala, 4 blok selhal, 5 vypln jinde, 0 stare) vypln %d mezera %d | blok %x surovy %x | oblast pred %d\n",
                          (int)(s & 15u), (int)((s >> 4) & 15u), (int)(s >> 16), (unsigned)kib_mod_place[2], (unsigned)kib_mod_place[1], (int)kib_mod_place[3]);
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             FIO_WriteFile(f, b, n); }
