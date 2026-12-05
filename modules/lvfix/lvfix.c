@@ -7561,7 +7561,7 @@ static void bs_draw(uint32_t now)
 #define IS " \x87 "   /* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
 static const char *const intro_names1[] = { "a1ex" IS "g3gg0" IS "Danne" IS "Arnaud Sintes" IS "Bilal Fakhouri",
                                             "Ilia3101" IS "names_are_hard" IS "Daniel Fort" IS "Giovanni Condello",
-                                            "stephen-e" IS "Kajetan Krykwinski" IS "Coutts" IS "Audionut" IS "masc",
+                                            "Kajetan Krykwinski" IS "Coutts" IS "Audionut" IS "masc",
                                             "bouncyball" IS "Chris Miller" IS "David Milligan",
                                             "Pawel Pluciennik" IS "Antony Pavlov" IS "Erwin Houtsma" };
 static const char *const intro_names2[] = { "Trammell Hudson" IS "scrax" IS "Takashi Miyake" IS "Pravdomil Toman" IS "Marsu42",
@@ -7571,7 +7571,8 @@ static const char *const intro_names2[] = { "Trammell Hudson" IS "scrax" IS "Tak
                                             "ArcziPL" IS "Alessandro Profiti" IS "Andreas Kotes" IS "Ozcan Celik" };   /* Ozcan Celik (Crop Mor3): LJ92 Huffman table idea (Smaller files), last place of block 2 */
 /* Full names (user 05.12. evening) only where the person signed commits with it (git / Mercurial ML archive): Arnaud Sintes, Bilal Fakhouri,
  * Daniel Fort, Giovanni Condello, Kajetan Krykwinski (his ASCII form), Takashi Miyake, Pravdomil Toman, Zsolt Sz. Sztupak, Edgar Scholz;
- * everyone else signs with the nickname. Preview + check points: /ml_5d/tools/intro_preview.py (must match this layout). */
+ * everyone else signs with the nickname. names_are_hard only (git author stephen-e until 2025 from the same GitHub account reticulatedpines; the newer
+ * name on the forum / Discord; user 05.12.). Preview + check points: /ml_5d/tools/intro_preview.py (must match this layout). */
 #undef IS
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
 static volatile uint32_t intro_hd_t = 0;   /* first time the Evf path = HDMI (hp_pdm 3) */
