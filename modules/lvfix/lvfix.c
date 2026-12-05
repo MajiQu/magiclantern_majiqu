@@ -1259,12 +1259,13 @@ static void r5cp_cleanup(void)
 static volatile uint32_t x5z_p = 0, x5z_q = 0, x5z_y0 = 0, x5z_ch = 0, x5z_H = 0;   /* q > 0 = te2 with zoom (active copy geometry) */
 static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5cp_o4b = 0;
 static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* gate C0F04010 of the zoom canvas - the copy triples lines only when EEKO really runs with this canvas (te2 reads only cmd2) */
-/* X5HF (02.12.2026, memory research_2026_12_02_hdmi_1x1_x5hf): the X5HZ path with a canvas up to 1920 px (rows x5f_tab in lvfix_m0.inc).
- * Lever bits: bit 0 = X5HF rows of the 1x1 Full sets (otherwise X5HZ 1620 px as before), bit 1 = X5HF rows of the X0 Full / Full half sets
- * (otherwise X5HC 1280 as before; predicted REC cost much larger, memory research_2026_12_02_hdmi_1x1_x0half). Applies like the X5HZ choice: at the next te2 write that is not held
+/* X5HF (memory research_2026_12_02_hdmi_1x1_x5hf): the X5HZ path with a canvas up to 1920 px (rows x5f_tab in lvfix_m0.inc).
+ * Default (0): X5HF only for the rows verified on the camera (x5f_ver in lvfix_m0.inc), the other sets X5HZ 1620 / X5HC 1280.
+ * TEST switch bits: bit 0 = all X5HF rows of the 1x1 Full sets, bit 1 = X5HF rows of the X0 Full / Full half sets (predicted REC cost much
+ * larger, memory research_2026_12_02_hdmi_1x1_x0half), bit 2 = no X5HF at all (arm A of the REC A/B parts). Applies like the X5HZ choice: at the next te2 write that is not held
  * (set / recording change = LV restart; never during REC or in a running a1 of the same set). Counters (export, lvtest part 33 / kit), indices X5F_*
  * in lvfix_api.h; RAM only. */
-volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* bit 0 1x1 Full sets, bit 1 X0 Full / Full half */
+volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* 0 = verified rows only (default); TEST: bit 0 all 1x1 Full rows, bit 1 X0 rows, bit 2 none */
 volatile uint32_t lvfix_x5hf_n[X5F_N] = { 0u };
 static volatile uint32_t x5z_f = 0;   /* the active copy geometry (taken over by x5z_tick) comes from an X5HF row */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;

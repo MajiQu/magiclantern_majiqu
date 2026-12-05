@@ -1037,22 +1037,22 @@ static const tstep_t t2p_hdf[] = {
  *    nikdy A_MODE do tehoz rezimu), LV 8 s s overenim (X5F1: aktivni platno ramene, brana, prevzeti +1), REC do samovolneho zastaveni / 40 s
  *    + kontrola; radek X5F3 na klip. Po 1. B klipu 3.3K 2.39 prehrani (prehravac 1x1 na HDMI s X5HF). Souhrn X5FS: „X5HF REC nezkracen“
  *    (B >= 0,95 A v kazdem paru nebo oba strop) / „zkracen o X %“. T2P33.TXT, ~22 min, CF+SD ~30-45 GB. */
-#define X5FA(L, S) ((L) | ((S) << 4))   /* A_X5F c: paka L (0 X5HZ / 1 X5HF 1x1 / 3 + X0) + slot REC souhrnu S (1..3, 0 = bez REC) */
+#define X5FA(L, S) ((L) | ((S) << 4))   /* A_X5F c: paka L (4 = rameno A bez X5HF / 1 X5HF vsechny 1x1 radky / 3 + X0 / 0 vychozi = jen overene radky) + slot REC souhrnu S (0 = bez REC) */
 #define X5F_SUMC 0x100                  /* A_X5F c: souhrn ABAB X5FS + paka 0 */
 #define T2_X5FI(NM, P) { "1x1 " NM ": X5F LV 10 s", { { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
 #define T2_X5FR(NM, P, S, L, AN) \
     { "1x1 " NM ": X5F " AN " 1x3 + LV 8 s", { { A_X5F, X5FA(L, S) }, { A_MODE, 1 }, { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
     { "1x1 " NM ": X5F " AN " REC 40 s", { { A_RECFULL, 40 }, { A_CHECK, 0 } } }
-#define T2_X5FAB(NM, P, S) T2_X5FR(NM, P, S, 0, "A"), T2_X5FR(NM, P, S, 1, "B"), T2_X5FR(NM, P, S, 0, "A"), T2_X5FR(NM, P, S, 1, "B")
+#define T2_X5FAB(NM, P, S) T2_X5FR(NM, P, S, 4, "A"), T2_X5FR(NM, P, S, 1, "B"), T2_X5FR(NM, P, S, 4, "A"), T2_X5FR(NM, P, S, 1, "B")
 static const tstep_t t2p_x5f[] = {
     { "X5F: zacatek (jen s HDMI; HDMI preview Fill width, paka X5HF 0, 12 b)", { { A_BLK, BLK_HDMI | 1 }, { A_HDMI, 2 }, { A_X5F, 0 }, { A_BITS, 4 } } },
     { "1x3 5.7K 2.46: X5F Preview Full (3.3K i CENTER_Z) + paka X5HF 1", { { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 }, { A_X5F, X5FA(1, 0) } } },
     T2_X5FI("3.3K 16:9", 0), T2_X5FI("3.3K 2.39", 1), T2_X5FI("3.5K 2.39", 3), T2_X5FI("3K 16:9", 5), T2_X5FI("2.8K 16:9", 8), T2_X5FI("2.5K 2.35", 13), T2_X5FI("2K 16:9", 14),
     { "1x1 4K 2.71: X5F paka 3 (+ X0) + LV 10 s", { { A_X5F, X5FA(3, 0) }, { A_MODE, W11(15) }, { A_LVMEAS, 10 } } }, T2_X5FI("3K 1.60", 17),
     T2_X5FAB("3.3K 16:9", 0, 1),
-    T2_X5FR("3.3K 2.39", 1, 2, 0, "A"), T2_X5FR("3.3K 2.39", 1, 2, 1, "B"),
+    T2_X5FR("3.3K 2.39", 1, 2, 4, "A"), T2_X5FR("3.3K 2.39", 1, 2, 1, "B"),
     { "1x1 3.3K 2.39: X5F B prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },
-    T2_X5FR("3.3K 2.39", 1, 2, 0, "A"), T2_X5FR("3.3K 2.39", 1, 2, 1, "B"),
+    T2_X5FR("3.3K 2.39", 1, 2, 4, "A"), T2_X5FR("3.3K 2.39", 1, 2, 1, "B"),
     T2_X5FAB("3.5K 2.39", 3, 3),
     { "X5F: konec - souhrn X5FS, paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_X5F, X5F_SUMC }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* CMSTYLE1 (02.12.): cast 34 „Crop mood presets“ — predikce z prelozeneho kodu crop_rec na hostu (/ml_5d/builds/TMP_cmcat_2/patch/host):
@@ -2342,8 +2342,8 @@ static void x5f_log(const uint8_t *b)   /* konec okna LV v casti X5F: HDF1 + akt
     if (!&lvfix_x5hf_n[0] || !&lvfix_x5hf_on) { t0_log("   X5F1: export lvfix chybi ⇒ CHYBA\n"); step_bad |= F_MODE; x5f_armbad++; return; }
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u), act = lvfix_x5hf_n[X5F_ACT], tg = lvfix_x5hf_n[X5F_GATE];
     const int p = (cur_w & 0xFFFF) == 4 ? (cur_w >> 16) : -1, x0s = p >= 15 && p <= 17, lev = lvfix_x5hf_on;   /* W11(15..17) = X0 4K / UHD / 3K 1.60 */
-    const uint32_t exp = x0s ? ((lev & 2) ? 4u : 0u) : ((lev & 1) ? 2u : 1u);   /* X0 bez bitu 1 = X5HC (bez zoomu) */
-    const int ok = act == exp && (!exp || (tg && g == tg));
+    const uint32_t exp = x0s ? ((lev & 6) == 2 ? 4u : 0u) : (lev & 4) ? 1u : (lev & 1) ? 2u : 3u;   /* X0 bez bitu 1 = X5HC (bez zoomu); 1x1: bit 2 = A X5HZ, bit 0 = B X5HF, 0 = vychozi (3 = X5HF overene / X5HZ ostatni) */
+    const int ok = (exp == 3u ? (act == 1u || act == 2u) : act == exp) && (!exp || (tg && g == tg));
     if (!ok) { step_bad |= F_MODE; x5f_armbad++; }
     t0_log("   X5F1 paka %d %s: platno chci %d akt %d (1 X5HZ, 2 X5HF, 4 X0, 0 X5HC) | brana te2 %x C0F04010 %x | prevzeti +%d | kopii %d X5HF %d max %d us ⇒ %s\n",
            lev, x0s ? "X0" : "1x1", (int)exp, (int)act, (unsigned)tg, (unsigned)g, (int)(lvfix_x5hf_n[X5F_TAKE] - x5f_take0), X5F_C(X5F_ZN), X5F_C(X5F_CPN), X5F_C(X5F_ZMX),
