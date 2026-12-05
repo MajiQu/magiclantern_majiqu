@@ -74,6 +74,7 @@
 #include "timer.h"
 #include "ml-cbr.h"
 #include "../silent/lossless.h"
+#include "lj92_huff.h"      /* Smaller files: Huffman table of the lossless encoder per clip */
 #include "ml-cbr.h"
 #include "mlv_lite.h"
 #define MLVL_DIAG_IMPL
@@ -516,6 +517,17 @@ static volatile uint32_t mlvl_og1b[2] = { 0 };
 static volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
 static volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] 5.8K clips without sound (since power-on) */
 static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer other than fullsize_buffers[1] (used to ASSERT) - lvdbg line SRM1 */
+/* Smaller files (menu RAW video): Huffman table of the lossless encoder chosen per clip (huf_rec_start, lj92_huff.h). Default OFF. */
+extern int mlvl_huff __attribute__((section(".data")));
+CONFIG_INT("raw.smaller_files", mlvl_huff, 0);
+/* telemetry for the kit (mlvl_diag huf), per clip unless noted: [0] REC starts with the option ON (since power-on), [1] table used
+ * (0 Canon's, 1 fitted to the clip, 2 fixed for the bit depth), [2] why Canon's table stayed (bits: 1 RAM copy != ROM table, 2 no 14-bit
+ * RAW frame, 4 not a lossless format, 8 too few samples, 16 slot limit, 32 saving < 3 %, 64 bad table shape, 128 read-back after the
+ * write failed, 256 not 5D3 1.2.3), [3] path << 8 | bit depth (path 0 = 14 bit, 1 analog crop_rec, 2 digital gain), [4] expected size
+ * vs Canon's table (per mille), [5] expected bits per pixel x100, [6] slot bits per pixel x100, [7] samples, [8] time (us),
+ * [9] frames compressed, [10] their size (KiB), [11] largest frame (B), [12] end of clip: 1 Canon's table restored + read back,
+ * 2 read-back differs, 3 not restored (power switch), [13] checksum of our table. [9..11] are filled with the option OFF too. */
+static volatile uint32_t mlvl_huf[14] = { 0 };
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
@@ -2913,7 +2925,7 @@ static const struct mlvl_diag mlvl_diag_tab = {
     .ver = MLVL_DIAG_VER, .size = sizeof(struct mlvl_diag),
     .srm = mlvl_srm, .og1b = mlvl_og1b, .sl = mlvl_sl, .vs = mlvl_vs, .fb1x = &mlvl_fb1x, .blk = mlvl_blk, .gd = mlvl_gd, .a38 = mlvl_a38,
     .wg = mlvl_wg, .sdw = mlvl_sdw, .wr = mlvl_wr, .bst = mlvl_bst, .lvf = mlvl_lvf, .aws_c = mlvl_aws_c, .linkcap_n = &mlvl_linkcap_n, .linkcap = &mlvl_linkcap,
-    .cpb = mlvl_cpb, .cprio = &mlvl_cprio,
+    .cpb = mlvl_cpb, .cprio = &mlvl_cprio, .huf = mlvl_huf,
 };
 const struct mlvl_diag *mlvl_get_diag(int ver) { return (ver >= 1 && ver <= MLVL_DIAG_VER) ? &mlvl_diag_tab : 0; }
 static void frame_add_checks(int slot_index);
@@ -3323,6 +3335,157 @@ static void edmac_cbr_w(void *ctx)
     edmac_copy_rectangle_adv_cleanup();
 }
 
+/* === Smaller files: Huffman table of the lossless encoder fitted to each clip (lj92_huff.h) ===
+ * At REC start (PREPARING, before the first frame) the residual histogram of the current LiveView RAW frame, sampled in the rectangle
+ * the encoder compresses, gives the expected size with Canon's table, with a table built for this histogram and (8-12 bit) with the
+ * fixed table of the bit depth. The best table is used only if it saves >= 3 % and its expected size stays <= 80 % of the frame
+ * slot (very noisy scenes keep Canon's table). The fixed table is preferred when it is within 1 % of the fitted one (built from
+ * several scenes, so it tolerates a scene change during the clip better). The table is written into Canon's RAM copy of
+ * ParameterTable 0x00030005 (2 x 48 B), which TTL_SetupEncoder loads into the encoder for every frame and the encoder writes into
+ * every frame header (files stay self-describing; MLV App / mlv_dump decode it bit-exact, unit test /ml_5d/analysis_lj92/huf_unit.py).
+ * Written only when the RAM copy equals Canon's ROM table, read back; Canon's table is restored at the end of every clip (not after
+ * the power switch - nothing after it, and RAM is lost at power-off). The table never changes during a clip. 5D3 1.2.3 only. */
+#define HUF_RAM 0x00058558u   /* RAM copy of ParameterTable 0x00030005 (Table0, Table1 at +0x30) */
+#define HUF_ROM 0xFFEA9BECu   /* Canon's table in ROM (2 x 48 B, CRC32 0x42E55C04) */
+static int huf_active = 0;    /* our table is in RAM for the running clip */
+
+/* residual histogram of the current LiveView RAW frame: up to 64 rows evenly over the compressed rectangle (~100 000 samples) */
+static int huf_hist(uint32_t *h, uint32_t *n_out)
+{
+    memset(h, 0, 16 * sizeof(uint32_t)); *n_out = 0;
+    if (!raw_info.buffer || raw_info.bits_per_pixel != 14 || raw_info.pitch <= 0) return 0;
+    const uint8_t *buf = (const uint8_t *)UNCACHEABLE(raw_info.buffer);
+    const int x0 = mlvl_sx, y0 = mlvl_sy, W = mlvl_rx, H = mlvl_ry;   /* = lossless_compress_raw_rectangle arguments (compress_task) */
+    if (W < 64 || H < 16 || x0 < 0 || y0 < 0 || x0 + W > raw_info.width || y0 + H > raw_info.height) return 0;
+    int rows = 100000 / W;
+    if (rows < 8) rows = 8;
+    if (rows > 64) rows = 64;
+    if (rows > H) rows = H;
+    uint32_t n = 0;
+    for (int k = 0; k < rows; k++)
+    {
+        const int y = y0 + (int)((2 * k + 1) * (int64_t)H / (2 * rows));
+        const struct raw_pixblock *b = (const struct raw_pixblock *)(buf + (uint32_t)y * (uint32_t)raw_info.pitch) + x0 / 8;
+        int p1 = -1, p2 = -1;   /* the two previous samples (predictor of a sample = the one two to the left, same component) */
+        for (int bx = 0; bx < W / 8; bx++, b++)
+        {
+            const int v[8] = { b->a, b->b_lo | (b->b_hi << 12), b->c_lo | (b->c_hi << 10), b->d_lo | (b->d_hi << 8),
+                               b->e_lo | (b->e_hi << 6), b->f_lo | (b->f_hi << 4), b->g_lo | (b->g_hi << 2), b->h };
+            for (int i = 0; i < 8; i++)
+            {
+                if (p2 >= 0) { h[ljh_ssss(v[i] - p2)]++; n++; }
+                p2 = p1; p1 = v[i];
+            }
+        }
+    }
+    *n_out = n;
+    return 1;
+}
+
+/* bit depth reduction of the clip: digital gain (mlv_lite) or analog (crop_rec Bit depth with a Crop mood preset) */
+static void huf_path(int *path, int *depth)
+{
+    static const uint8_t analog[5] = { 14, 8, 9, 10, 12 };   /* crop_rec bitdepth 0..4 */
+    if (BPP_D < 14) { *path = LJH_PATH_LD; *depth = BPP_D; return; }
+    if (crop_preset_index && bitdepth >= 1 && bitdepth <= 4) { *path = LJH_PATH_LA; *depth = analog[bitdepth]; return; }
+    *path = 0; *depth = 14;
+}
+
+/* REC start (thread 0, PREPARING, settings_sem held, buffers set up): choose and write the table */
+static void huf_rec_start(void)
+{
+    huf_active = 0;
+    for (int k = 1; k < (int)COUNT(mlvl_huf); k++) mlvl_huf[k] = 0;
+    if (!mlvl_huff) return;
+    mlvl_huf[0]++;
+    const uint32_t t0 = (uint32_t)get_us_clock();
+    uint8_t *ram = (uint8_t *)HUF_RAM;
+    const uint8_t *rom = (const uint8_t *)HUF_ROM;
+    static uint32_t h[16];
+    static ljh_table_t fit;
+    static uint8_t img[48];
+    uint8_t Lc[LJH_NSYM], Lb[LJH_NSYM];
+    uint32_t why = 0, n = 0;
+    int path = 0, depth = 14;
+    huf_path(&path, &depth);
+    mlvl_huf[3] = (uint32_t)(path << 8 | depth);
+    if (!cam_5d3_123) why |= 256;
+    if (output_format < OUTPUT_14BIT_LOSSLESS) why |= 4;
+    if (!why && memcmp(ram, rom, 96)) why |= 1;
+    if (!why && ljh_lengths_of(rom, rom + 16, Lc)) why |= 64;
+    if (!why && !huf_hist(h, &n)) why |= 2;
+    if (!why && n < 10000) why |= 8;
+    mlvl_huf[7] = n;
+    if (why) { mlvl_huf[2] = why; mlvl_huf[8] = (uint32_t)get_us_clock() - t0; return; }
+
+    ljh_lengths(h, Lb);
+    ljh_table_from_lengths(Lb, &fit);
+    const ljh_table_t *best = &fit;
+    int kind = 1;
+    ljh_lengths_of(fit.bits, fit.vals, Lb);
+    uint64_t cb = ljh_cost(h, Lb);
+    const ljh_table_t *fx = path ? ljh_fixed_for(path, depth) : 0;
+    uint8_t Lf[LJH_NSYM];
+    if (fx && !ljh_lengths_of(fx->bits, fx->vals, Lf))
+    {
+        const uint64_t cf = ljh_cost(h, Lf);
+        if (cf * 100 <= cb * 101) { best = fx; cb = cf; kind = 2; }   /* within 1 %: prefer the table built from several scenes */
+    }
+    const uint64_t cc = ljh_cost(h, Lc);
+    const uint32_t slot100 = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));
+    const uint32_t est100 = (uint32_t)(cb * 100u / n);
+    mlvl_huf[4] = cc ? (uint32_t)(cb * 1000u / cc) : 0;
+    mlvl_huf[5] = est100; mlvl_huf[6] = slot100;
+    if (cb * 100 > cc * 97) why |= 32;
+    if (est100 * 10 > slot100 * 8) why |= 16;
+    if (!ljh_shape_ok(best)) why |= 64;
+    if (!why)
+    {
+        memset(img, 0, sizeof(img));
+        memcpy(img, best->bits, 16);
+        memcpy(img + 16, best->vals, LJH_NSYM);
+        memcpy(ram, img, 48);
+        memcpy(ram + 48, img, 48);
+        sync_caches();
+        if (memcmp(ram, img, 48) || memcmp(ram + 48, img, 48))
+        {
+            memcpy(ram, rom, 96); sync_caches();
+            why |= 128;
+        }
+        else
+        {
+            uint32_t sum = 0;
+            for (int i = 0; i < 31; i++) sum = sum * 31u + img[i];
+            mlvl_huf[13] = sum;
+            mlvl_huf[1] = (uint32_t)kind;
+            huf_active = 1;
+        }
+    }
+    mlvl_huf[2] = why;
+    mlvl_huf[8] = (uint32_t)get_us_clock() - t0;
+}
+
+/* end of a clip (thread 0, cleanup): Canon's table back */
+static void huf_rec_end(void)
+{
+    if (!huf_active) return;
+    huf_active = 0;
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { mlvl_huf[12] = 3; return; }   /* nothing after the power switch */
+    uint8_t *ram = (uint8_t *)HUF_RAM;
+    const uint8_t *rom = (const uint8_t *)HUF_ROM;
+    memcpy(ram, rom, 96);
+    sync_caches();
+    mlvl_huf[12] = memcmp(ram, rom, 96) ? 2u : 1u;
+}
+
+static MENU_UPDATE_FUNC(huf_menu_update)
+{
+    if (!cam_5d3_123) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available on this camera."); return; }
+    if (output_format < OUTPUT_14BIT_LOSSLESS) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only with a lossless Data format."); return; }
+    if (mlvl_huff && mlvl_huf[1] && mlvl_huf[4] && mlvl_huf[4] < 1000)
+        MENU_SET_WARNING(MENU_WARN_INFO, "Last clip: frames about %d percent smaller.", (int)(1000 - mlvl_huf[4] + 5) / 10);
+}
+
 static void compress_task()
 {
     ASSERT(compress_mq == 0);
@@ -3410,6 +3573,11 @@ static void compress_task()
             cprio_restore();   /* fallback (error before TTL_Start); in a REC clip with preview this is the normal restore */
             mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* T_c up to the end of compression, taken before cprio_restore: restoring the priority lets Evf run and the measurement would include it (36.2 vs 33.3 ms measured) */
             if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* buffer telemetry: largest frame of the clip */
+            if (!RAW_IS_IDLE && compressed_size > 0)   /* Smaller files telemetry (also with the option OFF = comparison) */
+            {
+                mlvl_huf[9]++; mlvl_huf[10] += (uint32_t)compressed_size >> 10;
+                if ((uint32_t)compressed_size > mlvl_huf[11]) mlvl_huf[11] = (uint32_t)compressed_size;
+            }
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix: TTL vs STOP timing measurement */
 
             /* only report compression errors while recording
@@ -4179,6 +4347,7 @@ void raw_video_rec_task(uint32_t thread)
         mlvl_mem[8] = shoot_mem_suite ? (uint32_t)shoot_mem_suite->size >> 20 : 0; mlvl_mem[9] = srm_mem_suite ? (uint32_t)srm_mem_suite->size >> 20 : 0;
         srm1_rec(3);   /* SRM block telemetry */
         setup_bit_depth();
+        if (buf_ok) huf_rec_start();   /* Smaller files: Huffman table for this clip (before the first frame) */
         give_semaphore(settings_sem);
         if (!buf_ok)
         {
@@ -4749,6 +4918,7 @@ cleanup:
         take_semaphore(settings_sem, 0);
         free_buffers();
         mlvl_mem[3]++;   /* lvfix: memory telemetry */
+        huf_rec_end();   /* Smaller files: Canon's table back */
         restore_bit_depth();
         give_semaphore(settings_sem);
 
@@ -4908,6 +5078,14 @@ static struct menu_entry raw_video_menu[] =
                           "Signal divided by 16 before compression (10-bit), fixed.\n"
                           "Signal divided by 32 before compression (9-bit), fixed.\n"
                           "Signal divided by 64 before compression (8-bit), fixed.\n"},
+                {
+                    .name = "Smaller files",
+                    .priv = &mlvl_huff,
+                    .max = 1,
+                    .update = huf_menu_update,
+                    .help = "Lossless: same pixels, smaller files (8-14 bit).",
+                    .help2 = "The compression table is fitted to each clip when recording starts.",
+                },
 #if MLVL_OLD_PREVIEW_MENU   /* original ML rendered preview (replaced by our hardware preview) -- hidden in the menu, code and values unchanged */
                 {
                     .name = "Preview",

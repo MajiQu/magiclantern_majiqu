@@ -9,7 +9,7 @@
 #ifndef _mlvl_diag_h_
 #define _mlvl_diag_h_
 
-#define MLVL_DIAG_VER 1
+#define MLVL_DIAG_VER 2   /* 2: + huf (Smaller files) */
 #define MLVL_DIAG_SL_W 19   /* words per slot snapshot (SL1_N + 3) */
 
 struct mlvl_diag {
@@ -33,6 +33,7 @@ struct mlvl_diag {
     const int *linkcap;                    /* 1 = moving CAPTURING slots enabled (constant) */
     volatile uint32_t *cpb;                /* [6]  compress_task priority: raises, restores, errors, last code, run_prio before / after */
     const int *cprio;                      /* compress_task priority at creation (constant) */
+    volatile uint32_t *huf;                /* [14] Smaller files: Huffman table per clip (ver 2) */
 };
 
 #ifndef MLVL_DIAG_IMPL
@@ -61,6 +62,7 @@ static inline const struct mlvl_diag *mlvl_dg(void)
 #define mlvl_linkcap   (*mlvl_dg()->linkcap)
 #define mlvl_cpb       (mlvl_dg()->cpb)
 #define mlvl_cprio     (*mlvl_dg()->cprio)
+#define mlvl_huf       (mlvl_dg()->huf)
 #endif
 
 #endif

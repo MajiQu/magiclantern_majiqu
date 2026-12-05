@@ -825,6 +825,15 @@ static void rl_write(uint32_t t0)
                                                  (int)mlvl_bst[16], (int)mlvl_bst[17], mlvl_bst[18] == 0xFFFFFFFFu ? -1 : (int)mlvl_bst[18]);
             else b[n++] = '\n';
             rl_app(b, n);
+            if (&mlvl_huf[0] != 0) {   /* HUF1: Smaller files - tabulka Huffman pro klip (mlv_lite huf_rec_start); snimky i s volbou OFF = srovnani */
+                const volatile uint32_t *u = mlvl_huf;
+                const int avg = u[9] ? (int)(u[10] / u[9]) : 0;
+                n = snprintf(b, sizeof(b), "HUF1 klip: startu s volbou %d | tabulka %d (0 Canon 1 klip 2 pevna) duvod %d | cesta %d hloubka %d | odhad %d promile Canonu, %d b/px x100 (slot %d) | vzorku %d za %d us | snimku %d prum %d KiB max %d B | konec %d (1 obnoveno 2 lisi 3 vypinac) | tab %x\n",
+                             (int)u[0], (int)u[1], (int)u[2], (int)(u[3] >> 8), (int)(u[3] & 0xFFu), (int)u[4], (int)u[5], (int)u[6], (int)u[7], (int)u[8],
+                             (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 15 konverzi = 15 argumentu */
+                if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+                rl_app(b, n);
+            }
             for (int k = 0; k < 2; k++) {
                 const volatile uint32_t *s = mlvl_sl[k];
                 n = snprintf(b, sizeof(b), "SLOT1 %s: total %d valid %d capture %d | i:stav(0 FREE 1 RES 2 CAP 4 FULL 5 WR)/KiB@adr>>16:", k ? "1. bez slotu" : "pred 1. snimkem", (int)s[16], (int)s[17], (int)s[18]);
