@@ -6754,10 +6754,22 @@ static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: display buffer bars o
     if (nb_k < 5u ? el >= nb_bt[nb_k] : el >= 1400u + 2000u * (nb_k - 4u)) { nb_k++; bars_clear(out); }
 }
 
+/* PHOTO MODE GATE: everything rl_task and ctl_task do is for movie mode LiveView. Measured 05.12.2026 (bisect FX889-FX892): with the ML core
+ * and all modules except these two loops the stills mode works (LiveView via START/STOP, shutter, back to movie); with either loop running,
+ * VIDEO -> PHOTO froze the camera (START/STOP ignored, Err 80 at the shutter, card LED stuck), and switching off any single part of a loop
+ * did not help. So outside movie mode both loops only sleep (rl_task keeps the intro end and the lock file). Runtime switch, default 1. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_gate = 1;
+static volatile uint32_t photo_skip_ctl = 0, photo_skip_rl = 0;   /* loops skipped in photo mode (log) */
+/* Gate edges (rl_task). While the loops sleep in photo mode they miss the LV stop / start and the mode change, so on the way back the
+ * LV start logic did not run [M FX893 05.12.: back in movie no KRYT2 episode and no FIRE check, pink frames uncovered; the kit "HANG A"
+ * text came from START/STOP pressed in photo mode]. Closing = software only (no HW: that is what broke the stills mode): forget the
+ * pending FIRE check and the record-key guard. Opening (back in movie) = the edge trackers see a fresh LV start (lv_prev = 0). */
+static volatile uint32_t photo_close_n = 0, photo_open_n = 0, pg_t_close = 0, pg_t_open = 0, pg_pr_was = 0, pg_log = 0;
 static void ctl_task(void *unused)
 {
     (void)unused;
     uint32_t since = 0, last_flush = 0;
+    int ctl_photo = 0;   /* 1 = the photo gate was closed (see lvfix_photo_gate) */
     while (!prod_task_stop || fx_pwr_ev) {   /* after deinit during power-off the task only sleeps (the loop end used to wait for sq_done, which was never set with fx_cg_window 0) */
         uint32_t now = (uint32_t)get_ms_clock();
         if (prod_task_stop) { msleep(50); continue; }
@@ -6765,6 +6777,8 @@ static void ctl_task(void *unused)
          * until SHUT_REQ (~2.2 s; hist_win_tick, bars_tick, mask_tick, lvfix_off/native_tick, hm_lv_step) while Canon stops LV and turns
          * off the display made the card LED hang (camera hang) more likely, the more activity after the switch (measured 18/18). */
         if (fx_pwr_ev) { msleep(50); continue; }
+        if (lvfix_photo_gate && !is_movie_mode()) { photo_skip_ctl++; ctl_photo = 1; msleep(50); continue; }   /* photo mode: our LV work is for movie mode only (see lvfix_photo_gate) */
+        if (ctl_photo) { ctl_photo = 0; since = 0; }   /* back in movie mode: the 1x3 session timing starts again, as after an LV stop */
         lm_sync();      /* refresh the current mode table (LM) */
         DIAG_EV(LVFIX_EV_LVG2, now);   /* LVG2 (kit): log-only liveness of the displayed buffer (after the fx_pwr_ev guard above => never called after the power switch) */
         ctl_loops++; lvfix_ctl_n = ctl_loops;   /* ++ BEFORE lvfix_off_tick => +2 = a whole loop with the new target */
@@ -8519,16 +8533,27 @@ static uint32_t ser_dev_hash(void)   /* as wd_step: 64 Y samples of the last wri
 }
 static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && (lv_dispsize == 1 || (x5a1_on && lv_dispsize == 5)) && !gui_menu_shown() && PL_HW_ON; }   /* x5 only during a tester step */
 static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms) return 0; msleep(100); } return 1; }
-static int pl7_restart(void)   /* PL720: full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call) */
+/* Full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call), then wait for LV
+ * (max 3 s) and the first frames (700 ms, as crop_rec). Task context only. -1 = not allowed now, 0 = LV did not come back, 1 = OK;
+ * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
+static int lv_restart_full(uint32_t *ms)
 {
-    if (fx_pwr_ev || ml_shutdown_requested || RECORDING || !lv || LV_PAUSED || gui_menu_shown()) return 0;
+    if (fx_pwr_ev || ml_shutdown_requested || RECORDING || !lv || LV_PAUSED || gui_menu_shown()) return -1;
     const uint32_t t0 = (uint32_t)get_ms_clock();
     gui_uilock(UILOCK_EVERYTHING); PauseLiveView(); ResumeLiveView(); gui_uilock(UILOCK_NONE);
-    lvfix_pl7[PL7_RS]++;
     for (int i = 0; i < 30 && (!lv || LV_PAUSED) && !fx_pwr_ev; i++) msleep(100);
-    lvfix_pl7[PL7_RSMS] = (uint32_t)get_ms_clock() - t0;
-    if (!lv || LV_PAUSED) { lvfix_pl7[PL7_RSBAD]++; return 0; }
+    if (ms) *ms = (uint32_t)get_ms_clock() - t0;
+    if (!lv || LV_PAUSED) return 0;
     msleep(700);   /* first frames after the re-init (as crop_rec) */
+    return 1;
+}
+static int pl7_restart(void)   /* PL720: full LV restart (lv_restart_full) + PL7 counters */
+{
+    uint32_t ms = 0;
+    const int r = lv_restart_full(&ms);
+    if (r < 0) return 0;
+    lvfix_pl7[PL7_RS]++; lvfix_pl7[PL7_RSMS] = ms;
+    if (!r) { lvfix_pl7[PL7_RSBAD]++; return 0; }
     return 1;
 }
 static int ser_bounce(void)
@@ -9739,6 +9764,8 @@ static void zm2_enter(void)   /* entering the user magnifier from x1 (zoom key o
 static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC hang monitor; player keys are handled by lvplay (runs after lvfix) */
 {
     if (ia_on && !ia_key && key) { ia_key = 1; return 0; }   /* alternate intro page: any key ends it (flag only) */
+    if (lvfix_photo_gate && !is_movie_mode())   /* photo mode: covers, "Saving", REC guards and zoom logic are for movie LV (their state is not tracked here); only the intro screen keeps keys */
+        return (key && !kl_unpress(key) && bs_active && !RECORDING && !gui_menu_shown()) ? 0 : 1;
     if (ps.on || (ps.ui_lock && key)) return 1;   /* player session / Loading screen: keys belong to lvplay */
     {   const int kl = key && !kl_unpress(key) ? kryt_keylock() : 0;   /* key lock: KRYT2 cover + intro screen + a1c */
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);
@@ -10415,15 +10442,90 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
  * the player tick and the test tick run here; FX838 59.94: none of them ran for >= 60 s). [0] 0 sleeping, 1 start (logs, E2 cleanup),
  * 2 lvfix steps (boot screen .. 13X), 3 FIRE / REC / cover, 4 player tick and the rest of the loop; [1] ms | 1. RAM only. */
 volatile uint32_t lvfix_rl_ph[2];
+/* photo gate edges (see photo_close_n): RAM only */
+static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
+static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover (kryt) waits for it */
+static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; }
+/* Return from photo mode = full LV re-init (FX895). FX894 [M 05.12.]: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted
+ * tiles, wide pink band, "ghost" below) although every lvfix check reported it healthy (FIRE 29 full/s 2266 rows, EEKO config 17 mi 1/4,
+ * te2 / 6804 as after power-on); the full LV restart that mlv_lite does after a clip fixed it (user). Exact cause not found (all lvfix
+ * state looked as after power-on) => once per return, when movie LV has run 1.5 s outside menu / REC / player / intro / zoom bounce, the
+ * same full LV restart as closing the Crop mood menu (lv_restart_full). Only with a Crop mood mode (lvfix 1x3 / x5, or crop_rec preset).
+ * FX896: the re-init starts after 300 ms of movie LV (was 1.5 s) and the LV cover of this return is plain black until it is done (lvfix_kryt.inc ky_photo).
+ * FX897: FX896 [M 05.12.] re-init at +450 ms after the return => LV stuck (develop stuck, FIRE rows 1790 < 2266, our bounces did not help, only the Canon
+ * menu did); FX895 at 1.5 s fixed the image. At the start of movie LV mlv_lite reallocates ALL shoot + SRM memory (realloc_buffers, 1-2 s, under
+ * UILOCK_EVERYTHING) - a Pause / Resume in the middle of it is the suspected collision [O]. So the re-init waits: >= 1.0 s of movie LV, never while
+ * that realloc runs (mlvl_e80[1] < mlvl_e80[0]), 200 ms after it ended; no realloc seen => at 1.5 s (FX895 timing); waiting for a running realloc
+ * at most 4 s. After the re-init: if the 1x3 FIRE is not healthy within 3 s, ONE more full re-init (same path; the Canon menu path needs the
+ * Canon GUI). Runtime switch lvfix_photo_rs (.data, default 1); counters in the PH1 line. Gives up after 20 s (menu / REC held). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_rs = 1;
+static volatile uint32_t pg_rs_lv0 = 0, pg_rs_n = 0, pg_rs_bad = 0, pg_rs_skip = 0, pg_rs_ms = 0, pg_rs_t = 0, pg_rs_t0 = 0;
+static volatile uint32_t pg_rs_rdy = 0, pg_rs_why = 0, pg_rs_try = 0, pg_rs_chk = 0, pg_rs_ok = 0, pg_rs_rows = 0;   /* ready time, reasons waited (1 realloc running, 2 no realloc seen), attempts, health check after the re-init, time healthy, rows */
+extern int crop_preset_index __attribute__((weak));   /* crop_rec: effective preset (0 = OFF) */
+extern volatile uint32_t mlvl_e80[18] __attribute__((weak));   /* mlv_lite: [0] start, [1] end of the last realloc_buffers (ms | 1) */
+static void pg_rs_step(uint32_t now)
+{
+    static uint32_t open_seen = 0;   /* per return from photo mode: attempts and the result start from zero */
+    if (open_seen != photo_open_n) { open_seen = photo_open_n; pg_rs_try = 0; pg_rs_chk = 0; pg_rs_ok = 0; pg_rs_rows = 0; pg_rs_why = 0; pg_rs_rdy = 0; }
+    if (pg_rs_chk) {   /* after the re-init: wait for a healthy 1x3 FIRE (rows >= the mode's full height) */
+        if (fire_healthy()) { pg_rs_chk = 0; pg_rs_ok = now | 1u; pg_rs_rows = dv_lastrows; pg_log = 1; }
+        else if (now - pg_rs_t > 3000u) {
+            pg_rs_chk = 0; pg_rs_rows = dv_lastrows; pg_log = 1;
+            if (pg_rs_try < 2u && lvfix_on) pg_rs_req = now | 1u;   /* ONE more full re-init (the cover keeps the black while pg_rs_req is set) */
+        }
+    }
+    if (!pg_rs_req) return;
+    const int ours = lvfix_on || x5_act() || (&crop_preset_index && crop_preset_index > 0);
+    if (!lvfix_photo_rs || !ours) { pg_rs_req = 0; pg_rs_skip++; return; }
+    if (RECORDING || !lv || LV_PAUSED || (lv_dispsize != 1 && lv_dispsize != 5) || gui_menu_shown() || bs_active || lb_ph || ps.on) {
+        pg_rs_lv0 = 0;
+        if (now - pg_rs_req > 20000u) { pg_rs_req = 0; pg_rs_skip++; pg_log = 1; }
+        return; }
+    if (!pg_rs_lv0) { pg_rs_lv0 = now | 1u; return; }
+    const uint32_t run = now - pg_rs_lv0;
+    if (run < 1000u) return;   /* never earlier than 1.0 s of movie LV (FX896: +450 ms => LV stuck) */
+    const int ml = &mlvl_e80[0] != 0;
+    const uint32_t r0 = ml ? mlvl_e80[0] : 0u, r1 = ml ? mlvl_e80[1] : 0u;
+    const int busy = ml && r0 && (int32_t)(r1 - r0) < 0;                     /* mlv_lite realloc_buffers running now */
+    const int done = ml && r1 && (int32_t)(r1 - pg_rs_req) > 0 && !busy;      /* a realloc ended after this request */
+    if (busy) { pg_rs_why |= 1u; if (run < 4000u) return; }                     /* wait for it (max 4 s of movie LV) */
+    else if (done) { if (now - r1 < 200u) return; }                           /* 200 ms after it ended */
+    else if (run < 1500u) { pg_rs_why |= 2u; return; }                         /* none seen (RAW video off?): the FX895 timing */
+    pg_rs_rdy = now | 1u; pg_rs_req = 0; pg_rs_lv0 = 0; pg_rs_try++;
+    uint32_t ms = 0;
+    pg_rs_t0 = (uint32_t)get_ms_clock() | 1u;
+    const int r = lv_restart_full(&ms);
+    pg_rs_ms = ms; pg_rs_t = (uint32_t)get_ms_clock() | 1u;
+    if (r > 0) { pg_rs_n++; pg_rs_chk = lvfix_on ? 1u : 0u; } else if (r == 0) pg_rs_bad++; else pg_rs_skip++;
+    pg_log = 1;   /* PH1 line again, with the result */
+}
+static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line per return from photo mode (Log to card + fio_ok) */
+{
+    if (!pg_log) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[440];
+    int n = snprintf(b, sizeof(b), "t=%d PH1 foto hradlo: zavreno #%d t %d, otevreno #%d t %d (FOTO %d ms) | preskoceno rl %d ctl %d | pr_state pri zavreni %d | reinit LV ok %d spatne %d vynech %d pokus %d pripraveno t %d cekal %d start t %d posl %d ms konec t %d | zdravy t %d radku %d | kryt cerny #%d %d ms konec t %d\n",
+                     (int)now, (int)photo_close_n, (int)pg_t_close, (int)photo_open_n, (int)pg_t_open, (int)(pg_t_open - pg_t_close), (int)photo_skip_rl, (int)photo_skip_ctl, (int)pg_pr_was,
+                     (int)pg_rs_n, (int)pg_rs_bad, (int)pg_rs_skip, (int)pg_rs_try, (int)pg_rs_rdy, (int)pg_rs_why, (int)pg_rs_t0, (int)pg_rs_ms, (int)pg_rs_t, (int)pg_rs_ok, (int)pg_rs_rows,
+                     (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end);   /* 23 conversions = 23 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc) */
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    pg_log = 0;
+}
 static void rl_task(void *unused)
 {
-    int was = 0;
+    int was = 0, rl_photo = 0;
     for (;;) {
         lvfix_rl_ph[0] = 0u;
         msleep(100);
         /* After the power switch rl_task ONLY sleeps (no FIRE health check / lv_bounce / watchdogs / lvplay client / logs / hook install);
          * the only exception: close the card gate once REC ends (power switch during REC). */
         if (fx_pwr_ev) { if (!kg_on && !RECORDING) kg_on = 1; continue; }
+        if (lvfix_photo_gate && !is_movie_mode()) {   /* photo mode (lvfix_photo_gate): only the intro end and the lock file */
+            const uint32_t t = (uint32_t)get_ms_clock();
+            photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); }
+            bootscr_step(t); lck_step(t); continue; }
+        if (rl_photo) { rl_photo = 0; pg_open((uint32_t)get_ms_clock()); }   /* back in movie mode */
         lvfix_rl_ph[1] = (uint32_t)get_ms_clock() | 1u; lvfix_rl_ph[0] = 1u;
         lm_sync();
         DIAG_EV(LVFIX_EV_OSD, (uint32_t)get_ms_clock());   /* On-screen stats (kit) */
@@ -10446,6 +10548,8 @@ static void rl_task(void *unused)
         lvfix_rl_ph[0] = 2u;
         bootscr_step(now);
         lck_step(now);
+        pg_log_step(now);    /* PH1: return from photo mode (kit / Log to card) */
+        pg_rs_step(now);     /* return from photo mode: one full LV re-init (lvfix_photo_rs) */
         mp_step(now);        /* MP1: last ML menu tab saved after the menu closes */
         hz_step(now);        /* HZ1 half-shutter 10x zoom */
         hm_step(now);        /* REC stall watchdog */
@@ -10461,7 +10565,8 @@ static void rl_task(void *unused)
         /* The same FIRE health check also after EVERY other LV start (Crop mood restart 3x3 -> 1x3, Canon MENU), not only after boot and REC:
          * after switching to 1x3 the preview stuttered = FIRE came up unhealthy (boot: 7..8 fps => 1 reinit). At boot bs handles it
          * (bs_active), after REC the callback; here the lv 0 -> 1 edge outside those. */
-        {   static int lv_prev = 1;
+        {   static int lv_prev = 1; static uint32_t po_seen = 0;
+            if (po_seen != photo_open_n + pg_rs_n) { po_seen = photo_open_n + pg_rs_n; lv_prev = 0; }   /* back from photo mode / after its LV re-init = fresh LV start */
             if (lv && !lv_prev && !bs_active && !RECORDING && !ps.on && lvfix_on && !pr_state) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
             lv_prev = lv; }
         if (pr_state && RECORDING) pr_state = 0;                       /* new clip before the restore => leave it */

@@ -62,6 +62,12 @@ static void ky_probe(void)
 }
 static volatile uint32_t ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* OG target: time of the first OG2 frame in the episode (from ky_t0), episodes with target OG, of those ended by the cap (cumulative) */
+/* Return from photo mode (lvfix_photo_gate): the LV cover of that return is plain black (no text / icon) and lifts only after the
+ * full LV re-init (pg_rs_step) - before it the 1x3 preview was broken for ~1 s (shifted tiles, pink band; FX895 [M user]). Cap: 6 s after
+ * the (last) re-init, 12 s orphan guard (kryt_tick). */
+static volatile int ky_photo = 0, ky_ph_pend = 0;
+static volatile uint32_t ky_ph_ms = 0, ky_ph_end = 0, ky_ph_n = 0;
+static volatile uint32_t pg_rs_req, pg_rs_t;   /* defined at pg_rs_step (lvfix.c): pending full LV re-init after the photo-mode return, end of the last re-init */
 static uint32_t ky_orig[256];   /* Canon palette before isolation (1 kB .bss) */
 int kryt_active(void) { return ky_st; }   /* export: ML drawing / lvplay / lvtest; informational only here */
 /* Key lock: by design every one of our covers swallows keys, so nothing can be operated (and misused) under it. Covered here in
@@ -129,6 +135,7 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle,
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
+    if (ky_photo) { ky_ls = now; return; }   /* return from photo mode: plain black only (user 05.12.) */
     BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* text + animated dots (without full only on a phase change) */
     BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* grey (the isolated palette has only KY_W/KY_G) */
     ky_ls = now;
@@ -222,6 +229,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = ha
         r[RRS_KEND] = (uint32_t)(uint8_t)why[0]; r[RRS_KKEYS] = ky_keys; }
     ky_log(why, now); ky_gd = 0;
     if (ky_ke == KE_ZOOM) zc_tend = now;   /* ZC1: end of the zoom cover (kit line ZC1) */
+    if (ky_photo) { ky_photo = 0; ky_ph_ms = d ? d : 1u; ky_ph_end = now | 1u; ky_ph_n++; pg_log = 1; }   /* PH1 line with the black time */
     if (!yield && !gui_menu_shown() && !lvfix_a1cover) redraw();   /* ML overlays + Canon GUI again (gate open); a1c keeps the black => no redraw (clrscr would erase it) */
 }
 /* export (lvplay weak): another screen owner starts - restore Canon's palette NOW (synchronously, under ky_sem), end the episode without drawing */
@@ -237,9 +245,11 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* nothing after the power switch (no palette, no drawing, no log) */
     ky_flush();
     ky_cfg_log(now);   /* KRYT2 config line (KR1) = kit */
-    static int lv_prev = -1, pz_prev = -1;
+    static int lv_prev = -1, pz_prev = -1; static uint32_t po_seen = 0;
+    if (po_seen != photo_open_n) { po_seen = photo_open_n; lv_prev = 0; pz_prev = 0; ky_ph_pend = 1; }   /* back from photo mode (lvfix_photo_gate) = fresh LV start => LV cover (black, until the re-init) */
     const int lvn = lv ? 1 : 0, pzn = LV_PAUSED ? 1 : 0;
     const int e_lv = lv_prev == 0 && lvn, e_pz = pz_prev == 1 && !pzn;
+    int ph = 0; if (e_lv) { ph = ky_ph_pend; ky_ph_pend = 0; }   /* the photo-mode return is consumed by its LV edge (episode started or not) */
     lv_prev = lvn; pz_prev = pzn;
     static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
@@ -252,7 +262,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     if (!ky_st) {
         if (!is_movie_mode() || RECORDING || gui_menu_shown() || ky_foreign()) return;
         if (e_rec) ky_begin(KE_REC, now);
-        else if (e_lv) ky_begin(KE_LV, now);
+        else if (e_lv) { ky_photo = ph; ky_begin(KE_LV, now); }
         else if (e_pz) ky_begin(KE_RESUME, now);
         else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* after the menu in 5.8K Canon's pink noise showed for ~2 s until OG2 started again (measured): under the menu OG2 stands still
                                      * => cover until the first RAM frame (target OG, cap 9 s); FAULT / no preview => nothing */
@@ -272,9 +282,11 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         if (ky_hd && DBG(DBG_LOG) && !gui_menu_shown()) ky_probe();   /* diagnostics only (kit); the tick already stops after the power switch */
     }
     const int rdy = ky_ready(now);
-    const int own = ky_ke == KE_REC ? !rr_busy(now) : 1;   /* REC: the camera is not ready while the "Saving" lock is active */
+    const int own = ky_ke == KE_REC ? !rr_busy(now) : ky_photo ? !pg_rs_req : 1;   /* REC: the camera is not ready while the "Saving" lock is active;
+                                     * photo return: not before the full LV re-init has run (pg_rs_req cleared) */
     if (own && !ky_tok) { ky_tok = now | 1u; if ((int32_t)(ky_tok - ky_tp) > 0) ky_tp = ky_tok; }
     if (own && rdy) { ky_end("LV", now, 0); return; }
+    if (ky_photo && ((own && pg_rs_t && (int32_t)(now - pg_rs_t) > 6000) || (int32_t)(now - ky_t0) > 12000)) { ky_end("CAP", now, 1); return; }   /* photo return: at most 6 s of black after the (last) re-init; 12 s orphan guard */
     const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 9000 : 4000;   /* OG 9 s (see KT_OG above) */
     if (own && (int32_t)(now - ky_tp) > cap) { ky_end("CAP", now, 1); return; }
     if ((int32_t)(now - ky_t0) > (ky_ke == KE_REC ? 40000 : 20000)) ky_end("CAP20", now, 1);   /* orphan guard: never permanent (REC: up to RR_CAP_FIN_MS 35 s + 4 s LV) */

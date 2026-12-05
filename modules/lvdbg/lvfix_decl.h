@@ -546,6 +546,8 @@ extern void set_lv_zoom(int zoom);
 extern int is_manual_focus(void);
 extern int liveview_display_idle(void);
 #define HZ_MS 400u
+extern int crop_preset_index __attribute__((weak));
+extern volatile uint32_t mlvl_e80[18] __attribute__((weak));
 #define HF_N 2080u
 #define HF_SL 4u   /* measured: bad 6076/6486 = Canon reads the table from more than 2 addresses => key by CONTENT (signature), 4 slots */
 #define HF_N5 3744u
