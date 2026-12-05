@@ -7558,11 +7558,21 @@ static void bs_draw(uint32_t now)
 #define INTRO_MIN_MS    3000
 /* Special thanks: block 1 = people who worked on the 5D3 (git + Mercurial ML archive + forum), block 2 = other ML developers (git, CREDITS.txt).
  * Layout checked against the RBF font widths and the watchdog check points - recheck when the text changes. */
-static const char *const intro_names1[] = { "a1ex   g3gg0   Danne   asintes   Bilal", "Ilia3101   names_are_hard   dfort   nanomad", "stephen-e   kitor   Coutts   Audionut   masc", "bouncyball   Chris Miller   David Milligan", "Pawel Pluciennik   Antony Pavlov   Erwin Houtsma" };
-static const char *const intro_names2[] = { "Trammell Hudson  scrax  Miyake  pravdomil  Marsu42  Mathew Kelly  Albert Shih",
-                                            "coon  jplxpto  escho  Pelican  Gr3g01  1%  nikfreak  tecgen  Arm.Indy  SztupY",
-                                            "Maqs  Rafael Brune  Jarno Paananen  Vinicius Atique  GregoryO  Nicholas Sherlock",
-                                            "ArcziPL  Alessandro Profiti  Andreas Kotes  Ozcan Celik" };   /* Ozcan Celik (Crop Mor3): LJ92 Huffman table idea (Smaller files); full name, same place (user 05.12. evening) */
+#define IS " \x87 "   /* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
+static const char *const intro_names1[] = { "a1ex" IS "g3gg0" IS "Danne" IS "Arnaud Sintes" IS "Bilal Fakhouri",
+                                            "Ilia3101" IS "names_are_hard" IS "Daniel Fort" IS "Giovanni Condello",
+                                            "stephen-e" IS "Kajetan Krykwinski" IS "Coutts" IS "Audionut" IS "masc",
+                                            "bouncyball" IS "Chris Miller" IS "David Milligan",
+                                            "Pawel Pluciennik" IS "Antony Pavlov" IS "Erwin Houtsma" };
+static const char *const intro_names2[] = { "Trammell Hudson" IS "scrax" IS "Takashi Miyake" IS "Pravdomil Toman" IS "Marsu42",
+                                            "Mathew Kelly" IS "Albert Shih" IS "coon" IS "jplxpto" IS "Edgar Scholz" IS "Pelican" IS "Gr3g01",
+                                            "1%" IS "nikfreak" IS "tecgen" IS "Arm.Indy" IS "Zsolt Sz. Sztupak" IS "Maqs" IS "Rafael Brune",
+                                            "Jarno Paananen" IS "Vinicius Atique" IS "GregoryO" IS "Nicholas Sherlock",
+                                            "ArcziPL" IS "Alessandro Profiti" IS "Andreas Kotes" IS "Ozcan Celik" };   /* Ozcan Celik (Crop Mor3): LJ92 Huffman table idea (Smaller files), last place of block 2 */
+/* Full names (user 05.12. evening) only where the person signed commits with it (git / Mercurial ML archive): Arnaud Sintes, Bilal Fakhouri,
+ * Daniel Fort, Giovanni Condello, Kajetan Krykwinski (his ASCII form), Takashi Miyake, Pravdomil Toman, Zsolt Sz. Sztupak, Edgar Scholz;
+ * everyone else signs with the nickname. Preview + check points: /ml_5d/tools/intro_preview.py (must match this layout). */
+#undef IS
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
 static volatile uint32_t intro_hd_t = 0;   /* first time the Evf path = HDMI (hp_pdm 3) */
 static volatile int ia_cand = 0, ia_on = 0, ia_key = 0, ia_drawn = 0, ia_cl = 0;   /* alternate intro page (see ia_step) */
@@ -7588,8 +7598,8 @@ static void bs_text(uint32_t now)
     } else {
         intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 50, "Special thanks");
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
-        for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 245 + 15 * i, intro_names2[i]);
-        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
+        for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 244 + 14 * i, intro_names2[i]);   /* 5 lines y 244..312 */
+        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 322, "and the whole Magic Lantern community");
         intro_center(FONT(FONT_SMALL, COLOR_YELLOW, COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* yellow like "THE KING IS BACK" */   /* build authors as a signature below the thanks (not on the 1st page) */
     }
     ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* loading icon at the bottom centre (gray, not bright) */
