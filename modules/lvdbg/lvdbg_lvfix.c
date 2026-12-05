@@ -801,6 +801,13 @@ static void rl_write(uint32_t t0)
                      (int)(u[15] & 0xFFu), (int)(u[15] >> 8), (int)u[16], (int)u[9], avg, (int)u[11], (int)u[12], (unsigned)u[13]);   /* 20 konverzi = 20 argumentu */
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         rl_app(b, n);
+        if (u[14] == 2u) {   /* HUF2 (FX902): rezim 2 - tabulka podle nahranych snimku (mlv_lite huf_rec_adapt / huf_decide) */
+            n = snprintf(b, sizeof(b), "HUF2 klip (rezim 2, tabulka podle nahranych snimku): rozhodnuti %d, zmen %d, nouzove na Canon %d | tabulka na konci %d (0 Canon 1 klip 2 pevna), pouzite maska %x | posledni odhad: pouzita %d, pevna %d, klipova %d promile Canonu (%d b/px x100, vzorku %d) | max %d us na snimek | skutecne %d b/px x100\n",
+                         (int)u[17], (int)u[18], (int)u[19], (int)u[23], (unsigned)u[21], (int)u[4], (int)u[24], (int)u[25], (int)u[5], (int)u[22], (int)u[20],
+                         (&mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0 && u[9]) ? (int)((uint64_t)u[10] * 1024u * 800u / u[9] / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry)) : -1);   /* 12 konverzi = 12 argumentu */
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            rl_app(b, n);
+        }
     }
     if (rl_cpi == 12 || rl_cpi == 13) {   /* OG3: klip Crop mood 5.8K / 5.7K 1.53 (nebo starych Presets 12/13) */
         n = snprintf(b, sizeof(b), "OG3 klip: rezim %d (cfg %d) | fps cil x1000 %d, B %d, hak reg %d | zaznam mlv_lite %dx%d | raw_info %dx%d roztec %d buf %x | OG2 sezeni %d, start selhal %d, stav %d (0 OFF 1 ON 2 STOP 3 FAULT)\n",
