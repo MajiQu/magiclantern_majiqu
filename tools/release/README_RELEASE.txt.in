@@ -38,7 +38,7 @@ KNOWN LIMITATIONS
    5.7K 1.53: while recording the preview can show a coloured area below the image.
    12 / 10 / 8-bit lossless records 14-bit in these two modes. In photo mode the preview keeps the last frame
    (photos are fine); it is live again after the return to movie mode.
- - 1x3 preview shows 97-100 % of the recorded height (Crop mood > Preview tells the value for the chosen ratio).
+ - 1x3 preview shows 97-100 % of the recorded height, 3x3 45-59.94 fps the top 80-94 % (help of Crop mood > Preview tells the value).
  - Recording length is limited by card write speed; the Full preview while recording, an HDMI monitor and
    More hacks OFF make the cards write slower.
  - More hacks (default lvface + aewb): exposure and white balance are locked while recording.

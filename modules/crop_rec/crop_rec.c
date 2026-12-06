@@ -4387,11 +4387,12 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         if (cm_mode == 1 && !cm_ogc()) {   /* 1x3 FIRE: live develop DEV 2266 rows (lvfix lm_1x3_24, timing limit of the 1x3 window) vs the recorded height
                                             * (user 06.12.: say what is really shown). 2.39 2266 / 2268 and UHD (te2 crop = recording) = whole frame. */
             const int h = cm_13h(cm_ari()), pm = h > 0 ? (2266 * 1000 + h / 2) / h : 1000;   /* permille of the recorded height */
-            if (pm >= 995 || cm_ari() == 6) { MENU_SET_VALUE("Full"); MENU_SET_HELP("Whole recorded frame shown."); }
-            else { MENU_SET_VALUE("Almost full"); MENU_SET_HELP("~%d.%d%s", pm / 10, pm % 10, " % of the frame height shown, REC full height."); }   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
+            MENU_SET_VALUE("Full");   /* user 06.12.: the value = preview quality (Full vs Half / Centre), the coverage is in the help */
+            if (pm >= 995 || cm_ari() == 6) MENU_SET_HELP("Whole recorded frame shown.");
+            else MENU_SET_HELP("~%d.%d%s", pm / 10, pm % 10, " % of the frame height shown, REC full height.");   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
             return;
         }
-        MENU_SET_VALUE("%s", !cm_mode ? "-" : cm_hfrm() ? "Almost full" : "Full");   /* 45-59.94: top ~80-89 % of the frame (user 02.12.: "almost full") */
+        MENU_SET_VALUE("%s", !cm_mode ? "-" : "Full");   /* value = preview quality (user 06.12.); 45-59.94: the help says top ~80-89 % of the frame */
         MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF." : cm_hfrm() ? "Top ~80-89 % of the frame shown, REC full height." : "Whole frame, nothing to choose.");
         return;
     }
@@ -6250,7 +6251,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     
     if (((crop_preset == CROP_PRESET_3x3_1X || crop_preset == CROP_PRESET_3x3_1X_50p ||
           crop_preset == CROP_PRESET_3x3_1X_60p || crop_preset == CROP_PRESET_3x3_1X_48p ||
-          crop_preset == CROP_PRESET_3x3_1X_45p) && patch) && lv_dispsize == 1)
+          crop_preset == CROP_PRESET_3x3_1X_45p) && patch) && lv_dispsize == 1 && is_movie_mode())   /* zoom toggle only in movie LV (photo LV: nothing, see the x5 entry below) */
     {
         patch = 0;
         patch_active = 0;
@@ -6297,7 +6298,10 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (zoomaid) crop_patch = 0; //disable patch while off
     
     if (cm_p5_hold && (int)get_ms_clock() - cm_p5_hold_t > 10000) cm_p5_hold = 0;   /* safety timeout */
-    if (lv && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* not between the selection and the player restart; only in running LV (after LV ends, e.g. Auto power off, no set_zoom) */
+    /* is_movie_mode(): in photo mode cm_sync keeps the 1x1 preset (cm_fps_off is movie only) and the photo LV runs at x1 => without
+     * this the block put the PHOTO LV into x5 with our set (cm_x5_commit, set_zoom, set_lv_zoom 5) => Err 70 right after switching to
+     * photo mode from 1x1 3.3K [M FX909 06.12., battery pull]; upstream guards its LV-start x5 the same way ("not in photo mode"). */
+    if (lv && is_movie_mode() && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* not between the selection and the player restart; only in running LV (after LV ends, e.g. Auto power off, no set_zoom) */
     {
         static int hp_t0 = 0;   /* output not verified yet (after power-on, before the 1st te2 row read in x1) => postpone the x5 entry with the set, max 3 s, then Centre */
         if (crop_x5_w_req && &lvfix_out_lcd && lvfix_out_lcd() < 0) {
