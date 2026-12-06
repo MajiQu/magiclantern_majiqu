@@ -10535,6 +10535,9 @@ static void rl_task(void *unused)
         if (lvfix_photo_gate && !is_movie_mode()) {   /* photo mode (lvfix_photo_gate): only the intro end and the lock file */
             const uint32_t t = (uint32_t)get_ms_clock();
             photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); }
+            if (og2_st == OG2_ON || og2_st == OG2_STOP) og2_tick(t);   /* preview from RAM (5.8K / 5.7K 1.53) still running: let og2_tick stop it
+                                                                        * (og2_why_now: !is_movie_mode). FX906 06.12. [M]: the gate skipped it, the RD
+                                                                        * drew the stale RAW over the photo LV for 31 s (stuck, pink on the 2nd photo). */
             bootscr_step(t); lck_step(t); continue; }
         if (rl_photo) { rl_photo = 0; pg_open((uint32_t)get_ms_clock()); }   /* back in movie mode */
         lvfix_rl_ph[1] = (uint32_t)get_ms_clock() | 1u; lvfix_rl_ph[0] = 1u;

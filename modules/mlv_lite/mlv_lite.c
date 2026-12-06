@@ -314,6 +314,15 @@ static int bpp_digital_gain()
 
 static int raw_digital_gain_ok()
 {
+    if (crop_preset_index == 12 || crop_preset_index == 13)
+    {
+        /* 5.8K 3:2 / 5.7K 1.53 (open gate / anamorphic full-res, 3930 / 3820 RAW rows): the 0x12 tap does not carry the whole frame
+         * (same limit as the "increased resolution" heuristic below), ch4 is still running at the preview RD => stuck noisy preview
+         * [M FX905 / FX906 06.12.: ch4 at RD 69/75, 90/135, 152/157 only in sessions entered with 12-bit gain active, 0 in 7 without].
+         * Decided by the preset (set by Crop mood already in the menu), because raw_info lags the mode switch by seconds. */
+        return 0;
+    }
+
     if (bitdepth && crop_preset_index && output_format > OUTPUT_14BIT_LOSSLESS)
     {
         /* crop_rec Bit depth (analog reduction during REC) + digital gain = reduced twice, white level would not match => analog only */
@@ -2558,6 +2567,16 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     }
 
     mlvl_rlc = realloc;   /* realloc pending (export for mlvl_rec_state) */
+    if (raw_video_active && RAW_IS_IDLE && !LV_PAUSED && (crop_preset_index == 12 || crop_preset_index == 13)
+        && !((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested))   /* RAW requested (gain needs lv_raw_enabled); nothing after the power switch */
+    {
+        /* Crop mood selected 5.8K 3:2 / 5.7K 1.53 (crop_preset_index changes already in the menu, before the LV restart): drop the
+         * standby digital gain NOW, still in the old mode - refresh_raw_settings runs only outside the menu and only after raw_update_params
+         * succeeds, which in these modes takes seconds (see raw_digital_gain_ok). No-op when the gain is already off (prev_bpp_d 14). */
+        take_semaphore(settings_sem, 0);
+        setup_bit_depth_digital_gain(0);
+        give_semaphore(settings_sem);
+    }
     og1_tick();   /* RAW LV buffer for open gate / anam. full-res (SRM) - only with RAW null in a mode requesting more than the default */
 
     /* update settings when changing video modes (outside menu) */
