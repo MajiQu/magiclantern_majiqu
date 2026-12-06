@@ -4363,7 +4363,7 @@ static void t0_tick(uint32_t now)
                    frz >= LCDF_MS ? "CHYBA: LCD stal" : dev ? "INFO: odchylka obrazu" : "OK");
             if ((int)frz > es7_sfrz) es7_sfrz = (int)frz;   /* FX834: max stani LCD v kroku (ES720-LV rameno) */
             if (sc == 2 && t2_run == T2P_HDF) hdf_log(have ? snap[2] : 0);   /* HDF: platno HDMI, obdelnik obrazu, HDOG citace */
-            if (sc == 2 && (t2_run == T2P_X5F || t2_run == T2P_X5R)) x5f_log(have ? snap[2] : 0);   /* X5HF: HDF1 + aktivni platno ramene */
+            if (sc == 2 && (t2_run == T2P_X5F || t2_run == T2P_X5R) && x5f_used) x5f_log(have ? snap[2] : 0);   /* X5HF: HDF1 + aktivni platno ramene; jen pri ozbrojene pace (po souhrnu X5FS / navratu rezimu usera ne — FX905 k60: 1x3 akt 0 = falesna CHYBA) */
             mz_t mz = { 0, 0, 0, 0, -1 }; int mv = 0; const char *mzs = "M";   /* MZ1: mozaika na snimku M (konec okna) a L (po rozjezdu / 1. magenta vzorek) */
             if (have) { mz_calc(snap[2], &mz); mv = mz_v(&mz); }
             if (snap_have[1]) { static mz_t z1; mz_calc(snap[1], &z1); const int v1 = mz_v(&z1); if (v1 > mv || (!have && v1 >= mv)) { mv = v1; mz = z1; mzs = "L"; } }

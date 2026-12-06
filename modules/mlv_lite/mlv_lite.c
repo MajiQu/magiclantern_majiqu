@@ -2435,6 +2435,10 @@ void og1_tick(void)   /* from raw_rec_polling_cbr (ShootTask) after realloc, onl
     total_slot_count = 0; valid_slot_count = 0;
     fullsize_buffers[0] = 0; fullsize_buffers[1] = 0; mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;
     srm_free_suite(srm_mem_suite); srm_mem_suite = 0;
+    /* raw_lv_disable has ASSERT(!lv_raw_gain): with 12 / 10 / 8-bit lossless the standby digital gain is set (refresh_raw_settings), so turn it
+     * off first, as raw_video_disable does via restore_bit_depth (FX905 06.12.: ASSERT00 "!lv_raw_gain" raw.c:2795, 12 bit + 5.8K open gate);
+     * the next standby refresh (250 ms) sets it again because prev_bpp_d is 14 now. */
+    setup_bit_depth_digital_gain(1);
     raw_lv_release();   /* 1 -> 0: raw_lv_disable => raw_lv_free_buffer (size 0) */
     raw_lv_request();   /* 0 -> 1: raw_lv_enable => raw_lv_realloc_buffer => fio_malloc = free SRM buffer */
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
