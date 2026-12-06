@@ -181,6 +181,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         return;
     }
     /* ON / STOP */
+    if (!og2_on) { og2_why |= 64u; og2_end(now, 1u); og2_st = OG2_OFF; return; }   /* engine already stopped by the LV-end hook (dg_hook, e.g. VIDEO -> FOTO) => cleanup only */
     if (e2_state == 3u && !e3_left) { og2_end(now, 0u); og2_st = OG2_OFF; return; }   /* hook finished (e2_finish: routing restored) */
     const uint32_t lvok = (lv && !LV_PAUSED && lv_dispsize == 1 && (!RECORDING || og2_rec)) ? 1u : 0u;   /* during REC only a session held since PREPARING */
     uint32_t kill = !lvok ? (RECORDING ? 128u : 64u) : (og2_st == OG2_STOP && now - og2_tsr > 1000u) ? 256u : (og2_st == OG2_ON && !e3_done && now - og2_t0 > 4000u) ? 512u : 0u;

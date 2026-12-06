@@ -9315,6 +9315,7 @@ static void a1a_tick(uint32_t now)
     const uint32_t mode = (is_movie_mode() && x5_full(x5_act())) ? 1u : 0u;
     const uint32_t hold = (&crop_a1_hold && crop_a1_hold) ? 1u : 0u;
     if (a1a_st == A1A_ON || a1a_st == A1A_STOP) {
+        if (!x5a1_on) { a1a_why |= 64u; a1a_end(now, 1u); return; }   /* engine already stopped by the LV-end hook (dg_hook, e.g. VIDEO -> FOTO) => cleanup only */
         if (e2_state == 3u && !e3_left) {   /* hook finished (e2_finish: routing + window restored) => clean up from the task */
             if (!a1a_why) {   /* stop from a key (lvfix_keypress -> a1e_stop_req): the hook finished before the tick saw kreq (reason 0) => fill in reason + request time */
                 a1a_why = (gui_menu_shown() ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u);   /* 32 = player */
@@ -9986,6 +9987,7 @@ static uint32_t e7_tv = 0, e7_post = 0;
  * still running into ExMem1 = culprit). */
 static int dg_ret = -99; static volatile uint32_t dg_last_lo = 0, dg_last_hi = 0, dg_last_n = 0;   /* DMA guard always on */
 static volatile uint32_t dg_calls = 0, dg_aborts = 0, dg_mask_lo = 0, dg_mask_hi = 0, dg_wait_max = 0;
+static volatile uint32_t dg_estop = 0, dg_emm = 9;   /* LV end stopped our RAM preview (count, is_movie_mode at the last one; 9 = never) - PH1 line */
 /* Measured: all 3 ERR70 hAbortSem EekoSsrawToYuvLvPath.c:617 cases had the CANON channel 6 running at Add (EEKO develop in
  * x5 = g_state2+0x4C, FencingMan 0xFF0FDF60 in ROM) and the guard aborted it; when EEKO cancels the job (FUN_01E15886) it
  * also waits for that channel's bit => the 0x30f answer never came => assert.
@@ -10010,6 +10012,17 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
     if (fx_pwr_ev) return;   /* nothing after the power switch */
+    /* LV end with our preview from RAM still on (a1 1x1 Full / OG2 5.8K, 5.7K 1.53): turn it off HERE, as fx_pwr_enter does on the power
+     * switch (api_hw_fast_stop = register writes + p1/p2 only, no waiting / FIO / timer). FX911 06.12. [M]: VIDEO -> FOTO, the photo gate
+     * stopped rl_task 45 ms after this Add, before a1a_tick saw the LV end => a1 kept drawing through the whole photo LV (1443 frames,
+     * 800 late latches) = scrambled photo preview; OG2 = frozen frame. In movie only when the engine has NOT finished yet (a graceful
+     * stop from the menu / a key ends with e2_state 3 before the LV restart => unchanged); the tasks clean up (a1a_tick / og2_tick). */
+    {   const uint32_t mm = is_movie_mode() ? 1u : 0u, fin = (e2_state == 3u && !e3_left) ? 1u : 0u;
+        if ((x5a1_on || og2_on) && (!mm || !fin)) {
+            if (!fin) api_hw_fast_stop();
+            og2_on = 0; x5a1_on = 0; a1s_req = 0; hg = &hg_13;
+            dg_estop++; dg_emm = mm;
+        } }
     DIAG_EV(LVFIX_EV_DGSNAP, 0);   /* snapshot of ch6 + develop channels BEFORE our abort = kit (reads only; nothing without the kit) */
     dg_last_lv = lv ? 1u : 0u;
     uint32_t lo = 0, hi = 0, na = 0, flo = 0, fhi = 0;
@@ -10515,10 +10528,10 @@ static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line 
     if (!pg_log) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     char b[440];
-    int n = snprintf(b, sizeof(b), "t=%d PH1 foto hradlo: zavreno #%d t %d, otevreno #%d t %d (FOTO %d ms) | preskoceno rl %d ctl %d | pr_state pri zavreni %d | reinit LV ok %d spatne %d vynech %d pokus %d pripraveno t %d cekal %d start t %d posl %d ms konec t %d | zdravy t %d radku %d | kryt cerny #%d %d ms konec t %d\n",
+    int n = snprintf(b, sizeof(b), "t=%d PH1 foto hradlo: zavreno #%d t %d, otevreno #%d t %d (FOTO %d ms) | preskoceno rl %d ctl %d | pr_state pri zavreni %d | reinit LV ok %d spatne %d vynech %d pokus %d pripraveno t %d cekal %d start t %d posl %d ms konec t %d | zdravy t %d radku %d | kryt cerny #%d %d ms konec t %d | konec LV vypnul nahled %d (movie %d)\n",
                      (int)now, (int)photo_close_n, (int)pg_t_close, (int)photo_open_n, (int)pg_t_open, (int)(pg_t_open - pg_t_close), (int)photo_skip_rl, (int)photo_skip_ctl, (int)pg_pr_was,
                      (int)pg_rs_n, (int)pg_rs_bad, (int)pg_rs_skip, (int)pg_rs_try, (int)pg_rs_rdy, (int)pg_rs_why, (int)pg_rs_t0, (int)pg_rs_ms, (int)pg_rs_t, (int)pg_rs_ok, (int)pg_rs_rows,
-                     (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end);   /* 23 conversions = 23 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc) */
+                     (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end, (int)dg_estop, (int)dg_emm);   /* 25 conversions = 25 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc) */
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
     pg_log = 0;
