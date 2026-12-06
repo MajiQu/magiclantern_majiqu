@@ -157,7 +157,9 @@ static int ky_mode_ok(int t, uint32_t r6)
     switch (t) {
         case KT_C13:  return lv_dispsize == 1 && IS13V(r6) && lvfix_fire_run_ok(6);
         case KT_C13N: return lv_dispsize == 1 && IS13V(r6);
-        case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= 3u) || a1a_st == A1A_FAULT);   /* FAULT: a1 does not start => do not block until the cap */
+        case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= (ky_photo ? 36u : 3u)) || a1a_st == A1A_FAULT);   /* FAULT: a1 does not start => do not block until the cap.
+                                     * Photo return: 36 frames (~1.5 s) - after the re-init the 1x1 image still settled for ~1 s after 3 frames
+                                     * (new RAW buffer, zoom 1 -> 5) [M FX912 06.12. user: ~1 s scrambled after the cover lifted at a1 3 frames] */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2;   /* first OG2 frame done (FAULT => do not block until the cap) */
