@@ -10612,7 +10612,10 @@ static void rl_task(void *unused)
          * after switching to 1x3 the preview stuttered = FIRE came up unhealthy (boot: 7..8 fps => 1 reinit). At boot bs handles it
          * (bs_active), after REC the callback; here the lv 0 -> 1 edge outside those. */
         {   static int lv_prev = 1; static uint32_t po_seen = 0;
-            if (po_seen != photo_open_n + pg_rs_n) { po_seen = photo_open_n + pg_rs_n; lv_prev = 0; }   /* back from photo mode / after its LV re-init = fresh LV start */
+            if (po_seen != photo_open_n + pg_rs_n) { po_seen = photo_open_n + pg_rs_n; lv_prev = 0; if (pr_state == 1) pr_state = 0; }   /* back from photo mode / after its LV re-init = fresh LV start;
+                                     * pr_state 1 armed at the return's first LV edge would be evaluated right after our re-init (rl_task was blocked in it)
+                                     * with the old pr_t and the frame stats of the restart (full/s 5 / 0) => needless LVG PR reinit 100-170 ms after ours
+                                     * (LV flash between two covers) [M FX916 06.12. 1x3 returns #5 #6; also the "1st return after boot ~5 s" case] => re-arm fresh */
             if (lv && !lv_prev && !bs_active && !RECORDING && !ps.on && lvfix_on && !pr_state) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
             lv_prev = lv; }
         if (pr_state && RECORDING) pr_state = 0;                       /* new clip before the restore => leave it */
