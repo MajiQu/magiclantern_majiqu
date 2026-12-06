@@ -161,7 +161,9 @@ static int ky_mode_ok(int t, uint32_t r6)
                                      * (new RAW buffer, zoom 1 -> 5) [M FX912 06.12. user: ~1 s scrambled after the cover lifted at a1 3 frames] */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
-        case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2;   /* first OG2 frame done (FAULT => do not block until the cap) */
+        case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2   /* first OG2 frame done (FAULT => do not block until the cap) */
+                             && (!ky_photo || (og2_on && e3_done >= (og2_k == 2u ? 30u : 10u)));   /* photo return: ~2 s of a running OG2 session - after the
+                             * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [M FX914 06.12.]; FAULT => photo cap 6 s */
         case KT_ZM:   return lv_dispsize == 5 || lv_dispsize == 10;
         default:      return 1;
     }

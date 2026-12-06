@@ -7249,7 +7249,15 @@ PROP_HANDLER(PROP_ICU_AUTO_POWEROFF)   /* PropMgr: 1 permit, 2 prohibit, 3 prolo
     if (v == 0u || v == 6u) { apo_zero++; fx_pwr_enter(0x100 | (int)v); }
 }
 /* external output: only store + recompute flags (prop handler: no waiting, no HW); nothing after the power switch */
-PROP_HANDLER(PROP_HDMI_CHANGE)      { if (fx_pwr_ev) return; ho_conn = buf[0]; ho_ev++; hp_lcd = 0; ho_upd(); }   /* 1 = HDMI connected (also when mirroring) */
+PROP_HANDLER(PROP_HDMI_CHANGE)      { if (fx_pwr_ev) return; ho_conn = buf[0]; ho_ev++; hp_lcd = 0; ho_upd(); }
+/* PH2 probe (FX915, passive, RAM only - rule 4: no waiting in Canon's property task): ring of the last 8 Canon events around photo <-> movie
+ * (k 1 = PROP_SHOOTING_TYPE value 4 movie / 3 LV / 0 normal, k 2 = PROP_LV_ACTION 0 start / 1 stop) with ms time; written with the PH1 line after
+ * the return to movie (pg_log_step). Question (user 06.12.): the ~1 s flash of the image with the AF box BEFORE our return cover - does Canon start
+ * the movie LV before is_movie_mode() turns true (gate open)? */
+static volatile uint32_t ph2_t[8], ph2_e[8], ph2_n = 0;
+static inline void ph2_rec(uint32_t k, uint32_t v) { const uint32_t i = ph2_n & 7u; ph2_t[i] = (uint32_t)get_ms_clock(); ph2_e[i] = (k << 8) | (v & 0xFFu); ph2_n++; }
+PROP_HANDLER(PROP_SHOOTING_TYPE)    { if (fx_pwr_ev) return; ph2_rec(1u, buf[0]); }
+PROP_HANDLER(PROP_LV_ACTION)        { if (fx_pwr_ev) return; ph2_rec(2u, buf[0]); }   /* 1 = HDMI connected (also when mirroring) */
 PROP_HANDLER(PROP_HDMI_CHANGE_CODE) { if (fx_pwr_ev) return; ho_code = buf[0]; ho_ev++; }            /* HDMI mode (ML: 5 = 1080), log only */
 PROP_HANDLER(PROP_HOUTPUT_TYPE)     { if (fx_pwr_ev) return; const uint32_t h = (buf[0] & 0xFFu) | (len >= 8u ? (buf[1] & 0xFFu) << 8 : 0u); if ((h ^ ho_hout) & 0x200u) ho_ev++; ho_hout = h; }   /* buf[1] & 2 = mirroring, log only; event only when mirroring changes (DISP/INFO changes bit 0) */
 PROP_HANDLER(PROP_USBRCA_MONITOR)   { if (fx_pwr_ev) return; ho_rca = buf[0]; ho_ev++; hp_lcd = 0; ho_upd(); }    /* AV output (te2 rows (1,2)/(1,3)) */
@@ -10537,7 +10545,14 @@ static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line 
                      (int)pg_rs_n, (int)pg_rs_bad, (int)pg_rs_skip, (int)pg_rs_try, (int)pg_rs_rdy, (int)pg_rs_why, (int)pg_rs_t0, (int)pg_rs_ms, (int)pg_rs_t, (int)pg_rs_ok, (int)pg_rs_rows,
                      (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end, (int)dg_estop, (int)dg_emm);   /* 25 conversions = 25 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc) */
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    FIO_WriteFile(f, b, n);
+    {   uint32_t t[8], e[8]; const uint32_t c = ph2_n; for (uint32_t k = 0; k < 8u; k++) { const uint32_t i = (c + k) & 7u; t[k] = ph2_t[i]; e[k] = ph2_e[i]; }   /* oldest first */
+        n = snprintf(b, sizeof(b), "t=%d PH2 udalosti Canonu (k:hodnota@ms; 1 typ 4=movie, 2 LV 0=start 1=stop) n %d | %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d | hradlo zavreno %d otevreno %d\n",
+                     (int)now, (int)c, (int)e[0], (int)t[0], (int)e[1], (int)t[1], (int)e[2], (int)t[2], (int)e[3], (int)t[3], (int)e[4], (int)t[4], (int)e[5], (int)t[5], (int)e[6], (int)t[6], (int)e[7], (int)t[7],
+                     (int)pg_t_close, (int)pg_t_open);   /* 20 conversions = 20 arguments */
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        FIO_WriteFile(f, b, n); }
+    FIO_CloseFile(f);
     pg_log = 0;
 }
 static void rl_task(void *unused)
@@ -11013,6 +11028,8 @@ MODULE_PROPHANDLERS_START()   /* Canon auto power off (0 = expired) => fx_pwr_en
     MODULE_PROPHANDLER(PROP_HDMI_CHANGE_CODE)
     MODULE_PROPHANDLER(PROP_HOUTPUT_TYPE)
     MODULE_PROPHANDLER(PROP_USBRCA_MONITOR)
+    MODULE_PROPHANDLER(PROP_SHOOTING_TYPE)      /* PH2 probe (photo <-> movie), RAM only */
+    MODULE_PROPHANDLER(PROP_LV_ACTION)
 MODULE_PROPHANDLERS_END()
 
 MODULE_INFO_START()
