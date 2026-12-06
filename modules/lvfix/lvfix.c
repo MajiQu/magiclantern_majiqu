@@ -6765,6 +6765,10 @@ static volatile uint32_t photo_skip_ctl = 0, photo_skip_rl = 0;   /* loops skipp
  * text came from START/STOP pressed in photo mode]. Closing = software only (no HW: that is what broke the stills mode): forget the
  * pending FIRE check and the record-key guard. Opening (back in movie) = the edge trackers see a fresh LV start (lv_prev = 0). */
 static volatile uint32_t photo_close_n = 0, photo_open_n = 0, pg_t_close = 0, pg_t_open = 0, pg_pr_was = 0, pg_log = 0;
+/* export (crop_rec weak): 1 from the photo gate closing until the cover of the return to movie is up (kryt_tick) - crop_rec keeps Crop mood 1x1
+ * native meanwhile, so Canon's first movie LV frames after the return are not composed with the 1x1 set before the cover draws (FX913 06.12.
+ * [M user]: "a broken piece flashes, then the cover"); 3 s safety release in movie (kryt_tick). RAM only. */
+volatile int lvfix_ph_hold = 0;
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -10467,7 +10471,7 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
  * 2 lvfix steps (boot screen .. 13X), 3 FIRE / REC / cover, 4 player tick and the rest of the loop; [1] ms | 1. RAM only. */
 volatile uint32_t lvfix_rl_ph[2];
 /* photo gate edges (see photo_close_n): RAM only */
-static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
+static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; lvfix_ph_hold = 1; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
 static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover (kryt) waits for it */
 static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; }
 /* Return from photo mode = full LV re-init (FX895). FX894 [M 05.12.]: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted

@@ -135,7 +135,6 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle,
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
-    if (ky_photo) { ky_ls = now; return; }   /* return from photo mode: plain black only (user 05.12.) */
     BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* text + animated dots (without full only on a phase change) */
     BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* grey (the isolated palette has only KY_W/KY_G) */
     ky_ls = now;
@@ -245,6 +244,7 @@ void kryt_yield(void)
 static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10x/s) */
 {
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* nothing after the power switch (no palette, no drawing, no log) */
+    if (lvfix_ph_hold && (ky_st || ((int32_t)(pg_t_open - pg_t_close) > 0 && (int32_t)(now - pg_t_open) > 3000))) lvfix_ph_hold = 0;   /* already covered / 3 s safety (back in movie, no cover) */
     ky_flush();
     ky_cfg_log(now);   /* KRYT2 config line (KR1) = kit */
     static int lv_prev = -1, pz_prev = -1; static uint32_t po_seen = 0;
@@ -264,7 +264,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     if (!ky_st) {
         if (!is_movie_mode() || RECORDING || gui_menu_shown() || ky_foreign()) return;
         if (e_rec) ky_begin(KE_REC, now);
-        else if (e_lv) { ky_photo = ph; ky_begin(KE_LV, now); }
+        else if (e_lv) { ky_photo = ph; ky_begin(KE_LV, now); if (ph) lvfix_ph_hold = 0; }   /* photo return: the cover is up => crop_rec may apply 1x1 now */
         else if (e_pz) ky_begin(KE_RESUME, now);
         else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* after the menu in 5.8K Canon's pink noise showed for ~2 s until OG2 started again (measured): under the menu OG2 stands still
                                      * => cover until the first RAM frame (target OG, cap 9 s); FAULT / no preview => nothing */

@@ -2682,6 +2682,7 @@ int crop_rec_top_n(void)
     return 0;
 }
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: first power-switch event */
+extern volatile int __attribute__((weak)) lvfix_ph_hold;   /* lvfix: return from photo mode, cover not up yet => cm_sync keeps 1x1 native */
 /* Hypothesis (not verified): the vertical stripes at 10/12 bit appear only in the live preview and stay when dimming (additive
  * error before the push). Black subtraction per colour C0F37AE0/AEC/AF8/B04 = 0x7800 in all 5 LV mode lists (ROM); the mode lists
  * do not pass through the hook during REC => direct EngDrvOutLV write (as crop_0815c), only during REC with analog bit depth
@@ -3945,7 +3946,7 @@ static void cm_sync(void)
         const cm_fr_t * r = &cm_frt[(unsigned)cm_play_h7 < (unsigned)CM_FR_N ? cm_play_h7 : CM_FR_H0 + 2];
         crop_preset_index = cm_fr_720(r) ? r->cp7 : 0; ratios = 0; set_25fps = 0; bitdepth = 0; return;
     }
-    if (!is_movie_mode()) {   /* photo mode: Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
+    if (!is_movie_mode() || (cm_mode == 3 && &lvfix_ph_hold && lvfix_ph_hold)) {   /* photo mode (+ 1x1 right after the return until the lvfix cover is up): Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
                                * stayed effective => lvfix x5_act() and the engio hooks kept substituting x5 values into the PHOTO LV (noise,
                                * flicker [M FX910 06.12. user]); before FX910 the x5 entry even put the photo LV into x5 => Err 70 [M FX909].
                                * Back in movie mode cm_sync restores the choice (the return from photo does a full LV re-init in lvfix). */
