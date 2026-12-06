@@ -3945,6 +3945,14 @@ static void cm_sync(void)
         const cm_fr_t * r = &cm_frt[(unsigned)cm_play_h7 < (unsigned)CM_FR_N ? cm_play_h7 : CM_FR_H0 + 2];
         crop_preset_index = cm_fr_720(r) ? r->cp7 : 0; ratios = 0; set_25fps = 0; bitdepth = 0; return;
     }
+    if (!is_movie_mode()) {   /* photo mode: Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
+                               * stayed effective => lvfix x5_act() and the engio hooks kept substituting x5 values into the PHOTO LV (noise,
+                               * flicker [M FX910 06.12. user]); before FX910 the x5 entry even put the photo LV into x5 => Err 70 [M FX909].
+                               * Back in movie mode cm_sync restores the choice (the return from photo does a full LV re-init in lvfix). */
+        crop_preset_index = 0; ratios = 0; set_25fps = 0; bitdepth = 0;
+        crop_x5_w_req = 0; crop_x5_rec_req = 0; crop_cm_norec = 0; crop_czw_req = 0; crop_c35t_req = 0;
+        return;
+    }
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) {   /* Canon fps != 23.976 => native (crop_rec OFF, lvfix does not start) */
         crop_preset_index = 0; ratios = 0; set_25fps = 0; bitdepth = 0;
         crop_x5_w_req = 0; crop_x5_rec_req = 0; crop_cm_norec = 0; crop_czw_req = 0; crop_c35t_req = 0;   /* X0; 3.5K 2.20 */
