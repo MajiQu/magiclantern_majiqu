@@ -36,6 +36,9 @@ KNOWN LIMITATIONS
  - 3x3 high frame rate in 1080p is 39 fps (38.977), not 40.
  - 5.8K 3:2 and 5.7K 1.53: low frame rates, recording to the CF card only; Canon preview on an HDMI monitor.
    5.7K 1.53: while recording the preview can show a coloured area below the image.
+   12 / 10 / 8-bit lossless records 14-bit in these two modes. In photo mode the preview keeps the last frame
+   (photos are fine); it is live again after the return to movie mode.
+ - 1x3 preview shows 97-100 % of the recorded height (Crop mood > Preview tells the value for the chosen ratio).
  - Recording length is limited by card write speed; the Full preview while recording, an HDMI monitor and
    More hacks OFF make the cards write slower.
  - More hacks (default lvface + aewb): exposure and white balance are locked while recording.
@@ -44,7 +47,9 @@ KNOWN LIMITATIONS
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
- - The first switch from photo to movie mode after power-on can show a black screen for about 5 s (later switches about 3 s).
+ - The first switch from photo to movie mode after power-on can show a black screen for about 5 s (later switches about 3 s,
+   in 3x3 45-59.94 fps about 4 s).
+ - Rarely, in 3x3 45-59.94 fps parts of the ML menu stay on the screen after the menu is closed; open and close the menu again.
 
 SOURCE AND LICENSE
  Magic Lantern is free software under the GNU General Public License v2 (ML/doc/COPYING).

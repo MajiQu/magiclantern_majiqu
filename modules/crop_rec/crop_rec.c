@@ -4383,9 +4383,16 @@ static MENU_UPDATE_FUNC(cm_fr_update)
 {
     if (cm_prv_none()) {   /* nothing to choose: greyed, says what the preview is (5.7K: "Full") */
         entry->max = 0; entry->choices = 0;
+        MENU_SET_ENABLED(0);
+        if (cm_mode == 1 && !cm_ogc()) {   /* 1x3 FIRE: live develop DEV 2266 rows (lvfix lm_1x3_24, timing limit of the 1x3 window) vs the recorded height
+                                            * (user 06.12.: say what is really shown). 2.39 2266 / 2268 and UHD (te2 crop = recording) = whole frame. */
+            const int h = cm_13h(cm_ari()), pm = h > 0 ? (2266 * 1000 + h / 2) / h : 1000;   /* permille of the recorded height */
+            if (pm >= 995 || cm_ari() == 6) { MENU_SET_VALUE("Full"); MENU_SET_HELP("Whole recorded frame shown."); }
+            else { MENU_SET_VALUE("Almost full"); MENU_SET_HELP("~%d.%d%s", pm / 10, pm % 10, " % of the frame height shown, REC full height."); }   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
+            return;
+        }
         MENU_SET_VALUE("%s", !cm_mode ? "-" : cm_hfrm() ? "Almost full" : "Full");   /* 45-59.94: top ~80-89 % of the frame (user 02.12.: "almost full") */
         MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF." : cm_hfrm() ? "Top ~80-89 % of the frame shown, REC full height." : "Whole frame, nothing to choose.");
-        MENU_SET_ENABLED(0);
         return;
     }
     if (cm_ogc() == 1) {   /* 5.8K - 2 choices (list via cm_pick2) */
@@ -4948,7 +4955,7 @@ static struct menu_entry cm_menu[] =
         .select     = cm_mode_select,
         .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
-        .help2      = "Q: settings.",
+        .help2      = "1x1 = 1:1 readout (no binning). Q: settings.",   /* user 06.12.: upstream name "1:1" for 1x1 */
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
             { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
