@@ -8559,22 +8559,15 @@ static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); whi
 /* Full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call), then wait for LV
  * (max 3 s) and the first frames (700 ms, as crop_rec). Task context only. -1 = not allowed now, 0 = LV did not come back, 1 = OK;
  * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
-static void ky_keep(void);   /* lvfix_kryt.inc: keep the cover's palette isolation (no-op without a cover episode) */
-static void lv_rs_sleep(int n25)   /* msleep in 25 ms steps that keeps a running cover's palette isolation (the caller blocks rl_task, which
-                                    * otherwise does it in kryt_tick): FX917 06.12. [M]: 1x3 photo return - Canon rewrote the palette table
-                                    * during our re-init ("tab 1"), the isolation came back only after ~1 s => LV flashed between "two" covers */
-{
-    for (int i = 0; i < n25 && !fx_pwr_ev; i++) { msleep(25); ky_keep(); }
-}
 static int lv_restart_full(uint32_t *ms)
 {
     if (fx_pwr_ev || ml_shutdown_requested || RECORDING || !lv || LV_PAUSED || gui_menu_shown()) return -1;
     const uint32_t t0 = (uint32_t)get_ms_clock();
     gui_uilock(UILOCK_EVERYTHING); PauseLiveView(); ResumeLiveView(); gui_uilock(UILOCK_NONE);
-    for (int i = 0; i < 30 && (!lv || LV_PAUSED) && !fx_pwr_ev; i++) lv_rs_sleep(4);   /* 100 ms */
+    for (int i = 0; i < 30 && (!lv || LV_PAUSED) && !fx_pwr_ev; i++) msleep(100);
     if (ms) *ms = (uint32_t)get_ms_clock() - t0;
     if (!lv || LV_PAUSED) return 0;
-    lv_rs_sleep(28);   /* 700 ms: first frames after the re-init (as crop_rec) */
+    msleep(700);   /* first frames after the re-init (as crop_rec) */
     return 1;
 }
 static int pl7_restart(void)   /* PL720: full LV restart (lv_restart_full) + PL7 counters */
@@ -10603,6 +10596,9 @@ static void rl_task(void *unused)
         lck_step(now);
         pg_log_step(now);    /* PH1: return from photo mode (kit / Log to card) */
         pg_rs_step(now);     /* return from photo mode: one full LV re-init (lvfix_photo_rs) */
+        now = (uint32_t)get_ms_clock();   /* pg_rs_step can block ~1.7-2.2 s in lv_restart_full: the steps below (FIRE check re-arm pr_t,
+                                           * cover) need the time AFTER it - FX918 07.12. [M]: re-init 2222 ms >= 2200 => the check re-armed
+                                           * with the stale now ran right away on the restart's frame stats => LVG PR reinit +160 ms (LV flash) */
         mp_step(now);        /* MP1: last ML menu tab saved after the menu closes */
         hz_step(now);        /* HZ1 half-shutter 10x zoom */
         hm_step(now);        /* REC stall watchdog */
