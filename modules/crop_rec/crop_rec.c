@@ -1726,7 +1726,11 @@ static volatile uint32_t crop_push_n = 0;   /* number of RECs with the push (RAM
 /* 8 bit push 6 -> 7 (register max 0..7, src/lv-img-engio.c ISO_PUSH_REGISTER_D5). Measured (1x3, LCD Y during REC / before
  * REC): 14 bit 1.0; 12 bit 0.91; 10 bit 0.80; 9 bit 0.86; 8 bit 0.69 (0.60-0.75) => with push 6, 8 bit in a darker scene
  * fell below the black threshold. Other bit depths unchanged. */
-static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
+/* C8 (FX929, test only): runtime lever for the horizontal rows in the 1x1 Preview Centre 8 bit preview during REC. 0 = unchanged
+ * (default, = FX928); 1 = 8 bit push 6 EV instead of 7; 2 = no black lift during REC (s 0 => native 0x7800); 3 = 8 bit red lift 100 %
+ * instead of 75 %. Set only from the lvtest menu "C8 variant" (weak); logged by lvtest in the REC line and the range header. */
+volatile int __attribute__((used, section(".data"))) crop_c8 = 0;
+static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? (crop_c8 == 1 ? 6 : 7) : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
 static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
@@ -2701,11 +2705,11 @@ static void FAST crop_pblk(void)
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? PBLK_G : 0;
+    const int s = act ? (crop_c8 == 2 ? 0 : PBLK_G) : 0;   /* C8 2 = no lift (test) */
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
-    const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
+    const int rsc = bitdepth == 1 ? (crop_c8 == 3 ? 100 : 75) : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + s * rsc / 100);
     lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v);   /* lazy writes: only when the shadow value differs */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }

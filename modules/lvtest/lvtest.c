@@ -1289,6 +1289,8 @@ extern int __attribute__((weak)) crop_mood_hfr(int cfg);     /* crop_rec: 0 cil 
 static int t2_fr = -1;   /* posledni A_FR (radek), log v ST_MODE */
 static int t2_prev = -1;   /* T2v19: posledni A_PREV, kontrola sady v ST_MODE */
 extern int __attribute__((weak)) crop_mood_bitget(void);
+extern volatile int __attribute__((weak)) crop_c8;   /* FX929 C8: test lever in crop_rec (0 = unchanged) */
+#define C8V (&crop_c8 ? (int)crop_c8 : -1)
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
@@ -4038,8 +4040,8 @@ static void t0_tick(uint32_t now)
             const int bat = GetBatteryLevel();
             if (bat > 0 && bat < BAT_MIN) { static char ab[96]; snprintf(ab, sizeof(ab), "baterie %d pct pod %d - vymenit baterii, zbytek: T2 from step = cislo kroku", bat, BAT_MIN); t0_abort(ab, now); return; }
             if (step_no() % 10 == 1) t0_log("   PODMINKY: baterie %d pct, teplota EFIC %d, volno CF %d MB\n", bat, efic_temp, get_free_space_32k(get_shooting_card()) / 32); }
-        if (sc == 2 && t2_rng && !t2_rlog) { t2_rlog = 1; t0_log("=== ROZSAH (RNG1): kroky %d-%d z %d (volba od %d do %d; jen cele bloky v rozsahu), cast %s | stav pred startem: Preview %d / CENTER_Z %d, bity %d ===\n",
-            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1);
+        if (sc == 2 && t2_rng && !t2_rlog) { t2_rlog = 1; t0_log("=== ROZSAH (RNG1): kroky %d-%d z %d (volba od %d do %d; jen cele bloky v rozsahu), cast %s | stav pred startem: Preview %d / CENTER_Z %d, bity %d, C8 %d ===\n",
+            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1, C8V);
             if (t2_zpn > 3) t0_log("   ZBS rozsah: priprava kroky 1,2,3,%d + kroky %d-%d z %d (pak navrat)\n", t2_zpre[3] + 1, t2_rs + 1, t2_re + 1, SC[sc].n);
             else if (t2_zpn) t0_log("   ZBS rozsah: priprava kroky 1,2,3 + kroky %d-%d z %d (pak navrat)\n", t2_rs + 1, t2_re + 1, SC[sc].n); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
@@ -4481,9 +4483,9 @@ static void t0_tick(uint32_t now)
         if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); sd_log("po REC");
             const uint32_t np = tev_d(tevR, LT_NOPRV), rf = lw_seen ? lw_max : 0u;   /* T2v16: nahled za REC — stal / cerno (REC bez nahledu z Crop mood = N/A) */
             const int py = (int)(rec_pre_ys / 384u), rdk = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT;   /* PSH2 */
-            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: REC s pushem %d ⇒ %s\n",
+            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: REC s pushem %d, C8 %d ⇒ %s\n",
                    (int)rf, (int)lw_dark, (int)lw_evms, py, lw_yn ? (int)(lw_ysum / lw_yn) : -1, np ? " (REC bez nahledu — Crop mood)" : "",
-                   CT ? CT->push_bits() : -1, CT ? (int)(*CT->push_n - rec_push0) : -1,
+                   CT ? CT->push_bits() : -1, CT ? (int)(*CT->push_n - rec_push0) : -1, C8V,
                    np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
             if (sc == 2 && t2_run == T2P_V720 && !np && lw_seen)   /* LZ1 / MZ1 za REC: jen INFO z existujicich 192 bodu (za REC zadny snimek — 172 kB cteni VRAM by soutezilo s EDMAC v casovani -3) */
                 t0_log("   nahled za REC zivost 720p (LZ1, INFO): navratu na buffer beze zmeny %d z %d | radek mrizky bez zmeny max %d ms (r %d) | vzorku s magentou %d z %d (max bodu %d)\n",
@@ -5013,6 +5015,8 @@ static MENU_SELECT_FUNC(t2_to_sel) { t2_to = T2P_IS_ZBS(t2_part) ? rng_step1(t2_
 static int rng_ok(void) { return t2_part >= 0 && t2_part < T2P_N; }
 static MENU_UPDATE_FUNC(t2_from_upd) { if (t2_from) MENU_SET_VALUE("%d", t2_from); else MENU_SET_VALUE("start");
     if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_a(t2_part, t2_from) + 1, T2P[t2_part].n); }   /* RNG2: skutecny 1. krok */
+static int t2_c8 = 0;   /* FX929 C8 menu value, copied to crop_c8 (crop_rec, weak); resets at power on */
+static MENU_SELECT_FUNC(t2_c8_sel) { t2_c8 = (t2_c8 + (delta < 0 ? 3 : 1)) % 4; if (&crop_c8) crop_c8 = t2_c8; }
 static MENU_UPDATE_FUNC(t2_to_upd) { if (t2_to) MENU_SET_VALUE("%d", t2_to); else MENU_SET_VALUE("end");
     if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_z(t2_part, t2_to, rng_a(t2_part, t2_from)) + 1, T2P[t2_part].n); }   /* RNG2: skutecny posledni krok */
 static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
@@ -5064,6 +5068,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "T2 to step", .priv = &t2_to, .select = t2_to_sel, .update = t2_to_upd,
           .help = "Ends with the last whole block up to this step (see ->).",
           .help2 = "Log: ML/LOGS/T2RNG.TXT for All, T2Pnn.TXT for parts. Resets at power on." },
+        { .name = "C8 variant", .priv = &t2_c8, .max = 3, .select = t2_c8_sel, .choices = CHOICES("Off", "Push 6", "No lift", "R 100"),
+          .help = "FX929 test: Centre 8-bit rows during REC. Off = as FX928.",
+          .help2 = "Push 6 = 8-bit push 6 EV | No lift = black 0x7800 | R 100 = red lift 100 pct." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 9, .help = "How many times the whole sequence runs. Resets to 1 at power on." },
         MENU_EOL } },
 };
