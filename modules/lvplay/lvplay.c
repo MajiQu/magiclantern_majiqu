@@ -1380,9 +1380,11 @@ static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, 
 static uint32_t pl_ring_sz = 0, pl_blk_doff = 0xFFFFFFFFu, pl_blk_wh = 0, pl_blk_n = 0;
 static void pl_ring_black(void)
 {
-    if (!pl_ring_sz || (lg->kind != LVM_13 && !pl_nat)) return;   /* also native mode (D_PITCH slots; pl_slot_black skips other pitches): the LCD shows slot rows
+    if (!pl_ring_sz || (lg->kind != LVM_13 && !pl_nat) || pl7_720()) return;   /* also native mode (D_PITCH slots; pl_slot_black skips other pitches): the LCD shows slot rows
                                                                    * outside the clip (3x3 16:9 clip in native 3:2: rows below it) - the zeroed ring (0 < black) showed pink
-                                                                   * there (FX919 T2 304A); AF sessions: the reader also reads rows above / below the clip */
+                                                                   * there (FX919 T2 304A); AF sessions: the reader also reads rows above / below the clip.
+                                                                   * NOT in Canon 720p (PL720): 3 slots took 560-895 ms there [M FX922 part 24] in the tightest mode, and no band
+                                                                   * outside the clip was ever seen in 720p (T2 snapshots FX884 / FX905 / FX922) => FX919 behaviour */
     const uint32_t d = PL_DOFF(), wh = (pl_W << 16) | pl_H;
     if (d == pl_blk_doff && wh == pl_blk_wh) return;
     const uint32_t tb = (uint32_t)get_ms_clock();

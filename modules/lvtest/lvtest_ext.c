@@ -26,8 +26,23 @@ static uint32_t pb4_sz, pb4_b0, pb4_b4, pb4_zm, pb4_P, pb4_Y, pb4_X, pb4_Nf; sta
 static uint32_t pb4c_n, pb4c_min, pb4c_max;   /* T1: velikosti snimku u vzorku prave hraneho klipu (stejne vsechny ⇒ prazdny klip: 5 b/px, 09.10.) */
 static uint32_t pb2_ssz[PB2_N], pb2_sb0[PB2_N], pb2_sb4[PB2_N]; static uint16_t pb2_szm[PB2_N], pb2_sY[PB2_N], pb2_sX[PB2_N]; static uint8_t pb2_sP[PB2_N], pb2_sNf[PB2_N];
 static uint32_t pb2s_n, pb2s_rz, pb2s_lb, pb2s_ra, pb2s_rl, pb2s_ya, pb2s_yl; static int32_t pb2s_wr, pb2s_wexp;
+static uint8_t pb2_dy[PB2_N], pb2_dz[PB2_N];   /* PB2D: Y prumer zobrazovaneho bufferu, zmena otisku proti minulemu vzorku (1 zmena, 0 stejny, 2 prvni / bez displeje) */
 static uint32_t fxc_n = 0, fxc_15 = 0, fxc_6 = 0, fxc_ji = 0, fxc_last = 0, fxc_k17 = 0;   /* FXC3 (jen kit): vzorky 110C0 / konfig EEKO u snimku PB2 */
-static void pb2_sess_reset(void) { fxc_n = fxc_15 = fxc_6 = fxc_ji = fxc_last = fxc_k17 = 0; pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
+static void pb2d_reset(void) { pb2d_n = pb2d_iv = pb2d_chg = pb2d_max = pb2d_maxt = pb2d_off = pb2d_ach = pb2d_h = pb2d_tch = pb2d_a = pb2d_have = 0; }
+static void pb2_disp(uint32_t q, uint32_t now, uint32_t t0)   /* PB2D: otisk zobrazovaneho bufferu (192 bodu jako LZ1 lw_tick; LCD 720x480 UYVY = 360 slov / radek) */
+{
+    const uint32_t a = disp_addr(); pb2_dy[q] = 255; pb2_dz[q] = 2;
+    if (!a || !display_is_on()) { pb2d_off++; pb2d_have = 0; return; }
+    const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u); uint32_t h = 2166136261u, ys = 0;
+    for (uint32_t y = 0; y < 12u; y++) for (uint32_t x = 0; x < 16u; x++) { const uint32_t w = p[(20u + 40u * y) * 360u + 11u + 22u * x]; h = (h ^ w) * 16777619u; ys += ((w >> 8) & 0xFFu) + (w >> 24); }
+    pb2_dy[q] = (uint8_t)(ys / 384u); pb2d_n++;
+    if (pb2d_have) { pb2d_iv++; if (a != pb2d_a) pb2d_ach++;
+        if (h != pb2d_h) { pb2d_chg++; pb2d_tch = now; pb2_dz[q] = 1; }
+        else { pb2_dz[q] = 0; if (now - pb2d_tch > pb2d_max) { pb2d_max = now - pb2d_tch; pb2d_maxt = pb2d_tch - t0; } } }
+    else { pb2d_tch = now; pb2d_have = 1; }
+    pb2d_h = h; pb2d_a = a;
+}
+static void pb2_sess_reset(void) { pb2d_reset(); fxc_n = fxc_15 = fxc_6 = fxc_ji = fxc_last = fxc_k17 = 0; pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
 static inline void pb2_unpack8(const uint16_t *q, uint32_t *v)   /* = lvplay raw_unpack8 (8 px RAW 14 b ze 7 slov) */
 {
     v[0] = q[0] >> 2; v[1] = (q[0] & 3u) << 12 | q[1] >> 4; v[2] = (q[1] & 0xFu) << 10 | q[2] >> 6; v[3] = (q[2] & 0x3Fu) << 8 | q[3] >> 8;
@@ -154,7 +169,7 @@ static void pb2_step(const struct lvplay_tframe *f)   /* po zobrazeni snimku: 1.
     if (EXT_DBGKIT) {   const uint32_t v = (uint32_t)shamem_read(0xC0F110C0u); fxc_n++; fxc_last = v; if (v == 0x15u) fxc_15++; else if (v == 6u) fxc_6++; else fxc_ji++;
         if (MEM(0x41E80564u) != 0x17u) fxc_k17++; }   /* FXC3 (jen cteni) */
     pb2_t[q] = now - f->t_start; pb2_k[q] = (uint16_t)f->k; pb2_sl[q] = (uint8_t)f->slot; pb2_nk[q] = (uint8_t)f->nkeys;
-    pb2_raw(f->img, f->W, f->H, f->pitch, q); pb2_yuv(q);
+    pb2_raw(f->img, f->W, f->H, f->pitch, q); pb2_yuv(q); pb2_disp(q, now, f->t_start);
     pb2_ssz[q] = pb4_have ? pb4_sz : 0; pb2_sb0[q] = pb4_b0; pb2_sb4[q] = pb4_b4; pb2_szm[q] = (uint16_t)pb4_zm;   /* PB4 */
     pb2_sY[q] = (uint16_t)pb4_Y; pb2_sX[q] = (uint16_t)pb4_X; pb2_sP[q] = (uint8_t)pb4_P; pb2_sNf[q] = (uint8_t)pb4_Nf;
     if (pb4_have) { if (!pb4c_n || pb4_sz < pb4c_min) pb4c_min = pb4_sz; if (pb4_sz > pb4c_max) pb4c_max = pb4_sz; pb4c_n++; }
@@ -177,9 +192,9 @@ static void pb2_clip_end(const struct lvplay_tframe *f)   /* driv zacatek lvplay
            " | W = ukazatel WR dekoderu pred START → po konci, minus cil; ocekavany konec +%d; st = stav WR) LCD %dx%d roztec %d @%x:\n",
            (int)((f->H - 1u) * f->pitch + f->W * 14u / 8u), (int)pb2_vw, (int)pb2_vh, (int)pb2_vp, (unsigned)pb2_va);
         for (uint32_t q = 0; q < pb2_n; q++) { ra += pb2_ra[q]; rl += pb2_rl[q]; ya += pb2_ya[q]; yl += pb2_yl[q];
-            PB_SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d | W %d → %d st %x | ZDROJ %d B %08x %08x nul %d/1000 SOF3 P%d %dx%d Nf%d\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q],
+            PB_SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d | W %d → %d st %x | ZDROJ %d B %08x %08x nul %d/1000 SOF3 P%d %dx%d Nf%d | DISP Y %d zm %d\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q],
                pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q], pb2_ya[q], pb2_yl[q], pb2_nk[q], (int)pb2_w0[q], (int)pb2_w1[q], pb2_wst[q],
-               (int)pb2_ssz[q], (unsigned)pb2_sb0[q], (unsigned)pb2_sb4[q], pb2_szm[q], pb2_sP[q], pb2_sX[q], pb2_sY[q], pb2_sNf[q]); }
+               (int)pb2_ssz[q], (unsigned)pb2_sb0[q], (unsigned)pb2_sb4[q], pb2_szm[q], pb2_sP[q], pb2_sX[q], pb2_sY[q], pb2_sNf[q], pb2_dy[q], pb2_dz[q]); }   /* PB2D: + 2 konverze = 2 argumenty */
         PB_SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }

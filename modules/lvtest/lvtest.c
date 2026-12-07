@@ -2958,6 +2958,11 @@ static void pl7_seg(uint32_t now, const struct lvplay_tstat *st)
 /* FX872 PL720 rychlost (memory research_2026_12_03_prehravac_slow): v uloze sezeni prehravace pri kazdem zobrazenem snimku (LVPLAY_TP_SHOWN, lvtest_ext.c), rizeno INDEXEM
  * snimku klipu: realny cas 0,75–2,25 s klipu, pak slow(1) (= klavesa Creative photo), okno zpomaleni od +300 ms do min(2 s, 92 % klipu REC 5 s), slow(0), po 600 ms konec
  * (az pak GM1). Zamrz pri prepnuti = nejdelsi mezera zobrazenych snimku do konce faze po prepnuti (zap / vyp). Jen porovnani + 2x tapi slow (neblokuje). */
+/* PB2D (07.12.2026, user: v casti 24 FX922 obraz pri prehravani HFR STOJI, 0 FAIL): PB2 LCD Y cte get_yuv422_vram, ktery v HFR (HP1 B) neni zobrazovany
+ * buffer (LCD Y konstantni ve vsech HFR prehranich fx838–fx922, i kdyz user 04.12. videl obraz vetsinou jet) ⇒ vedle PB2 (lvtest_ext.c pb2_step, kazdych 500 ms
+ * v tapu prehravace) otisk ZOBRAZOVANEHO bufferu disp_addr() ze stejnych 192 bodu jako LZ1. Zmena otisku mezi vzorky = LCD zije (sum senzoru / klip);
+ * stejny otisk = obraz stal >= interval. INFO (kalibrace), jen cteni. */
+static uint32_t pb2d_n = 0, pb2d_iv = 0, pb2d_chg = 0, pb2d_max = 0, pb2d_maxt = 0, pb2d_off = 0, pb2d_ach = 0, pb2d_h = 0, pb2d_tch = 0, pb2d_a = 0, pb2d_have = 0;
 static void pls_arm(uint32_t fps1k) { pls_f1k = fps1k; pls_nend = fps1k ? 5u * fps1k / 1000u * 92u / 100u : 0u; pls_ph = fps1k ? 0 : -1; pls_sr = -2; pls_gap[0] = pls_gap[1] = 0; pls_tl = 0; pls_dn = 0; pls_tgap = 0; }
 static void pls_shown(const struct lvplay_tframe *f)
 {
@@ -2995,6 +3000,9 @@ static int pl7_eval2(void)
            (int)pls_gap[0], (int)pls_gap[1], pls_ph,
            !pl7_fps1k ? "INFO (bez kontroly)" : !hod ? "NEHODNOCENO (INFO)" : ok_rt && ok_sl && ok_gap ? "OK" : "CHYBA");   /* 13 konverzi = 13 argumentu */
     if (hod && !(ok_rt && ok_sl && ok_gap)) bad = 1;
+    t0_log("   PL720 LCD za prehravani (PB2D, zobrazovany buffer disp_addr jako LZ1, INFO): vzorku %d po 500 ms, zmen obrazu %d z %d intervalu, nejdelsi bez zmeny %d ms (od +%d ms), zmen adresy bufferu %d, displej vyp %d ⇒ %s\n",
+           (int)pb2d_n, (int)pb2d_chg, (int)pb2d_iv, (int)pb2d_max, (int)pb2d_maxt, (int)pb2d_ach, (int)pb2d_off,
+           !pb2d_iv ? "BEZ DAT" : pb2d_max >= 1000u ? "OBRAZ STAL (INFO)" : "OBRAZ ZIVY");   /* 8 konverzi = 8 argumentu */
     if (&lvplay_slow3[0]) t0_log("   PL720 SLOW3 (INFO, od zapnuti): prepnuti na zpomaleni %d, z nacteneho snimku %d, posledni skok o %d sn.\n", (int)lvplay_slow3[0], (int)lvplay_slow3[1], (int)lvplay_slow3[2]);   /* 3 konverze = 3 argumenty */
     if (T->menu && T->menu->gallery && T->menu->state && video_mode_resolution == 1) {   /* galerie z menu prehravace (jako Movie > 1x3 MLV player > Gallery) */
         const uint32_t g0 = lvplay_pl7[3]; T->menu->gallery(); const char *st = T->menu->state();
