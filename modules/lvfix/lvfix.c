@@ -154,6 +154,11 @@ static volatile uint32_t pn_prev = 0, pn_same = 0, pn_chg = 0, pn_eq = 0;
  * (PL90: substituting on the few isolated "same" STOPs of an alternating session = blink of an old frame). 0 = undecided. */
 #define PN_STUCK_N 8u
 static volatile uint32_t pn_stuck = 0;
+/* PN3 (07.12.2026, FX925 dumps LVP00–03 [M]): develop message of a native set = L0 Y/C +0x1C/+0x20, L1..L4 +0x24..+0x40 BELOW L0 (0x0AE00000..0x0B148000
+ * for L0 0x0CE00000; 0x10000000..0x10348000 for L0 0x12000000), +0x4C = L0 + 0x500000, +0x50 = set index 1 / 2; the other set = all of them + 0x5200000.
+ * FX924 matched only [L0, L0 + span) => 2 of 11 fields moved, L1..L4 stayed on the still frame (user: still frame dominant, the motion an overlay).
+ * pn_lo = L0 - lowest field of the learned message: the set window starts there. +0x44 / +0x48 (DEV) alternate by themselves and are not touched. */
+static volatile uint32_t pn_lo = 0;
 /* PNR (07.12.2026 recon, FX925): FX924 substitution moved only 2 fields / message (L0 in [A, A + span)) and the user saw the still frame blended
  * into the moving one ("screen" layer, mostly in dark areas). PLAY1 dump of 6 develop messages (27 words, debug kit LVPnn.TXT) armed twice per native
  * session: 1 = live messages of the learning window (Canon alternates the sets there), 2 = messages in a stuck session after the substitution.
@@ -7909,6 +7914,8 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (mm && !((uint32_t)mm & 3u)) {
             uint32_t u = mm[7] & ~0x40000000u;
             if (u >= 0x1000u && u < 0x20000000u) {
+                if (!pn_lo) { uint32_t lo = u; for (int k = 9; k <= 16; k++) { const uint32_t w = mm[k] & ~0x40000000u; if (w >= 0x1000u && w < lo) lo = w; }
+                              if (u - lo < 0x4000000u) pn_lo = u - lo; }   /* PN3: lowest pyramid level below L0 (0x2000000 [M]) */
                 if (!pn_nL) { pn_L0[0] = u; pn_nL = 1; }
                 else if (pn_nL == 1u && u != pn_L0[0]) { pn_L0[1] = u; pn_nL = 2; }
             }
@@ -7919,10 +7926,15 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (mm && !((uint32_t)mm & 3u)) {
             e42_msg++;
             uint32_t m7 = mm[7], ns = 0;
-            if (pn_stuck == 1u && pn_nL == 2u && pn_span && pn_same) for (int k = 7; k <= 16; k++) {   /* PL88 code: fields of the other set => the set Shrek completed (e43_set) */
-                uint32_t v = mm[k], u = v & ~0x40000000u, d = pn_L0[1] - pn_L0[0];
-                if (e43_set == 2u && u - pn_L0[0] < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
-                if (e43_set == 1u && u - pn_L0[1] < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
+            if (pn_stuck == 1u && pn_nL == 2u && pn_span && pn_same) {   /* PL88 / PN3: Canon's message for the set Shrek completed (e43_set) */
+                const uint32_t d = pn_L0[1] - pn_L0[0], b0 = pn_L0[0] - pn_lo, b1 = pn_L0[1] - pn_lo;   /* set windows [L0 - pn_lo, + span) */
+                for (int k = 7; k <= 19; k++) {   /* L0..L4 (+0x1C..+0x40) and +0x4C; +0x44 / +0x48 (k 17 / 18) are DEV buffers, never in a set window */
+                    if (k == 17 || k == 18) continue;
+                    uint32_t v = mm[k], u = v & ~0x40000000u;
+                    if (e43_set == 2u && u - b0 < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
+                    if (e43_set == 1u && u - b1 < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
+                }
+                if (ns && (mm[20] == 1u || mm[20] == 2u)) mm[20] = 3u - mm[20];   /* +0x50 = index of the set the message describes (1 / 2 [M LVP00–03]) */
             }
             pn_d(1u, m7, e43_set | ns << 8 | pn_same << 16);
         }
@@ -9876,7 +9888,7 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
      * 79-105/s, LZ1 14/45 repeats [M]). A session that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the
      * reveal watchdog (lvplay PL9). */
     const uint32_t t0 = (uint32_t)get_ms_clock(), vd0 = MEM(0x25EF4u), al0 = a1a_alloc();
-    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_ply = 0; if (!ply_arm) { ply_n = 0; ply_arm = 1; } pn_learn = 1;   /* PNR: dump 1 = live learning window */
+    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_lo = 0; pn_ply = 0; if (!ply_arm) { ply_n = 0; ply_arm = 1; } pn_learn = 1;   /* PNR: dump 1 = live learning window */
     for (;;) { const uint32_t t = (uint32_t)get_ms_clock() - t0; if (t >= 1500u || pn_nL == 2u) break; msleep(20); }
     pn_learn = 0;
     if (pn_nL == 1u && (pn_L0[0] == 0x0CE00000u || pn_L0[0] == 0x12000000u)) { pn_L0[1] = pn_L0[0] == 0x0CE00000u ? 0x12000000u : 0x0CE00000u; pn_nL = 2u; }   /* PN2: the develop
