@@ -10542,7 +10542,9 @@ static void pg_rs_step(uint32_t now)
         }
     }
     if (!pg_rs_req) return;
-    const int ours = lvfix_on || x5_act() || (&crop_preset_index && crop_preset_index > 0);
+    const int ours = lvfix_on || x5_act() || (&crop_preset_index && crop_preset_index > 0) || og2_req();   /* PH3: + the Crop mood 5.8K / 5.7K 1.53 choice:
+                                     * right after the return crop_rec may not have re-applied its preset yet (5.8K FX927 #9 [M]: request dropped at once - "skip 5 try 0
+                                     * ready 0" 9 s after the open - LV stayed native 528011b => "Full-res preview: unexpected RAW size"; 5.7K 1.53 #8 won the race) */
     if (!lvfix_photo_rs || !ours) { pg_rs_req = 0; pg_rs_skip++; return; }
     if (RECORDING || !lv || LV_PAUSED || (lv_dispsize != 1 && lv_dispsize != 5) || gui_menu_shown() || bs_active || lb_ph || ps.on) {
         pg_rs_lv0 = 0;
