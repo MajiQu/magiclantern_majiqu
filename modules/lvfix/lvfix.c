@@ -147,6 +147,13 @@ static volatile uint32_t pn_L0[2], pn_nL = 0, pn_span = 0;             /* L0 add
 /* Substituting every frame (~4 fields) caused strobing. In native Canon ALTERNATES the sets (Shrek writes one, develop reads the finished
  * one from the previous frame) => substitute only when Shrek writes the same set twice in a row (as in 1x3 FIRE). Per-frame log for checks. */
 static volatile uint32_t pn_prev = 0, pn_same = 0, pn_chg = 0, pn_eq = 0;
+/* PN2 (07.12.2026): per-session decision from the first PN_STUCK_N classified STOPs. 1 = Shrek writes the SAME set every frame (Canon 720p
+ * HFR / HP1 B: same 285-351x, change 0-2x [M FX923 P00-P04]; develop kept reading the other set 0x0CE00000 while Shrek wrote 0x12000000 =>
+ * the LCD showed one still frame for the whole playback, PB2D 0 changes in 6/6 sessions = user's eye 6/6) => substitute every frame like
+ * 1x3 FIRE. 2 = the sets alternate (native 1080p: same 0-3x, change 141-145x [M FX919 / FX922]; native 720p) => never substitute
+ * (PL90: substituting on the few isolated "same" STOPs of an alternating session = blink of an old frame). 0 = undecided. */
+#define PN_STUCK_N 8u
+static volatile uint32_t pn_stuck = 0;
 #define PN_DN 96
 static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;   /* t_us | type<<31 (1 = develop message), value, set|nsub<<8|same<<16 */
 static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x) { uint32_t i = pn_dn; if (i < PN_DN) { pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31); pn_dv[i] = v; pn_dx[i] = x; pn_dn = i + 1; } }
@@ -7902,11 +7909,16 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             }
         }
     }
-    if (e3_route && hw_nat) {   /* substitute with the learned sets (1 = pn_L0[0], 2 = pn_L0[1]) */
+    if (e3_route && hw_nat) {   /* substitute with the learned sets (1 = pn_L0[0], 2 = pn_L0[1]) - only in a session where Shrek is stuck (PN2) */
         uint32_t *mm = (uint32_t *)regs[0];
         if (mm && !((uint32_t)mm & 3u)) {
             e42_msg++;
             uint32_t m7 = mm[7], ns = 0;
+            if (pn_stuck == 1u && pn_nL == 2u && pn_span && pn_same) for (int k = 7; k <= 16; k++) {   /* PL88 code: fields of the other set => the set Shrek completed (e43_set) */
+                uint32_t v = mm[k], u = v & ~0x40000000u, d = pn_L0[1] - pn_L0[0];
+                if (e43_set == 2u && u - pn_L0[0] < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
+                if (e43_set == 1u && u - pn_L0[1] < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
+            }
             pn_d(1u, m7, e43_set | ns << 8 | pn_same << 16);
         }
     }
@@ -8423,7 +8435,8 @@ static void e2_rollback(void)   /* STOP list of every test frame */
     { uint32_t c13 = MEM(0xC0F26308u) & 0x3FFFFFFFu;
       if (hw_nat) { uint32_t st = 0;
           if (pn_nL == 2u && pn_span) { if (c13 - pn_L0[0] < pn_span) st = 1; else if (c13 - pn_L0[1] < pn_span) st = 2; }
-          if (st) { if (pn_prev == st) { pn_eq++; pn_same = 1; } else if (pn_prev) { pn_chg++; pn_same = 0; } pn_prev = st; e43_set = st; }
+          if (st) { if (pn_prev == st) { pn_eq++; pn_same = 1; } else if (pn_prev) { pn_chg++; pn_same = 0; } pn_prev = st; e43_set = st;
+                    if (!pn_stuck && pn_eq + pn_chg >= PN_STUCK_N) pn_stuck = pn_chg ? 2u : 1u; }   /* PN2: decided once per session */
           pn_d(0u, c13, st | pn_same << 16); }
       else if (c13 >= 0x0B600000u && c13 < 0x0C580000u) e43_set = 1; else if (c13 >= 0x10700000u && c13 < 0x11680000u) e43_set = 2; }
     }
@@ -9849,17 +9862,21 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
     if (H < (v720 ? 600u : 1000u) || H > (v720 ? 1100u : 1400u) || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {   /* other relation than in 1x3 => do not touch LV */
         snprintf(msg, n, "%s LiveView: unexpected IN-A %x/%x", v720 ? "720p" : "1080p", (unsigned)pn_80, (unsigned)pn_94); return 0; }
     if (v720) lvfix_pl7[PL7_H] = H;
-    /* The pyramid sets and the MEMNAVI alloc / VD rate of the learning window are diagnostics only (the native path does not substitute:
-     * dev subst 0 in 269/269 sessions [M]). PL720 has NO liveness gate here (FX871): the FX849 gate "alloc <= VD + 2 => refuse" refused
+    /* The pyramid sets classify the Shrek set at every STOP; the develop message is substituted only in a session where Shrek is stuck on one
+     * set (PN2: Canon 720p HFR); alternating sessions (native 1080p / 720p: dev subst 0 in 269/269 sessions [M]) never substitute.
+     * The MEMNAVI alloc / VD rate of the learning window are diagnostics only. PL720 has NO liveness gate here (FX871): the FX849 gate "alloc <= VD + 2 => refuse" refused
      * healthy LV - during the player preparation alloc ~= VD in every 720p session, also in those that then played [M FX864-FX869 nat_enter
      * windows: VD 75-92 alloc 75-92 refused, VD 50/72 alloc 57/79 played; HR1 and LZ1 healthy right before and after], HP1 B runs with
      * alloc = fps and a live LCD [M FX847 59.94 3 windows x 5 s, LZ1 0 repeats] - and it missed the only real stall (FX838 59.94: alloc
      * 79-105/s, LZ1 14/45 repeats [M]). A session that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the
      * reveal watchdog (lvplay PL9). */
     const uint32_t t0 = (uint32_t)get_ms_clock(), vd0 = MEM(0x25EF4u), al0 = a1a_alloc();
-    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_learn = 1;
+    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_learn = 1;
     for (;;) { const uint32_t t = (uint32_t)get_ms_clock() - t0; if (t >= 1500u || pn_nL == 2u) break; msleep(20); }
     pn_learn = 0;
+    if (pn_nL == 1u && (pn_L0[0] == 0x0CE00000u || pn_L0[0] == 0x12000000u)) { pn_L0[1] = pn_L0[0] == 0x0CE00000u ? 0x12000000u : 0x0CE00000u; pn_nL = 2u; }   /* PN2: the develop
+                                     * messages showed one set only (720p 48p: "learned 1, A 0x0CE00000" [M FX923 P05]) - the native pair is 0x0CE00000 / 0x12000000 in every
+                                     * native session measured (1080p, 720p, HFR) => the other one completes it, otherwise the stuck set is never classified */
     const uint32_t dvd = MEM(0x25EF4u) - vd0, dal = a1a_alloc() - al0;
     if (pn_nL == 2u) { uint32_t d = pn_L0[1] > pn_L0[0] ? pn_L0[1] - pn_L0[0] : pn_L0[0] - pn_L0[1]; pn_span = d <= 0x6000000u ? d : 0u; }
     DIAG_LOG(LVFIX_LOG_SP | (11 << 8), dvd, dal, (uint32_t)get_ms_clock() - t0);
