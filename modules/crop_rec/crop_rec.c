@@ -3735,10 +3735,10 @@ static volatile int cm_play_fr = -1;   /* lvtest A_FR: Frame rate row 23.976 / 2
  * the config cm_mode/cm_p11/cm_fr/cm_35p and the mlv_lite Resolution stay unchanged => power-off during playback = original mode
  * after start). CM_11 = effectively Crop mood 1x1. */
 static volatile int cm_play_p11 = -1;
-/* Geometry of the 1x3 player override = crop_mood_play(1 | g << 16), only g 1 (2.39) / 2 (2.35) => ratios cm_rt13[g] = g
- * => read-out 0x093A011B and key cm_geo() = g (lvfix te2 c13x_t[g], LCD 720x300) as live LV of that preset; without it 5.4K
- * 2.39 / 2.35 clips did not reach the sides in the player. 0 = 2.46 (other 1x3 crops, 4.1K = mode 3, gallery). RAM only;
- * returning with crop_mood_play(0) => 0. */
+/* Geometry of the 1x3 player override = crop_mood_play(1 | g << 16) = the live LV of that preset: g 1 (2.39) / 2 (2.35) => ratios
+ * cm_rt13[g] = g => read-out 0x093A011B, key cm_geo() = g; g 4 (2.20) / 5 (2:1) / 6 (UHD) => ratios 0 (read-out of 2.46) and key
+ * cm_geo() = g (FX921). lvfix te2 c13x_t[g] crops the LCD to the clip columns; without it the clips did not reach the sides in the
+ * player. 0 = 2.46 (4.1K = mode 3, gallery). RAM only; returning with crop_mood_play(0) => 0. */
 static volatile int cm_play_g13 = 0;
 /* When the player selects a 1x1 target (prep) in x1, polling would enter x5 by itself (end of crop_rec_polling_cbr:
  * 33K/CENTER_Z && x1) BEFORE the cm_lv_apply_menu restart switches crop_lv_target (lvfix) => hold until the restart ends
@@ -3752,7 +3752,8 @@ static int cm_p11e(void) { return (cm_play_ovr == 4 && (unsigned)cm_play_p11 < (
  * 4..6. Computed from variables that cm_sync sets with a single write each (ratios, crop_preset_index, cm_mode, cm_play_ovr, cm_ar)
  * => no transient value for the lvfix ctl_task (20x/s). Player (cm_play_ovr) / 25p => ratios (override 1 | g << 16
  * => ratios = cm_rt13[g] = g => cm_geo returns g 1 / 2 without its own branch). */
-static int cm_geo(void) { return (ratios == 0 && crop_preset_index == 1 && cm_mode == 1 && !cm_play_ovr && !crop_p25_req && cm_ari() >= 4) ? cm_ari() : ratios; }
+static int cm_geo(void) { return (cm_play_ovr == 1 && cm_play_g13 >= 4) ? cm_play_g13   /* player override of a crop inside the 2.46 read-out (cm_play_g13 written before cm_play_ovr) */
+                               : (ratios == 0 && crop_preset_index == 1 && cm_mode == 1 && !cm_play_ovr && !crop_p25_req && cm_ari() >= 4) ? cm_ari() : ratios; }
 int crop_rec_ratio(void) { return set_25fps ? -1 : cm_geo(); }   /* 0 2.46, 1 2.39, 2 2.35, 3 16:9, 4 2.20, 5 2:1, 6 UHD; 25p = -1 (different geometry) */
 static void cm_13cut(int * l, int * r, int * b)   /* active RAW area of crops inside the 2.46 read-out (raw_info_update_cbr, not a hook; RAM only, no HW read) */
 {
@@ -4130,7 +4131,7 @@ static void cm_t2_mlv(int on)
     if (cm_t2_res < 0) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
     if (cm_play_ovr == 4) { cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs); cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as); }   /* CM_P11 = override (cm_p11e) */
     else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); cm_pick(cm_raw_ar, 12, "3:2"); }
-    else if (cm_play_ovr == 1 && cm_play_g13) { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, cm_play_g13 == 1 ? 5 : 6, cm_play_g13 == 1 ? "2.39:1" : "2.35:1"); }   /* = cm_mlv_set cm_ar 1 / 2 */
+    else if (cm_play_ovr == 1 && (cm_play_g13 == 1 || cm_play_g13 == 2)) { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, cm_play_g13 == 1 ? 5 : 6, cm_play_g13 == 1 ? "2.39:1" : "2.35:1"); }   /* = cm_mlv_set cm_ar 1 / 2 (T2 0x1000 only; the player never records) */
     else { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, 10, "16:9"); }   /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
 }
 static int cm_t2_fr0 = -1;   /* the user's Preview (cm_fr) before the first lvtest A_PREV; restored by crop_t2_restore */
@@ -5655,9 +5656,9 @@ const char * crop_mood_13_name(int w, int h)   /* (lvplay gallery, weak): name o
     }
     return 0;
 }
-int crop_mood_13_geo(int w, int h)   /* (lvplay, weak): geometry key of a 1x3 clip for the player override: only 5.4K 2.39 (1) / 2.35 (2) 23.976, else -1 */
+int crop_mood_13_geo(int w, int h)   /* (lvplay, weak): geometry key of a 1x3 clip for the player override: 5.4K 2.39 (1) / 2.35 (2), 5.1K 2.20 (4), 4.7K 2:1 (5), UHD (6) 23.976, else -1 */
 {
-    for (int g = 1; g <= 2; g++) if (cm_57w[g] == w && cm_57h[g] == h) return g;
+    for (int g = 1; g < CM_AR_N; g++) if (g != 3 && cm_57w[g] == w && cm_57h[g] == h) return g;   /* 3 = 16:9 (4.1K) = mode 3 */
     return -1;
 }
 const char * crop_mood_og_name(int w, int h)   /* (lvplay gallery, weak): name of the OG choice by recorded size (5784x3856 "5.8K 3:2", 1920x3760 "5.7K 1.53"), 0 = other */
@@ -5723,7 +5724,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
     if (!is_5D3 || mode < 0 || mode > 5) return -1;   /* 3 = 1x3 16:9; 4 = 1x1 preset p11 (bits 16..23); 5 = 3x3 HFR row CM_FR_H0 + p11 (PS7) */
     if (mode == 5 && !crop_mood_h7(p11)) return -1;   /* only from Crop mood 3x3 HFR in Canon 720p 50/60 (RS7 restart path, never a zoom bounce) */
     if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cfg && (!cm_p11t[p11].x5w || (cm_p11t[p11].czw && !cm_p5x0_ok(p11)))))) return -1;   /* T2 (0x1000) as a menu selection; the player with X0 only for the X0 Full set the output accepts */
-    if (mode == 1 && p11 > 2) return -1;   /* 1 | g << 16 only for g 0 (2.46) / 1 (2.39) / 2 (2.35) */
+    if (mode == 1 && (p11 >= CM_AR_N || p11 == 3)) return -1;   /* 1 | g << 16 for g 0 (2.46) / 1 (2.39) / 2 (2.35) / 4 (2.20) / 5 (2:1) / 6 (UHD); 16:9 = mode 3 */
     const int g13 = mode == 1 ? p11 : 0;   /* every other override and the restore (0) => 2.46 */
     if (query) {   /* would restoring the original mode change the running LV? (no writes to globals: lvfix reads them 20x/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;

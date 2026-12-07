@@ -671,35 +671,37 @@ static int pl_c169_can(void) { return &crop_mood_c169 && &lvfix_c169_ok && lvfix
 static int pl_hd169(void) { return pl_ext() && pl_hd_ok() && &lvfix_c169h && pl_c169_can(); }   /* on HDMI 1080 lvfix shows 3x3 16:9 over the whole screen (lvfix_c169_ok on HDMI) */
 static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }   /* after pl_head(m) */
 static int pl_p5_ok(void);   /* 1x1 targets allowed (defined below) */
-/* 5.4K 2.39 / 2.35 clips (1808x2268 / 1808x2300) play in an LV with the clip geometry (crop_mood_play 1 | g << 16 => readout
- * 0x093A011B + lvfix te2 c13x_t[g] => LCD 720x300 like the live LV) instead of the 2.46 frame (684x283, black sides), so they reach
- * the screen edges. LCD only (HDMI: te2 there has a fallback canvas => unchanged) and only with a crop_rec that knows the key
- * (weak crop_mood_13_geo). Other 1x3 crops / 2.46 / 4.1K unchanged.
+/* 1x3 crop clips play in an LV with the clip geometry (crop_mood_play 1 | g << 16 => lvfix te2 c13x_t[g], LCD like the live LV)
+ * instead of the 2.46 frame (black sides), so they reach the screen edges: 5.4K 2.39 / 2.35 (g 1 / 2, readout 0x093A011B, 720x300)
+ * and FX921 5.1K 2.20 / 4.7K 2:1 / UHD (g 4 / 5 / 6, readout of 2.46 0x0962011B => slot placement unchanged, te2 crops the clip
+ * columns: 720x317 / 720x350 / 720x405; before: 90 / 81 / 92 % of the LCD width, FX919 T2 241A / 248A / 262A). LCD only (HDMI:
+ * te2 there has a fallback canvas => unchanged) and only with a crop_rec that knows the key (weak crop_mood_13_geo). 2.46 / 4.1K unchanged.
  * Restart loop guard: crop_rec does not confirm the key after the switch (pl_geo_now() != g) => pl_g13_bad++; after PL_G13_MAX the
  * old behaviour (2.46 frame) until power off + log. */
 extern int __attribute__((weak)) crop_mood_13_geo(int w, int h);
 #define PL_G13_MAX 2
-static int pl_g13_bad = 0, pl_g13_req = -1, pl_g13_rlc = -1;   /* key not confirmed; key of the last switch into 1x3 (-1 = none); clip of the last session restart with key 1/2 */
+static int pl_g13_bad = 0, pl_g13_req = -1, pl_g13_rlc = -1;   /* key not confirmed; key of the last switch into 1x3 (-1 = none); clip of the last session restart with a crop key */
+static int pl_g13_key(int g) { return g == 1 || g == 2 || (g >= 4 && g <= 6); }   /* crop keys the player override takes (crop_mood_play 1 | g << 16) */
 static int pl_g13_ok(void) { return &crop_mood_13_geo && !pl_ext() && pl_g13_bad < PL_G13_MAX; }
 static void pl_g13_miss(const char *kde, int g, int lv)
 {
     pl_g13_bad++;
-    SP(9, kde, lv, g, pl_g13_bad, PL_G13_MAX, pl_g13_bad >= PL_G13_MAX ? " => 2.39/2.35 stays in 2.46 until off" : "");
+    SP(9, kde, lv, g, pl_g13_bad, PL_G13_MAX, pl_g13_bad >= PL_G13_MAX ? " => 1x3 crops stay in 2.46 until off" : "");
 }
 static int pl_xm_can(int k) { return !pl7_720() && &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())
-                                     || ((k & 0xFFFF) == 1 && ((k >> 16) == 1 || (k >> 16) == 2) && fire_cfg() && pl_g13_ok())); }   /* 3 = 1x3 16:9; 4 | preset << 16 = 1x1; 1 | g << 16 = 1x3 with the clip geometry */
+                                     || ((k & 0xFFFF) == 1 && pl_g13_key(k >> 16) && fire_cfg() && pl_g13_ok())); }   /* 3 = 1x3 16:9; 4 | preset << 16 = 1x1; 1 | g << 16 = 1x3 with the clip geometry */
 /* lvfix draws the LCD by the crop_rec ratio (crop_rec_ratio): 16:9 = crop 278/1360 + H 9/17, V 3/17 => 720x399; others
  * (2.46/2.39/2.35) = whole input => 714x283. EEKO takes te2 only at the LCD path init => a clip of another class = session restart
  * with a switch (crop_mood_play 3 = 1x3 16:9, 1 = 1x3 2.46), the same path as 1x3 <-> 3x3 ("Loading").
  * The gallery assumes 2.46 => switch from 16:9 too. Clip class: 1x3 ratio width*3/height (4.1K 1360x2296 => 1.78). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
-static int pl_geo_of(ser_mlv_t *m)   /* first the crop_rec key by dimensions (only 2.39 / 2.35, LCD only), otherwise the class by ratio (3 = 16:9, 0 = 2.46 frame) */
+static int pl_geo_of(ser_mlv_t *m)   /* first the crop_rec key by dimensions (2.39 / 2.35 / 2.20 / 2:1 / UHD, LCD only), otherwise the class by ratio (3 = 16:9, 0 = 2.46 frame) */
 {
     const int g = pl_g13_ok() ? crop_mood_13_geo((int)m->xr, (int)m->yr) : -1;
-    if (g == 1 || g == 2) return g;
+    if (pl_g13_key(g)) return g;
     uint32_t a = m->yr ? m->xr * 300u / m->yr : 0; return (a >= 170u && a <= 185u) ? 3 : 0;
 }
-static int pl_tgt13(int g) { return g == 3 ? 3 : ((g == 1 || g == 2) && pl_g13_ok()) ? (1 | (g << 16)) : g ? 0x23 : 1; }   /* crop_mood_play 1x3 code from the geometry key; 0x23 = 1x3 crop without player override (the target of no clip) */
+static int pl_tgt13(int g) { return g == 3 ? 3 : (pl_g13_key(g) && pl_g13_ok()) ? (1 | (g << 16)) : g ? 0x23 : 1; }   /* crop_mood_play 1x3 code from the geometry key; 0x23 = 1x3 crop without player override (the target of no clip) */
 static int pl_geo_now(void) { const int g = &crop_rec_ratio ? crop_rec_ratio() : 0; return g > 0 ? g : 0; }   /* crop_rec geometry key (3 = 16:9; 1/2/4/5/6 = te2 crop 2.39/2.35/2.20/2:1/UHD, the LCD shows only the band) */
 /* Crop mood 1x3 Frame rate 25 = readout of 2296 rows and the FIRE set lm_1x3_25 (lvfix). The player HW path (IN-A pad, RD 2342 rows,
  * 38870, gallery) is calibrated only for 1x3 24p => from 25p LV always switch (crop_mood_play: cm_play_ovr => crop_p25_req 0 =>
@@ -731,8 +733,8 @@ static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* 
 static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* switch into 1x1 / session restart for a target / return from the 1x1 override / clip played without the mlv_lite frame */
 static int pl_p5_ok(void) { return pl_p5 && (!pl_ext() || (pl_hd_ok() && &lvfix_x5h && lvfix_x5h)) && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* not on an external output (crop_rec 1x1 => Centre, a1 does not run), except HDMI 1080 with 1x1 Full (lvfix_x5h) */
 static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* after pl_head(m) */
-static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_tgt13(pl_geo_of(m)); if (k == LVM_NAT) return 2;   /* 1 | g << 16 for 2.39 / 2.35 */ const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
-static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_tgt13(pl_geo_now())) : c == LVM_NAT ? 2 : 0; }   /* 25p: 0x13 = 1x3 25p matches no target => switch; 0x23 = 1x3 crop => switch; 2.39 / 2.35 LV on LCD = 1 | g << 16 */
+static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_tgt13(pl_geo_of(m)); if (k == LVM_NAT) return 2;   /* 1 | g << 16 for the 1x3 crop keys */ const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
+static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_tgt13(pl_geo_now())) : c == LVM_NAT ? 2 : 0; }   /* 25p: 0x13 = 1x3 25p matches no target => switch; 0x23 = 1x3 crop => switch; 1x3 crop LV on LCD = 1 | g << 16 */
 static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
 /* One continuous "Loading" screen: after entering the player no further loading / LV / Applying screen is visible:
  * black + loading icon + a generic grey text ("Opening player" / "Loading" / "Loading live view"). It runs from the decision to
@@ -1076,12 +1078,12 @@ static int pl_load(int c)
             SP(10, m->path, m->xr, m->yr, (int)pl_inf.rw, (unsigned)t, (unsigned)nt); pl_loading = 0; return 0; } }
     if (lg->kind != LVM_X5 && !pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* other mode => end the session, switch LV, start again; not from 1x1 */
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; SP(11, m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
-    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13) {   /* loop guard: a second geometry restart for the same 2.39 / 2.35 clip means the geometry key was not confirmed */
+    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13) {   /* loop guard: a second geometry restart for the same 1x3 crop clip means the geometry key was not confirmed */
         const int g = pl_geo_of(m), gn = pl_geo_now();
-        if ((g == 1 || g == 2) && g != gn && pl_g13_rlc == c) pl_g13_miss("PX8 clip again", g, gn);
+        if (pl_g13_key(g) && g != gn && pl_g13_rlc == c) pl_g13_miss("PX8 clip again", g, gn);
         if (pl_geo_of(m) == pl_geo_now()) pl_g13_rlc = -1; }
-    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_tgt13(pl_geo_of(m)))) {   /* 1x3 geometry restart (lg 1x3 only, 1x1 path untouched); target with the 2.39 / 2.35 key */
-        pl_g13_rlc = (pl_geo_of(m) == 1 || pl_geo_of(m) == 2) ? c : -1;
+    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_tgt13(pl_geo_of(m)))) {   /* 1x3 geometry restart (lg 1x3 only, 1x1 path untouched); target with the 1x3 crop key */
+        pl_g13_rlc = pl_g13_key(pl_geo_of(m)) ? c : -1;
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(12, m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_now()); pl_loading = 0; return 0; }
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* 16:9 crop: clip outside the crop band */
@@ -1349,11 +1351,21 @@ static void gal_blk_make(void)   /* black tile 1064 B x 1100 rows (once per sess
  * the black level GAL_BLACK 2047 and is black (measured) => everything outside the clip rectangle (rows above /
  * below, sides) is filled with packed 2047. The decoder writes only the rectangle (EDMAC xb = W*14/8, skip to the
  * pitch) => once per session is enough. CPU through the uncached alias. */
+static const uint8_t *pl_blk_row(void)   /* 1 slot row = 260 x 14 B of packed black 2047 */
+{
+    static uint8_t blk[D_PITCH]; static int ok = 0;
+    if (!ok) { uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = GAL_BLACK; raw_pack8((uint16_t *)blk, v); for (uint32_t b = 1; b < D_PITCH / 14u; b++) memcpy(blk + b * 14u, blk, 14); ok = 1; }
+    return blk;
+}
+static void pl_fill_black(uint8_t *p, uint32_t n)   /* n bytes from a slot row start (n % 14 == 0) => packed black 2047 */
+{
+    const uint8_t *blk = pl_blk_row();
+    for (uint32_t o = 0; o < n; o += D_PITCH) memcpy(p + o, blk, n - o < D_PITCH ? n - o : D_PITCH);
+}
 static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, uint32_t sz)
 {
-    static uint8_t blk[D_PITCH]; static int ok = 0;   /* 1 slot row = 260 x 14 B of black */
     if (!slot || pl_pitch != D_PITCH) return;
-    if (!ok) { uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = GAL_BLACK; raw_pack8((uint16_t *)blk, v); for (uint32_t b = 1; b < D_PITCH / 14u; b++) memcpy(blk + b * 14u, blk, 14); ok = 1; }
+    const uint8_t *blk = pl_blk_row();
     const uint32_t r0 = doff / D_PITCH, c0 = doff % D_PITCH, cw = W * 14u / 8u, rows = sz / D_PITCH, c1 = c0 + cw;
     for (uint32_t y = 0; y < rows; y++) {
         uint8_t *row = slot + y * D_PITCH;
@@ -1368,7 +1380,9 @@ static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, 
 static uint32_t pl_ring_sz = 0, pl_blk_doff = 0xFFFFFFFFu, pl_blk_wh = 0, pl_blk_n = 0;
 static void pl_ring_black(void)
 {
-    if (!pl_ring_sz || (lg->kind != LVM_13 && !(pl_nat && pl_af_ses))) return;   /* also native mode with AF slots (the reader also reads rows above / below the clip; another clip in an AF session = another rectangle) */
+    if (!pl_ring_sz || (lg->kind != LVM_13 && !pl_nat)) return;   /* also native mode (D_PITCH slots; pl_slot_black skips other pitches): the LCD shows slot rows
+                                                                   * outside the clip (3x3 16:9 clip in native 3:2: rows below it) - the zeroed ring (0 < black) showed pink
+                                                                   * there (FX919 T2 304A); AF sessions: the reader also reads rows above / below the clip */
     const uint32_t d = PL_DOFF(), wh = (pl_W << 16) | pl_H;
     if (d == pl_blk_doff && wh == pl_blk_wh) return;
     const uint32_t tb = (uint32_t)get_ms_clock();
@@ -1602,7 +1616,8 @@ static int gal_thm_exists(ser_mlv_t *m)   /* magic too (an old shifted thumbnail
 static void gal_thumb_save_img(const uint8_t *img, uint8_t *stg, ser_mlv_t *m, int wipe)
 {
     gal_thumb_from(img, m->xr, m->yr, gal_sx(m->xr, m->yr)); gal_pack_stg(stg); gal_thm_save(m, stg);
-    if (wipe) { memset((void *)((uint32_t)stg & ~0x40000000u), 0, GT_SZ); sync_caches(); }   /* staging in the ring => clear it (the slot edge is visible: coloured line at the top) */
+    if (wipe) { pl_fill_black((uint8_t *)((uint32_t)stg & ~0x40000000u), GT_SZ); sync_caches(); }   /* staging in the ring (1x3, slot row start) => packed black 2047 like pl_ring_black;
+                                                                                                  * 0 left the sides of a narrower clip grey in the top 321 slot rows of 1 of 3 slots (blinking; FX919 T2 248A) */
 }
 static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe) { gal_thumb_save_img(gal_img(slot), stg, m, wipe); }   /* gallery: decode at pr_xoff, row 61 */
 static void gal_th3_name(char *o, int n, const char *path) { gal_thm_name(o, n, path); int l = strlen(o); if (l > 1) o[l - 1] = '3'; }
@@ -2728,7 +2743,7 @@ static void pl_task(void *unused)
     if (lg->kind == LVM_X5) SP(110, (int)c4, r_ns);
     SP(111, lg->kind == LVM_X5 ? "1x1 (a1)" : pl_nat ? "nat 1080p" : "1x3", pl_xm_active ? " (SWITCHED by player, back after end)" : "", pl_menu_sel,
        pl_geo_now(), pl_g13_req);   /* crop_rec key of the running LV and key of the last switch (-1 = no switch) */
-    if ((pl_g13_req == 1 || pl_g13_req == 2) && pl_geo_now() != pl_g13_req) pl_g13_miss("sess start", pl_g13_req, pl_geo_now());   /* crop_rec key did not confirm */
+    if (pl_g13_key(pl_g13_req) && pl_geo_now() != pl_g13_req) pl_g13_miss("sess start", pl_g13_req, pl_geo_now());   /* crop_rec key did not confirm */
     pl_g13_req = -1;
     if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP(112, i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, 0, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, (int)pl_p5rw); }
     SP(113, (int)pl_og_take, &crop_mood_og ? crop_mood_og(0) : -1);
@@ -3077,7 +3092,7 @@ static void pl_step(uint32_t now)
                        pl_hbuf = ob; free(raw); }
         }
         int need = want != LVM_NONE && (lv_mode_of(r6) != want || (want == LVM_13 && (pl_geo_now() != wgeo || pl_p25x())));   /* also the geometry class; from 1x3 25p always */
-        int wm = want == LVM_13 ? pl_tgt13(wgeo) : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3; 1 | g << 16 = 1x3 2.39 / 2.35 */
+        int wm = want == LVM_13 ? pl_tgt13(wgeo) : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3; 1 | g << 16 = 1x3 crop (2.39 / 2.35 / 2.20 / 2:1 / UHD) */
         if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* target vs running mode (also 1x1 preset / from 1x1) */
             PW(6, pl_menu_sel, (unsigned)wt, (unsigned)nt, (int)lv_dispsize, need && pl_xm_can(wm) ? "SWITCH" : "no"); }
         if (c169x || to169) { need = 1; wm = 2; }   /* gallery / 3:2 clip from the 16:9 crop -> native 3:2; 16:9 clip from uncropped LV -> 3x3 with the 16:9 crop (2 | 0x2000) */
