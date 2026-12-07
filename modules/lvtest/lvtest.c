@@ -1126,25 +1126,25 @@ static const tstep_t t2p_ps[] = {
 /* C8 (FX931, 07.12., user „jen nahledy, kde evidujeme chybu“): vodorovne radky v nahledu 1x1 Preview Centre 8 b ZA REC (plne A FX928
  * k151 3.3K 2.35 kandidat, k161 2.8K 2.39 foto, k193 UHD 2.50 foto). Kazdy rezim 4 REC ABAB: A = Canon x5 V-tabulka, B = plocha kopie
  * (lvfix_c8v); radek „C8 (INFO)“ = statistika Canon tabulky + metrika radku LCD d2. Na konci paka 0 + navrat rezimu. ~8 min. */
-static const tstep_t t2p_c8[] = {
+static const tstep_t t2p_c8[] = {   /* FX933: jen OPRAVENA verze (user 07.12.: Canon verzi vime, ze nefunguje) */
     { "1x1 3.3K 2.35: C8 1x3 + Preview Centre + 8 b + rezim", { { A_MODE, 1 }, { A_PREV, 4 }, { A_BITS, 1 }, { A_MODE, W11(2) } } },
     { "1x1 3.3K 2.35: C8 LV 8 s", { { A_LVMEAS, 8 } } },
-    { "1x1 3.3K 2.35: C8 1/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 3.3K 2.35: C8 2/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 3.3K 2.35: C8 3/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 3.3K 2.35: C8 4/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 3.3K 2.35: C8 Centre 8 b 1/2, REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 3.3K 2.35: C8 Centre 8 b 2/2, REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 2.8K 2.39: C8 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(9) }, { A_LVMEAS, 8 } } },
-    { "1x1 2.8K 2.39: C8 1/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 2.8K 2.39: C8 2/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 2.8K 2.39: C8 3/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 2.8K 2.39: C8 4/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 2.8K 2.39: C8 Centre 8 b 1/2, REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 2.8K 2.39: C8 Centre 8 b 2/2, REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 2.8K 16:9: C8 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(8) }, { A_LVMEAS, 8 } } },
+    { "1x1 2.8K 16:9: C8 Centre 9 b, REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 3K 2.35: C8 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(7) }, { A_LVMEAS, 8 } } },
+    { "1x1 3K 2.35: C8 Centre 10 b, REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 UHD 2.50: C8 1x3 + Preview Centre + 8 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_BITS, 1 }, { A_MODE, W11(16) } } },
     { "1x1 UHD 2.50: C8 LV 8 s", { { A_LVMEAS, 8 } } },
-    { "1x1 UHD 2.50: C8 1/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 UHD 2.50: C8 2/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 UHD 2.50: C8 3/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 UHD 2.50: C8 4/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "C8 paka 0", { { A_C8, 0 } } },
+    { "1x1 UHD 2.50: C8 Centre 8 b 1/2, REC + kontrola + LV 4 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 UHD 2.50: C8 Centre 8 b 2/2, REC + kontrola + LV 4 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 2.8K 2.39: C8 1x3 + Preview Full + 8 b + rezim (regrese)", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 1 }, { A_MODE, W11(9) } } },
+    { "1x1 2.8K 2.39: C8 LV 8 s", { { A_LVMEAS, 8 } } },
+    { "1x1 2.8K 2.39: C8 Full 8 b (regrese), REC + kontrola + LV 4 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     T2_BACK
 };
 #define T2P_ZB0 28   /* ZBS: cast 28 beh 0 (T2P28.TXT) */
@@ -1192,7 +1192,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Crop mood presets (CMSTYLE1)", t2p_ps, (int)COUNT(t2p_ps) },   /* CMCAT2 */
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
-    { "C8 rady Centre 8 b ABAB (FX931: 3.3K 2.35 / 2.8K 2.39 / UHD 2.50 Centre 8 b, 4 REC A Canon / B Flat H x5 i pro 33K; ~8 min)", t2p_c8, (int)COUNT(t2p_c8) } };   /* HUF */
+    { "C8 rady Centre (FX933 oprava: 3.3K 2.35 / 2.8K 2.39 8 b x2, 2.8K 16:9 9 b, 3K 2.35 10 b, UHD 2.50 8 b x2, + Full 8 b; ~7 min)", t2p_c8, (int)COUNT(t2p_c8) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */

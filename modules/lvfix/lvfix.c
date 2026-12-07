@@ -7150,7 +7150,7 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | AC720 constant (FX875: crop_rec ADTG cache in 720p HFR LV x1)");
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K, 12/10 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
+    r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K + 1x1 33K FX933, 12-8 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x",
@@ -10912,7 +10912,8 @@ static void hflat_sed(uint32_t *regs)
     if (kind == 1u) hf_seen++; else { hf5_seen++; lvfix_c8v_st[14] = hf5_seen; }   /* C8 (FX932) export */
     if (!hf_buf) return;   /* allocation at init failed => Canon's table, no passive copy */
     const int pi = &crop_preset_index ? crop_preset_index : -1;
-    if (pi != (kind == 5u ? 5 : 1) && !(kind == 5u && pi == 3 && lvfix_c8v == 2)) return;   /* C8 (FX932 test): lvfix_c8v 2 = x5 Flat also for 1x1 33K presets (3.3K/3K/2.8K/2.5K) */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
+    if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1) return;   /* FX933: x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
+                                                                * during REC at 10/9/8 bit had the 30.10. stripes (Canon H table x push) [M user STABLE_14 + FX928] */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
     if (kind != hf_kind) { hf_kind = kind; hf_nsl = 0; }   /* shared buffer => a different kind rebuilds the slots */
     const uint32_t n = kind == 5u ? HF_N5 : HF_N, nsl = kind == 5u ? 2u : HF_SL;
     const uint32_t sa = regs[1] & ~0x40000000u;
