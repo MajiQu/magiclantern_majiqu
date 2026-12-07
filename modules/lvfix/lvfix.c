@@ -159,11 +159,6 @@ static volatile uint32_t pn_stuck = 0;
  * FX924 matched only [L0, L0 + span) => 2 of 11 fields moved, L1..L4 stayed on the still frame (user: still frame dominant, the motion an overlay).
  * pn_lo = L0 - lowest field of the learned message: the set window starts there. +0x44 / +0x48 (DEV) alternate by themselves and are not touched. */
 static volatile uint32_t pn_lo = 0;
-/* PNR (07.12.2026 recon, FX925): FX924 substitution moved only 2 fields / message (L0 in [A, A + span)) and the user saw the still frame blended
- * into the moving one ("screen" layer, mostly in dark areas). PLAY1 dump of 6 develop messages (27 words, debug kit LVPnn.TXT) armed twice per native
- * session: 1 = live messages of the learning window (Canon alternates the sets there), 2 = messages in a stuck session after the substitution.
- * Read-only capture, no behaviour change. */
-static volatile uint32_t pn_ply = 0;
 #define PN_DN 96
 static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;   /* t_us | type<<31 (1 = develop message), value, set|nsub<<8|same<<16 */
 static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x) { uint32_t i = pn_dn; if (i < PN_DN) { pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31); pn_dv[i] = v; pn_dx[i] = x; pn_dn = i + 1; } }
@@ -8451,9 +8446,11 @@ static void e2_rollback(void)   /* STOP list of every test frame */
     e2_ch13_stop = MEM(0xC0F26308u); e2_ch13_act = MEM(0xC0F26300u) & 1u;
     { uint32_t c13 = MEM(0xC0F26308u) & 0x3FFFFFFFu;
       if (hw_nat) { uint32_t st = 0;
-          if (pn_nL == 2u && pn_span) { if (c13 - pn_L0[0] < pn_span) st = 1; else if (c13 - pn_L0[1] < pn_span) st = 2; }
+          if (pn_nL == 2u && pn_span) { if (c13 - (pn_L0[0] - pn_lo) < pn_span) st = 1; else if (c13 - (pn_L0[1] - pn_lo) < pn_span) st = 2; }   /* PN4: set windows from the
+                                     * lowest level (as the substitution): ch13 at STOP may still be in L1..L4 of the set (0x102EFFB0 = set B L2) - the old window [L0, + span)
+                                     * took it for the other set => false "change" => 2 messages without substitution = the first frame blinked [M FX924 P03 journal, user FX926] */
           if (st) { if (pn_prev == st) { pn_eq++; pn_same = 1; } else if (pn_prev) { pn_chg++; pn_same = 0; } pn_prev = st; e43_set = st;
-                    if (!pn_stuck && pn_eq + pn_chg >= PN_STUCK_N) { pn_stuck = pn_chg ? 2u : 1u; if (pn_stuck == 1u && pn_ply == 0u) pn_ply = 1u; } }   /* PN2: decided once per session; PNR: 2nd dump requested */
+                    if (!pn_stuck && pn_eq + pn_chg >= PN_STUCK_N) pn_stuck = pn_chg ? 2u : 1u; }   /* PN2: decided once per session */
           pn_d(0u, c13, st | pn_same << 16); }
       else if (c13 >= 0x0B600000u && c13 < 0x0C580000u) e43_set = 1; else if (c13 >= 0x10700000u && c13 < 0x11680000u) e43_set = 2; }
     }
@@ -9888,7 +9885,7 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
      * 79-105/s, LZ1 14/45 repeats [M]). A session that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the
      * reveal watchdog (lvplay PL9). */
     const uint32_t t0 = (uint32_t)get_ms_clock(), vd0 = MEM(0x25EF4u), al0 = a1a_alloc();
-    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_lo = 0; pn_ply = 0; if (!ply_arm) { ply_n = 0; ply_arm = 1; } pn_learn = 1;   /* PNR: dump 1 = live learning window */
+    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_lo = 0; pn_learn = 1;
     for (;;) { const uint32_t t = (uint32_t)get_ms_clock() - t0; if (t >= 1500u || pn_nL == 2u) break; msleep(20); }
     pn_learn = 0;
     if (pn_nL == 1u && (pn_L0[0] == 0x0CE00000u || pn_L0[0] == 0x12000000u)) { pn_L0[1] = pn_L0[0] == 0x0CE00000u ? 0x12000000u : 0x0CE00000u; pn_nL = 2u; }   /* PN2: the develop
@@ -10614,7 +10611,6 @@ static void rl_task(void *unused)
         uint32_t now = (uint32_t)get_ms_clock();
         if (rec && lvfix_on) flk_apply(); else flk_restore();
         if (ply_arm && ply_n >= 6u) { ply_arm = 0; DIAG_EV(LVFIX_EV_PLY, now); }   /* PLAY1 log line (kit) */
-        else if (!ply_arm && pn_ply == 1u) { pn_ply = 2u; ply_n = 0; ply_arm = 1; }   /* PNR: dump 2 = stuck session after the substitution */
         /* cleanup after E2/a1e (state 3 = last frame done) */
         {
           if (!ser_on && pf_have == 1u && e3_done >= 24u && e3_left) { pf_base_mid = pf_take(pf_mid); pf_have = 2; DIAG_EV(LVFIX_EV_E2DUMP, now); }
