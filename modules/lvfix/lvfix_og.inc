@@ -63,13 +63,20 @@ uint32_t lvfix_og_rdspan(void)
     const int32_t last = og2_r0 + 3 * (OG2_RDROWS - 1);
     return last > 0 ? (uint32_t)(last + 1) * (uint32_t)raw_info.pitch : 0u;
 }
-static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the frame end (up to 4024) read by RD for the bottom window rows => zeros (black) */
+static void og_fill_black(uint8_t *p, uint32_t n)   /* n bytes from a RAW row start (pitch % 14 == 0) => packed 14-bit black 2047 (8 px = 14 B) */
+{
+    static const uint8_t pat[14] = { 0xFC, 0x1F, 0xF1, 0x7F, 0xC7, 0xFF, 0x1F, 0xFF, 0x7F, 0xFC, 0xFF, 0xF1, 0xFF, 0xC7 };   /* = lvplay raw_pack8(2047 x 8) */
+    static uint8_t blk[1400]; static int ok = 0;
+    if (!ok) { for (uint32_t o = 0; o < sizeof(blk); o += 14u) memcpy(blk + o, pat, 14); ok = 1; }
+    for (uint32_t o = 0; o < n; o += sizeof(blk)) memcpy(p + o, blk, n - o < sizeof(blk) ? n - o : sizeof(blk));
+}
+static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the frame end (up to 4024) read by RD for the bottom window rows => black 2047 */
 {
     const uint32_t b = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
     if (!b || (b - 0x0D31A000u) < 0x00CE6000u) return;   /* only our own SRM allocation from raw.c (0x2727000 B), never Canon's default buffer */
-    memset((void *)(0x40000000u | (b + 3820u * 3640u)), 0, (4025u - 3820u) * 3640u);   /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819):
-                                     * uncleared rows 3820/3821 (old SRM content, e.g. from 5.8K) alternate during REC with the zeroed
-                                     * reserve of fullsize_buffers[0] = faint flicker at the bottom */
+    og_fill_black((uint8_t *)(0x40000000u | (b + 3820u * 3640u)), (4025u - 3820u) * 3640u);   /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819).
+                                     * Black 2047, not 0: 0 is below black and the develop drew the bottom LCD rows (~470..479) sometimes black, sometimes
+                                     * pink / grey (FX919 T2 263M: 5 snapshot rows Y 77 V +21; user 05.12. / 07.12.); same class as lvplay PH4 / .THM staging */
     og2_clr++;
 }
 static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not native 1080p, -3 no RAW */

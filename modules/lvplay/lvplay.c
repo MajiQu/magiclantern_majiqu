@@ -2492,6 +2492,7 @@ mem_small:   /* the 7.25 MB sources did not fit: free everything of this attempt
         pr_xoff = xo[placed] - cxb + 266u; pl_warm = 1;   /* pr_xoff relative to the clip @152 */
         if (placed != 0) { memset(pr_ring[0], 0, RB); lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, D_PITCH, &tus); }
         memset(pr_ring[2], 0, RB);
+        pl_blk_doff = 0xFFFFFFFFu; pl_ring_black();   /* the calibration zeroed the slots after the session's black fill (0 < black = grey / pink outside the clip) */
     } else if (!nowarm) {
         int r = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);
         SP(79, r, (int)tus);

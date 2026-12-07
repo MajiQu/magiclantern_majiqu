@@ -1937,6 +1937,16 @@ void realloc_buffers()
     printf("SRM memory: %s\n", srm_mem_suite ? format_memory_size(srm_mem_suite->size) : "N/A");
 }
 
+/* lvfix RD ANAM (5.7K 1.53 preview from RAM) reads RAW rows past the frame end (lvfix_og_rdspan) => the reserve after the frame must be
+ * packed 14-bit black 2047 (8 px = 14 B), not 0: 0 is below black and the develop drew the bottom LCD rows pink / grey during REC. */
+static void og_tail_black(uint8_t *p, int n)   /* p = RAW row start (pitch % 14 == 0) */
+{
+    static const uint8_t pat[14] = { 0xFC, 0x1F, 0xF1, 0x7F, 0xC7, 0xFF, 0x1F, 0xFF, 0x7F, 0xFC, 0xFF, 0xF1, 0xFF, 0xC7 };
+    static uint8_t blk[1400]; static int ok = 0;
+    if (!ok) { for (int o = 0; o < (int)sizeof(blk); o += 14) memcpy(blk + o, pat, 14); ok = 1; }
+    for (int o = 0; o < n; o += (int)sizeof(blk)) memcpy(p + o, blk, n - o < (int)sizeof(blk) ? n - o : (int)sizeof(blk));
+}
+
 /* internal memory management - allocate frame slots and fullsize raw buffers
  * from memory suites already allocated from Canon with realloc_buffers
  * this routine is fast and will get called every time we refresh the raw parameters */
@@ -2027,11 +2037,11 @@ int setup_buffers()
         return 0;
     }
     if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* export for lvfix: only a real 2nd buffer */
-    {   const int fs_raw = raw_info.height * raw_info.pitch;   /* the slurp writes only the frame (pitch x height); zero the reserve after it once (nobody writes there) */
+    {   const int fs_raw = raw_info.height * raw_info.pitch;   /* the slurp writes only the frame (pitch x height); fill the reserve after it once (nobody writes there) */
         if (og_span > fs_raw && fullres_buf_size > fs_raw && fullsize_buffers[0] != fullsize_buffers[1])
         {
-            memset(UNCACHEABLE((uint8_t *)fullsize_buffers[0] + fs_raw), 0, fullres_buf_size - fs_raw);
-            printf("%x: OG tail %s zeroed.\n", (uint32_t)fullsize_buffers[0] + fs_raw, format_memory_size(fullres_buf_size - fs_raw));
+            og_tail_black(UNCACHEABLE((uint8_t *)fullsize_buffers[0] + fs_raw), fullres_buf_size - fs_raw);
+            printf("%x: OG tail %s black.\n", (uint32_t)fullsize_buffers[0] + fs_raw, format_memory_size(fullres_buf_size - fs_raw));
         } }
 
     /* allocate frame slots from the two memory suites */
