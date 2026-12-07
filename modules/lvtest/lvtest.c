@@ -1130,20 +1130,20 @@ static const tstep_t t2p_c8[] = {
     { "1x1 3.3K 2.35: C8 1x3 + Preview Centre + 8 b + rezim", { { A_MODE, 1 }, { A_PREV, 4 }, { A_BITS, 1 }, { A_MODE, W11(2) } } },
     { "1x1 3.3K 2.35: C8 LV 8 s", { { A_LVMEAS, 8 } } },
     { "1x1 3.3K 2.35: C8 1/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 3.3K 2.35: C8 2/4 B plocha V-tab, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 3.3K 2.35: C8 2/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 3.3K 2.35: C8 3/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 3.3K 2.35: C8 4/4 B plocha V-tab, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 3.3K 2.35: C8 4/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 2.8K 2.39: C8 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(9) }, { A_LVMEAS, 8 } } },
     { "1x1 2.8K 2.39: C8 1/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 2.8K 2.39: C8 2/4 B plocha V-tab, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 2.8K 2.39: C8 2/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 2.8K 2.39: C8 3/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 2.8K 2.39: C8 4/4 B plocha V-tab, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 2.8K 2.39: C8 4/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 UHD 2.50: C8 1x3 + Preview Centre + 8 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_BITS, 1 }, { A_MODE, W11(16) } } },
     { "1x1 UHD 2.50: C8 LV 8 s", { { A_LVMEAS, 8 } } },
     { "1x1 UHD 2.50: C8 1/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 UHD 2.50: C8 2/4 B plocha V-tab, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 UHD 2.50: C8 2/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "1x1 UHD 2.50: C8 3/4 A Canon, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 0 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
-    { "1x1 UHD 2.50: C8 4/4 B plocha V-tab, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
+    { "1x1 UHD 2.50: C8 4/4 B Flat H x5, Centre 8 b REC + kontrola + LV 4 s", { { A_C8, 1 }, { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 4 } } },
     { "C8 paka 0", { { A_C8, 0 } } },
     T2_BACK
 };
@@ -1192,7 +1192,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Crop mood presets (CMSTYLE1)", t2p_ps, (int)COUNT(t2p_ps) },   /* CMCAT2 */
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
-    { "C8 rady Centre 8 b ABAB (FX931: 3.3K 2.35 / 2.8K 2.39 / UHD 2.50 Centre 8 b, 4 REC A Canon / B plocha V-tabulka; ~8 min)", t2p_c8, (int)COUNT(t2p_c8) } };   /* HUF */
+    { "C8 rady Centre 8 b ABAB (FX931: 3.3K 2.35 / 2.8K 2.39 / UHD 2.50 Centre 8 b, 4 REC A Canon / B Flat H x5 i pro 33K; ~8 min)", t2p_c8, (int)COUNT(t2p_c8) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1319,7 +1319,7 @@ extern int __attribute__((weak)) crop_mood_bitget(void);
 extern volatile int __attribute__((weak)) crop_c8;   /* FX929 C8: test lever in crop_rec (0 = unchanged) */
 #define C8V (&crop_c8 ? (int)crop_c8 : -1)
 extern volatile int __attribute__((weak)) lvfix_c8v;            /* FX930: flat V-table during REC (lvfix test lever) */
-extern volatile uint32_t __attribute__((weak)) lvfix_c8v_st[14];
+extern volatile uint32_t __attribute__((weak)) lvfix_c8v_st[16];
 extern int __attribute__((weak)) lvfix_c8v_prep(void);
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
@@ -1917,11 +1917,12 @@ static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
 /* C8 (FX930): row-stripe metric of the displayed LCD buffer during REC (every 300 ms after the V-table prep): per row the sum of 24
  * samples (Y: 48), d2 = |2 m(y-1) - m(y-2) - m(y)| over rows 60..419, mean per measurement; horizontal rows => high d2 (U/V = colour). */
-static uint32_t c8_t = 0, c8_n = 0, c8_s[3], c8_seen0 = 0, c8_sub0 = 0; static int c8_rc = 1;
+static uint32_t c8_t = 0, c8_n = 0, c8_s[3], c8_c[3], c8_seen0 = 0, c8_sub0 = 0, c8_h5n0 = 0, c8_h5s0 = 0; static int c8_rc = 1;
 static void c8_rec_pre(void)
 {
-    c8_t = 0; c8_n = 0; c8_s[0] = c8_s[1] = c8_s[2] = 0; c8_rc = 1;
-    if (&lvfix_c8v) lvfix_c8v = (c8_arm || (t2_c8 == 4 && (round_i & 1))) ? 1 : 0;   /* ABAB: odd round_i (rounds 2/4) = flat */
+    c8_t = 0; c8_n = 0; c8_s[0] = c8_s[1] = c8_s[2] = 0; c8_c[0] = c8_c[1] = c8_c[2] = 0; c8_rc = 1;
+    c8_h5n0 = &lvfix_c8v_st[0] ? lvfix_c8v_st[14] : 0u; c8_h5s0 = &lvfix_c8v_st[0] ? lvfix_c8v_st[15] : 0u;
+    if (&lvfix_c8v) lvfix_c8v = c8_arm ? 2 : (t2_c8 == 4 && (round_i & 1)) ? 1 : 0;   /* FX932: rameno B casti 37 = x5 H Flat i pro 33K (2) */   /* ABAB: odd round_i (rounds 2/4) = flat */
     c8_seen0 = &lvfix_c8v_st[0] ? lvfix_c8v_st[2] : 0u; c8_sub0 = &lvfix_c8v_st[0] ? lvfix_c8v_st[3] : 0u;
 }
 static void c8_tick(uint32_t now, const volatile uint32_t *p)
@@ -1939,6 +1940,16 @@ static void c8_tick(uint32_t now, const volatile uint32_t *p)
         for (int c = 0; c < 3; c++) { pp[c] = pm[c]; pm[c] = sm[c]; }
     }
     for (int c = 0; c < 3; c++) c8_s[c] += acc[c] / 358u;
+    {   /* FX932: svisle pruhy = d2 pres SLOUPCE (slova 20..339, soucet 24 radku 60..405 po 15) */
+        uint32_t ac[3] = { 0, 0, 0 }; int32_t qm[3] = { 0, 0, 0 }, qp[3] = { 0, 0, 0 };
+        for (uint32_t x = 20u; x < 340u; x++) {
+            int32_t sm[3] = { 0, 0, 0 };
+            for (uint32_t k = 0; k < 24u; k++) { const uint32_t w = p[(60u + 15u * k) * 360u + x]; sm[0] += (int32_t)(((w >> 8) & 0xFFu) + (w >> 24)); sm[1] += (int8_t)(w & 0xFFu); sm[2] += (int8_t)((w >> 16) & 0xFFu); }
+            if (x >= 22u) for (int c = 0; c < 3; c++) { const int32_t d = 2 * qm[c] - qp[c] - sm[c]; ac[c] += (uint32_t)(d < 0 ? -d : d); }
+            for (int c = 0; c < 3; c++) { qp[c] = qm[c]; qm[c] = sm[c]; }
+        }
+        for (int c = 0; c < 3; c++) c8_c[c] += ac[c] / 318u;
+    }
     c8_n++;
 }
 static void rec_pre(void) { c8_rec_pre(); rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
@@ -3370,7 +3381,7 @@ static void act_run(uint32_t now)
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
-    if (a->a == A_C8) { c8_arm = a->c ? 1 : 0; t0_log("   C8 paka: rameno %s (lvfix_c8v pri dalsim REC, export lvfix %s)\n", c8_arm ? "B plocha V-tabulka" : "A Canon", &lvfix_c8v ? "ano" : "CHYBI");
+    if (a->a == A_C8) { c8_arm = a->c ? 1 : 0; t0_log("   C8 paka: rameno %s (lvfix_c8v pri dalsim REC, export lvfix %s)\n", c8_arm ? "B Flat H x5 i pro 33K (lvfix_c8v 2)" : "A Canon", &lvfix_c8v ? "ano" : "CHYBI");
         if (!&lvfix_c8v) step_bad |= F_MODE; act_next(now); return; }
     if (a->a == A_X5F) {   /* X5HF (02.12.): paka lvfix_x5hf_on (bit 0 1x1 Full, bit 1 X0) + slot REC souhrnu; plati od dalsiho restartu LV (zmena presetu v kroku) */
         if (!&lvfix_x5hf_on || !&lvfix_x5hf_n[0]) { t0_log("   X5HF export lvfix chybi (lvfix bez X5HF) ⇒ CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
@@ -4553,10 +4564,11 @@ static void t0_tick(uint32_t now)
                        (int)lw_rs, (int)lw_rv, (int)lw_rmax, (int)lw_rmr, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax);   /* 7 konverzi = 7 argumentu */
             if (&lvfix_c8v_st[0] && (c8_n || c8_rc != 1)) {   /* FX930 C8 (INFO) */
                 const volatile uint32_t *q = lvfix_c8v_st; const uint32_t n = c8_n ? c8_n : 1u;
-                t0_log("   C8 (INFO): kolo %d VF %d | V-tab prep %d src %x zmen %d seen %d sub %d | nenul %d b2 w0 %d-%d w1 %d-%d jinych radku %d r0 %x r690 %x r691 %x | LCD radky d2 Y %d U %d V %d (n %d)\n",
+                t0_log("   C8 (INFO): kolo %d VF %d | V-tab prep %d src %x zmen %d seen %d sub %d | nenul %d b2 w0 %d-%d w1 %d-%d jinych radku %d r0 %x r690 %x r691 %x | LCD radky d2 Y %d U %d V %d, sloupce d2 Y %d U %d V %d (n %d) | x5 H Flat seen %d sub %d\n",
                        round_i + 1, &lvfix_c8v ? (int)lvfix_c8v : -1, c8_rc, (int)q[0], (int)q[1], (int)(q[2] - c8_seen0), (int)(q[3] - c8_sub0),
                        (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11], (int)q[12], (int)q[13],
-                       (int)(c8_s[0] / n), (int)(c8_s[1] / n), (int)(c8_s[2] / n), (int)c8_n); }   /* 20 konverzi = 20 argumentu */
+                       (int)(c8_s[0] / n), (int)(c8_s[1] / n), (int)(c8_s[2] / n), (int)(c8_c[0] / n), (int)(c8_c[1] / n), (int)(c8_c[2] / n), (int)c8_n,
+                       (int)(q[14] - c8_h5n0), (int)(q[15] - c8_h5s0)); }   /* 25 konverzi = 25 argumentu */
             if (&lvfix_c8v) lvfix_c8v = 0;   /* paka nikdy nezustane po REC */
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
             if (rdk) step_bad |= F_RECDARK;

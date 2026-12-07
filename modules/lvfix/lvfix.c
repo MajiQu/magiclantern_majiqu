@@ -1879,8 +1879,8 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* from sed_hook
  * where every row = the middle row pair 690/691 by parity (same size and descriptor => 08184 coherent, no HIV starvation).
  * Default 0; set only by the lvtest ABAB (odd round), cleared by lvtest after every REC. Stats of Canon's table at every prep. */
 volatile int __attribute__((used, section(".data"))) lvfix_c8v = 0;
-volatile uint32_t lvfix_c8v_st[14];   /* [0] Canon src [1] src changes [2] seen [3] sub [4] prep rc [5] nonzero words [6..9] byte 2 min/max word 0, word 1
-                                       * [10] rows != same-parity row above [11] row 0 word 0 [12] row 690 word 0 [13] row 691 word 0 */
+volatile uint32_t lvfix_c8v_st[16];   /* [0] Canon src [1] src changes [2] seen [3] sub [4] prep rc [5] nonzero words [6..9] byte 2 min/max word 0, word 1
+                                       * [10] rows != same-parity row above [11] row 0 word 0 [12] row 690 word 0 [13] row 691 word 0 [14] hf5_seen [15] hf5_sub (x5 H Flat) */
 static volatile uint32_t c8v_tab = 0; static void *c8v_mem = 0;
 static void c8v_sed(uint32_t *regs)   /* from sed_hook, only the x5 V-table key */
 {
@@ -10909,10 +10909,10 @@ static void hflat_sed(uint32_t *regs)
     if (regs[0] != 0x18u || regs[3] != 0x40000000u) return;
     const uint32_t kind = regs[2] == 0x325C0u ? 1u : regs[2] == 0x329ACu ? 5u : 0u;   /* x1 H (2080) / x5 H (3744) */
     if (!kind) return;
-    if (kind == 1u) hf_seen++; else hf5_seen++;
+    if (kind == 1u) hf_seen++; else { hf5_seen++; lvfix_c8v_st[14] = hf5_seen; }   /* C8 (FX932) export */
     if (!hf_buf) return;   /* allocation at init failed => Canon's table, no passive copy */
     const int pi = &crop_preset_index ? crop_preset_index : -1;
-    if (pi != (kind == 5u ? 5 : 1)) return;   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
+    if (pi != (kind == 5u ? 5 : 1) && !(kind == 5u && pi == 3 && lvfix_c8v == 2)) return;   /* C8 (FX932 test): lvfix_c8v 2 = x5 Flat also for 1x1 33K presets (3.3K/3K/2.8K/2.5K) */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
     if (kind != hf_kind) { hf_kind = kind; hf_nsl = 0; }   /* shared buffer => a different kind rebuilds the slots */
     const uint32_t n = kind == 5u ? HF_N5 : HF_N, nsl = kind == 5u ? 2u : HF_SL;
     const uint32_t sa = regs[1] & ~0x40000000u;
@@ -10926,7 +10926,7 @@ static void hflat_sed(uint32_t *regs)
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
         && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
     if (!act) return;
-    regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
+    regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_c8v_st[15] = hf5_sub; } else hf_sub++;
 }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); c8v_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
