@@ -1200,6 +1200,7 @@ static int idle_to_n = 0, idle_to_first = 0;
 #define SNAP_H 240u
 #define SNAP_SZ (SNAP_W * SNAP_H * 2u)
 
+static int t2_c8 = 0;   /* FX929/FX930 C8 menu: 0-3 = crop_c8 (crop_rec), 4 = ABAB VF (lvfix_c8v in odd rounds); resets at power on */
 static int t2_from = 0, t2_to = 0;   /* RNG1: rozsah kroku T2 (0 = od zacatku / do konce), po 10, schvalne bez CONFIG */
 static int t2_rng = 0, t2_rs = 0, t2_re = 0, t2_rlog = 0;   /* RNG1: beh s rozsahem, index startu (zacatek bloku) a konce, radek ROZSAH zapsan */
 static int t2_zpre[4], t2_zpn = 0, t2_zpi = 0;   /* ZBR1: ZBS cast s rozsahem — pripravne kroky (indexy) pred t2_rs, jejich pocet, pozice; jinde t2_zpn 0 */
@@ -1291,6 +1292,9 @@ static int t2_prev = -1;   /* T2v19: posledni A_PREV, kontrola sady v ST_MODE */
 extern int __attribute__((weak)) crop_mood_bitget(void);
 extern volatile int __attribute__((weak)) crop_c8;   /* FX929 C8: test lever in crop_rec (0 = unchanged) */
 #define C8V (&crop_c8 ? (int)crop_c8 : -1)
+extern volatile int __attribute__((weak)) lvfix_c8v;            /* FX930: flat V-table during REC (lvfix test lever) */
+extern volatile uint32_t __attribute__((weak)) lvfix_c8v_st[14];
+extern int __attribute__((weak)) lvfix_c8v_prep(void);
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
@@ -1885,7 +1889,33 @@ extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815):
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC ([0] startu, [1] OK, [2] pokusu, [3] ms; duvody = kit) */
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
-static void rec_pre(void) { rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
+/* C8 (FX930): row-stripe metric of the displayed LCD buffer during REC (every 300 ms after the V-table prep): per row the sum of 24
+ * samples (Y: 48), d2 = |2 m(y-1) - m(y-2) - m(y)| over rows 60..419, mean per measurement; horizontal rows => high d2 (U/V = colour). */
+static uint32_t c8_t = 0, c8_n = 0, c8_s[3], c8_seen0 = 0, c8_sub0 = 0; static int c8_rc = 1;
+static void c8_rec_pre(void)
+{
+    c8_t = 0; c8_n = 0; c8_s[0] = c8_s[1] = c8_s[2] = 0; c8_rc = 1;
+    if (&lvfix_c8v) lvfix_c8v = (t2_c8 == 4 && (round_i & 1)) ? 1 : 0;   /* ABAB: odd round_i (rounds 2/4) = flat */
+    c8_seen0 = &lvfix_c8v_st[0] ? lvfix_c8v_st[2] : 0u; c8_sub0 = &lvfix_c8v_st[0] ? lvfix_c8v_st[3] : 0u;
+}
+static void c8_tick(uint32_t now, const volatile uint32_t *p)
+{
+    if (!RECORDING) return;
+    if (!c8_t) { c8_t = now | 1u; return; }
+    if (c8_rc == 1) { if (now - c8_t < 1000u) return; c8_rc = &lvfix_c8v_prep ? lvfix_c8v_prep() : -9; c8_t = now | 1u; return; }   /* 1 s into REC */
+    if (now - c8_t < 300u) return;
+    c8_t = now | 1u;
+    uint32_t acc[3] = { 0, 0, 0 }; int32_t pm[3] = { 0, 0, 0 }, pp[3] = { 0, 0, 0 };
+    for (uint32_t y = 60u; y < 420u; y++) {
+        int32_t sm[3] = { 0, 0, 0 };
+        for (uint32_t x = 0; x < 24u; x++) { const uint32_t w = p[y * 360u + 15u + 14u * x]; sm[0] += (int32_t)(((w >> 8) & 0xFFu) + (w >> 24)); sm[1] += (int8_t)(w & 0xFFu); sm[2] += (int8_t)((w >> 16) & 0xFFu); }
+        if (y >= 62u) for (int c = 0; c < 3; c++) { const int32_t d = 2 * pm[c] - pp[c] - sm[c]; acc[c] += (uint32_t)(d < 0 ? -d : d); }
+        for (int c = 0; c < 3; c++) { pp[c] = pm[c]; pm[c] = sm[c]; }
+    }
+    for (int c = 0; c < 3; c++) c8_s[c] += acc[c] / 358u;
+    c8_n++;
+}
+static void rec_pre(void) { c8_rec_pre(); rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_ys(); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
@@ -2072,6 +2102,7 @@ static void lw_tick(uint32_t now, int eval)
     if (!lw_seen) { lw_seen = 1; lw_tchg = now; for (uint32_t r = 0; r < LW_GR; r++) lw_rt[r] = now; }   /* zacatek hodnoceni: stani pred nim (rozjezd LV) se nepocita */
     const uint32_t dt = lw_tl ? now - lw_tl : 0u; lw_tl = now; lw_evms += dt;
     lw_ysum += ys / 384u; lw_yn++;   /* PSH5 */
+    c8_tick(now, p);   /* FX930 C8: rows metric + V-table prep (during REC only) */
     lw_mgn++; if (mg > lw_mgmax) lw_mgmax = mg; if (mg >= LW_MG) { if (!lw_mg) lw_mgt = now; lw_mg++; }   /* LZ1 (c) */
     if (ys < LW_DARK * 384u) { lw_dark += dt; lw_tchg = now; for (uint32_t r = 0; r < LW_GR; r++) lw_rt[r] = now; return; }   /* tma = nehodnoceno */
     if (now - lw_tchg > lw_max) lw_max = now - lw_tchg;
@@ -4041,7 +4072,7 @@ static void t0_tick(uint32_t now)
             if (bat > 0 && bat < BAT_MIN) { static char ab[96]; snprintf(ab, sizeof(ab), "baterie %d pct pod %d - vymenit baterii, zbytek: T2 from step = cislo kroku", bat, BAT_MIN); t0_abort(ab, now); return; }
             if (step_no() % 10 == 1) t0_log("   PODMINKY: baterie %d pct, teplota EFIC %d, volno CF %d MB\n", bat, efic_temp, get_free_space_32k(get_shooting_card()) / 32); }
         if (sc == 2 && t2_rng && !t2_rlog) { t2_rlog = 1; t0_log("=== ROZSAH (RNG1): kroky %d-%d z %d (volba od %d do %d; jen cele bloky v rozsahu), cast %s | stav pred startem: Preview %d / CENTER_Z %d, bity %d, C8 %d ===\n",
-            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1, C8V);
+            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1, t2_c8);
             if (t2_zpn > 3) t0_log("   ZBS rozsah: priprava kroky 1,2,3,%d + kroky %d-%d z %d (pak navrat)\n", t2_zpre[3] + 1, t2_rs + 1, t2_re + 1, SC[sc].n);
             else if (t2_zpn) t0_log("   ZBS rozsah: priprava kroky 1,2,3 + kroky %d-%d z %d (pak navrat)\n", t2_rs + 1, t2_re + 1, SC[sc].n); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
@@ -4490,6 +4521,13 @@ static void t0_tick(uint32_t now)
             if (sc == 2 && t2_run == T2P_V720 && !np && lw_seen)   /* LZ1 / MZ1 za REC: jen INFO z existujicich 192 bodu (za REC zadny snimek — 172 kB cteni VRAM by soutezilo s EDMAC v casovani -3) */
                 t0_log("   nahled za REC zivost 720p (LZ1, INFO): navratu na buffer beze zmeny %d z %d | radek mrizky bez zmeny max %d ms (r %d) | vzorku s magentou %d z %d (max bodu %d)\n",
                        (int)lw_rs, (int)lw_rv, (int)lw_rmax, (int)lw_rmr, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax);   /* 7 konverzi = 7 argumentu */
+            if (&lvfix_c8v_st[0] && (c8_n || c8_rc != 1)) {   /* FX930 C8 (INFO) */
+                const volatile uint32_t *q = lvfix_c8v_st; const uint32_t n = c8_n ? c8_n : 1u;
+                t0_log("   C8 (INFO): kolo %d VF %d | V-tab prep %d src %x zmen %d seen %d sub %d | nenul %d b2 w0 %d-%d w1 %d-%d jinych radku %d r0 %x r690 %x r691 %x | LCD radky d2 Y %d U %d V %d (n %d)\n",
+                       round_i + 1, &lvfix_c8v ? (int)lvfix_c8v : -1, c8_rc, (int)q[0], (int)q[1], (int)(q[2] - c8_seen0), (int)(q[3] - c8_sub0),
+                       (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11], (int)q[12], (int)q[13],
+                       (int)(c8_s[0] / n), (int)(c8_s[1] / n), (int)(c8_s[2] / n), (int)c8_n); }   /* 20 konverzi = 20 argumentu */
+            if (&lvfix_c8v) lvfix_c8v = 0;   /* paka nikdy nezustane po REC */
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
             if (rdk) step_bad |= F_RECDARK;
             rec_dark = rdk ? 1u : 0u;   /* T2E1: KONTROLA klipu ji proveri proti RAW */
@@ -5015,8 +5053,7 @@ static MENU_SELECT_FUNC(t2_to_sel) { t2_to = T2P_IS_ZBS(t2_part) ? rng_step1(t2_
 static int rng_ok(void) { return t2_part >= 0 && t2_part < T2P_N; }
 static MENU_UPDATE_FUNC(t2_from_upd) { if (t2_from) MENU_SET_VALUE("%d", t2_from); else MENU_SET_VALUE("start");
     if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_a(t2_part, t2_from) + 1, T2P[t2_part].n); }   /* RNG2: skutecny 1. krok */
-static int t2_c8 = 0;   /* FX929 C8 menu value, copied to crop_c8 (crop_rec, weak); resets at power on */
-static MENU_SELECT_FUNC(t2_c8_sel) { t2_c8 = (t2_c8 + (delta < 0 ? 3 : 1)) % 4; if (&crop_c8) crop_c8 = t2_c8; }
+static MENU_SELECT_FUNC(t2_c8_sel) { t2_c8 = (t2_c8 + (delta < 0 ? 4 : 1)) % 5; if (&crop_c8) crop_c8 = t2_c8 < 4 ? t2_c8 : 0; if (&lvfix_c8v) lvfix_c8v = 0; }
 static MENU_UPDATE_FUNC(t2_to_upd) { if (t2_to) MENU_SET_VALUE("%d", t2_to); else MENU_SET_VALUE("end");
     if (rng_ok()) MENU_SET_RINFO("-> %d of %d", rng_z(t2_part, t2_to, rng_a(t2_part, t2_from)) + 1, T2P[t2_part].n); }   /* RNG2: skutecny posledni krok */
 static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
@@ -5068,9 +5105,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "T2 to step", .priv = &t2_to, .select = t2_to_sel, .update = t2_to_upd,
           .help = "Ends with the last whole block up to this step (see ->).",
           .help2 = "Log: ML/LOGS/T2RNG.TXT for All, T2Pnn.TXT for parts. Resets at power on." },
-        { .name = "C8 variant", .priv = &t2_c8, .max = 3, .select = t2_c8_sel, .choices = CHOICES("Off", "Push 6", "No lift", "R 100"),
+        { .name = "C8 variant", .priv = &t2_c8, .max = 4, .select = t2_c8_sel, .choices = CHOICES("Off", "Push 6", "No lift", "R 100", "ABAB VF"),
           .help = "FX929 test: Centre 8-bit rows during REC. Off = as FX928.",
-          .help2 = "Push 6 = 8-bit push 6 EV | No lift = black 0x7800 | R 100 = red lift 100 pct." },
+          .help2 = "ABAB VF: Rounds 4 => rounds 2/4 flat V-table during REC, 1/3 Canon." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 9, .help = "How many times the whole sequence runs. Resets to 1 at power on." },
         MENU_EOL } },
 };
