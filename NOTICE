@@ -32,7 +32,7 @@ Changes in this fork
 New modules (not in upstream)
   modules/lvfix/      live view engine for the Crop mood presets: full-scene 1x3 anamorphic preview
                       (desqueezed, also while recording), transition covers, REC and playback support
-                      (includes lvfix_tab.bin, a binary data table linked into the module)
+                      (lvfix.mo also carries the image data of modules/lvfix/lvfix_tab.bin, see Image data below)
   modules/lvplay/     in-camera MLV player (gallery, playback, delete) on the lvfix hardware path
   modules/ui/         live view UI module (Q menu, Canon bars handling, button assignments)
 
@@ -89,6 +89,13 @@ Build system and tools
   tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers
   tools/ml_logo_src.png                 source image of the boot screen logo (src/boot_logo.h, scale 0.92)
   doc/DEVELOPERS.md                     developer notes (architecture, interfaces, safety rules, build)
+
+Image data
+  modules/lvfix/lvfix_tab.bin           a photo by MajiQu that the intro can show as its second page. The Makefile appends
+                                        it to lvfix.mo after the program code; it is image data, not program code, and it
+                                        is stored in a masked form. MajiQu will provide the original image file to anyone who
+                                        asks through the project page, for at least three years after this release (GPL v2,
+                                        section 3(b)). It may be redistributed together with this program.
 
 Credits
 -------
