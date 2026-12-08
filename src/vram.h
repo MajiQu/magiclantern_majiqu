@@ -62,7 +62,6 @@ struct vram_info
 };
 
 void vram_params_set_dirty();
-#ifdef CONFIG_5D3_123
 
 #ifndef MODULE   /* modules (lvfix) declare these weak, so they also load with an older core */
 /* lvfix H2 image across the full HDMI 1080 width: os = the whole BMP screen (hdmi_code >= 5 only) */
@@ -73,7 +72,6 @@ int kib_cropmarks_cfg(void);
 
 /* ML menu on HDMI 1080 scaled 9/8 to full height (constant 1) */
 extern const int kib_menu_hdmi_fit;
-#endif
 #endif
 
 /* internal; also called from bmp.c */
@@ -142,12 +140,10 @@ extern int bm2lv_x_cache[];
 // scaling a distance between image buffers
 #define BM2LV_DX(x) (BM2LV_X(x) - BM2LV_X(0))
 #define BM2LV_DY(y) (BM2LV_Y(y) - BM2LV_Y(0))
-#ifdef CONFIG_5D3_123
 /* width without the cache - BM2LV_X(x) reads bm2lv_x_cache[x+120], valid only for x -120..839; with the full-width HDMI
  * image os.x_ex is 960, so BM2LV_DX(960) read y_times_BMPPITCH_cache (86400 instead of 1920: lv2raw.sx 22, lv2hd garbage).
  * For x <= 839 bit-identical to BM2LV_DX (the cache holds BM2LV_Xu). */
 #define BM2LV_DXu(x) ((((x) * bm2lv.sx) >> 10))
-#endif
 
 #define LV2BM_DX(x) (LV2BM_X(x) - LV2BM_X(0))
 #define LV2BM_DY(y) (LV2BM_Y(y) - LV2BM_Y(0))

@@ -53,7 +53,8 @@ Modified upstream modules
   modules/silent/lossless.c, .h    completion time stamp and hooks around the lossless compression
                                    (used by mlv_lite; the same file is linked into silent.mo)
 
-Modified ML core (every change below is guarded by CONFIG_5D3_123, except the build id from git)
+Modified ML core (every code change below is guarded by CONFIG_5D3_123, except the build id from git;
+                  declarations in the headers stay common, the modules are built for all cameras)
   src/Makefile.src       release build flag and boot_screen.o (5D3 1.2.3), build id from git, build user text
   src/audio-common.c     audio meters hidden together with the info bars while zoomed
   src/bmp.c, bmp.h       ML menu and overlays scaled to the HDMI 1080 canvas
