@@ -1882,6 +1882,12 @@ volatile int __attribute__((used, section(".data"))) lvfix_c8v = 0;
 volatile uint32_t lvfix_c8v_st[16];   /* [0] Canon src [1] src changes [2] seen [3] sub [4] prep rc [5] nonzero words [6..9] byte 2 min/max word 0, word 1
                                        * [10] rows != same-parity row above [11] row 0 word 0 [12] row 690 word 0 [13] row 691 word 0 [14] hf5_seen [15] hf5_sub (x5 H Flat) */
 static volatile uint32_t c8v_tab = 0; static void *c8v_mem = 0;
+/* C8T (FX934, RECON only): which prepro stage adds the horizontal rows of the Centre 8-bit preview during REC? RAW in the MLV (tap 0x10 CCD)
+ * has none [M 08.12. mlv_rows.py: UHD 8 b row residual 0.01 DN = pixel-noise average, Centre = Full]. lvfix_c8t = RAW tap C0F37014 written in
+ * slr_hook before the slurp, ONLY in LV outside REC (never changes a recording): 0x10 CCD, 0x12 DEFCORRE, 0x04 SHADE, 0x08 HIVSHD (SetRawType
+ * FF33B07C; ML writes 0x10 every vsync). Set only by lvtest part 37 (0 = off, default); lvfix_c8t_n = slurps written. */
+volatile int __attribute__((used, section(".data"))) lvfix_c8t = 0;
+volatile uint32_t lvfix_c8t_n = 0;
 static void c8v_sed(uint32_t *regs)   /* from sed_hook, only the x5 V-table key */
 {
     if (regs[0] != 0x18u || regs[2] != A1H_DESC || regs[3] != 0x40000000u) return;
@@ -3145,6 +3151,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         }
     }
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); } }   /* a1_tap: RAW tap (a1 only, never REC) */
+    else if (lvfix_c8t && !RECORDING && !r5_rm) { EngDrvOut(0xC0F37014u, (uint32_t)lvfix_c8t); lvfix_c8t_n++; }   /* C8T recon: RAW tap in LV only */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++; lvfix_slw[RECORDING ? 1 : 0]++;   /* SLW (FX821) */
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* actual slurp target (after the mlv_lite redirect during REC) */
