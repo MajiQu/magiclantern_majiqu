@@ -655,39 +655,48 @@ extern int crop_x5_w, crop_x5_w_req, crop_x5_rec, crop_x5_rec_req;   /* defined 
 static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req; }   /* readout set / crop / variant waits for the LV restart; also the 3.5K 2.20 readout */
 static inline int cz_x0set(int w) { return w == 1905 || w == 1909 || w == 1907 || w == 1545 || w == 1549 || w == 1547 || w == 2025 || w == 2029 || w == 2027 || w == 2031; }   /* lvfix CENTER_Z sets Full / Full half / Half / 4K / 4K Full 3/4 (applied crop_x5_w) */
 static inline const czw_t *czw_cur(void) { return (crop_czw >= 1 && crop_czw <= 3 && video_mode_fps == 24) ? &czw_tab[crop_czw] : 0; }
-/* PW (FX936, TEST lever, default 0): coherent Canon x5 PREPRO plane width in the 1x1 modes whose readout width != 3744.
- * [M 08.12. FX934/FX935]: prepro (HIV) plane of the x5 init list = W 3744 (08188/08194/08198/08434 = W/4-1 0x3A7, 081DC = W/4,
- * 37A70/37AD0/37B8C = (H-1)<<16 | W/4-1) in ALL modes, but the readout (and IN-A 38024 written above) is 3424 in 33K, 4000 in UHD
- * => the prepro taps add horizontal rows + a 700-1970 DN pedestal with the lens cap; 3.5K (readout 3744 = prepro) is clean.
- * Native relation (ROM init lists x1 A FF95BCD0 / x5 C FF95F6E4: the ONLY differences x1 vs x5 are exactly these 9 registers + 08184 H):
- * plane == IN-A. crop_pw 1 = substitute these pairs in Canon's own list (synchronous, only the native x5 values) with the IN-A width;
- * lvfix gives the Hivshd H table (ch 0x18, desc 0x329AC, W u16) the same width (crop_pw_wq). Only native Centre (crop_x5_w 0), x5,
- * 33K and CENTER_Z UHD (4K / 3K 1.60 not yet). Set only by lvtest (part 37); counters crop_pw_n: [0] lists with a plane pair,
- * [1] pairs substituted, [2] wq of the last substitution. */
+/* PW (FX936/FX937, TEST lever, default 0): coherent Canon x5 PREPRO plane width in the 1x1 modes whose readout width != 3744.
+ * [M FX934/FX935]: prepro plane of the x5 init list = W 3744 in ALL modes, readout + IN-A 38024 = 3424 (33K) / 4000 (UHD) => prepro adds
+ * horizontal rows (Centre 8-bit preview during REC); 3.5K (3744) clean. ROM: the ONLY x1/x5 init list differences = 9 width registers.
+ * [M FX936 all groups]: UHD rows GONE (LCD V 104 -> 7, RAW OK); 2.8K RAW BROKEN (170 incomplete frames, black 2226); 08188 / 081DC never
+ * in a list with the native value; 37A70 / 37B8C (statistics sizes) not rewritten by Canon after a restart (stale value carried over).
+ * crop_pw = bit mask of register groups (FX937 isolates them): 1 HIV 08188/08194/08198/08434 (W/4-1) + 081DC (W/4); 2 37AD0; 4 37A70 + 37B8C
+ * (statistics); 8 = lvfix Hivshd H table width (crop_pw_wq). Applied in engio_write_hook (synchronous): substitution in Canon's lists AND
+ * a direct lazy write (shadow != target); a group switched off is written back to the native value once (pw_dirty), so no stale state.
+ * Only native Centre (crop_x5_w 0), x5, 33K + CENTER_Z UHD. crop_pw_n: [0] lists with a pair, [1] pairs substituted, [2] wq, [3] direct writes. */
 volatile int __attribute__((used, section(".data"))) crop_pw = 0;
 volatile int crop_pw_wq = 0;
-volatile uint32_t crop_pw_n[3];
-static inline int pw_wq(void)
+volatile uint32_t crop_pw_n[4];
+static int pw_dirty = 0;   /* groups written with a non-native value (restore when switched off / mode left) */
+static inline int pw_mode_wq(void)   /* W/4-1 of the readout in the modes PW applies to, else 0 */
 {
-    if (!crop_pw || !is_5D3 || lv_dispsize != 5 || crop_x5_w) return 0;
+    if (!is_5D3 || lv_dispsize != 5 || crop_x5_w) return 0;
     if (crop_preset == CROP_PRESET_33K) return 0x357;
     if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw == 1 && crop_czw_ina) { const czw_t *c = czw_cur(); return c ? (int)c->ina : 0; }   /* UHD only */
     return 0;
 }
-static void pw_list(uint32_t *buf)   /* engio_write_hook: Canon's list, pairs (reg, val) up to 0xFFFFFFFF */
+static const uint32_t pw_reg[8] = { 0xC0F08188u, 0xC0F08194u, 0xC0F08198u, 0xC0F08434u, 0xC0F081DCu, 0xC0F37AD0u, 0xC0F37A70u, 0xC0F37B8Cu };
+static inline int pw_grp(int i) { return i < 5 ? 1 : i == 5 ? 2 : 4; }
+static inline uint32_t pw_nat(int i) { return i < 4 ? 0x3A7u : i == 4 ? 0x3A8u : 0x056303A7u; }
+static inline uint32_t pw_tgt(int i, int wq) { return i < 4 ? (uint32_t)wq : i == 4 ? (uint32_t)wq + 1u : (0x563u << 16) | (uint32_t)wq; }
+static void pw_apply(uint32_t *buf)   /* engio_write_hook, once per Canon list */
 {
-    const int wq = pw_wq(); crop_pw_wq = wq;
-    if (!wq) return;
+    const int wq = pw_mode_wq(), m = wq ? (crop_pw & 15) : 0;
+    crop_pw_wq = (m & 8) ? wq : 0;
+    if (!(m & 7) && !pw_dirty) return;
+    if (!(m & 7) && lv_dispsize != 5) { pw_dirty = 0; return; }   /* left x5 (x1 / x10): the x5 native values would be wrong there; Canon's mode init writes its own */
     int hit = 0;
-    for (; *buf != 0xFFFFFFFFu; buf += 2) {
-        const uint32_t r = buf[0], v = buf[1]; uint32_t n = v;
-        if ((r == 0xC0F08188u || r == 0xC0F08194u || r == 0xC0F08198u || r == 0xC0F08434u) && v == 0x3A7u) n = (uint32_t)wq;
-        else if (r == 0xC0F081DCu && v == 0x3A8u) n = (uint32_t)wq + 1u;
-        else if ((r == 0xC0F37A70u || r == 0xC0F37AD0u || r == 0xC0F37B8Cu) && v == 0x056303A7u) n = (0x563u << 16) | (uint32_t)wq;
-        else continue;
-        hit = 1; if (n != v) { buf[1] = n; crop_pw_n[1]++; crop_pw_n[2] = (uint32_t)wq; }
+    if (m & 7) for (uint32_t *b = buf; *b != 0xFFFFFFFFu; b += 2) {   /* substitution in the list (only the native x5 values) */
+        for (int i = 0; i < 8; i++) if (b[0] == pw_reg[i]) { if ((m & pw_grp(i)) && b[1] == pw_nat(i)) { b[1] = pw_tgt(i, wq); crop_pw_n[1]++; crop_pw_n[2] = (uint32_t)wq; } hit = 1; break; }
     }
     if (hit) crop_pw_n[0]++;
+    for (int i = 0; i < 8; i++) {   /* direct lazy write: target of the active groups, native for a dirty group switched off */
+        const int g = pw_grp(i);
+        if (!(m & g) && !(pw_dirty & g)) continue;
+        const uint32_t t = (m & g) ? pw_tgt(i, wq) : pw_nat(i);
+        if ((uint32_t)shamem_read(pw_reg[i]) != t) { EngDrvOutLV(pw_reg[i], t); crop_pw_n[3]++; }
+    }
+    pw_dirty = m & 7;
 }
 static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -2852,7 +2861,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* once per hook call */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* synchronously in the hook: Canon rewrites C0F42744 every frame */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
-    pw_list((uint32_t *) regs[0]);   /* PW (FX936): prepro plane width = IN-A (test lever crop_pw, default 0) */
+    pw_apply((uint32_t *) regs[0]);   /* PW (FX937): prepro plane width = IN-A, group mask (test lever crop_pw, default 0) */
     
     if (!reg_override_func)
     {
