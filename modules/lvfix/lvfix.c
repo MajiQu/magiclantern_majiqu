@@ -1888,6 +1888,9 @@ static volatile uint32_t c8v_tab = 0; static void *c8v_mem = 0;
  * FF33B07C; ML writes 0x10 every vsync). Set only by lvtest part 37 (0 = off, default); lvfix_c8t_n = slurps written. */
 volatile int __attribute__((used, section(".data"))) lvfix_c8t = 0;
 volatile uint32_t lvfix_c8t_n = 0;
+extern volatile int __attribute__((weak)) crop_pw_wq;   /* PW (FX936): defined at pw_sed (crop_rec lever) */
+extern volatile uint32_t lvfix_pw[6];
+static uint16_t *pw_tab;
 static void c8v_sed(uint32_t *regs)   /* from sed_hook, only the x5 V-table key */
 {
     if (regs[0] != 0x18u || regs[2] != A1H_DESC || regs[3] != 0x40000000u) return;
@@ -7157,6 +7160,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | AC720 constant (FX875: crop_rec ADTG cache in 720p HFR LV x1)");
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | PW prepro width (crop_pw, FX936 test): wq %x H seen %d sub %d built %d refused %d W %d xb %x mem %d",
+                  &crop_pw_wq ? (unsigned)crop_pw_wq : 0u, (int)lvfix_pw[0], (int)lvfix_pw[1], (int)lvfix_pw[2], (int)lvfix_pw[3], (int)lvfix_pw[4], (unsigned)lvfix_pw[5], pw_tab ? 1 : 0);
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K + 1x1 33K FX933, 12-8 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
@@ -10910,6 +10916,42 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* n 
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
 }
+/* PW (FX936, TEST, crop_rec lever crop_pw): Canon x5 prepro plane width = IN-A width in 33K (3424) / UHD (4000) (crop_rec pw_list).
+ * The Hivshd H table (SetEDmac 0x18, desc 0x329AC: xb 0x750 x (xn 3 + 1) = 7488 B = 3744 u16, two tables per frame H1st/H2nd)
+ * has the plane width => same width here: own descriptor (xb = W/2) + own table of W u16 = Flat of Canon's table (median per
+ * column parity, as hf_build mode 2). Only while crop_pw_wq != 0 (crop_rec: native Centre x5 33K / UHD). lvfix_pw: [0] seen [1] sub
+ * [2] tables built [3] refused (no memory / W / descriptor) [4] W [5] native xb of the descriptor (0x750 expected). */
+#define PW_NMAX 4000u   /* pw_tab: 2 x PW_NMAX u16, allocated at init (fh_alloc), 64-B aligned (declared at C8T) */
+static void *pw_mem;
+static uint32_t pw_desc[16] __attribute__((aligned(32)));
+static uint32_t pw_src[2], pw_sig[2], pw_wn[2], pw_rr = 0;
+volatile uint32_t lvfix_pw[6];
+static void pw_sed(uint32_t *regs)
+{
+    if (regs[0] != 0x18u || regs[2] != 0x329ACu || regs[3] != 0x40000000u) return;
+    const uint32_t wq = &crop_pw_wq ? (uint32_t)crop_pw_wq : 0u;
+    if (!wq || wq == 0x3A7u) return;
+    lvfix_pw[0]++;
+    const volatile uint32_t *d = (const volatile uint32_t *)0x329ACu;
+    const uint32_t W = 4u * (wq + 1u);
+    lvfix_pw[4] = W; lvfix_pw[5] = d[6];
+    if (!pw_tab || W > PW_NMAX || (W & 7u) || d[6] != 0x750u || d[9] != 3u) { lvfix_pw[3]++; return; }   /* native x5 H descriptor only */
+    const uint32_t sa = regs[1] & ~0x40000000u;
+    volatile const uint16_t *src = (volatile const uint16_t *)(sa | 0x40000000u);
+    const uint32_t sig = src[2] * 31u + src[100] * 17u + src[517] * 13u + src[1034] * 7u + src[1301] * 5u + src[1700] * 3u + src[2002] * 11u + src[3700];
+    uint32_t k = (pw_src[0] == sa) ? 0u : (pw_src[1] == sa) ? 1u : 2u;
+    if (k == 2u) { k = pw_rr; pw_rr ^= 1u; pw_src[k] = sa; pw_sig[k] = ~sig; }
+    volatile uint16_t *w = (volatile uint16_t *)((uint32_t)(pw_tab + k * PW_NMAX) | 0x40000000u);
+    if (pw_sig[k] != sig || pw_wn[k] != W) {   /* new content / width => Flat of this table (median per column parity of 3744) */
+        uint32_t med[2];
+        for (uint32_t ph = 0; ph < 2u; ph++) { for (uint32_t i = 0; i < HF_N5 / 2u; i++) hf_tmp[i] = src[2u * i + ph]; hf_sort(hf_tmp, HF_N5 / 2u); med[ph] = hf_tmp[HF_N5 / 4u]; }
+        for (uint32_t i = 0; i < W; i++) w[i] = (uint16_t)med[i & 1u];
+        pw_sig[k] = sig; pw_wn[k] = W; lvfix_pw[2]++;
+    }
+    for (int i = 0; i < 11; i++) pw_desc[i] = d[i];
+    pw_desc[6] = W / 2u;   /* xb: W/4 u16 per row, 4 rows (xn 3) = W u16 */
+    regs[1] = ((uint32_t)(pw_tab + k * PW_NMAX)) | 0x40000000u; regs[2] = (uint32_t)pw_desc; lvfix_pw[1]++;
+}
 static int lvfix_hflat_sub(void) { return (int)(hf_sub + hf5_sub); }   /* number of substitutions (lvtest, tel), x1 + x5 */
 static void hflat_sed(uint32_t *regs)
 {
@@ -10936,7 +10978,7 @@ static void hflat_sed(uint32_t *regs)
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_c8v_st[15] = hf5_sub; } else hf_sub++;
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); c8v_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; pw_sed(regs); hflat_sed(regs); a1h_sed(regs); c8v_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
@@ -10971,6 +11013,9 @@ static void fh_alloc(void)   /* F-H buffers at init (like the kit's diag pool): 
     {   void *m = malloc(HF_SL * HF_N * 2u + 64u);
         if (m && !mem1_low((uint32_t)m)) { free(m); m = 0; }
         hf_mem = m; hf_buf = m ? (uint16_t *)(((uint32_t)m + 63u) & ~63u) : 0; }
+    {   void *m = malloc(2u * PW_NMAX * 2u + 64u);   /* PW (FX936, test): own H tables of the coherent prepro width */
+        if (m && !mem1_low((uint32_t)m)) { free(m); m = 0; }
+        pw_mem = m; pw_tab = m ? (uint16_t *)(((uint32_t)m + 63u) & ~63u) : 0; }
     for (int k = 0; k < 2; k++) {
         void *m = malloc(FH_WORDS * 4u + 64u);
         if (m && !mem1_low((uint32_t)m)) { free(m); m = 0; }
