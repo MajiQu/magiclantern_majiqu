@@ -7585,19 +7585,21 @@ static void bs_draw(uint32_t now)
  * y 240, x 360 at y 40 / 440). */
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
-/* Special thanks: block 1 = people who worked on the 5D3 (git + Mercurial ML archive + forum), block 2 = other ML developers (git, CREDITS.txt).
- * Layout checked against the RBF font widths and the watchdog check points - recheck when the text changes. */
+/* Special thanks: block 1 = people who worked on the 5D3 (git + Mercurial ML archive + forum, 5D3 projects), ordered by how much they did for
+ * the 5D3 (5D3 commits / platform 5D3 / crop_rec / raw.c, our base branches first, MLV App tools last); block 2 = other ML developers (git, CREDITS.txt).
+ * Ozcan Celik (Crop Mor3): the idea of a bit-depth-tuned LJ92 Huffman table (Smaller files; table and algorithm are our own) - ranked like the
+ * 5D3 contributors with a single feature-sized share. Layout checked against the RBF font widths and the watchdog check points - recheck when the text changes. */
 #define IS " \x87 "   /* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
 static const char *const intro_names1[] = { "a1ex" IS "g3gg0" IS "Danne" IS "Arnaud Sintes" IS "Bilal Fakhouri",
-                                            "Ilia3101" IS "names_are_hard" IS "Daniel Fort" IS "Giovanni Condello",
-                                            "Kajetan Krykwinski" IS "Coutts" IS "Audionut" IS "masc",
-                                            "bouncyball" IS "Chris Miller" IS "David Milligan",
-                                            "Pawel Pluciennik" IS "Antony Pavlov" IS "Erwin Houtsma" };
+                                            "names_are_hard" IS "Giovanni Condello" IS "Daniel Fort",
+                                            "David Milligan" IS "Antony Pavlov" IS "Chris Miller" IS "Pawel Pluciennik",
+                                            "Kajetan Krykwinski" IS "Ozcan Celik" IS "Erwin Houtsma" IS "Coutts",
+                                            "Audionut" IS "Ilia3101" IS "bouncyball" IS "masc" };
 static const char *const intro_names2[] = { "Trammell Hudson" IS "scrax" IS "Takashi Miyake" IS "Pravdomil Toman" IS "Marsu42",
                                             "Mathew Kelly" IS "Albert Shih" IS "coon" IS "jplxpto" IS "Edgar Scholz" IS "Pelican" IS "Gr3g01",
                                             "1%" IS "nikfreak" IS "tecgen" IS "Arm.Indy" IS "Zsolt Sz. Sztupak" IS "Maqs" IS "Rafael Brune",
                                             "Jarno Paananen" IS "Vinicius Atique" IS "GregoryO" IS "Nicholas Sherlock",
-                                            "ArcziPL" IS "Alessandro Profiti" IS "Andreas Kotes" IS "Ozcan Celik" };   /* Ozcan Celik (Crop Mor3): LJ92 Huffman table idea (Smaller files), last place of block 2 */
+                                            "ArcziPL" IS "Alessandro Profiti" IS "Andreas Kotes" };
 /* Full names (user 05.12. evening) only where the person signed commits with it (git / Mercurial ML archive): Arnaud Sintes, Bilal Fakhouri,
  * Daniel Fort, Giovanni Condello, Kajetan Krykwinski (his ASCII form), Takashi Miyake, Pravdomil Toman, Zsolt Sz. Sztupak, Edgar Scholz;
  * everyone else signs with the nickname. names_are_hard only (git author stephen-e until 2025 from the same GitHub account reticulatedpines; the newer

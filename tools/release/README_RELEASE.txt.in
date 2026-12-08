@@ -35,7 +35,6 @@ KNOWN LIMITATIONS
  - The Canon movie mode has to be set by hand (see INSTALL 3).
  - 3x3 high frame rate in 1080p is 39 fps (38.977), not 40.
  - 5.8K 3:2 and 5.7K 1.53: low frame rates, recording to the CF card only; Canon preview on an HDMI monitor.
-   5.7K 1.53: while recording the preview can show a coloured area below the image.
    12 / 10 / 8-bit lossless records 14-bit in these two modes.
  - 1x3 preview shows 97-100 % of the recorded height, 3x3 45-59.94 fps the top 80-94 % (help of Crop mood > Preview tells the value).
  - Recording length is limited by card write speed; the Full preview while recording, an HDMI monitor and
@@ -46,8 +45,12 @@ KNOWN LIMITATIONS
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
- - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s before the "Loading live view" cover;
-   the cover then takes about 3-5 s (5.8K / 5.7K 1.53 up to about 8 s).
+ - Clip names count up within the clock hour (M<day>-<hour><00..99>.MLV). When the names of that hour run out
+   (about 100 clips in one hour, or 50 clips between 19:50 and 19:59), every further clip in that hour
+   overwrites the clip ending in 99 without a warning.
+ - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes
+   while Canon switches to movie mode, then the "Loading live view" cover follows;
+   the cover then takes about 3-5 s (5.8K / 5.7K 1.53 up to about 8 s). In 1x3 a short flicker can show under the cover.
  - Rarely, switching to photo mode right after power-on ended in Err 80 (remove the battery after the card LED is off);
    wait a few seconds after power-on before switching to photo mode.
  - Power-on in photo mode: the intro screen may overlap Canon's sensor cleaning screen.
