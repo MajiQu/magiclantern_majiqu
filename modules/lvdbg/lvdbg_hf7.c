@@ -1,5 +1,5 @@
 /* lvdbg_hf7.c — HF7P0: PASIVNI recon pro HFR L2 (25.11.2026; jen debug kit lvdbg — produkt beze zmeny, zadna paka, zadny hak).
- * Zadani: memory research_2026_11_25_hfr_l2/SYNTEZA.md §5 P0 — PRED armovanim L2 (develop 720p na vsechny radky zaznamu) zmerit v Canon 720p
+ * PRED armovanim L2 (develop 720p na vsechny radky zaznamu) zmerit v Canon 720p
  * (nativ + 3x3 720p presety 45 / 48 / 50 / 59.94 v T2 casti 24) a pro srovnani v 1080p:
  *   (a) zivy slot SSDEV: objekt *(0x26408) + 0xC ⇒ data + 8 (stejna cesta jako lvfix ssd_handle fallback): word0, +0x13C, +0x144, +0x150, +0x164,
  *       +0x178, +0x188, pyramida L0 +0x40; shoda 124 slov s ROM k1 0xFF93FAA0 (1080p) a k2 0xFF93FC90 (720p) [R overeno 25.11.: k2 w0 2, 144/164 720, 188 650],

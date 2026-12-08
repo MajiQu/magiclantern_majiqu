@@ -1,4 +1,4 @@
-/* lvdbg_lvfix.c — diagnostika lvfix PRESUNUTA do debug kitu (UK8, 11.11.2026; nastroj /ml_5d/uklid_C/kitgen.py).
+/* lvdbg_lvfix.c — diagnostika lvfix PRESUNUTA do debug kitu (UK8, 11.11.2026; nastroj kitgen.py).
  * Kod je doslova z lvfix (stejne formatovaci retezce a podminky spusteni); stav lvfix cte pres tabulku lvfix_dst
  * (jmena = makra v lvfix_dst_kit.h). Bez kitu nic z toho v prod neexistuje. Zapis na kartu jen pres brany lvfix (fio_ok).
  * LVFIX_BUILD = git describe tehoz stromu (Makefile lvdbg; lvdbg a lvfix z jednoho commitu — kontrola hash tabulky pri attach). */
@@ -14,7 +14,7 @@
  * Ted jeden blok lvdbg_ks: kazda funkce v nem ma svuj ramec (struct = jeji buffery vedle sebe), ramce funkci se prekryvaji (union).
  * Funkce volane z funkce s bufferem (tm_text / r4_text z rl_write, o4_log z a1a_log_stop, be_dump z bf_bootend, rc70_log z dg1_log)
  * maji ramec v oblasti `sub` za oblasti `top` ⇒ volajici a volany se neprekryvaji.
- * PODMINKY (overeno 02.12. grafem volani lvfix + kitu, memory research_2026_12_02_uklid_blob/LVDBG.md):
+ * PODMINKY (overeno 02.12. grafem volani lvfix + kitu):
  *   1. funkce bezi JEN v rl_task (udalosti hooks.ev / hooks.log emitovane jen z rl_task, kit_tick) — ne z haku, ctl_task, lvplay, compress_task;
  *   2. buffer se v kazdem volani nejdriv zapise od zacatku (snprintf / n = 0) a precte jen v tomtez volani (zadny stav mezi volanimi);
  *   3. funkce v `top` nevola jinou funkci s bufferem v `top` (jen do `sub`), funkce v `sub` nevolaji zadnou funkci s bufferem.
@@ -81,7 +81,7 @@ static void __attribute__((used)) ks_syms(void) { KS_TOP(KS_SETS) KS_SUB(KS_SETS
 #endif
 KS_TOP(KS_EXTS) KS_SUB(KS_EXTS)
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
-/* AB1b (31.10., Ghidra agent research_2026_10_31_slow_session): cisty POMOCNY CTENI Canon RAM (zadny hook, zadny zapis), akumulace mezi vzorky AB1 (~10Ã/s, rl_task):
+/* AB1b (31.10.): cisty POMOCNY CTENI Canon RAM (zadny hook, zadny zapis), akumulace mezi vzorky AB1 (~10Ã/s, rl_task):
  * K1 = popcount(ctx+0x2C) = historie preskoku alokace sady v FF16C1F4 [R] (dobry <= 1, mirny 1â6, AABB ~16, AAAA 28â32); K2 = ctx+0x38/+0x3C/+0x30;
  * K3 = delta MEM(S+0xCC)/s, S = MEM(0x25E50) (dobry ~24/s, AABB ~12/s, AAAA ~0â3/s); K4 = MEM(MEM(0x25EC0+0x40)+8) (DOF preview; ocekavano 0) + delta MEM(0x25EF4)/s (VD ~24/s).
  * ctx z tabulky 0x5670C (evf_ctx_find). Ukazatele se pred ctenim overuji (rozsah 0x1000..0x1FFFFFFF, zarovnani) â cteni CPU-zapsane RAM beznym MEM (ne necache alias: dirty radky). */
@@ -93,7 +93,7 @@ static int16_t hf2_r[HF2_RN][7]; static uint32_t hf2_rt[HF2_RN], hf2_rn = 0;   /
 static void hf2_ring_k(uint32_t now);   /* definice nize (presunuto z lvfix) */
 /* ═══ API PRO lvplay (prehravac MLV, samostatny modul od 05.10.) — lvfix_api.h ═══════════════════════════════════════════
  * Prehravac ridi sezeni pres tyto funkce; lvfix o nem vi jen pres ps (stav) a cl (tick, release, log). */
-/* AB1 (31.10.2026) — RECON „pomaleho Canon sezeni“ (typ B, research_2026_10_24_aabb): PASIVNI, 0 paka, jen za debug kitem (lvdbg). Canon STOP→START je v nekterych bootech o 0,15–0,35 ms
+/* AB1 (31.10.2026) — RECON „pomaleho Canon sezeni“ (typ B): PASIVNI, 0 paka, jen za debug kitem (lvdbg). Canon STOP→START je v nekterych bootech o 0,15–0,35 ms
  * pomalejsi (DMA beze zmeny), pricina neznama (H1 ISR, H2 uklohy/cache, H3 rozlozeni kodu v cache, H4 pamet). Kazdy vzorek (rl_task, mimo REC/menu/prehravac, po >= 6 s nepretrzitem LV,
  * 15 s mezi vzorky, max 40/boot) zmeri: CPU smycku s cli (cista rychlost) a bez cli (+ISR = H1), cteni cached 4 kB (H2/H3), nekesovane (H4), 300 volani funkce modulu (H3) — 7 pokusu,
  * min/med/max us; k tomu z poslednich plne zaznamenanych vterin LV: pyramida/s, okno max, sw, full, fz, teplotu. Jednou otisk: adresy kodu/dat modulu (H3: ruzne mezi boty?), pamet.
@@ -136,7 +136,7 @@ static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { retu
  * kazdeho slova vystupu proti mape nejblizsiho souseda. Vzory: 2 → 5 (3.3K, W 3264 / P 6528, ch 4 = 2 periody) a 4 → 9 (3.5K, 3584 / 7168, ch 4). FX517/518 [M]: prenosy
  * s opakovanym ctenim i zapornym offsetem OK. 1× za zapnuti, rl_task (m0_tick): HDMI, LV bezi mimo REC/prehravac/menu, hned po startu LV; po vypinaci nic (pravidlo 1).
  * Hotovy test za bezicim rezimem zoom neozbroji hned (hold v x5_te2_tick) — az pri dalsi zmene sady / zaznamu. Bez fio_malloc / zamku ⇒ zok 3 (X5HC).
- * PH5 (07.11., memory research_2026_11_07_player_hdmi/PREHRAVAC.md): 3. vzor 2 → 5 na ML kanalech 0x19 → 0x11 pod edmac_memcpy_res_lock = presne cesta kopie za prehravani 1x1
+ * PH5 (07.11.): 3. vzor 2 → 5 na ML kanalech 0x19 → 0x11 pod edmac_memcpy_res_lock = presne cesta kopie za prehravani 1x1
  * (pa_cpml, x5cp_task pml) — vzory s opakovanym ctenim / zapornym off1 na techto kanalech dosud nikdy nebezely [K]. Vysledek jen x5z_zml (zok = vlastni kanaly beze zmeny).
  * Ne v sezeni prehravace (ps.on): dekoder drzi WR 0x21 = R5_WCH (FX273 [K]). */
 static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) */
@@ -156,14 +156,14 @@ extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set,
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
 extern volatile int crop_czw_ina __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
 static uint32_t fx297_nlog = 0, e2f_epl = 0, e2f_fire = 0, e2f_th = 0, e2f_done = 0;
-/* ═══ OG0 (29.10.2026, dev/og — memory research_2026_10_29_open_gate/SYNTEZA.md) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
+/* ═══ OG0 (29.10.2026, dev/og) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
  * 6804 0x0F5C02FE, 7,40 fps, RAW 5936×3930) a „anamorphic fullres“ (13, 0x0EEE011B, 15,00 fps, RAW 2080×3820) — v archivu logu 0 mereni.
  * Meri: fps (jadro, stin casovacu), geometrii (shamem stin), RAW buffer ML (raw_info: adresa, rozmery, roztec; > 13,5 MB ⇒ raw.c fio_malloc SRM 0x2727000),
  * ch4 (bezi, ukazatel, 04410, xb/yb), PODIL casu, kdy ch4 bezi (1 vzorek/tik 1..5 s; predikce 96 % / 92 %), RYCHLOST zapisu ch4 (ukazatel +0x08 pred/po ~1 ms
  * cekani, max 8×; predikce 314 800 / 226 900 B/ms = roztec / doba radku) a zivost RAW (hash 64 slov po 4 s). NIC NEZAPISUJE do HW ani RAM (cteni EDMAC ch4
  * C0F044xx = mimo zamcene bloky; stin shamem). Hradlo: LV ds 1, cpi 12/13, ne REC, ne ML menu, ne po vypinaci; 1 s klid, 1..5 s vzorky ⇒ 2 radky „OG0“
  * do BOOTFIX (fio_ok); max 2 zaznamy na rezim za zapnuti. */
-/* ═══ ZB1 (FX673, user FX671: v 1x3 5.7K pri zoomu ~1 s „velke pruhledne ML listy nahore a dole“, mozna i jinde) — PASIVNI recon, jen s debug kitem.
+/* ═══ ZB1 (FX673, FX671: v 1x3 5.7K pri zoomu ~1 s „velke pruhledne ML listy nahore a dole“, mozna i jinde) — PASIVNI recon, jen s debug kitem.
  * Kandidati [K]: (a) vychozi movie cropmarks jadra (Outside frame Dim = index 3 COLOR_TRANSPARENT_BLACK, v zrcadle bvram priznak 0x80; GD1 [M] cm 4 = Dim) se starym
  * obdelnikem 1x3 z lvfix_gd_rect, dokud mlv_lite refresh_cropmarks neprepocita (v x5 s RAW is_zoom_mode_so_no_zebras = 0 ⇒ cropmarks se kresli i v zoomu);
  * (b) ML info listy (lens.c should_draw_bottom_bar = 1, kdyz je Canon brana zavrena). Po kazde zmene lv_dispsize (LV, mimo REC / menu) 25 vzorku po 100 ms:
@@ -172,7 +172,7 @@ static uint32_t fx297_nlog = 0, e2f_epl = 0, e2f_fire = 0, e2f_th = 0, e2f_done 
 #define ZB1_N 25u
 static uint32_t zb1_ds = 0, zb1_from = 0, zb1_to = 0, zb1_k = 0, zb1_act = 0, zb1_lines = 0, zb1_edges = 0, zb1_s[ZB1_N][2];
 static int zb1_y1 = -1, zb1_y2 = -1;
-/* ═══ X0 (29.10.2026, memory research_2026_10_29_uhd/IMPLEMENTACE.md; research_2026_10_17_4k §4) — PASIVNI recon sirsiho / vyssiho CENTER_Z (crop_rec crop_czw 1 UHD / 2 4K / 3 3K vys.) ═══
+/* ═══ X0 (29.10.2026) — PASIVNI recon sirsiho / vyssiho CENTER_Z (crop_rec crop_czw 1 UHD / 2 4K / 3 3K vys.) ═══
  * Otazka: dava senzor v x5 platna data za sl. 3744 (UHD W 4000, 4K W 4256) a za r. 1896 (3K vys. 1980 r.)? Nikdo sirsi x5 nez 3744 nezkousel.
  * Sonda cte Canon RAW (MEM 0x25F1C+0x34, necache alias) 2× na tez adrese: baseline 3 s a vzorek 28 s po startu varianty (zivost ≥ 25 s): stredni uroven pasem po 64 sl.
  * na 4 radcich (15/40/65/90 % vysky, sude r.) a pasem po 32 r. ve 3 svislych pruzich po 64 px (L sl. 160, stred, P = W − 96). + geometrie, fps (CZ8 STOP x5), ch4 pri STOP,
@@ -199,14 +199,14 @@ extern int fps_get_current_x1000();   /* jadro (fps.h): fps ze stinu casovacu A/
  * Cisty merici kod (zadny zasah do chovani): pre() v compress_task pred TTL snimne posledni STOP + citac STOPu, post() po kompresi zapise
  * tabulku [dalsi STOP behem TTL][chyba], histogramy startu (TTL − posl. STOP) a delky TTL po 2 ms a prvnich 8 chyb. Jen 1x3 (ne ES2 / r5_keep). */
 static volatile uint32_t tm_s0 = 0, tm_t0 = 0, tm_n0 = 0, tm_ok = 0, tm_tab[2][2], tm_hs[24], tm_hd[24], tm_ev[8][6], tm_evn = 0, tm_all = 0;
-/* FX171 F10 (memory research_2026_10_15_x10_pink/SYNTEZA.md): kontrola okna IN-A v x10 presetu „3.3K full“ — 1 radek BOOTFIX za x10 sezeni po 2 s klidu:
+/* FX171 F10: kontrola okna IN-A v x10 presetu „3.3K full“ — 1 radek BOOTFIX za x10 sezeni po 2 s klidu:
  * stin 383D4/DC (readback zapisu crop_rec) + citace haku za okno (wn10 = haky s potlacenou sadou, edo = vsechny haky 33K; predikce wn10 == edo > 0). Jen cteni. */
 static uint32_t f10_t = 0, f10_done = 0, f10_n = 0, f10_w0 = 0, f10_e0 = 0;
 static const uint32_t hw_heads[8] = { 0x4AE00000u, 0x4D600000u, 0x50000000u, 0x52800000u, 0x56000000u, 0x58800000u, 0x5B000000u, 0x5D800000u };
 static uint8_t hw_ok[8];
 /* X5T16: osa 1-shot HNED do vlastniho souboru (M0 az za 3 s — kdyby LV mezitim zamrzlo, aspon tohle) */
 static volatile uint32_t x5d_fw = 0;
-/* ═══ CZ0 (16.10.2026, fork 3.5K — memory research_2026_10_16_35k_nahled/SYNTEZA.md) — PASIVNI recon 3.5K (crop_rec CENTER_Z = crop_preset_index 5) pro PRESNY plny nahled ═══
+/* ═══ CZ0 (16.10.2026, fork 3.5K) — PASIVNI recon 3.5K (crop_rec CENTER_Z = crop_preset_index 5) pro PRESNY plny nahled ═══
  * Co a1 (RAW z RAM → HW cesta, G8 / O4) v CENTER_Z potrebuje a nikdy nebylo zmereno: RAW buffer Canonu (MEM 0x25F1C+0x34: adresa, raw_info rozmery/rozteč, kolize s DEVA/DEVB/
  * A1T_BLK/pyramidou FIRE pool A/fs0 mlv_lite), ch4 (xb/yb, adresa, bezi), HIV 26808/26810, pady IN-A 38080..94 + 3801C, STOP list x5 (x5r_ptr 0x32958), okno 383D4/DC,
  * develop/LCD registry, zaznam mlv_lite (FX193 export) a ZIVOST oblasti (hash 64 vzorku pres necache alias, 2 vzorky po 1 s: zmena = nekdo tam zapisuje).
@@ -214,14 +214,14 @@ static volatile uint32_t x5d_fw = 0;
  * 3 s klidu (1. vzorek) + 1 s (2. vzorek) ⇒ 3 radky „CZ0“; max 2 sezeni za zapnuti. Predikce cisel v README buildu, ktery CZ0 nese. */
 static uint32_t cz0_t = 0, cz0_st = 0, cz0_n = 0, cz0_h[2][7];
 static uint32_t og0_t = 0, og0_st = 0, og0_n[2] = { 0, 0 }, og0_s = 0, og0_r = 0, og0_h0 = 0, og0_bw = 0, og0_bwn = 0, og0_bwmn = 0, og0_bwmx = 0, og0_f0 = 0;
-/* ═══ CZ5 (17.10., user FX205: „delalo to vsude … barva preskakuje, chvili sum, pak ruzova, zelena, cely blika“; CZRAW1799_1 = sum vsude krome
+/* ═══ CZ5 (17.10., FX205; CZRAW1799_1 = sum vsude krome
  * prepaleneho okna = 14b RAW posunuty o ne-nasobek 14 B [jako FX150R 3.3K]) — PASIVNI vzorkovac sumu RAW 10×/s: 32 px RAW r. 900 od sl. 1400 (56 B, necache),
  * metrika m = Σ|p − p+2| / 30 (cisty obraz ~10–300, posun/smeti ~3000–5500). Klic stavu = rezim (cpi) × sada × a1 × menu; 1 radek BOOTFIX na klic po 64 vzorcich
  * (max 12 / zapnuti): retezec C/N (RAW Canonu) a c/n (fs0 = RAW2, kdyz aktivni) + min..max + ch4 pri STOP (16 snimku a1) + cile slurpu ML. Nic nezapisuje do HW/RAM. */
 static uint32_t cz5_key = 0xFFFFFFFFu, cz5_i = 0, cz5_nl = 0, cz5_mn = 0, cz5_mx = 0, cz5_done[12], cz5_nd = 0;
 static char cz5_s1[68], cz5_s2[68];
-/* MOD47: user 27.09. vyslovne chce tlacitko ⇒ JEDNORAZOVY zapis citacu na klik (mimo REC).
- * Vyjimka z [[feedback_zadne_logy_na_kartu]]: zadny prubezny log, zadny zapis pri vypinani. */
+/* MOD47: 27.09. vyslovne chce tlacitko ⇒ JEDNORAZOVY zapis citacu na klik (mimo REC).
+ * Vyjimka z pravidla „zadne logy na kartu“: zadny prubezny log, zadny zapis pri vypinani. */
 static int zap_last = -1;
 static char m0_sfx[4] = "";
 static int m0_nseen;
@@ -276,7 +276,7 @@ static const m0_reg_t m0_regs[] = {
     /* X5L1c (NOC_L1_SYNTEZA §6): ctecka urovne 0 — orez (pad − okraj 14) >> 1 (3279 0x00020002, 3285 0x7FFD7FFD, 3287 0), radek, sirka, roztec */
     { 0xC0F3AC04u, 0, "3AC04 L0A orez" }, { 0xC0F3AC38u, 0, "3AC38 L0B orez" }, { 0xC0F3ABE0u, 0, "3ABE0 L0 radek" }, { 0xC0F3ABFCu, 0, "3ABFC L0 sirka" },
     { 0xC0F3ABECu, 0, "3ABEC L0 roztec" },
-    /* X5L1d (research_2026_10_12_L1_uroven/SYNTEZA §2): tabulky develop od ARM kazdy job (FF34310C) — predikce ze statickych ROM tabulek, stejne 3279 i 3287 */
+    /* X5L1d: tabulky develop od ARM kazdy job (FF34310C) — predikce ze statickych ROM tabulek, stejne 3279 i 3287 */
     { 0xC0F2C044u, 0, "2C044 0x31C b20/16" }, { 0xC0F2C058u, 0, "2C058 Postpro" }, { 0xC0F2C05Cu, 0, "2C05C Postpro" }, { 0xC0F2C060u, 0, "2C060 Postpro" },
     { 0xC0F2C064u, 0, "2C064 Postpro" }, { 0xC0F2C068u, 0, "2C068 Postpro" }, { 0xC0F2C06Cu, 0, "2C06C Postpro" }, { 0xC0F2C070u, 0, "2C070 Postpro" },
     { 0xC0F2C074u, 0, "2C074 Postpro" }, { 0xC0F2C078u, 0, "2C078 Postpro" }, { 0xC0F2C07Cu, 0, "2C07C Postpro" }, { 0xC0F2C080u, 0, "2C080 Postpro" },
@@ -310,7 +310,7 @@ static const m0_pred_t m0_pred[] = {
     { 0x03DE011Bu, "3x3 50p (R10)", { { 0xC0F06014u, 0x4AFu }, { 0xC0F0713Cu, 0x3DEu }, { 0xC0F07150u, 0x3D2u }, { 0xC0F04410u, 0x03DB0E38u }, M0_720, { 0, 0 } } },
     { 0x0438011Bu, "3x3 48p (R10)", { { 0xC0F06014u, 0x4E1u }, { 0xC0F0713Cu, 0x421u }, { 0xC0F07150u, 0x3DBu }, { 0xC0F04410u, 0x04350E38u }, M0_720, { 0, 0 } } },
     { 0x0456011Bu, "3x3 45p (R10)", { { 0xC0F06014u, 0x531u }, { 0xC0F0713Cu, 0x440u }, { 0xC0F07150u, 0x3CFu }, { 0xC0F04410u, 0x04530E38u }, M0_720, { 0, 0 } } },
-    /* OG0 (29.10., memory research_2026_10_29_open_gate/SYNTEZA.md): open gate = crop_rec Full-res LV, anam. fullres — downstream = nativ 1080p (crop_rec ho nemeni) [K];
+    /* OG0 (29.10.): open gate = crop_rec Full-res LV, anam. fullres — downstream = nativ 1080p (crop_rec ho nemeni) [K];
      * 713C/7150 = Canon nativ (0x55E/0x527 [M M0 r1c]) + YRES_DELTA 2612 (fullres; reg_override_HEAD34); anam. jen 713C 0xEEE (reg_override_bits HEAD4 nesaha);
      * 04410 (ch4 yb|xb) M0 cte MEM ⇒ vzdy 0 [M] ⇒ tady ne; predikce 0x0F592894 / 0x0EEB0E38 hlasi OG0 (shamem, jako jadro edmac_get_length) */
     { 0x0F5C02FEu, "open gate Full-res LV (OG0)", { { 0xC0F06800u, 0x00010018u }, { 0xC0F06008u, 0x03170317u }, { 0xC0F06014u, 0xFFEu }, { 0xC0F0713Cu, 0xF92u },
@@ -340,7 +340,7 @@ static int m0_nseen = 0;
 static uint32_t m0_cur = 0, m0_since = 0;
 static uint32_t x5o_h[2][16];
 static volatile uint32_t x5o_n = 0;
-/* HFRR (29.10.2026, memory research_2026_10_29_hfrb/IMPLEMENTACE.md): PASIVNI recon pro 3x3 HFR v Canon 1080p (krok 2) — zadny zapis do HW ani RAM Canonu.
+/* HFRR (29.10.2026): PASIVNI recon pro 3x3 HFR v Canon 1080p (krok 2) — zadny zapis do HW ani RAM Canonu.
  * (a) M0 zaznam 3x3 x1 (6804 0x0528011B, ds 1) ma klic i soubor podle timer B ⇒ 23.976 / 25 / 40 (Frame rate FPS1) kazdy zvlast: M0_0528011B_B<6014>.TXT;
  * (b) slot SSDEV (develop deskriptor 0x1F0) zachyceny pri initu LV ve 3x3 x1 (crop_preset 0 nebo 14) + rozdil proti ROM k1 0xFF93FAA0 =
  *     premisa emulace cmd2 (analysis_hfrb/emu_x1_hfr.py: k1 nativ = M0 bitove, DEV 754–1082 bez assertu). Jen s debug kitem (Mode recorder M0), po vypinaci nic. */
@@ -350,7 +350,7 @@ static inline int m0_tb(uint32_t r6) { return hfrr_x1(r6) || (lv_dispsize == 1 &
 static volatile int32_t lat_smax = 0;   /* UK8: z rozdelene deklarace lvfix */
 static uint32_t e7_t0 = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t dg_logged = 0;   /* UK8: z rozdelene deklarace lvfix */
-/* DIS1 (crop_rec, memory research_2026_10_16_dualiso_kompat): dual ISO — volby + citace jen pro log (cteni) */
+/* DIS1 (crop_rec): dual ISO — volby + citace jen pro log (cteni) */
 #define DIS_RD(x) (&(x) ? (int)(x) : -1)
 extern volatile int __attribute__((weak)) crop_cz_cut;   /* CZ11/CZ12: crop_rec — radku cteni senzoru mene ve 3.5K (vsechny Preview; jen log) */
 extern volatile int crop_p25_sub __attribute__((weak));
@@ -444,7 +444,7 @@ static uint32_t sio0[12], sio1[12], sio_ok = 0;
 #define FR_N 420
 static uint32_t fr_t[FR_N], fr_f[FR_N], fr_sz[FR_N];
 static uint32_t fr_us[FR_N], fr_st[FR_N], fr_hk[FR_N], fr_cn[FR_N];   /* MOD61: nase hooky v okne, Canon cast (START - konec naseho cekani) */   /* MOD60: cas STOP listu (us) a nasledujiciho START listu */
-/* TTL5 (17.11., memory project_5_8K_REC_SRM_blok_ztracen_2026_11_17 — 5.8K 6 fps REC: komprese se nahodne zasekne [M FX660 jp_size stoji 7 STOPu]):
+/* TTL5 (17.11. — 5.8K 6 fps REC: komprese se nahodne zasekne [M FX660 jp_size stoji 7 STOPu]):
  * v klipu OG3 (5.8K / 5.7K 1.53) u KAZDEHO STOP listu snimek stavu komprese do kruhu poslednich TT_N STOPu — jen cteni RAM mlv_lite/lossless (zadne MMIO,
  * zadne cekani). Casy: tc0 = mlvl_ttl[1] (pred lossless), seg0 = po TTL_Prepare (zamek), seg1 = pred TTL_Start, cbr = HW konec (CBR), seg3 = probuzeni,
  * end = mlvl_ttl[2]. Rozlisi H1 HW visi pres STOP (bezi bez CBR ~1 s ⇒ -2), H2 zamek v TTL_Prepare, H3 compress_task nema praci, H4 pomala HW (> 166 ms).
@@ -465,7 +465,7 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
     w[7] = hs ? lossless_seg[3] : 0u;
     w[8] = ((&mlvl_tc[0] != 0) ? ((mlvl_tc[14] > 255u ? 255u : mlvl_tc[14]) << 24) : 0u) | (hs ? (((lossless_seg[5] & 1u) << 23) | (lossless_seg[6] & 0x7FFFFFu)) : 0u);
 }
-/* R40F (FX707, 20.11.2026, memory research_2026_11_20_40p_faze/SYNTEZA.md): PASIVNI sonda faze ½ (3x3 40p) — jen cteni RAM ve stavajicich tapech STOP / START
+/* R40F (FX707, 20.11.2026): PASIVNI sonda faze ½ (3x3 40p) — jen cteni RAM ve stavajicich tapech STOP / START
  * (zadny novy hak, zadny zapis do HW, zadne MMIO): cas VD Canonu MEM(0x46008) = C0242014 & 0xFFFFF pri kazdem VD (ExactData 0x458F8 + 0x710, FF169470 [R 01.11.],
  * tataz domena jako get_us_clock), historie preskoku obsluhy Evf MEM(ctx + 0x2C), ctx = MEM(0x33724) (bit 0 = tato obsluha preskocila AW7 [R]), slurp ML
  * (lvfix slr_n / slr_t / slr_b). Za REC po snimcich (index = STOP list fr), mimo REC kruh R4_N snimku, pri startu REC zkopirovan ⇒ LVR „R40F PRED REC“. */
@@ -474,7 +474,7 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
 static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
 static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
 #define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
-/* HE1 (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/B_rom.md §1/§3): PASIVNI sonda HeadError (jen kit = lvdbg). ISR HEADERROR FF4FA3C4 (IRQ 0x6C) po acku
+/* HE1 (FX711, 20.11.2026): PASIVNI sonda HeadError (jen kit = lvdbg). ISR HEADERROR FF4FA3C4 (IRQ 0x6C) po acku
  * typu (prymy str do C0F070E0/E8/F0/72CC/72D0) vola MEM(0x33708)(MEM(0x33724)) = NotifyHeadErrorCBR FF16AB64 (ctx+0x3C := 1 ⇒ pristi obsluha Evf bez AW7)
  * [R overeno 20.11.: r5 = 0x336F8 (literal FF4F9FD8), FF4FA648 ldr r1,[r5,#0x10]; ldrne r0,[r5,#0x2C]; blxne r1; registrace FF4FA660 pise 0x336F8+0x10 a +0x2C].
  * Zamek faze ½ za REC = HE po kazde A-obsluze (A→S 452/452 [M]); typ a cas HE nikdy nemeren ⇒ obal: v tapu START (LV, ne za REC) jen ve 3x3 39 fps (x1, radek id 1)
@@ -626,7 +626,7 @@ static const char *cs_nm[CS_NV + 14] = { "engio_calls","h3_seen","h3_sub","h4_es
     "call_sslt","call_engio","call_b4","call_edo","call_gen","call_rov","call_sed","call_ssd","call_vbuf","call_pya_gr","call_pya_aw","call_vbt","call_sel","call_vsp" };
 static int rs1_text(char *b, int n);   /* RS1 (FX349, definice u r0_rec_cbr) */
 static int p25_rec_text(char *b, int n);   /* P25 (definice za ob_tick) */
-#define LVR_MAX 1000   /* LV1K (user 19.11.: T2 All FX694 [M] LVR00..99 plne od ~33. min, klip s CHYBOU krok 277 bez LVR): LVR00..LVR99, pak LVR100..LVR999 (8.3 OK) */
+#define LVR_MAX 1000   /* LV1K (T2 All FX694 [M] LVR00..99 plne od ~33. min, klip s CHYBOU krok 277 bez LVR): LVR00..LVR99, pak LVR100..LVR999 (8.3 OK) */
 /* LVN1 (26.11., All fx745 [M]): ❌ „LVR%02d“ pro i >= 100 DryOS NEvypise 3 cifry — desitky bere z tabulky znaku: 100 ⇒ „LVR“ (NUL, bez pripony), 110–169 ⇒ a0–f9,
  * 170 „!“, 180 mezera, 190 „R“, 200 „O“, od 210 znak, ktery FAT odmitne ⇒ „Zapis logu selhal“ u KAZDEHO dalsiho klipu. ⇒ i >= 100 jen „%d“ bez sirky (LVR100.TXT = 8.3).
  * rl_dead: po 1. chybe vytvoreni / zapisu LVR uz do restartu nic (pravidlo 3: po chybe zapisu stop). */
@@ -2037,7 +2037,7 @@ static void __attribute__((noinline)) p25_tick(uint32_t now)
     FIO_WriteFile(f, bk, (size_t)n); FIO_CloseFile(f);
 }
 #undef bk
-/* 13X (03.11.2026): PASIVNI kontrola orezu nahledu 1x3 (memory research_2026_11_03_13x/13X_IMPLEMENTACE.md) — 1 radek BOOTFIX za LV sezeni a geometrii te2
+/* 13X (03.11.2026): PASIVNI kontrola orezu nahledu 1x3 — 1 radek BOOTFIX za LV sezeni a geometrii te2
  * (i 2.46 / 16:9 = zakladna pro srovnani), 3 s po ustaleni, mimo REC / menu / prehravac, strop 16 za start. Zadny zapis do HW, jen rl_task (ne hak); zapis jen pres fio_ok
  * (pravidlo 2). PREDIKCE z te2 radku: 11930 = y0 << 16 | x0, 11934 = (y0 + h − 1) << 16 | (x0 + w − 1), 110C0 0x15 [E emu_lcd_13x.py].
  * RC13 (03.11.): ❌ noha „radku LCD = 04010 hi + 1“ — [M] FX484 04010 = 0x04370F00 ve VSECH rezimech (i nezmenene 2.46) ⇒ neni vystup LCD;
@@ -2095,7 +2095,7 @@ static void gd1_tick(uint32_t now)   /* rl_task (a1_ticks): vzorky 10×/s, 1 rad
     lt = now | 1u;
     int yn = -1, yp = -1, yi = -1, yt[4] = { -1, -1, -1, -1 };
     if (gd1_rok) { const int x = (int)gd1_lx, y = (int)gd1_ly, w = (int)gd1_lw, h = (int)gd1_lh; yn = gd1_yrow(y - 3, x, w); yp = gd1_yrow(y + h + 2, x, w); yi = gd1_yrow(y + h / 2, x, w);
-        /* GD5 (user 28.10.: s False color mimo REC „~2 % obrazu pod hornim black barem ruzovy prouzek“ = ARRI fialova Y 0–6?): jas prvnich radku uvnitr obdelniku */
+        /* GD5 (s False color mimo REC „~2 % obrazu pod hornim black barem ruzovy prouzek“ = ARRI fialova Y 0–6?): jas prvnich radku uvnitr obdelniku */
         yt[0] = gd1_yrow(y + 1, x, w); yt[1] = gd1_yrow(y + 4, x, w); yt[2] = gd1_yrow(y + 8, x, w); yt[3] = gd1_yrow(y + 12, x, w); }
     /* b[1000]: KS1 */
     int n = snprintf(b, sizeof(b), "t=%d GD1 %s: vzorku %d gd %d menu %d zsr %d dfe %d mz %d | hradlo dotazu %d nativ %d bity %x | mlv_lite should %d hradlem %d Framing %d rect %d kill %d frozen %d | lvfix rect dotazu %d ok %d posl %d,%d %dx%d | Y nad %d pod %d uvnitr %d horni r. +1 %d +4 %d +8 %d +12 %d | ctl smycek %d | x5_act %d ds %d lvfix_on %d | HF1 stav %d zap %d jadro %d/%d os %d,%d %dx%d cm %x | MF1 menu %d",
@@ -2200,7 +2200,7 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
     return n1 + snprintf(b + n1, (size_t)(n - n1), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
                          x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
 }
-/* KIB HG1 / KEY1 (28.10., research_2026_10_27_noc R2/R5 + project_TODO_GD_ON_histogram): pasivni zapis citacu jadra, nic nemeni.
+/* KIB HG1 / KEY1 (28.10.): pasivni zapis citacu jadra, nic nemeni.
  * HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
  * + citace raw (strop 4). KEY1: pri otevreni ML menu nove GUI udalosti z kruhu jadra, 16 na radek (strop 12 radku). Zapis jen fio_append. */
 #define b ks_kib_ov_tick_b   /* [1100] ve sdilenem scratch (KS1) */
@@ -2228,7 +2228,7 @@ static void kib_ov_tick(uint32_t now)
         if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); }
         hg_t = 0; hg_l++;
     }
-    /* F1M (R6 research_2026_10_28_vecer): 1x3 mimo REC jednou za 30 s souhrn osy ht (opakovani sady s13 = zaskuby AABB/DeadLine) + rameno F1
+    /* F1M (R6): 1x3 mimo REC jednou za 30 s souhrn osy ht (opakovani sady s13 = zaskuby AABB/DeadLine) + rameno F1
      * (crop_h1_cur, readback HEAD1) + GD/FC ⇒ srovnani F1 0/24 × GD OFF/ON v jednom sezeni (strop 40) */
     static uint32_t f1_t = 0, f1_l = 0;
     if (lv && lvfix_on && !RECORDING && f1_l < 40u && ht_n >= 30u && (!f1_t || (int32_t)(now - f1_t) >= 30000)) {
@@ -2278,7 +2278,7 @@ static void kib_ov_tick(uint32_t now)
     }
 }
 #undef b
-/* DBG OSD (08.10., user: vypisy debug na obrazovku) — z rl_task 2×/s v 1x3/nativ LV mimo menu/prehravac/uvodni obrazovku.
+/* DBG OSD (08.10., vypisy debug na obrazovku) — z rl_task 2×/s v 1x3/nativ LV mimo menu/prehravac/uvodni obrazovku.
  * Zdroj = posledni sekunda osy ht (CL8/FX36/FX37) + hlidace Shrek/latence. Jen BMP text vlevo nahore, zadny zapis na kartu. */
 static void dbg_osd_step(uint32_t now)
 {
@@ -2294,7 +2294,7 @@ static void dbg_osd_step(uint32_t now)
     if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | ch4 busy %d/%d ab %d fail %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to);
     lat_smax = 0;
 }
-/* RC70 (FX701, 19.11.2026; memory research_2026_11_19_err70_hc/SYNTEZA.md + B_rom.md §3): ERR70 617 = ch6 bezi pri Add (pauza LV po REC) bez
+/* RC70 (FX701, 19.11.2026): ERR70 617 = ch6 bezi pri Add (pauza LV po REC) bez
  * predchoziho assertu ⇒ kdo ch6 drzi: EEKO develop (FaceYuv) nebo ARM FencingMan (ConnectWriteEDmac(6, 0x12), CBR 0xFF0FD938)?
  * (1) snimek pri KAZDEM Add: dgs_snap z dg_hook lvfix (uloha RscMgr) — JEN cteni MMIO EDMAC / RAM do static, zadny zapis, FIO ani cekani;
  *     +0x30 a C0F04F10/F14 schvalne NEcteme (semantika neoverena — cteni nesmi sezrat preruseni kanalu).
@@ -2694,7 +2694,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
         snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d%s.YUV", (int)w, m0_sfx);
         if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
-        /* X5L1d L1DUMP (research_2026_10_12_L1_uroven/SYNTEZA §2): PASIVNI dump pyramidy L0 (784 r.) a L1 (392 r.) × roztec 5888 B (A + B na +0xB80) z adres
+        /* X5L1d L1DUMP: PASIVNI dump pyramidy L0 (784 r.) a L1 (392 r.) × roztec 5888 B (A + B na +0xB80) z adres
          * posledni zpravy cmd3 (x5py_adr, pred posunem L1) ⇒ offline: cerna L1 vs L0 (H1 L1 tma ≈ 2048 / H2 ≤ 64). Jen rezimy s AB (3279, 3285–3287). */
         if (de && de->ab && x5py_n) {
             uint32_t a0 = x5py_adr[0] & 0x1FFFFFFFu, a1 = x5py_adr[2] & 0x1FFFFFFFu, s0 = 784u * 5888u, s1 = 392u * 5888u;
@@ -3453,7 +3453,7 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
     const int hd = lvfix_out_lcd() != 1;
     const uint32_t key = x5t_w ^ (x5t_rec * 7u);
     if (key != dkey) { dkey = key; dph = 0; dta = 0; }
-    /* FX528 (user FX527: „u 1847 se sekl bar, ale klip jel dal“): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
+    /* FX528 (FX527): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
      * blokoval rl_task az 10 s [M FX527: radky 78,8 → 88,5 s] ⇒ OSD prehravace stalo (FX524–527 „obraz stoji“ = lista; obraz PB7/PZ7 [M] zivy) ⇒ v sezeni prehravace NE. */
     if (DBG(DBG_LOG) && x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !(*lvdbg_lvd->ps).on && !(*lvdbg_lvd->ps).ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
         && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && (*lvdbg_lvd->fio_ok)()) {
@@ -4041,7 +4041,7 @@ static void ab1_step(uint32_t now)
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
     ab1_n++;
 }
-/* KIB HF2 (user 05.11. FX492: „anchor point do leveho horniho rohu … pokud bychom ho neumeli fixnout, tak dame pryc pri externim monitoru“):
+/* KIB HF2 (05.11. FX492: „anchor point do leveho horniho rohu … pokud bychom ho neumeli fixnout, tak dame pryc pri externim monitoru“):
  * H2 na HDMI ma obdelnik zaznamu jen s USAZENOU sadou HV3/HV4 (te2 x/y = cil, tj. po cmd2 a h2y); behem prechodu orezu (stare platno, nove pole)
  * a bez sady (FX489) jadro default cropmarks na HDMI NEKRESLI (Dim / Record frame / 0x80). Nativ a LCD beze zmeny (LCD: jadro hlida hdmi_code). */
 static void hf2_ring_k(uint32_t now)   /* kit: kruh zmen obdelniku cropmarks jadra + os ML (HF2, log GD1) — z ho1_tick po skryti cropmarks */

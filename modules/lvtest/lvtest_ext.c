@@ -1,15 +1,15 @@
-/* lvtest_ext.c — UK9 (11.11.2026, user: „hlavne at je vse v jinych modulech … jen at to nespini samotne moduly, musi to byt separatne“):
+/* lvtest_ext.c — UK9 (11.11.2026):
  * testovaci orchestrace a vzorkovani OSTATNICH produkcnich modulu (crop_rec, lvplay, mlv_lite, ui). Vlozeno do lvtest.c (#include za cscan_core.c),
  * sdili jeho staticke ukazatele T (lvplay tapi) a LF (lvfix api). Produkcni modul nese jen produkt + read-only stav / produktove API, ktere test vola;
  * co test meri a vyhodnocuje, je tady. Bez lvtest se z tohoto souboru nic nevola (prod sada = tytez .mo bez lvdbg/lvtest).
  *
- * Pripojeni: ext_attach() / ext_detach() vola lvtest.c (t0_attach / lvtest_deinit) — memory research_2026_11_11_uklid/KRIZOVE.md „UK9-1“. */
+ * Pripojeni: ext_attach / ext_detach vola lvtest.c (t0_attach / lvtest_deinit) „UK9-1“. */
 
 extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* debug kit (lvdbg) — FXC3 jen s nim, jako driv v lvplay */
 #define EXT_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)
 
 /* ── PB2/PB4: HLIDAC OBRAZU PREHRAVACE (driv lvplay.c PB2/PB4/FXC3, UK6 PL_PROBE) — tapi v7 set_probe ──
- * PB2 (09.10., user: rano 4.1K po prepnuti z 1080p = „rozsypany sum“, odpoledne 5.7K podruhe po sobe = „jen cerno“; dekoder 0 chyb,
+ * PB2 (09.10., rano 4.1K po prepnuti z 1080p = „rozsypany sum“, odpoledne 5.7K podruhe po sobe = „jen cerno“; dekoder 0 chyb,
  * LV CISTE, v PnnSUM zadna stopa): 2×/s vzorek prave zobrazeneho RAW (slot kruhu, 16×12 bloku po 8 px) a LCD YUV
  * (get_yuv422_vram, 16×12 bodu): prumer + lok = prumerny rozdil sousednich pixelu stejne barvy (sum ⇒ velky, cerno ⇒ prumer u cerne).
  * RAW dobre + LCD spatne ⇒ cesta develop/zobrazeni; RAW spatne ⇒ dekod/cteni. Chovani prehravace beze zmeny.
@@ -88,7 +88,7 @@ static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu,
     pb4_have = 1;
 }
 /* ── GM1 (FX871, RECON pro galerii v Canon 720p): mapa LCD ↔ zobrazeny klip v sezeni PL720 (pas HP1 B: LCD vyska C·27/80, develop C·107/120 radku
- * IN-A [R+E+M HLAVNI_POZNATEK_HP1_platno]; posun develop ↔ slot neni zmeren, proto galerie v 720p zatim odmita). A_PL7 1 ozbroji (jen LCD 720 x 480),
+ * IN-A [R+E+M ]; posun develop ↔ slot neni zmeren, proto galerie v 720p zatim odmita). A_PL7 1 ozbroji (jen LCD 720 x 480),
  * pri 4. vzorku PB2 sezeni (~1,5–2 s proudu, uloha sezeni, jednou) se ulozi profil radku a sloupcu LCD (Y z UYVY, necache) a zobrazeneho klipu (RAW slotu);
  * A_PL7 2 (tick lvtest) hleda r(y) = a + b·y a c(x) = a + b·x s nejvyssi R² (jen kladna korelace) ⇒ radek GM1. Jen cteni, nic nezapisuje, verdikt neovlivni. ── */
 #define GM_RY 1104   /* radky klipu (HFR max 1080) */
@@ -96,7 +96,7 @@ static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu,
 static int gm_want = 0, gm_have = 0; static uint32_t gm_W, gm_H, gm_vh, gm_ms;
 static uint16_t gm_ly[480], gm_lx[360], gm_ry[GM_RY], gm_rx[GM_RX];
 /* GM1 VYPNUTO (FX885, 04.12.2026): recon hotovy FX871–FX884; gm_take bezi v uloze sezeni prehravace a blokuje dekoder 224–1384 ms [M R3],
- * FX884 [M] v 4/7 sezenich casti 24 pauza dekodu 364–516 ms ~1 s po navratu ze zpomaleni (user videl „2x stat“) ⇒ vyp. Kod zustava (archivace pri uklidu). */
+ * FX884 [M] v 4/7 sezenich casti 24 pauza dekodu 364–516 ms ~1 s po navratu ze zpomaleni (obraz 2x stal) ⇒ vyp. Kod zustava (archivace pri uklidu). */
 static const int gm1_on = 0;
 static void gm_arm(int on) { gm_want = (on && gm1_on) ? 1 : 0; gm_have = 0; }
 static void gm_take(const struct lvplay_tframe *f)   /* uloha sezeni (SHOWN): ~19 tis. rozbaleni 8 px + 86 tis. bajtu LCD, jednou za krok */

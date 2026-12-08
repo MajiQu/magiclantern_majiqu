@@ -1,11 +1,11 @@
 /* lj92_huff.h -- Huffman tables for the 5D3 lossless (LJ92) encoder, used by mlv_lite "Smaller files".
- * Plain C without camera dependencies: the same code is built on the PC for the unit test (/ml_5d/analysis_lj92/huf_unit.c).
+ * Plain C without camera dependencies: the same code is built on the PC for the unit test (huf_unit.c).
  *
  * The 5D3 encoder (JP57, set up by TTL_SetupEncoder from a RAM copy of ParameterTable 0x00030005) codes 14-bit LJ92 with two
  * components (even / odd columns of a RAW row), predictor 1 (left neighbour of the same component) and one DHT table used for
  * both components; the table is written into every frame header, so files stay self-describing. Canon's table has 15 symbols
  * (SSSS 0..14), codes of at most 10 bits, and never uses the all-ones code. A table of exactly that shape is what this file
- * builds; a 16-symbol table with 13-bit codes made the encoder produce nothing (memory DEAD_ENDS #55).
+ * builds; a 16-symbol table with 13-bit codes made the encoder produce nothing.
  * Canon's table is tuned for 14-bit data; with fewer bits of signal (crop_rec Bit depth, digital gain) most residuals are small
  * and a table built for them codes the same pixels in fewer bits (lossless: decoding gives back the identical RAW data).
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -135,7 +135,7 @@ static inline void ljh_lengths(const uint32_t *h, uint8_t *L)
     memcpy(L, ln, LJH_NSYM);
 }
 
-/* Fixed tables of Canon's shape, built offline from 5D3 data (research_2026_12_05_lj92_huffman, tables.json):
+/* Fixed tables of Canon's shape, built offline from 5D3 data (tables.json):
  * LA = analog bit depth (crop_rec Bit depth, 1x1 / 1x3), LD = digital gain (mlv_lite, 3x3). Used when they code the clip
  * better than the per-clip table would be trusted to (see mlv_lite huf_rec_start). No fixed 14-bit table: it is worse than Canon's. */
 #define LJH_PATH_LA 1

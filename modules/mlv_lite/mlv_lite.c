@@ -331,7 +331,7 @@ static int raw_digital_gain_ok()
 
     if (video_mode_resolution == 1 && (output_format > OUTPUT_14BIT_LOSSLESS || bpp_digital_gain() != 14))
     {
-        /* Canon 720p HFR (memory HLAVNI_POZNATEK_HFR_minus3_digitalni_zisk_728_2026_11_28): the digital gain uses the DEFCORRE tap
+        /* Canon 720p HFR: the digital gain uses the DEFCORRE tap
          * (raw type 0x12), which carries a whole frame only when the prepro area covers the slurp (raw.c: 8..12-bit lossless "will only
          * work every other frame"). Canon 720p prepro covers 692 lines, the 3x3 720p HFR presets read 835-1110 => every other frame was
          * compressed from a stale lower part (Compression error -3). Slurp height as raw_lv_get_resolution on the 5D3 (last - first - 1)
@@ -463,9 +463,9 @@ volatile uint32_t mlvl_tc[16] = { 0 };
  * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without memory,
  * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
 volatile uint32_t mlvl_mem[11] = { 0 };
-/* ── ERR80 (02.12.2026, memory research_2026_12_02_err80_oprava/SYNTEZA.md): photo -> movie changes Canon's shooting type while mlv_lite takes all
+/* ── ERR80 (02.12.2026): photo -> movie changes Canon's shooting type while mlv_lite takes all
  * shoot + SRM memory (realloc_buffers). The test lever mlvl_e80_gate (H1 hold the realloc until Canon settles, H2 free without UILOCK; default 0) was
- * archived on 05.12.2026 (user: Err80 is solved by the photo-mode fix, lvfix FX898; restore: git show archiv-pred-uklid-fx904:modules/mlv_lite/mlv_lite.c).
+ * archived on 05.12.2026 (Err80 is solved by the photo-mode fix, lvfix FX898; restore: git show archiv-pred-uklid-fx904:modules/mlv_lite/mlv_lite.c).
  * Passive times (read by lvfix for the return from photo mode and by the lvdbg kit, line PV1): [0]/[1] start/end of realloc_buffers, [2]/[3] start/end of
  * free_buffers, [4] reallocs from the poll, [5] delay of the last one since the request (ms), [6] icu_uilock before the lock, [9] t of the movie LV edge
  * (0 = not running), [10] t of the last shooting_type change, [11] frees from the poll (RAW inactive), [12] icu_uilock before it, [16] shoot MB /
@@ -3368,7 +3368,7 @@ static void edmac_cbr_w(void *ctx)
  * gain path); 14 bit starts with Canon's table. Then the table follows the recorded frames (huf_rec_adapt / huf_decide in
  * compress_task). The table is written into Canon's RAM copy of ParameterTable 0x00030005 (2 x 48 B), which the encoder setup loads for
  * every frame and the encoder writes into every frame header (files stay self-describing; MLV App / mlv_dump decode every frame with its
- * own table, unit test /ml_5d/analysis_lj92/huf_unit.py). Written only when the RAM copy equals Canon's ROM table, read back; Canon's
+ * own table, unit test huf_unit.py). Written only when the RAM copy equals Canon's ROM table, read back; Canon's
  * table is restored at the end of every clip (not after the power switch - nothing after it, and RAM is lost at power-off). 5D3 1.2.3 only.
  * (A table fitted to the LiveView frame before REC was archived: LiveView before REC is 14-bit - crop_rec lowers the bit depth only during
  * REC - so those tables were larger than Canon's [M FX899]; restore: git show archiv-pred-uklid-fx902:modules/mlv_lite/mlv_lite.c) */

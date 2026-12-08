@@ -1,4 +1,4 @@
-/* GENEROVANO /ml_5d/uklid_fw1/patch/d5_lvplay_gen.py (FW1 24.11.2026) z lvplay.c — formaty radku souhrnu PnnSUM (SP) a PLWAIT (PW) DOSLOVA.
+/* GENEROVANO d5_lvplay_gen.py (FW1 24.11.2026) z lvplay.c — formaty radku souhrnu PnnSUM (SP) a PLWAIT (PW) DOSLOVA.
  * Index = id ve volani SP(id, …) / PW(id, …) v lvplay.c (poradi vyskytu). Zmena radku = zmenit format tady a argumenty v lvplay.c. */
 #define PLD_N 129
 static const char *const pld_fmt[PLD_N] = {

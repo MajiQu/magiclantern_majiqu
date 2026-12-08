@@ -269,7 +269,7 @@ static int qm_resw(const char *r)   /* "5.7K" => 57, "3K" => 30, "UHD" => 38, "1
     }
     return 0;
 }
-static void qm_rows(void)   /* "2.8K 2.39" => resolution "2.8K" + ratio "2.39" (no ":1", user 02.12.2026) */
+static void qm_rows(void)   /* "2.8K 2.39" => resolution "2.8K" + ratio "2.39" (no ":1") */
 {
     qr_n = 0;
     const int n = qm_mn();
@@ -407,7 +407,7 @@ static int qd_riso_eff(int v)   /* effective recovery ISO code, computed like du
     return QD_LO + 8 * COERCE(((int)lens_info.iso_analog_raw - QD_LO) / 8 + qd_rel_ev(v), 0, 8);   /* 5D3 LV up to ISO 25600 */
 }
 static int qd_riso_set(int c) { return menu_set_value_from_script("Dual ISO", "Recovery ISO", (COERCE(c, QD_LO, QD_HI) - QD_LO) / 8) == 1; }
-/* NSI1 (user 26.11.: „u dual ISO nema smysl stejne ISO“; All fx745 [M]: Canon 1600 + Recovery 1600 ⇒ CMOS[0] 0x443, iso1 = iso2, dual +0 during REC):
+/* NSI1 (26.11.; All fx745 [M]: Canon 1600 + Recovery 1600 ⇒ CMOS[0] 0x443, iso1 = iso2, dual +0 during REC):
  * „the same“ = analog full stop of the Canon ISO code (split_iso like ML lens.c: 1250 / 1600 / 2000 ⇒ 1600) equals the Recovery ISO, as in dual_iso isoless_check
  * („Both ISOs are identical“). Only an ABSOLUTE Recovery ISO can be the same (set in the ML menu; REL1 writes a relative gap). The Canon dial / Canon menu
  * cannot be blocked (Canon property, rule 4: no blocking in Canon GUI hooks) => RATE shows „Same ISO: Q setup“ instead. */
@@ -419,7 +419,7 @@ static int qd_same(int raw)
     unsigned a = 0; int dg = 0; split_iso(raw, &a, &dg);
     return (int)a == qd_riso_eff(v);
 }
-/* REL1 (user 26.11.: „dual ISO na vsechna ISA“): Recovery ISO from RATE = relative gap ±1..±6 EV to the Canon analog ISO (dual_iso menu -12..-1)
+/* REL1 (26.11.): Recovery ISO from RATE = relative gap ±1..±6 EV to the Canon analog ISO (dual_iso menu -12..-1)
  * => it follows every later Canon ISO change, the two ISOs never become the same. Effective Recovery ISO kept within ISO 100 ... 12800 (MAX_ISO;
  * the LV table of dual_iso goes to 25600, dual_iso clamps there => at the very top the gap would shrink). */
 static int qd_gap_val(int g) { return g > 0 ? g - 7 : g - 6; }   /* gap in EV (-6..-1, +1..+6) => menu value (inverse of qd_rel_ev) */

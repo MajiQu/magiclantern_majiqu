@@ -1,7 +1,7 @@
 /*
  * lvdbg — LADICI MENU pro lvfix (5D3.123), 08.10.2026.
  *
- * User 08.10.: „detailnejsi debug, moznost zapnout specificke kontroly, vypisy na obrazovku; cele menu schovat za modul —
+ * 08.10.: „detailnejsi debug, moznost zapnout specificke kontroly, vypisy na obrazovku; cele menu schovat za modul —
  * kdyz se modul vypne, z nabidky moznost zmizi.“ ⇒ modul = prepinac release/debug:
  *   bez lvdbg  — lvfix bezi jako RELEASE (vsechny prepinace DBG 0: zadne logy na kartu, vypisy, hlidace, OSD),
  *   s lvdbg    — menu Debug → „1x3 debug“ (Settings / Checks & logs / Screen / Tests), hodnoty ulozene v konfiguraci lvdbg
@@ -110,7 +110,7 @@ static const char *grp_help[DBG_GRP_N] = {
 static const int grp_order[DBG_GRP_N] = { DBG_GRP_SET, DBG_GRP_CHECK, DBG_GRP_SCREEN, DBG_GRP_TEST };   /* MNU1: Settings nahore */
 static struct menu_entry grp_entries[DBG_GRP_N + 1];
 extern void ml_fatal_request(void);   /* jadro (debug.c): jen priznak, hlaska „restart required“ kresli jadro */
-static MENU_SELECT_FUNC(fatal_test_select) { (void)priv; (void)delta; ml_fatal_request(); }   /* PROD3 (user 07.11.): z jadra sem — jen s debug kitem */
+static MENU_SELECT_FUNC(fatal_test_select) { (void)priv; (void)delta; ml_fatal_request(); }   /* PROD3: z jadra sem — jen s debug kitem */
 extern volatile int tk2_en;   /* TK2 (lvdbg_tk2.c) */
 static struct menu_entry lvdbg_menu[] = {
     {
@@ -179,7 +179,7 @@ static unsigned int lvdbg_init(void)
 static unsigned int lvdbg_deinit(void) { if (LD) { LD->attach(LVFIX_DIAG_SLOT_DBG, 0); LD = 0; } return 0; }
 
 /* ERR1 / E80 (02.12.2026, lvdbg_e80.c): udalosti zmeny typu snimani pro ERR80 foto <-> video — handler JEN ulozi (ms, hodnota) do kruhu (PropMgr, pravidlo 4) */
-#define PROP_ERROR_FOR_DISPLAY 0x80030023   /* MPU vlastnost (ROM tabulka FF9257E0), hodnota = cislo Err v GUI (research_2026_12_01_err80 §2) */
+#define PROP_ERROR_FOR_DISPLAY 0x80030023   /* MPU vlastnost (ROM tabulka FF9257E0), hodnota = cislo Err v GUI */
 void e80_prop(int kind, uint32_t v);
 PROP_HANDLER(PROP_SHOOTING_TYPE)     { e80_prop(1, buf[0]); }
 PROP_HANDLER(PROP_LV_ACTION)         { e80_prop(2, buf[0]); }

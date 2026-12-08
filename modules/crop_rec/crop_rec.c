@@ -656,7 +656,7 @@ static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x
 static inline int cz_x0set(int w) { return w == 1905 || w == 1909 || w == 1907 || w == 1545 || w == 1549 || w == 1547 || w == 2025 || w == 2029 || w == 2027 || w == 2031; }   /* lvfix CENTER_Z sets Full / Full half / Half / 4K / 4K Full 3/4 (applied crop_x5_w) */
 static inline const czw_t *czw_cur(void) { return (crop_czw >= 1 && crop_czw <= 3 && video_mode_fps == 24) ? &czw_tab[crop_czw] : 0; }
 /* AD0 (FX938): width of the Canon x5 black / gain block 37AB8 = readout width (IN-A) in the 1x1 modes whose readout != 3744.
- * HLAVNI_POZNATEK_radky_Centre_8b_37AD0_sirka_2026_12_08 [M FX934-FX937]: the native x5 init list sets C0F37AD0 = 0x056303A7 (W 3744) in ALL
+ * [M FX934-FX937]: the native x5 init list sets C0F37AD0 = 0x056303A7 (W 3744) in ALL
  * modes, but 33K reads 3424 and UHD 4000 (IN-A 38024 above = readout) => that block adds horizontal rows + a pedestal; RAW (tap 0x10) clean;
  * visible in the Centre preview during REC at low bit depth (push x128). 37AD0 = IN-A (as natively: x1 0x05250207 = IN-A, 3.5K 3744 = IN-A)
  * => LCD rows 117 / 104 -> 6 / 7, RAW unchanged (0 incomplete frames, black 2047) [M FX937 ABAB, 2.8K 2.39 + UHD 2.50]. The other width
@@ -1630,7 +1630,7 @@ volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* ou
  * (The repeated pyramid after the menu is not caused by a full cache: expensive phases occur with 32 slots and without full
  * computations; the pyramid in those phases comes from player sessions.) */
 volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac_mlong = 0, crop_ac_fl = 0;
-/* LRU (03.12.2026, FX876 experiment => FX877 constant; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX875.md + VYSLEDEK_FX876.md): the cache never evicted - after a flush (LV restart,
+/* LRU (03.12.2026, FX876 experiment => FX877 constant): the cache never evicted - after a flush (LV restart,
  * preset switch: gap > 300 ms) the LV start-up lists (35-57 new keys) filled all 32 slots and the steady lists (~12 keys) then missed for good:
  * [M FX875, 720p HFR] windows with 15-34 % full computations had 91-97 % of them "full cache" and 0 flushes => START +100..+250 us, PL1 690-900.
  * CONSTANT since FX877: outside REC a miss with a full cache replaces the least recently used slot (stamp per hit / store); crop_ac_evict counts the
@@ -2361,7 +2361,7 @@ typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, cp7; cons
  * (mlv_lite Aspect 1:2 = max height): RAW height = 6804 hi - 6800 hi (0x1D) - 1, skip_top 0 in 720p (calc_skip_offsets), even
  * (mlv_lite max_res_y & ~1): 45 0x456 => 1080, 48 0x438 => 1050, 50 0x3DE => 960, 59.94 0x343 => 805 => 804 [K; 45 / 50 measured
  * 1920x1080 / 1920x960]. Until FX849 Crop mood forced the aspect 1.85 / 2.50 => 48 / 59.94 recorded 1038 / 768 (and the menu said
- * 1040 / 800). Aspect ratio in hn = 1920 / h rounded (16:9, 1.83, 2:1, 2.39; decimal ratios without ":1" like the 1x1 / 1x3 names, user 02.12.) - shown only. */
+ * 1040 / 800). Aspect ratio in hn = 1920 / h rounded (16:9, 1.83, 2:1, 2.39; decimal ratios without ":1" like the 1x1 / 1x3 names) - shown only. */
 static const cm_fr_t cm_frt[] = {
     { 0, 23976, "23.976",   0,    0,     0,     0, 1280, 0, 0 },   /* native Canon 1080p 23.976 (crop_rec OFF) */
     { 2, 25000, "25",     480, 2000, 0x559, 0x527, 1280, 0, 0 },   /* timers of the native Canon 25p */
@@ -3578,7 +3578,7 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (the only ver
 static CONFIG_INT("crop.cm_hfr",    cm_hfr,    0);   /* 3x3 Frame rate = row id in cm_frt: 0 = 23.976 native, 1 = 39 fps (timers A 397 / B 1551), 2 = 25p;
                                                       * 3..6 = 45 / 48 / 50 / 59.94 = mode "3x3 HFR" (same cm_mode 2, the family follows the row) */
 static CONFIG_INT("crop.cm_hfr_x",  cm_hfr_x,  3);
-/* Prefs > Movie menu "Crop presets" (user 02.12.2026): 0 = Crop mood (mode / Resolution / Aspect ratio / Frame rate), 1 = Crop presets
+/* Prefs > Movie menu "Crop presets": 0 = Crop mood (mode / Resolution / Aspect ratio / Frame rate), 1 = Crop presets
  * (category / Preset); both over the same keys. Original = crop.legacy (unchanged). */
 static CONFIG_INT("crop.cm_ui",     cm_ui,     0);
 /* Crop presets: last preset of each category (cm_ps_id; 0 = none => the category's first preset): 1 Anamorphic, 2 16:9, 3 3:2, 4 HFR */
@@ -3684,7 +3684,7 @@ static int cm_ari(void) { return (unsigned)cm_ar < (unsigned)CM_AR_N ? (int)cm_a
 static int cm_13w(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57w[a]; }   /* 1x3 recording width (23.976 only) */
 static int cm_13h(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57h[a]; }
 static int cm_13mbs(int r) { return cm_13w(r) * cm_13h(r) / 1000 * 2277 / 100000; }   /* estimated 14-bit lossless data rate MB/s = px x 23.976 x 0.95 B/px (5.7K measured 4.1-4.4 MB/frame; scaled by px) */
-static const char * cm_arn[CM_AR_N] = { "2.46", "2.39", "2.35", "16:9", "2.20", "2:1", "16:9" };   /* decimal ratios without ":1" (user 02.12.) */
+static const char * cm_arn[CM_AR_N] = { "2.46", "2.39", "2.35", "16:9", "2.20", "2:1", "16:9" };   /* decimal ratios without ":1" */
 static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };   /* ratios (read-out 6804 / HEAD3 / calc_skip_offsets in the hooks) for the 1x3 ratio; 4..6 = read-out of 2.46 */
 static const short cm_13sk[CM_AR_N][3] = { { 0 }, { 0 }, { 0 }, { 0 }, { 256, 112, 0 }, { 336, 192, 0 }, { 472, 328, 60 } };   /* skip_left/right/bottom (RAW width 2080):
                      * 2.20 RAW x 256..1968, 2:1 336..1888, UHD 472..1752 and rows 60..2281 (mlv_lite sy 120 => recording RAW 120..2279 inside the develop even with +-17 rows of model error) */
@@ -3753,7 +3753,7 @@ static inline int cm_czf(int x5w) { return x5w == 1795 || x5w == 1905 || x5w == 
 /* Temporary mode for the player (crop_mood_play): RAM only, the config crop.cm_mode is not changed
  * (power-off during playback => original mode after start). 0 = none, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2, 3 = 1x3 16:9, 4 = 1x1 preset,
  * 5 = 3x3 HFR row cm_play_h7 in Canon 720p (PS7, 04.12.2026: the 59.94 player session runs in 50p - in 59.94 LV Canon's tasks take 89-97 % CPU
- * and the decoder starves [M FX874-FX882]; memory research_2026_12_04_prehravac_5994_preset). */
+ * and the decoder starves [M FX874-FX882]). */
 static volatile int cm_play_ovr = 0;
 static volatile int cm_play_h7 = CM_FR_H0 + 2;   /* cm_frt row of override 5 (CM_FR_H0 + pi; default 50p) */
 /* crop_mood_play | 0x1000 = override like a MENU CHOICE (Preview, sets 1649 / 2K / 3.5K, magnifier, 3x3 bit depth from the config),
@@ -3980,7 +3980,7 @@ static void cm_sync(void)
     }
     if (!is_movie_mode() || (cm_mode == 3 && &lvfix_ph_hold && lvfix_ph_hold)) {   /* photo mode (+ 1x1 right after the return until the lvfix cover is up): Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
                                * stayed effective => lvfix x5_act() and the engio hooks kept substituting x5 values into the PHOTO LV (noise,
-                               * flicker [M FX910 06.12. user]); before FX910 the x5 entry even put the photo LV into x5 => Err 70 [M FX909].
+                               * flicker [M FX910 06.12. ]); before FX910 the x5 entry even put the photo LV into x5 => Err 70 [M FX909].
                                * Back in movie mode cm_sync restores the choice (the return from photo does a full LV re-init in lvfix). */
         crop_preset_index = 0; ratios = 0; set_25fps = 0; bitdepth = 0;
         crop_x5_w_req = 0; crop_x5_rec_req = 0; crop_cm_norec = 0; crop_czw_req = 0; crop_c35t_req = 0;
@@ -4031,22 +4031,22 @@ static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }  
 /* Help line for 1x1: summary of the chosen configuration - RECORDING aspect ratio (from the preset name; .as is the mlv_lite choice,
  * for 4K 2.71 "2.67:1" and 3K 1.60 "3:2" before the height crop) and the CHOSEN preview. */
 static const char * cm_pv11(void);
-static const char * cm_ar11(void)   /* "4K 2.71" => "2.71" (no ":1", user 02.12.) */
+static const char * cm_ar11(void)   /* "4K 2.71" => "2.71" (no ":1") */
 {
     const char * sp = CM_P11.name; while (*sp && *sp != ' ') sp++;
     return *sp ? sp + 1 : CM_P11.as;
 }
 #define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())   /* from the table; fps of the choice */
 
-/* Crop mood line (Crop mood style, user spec 02.12.2026 [project_SPEC_menu_3_styly]): OFF / 1x1 / 1x3 / 3x3 - no own "HFR" mode; 45-59.94 fps
+/* Crop mood line (Crop mood style): OFF / 1x1 / 1x3 / 3x3 - no own "HFR" mode; 45-59.94 fps
  * are 3x3 Resolution / Frame rate choices (1050p / 960p / 804p, 45 under 1080p 16:9). The stored crop.cm_mode keeps its values (0 OFF, 1 1x3,
  * 2 3x3, 3 1x1). Index 4 (3x3 + an HFR row) exists only for the Crop presets style (category HFR, cm_ps) and lvtest (crop_mood_t2set 4). */
 #define CM_UI_N 5
 #define CM_MODE_N 4   /* rows of the Crop mood line */
 static const int cm_ui2m[CM_UI_N] = { 0, 3, 1, 2, 2 };
 static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? 3 : 0; }
-/* Choice vs Canon movie mode (user 02.12.2026): 45-59.94 fps (3x3 HFR rows) run only in Canon 1280x720 50/60, everything else only in Canon
- * 1920x1080, OFF always. Everything stays in the lists (user: "show it, greyed when chosen"); a choice that does not fit stays stored and runs
+/* Choice vs Canon movie mode: 45-59.94 fps (3x3 HFR rows) run only in Canon 1280x720 50/60, everything else only in Canon
+ * 1920x1080, OFF always. Everything stays in the lists; a choice that does not fit stays stored and runs
  * native (cm_sync: cm_fps_off / cm_hfr_off / cm_fr_720) until the Canon mode fits; meanwhile its lines are greyed with what to set in the
  * Canon menu (pink hint, cm_main_update / cm_bad_lock). */
 static int cm_ui_bad(void) { return cm_mode && (cm_hfrm() ? !(is_720p() && (video_mode_fps == 50 || video_mode_fps == 60)) : !is_1080p()); }   /* the stored choice does not fit the Canon movie mode */
@@ -4114,7 +4114,7 @@ static int cm_mlv_ai(void)
 }
 /* Export (mlv_lite weak, RAW video > Aspect ratio): the REAL ratio of the Crop mood recording (= Crop mood > Aspect ratio, e.g. "1.83", "2.46")
  * while mlv_lite has the index Crop mood wrote (ai); 0 = Crop mood not active / native / the user changed the RAW video ratio => mlv_lite text.
- * Display only (user 02.12.: "why not really 1.83?"). */
+ * Display only ("why not really 1.83?"). */
 static void cm_split(const char * n, char * r, char * a);
 static const char * cm_pn(int i);
 static int cm_pcur(void);
@@ -4123,7 +4123,7 @@ const char * crop_mood_ar(int ai)
     static char a[8];
     char r[8];
     if (!is_5D3 || !cm_mode || cm_play_ovr || cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) || ai != cm_mlv_ai()) return 0;
-    cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83" => "1.83", "5.7K 2.46" => "2.46" (no ":1", user 02.12.) */
+    cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83" => "1.83", "5.7K 2.46" => "2.46" (no ":1") */
     return a[0] ? a : 0;
 }
 static void cm_mlv_set(void)
@@ -4253,7 +4253,7 @@ static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int
     if (!e->priv) MENU_SET_ICON(MNI_DICE, (*var - e->min) | ((e->max - e->min + 1) << 16));
 }
 static int cm_prv_none(void)   /* Preview has nothing to choose: OFF, 1x3, 3x3, 5.7K 1.53, 1x1 2K 3:2. The item stays VISIBLE (greyed) in every mode:
-                                * hiding it changed the submenu height and the list jumped while browsing presets (user 02.12.: Crop presets 3:2, items 4 and 6) */
+                                * hiding it changed the submenu height and the list jumped while browsing presets (Crop presets 3:2, items 4 and 6) */
 {
     if (cm_ogc()) return cm_ogc() != 1;
     return cm_mode != 3 || !(CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641);
@@ -4298,13 +4298,13 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();
         if (r->cp7 && !CM_T2FR) {   /* 45-59.94: original 720p preset, recording = full readout */
-            MENU_SET_VALUE("%dp %s 3x3", r->h, cm_hfr_ar(r));   /* like the other modes ("5.7K 2.46 1x3"): size ratio binning, fps in Q (user 02.12.); Canon 720p is only the mode (help) */
+            MENU_SET_VALUE("%dp %s 3x3", r->h, cm_hfr_ar(r));   /* like the other modes ("5.7K 2.46 1x3"): size ratio binning, fps in Q; Canon 720p is only the mode (help) */
             MENU_SET_HELP("1920x%d (%s), %d.%03d fps, needs Canon 1280x720 50/60.", r->h, cm_hfr_ar(r), r->fps1k / 1000, r->fps1k % 1000);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
             return;
         }
         if (r->a) {   /* row with its own timers */
-            MENU_SET_VALUE("1080p %s 3x3", cm_33ar());   /* like the other modes: no fps on the line (user 02.12.); the ratio also for 3:2 */
+            MENU_SET_VALUE("1080p %s 3x3", cm_33ar());   /* like the other modes: no fps on the line; the ratio also for 3:2 */
             MENU_SET_HELP("1920x%d, %s, %d.%03d fps: Canon 1080p 23.976 + own timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
             if (lv && !is_1080p()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_1080);
             else if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 1920x1080 23.976 fps. Now native video.", r->lbl);
@@ -4426,14 +4426,14 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 0; entry->choices = 0;
         MENU_SET_ENABLED(0);
         if (cm_mode == 1 && !cm_ogc()) {   /* 1x3 FIRE: live develop DEV 2266 rows (lvfix lm_1x3_24, timing limit of the 1x3 window) vs the recorded height
-                                            * (user 06.12.: say what is really shown). 2.39 2266 / 2268 and UHD (te2 crop = recording) = whole frame. */
+                                            * (say what is really shown). 2.39 2266 / 2268 and UHD (te2 crop = recording) = whole frame. */
             const int h = cm_13h(cm_ari()), pm = h > 0 ? (2266 * 1000 + h / 2) / h : 1000;   /* permille of the recorded height */
-            MENU_SET_VALUE("Full");   /* user 06.12.: the value = preview quality (Full vs Half / Centre), the coverage is in the help */
+            MENU_SET_VALUE("Full");   /* 06.12.: the value = preview quality (Full vs Half / Centre), the coverage is in the help */
             if (pm >= 995 || cm_ari() == 6) MENU_SET_HELP("Whole recorded frame shown.");
             else MENU_SET_HELP("~%d.%d%s", pm / 10, pm % 10, " % of the frame height shown, REC full height.");   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
             return;
         }
-        MENU_SET_VALUE("%s", !cm_mode ? "-" : "Full");   /* value = preview quality (user 06.12.); 45-59.94: the help says top ~80-89 % of the frame */
+        MENU_SET_VALUE("%s", !cm_mode ? "-" : "Full");   /* value = preview quality; 45-59.94: the help says top ~80-89 % of the frame */
         MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF." : cm_hfrm() ? "Top ~80-89 % of the frame shown, REC full height." : "Whole frame, nothing to choose.");
         return;
     }
@@ -4580,7 +4580,7 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         cm_ui_fps = k - lo;
         entry->max = n - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
-        MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);   /* no "on LV restart" label (user 02.12.) */
+        MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);   /* no "on LV restart" label */
         if (r->cp7) {   /* 45-59.94: original 720p preset */
             MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, full sensor readout. Needs Canon 1280x720 50/60.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, CM_TXT_720);
@@ -4698,7 +4698,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 {
     static const char *bn[5] = { "14 bit", "8 bit", "9 bit", "10 bit", "12 bit" };
     cm_ui_bits = cm_b_ui2cfg[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0];
-    if (cm_hfrm()) {   /* 45-59.94: the digital gain works only on every other frame above 728 rows (memory HLAVNI_POZNATEK_HFR_minus3) => mlv_lite records 14 bit; the choice stays for 3x3 */
+    if (cm_hfrm()) {   /* 45-59.94: the digital gain works only on every other frame above 728 rows => mlv_lite records 14 bit; the choice stays for 3x3 */
         MENU_SET_VALUE("14 bit");
         MENU_SET_HELP("45-59.94 fps (Canon 720p presets) always record 14 bit.");
         MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "HFR records 14 bit.");
@@ -4744,7 +4744,7 @@ static MENU_UPDATE_FUNC(cm_diso_update)   /* one item for dual ISO + line fix */
     cm_ui_diso = cm_diso_cur();
     MENU_SET_HELP("%s", dh[cm_ui_diso]);
     if (!cm_ui_diso) { MENU_SET_ICON(MNI_OFF, 0); return; }
-    /* no RINFO (user 27.11.: no "active, 14-bit best" next to the value) */
+    /* no RINFO (no "active, 14-bit best" next to the value) */
     if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
     else if (!crop_diso_3x3 && cm_mode == 2) MENU_SET_WARNING(MENU_WARN_ADVICE, "3x3: standard Dual ISO (Expo > Dual ISO > 3x3 modes).");
 }
@@ -4830,12 +4830,12 @@ static MENU_SELECT_FUNC(cm_hk_select)
 }
 /* Resolution / Aspect ratio / Frame rate while the stored choice does not fit the Canon movie mode (cm_ui_bad): greyed with the pink hint
  * what to set in the Canon menu, but still selectable - 45-59.94 fps are Resolution / Frame rate choices, so a lock would trap the user in
- * e.g. 1050p under Canon 1080p (deliberate exception to "greyed = not clickable", user spec 02.12.2026). */
+ * e.g. 1050p under Canon 1080p (deliberate exception to "greyed = not clickable"). */
 static void cm_bad_lock(struct menu_entry * entry, struct menu_display_info * info) { if (cm_ui_bad()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", cm_ui_txt()); }
 static MENU_UPDATE_FUNC(cm_resl_upd) { cm_resl_update(entry, info); cm_bad_lock(entry, info); }
 static MENU_UPDATE_FUNC(cm_ar_upd)   { cm_ar_update(entry, info);   cm_bad_lock(entry, info); }
 static MENU_UPDATE_FUNC(cm_fps_upd)  { cm_fps_update(entry, info);  cm_bad_lock(entry, info); }
-/* === Prefs > Movie menu "Crop presets" (user 02.12.2026): the Crop mood line SET = category OFF / Anamorphic / 16:9 / 3:2 / HFR, the line shows
+/* === Prefs > Movie menu "Crop presets": the Crop mood line SET = category OFF / Anamorphic / 16:9 / 3:2 / HFR, the line shows
  * category + preset; Q > Preset = the complete presets of the category "<binning> <size> <ratio> <fps>" (24 = 23.976 as in the Canon movie
  * menu). Same stored keys as Crop mood (cm_st_t) => switching the style changes only the display, never the active preset; the category
  * follows from the preset. Categories by aspect ratio, every preset in exactly one: Anamorphic = wider than 16:9 (2:1 .. 2.71:1), 16:9,
@@ -4997,7 +4997,7 @@ static struct menu_entry cm_menu[] =
         .select     = cm_mode_select,
         .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
-        .help2      = "1x1 = 1:1 readout (no binning). Q: settings.",   /* user 06.12.: upstream name "1:1" for 1x1 */
+        .help2      = "1x1 = 1:1 readout (no binning). Q: settings.",   /* 06.12.: upstream name "1:1" for 1x1 */
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
             { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
@@ -5120,7 +5120,7 @@ static struct menu_entry cm_prefs_menu[] =   /* Prefs: Movie menu style (Crop mo
       .help = "Crop mood: mode + resolution. Crop presets: category + preset.",   /* both = the same settings, only shown differently */
       .help2 = "Original: the old Presets menu (Crop mood OFF, back restores it)." },
 };
-static struct menu_entry cm_d3x3_menu[] =   /* Expo > Dual ISO > 3x3 modes (user 27.11.: next to Recovery ISO; formerly an item in Prefs) */
+static struct menu_entry cm_d3x3_menu[] =   /* Expo > Dual ISO > 3x3 modes (next to Recovery ISO; formerly an item in Prefs) */
 {
     { .name = "3x3 modes", .priv = &crop_diso_3x3, .max = 1, .choices = CHOICES("Standard", "Enhanced"), .update = cm_d3x3_update, .icon_type = IT_BOOL,   /* 0 / 1 = former OFF / ON; green = Enhanced */
       .help = "Enhanced: clean preview and aligned ISO rows in 3x3 modes.",
@@ -5547,7 +5547,7 @@ volatile uint32_t crop_zb[6] = { 0 };
 extern void __attribute__((weak)) lvfix_zb_ph(int src, int ph);
 extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
 #define CM_ZB_SRC 7   /* phase source = lvfix_api.h ZB_SRC_CR */
-/* RS7 (constant since FX848; memory research_2026_12_02_hfr_cista_oprava): a preset change
+/* RS7 (constant since FX848): a preset change
  * inside Canon 720p HFR (45 / 48 / 50 / 59.94) applied by the zoom bounce 1 -> 5 -> 1 froze once in ~30 [M FX846: ZB1 "zoom 1 -> 5 crop_preset 8",
  * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p (FX803 [R+E+M]: VIN 720 => HP1 LCD hang; the test and PL720
  * restart with Pause/Resume for that reason). In Canon 720p HFR (source or target preset): outside the ML menu (player / test /
@@ -6005,9 +6005,9 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
 volatile int crop_hp_rearm = 0;   /* export (lvfix weak): number of set re-arms done */
 extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loading / switch / player return */
 /* HB1 (02.12.2026): after power-on in Canon 720p HFR the LV starts before lvfix => Canon's preview of the HFR readout (stretched x1.67, LCD rect
- * 0x0 [M FX858]) until two LV inits (user: "2x trash" twice). lvfix_hp1_need says an init is needed (1 keys not seen, 2 set prepared).
+ * 0x0 [M FX858]) until two LV inits (twice). lvfix_hp1_need says an init is needed (1 keys not seen, 2 set prepared).
  * Restart = the menu-close path cm_lv_apply(0) (Pause/Resume in Canon 720p HFR with the waits incl. cm_hp1_wait; never the zoom bounce there -
- * FX507 / FX846 froze). UNDER the intro screen (FX862, user: "during the intro, so the user comes to a clean preview"; lvfix holds the intro while
+ * FX507 / FX846 froze). UNDER the intro screen (FX862; lvfix holds the intro while
  * the need lasts, bs_hp1hold) after 300 ms of need and without blanking the display (cm_hb_nd: the intro covers LV, bs_task redraws it - the
  * intro's own UNHEALTHY reinit works the same way); after the intro (e.g. intro OFF) after 1.5 s with the display blanked as at a menu close. Only outside menu / REC /
  * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured FX861 / FX863); counters crop_hb (lvdbg KRYT2 line). */

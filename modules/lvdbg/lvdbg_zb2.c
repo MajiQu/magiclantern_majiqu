@@ -1,5 +1,5 @@
-/* lvdbg_zb2.c — SONDA ZB2 zoom bounce x1 → x5 → x1 (24.11.2026; jen debug kit lvdbg — user 24.11.: „v prod nesmi byt diagnostika“).
- * memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md §2 (adresy §1, predikce §5). Produkt (lvfix lvg_bounce, crop_rec cm_lv_apply_menu) jen
+/* lvdbg_zb2.c — SONDA ZB2 zoom bounce x1 → x5 → x1 (24.11.2026; jen debug kit lvdbg — 24.11.).
+ * Produkt (lvfix lvg_bounce, crop_rec cm_lv_apply_menu) jen
  * hlasi faze pres hooks.ev (LVFIX_EV_ZB: 0 pred x5, 1 po waitu x5, 2 pred x1 = po brane ZB3, 3 po waitu x1) a uklada ack/ms (lvfix_zb[], crop_zb[]).
  * Kit pri fazi udela snimek stavu Canonu (lvfix_zb.h zb_read: Gmt / WAKU / EVF / AEWB) + lv_dispsize + 6804 + seq DM kruhu do kruhu 4 zaznamu;
  * faze 4 (+600 ms), 5 (+3000 ms), tx1 (1. tick s readoutem x1 zpet) a detektor trvaleho hybridu bere z ticku rl_task (10 Hz). Vypis ML/LOGS/ZB2.TXT
@@ -74,7 +74,7 @@ static const char *const z2_srcn[8] = { "BOOT", "PR", "LAD", "LAD-OFF", "WD", "P
 static const char *z2_sn(uint32_t s) { return s < 8u ? z2_srcn[s] : "?"; }
 static const char *z2_an(uint32_t a) { return a == 0u ? "A" : a == 1u ? "B" : "?"; }
 
-/* ── DM kruh (memory reference_canon_dm_kruh_RAM_2026_11_15; ROM overeno 15.11.): dm = *(0x24A70), kruh = *(dm+0x10) „KUWA“, kruh[1] = globalni seq ── */
+/* ── DM kruh (ROM overeno 15.11.): dm = *(0x24A70), kruh = *(dm+0x10) „KUWA“, kruh[1] = globalni seq ── */
 static int z2_okd(uint32_t p) { return p >= 0x1000u && p < 0x60000000u && !(p & 3u); }
 static uint32_t z2_dm(void) { const uint32_t dm = zb_rd(0x24A70u); return z2_okd(dm) ? dm : 0u; }
 static uint32_t z2_ring(void)

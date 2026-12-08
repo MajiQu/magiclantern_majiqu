@@ -76,7 +76,7 @@ static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the fra
     if (!b || (b - 0x0D31A000u) < 0x00CE6000u) return;   /* only our own SRM allocation from raw.c (0x2727000 B), never Canon's default buffer */
     og_fill_black((uint8_t *)(0x40000000u | (b + 3820u * 3640u)), (4025u - 3820u) * 3640u);   /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819).
                                      * Black 2047, not 0: 0 is below black and the develop drew the bottom LCD rows (~470..479) sometimes black, sometimes
-                                     * pink / grey (FX919 T2 263M: 5 snapshot rows Y 77 V +21; user 05.12. / 07.12.); same class as lvplay PH4 / .THM staging */
+                                     * pink / grey (FX919 T2 263M: 5 snapshot rows Y 77 V +21; 05.12. / 07.12.); same class as lvplay PH4 / .THM staging */
     og2_clr++;
 }
 static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not native 1080p, -3 no RAW */

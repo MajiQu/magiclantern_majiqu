@@ -1,7 +1,7 @@
 /* cscan_core.c — jadro „Clip scan (CF)“ (CS1 FX557, CS2 FX558; 08.11.2026). Vklada ho lvtest.c (#include) a PC test tools/cscan_host_test.c (stejny kod).
  *
  * Proc: T2 All 08.11. [M] krok 83 — M08-1744.MLV (1x3 5.7K 8 b) „1 opakovany snimek“ (cislo +1, stejna velikost VIDF, stejny FNV 64 B ze stredu dat).
- * User 08.11.: „postav ten build, muzeme ho pouzit i v budoucnu; rychlejsi jeden krok navic na kamere nez vyndavat kartu“.
+ * 08.11.: „postav ten build, muzeme ho pouzit i v budoucnu; rychlejsi jeden krok navic na kamere nez vyndavat kartu“.
  * CS1 [M FX557]: byl to FALESNY POPLACH detektoru — snimek 6 vs 5 stejna velikost (nejmensi zarovnana 2 950 592 B) a stejnych 64 B uprostred, ale cela
  * data shodnych bloku 0 z 91, rozdilnych slov 676 656 z 737 648; i bezny par 4 vs 5 ma ~8 % slov shodnych na stejnych pozicich (plocha mista tmave 8 b
  * sceny = stejny vzor LJ92) ⇒ 1 okno nestaci. CS2: T2 potvrzuje kandidata 8 okny (cs_win8, ploche okno se nepocita); tady se pocita jen bitova shoda.

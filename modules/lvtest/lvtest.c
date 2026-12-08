@@ -1,11 +1,11 @@
 /*
  * lvtest — AUTOTEST prehravace a zaznamu pro 5D3.123 (09.10.2026). T0 = prehravac, T1 = zaznam (REC) + prehrani noveho klipu.
  *
- * User 09.10.: „tester modul, ktery vsechny moznosti sam proklika, hlidac to behem toho sleduje ⇒ otestujes kameru sam
+ * 09.10.: „tester modul, ktery vsechny moznosti sam proklika, hlidac to behem toho sleduje ⇒ otestujes kameru sam
  * a hned vidis, jestli ve vsech testech uspel a jestli je stable.“
  *
  * Jak: menu Debug → „LV autotest“ → Run T0 / Run T1. Zadna vlastni uloha (tabulka uloh DryOS je plna 101/104, prehravac bere 3) —
- * stavovy automat bezi z ticku prehravace (rl_task lvfix 10×/s, lvplay_tapi.h set_tick). Akce = presne to, co dela user:
+ * stavovy automat bezi z ticku prehravace (rl_task lvfix 10×/s, lvplay_tapi.h set_tick). Akce = presne to, co dela 
  * Play s vybranym klipem, ▲▼ jiny klip, MENU konec (lvplay_tapi), REC start/stop (schedule_movie_start/end = press_rec_button).
  * Krok = posloupnost akci (A_PLAY klip typu, A_GOTO za proudu, A_REC 5 s, A_PLAYNEW nejnovejsi klip). Usek prehravani: start ⇒ 6 s
  * proudu ⇒ verdikt z merenych hodnot: dekody a chyby, PB2 RAW zobrazeneho slotu / LCD YUV, PB4 velikosti snimku (vsechny stejne =
@@ -17,7 +17,7 @@
  * T1c (10.10.): (1) novy klip se overuje ZE SOUBORU (A_CHECK: hlavicky VIDF po blocich, velikosti snimku) BEZ prehravani — T1b tim,
  * ze kazdy novy klip hned prehral, sam vyrabel „prvni REC po prehrani“ a falesne hlasil „prazdne az do restartu“; (2) „LCD cerne“
  * je chyba jen u svetle sceny (RAW prum − cerna z RAWI > 300), tmava scena (FX72 T1: LCD Y 7, snimek platny) = OK.
- * T2 STABLE (10.10., user: „stable nesmi projit bez kontroly LV mimo nahravani, behem nahravani atd.; LV nesmi vynechavat / opakovat
+ * T2 STABLE (10.10., „stable nesmi projit bez kontroly LV mimo nahravani, behem nahravani atd.; LV nesmi vynechavat / opakovat
  * snimky; vsechny rezimy, prehravac, LV“): pro kazdy rezim (1x3 5.7K 2.46, 1x3 4.1K 16:9, 3x3 1080p — prepnuti tapi lv_goto = cesta
  * prehravace / Crop mood) okna LV mereni ze sekundoveho zaznamu lvfix (API 7 lv_sec: sw/full/lcd za s, opakovana pyramida 0x13 = lag,
  * zamrznuti, lv/pauza, 6804, epizody SSLT) + 2 snimky LCD (stejne = stoji): po prepnuti, po REC (15 s), po ML menu,
@@ -33,14 +33,14 @@
  * i na STABLE_7 ⇒ stav exFAT karty, ne kod. T4 „FIO“ (3 s): create / append / append z uncached bufferu + cteni zpet na A: i B:
  * ⇒ FIOTEST.TXT (jeden zapis) + NotifyBox — overeni karty po formatu.
  * Menu otevrene za testu / konec LV ⇒ test prerusen. Bez lvplay (tapi v2) se nespusti. UI anglicky, logy a komentare cesky.
- * T2v16 (25.10., user: „pri testech se snaz, abych to nemusel sledovat … vysledek musi mluvit i beze me“; „hlavne sledovat cistotu obrazu —
+ * T2v16 (25.10.; „hlavne sledovat cistotu obrazu —
  * nevypadavaji / neopakuji se framy, nerozpadl se obraz, noise, pink frames, mozaika“; „at se na stable muzeme stoprocentne spolehnout“):
  * (1) zivost LCD po 100 ms: otisk 64 bodu ZOBRAZOVANEHO bufferu na teze adrese v case (pred fotakem bezi video) — v kazdem okne LV i za REC;
  * stal >= 1 s = CHYBA (vysvetleny zasekem lvfix LAD, ktery se opravil = VAROVANI); (2) citace udalosti lvfix (lvfix_tev: LAD / LAD-OFF,
  * neuplne snimky zaznamu 1x1) za krok a klip; (3) KONTROLA: opakovane snimky (stejna velikost po sobe), pocet snimku z mlv_lite i se spanningem;
  * (4) metriky snimku LCD (Y, U, V, |dY|) proti 1. oknu rezimu ⇒ odchylka = INFO + snimky L/M na kartu (prahy z cisteho behu); referencni snimek M kazdeho rezimu;
  * (5) dlouhy klip 3.3K 2.39 60 s, prehrani 1x3 se skokem na spanning klip; (6) na konci STABLE VERDIKT (VHODNY / S VYHRADOU / NEVHODNY / NEUPLNY).
- * XT1 (12.11.2026, user: „zaved vsechno do stable testu, at to tu nemusim klikat jak blazen“): rucni kroky README FX605 (A–G) / FX607 (2–8) jako cast
+ * XT1 (12.11.2026): rucni kroky README FX605 (A–G) / FX607 (2–8) jako cast
  * „Release extras“ (T2P12.TXT): 1. REC od zapnuti 3.3K 16:9 Full do samovolneho zastaveni 2×, FS7 nahledy (Full half, 3K, 3.5K), X0 Centre 14/12 b
  * po >= 30 s klidneho LV, 1x3 5.7K 60 s 2×. „All (STABLE)“ = nejdriv tato cast, pak brana beze zmeny (T2SUM.TXT) — vlastni log, protoze All sam
  * plni 128 kB log [M FX594 T2SUM 128 256 B, KROK 93/97] a 1. REC od zapnuti musi byt prvni REC behu. Popis u tabulky t2p_ext.
@@ -142,7 +142,7 @@ static const tstep_t t1_steps[] = {
     { NM ": ML menu + LV 8 s",                   { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { NM ": prehrani noveho klipu + LV 10 s",    { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
     { NM ": REC po prehrani + kontrola",         { { A_MODE, W }, { A_REC, R }, { A_CHECK, 0 } } }   /* T2v7: prehravac vraci LV do rezimu Crop mood, ne do docasneho rezimu T2 (FX328 [M] 4.1K ⇒ 6f201c3) */
-/* T2v8 (user 23.10. „pridat do stable vsechny rozliseni, at se to otestuje vse pri jednom“): ostatni presety 1x1 lehce — rezim, REC 3 s (16:9 Full
+/* T2v8 (23.10.): ostatni presety 1x1 lehce — rezim, REC 3 s (16:9 Full
  * buffer_full az po >= 4 s [M FX328 98 sn.]), prehrani; jmeno = jmeno presetu crop_rec (ST_MODE overi crop_mood_p11_name ⇒ tabulka nesmi ujet) */
 #define T2_M11(NM, P) \
     { "1x1 " NM ": rezim + LV 8 s",                    { { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
@@ -159,7 +159,7 @@ static const tstep_t t1_steps[] = {
     T2_M11("3K 16:9", 5), T2_M11("3K 2.39", 6), T2_M11("3K 2.35", 7), \
     T2_M11("2.8K 16:9", 8), T2_M11("2.8K 2.39", 9), T2_M11("2.8K 2.35", 10), \
     T2_M11("2.5K 16:9", 11), T2_M11("2.5K 2.39", 12), T2_M11("2.5K 2.35", 13), T2_M11("2K 16:9", 14)
-/* T2v19 (user 07.11. po FX541 „pridej do stable jeste testovani v nahledech i tento mod“): Preview Half (Half-lean, zivy i za REC) — 3.3K 16:9 plne
+/* T2v19 (07.11.): Preview Half (Half-lean, zivy i za REC) — 3.3K 16:9 plne
  * (klid / REC 20 s / menu / prehrani / REC po prehrani), pak lehce 2.39, 3K 16:9, 2.8K 2.35, 2.5K 2.39 (skutecny okraj); nakonec Preview zpet Full (T2 zacina s Full).
  * Kontrola ST_MODE: Half = sada 1637 na LCD i na HDMI 1080 (HXH1 08.11.: Half X5HC v lvfix x5h_tab; drive na HDMI Centre). Navrat Preview usera i pri preruseni = crop_t2_restore.
  * T2v19b (FX545 [M] T2 kroky 78–97 „LV se nevratilo“): Preview Full NIKDY v bezicim 1x1 Half — zmena cm_fr zrusi zivou sadu 1637 drive, nez LV restartuje,
@@ -175,7 +175,7 @@ static const tstep_t t1_steps[] = {
     { "1x1 3.3K 16:9: Half REC po prehrani + kontrola",           { { A_MODE, W11(0) }, { A_REC, 5 }, { A_CHECK, 0 } } }, \
     T2_H11("3.3K 2.39", 1), T2_H11("3K 16:9", 5), T2_H11("2.8K 2.35", 10), T2_H11("2.5K 2.39", 12), \
     { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",             { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } }
-/* T2v17 (user 30.10. „stabilni jistota, 25 ci 30 min je jedno“; Preview 8/9/10/12 b maji jine problemy nez 14 b — FX418–425): zaklad T2 bezi ve 14 b (t_start), na konci matice
+/* T2v17 (30.10.; Preview 8/9/10/12 b maji jine problemy nez 14 b — FX418–425): zaklad T2 bezi ve 14 b (t_start), na konci matice
  * rodina x bit: 1x3 5.7K, 3x3 1080p, 1x1 3.3K 16:9 x 12/10/9/8 b — REC 4 s + kontrola ze souboru; posledni bit rodiny navic prehrani noveho klipu + LV. Matice je posledni (ASSERT mlv_lite.c:3131 muze beh ukoncit). */
 #define T2_BITREC(NM, B, CFG) { NM ": " B " REC 4 s + kontrola", { { A_BITS, CFG }, { A_REC, 4 }, { A_CHECK, 0 } } }
 #define T2_BITFAM(NM, W) \
@@ -190,7 +190,7 @@ static const tstep_t t1_steps[] = {
  * 3.5K Full / Centre (56 klipu). Bity rotuji 14/12/10/9/8 (kazda volba Preview kazdou hloubku aspon 1×, kazdy preset 1x1 3 ruzne). REC do samovolneho zastaveni
  * (strop 6 s 1x1, 10 s X0 s metrikou pruhu, 8 s 3.5K) + kontrola ze souboru (neuplne, nahled za REC vynechal) + LV po REC 8 s; kontrola sady ST_MODE: Half 1637,
  * Full half 1649, X0 sady. Blok zacina pres 1x3 (T2v19b: zmena Preview v bezicim 1x1 Half rusi sadu drive, nez LV restartuje). Mimo T2 API: 2K Full / 1:1,
- * 5.8K Full-res, HDMI. Generovano /ml_5d/analysis_rb1/patch_pmx.py. */
+ * 5.8K Full-res, HDMI. Generovano patch_pmx.py. */
 #define T2_PMX \
     { "1x1 3.3K 16:9: matice 1x3 + Preview Full + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 0 }, { A_MODE, W11(0) } } }, \
     { "1x1 3.3K 16:9: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
@@ -319,9 +319,9 @@ static const tstep_t t1_steps[] = {
  * PRODUKCNI cestou (volby jako menu crop_mood_t2set / t2opt + navrat do Crop mood = SET v menu), 135 klipu, kazdy REC 3 s (do samovolneho zastaveni) + kontrola
  * ze souboru vc. ROZLISENI (RAWI = tabulka crop_rec) a fps: 1x3 vsech 7 pomeru × 14/12/10/9/8 b (+ prehrani), 5.7K 1.53 × 5 b, 3x3 3:2 / 16:9 × 23.976 / 25 / 39 × 5 b,
  * OFF 14 b, 1x1 presety Preview Full v bitech, ktere matice PMX nema (s PMX kazdy preset × 5 b), 2K 16:9 Full / 1:1, 2K 3:2, 5.8K 7.4 / 6 / 5 × 5 b (Full) + Centre.
- * T2F S1 (24.11.2026, zadani research_2026_11_24_prod/D_T2_final_spec.md, audit B G1): popisky 3x3 „40“ → „39“ (K2a 38,977 = menu „39“) a 5.8K Centre i pro 7.4 / 6 fps
+ * T2F S1 (24.11.2026, audit B G1): popisky 3x3 „40“ → „39“ (K2a 38,977 = menu „39“) a 5.8K Centre i pro 7.4 / 6 fps
  * (menu Preview 5.8K nabizi Full / Centre pro kazde Frame rate — crop_rec cm_fr_update cm_ogc 1): 7.4 Centre 12 b, 6 Centre 10 b (5 Centre 14 b uz byl).
- * Konci v rezimu testu — navrat (T2_BACK: A_MODE 0) vrati volby usera. 3x3 45–59.94 (Canon 720p) = cast „3x3 720p HFR“. Generovano /ml_5d/analysis_rb1/patch_mx2.py. */
+ * Konci v rezimu testu — navrat (T2_BACK: A_MODE 0) vrati volby usera. 3x3 45–59.94 (Canon 720p) = cast „3x3 720p HFR“. Generovano patch_mx2.py. */
 #define T2_MX2 \
     { "1x3 5.7K 2.46: MX2 start 14 b + rezim + Preview Full (3.3K i CENTER_Z)", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 } } }, \
     { "1x3 5.7K 2.46: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
@@ -531,8 +531,8 @@ static const tstep_t t1_steps[] = {
     { "1x1 5.8K 3:2 6 fps Centre: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
     { "1x1 5.8K 3:2 6 fps Centre: MX2 10 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }   /* T2F S1 */
 /* MX2: 3x3 45 / 48 / 50 / 59.94 v1.0 = puvodni presety 3x3_1X_45p..60p — jen s Canon Movie rec. size 1280x720 50/60 (user prepne v Canon menu).
- * T2F HFR (24.11.2026, user: „testy na HFR jako jedna separatni polozka, kterou vyzkousime stranou, ale provede vse, co je potreba otestovat v HFR (prvne
- * manualne prepnu na 720p 60 fps v Canonu)“; zadani research_2026_11_24_prod/D_T2_final_spec.md): cast 24, mimo branu STABLE. Na radek: rezim (Crop mood
+ * T2F HFR (24.11.2026, „testy na HFR jako jedna separatni polozka, kterou vyzkousime stranou, ale provede vse, co je potreba otestovat v HFR (prvne
+ * manualne prepnu na 720p 60 fps v Canonu)“): cast 24, mimo branu STABLE. Na radek: rezim (Crop mood
  * jako menu) + LV 8 s; bity 14 / 12 / 10 / 9 / 8 — REC 5 s (do samovolneho zastaveni) + kontrola ze souboru (rozmer MLV, fps MLVI, chyby komprese)
  * + LV po REC 8 s; ML menu otevrit / zavrit + LV 8 s; u 59.94 navic dlouhy
  * REC 20 s 14 b (zapis / buffer full, radky REC+). S2 (BMP1) a S3 (x5 hybrid) jako vsude. Souhrn casti = tabulka radek × bity (radky HFR TAB: rozmer, fps MLV,
@@ -547,7 +547,7 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p " NM ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(4, (ID) - 3) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     P(NM, "14 b", 0), P(NM, "12 b", 4), P(NM, "10 b", 3), P(NM, "9 b", 2), P(NM, "8 b", 1), \
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }
-/* HP1 (28.11.2026, memory research_2026_11_28_hp1_impl): nahled 50 fps ve spravnem pomeru (lvfix_hp1_on). Rameno = paka + restart LV (sada plati jen od initu:
+/* HP1 (28.11.2026): nahled 50 fps ve spravnem pomeru (lvfix_hp1_on). Rameno = paka + restart LV (sada plati jen od initu:
  * te2 (2,4) pred bounce, SSLT / slot / klice pri initu), pak 5 bitu; poradi A B A B, na konci paka 0 + restart. Souhrn „HP1 ABAB“ v HFR TAB. */
 #define T2_V7H5(NM) T2_V7B(NM, "14 b", 0), T2_V7B(NM, "12 b", 4), T2_V7B(NM, "10 b", 3), T2_V7B(NM, "9 b", 2), T2_V7B(NM, "8 b", 1)
 /* HP1 B BEZ Canon path logu (FX827 [M]: zamek ramene B = artefakt path logu testu, H-PL): rameno B = produktova sada F2 + R-B (A_HP1). */
@@ -561,7 +561,7 @@ static const tstep_t t1_steps[] = {
 #define T2_T7x2(NM) T2_T7(NM), T2_T7(NM)
 #define T2_T7x12(NM) T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM), T2_T7x2(NM)
 #define T2_V7R1(NM) T2_V7B(NM, "14 b", 0)
-/* PL720 (02.12.2026, memory research_2026_12_02_prehravac_720p): prehravac v Canon 720p = sezeni v BEZICIM LV 720p (HP1 B) bez prepinani rezimu;
+/* PL720 (02.12.2026): prehravac v Canon 720p = sezeni v BEZICIM LV 720p (HP1 B) bez prepinani rezimu;
  * krok = maska lvplay_pl720 VSE + udaje noveho klipu (galerie: binning / stitek / rozliseni / fps, H = ocekavana vyska) + GM1 + prehrani noveho klipu (radek REC 14 b) 6 s
  * (lista prehravace, realny cas 1,5–3 s, zpomaleni 3,5–5,5 s) + vyhodnoceni citacu lvfix_pl7 / lvplay_pl7 s predikci + galerie z menu (odmitne s hlaskou) + maska zpet + LV 8 s
  * (detektory LCD po restartu Pause/Resume na konci sezeni), pak stav HP1 po restartu. Predikce v A_PL7 2 / pl7_eval2 a README FX871. */
@@ -575,13 +575,13 @@ static const tstep_t t1_steps[] = {
 /* LRU konstanta od FX877 (ABAB FX876 [M], paka LRU pod tagem fx876): okno po restartu LV (flush, rozjezdove klice) + ustalene okno, 2x. */
 #define T2_RSW(NM) { "3x3 720p " NM ": restart LV + LV 8 s (po flush cache)", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RS2(NM) T2_RSW(NM), T2_HCL(NM), T2_RSW(NM), T2_HCL(NM)
-/* PS7 (konstanta od FX884, [M FX883 B 2/2], memory research_2026_12_04_prehravac_5994_preset): PLAY v LV 59.94 (LCD) ⇒ sezeni v 50p (RS7 tam i zpet); 2 sezeni
+/* PS7 (konstanta od FX884, [M FX883 B 2/2]): PLAY v LV 59.94 (LCD) ⇒ sezeni v 50p (RS7 tam i zpet); 2 sezeni
  * + REC 14 b v 59.94 po bloku (REC po prehravaci). Na HDMI se PS7 nepouziva (Canon prohlizec) ⇒ program HDMI 59.94 bez prehrani (T2_H7AN). PX59 odlozen (archiv_kodu/2026_12_04_fx883). */
 #define T2_PSBLK T2_V7PL("59.94", 804), T2_V7PL("59.94", 804), T2_V7R1("59.94")
 #define T2_V7END(NM) \
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 720p " NM ": HP1 rameno zpet A BEZ path logu + restart LV (Pause/Resume) + LV 8 s", { { A_HP1, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
-/* HFRC2 (02.12.2026, FX848; memory research_2026_12_02_hfr_cista_oprava): cast 24 = OVERENI konstant HP1F + RS7 (bez ABAB), cely cas Canon 720p, LCD (HDMI
+/* HFRC2 (02.12.2026, FX848): cast 24 = OVERENI konstant HP1F + RS7 (bez ABAB), cely cas Canon 720p, LCD (HDMI
  * odpojene). Diag R59 1 (cas 720p START listu, cena HP1 rov haku). Na preset (59.94, 48, 50, 45): rezim (A) + LV, HP1 B + restart + LV (okno 1 = po restartu),
  * stav, 2 dalsi okna LV, REC 14 b + kontrola + LV po REC (59.94 navic REC 20 s), 50p PL720, zpet A. Pak 8 prepnuti presetu RS7 v HP1 B (kazde + LV 8 s =
  * hodnoceni az po ustaleni, FX847: LV 4 s ⇒ „2 s hodnoceno“ ⇒ falesna CHYBA „LV neni / pauza“) + stav HP1. Nakonec 59.94 REC 14 b + PL720 (FX838: PL720
@@ -596,7 +596,7 @@ static const tstep_t t1_steps[] = {
     { "3x3 720p RS7 prepnuti -> " NM " (menu) + LV 8 s", { { A_CMS, CMS(4, (ID) - 3) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     { "3x3 720p RS7 " NM ": HP1 B stav", { { A_HP1S, 0 } } }
 #define T2_HCP4 T2_HCP("50", 5), T2_HCP("59.94", 6), T2_HCP("48", 4), T2_HCP("45", 3)
-/* HFRM (02.12.2026, FX850; memory research_2026_12_02_hfr_menu): Crop mood ma rezim „3x3 HFR“ (A_CMS 4, radek = Resolution 1080p / 1050p / 960p / 804p, Frame rate
+/* HFRM (02.12.2026, FX850): Crop mood ma rezim „3x3 HFR“ (A_CMS 4, radek = Resolution 1080p / 1050p / 960p / 804p, Frame rate
  * svazany) a zaznam = max cteni jako puvodni ML ⇒ po REC 14 b kazdeho presetu krok: klip 1920 x vyska (RAWI) + text menu Resolution / Aspect ratio / Recorded.
  * lvfix_hp1_on je od FX850 vychozi 1 (produkt) ⇒ brana casti nastavi rameno A (paka 0) jako driv, hp1_restore vrati hodnotu pred casti. */
 #define T2_HFRM(NM, H) { "3x3 720p " NM ": HFRM klip 1920x" #H " + text menu Resolution / Aspect ratio / Recorded", { { A_HFRM, H } } }
@@ -612,7 +612,7 @@ static const tstep_t t1_steps[] = {
     T2_HCP4, T2_HCP4, \
     T2_HCP("59.94", 6), T2_V7R1("59.94"), T2_PSBLK, \
     T2_HCP("48", 4), T2_V7R1("48"), T2_V7PL("48", 1050), T2_HCX("48")   /* FX871: 48 / 59.94 v 720p nikdy nehrany ⇒ az na konci (FX838: zamrz 59.94 by zmaril zbytek) */
-/* T2F S4 (24.11.2026, audit B G5; zadani research_2026_11_24_prod/D_T2_final_spec.md): DUAL ISO — dual_iso.mo se vydava, T2 ho netestoval (posledni FX195 16.10.).
+/* T2F S4 (24.11.2026, audit B G5): DUAL ISO — dual_iso.mo se vydava, T2 ho netestoval (posledni FX195 16.10.).
  * Crop mood > Dual ISO „Clean preview“ (crop_qm_diso 1 = jako menu: jedno ISO v LV, dual od PREPARING mlv_lite, line fix) v 1x3 5.7K 2.46 a 3x3 1080p 3:2 39:
  * rezim + LV 8 s, REC 3 s + kontrola ze souboru + LV po REC 8 s, prehrani; pak Dual ISO OFF + readback a navrat rezimu usera (A_MODE 0 = volby Crop mood usera zpet + LV v nich).
  * T2D1 (24.11., T2 All FX728 [M] krok 88): samotne A_CMS -1 nechalo LV ve 3x3 39 pri volbach usera 1x3 (fire_on 1, 6804 528011b) ⇒ cekani na pripraveny
@@ -637,7 +637,7 @@ static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; pl
     T2_MX2,    /* MX2: vsechny rezimy × bity (nahrazuje T2_BITS — ta zustava jako cast „jen bity“; posledni: ASSERT 12 b muze beh ukoncit) */
     T2_BACK,
 };
-/* T2v15 (user 24.10.: „neni to neefektivni? spustit separatni casti“): CAST T2 = tataz kriteria a T2SUM, jen vybrane kroky; STABLE brana = jen „All“.
+/* T2v15 (24.10.): CAST T2 = tataz kriteria a T2SUM, jen vybrane kroky; STABLE brana = jen „All“.
  * 1x3 → 3x3: krok 11 (zasek LCD po vypnuti patche, FX330–FX339 6/9) ABAB — holy prechod / prechod po REC + prehravaci jako v T2 (kroky 6–11 bez menu). */
 #define T2_SW_PLAIN \
     { "1x3 4.1K 16:9: rezim + LV 8 s",                              { { A_MODE, 3 }, { A_LVMEAS, 8 } } }, \
@@ -652,8 +652,8 @@ static const tstep_t t2p_13[] = { T2_ALL13, T2_BACK };
 static const tstep_t t2p_11[] = { T2_ALL11, T2_BACK };
 static const tstep_t t2p_bits[] = { T2_BITS, T2_BACK };
 static const tstep_t t2p_half[] = { T2_HALF, T2_BACK };   /* T2v19 */
-static const tstep_t t2p_rchk[] = { T2_ALL13, T2_HALF, T2_BITS, T2_BACK };   /* T2v19c (user 07.11.: „testovat jen problemovou cast“): 1x3 + Half + bity v 1 behu = 1 T2SUM (kazdy beh soubor prepise) */
-/* RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready; driv FX469 „1x3 tune“ s pakou crop_lazy2, ta v crop_rec od RC5 neni): REC HNED PO REC.
+static const tstep_t t2p_rchk[] = { T2_ALL13, T2_HALF, T2_BITS, T2_BACK };   /* T2v19c (07.11.): 1x3 + Half + bity v 1 behu = 1 T2SUM (kazdy beh soubor prepise) */
+/* RR1 (11.11.2026, FX591; driv FX469 „1x3 tune“ s pakou crop_lazy2, ta v crop_rec od RC5 neni): REC HNED PO REC.
  * Par = REC + REC HNED (A_RECNOW: <= 100 ms po odkryti, bez IDLE_MS a bez cteni karty) + kontrola nejnovejsiho klipu ze souboru a existence
  * predposledniho (A_CHECK 2); LV 8 s po bloku; RRS1 radek za kazdou epizodu (casy clenu REC_READY). FX594: paka zamku pryc (REC_READY = konstanta
  * v lvfix, FX591 [M] ABAB 36/36) ⇒ regresni test zamku: 4 pary na rezim + 2 dlouhe v 1x3, vse REC_READY. */
@@ -665,7 +665,7 @@ static const tstep_t t2p_rchk[] = { T2_ALL13, T2_HALF, T2_BITS, T2_BACK };   /* 
 static const tstep_t t2p_rrn[] = { T2_RRM("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RRP("1x3 5.7K 2.46", 20), T2_RRP("1x3 5.7K 2.46", 20),
     T2_RRM("3x3 1080p", 2, A_END, 0), T2_RRM("1x1 3.3K 2.39", W11(1), A_END, 0), T2_RRM("1x1 3.3K 16:9", W11(0), A_END, 0), T2_BACK };   /* 1x3 krok 1: Preview Full pro 1x1 (T2v19b) */
 /* K2: cast „1x3 K2 A/B“ odstranena 08.11. — K2 je v crop_rec konstanta [M FX549 ABAB: ADTG 51–55 vs 115–123 us/sn, canon 2116–2123 vs 2390–2473 us,
- * CE 0/4 vs 1/4 klipu]; cisla v memory/project_test_FX549_K2_2026_11_08.md. Blok 1x3 zustava jako cast „jen 1x3“ (t2p_13). */
+ * CE 0/4 vs 1/4 klipu]; cisla v logu behu FX549. Blok 1x3 zustava jako cast „jen 1x3“ (t2p_13). */
 /* Cast „3x3 Frame rate“ — 3x3 23.976 → 25 → 39 (id cm_frt 0 2 1; 39 = K2a 38,977), u kazdeho radek + rezim + LV 20 s, REC 10 s + kontrola ze souboru + LV po REC,
  * prehrani + LV. Pred kazdym rychlejsim radkem brana: CHYBA v predchozim kroku ⇒ STOP. 45–59.94 (Canon 720p presety) = cast „3x3 720p HFR“. */
 #define T2_HFR(NM, ID) \
@@ -674,7 +674,7 @@ static const tstep_t t2p_rrn[] = { T2_RRM("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RRP
     { "3x3 " NM ": prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_hfr[] = { T2_HFR("23.976", 0), T2_HFR("25", 2), T2_HFR("39", 1), T2_BACK };
 static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_BACK };
-/* RC3 / ABAB rozptylu (user 31.10. „zjistit proc to kolisa“): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
+/* RC3 / ABAB rozptylu (31.10.): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
  * kroky 18/21/78–82). A = klid: LV 2× 28 s bez prehravace (ms_len strop 28 s) (TODO „stav po prehravaci“: ~40 s pomalejsi LV/START +0,3 ms), pak rezim + REC 3 s + kontrola;
  * B = prehrani noveho klipu + LV 8 s, pak rezim + REC 3 s + kontrola. Blok A ZACINA 60 s LV po B, aby dobehl stav po prehravaci. Poradi A B A B A B A B A B (5 dvojic). */
 /* krok smi mit nejvyse 4 akce (act[4]) — A i B proto po 2 krocich (RC3 oprava: puvodni 5 akci tise zahodilo A_CHECK) */
@@ -684,13 +684,13 @@ static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HI
     { "1x1 3.3K 16:9: B rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
 static const tstep_t t2p_var[] = { { "1x1 3.3K 16:9: rezim + LV 12 s", { { A_MODE, W11(0) }, { A_LVMEAS, 12 } } },
     T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_BACK };
-/* T2v23 (FX559, memory project_err70_po_REC_dma_straz_ch6_2026_11_08): zatez konce LV — 2 z 3 ERR70 hAbortSem byly v kroku „1x1 2.8K … REC 3 s“
+/* T2v23 (FX559): zatez konce LV — 2 z 3 ERR70 hAbortSem byly v kroku „1x1 2.8K … REC 3 s“
  * (Add ExMem1 po PauseLiveView mlv_lite); kazdy krok = prepnuti presetu + REC 3 s (1 Add [M FX559]; 1x1→1x1 LV nekonci) + kontrola + LV 8 s. Strida 2.8K 16:9 / 2.8K 2.35, 24 kroku ~9 min.
  * Vysledek opravy DG1 je v BOOTFIX (radky PL37: „cizi nechano“, „Add s cizim“), T2SUM jen hlida, ze nic nespadne. */
 #define T2_DG(NM, P) { "1x1 " NM ": rezim + REC 3 s + kontrola + LV 8 s", { { A_MODE, W11(P) }, { A_REC, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }   /* T2v24: 8 s (6 s = jen 2 s hodnoceno [M FX559]) */
 #define T2_DG2 T2_DG("2.8K 16:9", 8), T2_DG("2.8K 2.35", 10)
 static const tstep_t t2p_dg[] = { T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_BACK };
-/* REC po prehravaci (T-PB6 09.11. → FX580 regrese bez paky; memory HLAVNI_POZNATEK_prazdny_REC_po_prehravaci_ILIM_2026_11_10): 1. REC hned po sezeni
+/* REC po prehravaci (T-PB6 09.11. → FX580 regrese bez paky): 1. REC hned po sezeni
  * prehravace musi byt PLNY (driv PRAZDNY = vsechny VIDF stejne = F_SAMESZ — orez C0F085B0 vraceny lvfixem po dekodu; od FX576 konec sezeni bez Pause/Resume).
  * Rodina: rezim + LV, REC (zdroj klipu) + kontrola, pak prehrani nejnovejsiho + HNED REC 5 s + kontrola ze souboru. Preview Full pro 1x1 nastavi krok 1x3
  * (T2v19b: nikdy v bezicim 1x1). Kazde sezeni zacina cistym stavem (krok „REC 4 s“ konci Pause/Resume v mlv_lite). */
@@ -700,10 +700,10 @@ static const tstep_t t2p_dg[] = { T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2
     { NM ": prehrani + hned REC 5 s + kontrola", { { A_PLAYNEW, 0 }, { A_REC, 5 }, { A_CHECK, 0 } } }
 #define T2_RAPSET T2_RAP("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RAP("3x3 1080p", 2, A_END, 0), T2_RAP("1x1 3.3K 16:9", W11(0), A_END, 0)   /* PA/PC = posledni akce kroku 1 (A_END = zadna) */
 static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
-/* XT1 (12.11.2026): „Release extras“ = rucni kroky README FX605 A–G / FX607 2–8 (user: „at to tu nemusim klikat“). A_RECFULL c = strop s: REC do samovolneho
+/* XT1 (12.11.2026): „Release extras“ = rucni kroky README FX605 A–G / FX607 2–8. A_RECFULL c = strop s: REC do samovolneho
  * zastaveni; samo s buffer_full = OK (fakt), samo BEZ buffer_full = CHYBA (F_REC ⇒ ochrana karty). Radky „REC+ pred / vysledek“: t od bootu, klip od zapnuti
  * (mlv_lite mlvl_bst[2]), volno CF / SD, karta logu, zapis CF / SD MiB/s (mlvl_wr), fronta BUF1 pri konci, rezim / bity / Preview / vystup.
- * 1) 1. REC od zapnuti (user: „prvni REC po zapnuti pretece driv“) — 3.3K 16:9 Preview Full (K5 LCD / K9 HDMI) do samovolneho zastaveni 2× (strop 60 s);
+ * 1) 1. REC od zapnuti — 3.3K 16:9 Preview Full (K5 LCD / K9 HDMI) do samovolneho zastaveni 2× (strop 60 s);
  *    MUSI byt prvni REC behu (proto je blok prvni a All tuto cast spousti PRED branou). 2) FS7: 3.3K 16:9 Full half (K9) 2× 20 s — Preview 5 jen kdyz ho
  *    crop_mood_prevset umi (readback crop_mood_prev); na HDMI je Full = K9 ⇒ beh s Full; 3K 16:9 Full 2× 20 s; 3.5K 2.35 20 s, 3.5K 2.20 a 2.39 15 s.
  * 3) X0 Centre (UHD 2.50, 4K 2.71, 3K 1.60) 14 b a 12 b: >= 30 s klidneho LV (X0 VERDIKT lvfix potrebuje 28 s), REC 10 s (4K 14 b strop 30 s — buffer_full
@@ -741,7 +741,7 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
     { "1x3 5.7K 2.46: 14 b + rezim + Preview Full + LV 8 s", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } }, \
     { "1x3 5.7K 2.46: REC 60 s (nebo do samovolneho zastaveni) + kontrola", { { A_RECFULL, 60 }, { A_CHECK, 0 } } }, \
     { "1x3 5.7K 2.46: REC 60 s (nebo do samovolneho zastaveni) + kontrola + LV po REC 8 s", { { A_RECFULL, 60 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-/* T2F S5 (24.11.2026, audit B G3; zadani research_2026_11_24_prod/D_T2_final_spec.md): HDMI MATICE — HDMI 13 dni bez behu. Jen s HDMI (hdmi_code >= 5, A_BLK), jinak VYNECHANO.
+/* T2F S5 (24.11.2026, audit B G3): HDMI MATICE — HDMI 13 dni bez behu. Jen s HDMI (hdmi_code >= 5, A_BLK), jinak VYNECHANO.
  * Pro HDMI preview = Native / Same as LCD / Fill width (menu Display > External monitor > HDMI preview: menu_set_value_from_script — jadro menu.c
  * entry_find_by_name hleda i v podmenu, podmenu „External monitor“ je vlastni struct menu se jmenem rodicovske polozky; polozka bez select ⇒ prime nastaveni
  * crop_rec cm_hdmi2, readback menu + crop_mood_hdmi2): 3x3 1080p 16:9 39 (prvni = zmena rezimu ⇒ restart LV ⇒ volba plati), 1x3 5.7K 2.46, 1x3 4.1K 16:9,
@@ -785,7 +785,7 @@ static const tstep_t t2p_x0f[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { {
     { "1x1 3K 1.60: X0 Half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"),
     { "1x1 4K 2.71: X0 Half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } }, T2_X0L("4K 2.71"),   /* X0F5: 2027 */
     { "1x1 X0 Full: Preview Centre (CENTER_Z)", { { A_PREV, 0x100 } } }, { "1x1 UHD 2.50: X0 Preview Centre + rezim + LV 10 s", { { A_MODE, W11(16) }, { A_LVMEAS, 10 } } }, T2_BACK };
-/* FX633 (14.11., user: at netestuje 25 min): cast „4K 2.71“ — jen 4K: Full (sada 2031 „Full ¾“, K-C) 14 b LV + REC 10 s, 12 b LV + REC 30 s ×2, Full half (2029) 12 b REC 30 s,
+/* FX633 (14.11., at netestuje 25 min): cast „4K 2.71“ — jen 4K: Full (sada 2031 „Full ¾“, K-C) 14 b LV + REC 10 s, 12 b LV + REC 30 s ×2, Full half (2029) 12 b REC 30 s,
  * Half (2027) 12 b REC 30 s, Centre LV; ~10 min, ~25 GB. Ocekavane sady hodnoti kontrola rezimu (X0 Full: sada, F_MODE). Preview usera vraci crop_t2_restore. */
 static const tstep_t t2p_x4k[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } }, T2_4KF, T2_X0L("4K 2.71"),
     { "1x1 X0 Full: Preview Full half (CENTER_Z)", { { A_PREV, 0x105 } } },
@@ -811,7 +811,7 @@ static const tstep_t t2p_hz[] = {
     T2_HZC4, T2_HZC4, T2_HZC4, T2_HZC4, T2_HZC4, T2_HZC4,
     { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",                   { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
     T2_BACK };
-/* HZ2 (FX612, 13.11.2026, user: „nema smysl delat 80 min testu, musime testovat pouze tu jednu moznost“): „Half switch fast“ — jen prepinani Half ↔ Half cestou T2 /
+/* HZ2 (FX612, 13.11.2026): „Half switch fast“ — jen prepinani Half ↔ Half cestou T2 /
  * prehravace (zoom bounce), verdikt ze sondy (stav startu Evf ctx+0x30 + MEMNAVI alloc) do ~3 s po prepnuti misto okna LV 8 s + REC 4 s + kontrola klipu.
  * Cyklus 8 kroku: REC 2 s (restart LV), 3 prepnuti, REC 2 s, 3 prepnuti ⇒ tridy „po REC“ (2) a „po prepnuti“ (4); 18 cyklu = 108 prepnuti ~24 min, ~6 GB.
  * Pri zamrzu: pasivni snimek (GC, LastRamClear, udalosti) a dalsi prepnuti az po REC (restart LV). UK15: paky hz2_unstick / hz2_pace / hz2_wf pryc (koren FACE1 [M FX621]). */
@@ -829,7 +829,7 @@ static const tstep_t t2p_hz2[] = {
     { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",               { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
     T2_BACK };
 #define T2P_IS_HZ(P) ((P) == T2P_HZ || (P) == T2P_HZ2)   /* casti se sondou HZ1 v kazdem kroku + deleny log */
-/* RB1 (15.11., memory research_2026_11_14_rozpocet_snimku SYNTEZA §4 bod 1): recon rozpoctu snimku — sady s nejmensi rezervou za REC s nahledem [D §2]:
+/* RB1 (15.11.): recon rozpoctu snimku — sady s nejmensi rezervou za REC s nahledem:
  * 4K Full 3/4 2031 (14 b 10 s, 12 b 30 s), 4K Full half 2029, 3K 1.60 Full 1545, na konci 2031 znovu (drift sezeni +0,1–0,25 ms/klip [M C §Pro ostatni]). T2P17.TXT. */
 static const tstep_t t2p_rb1[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } }, T2_4KF, T2_X0L("4K 2.71"),
     { "1x1 X0 Full: Preview Full half (CENTER_Z)", { { A_PREV, 0x105 } } },
@@ -848,7 +848,7 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_PSM(25, 38), T2_PSM(34, 38),
     { "nativ 720p: 14 b REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },   /* FX871: nativ 720p (3x5) klip pro PL720 */
     { "nativ 720p: PL720 prehrani noveho klipu v LV 720p + LV 8 s", { { A_PL7, PL7C(720) }, { A_PLAYNEW, 0 }, { A_PL7, 2 }, { A_LVMEAS, 8 } } },
     T2_BACK };   /* CMPEND1: + Crop mood v menu (k0 = 40, 59.94; p33 -> 1 a -> 0) */
-/* HD7 (02.12.2026, memory research_2026_12_02_hdmi_720p/SYNTEZA.md): cast 24 spustena s HDMI 1080 (hdmi_code >= 5 pri startu) = HDMI PROGRAM misto LCD (HP1 B
+/* HD7 (02.12.2026): cast 24 spustena s HDMI 1080 (hdmi_code >= 5 pri startu) = HDMI PROGRAM misto LCD (HP1 B
  * na LCD chce HDMI odpojene). Na radek (45, 50, 59.94, 48): A0 nahled Canon (paka lvfix_hd7_on 0) → A1 pomer stran (paka 1 + restart LV) + REC 14 b → B = HP1 B
  * i na HDMI (paka 2 + lvfix_hp1_on 1 + restart LV) + REC 14 b (59.94 bez REC: prepro nativ = A1) → ML menu → zpet A0 (restart LV); po kazdem rameni stav HD7
  * (brana C0F04010, te2 (2,0), okno histogramu, pasy, zivost EDMAC0). Na konci v B prepnuti presetu Crop mood bez restartu testu (handshake crop_rec HP1 + HD7). */
@@ -866,7 +866,7 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_PSM(25, 38), T2_PSM(34, 38),
 #define T2_H7Z(NM) \
     { "720p " NM " HDMI: ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }, \
     { "720p " NM " HDMI A0: HP1 0 + HD7 0 + restart LV + LV 8 s", { { A_HP1, 0 }, { A_HD7, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
-#define T2_H7P(NM, ID) { "720p " NM " HDMI B: preset + restart LV + LV 8 s", { { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "B po prepnuti")   /* jako user: SET v menu (bounce) + zavreni menu (Pause/Resume; HP1 + samotny bounce = x5 hybrid [M]) */
+#define T2_H7P(NM, ID) { "720p " NM " HDMI B: preset + restart LV + LV 8 s", { { A_CMO, CMO(1, ID) }, { A_MODE, W_CFG }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "B po prepnuti")   /* jako SET v menu (bounce) + zavreni menu (Pause/Resume; HP1 + samotny bounce = x5 hybrid [M]) */
 static const tstep_t t2p_v720h[] = {
     { "720p HDMI: brana Canon 1280x720 + HDMI 1080", { { A_V720, 0 }, { A_BLK, BLK_HDMI | 1 } } },
     T2_H7A("45", 3), T2_H7R("45", "B"), T2_H7Z("45"),
@@ -877,7 +877,7 @@ static const tstep_t t2p_v720h[] = {
     T2_H7P("45", 3), T2_H7P("59.94", 6), T2_H7P("50", 5),
     { "720p HDMI A0: HP1 0 + HD7 0 + restart LV + LV 8 s", { { A_HP1, 0 }, { A_HD7, 0 }, { A_LVRS, 0 }, { A_LVMEAS, 8 } } }, T2_H7S("50", "konec"),
     { "720p HDMI: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
-/* 40p stres 8 b (FX691–FX693, memory SESSION_SAVE_2026_11_18_FX693_VYSLEDEK): cilena cast pro strazce ch4 K4 (lvfix) — jen 8 b, jedno rameno; cyklus =
+/* 40p stres 8 b (FX691–FX693): cilena cast pro strazce ch4 K4 (lvfix) — jen 8 b, jedno rameno; cyklus =
  * 1x3 FIRE (obnova LV) → 3:2 40 → 2× REC + LV po REC → prehrani → 16:9 40 → 2× REC + LV po REC → prehrani; REC jen po OK kroku (A_IFOK). T2P25.TXT. */
 #define T2_K40R(M) { M ": 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_IFOK, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_K40 { "1x3 5.7K 2.46: obnova LV + 8 b + LV 8 s", { { A_ARM, 2 }, { A_BITS, 1 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } }, \
@@ -889,9 +889,9 @@ static const tstep_t t2p_v720h[] = {
     { "3x3 1080p 16:9 39: prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_BACK };
 /* K4R (FX719): cast 27 „40p K4R provoke“ (provokace paka 9 lvfix_k4c_defer + A_WAITJAM) pryc v UK24 — K4R konstanta (FX720), provokace splnila ucel. */
-/* HE1 (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/A_data_kod.md + B_rom.md): tataz cast jako FX709 „40p stres E40“ (bez paky) — lvfix E40 + F-E + LVF1
+/* HE1 (FX711, 20.11.2026): tataz cast jako FX709 „40p stres E40“ (bez paky) — lvfix E40 + F-E + LVF1
  * konstanty, lvdbg pasivni sonda HeadError HE1 (jen kit); 80 REC 40p ⇒ ~1 zamek faze ½ (1,3 %) + vsechny HE v LV 40p. Puvodni popis (FX709):
- * E40 (FX709, 20.11.2026, memory project_40p_FX708_E40_vysledek_2026_11_20): 40p stres E40 — E40 je konstanta lvfix (ch4 3x3 40p zbrojen v ISR), cast jen overuje:
+ * E40 (FX709, 20.11.2026): 40p stres E40 — E40 je konstanta lvfix (ch4 3x3 40p zbrojen v ISR), cast jen overuje:
  * struktura jako FX708 bez paky (vstup pres 1x3 = prechody 40p ↔ 1x3 pro sondu ZB1), blok = 1x3 + vstup do 40p + 5 REC 14/12/14/12/10 b, konec cyklu prehrani.
  * 4 cykly = 80 REC 40p (32× 14 b, 32× 12 b, 16× 10 b). T2P26.TXT. Detektor faze ½ (F_LATE) v kontrole klipu. */
 #define T2_E4L(V) { "1x3 5.7K 2.46: obnova LV + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } }
@@ -902,7 +902,7 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 #define T2_E4C T2_E4B("3x3 1080p 3:2 39", 0, 0), T2_E4B("3x3 1080p 3:2 39", 0, 1), T2_E4B("3x3 1080p 16:9 39", 1, 1), T2_E4B("3x3 1080p 16:9 39", 1, 0), \
     { "3x3 1080p 16:9 39: prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
-/* MH1 (16.11., memory research_2026_11_15_optimalizace A_DELKA_REC §5 T1): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
+/* MH1 (16.11.): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
  * pred / za / po REC. T2P20.TXT. Hodnotu usera vraci mh_restore (konec i preruseni). Scena staticka a detailni (zapis / delka), stejna pro vsechna ramena. */
 #define T2_MHR(NM, V) { "1x1 " NM ": More hacks " #V " + REC do samovolneho zastaveni (max 60 s) + kontrola + LV po REC 8 s", { { A_MHACK, V }, { A_RECFULL, 60 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
@@ -912,7 +912,7 @@ static const tstep_t t2p_mh[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { 
     { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } },
     T2_MHR("3K 1.60", 2), T2_MHR("3K 1.60", 0), T2_MHR("3K 1.60", 1), T2_MHR("3K 1.60", 2), T2_BACK };
 /* 4K REC + PX0 (FX647; rameno SND1 pryc — meta-pool zvuku v mlv_lite odstranen, sloty = upstream): 4K Full 3/4 2031, 14 b, se zvukem do buffer_full 2×
- * (regrese slotu po C7). PX0 (user 16.11. „PLAY ve 4K nejde“): pak prehrat nejnovejsi 4K klip; pak 3K 1.60 X0 Full REC 5 s + prehrat. T2P21.TXT. */
+ * (regrese slotu po C7). PX0 (16.11.): pak prehrat nejnovejsi 4K klip; pak 3K 1.60 X0 Full REC 5 s + prehrat. T2P21.TXT. */
 #define T2_LVR(NM) { "1x1 " NM ": REC se zvukem do samovolneho zastaveni (max 60 s) + kontrola + LV po REC 8 s", { { A_RECFULL, 60 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_hs[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } },
     { "1x1 4K 2.71: X0 Full 14 b + rezim + klidne LV 28 s", { { A_BITS, 0 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } },
@@ -921,7 +921,7 @@ static const tstep_t t2p_hs[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { 
     { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } },
     { "1x1 3K 1.60: REC + kontrola", { { A_REC, 0 }, { A_CHECK, 0 } } },
     { "1x1 3K 1.60: prehrani noveho klipu + LV 8 s (PX0)", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, T2_BACK };
-/* P5X0 (FX649, user 16.11. „prehravani ze vsech 4K sad, pri pusteni prepnout na Full“): prehravac sam prepne LV do X0 Full presetu klipu (crop_rec cm_play_ovr 4,
+/* P5X0 (FX649, 16.11.): prehravac sam prepne LV do X0 Full presetu klipu (crop_rec cm_play_ovr 4,
  * cm_p5x0_ok) — z jineho X0 Full, z X0 Half, z X0 Centre, z 3.3K 16:9 Full a z 1x3; A_PLAYNEW c = ocekavana sada pri proudu (2031 4K Full ¾ / 1905 UHD Full).
  * Po kazdem prehrani vraci prehravac rezim CONFIGU (Crop mood usera s Preview z posledniho A_PREV), ne docasny rezim T2. LCD; od K-H1x (24.11.) i HDMI 1080 (X0 X5HC). T2P22.TXT. */
 static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bezicim 1x1 zrusi zivou sadu ⇒ lvplay pl_ready ceka 45 s) */
@@ -942,13 +942,13 @@ static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bez
     { "1x1 3.3K 16:9 Full: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } }, T2_BACK };
-/* K-H1x (24.11.2026, memory research_2026_11_24_hdmi_x0/NAVRH.md §4a): „X0 na HDMI“ — Full nahled X0 na HDMI 1080 (lvfix x5h_tab: radky X0 = X5HC W <= 1280,
+/* K-H1x (24.11.2026a): „X0 na HDMI“ — Full nahled X0 na HDMI 1080 (lvfix x5h_tab: radky X0 = X5HC W <= 1280,
  * Full half mensi — strop V 45/16). Jen s HDMI (A_BLK BLK_HDMI), jinak VYNECHANO. Poradi podle [M] obalky H stupne inst2 (vstup <= 3520 px, H >= 20/51): pojistka x5h_trip
  * (platno stoji ⇒ X5H vyp) plati do vypnuti ⇒ padla sada vypne X5H pro zbytek sezeni (dalsi kroky CHYBA „sada 0“) ⇒ trida I (uvnitr obalky: Half ×3, 3K Full) → II (3K Full half,
  * H 0,3125) → III (UHD / 4K Full a Full half: vstup 3840 / 3968). Kazda sada: 1x3 + Preview X0 + rezim + LV 20 s (kontrola rezimu: sada jako LCD, vystup HDMI), REC 12 b 10 s
  * + kontrola + LV po REC 8 s; 4K Full navic 2× REC 30 s (rozpocet toku); prehrani noveho klipu 3K / UHD / 4K Full (P5X0 proud v sade X0 Full i na HDMI); X0 Centre (sada 0);
  * na konci regrese X5H na HDMI (3.3K 2.39 Full, 3.3K 16:9 Half, 3.5K 2.39 Full: LV 10 s — radky X5H lvfix beze zmeny). Snimek M 1. okna LV rezimu = cele HDMI (360x240)
- * ⇒ /ml_5d/tools/check_kh1x.py (obraz jen v platne, tma od sloupce = mez vstupu inst2). T2P27.TXT, ~14 min, ~18 GB CF. */
+ * ⇒ check_kh1x.py (obraz jen v platne, tma od sloupce = mez vstupu inst2). T2P27.TXT, ~14 min, ~18 GB CF. */
 #define T2_XH(NM, P, PV, PN) \
     { "1x1 " NM ": HDMI X0 " PN " 1x3 + Preview + rezim + LV 20 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 20 } } }, \
     { "1x1 " NM ": HDMI X0 " PN " 12 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
@@ -968,7 +968,7 @@ static const tstep_t t2p_x0h[] = {
     { "1x1 UHD 2.50: HDMI X0 Centre 1x3 + Preview + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) }, { A_LVMEAS, 10 } } },
     T2_XHG("3.3K 2.39", 1, 3, "Full"), T2_XHG("3.3K 16:9", 0, 2, "Half"), T2_XHG("3.5K 2.39", 3, 0x103, "Full"),   /* regrese: X5HZ / X5HC jako FX555 / FX706 [M] */
     { "HDMI X0: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
-/* ZBS (24.11.2026; user 24.11.: x5 hybrid VYRESIT do v1.0): zoom bounce stres — popis u zbs_tick. Cast 28 „ZBS0“ = beh 0 (jen rameno A, pasivni overeni sondy ZB2:
+/* ZBS (24.11.2026; 24.11.: x5 hybrid VYRESIT do v1.0): zoom bounce stres — popis u zbs_tick. Cast 28 „ZBS0“ = beh 0 (jen rameno A, pasivni overeni sondy ZB2:
  * 100× 3x3 39 + 50× 1x3 24p + 20× prepnuti Crop mood, ~12 min), cast 29 „ZBS ABAB“ (S1 3x3 16:9 39 24 bloku po 50 lvg bounce A/B, S2 1x3 5.7K 24p 12 × 50,
  * S3 prepnuti Crop mood 3x3 39 ↔ 1x3 8 bloku po 26 A/B; ~3 h 25 min [M fx741: blok A 366–461 s vc. obnov ZB4 ~7 s/hybrid, blok B 179 s, krok S3 6–7 s]).
  * ZBK1 (25.11.): cast 30 „ZBS ABAB kratka“ = bez S1 (rozhodnuto T2P29 fx741: A 376/550, B 0/530), S2 3+3 bloky, S3 cele 8 bloku; ~55 min.
@@ -1000,14 +1000,14 @@ static const tstep_t t2p_zbk[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1,   /* ZBK1: S1 vyne
     T2_ZB3S, T2_ZB3B(37, 0, "A"), T2_ZB3B(38, 1, "B"), T2_ZB3B(39, 0, "A"), T2_ZB3B(40, 1, "B"), T2_ZB3B(41, 0, "A"), T2_ZB3B(42, 1, "B"),
     T2_ZB3B(43, 0, "A"), T2_ZB3B(44, 1, "B"), T2_BACK };
 static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok Dual ISO samostatne (T2P31.TXT, ~4 min) — doplneni pokryti, kdyz ho All prosel naprazdno */
-/* HDF (02.12.2026, memory research_2026_12_02_hdmi_full_nahledy/SYNTEZA.md): „HDMI full“ = cely zaznamenavany zaber na HDMI 1080 ve vsech
+/* HDF (02.12.2026): „HDMI full“ = cely zaznamenavany zaber na HDMI 1080 ve vsech
  * rezimech mimo Canon 720p (ten = cast 24 / agent hd720). Jen s HDMI (A_BLK BLK_HDMI, jinak VYNECHANO), HDMI preview Fill width (usera vraci hd_restore).
  * I: 5.8K 3:2 5 fps Full a 5.7K 1.53 — prepinac lvfix_hdog_on ABAB (A 0 = nahled Canonu = TEST, B 1 = nahled z RAM i na HDMI = vychozi od 05.12.
  *    [M blok 1]), v B REC 3 s + kontrola + prehrani noveho klipu; prepinac zpet 1. Rameno A zustava jako dukaz ucinku v brane.
  * II: 1x3 vsech 7 pomeru (regrese Fill width [M FX498–FX501]); III: 3x3 3:2 23.976, 16:9 23.976 / 25 (C169-H), 16:9 39 (nativ 3:2 jako LCD);
  * IV: 1x1 sady Full, ktere na HDMI nikdy nebezely (X5HZ / X5HC jen [E]) + 3.3K 16:9 Full jako reference [M] + Half (X5HC) + 1 REC.
  * Na konci kazdeho okna LV radek HDF1 (brana platna C0F04010, obdelnik obrazu ze snimku M, U/V uvnitr, citace HDOG) a snimek M vzdy na kartu
- * (T2R1S<n>M.YUV) ⇒ /ml_5d/analysis_hdfull/check_hdfull.py (predikce z tabulek lvfix). Scena SVETLA a s detailem (tma = obdelnik nezmeren). T2P32.TXT, ~22 min, ~1,5 GB CF. */
+ * (T2R1S<n>M.YUV) ⇒ check_hdfull.py (predikce z tabulek lvfix). Scena SVETLA a s detailem (tma = obdelnik nezmeren). T2P32.TXT, ~22 min, ~1,5 GB CF. */
 #define T2_HDFP(NM, P, PV, PN) { "1x1 " NM ": HDF 1x3 + " PN " + LV 10 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
 #define T2_HDFM(NM, P, PN) { "1x1 " NM ": HDF " PN " LV 10 s", { { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }   /* jmeno pred „:“ = jmeno presetu crop_rec (kontrola ST_MODE) */
 #define T2_HDF13(NM, R) { "1x3 " NM ": HDF LV 10 s", { { A_CMS, CMS(1, R) }, { A_MODE, W_CFG }, { A_LVMEAS, 10 } } }
@@ -1034,11 +1034,11 @@ static const tstep_t t2p_hdf[] = {
     T2_HDFP("3.5K 2.35", 4, 0x103, "Full"), T2_HDFM("3.5K 2.20", 19, "Full"),
     T2_HDFP("3K 16:9", 5, 2, "Half"), T2_HDFM("2.8K 2.39", 9, "Half"), T2_HDFM("2.5K 2.35", 13, "Half"),
     { "HDF: konec - paka 1 (vychozi), HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDOG, 1 }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
-/* X5HF (02.12.2026, memory research_2026_12_02_hdmi_1x1_x5hf/SYNTEZA.md): cast 33 „HDMI 1x1 width“ — paka lvfix_x5hf_on (platno 1x1 Full na HDMI do 1920 px
+/* X5HF (02.12.2026): cast 33 „HDMI 1x1 width“ — paka lvfix_x5hf_on (platno 1x1 Full na HDMI do 1920 px
  * misto X5HZ 1620; bit 1 = X0 Full do 1920 misto X5HC 1280). Jen s HDMI (A_BLK BLK_HDMI, jinak VYNECHANO), HDMI preview Fill width, 12 b.
  * I: paka 1, 7 sad Full (kazda zmena presetu = restart LV ⇒ te2 s X5HF; 1x1 sady se lisi jen tabulkou, vsech 17 [E]): na konci okna LV radky
  *    HDF1 (brana, obdelnik obrazu snimku M) + X5F1 (paka, aktivni platno 0/1/2/4, brana te2 = C0F04010, prevzeti geometrie, kopie us) a snimek M
- *    vzdy ⇒ /ml_5d/analysis_x5hf/check_x5hf.py (obdelnik vs predikce, tma / zaluzie od sl. 1280 / 1792). Ia: paka 3, X0 4K 2.71 Full + 3K 1.60 Full
+ * vzdy ⇒ check_x5hf.py (obdelnik vs predikce, tma / zaluzie od sl. 1280 / 1792). Ia: paka 3, X0 4K 2.71 Full + 3K 1.60 Full
  *    jen obraz v LV (bez REC).
  * II: REC ABAB (A paka 0 = X5HZ, B paka 1 = X5HF) na 3.3K 16:9 Full (K9), 3.3K 2.39, 3.5K 2.39 Full: rameno = paka + 1x3 + zpet (restart LV;
  *    nikdy A_MODE do tehoz rezimu), LV 8 s s overenim (X5F1: aktivni platno ramene, brana, prevzeti +1), REC do samovolneho zastaveni / 40 s
@@ -1062,7 +1062,7 @@ static const tstep_t t2p_x5f[] = {
     T2_X5FR("3.3K 2.39", 1, 2, 4, "A"), T2_X5FR("3.3K 2.39", 1, 2, 1, "B"),
     T2_X5FAB("3.5K 2.39", 3, 3),
     { "X5F: konec - souhrn X5FS, paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_X5F, X5F_SUMC }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
-/* X5R (05.12.2026, memory research_2026_12_04_test_hdmi_err80/VYSLEDEK_BLOK2_X5HF.md): cast 35 „HDMI 1x1 REC“ — REC A/B pro sady 1x1 Full,
+/* X5R (05.12.2026): cast 35 „HDMI 1x1 REC“ — REC A/B pro sady 1x1 Full,
  * ktere v casti 33 REC ABAB nemely (model ceny kopie padl [M blok 2] ⇒ X5HF jen po mereni). Jen s HDMI (A_BLK BLK_HDMI), HDMI preview Fill width, 12 b.
  * Na sadu 1 par: A = paka 4 (bez X5HF: X5HZ 1620), B = paka 1 (X5HF vsech radku); rameno = paka + 1x3 + zpet (restart LV), LV 8 s s overenim
  * (X5F1 akt 1 / 2, brana, prevzeti), REC do samovolneho zastaveni / 40 s + kontrola, radek X5F3. Souhrn X5FS na sadu: snimky A / B
@@ -1079,7 +1079,7 @@ static const tstep_t t2p_x5r[] = {
     T2_X5RS("2K 16:9", 14, 16), T2_X5RS("2K 3:2", 18, 17),
     { "X5R: konec - souhrn X5FS, paka 0, HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_X5F, X5F_SUMC }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* HUF (05.12.): cast 36 „Smaller files ABAB“ — Huffman tabulka LJ92 (mlv_lite Smaller files, tabulka podle nahranych snimku). Vysledky FX899–FX904
- * (research_2026_12_05_lj92_huffman KROK3–KROK10): nikdy vetsi nez Canon, proti pevnym tabulkam / Crop Mor3 0–26 % mensi. PARY po 8 s A = OFF / B = ON:
+ * nikdy vetsi nez Canon, proti pevnym tabulkam / Crop Mor3 0–26 % mensi. PARY po 8 s A = OFF / B = ON:
  * 1x3 5.7K 2.46 12 / 10 / 8 / 14 b, 1x1 3.3K 16:9 12 b, 4K 2.71 12 b, 1x3 12 b ISO 6400, tma (ISO 400, cas -4 EV), 3x3 1080p 12 / 14 b; PLAY 12 / 8 / 14 b ON
  * a 3x3 12 b ON. Telemetrie mlvl_huf po kazde kontrole do slotu HUF_NA * k + rameno. */
 #define T2_HUFREC(NM, LBL, V, S, K) { NM ": " LBL " REC " #S " s + kontrola", { { A_HUF, V }, { A_REC, S }, { A_CHECK, 0 }, { A_HUF, HUF_SLOT(K) } } }
@@ -1104,7 +1104,7 @@ static const tstep_t t2p_huf[] = {
     T2_HUFLV("3x3 1080p 12 b"), T2_HUFPAIR("3x3 1080p 12 b", 8), T2_HUFPLAY("3x3 1080p 12 b B ON"),
     { "3x3 1080p: 14 b + LV 8 s", { { A_BITS, 0 }, { A_LVMEAS, 8 } } }, T2_HUFPAIR("3x3 1080p 14 b", 9),
     { "HUF: konec - souhrn paru + Smaller files usera zpet", { { A_HUF, HUF_SUM } } }, T2_BACK };
-/* CMSTYLE1 (02.12.): cast 34 „Crop mood presets“ — predikce z prelozeneho kodu crop_rec na hostu (/ml_5d/builds/TMP_cmcat_2/patch/host):
+/* CMSTYLE1 (02.12.): cast 34 „Crop mood presets“ — predikce z prelozeneho kodu crop_rec na hostu (na PC):
  * 41 presetu = Anamorphic 18, 16:9 10, 3:2 9, HFR 4; mapovani 41 x 43 = 1763 bez chyby; indexy: 1 = 1x3 5.4K 2.39 24, 11 = 1x1 3.3K 2.35 24,
  * 18 = 1x3 4.1K 16:9 24 (1. 16:9), 28 = 1x1 5.8K 3:2 5 (1. 3:2), 36 = 3x3 1080p 3:2 39, 37 = 3x3 1080p 16:9 45 (1. HFR). Test zacina s prazdnou pameti kategorii. */
 static const tstep_t t2p_ps[] = {
@@ -1123,7 +1123,7 @@ static const tstep_t t2p_ps[] = {
     { "PSC 1x3 4.1K 16:9 LV",           { { A_LVMEAS, 8 } } },
     T2_PSM(25, 37),   /* CMPEND1: k0 = 18 (1x3 4.1K 16:9) */
     T2_BACK };
-/* Cast 37 „Centre 8b rows“ (08.12.): vodorovne radky nahledu 1x1 Preview Centre 8 b ZA REC (HLAVNI_POZNATEK_radky_Centre_8b_37AD0_sirka_2026_12_08,
+/* Cast 37 „Centre 8b rows“ (08.12.): vodorovne radky nahledu 1x1 Preview Centre 8 b ZA REC (
  * oprava crop_rec 37AD0 = IN-A). Kazdy postizeny rezim + 3.5K: Centre 8 b REC 6 s + KONTROLA + LV; radek „pruhy za REC (C8)“ = LCD radky / sloupce d2,
  * readback 37AD0. Krytka (tma ⇒ nejcitlivejsi). PREDIKCE [M FX938]: radky V <= 20 vsude, 37AD0 33K 05630357, UHD 056303e7, 4K 05630427, 3K 1.60 05630327,
  * 3.5K nativ 056303a7. ~8 min. */
@@ -1217,7 +1217,7 @@ static int idle_to_n = 0, idle_to_first = 0;
 static int t2_from = 0, t2_to = 0;   /* RNG1: rozsah kroku T2 (0 = od zacatku / do konce), po 10, schvalne bez CONFIG */
 static int t2_rng = 0, t2_rs = 0, t2_re = 0, t2_rlog = 0;   /* RNG1: beh s rozsahem, index startu (zacatek bloku) a konce, radek ROZSAH zapsan */
 static int t2_zpre[4], t2_zpn = 0, t2_zpi = 0;   /* ZBR1: ZBS cast s rozsahem — pripravne kroky (indexy) pred t2_rs, jejich pocet, pozice; jinde t2_zpn 0 */
-static int t0_rounds = 1;   /* RND1 (user 13.11.): schvalne bez CONFIG — po zapnuti vzdy 1, zmena jen pro dany beh (jako t2_part); driv CONFIG_INT vychozi 2 */
+static int t0_rounds = 1;   /* RND1: schvalne bez CONFIG — po zapnuti vzdy 1, zmena jen pro dany beh (jako t2_part); driv CONFIG_INT vychozi 2 */
 
 enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW, ST_ZBS };   /* ZBS: zoom bounce stres (zbs_tick) */   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
 static volatile int st = ST_OFF;
@@ -1399,11 +1399,11 @@ extern volatile int __attribute__((weak)) lvplay_pl720;
 extern volatile uint32_t __attribute__((weak)) lvfix_pl7[10];
 extern volatile uint32_t __attribute__((weak)) lvplay_pl9;   /* PL9: konec sezeni hlidacem odkryti (8 s) */
 extern volatile uint32_t __attribute__((weak)) lvplay_pl7[4];
-/* RLY1 (FX873, memory research_2026_12_03_sd_watchdog_prehravac): paka ustoupeni odlozena (FX874, FX873 [M] dekodu −40 %); lvplay_rly[7] pasivne
+/* RLY1 (FX873): paka ustoupeni odlozena (FX874, FX873 [M] dekodu −40 %); lvplay_rly[7] pasivne
  * v kazdem proudu (tiku pl_tick, max mezera + faze, ustoupeni, strop, odkryti). Nezavisla noha: lt_tick_ms = vstup t0_tick (rl_task), mezeru meri pls_shown (uloha sezeni). */
 extern volatile uint32_t __attribute__((weak)) lvplay_rly[7];
 static volatile uint32_t lt_tick_ms = 0;
-/* AC720 (FX873 → konstanta FX875, memory research_2026_12_03_hfr_stop_start): cache ADTG haku crop_rec i v Canon 720p HFR LV; citace crop_rec za krok + duvody plnych
+/* AC720 (FX873 → konstanta FX875): cache ADTG haku crop_rec i v Canon 720p HFR LV; citace crop_rec za krok + duvody plnych
  * vypoctu (crop_rec: mnew novy klic, mfull plna cache 32 slotu bez vyrazovani, mchg zmeneny obsah, mlong dlouhy seznam; fl = flush podpis / mezera > 300 ms / menu).
  * TK2 okno kroku (FX874, lvdbg W4): A_TKW 1 start, 0 stop + radek „TK2 krok“ (busy, volno PowerMgr, ML, Canon, top 10 uloh); v PL720 cele sezeni (A_PL7 1 → 2). */
 extern int __attribute__((weak)) lvdbg_tk2_step(int cmd, int32_t *o, int n, char *txt, int tn);
@@ -1438,7 +1438,7 @@ static void s7_step_log(void);
 static s7_arm_t s7a[2]; static int es7_sfrz = 0; static uint32_t s7_w0[8], s7_s0 = 0, s7_r0 = 0;
 extern volatile int __attribute__((weak)) lvfix_hp1_on;   /* HP1: paka lvfix (nahled 3x3 50 fps v Canon 720p), vychozi 0 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1[48], lvfix_hp1_want, lvfix_hp1_te2;   /* HP1: citace / cil / te2 (2,4) pripraven */
-/* HD7 (02.12.2026, memory research_2026_12_02_hdmi_720p/SYNTEZA.md): HDMI 1080 v Canon 720p 3x3 HFR — paka lvfix_hd7_on (0 nahled Canon, 1 pomer stran = te2 (2,0)
+/* HD7 (02.12.2026): HDMI 1080 v Canon 720p 3x3 HFR — paka lvfix_hd7_on (0 nahled Canon, 1 pomer stran = te2 (2,0)
  * platno 1280 x 324, 2 + HP1 B i na HDMI = platno 1280 x C·9/20); citace lvfix_hd7[HD7_N] (indexy HD7_* v lvfix_api.h); cil / pripraveno pro handshake crop_rec */
 extern volatile int __attribute__((weak)) lvfix_hd7_on;
 extern volatile uint32_t __attribute__((weak)) lvfix_hd7[HD7_N], lvfix_hd7_want, lvfix_hd7_te2;
@@ -1480,7 +1480,7 @@ static int rf_s0[3], rf_s1[3], rf_sub0 = -1;
 static int card_mb(int id) { const struct card_info *c = get_card(id); return c && c->cluster_size ? get_free_space_32k(c) / 32 : -1; }   /* volno MB z PROP_FREE_SPACE (−1 = karta neni) */
 static int card_cl(int id) { const struct card_info *c = get_card(id); return c ? c->cluster_size : -1; }
 static int mib10(uint32_t kib, uint32_t ms) { return ms ? (int)((kib * 100u / ms) * 100u / 1024u) : 0; }   /* MiB/s × 10 (kib < 42 GB) */
-/* T2v11 OSD (user 24.10. „neukazuje se zluty stav kolik z kolika, kolikaty record to bude“; feedback_tester_stav_na_displeji): 2 radky nahore —
+/* T2v11 OSD (24.10.): 2 radky nahore —
  * zlute krok N/M + REC k/n + cas, rezim + akce; po konci 60 s zelene HOTOVO / cervene STOP. Jen BMP (mereni LCD cte YUV), kresli se max 1×/s nebo pri zmene. */
 #define OSD_Y  40   /* jako X5 autotest lvfix */
 #define OSD_LH 26   /* vyska radku FONT_MED (sans 23) + mezera; fontspec_height jadro neexportuje */
@@ -1578,7 +1578,7 @@ static void snap_write(int k)
     FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, snap[k], SNAP_SZ); FIO_CloseFile(f); }
     snap_have[k] = 0;
 }
-/* ── T2v16: cistota obrazu (user 25.10.) ── */
+/* ── T2v16: cistota obrazu ── */
 /* citace lvfix (lvfix_tev, LT_*): snimek pri startu testu / kroku / REC ⇒ rozdil */
 static uint32_t tevT[LT_N], tevS[LT_N], tevR[LT_N];
 static void tev_snap(uint32_t *d) { for (int i = 0; i < LT_N; i++) d[i] = &lvfix_tev[0] ? lvfix_tev[i] : 0u; }
@@ -1610,8 +1610,8 @@ static uint32_t hz_ctx_find(void)   /* kontext Evf z tabulky VD CBR 0x5670C (jak
         if (c == 0xFF16AB00u) { m++; if (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) r = p; } }
     return m == 1u ? r : 0u;
 }
-/* EVF1 (FX611, memory project_FX610_pingpong_PACE1_vyvraceno_evf_skip_2026_11_13): zamrzly LCD po Half→Half [M FX608–FX610 6/151] ma AllocateWrite PRESNE bez sad
- * 7–0xB, 0xF, 0x10 (bezi jen 0xD) = vetev FF16C240 evfReadOutDone (ctx+0x3C | r7&1 ⇒ preskok prideleni sad; research_2026_10_12_zamrz_pyramidy/R1) — hypoteza K4.
+/* EVF1 (FX611): zamrzly LCD po Half→Half [M FX608–FX610 6/151] ma AllocateWrite PRESNE bez sad
+ * 7–0xB, 0xF, 0x10 (bezi jen 0xD) = vetev FF16C240 evfReadOutDone (ctx+0x3C | r7&1 ⇒ preskok prideleni sad) — hypoteza K4.
  * Pasivne jen s kitem (hz_ok), z rl_task 10×/s: cteni RAM ctx jako AB1b (ctx z tabulky VD CBR, CPU-zapsana RAM ⇒ bezny MEM), zadny zapis do ctx, zadny hak, zadne MMIO.
  * popcount(+0x2C) = preskoky v poslednich 32 snimcich; +0x3C v okamziku vzorku (jen HeadError/DeadLine ho nastavuji, C3EC ho nuluje) — pri plnem preskoku s +0x3C
  * vzdy 0 ⇒ vetev r7&1 (dispecer automatu), ne HeadError/DeadLine; +0x30 = stav (x5 [M FX140] 4). */
@@ -1627,7 +1627,7 @@ static void hz_k1_tick(void)   /* FL2: doslova z lvfix (rl_task 10×/s, jen s de
     lt_hz[HZ_K1L] = a;
     static int full = -1; const int fn = (pc >= 28u) ? 1 : 0;
     if (fn != full) { if (full >= 0 || fn) hz_ev2(HZE_K1, a); full = fn; }   /* hrana plneho preskoku (1. vzorek jen kdyz uz plny) */
-    /* EVF2 (FX612, memory project_FX611_zamrz_stav30_2_3rdFrame_2026_11_13): zamrz = ctx+0x30 zustane 2 („3rd Frame“ evfVdInterrupt ceka na potvrzeni 1. zobrazeni
+    /* EVF2 (FX612): zamrz = ctx+0x30 zustane 2 („3rd Frame“ evfVdInterrupt ceka na potvrzeni 1. zobrazeni
      * z LvGraphicController). Pasivne: rozdeleni vzorku podle stavu, hrana stavu do kruhu, posledni snimek poli GC a zadosti LastRamClear (viz lvfix_api.h HZ_K2G). */
     lt_hz[HZ_K2S + (s30 < 4u ? s30 : 4u)]++;
     static uint32_t ps30 = 0xFFu;
@@ -1639,7 +1639,7 @@ static void hz_k1_tick(void)   /* FL2: doslova z lvfix (rl_task 10×/s, jen s de
         for (uint32_t i = 0; i < 16u; i++) lt_hz[HZ_K2G + 1u + i] = gok ? MEM(g + go[i]) : 0u;
         for (uint32_t i = 0; i < 4u; i++) lt_hz[HZ_K2G + 17u + i] = MEM(0x25F20u + 4u * i);
         lt_hz[HZ_K2G + 21u] = MEM(c + 0x34u); lt_hz[HZ_K2G + 22u] = MEM(c + 0x48u); lt_hz[HZ_K2G + 23u] = MEM(c + 0x4Cu); }
-    /* AEWB1 (FX617, research_2026_11_13_x5_start_readoutdone §3): pole priznaku BadFrame a handshake zmeny rezimu AEWB — jen cteni RAM (ukazatele overene rozsahem + magic) */
+    /* AEWB1 (FX617): pole priznaku BadFrame a handshake zmeny rezimu AEWB — jen cteni RAM (ukazatele overene rozsahem + magic) */
 #define HZ_PV(p) ((p) >= 0x1000u && (p) < 0x1FFFFF00u && !((p) & 3u))
     {   volatile uint32_t *k = &lt_hz[HZ_K3];
         const uint32_t ed = MEM(c + 0x6Cu), es = MEM(0x25F1Cu), A = MEM(0x24354u);
@@ -1660,7 +1660,7 @@ static void hz_k1_tick(void)   /* FL2: doslova z lvfix (rl_task 10×/s, jen s de
         if (bf && bf != 0xEEu) { k[22]++; if (++run > k[27]) k[27] = run; } else run = 0;
         if ((bf ? 1u : 0u) != pbf) { if (pbf != 0xFFu) hz_ev2(HZE_BF, ((bf ? 1u : 0u) << 8) | (d80 & 0xFFu)); pbf = bf ? 1u : 0u; }
         if (ast != past) { if (past != 0xFFu) hz_ev2(HZE_AST, ((past & 0xFu) << 4) | (ast & 0xFu)); past = ast; } }
-    /* CCQ1b (FX620, research_2026_11_14_cc_pricina §5.2): ktery dotaz ColorControlleru je venku a co dela lvface (FaceYuv) — popis poli u HZ_K4 v lvfix_api.h.
+    /* CCQ1b (FX620, .2): ktery dotaz ColorControlleru je venku a co dela lvface (FaceYuv) — popis poli u HZ_K4 v lvfix_api.h.
      * Jen cteni RAM (ukazatele overene rozsahem + magic); buffer FaceYuv se cte toutez adresou jako Canon ve FF16F3F4 (2 slova). */
 #define HZ_PB(p) ((((p) & ~0x40000000u) >= 0x1000u) && (((p) & ~0x40000000u) < 0x1FFFFF00u) && !((p) & 3u))
     {   volatile uint32_t *q = &lt_hz[HZ_K4];
@@ -1752,7 +1752,7 @@ static void hz2_regs(const char *tag)
     t0_log("   HZ2 reg %s: 6008 %x 6014 %x 6800 %x 6804 %x 713C %x 7150 %x 7050 %x | ds %d sada %d\n", tag, (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F06800u),
            (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F07050u), (int)lv_dispsize, &crop_x5_w ? crop_x5_w : -1);
 }
-/* AEWB1 (FX617): pole BadFrame / AEWB ze sondy lt_hz[HZ_K3..] + vlastni citac CBR_VSYNC (evfReadOutDone bezi?) — research_2026_11_13_x5_start_readoutdone §3 */
+/* AEWB1 (FX617): pole BadFrame / AEWB ze sondy lt_hz[HZ_K3..] + vlastni citac CBR_VSYNC (evfReadOutDone bezi?) — */
 static volatile uint32_t hz_vs = 0;   /* CBR_VSYNC: jen inkrement (uloha Evf, pravidlo 4) */
 /* ST1 (FX836, 01.12.): nastup stani LCD v HP1 B po snimcich. FX835 [M]: ve stani alokace MEMNAVI = presne 1 / snimek (normal B ~3, A ~7) ⇒ kruh 64 snimku
  * v CBR_VSYNC (uloha Evf: jen cteni RAM + 1 zapis bajtu, nic neblokuje): delta alokaci + zasah slurpu ML predchoziho snimku (zive prezbrojeni lvfix_slw[2],
@@ -1763,7 +1763,7 @@ static volatile uint8_t st1_r[64];
 /* R59 (02.12., FX848): v okne rozdily lvfix_r59 (cas 720p STOP -> START listu, cena HP1 rov haku na casovacich snimcich) — vyznam u definice v lvfix.c. */
 extern volatile uint32_t __attribute__((weak)) lvfix_r59[8];   /* lvfix_r59_on = diag (A_R59) */
 static uint32_t r9_t0[8];   /* lvfix_r59 na zacatku okna */
-/* PL1 (02.12.2026 noc, user: „nahled HFR se kouse, at vidis jak moc“): plynulost nahledu na LCD PO SNIMCICH (HR1 meri jen po sekundach, LZ1 az od 100 ms).
+/* PL1 (02.12.2026 noc): plynulost nahledu na LCD PO SNIMCICH (HR1 meri jen po sekundach, LZ1 az od 100 ms).
  * V CBR_VSYNC (uloha Evf, 1x za snimek senzoru; jen v okne LV mimo REC, po rozjezdu, ne po vypinaci): cas us + zobrazovany buffer + otisk 12 slov obrazu
  * (radky 180 / 240 / 300 x 4 sloupce, necache) do kruhu PL_N — jen cteni RAM + 3 zapisy do vlastniho kruhu, zadny zapis HW, nic neceka (pravidlo 4).
  * V rl_task na konci okna (pl_log): kolik snimku senzoru prineslo NOVY obraz LCD, kolikrat LCD ukazal tyz obraz znovu (1x / 2x / 3+x po sobe)
@@ -1776,7 +1776,7 @@ static uint32_t pl_n0 = 0; static int pl_wa = 0;
 static const uint32_t pl_off[12] = { 180u * 360u + 45u, 180u * 360u + 135u, 180u * 360u + 225u, 180u * 360u + 315u,
                                      240u * 360u + 45u, 240u * 360u + 135u, 240u * 360u + 225u, 240u * 360u + 315u,
                                      300u * 360u + 45u, 300u * 360u + 135u, 300u * 360u + 225u, 300u * 360u + 315u };   /* slova (2 px) LCD 720x480, roztec 360 slov */
-/* VSX (03.12.2026, FX872; memory research_2026_12_03_prehravac_hfr/VYSLEDEK_FX871.md): CBR_VSYNC bezi v uloze Evf TESNE PRED raw_lv_vsync (slurp, lvfix es_gate =
+/* VSX (03.12.2026, FX872): CBR_VSYNC bezi v uloze Evf TESNE PRED raw_lv_vsync (slurp, lvfix es_gate =
  * rozhodnuti SLW720 abort / vynechat) ⇒ kazda us tady muze stat nahled HFR (FX869 [M]: na 720p STOP −14 promile/us v 59.94). Mereni PL1 samo je prace v tomto
  * callbacku (12 necachovanych cteni obrazu); FX866 pridal 6 cteni RAM a 59.94 B kleslo 491 → 328 — ale jine booty (rozptyl ridi Canon STOP→START, R1) ⇒ jen ABAB.
  * Paka lt_vsx (cekani na zacatku callbacku) ODLOZENA ve FX874: FX873 [M] PL1 B − A 0 / +1 / 0 v 59.94 / 50 / 45 ⇒ misto pred es_gate neni kriticke
@@ -1841,7 +1841,7 @@ static void hz2_aewb(const char *tag)
     t0_log("   HZ2 aewb %s od startu kroku: vzorku %d | s BadFrame %d (nejdelsi rada od zapnuti %d) | AEWB st != 4: %d | D80 != 0: %d | zmen C+70 %d\n", tag, (int)(k[23] - hzS[HZ_K3 + 23]), (int)(k[22] - hzS[HZ_K3 + 22]), (int)k[27],
            (int)(k[24] - hzS[HZ_K3 + 24]), (int)(k[25] - hzS[HZ_K3 + 25]), (int)(k[26] - hzS[HZ_K3 + 26]));
 }
-/* CCQ1b (FX620): stav ColorCalc, rozpracovany dotaz ColorControlleru a lvface / FaceYuv ze sondy lt_hz[HZ_K4..] — research_2026_11_14_cc_pricina §5.2 */
+/* CCQ1b (FX620): stav ColorCalc, rozpracovany dotaz ColorControlleru a lvface / FaceYuv ze sondy lt_hz[HZ_K4..] — .2 */
 static void hz2_ccq(const char *tag)
 {
     if (!&lvfix_hz[0]) return;
@@ -1869,7 +1869,7 @@ static void hz2_dump(const char *tag)
            (int)(lt_hz[HZ_K2S] - hzS[HZ_K2S]), (int)(lt_hz[HZ_K2S + 1] - hzS[HZ_K2S + 1]), (int)(lt_hz[HZ_K2S + 2] - hzS[HZ_K2S + 2]), (int)(lt_hz[HZ_K2S + 3] - hzS[HZ_K2S + 3]), (int)(lt_hz[HZ_K2S + 4] - hzS[HZ_K2S + 4]));
 }
 /* zivost LCD: otisk 192 bodu (16×12) ZOBRAZOVANEHO bufferu 720×480 UYVY po 100 ms; tabulka 4 adres (Canon toci az 4 buffery displeje [M FX27]) —
- * zmena = jiny otisk na TEZE adrese nebo nova adresa (feedback_liveness_jen_ze_stejneho_bufferu); stoji = zadna zmena LCDF_MS (pred fotakem video).
+ * zmena = jiny otisk na TEZE adrese nebo nova adresa; stoji = zadna zmena LCDF_MS (pred fotakem video).
  * Tmava scena (prumer Y < LW_DARK; FX343 [M] krok 44: monitor s textem, Y 6) se NEHODNOTI — cerne body se nemeni ani pri zivem obrazu. Jen cteni VRAM. */
 #define LW_NB   4
 #define LW_DARK 16u
@@ -1901,7 +1901,7 @@ static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
 /* C8 (FX930, INFO): row / column stripe metric of the displayed LCD buffer during REC (every 300 ms from 1 s into REC): per row the sum
  * of 24 samples (Y: 48), d2 = |2 m(y-1) - m(y-2) - m(y)| over rows 60..419, mean per measurement; horizontal rows => high row d2 (U/V =
- * colour), vertical stripes => high column d2. Detector of the Centre 8-bit rows (37AD0, HLAVNI_POZNATEK 08.12.: fixed V 6-8, broken 104-264
+ * colour), vertical stripes => high column d2. Detector of the Centre 8-bit rows (37AD0, 08.12.: fixed V 6-8, broken 104-264
  * with the lens cap) and of the 30.10. column stripes (H Flat). */
 static uint32_t c8_t = 0, c8_n = 0, c8_s[3], c8_c[3], c8_h5n0 = 0, c8_h5s0 = 0, c8_ad0 = 0; static int c8_rc = 1;
 static void c8_rec_pre(void)
@@ -1941,7 +1941,7 @@ static void rec_pre(void) { c8_rec_pre(); rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
-/* LZ1 (01.12., research_2026_12_01_720p_plynulost_mozaika §2c): z TYCHZ 192 bodu lw_tick (0 novych cteni VRAM):
+/* LZ1 (01.12., c): z TYCHZ 192 bodu lw_tick (0 novych cteni VRAM):
  *  (a) otisk po radcich mrizky (12) na teze adrese + cas posledni zmeny radku ⇒ CASTECNE stani (pas bez zmeny, zbytek zivy; FX817/FX818 spodek [M] dnesni lw nevidel);
  *      radek s prumerem Y < LW_DARK (letterbox 720p = konstantni 0) se nehodnoti;
  *  (b) navrat na znamou adresu po >= 1,5 periody prepisu (LW_NB bufferu v rotaci / fps) beze zmeny otisku = buffer nebyl prepsan = opakovany snimek
@@ -1954,7 +1954,7 @@ static uint32_t lw_rmax = 0, lw_rmr = 0, lw_rmy = 0, lw_rv = 0, lw_rs = 0, lw_mg
 static void lw_reset(uint32_t now) { lw_ysum = 0; lw_yn = 0; for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0;
     for (uint32_t r = 0; r < LW_GR; r++) { lw_rt[r] = now; } lw_rmax = lw_rmr = lw_rmy = lw_rv = lw_rs = lw_mg = lw_mgn = lw_mgmax = lw_mgt = lw_mgs = 0; }   /* LZ1 */
 static uint32_t lz_gap(void) { return ms_fps > 1000 ? 1500u * LW_NB * 1000u / (uint32_t)ms_fps : 0u; }   /* LZ1: 1,5 periody prepisu bufferu displeje (ms): 45p 133, 59.94 100 */
-/* PIPE1 (FX813, 30.11.): stav LV pipeline v okne LV po 100 ms — pasivne, jen cteni RAM (ROM 30.11., SESSION_SAVE_2026_11_30_FX812_VYSLEDEK):
+/* PIPE1 (FX813, 30.11.): stav LV pipeline v okne LV po 100 ms — pasivne, jen cteni RAM (ROM 30.11.):
  *  SsDevelopStage = MEM(MEM(MEM(0x26408 + 4) + 8) + 0x1C): 0 init, 1 volno, 2 ceka na pamet (MEMNAVI), 3 cesta EEKO bezi, 4 zruseno (matice 0xFF8055BC);
  *  LvJob pool 0x463D4: 5 jobu po 0x8C ([0] 1 = volny, [2] pozice v retezu stages); kontext 0x263DC ([0] pole stages, [1] pocet; pole 0x24108 = SsDevelop, Vram, Deliver…);
  *  DisplayState MEM(MEM(0x24734) + 0x1C) (0 = displej vyp; ze stavu 0 ho zapne jen vstup 1 TurnOnDisplay FF12F674);
@@ -1964,7 +1964,7 @@ static const uint8_t pp_map[13] = { 0, 1, 2, 3, 4, 5, 3, 4, 6, 3, 0, 0, 0 };   /
 static void pe_reset(void); static void pe_tick(uint32_t n);   /* PIPE2/PIPE3 (FX814), definice za pp_tick */
 static uint32_t pp_t = 0, pp_n = 0, pp_ssd[6], pp_ssdl = 0, pp_ssd0 = 0, pp_ssdz = 0, pp_jfmin = 0, pp_jfl = 0, pp_jf0 = 0, pp_jm = 0, pp_jpos = 0;
 static uint32_t pp_dsp[5], pp_dspl = 0, pp_r4 = 0, pp_r7 = 0, pp_eq = 0, pp_ek = 0, pp_ekm = 0, pp_arr = 0, pp_cnt = 0;
-/* SH1 (01.12., research_2026_12_01_hp1_lcd_stani_mozaika §7 R1): dokonceni Shreku za vzorek PIPE1 — MEM(0x2D328) complete 0x13, MEM(0x2D32C) complete 0x14
+/* SH1 (01.12., R1): dokonceni Shreku za vzorek PIPE1 — MEM(0x2D328) complete 0x13, MEM(0x2D32C) complete 0x14
  * (CBR FF344BA8 / FF344B80; START FF34554C je nuluje), MEM(0x2D330) abort bity 1|2 [R reference_SSLT_Shrek]. Jen cteni RAM.
  * Predikce H-Shrek: okna se stanim LCD podil vzorku s oba = 1 < 0,02, cista okna 0,1–0,5. */
 static uint32_t pp_sh[4], pp_shab = 0, pp_shl = 0;   /* vzorku: [0] zadny [1] jen 0x13 [2] jen 0x14 [3] oba; OR 0x2D330; posledni (13 | 14 << 1 | 330 << 8) */
@@ -2053,7 +2053,7 @@ static void pp_log(void)
     t0_log("   PIPE1 Shrek (SH1, %d vz.): dokonceno 0x13+0x14 %d, jen 0x13 %d, jen 0x14 %d, zadny %d (podil oba %d promile) | abort 2D330 OR %x | posl 13 %d 14 %d 330 %x\n",
            (int)pp_n, (int)pp_sh[3], (int)pp_sh[1], (int)pp_sh[2], (int)pp_sh[0], (int)(pp_sh[3] * 1000u / pp_n), (unsigned)pp_shab, (int)(pp_shl & 1u), (int)((pp_shl >> 1) & 1u), (unsigned)(pp_shl >> 8));   /* 10 konverzi = 10 argumentu */
 }
-/* MZ1 (01.12., research_2026_12_01_720p_plynulost_mozaika §4): detektor „disco mozaiky“ ve snimku LCD 360×240 UYVY (slovo U | Y0 << 8 | V << 16 | Y1 << 24, chroma int8).
+/* MZ1 (01.12.): detektor „disco mozaiky“ ve snimku LCD 360×240 UYVY (slovo U | Y0 << 8 | V << 16 | Y1 << 24, chroma int8).
  * Podpis [M FX834 59.94 HP1 B]: magenta dlazdice U +35…+47 V +61…+75 (prirozena scena U 99. percentil <= ~1) + sev pasu dlazdic (jeden vnitrni radek, 64–91 % sirky skokem).
  * MOZAIKA = (>= MZ_BLK bloku 8×8 px s >= 24/32 makropixely magenty a sev >= MZ_SEAM promile sirky) nebo >= MZ_ROWS radku s magentou >= 70 % (pruh dole, FX834 S33M).
  * MAGENTA bez svu = jen INFO (ruzovy obsah TV FX815 S2M/S9M, celoplosny nadech K1 FX707). Archiv 3352 snimku / 95 behu: 0 falesnych MOZAIKA; FX829–FX834 9/9 mozaik;
@@ -2132,7 +2132,7 @@ static void lw_tick(uint32_t now, int eval)
         if (ry[r] < LW_DARK * 32u) { lw_rt[r] = now; continue; }
         if (now - lw_rt[r] > lw_rmax) { lw_rmax = now - lw_rt[r]; lw_rmr = r; lw_rmy = ry[r] / 32u; } }
 }
-/* HR1 (01.12., research_2026_12_01_720p_plynulost_mozaika §2): rychlosti LV po sekundach BEZ HAKU (jen cteni RAM v rl_task, tik lvtest 10×/s).
+/* HR1 (01.12.): rychlosti LV po sekundach BEZ HAKU (jen cteni RAM v rl_task, tik lvtest 10×/s).
  * V Canon 720p lvfix sw/full/pyr nepocita (vetev x1 STOP 0xFF95C360 v sw_stop_wait; 720p STOP = 0xFF966940, sonda v haku = FX828 ne).
  *  VD      = MEM(0x25EF4) citac VD DataStore (1080p 24/s [M]; 720p NEZMERENO ⇒ jen INFO, dokud prvni beh nepotvrdi = fps);
  *  vsync   = hz_vs (CBR_VSYNC lvtest; ML vsync_func vola CBR_VSYNC tesne pred raw_lv_vsync [R state-object.c] ⇒ = LV slurpy: 44,9–45,1 / 47,7–48,1 / 49,8–50,2 / 59,9–60,4 za s [M FX830–FX834]);
@@ -2193,7 +2193,7 @@ static void __attribute__((noinline)) pl_log(void)
     if (gmax > g->gmax) { g->gmax = gmax; g->gstep = (uint32_t)step_no(); }
     if (pm < g->pmin) g->pmin = pm;
 }
-/* T2F S2 (24.11.2026, audit B G2 / BAR1; zadani research_2026_11_24_prod/D_T2_final_spec.md): DETEKTOR BMP VRSTVY v kazdem okne LV (A_LVMEAS).
+/* T2F S2 (24.11.2026, audit B G2 / BAR1): DETEKTOR BMP VRSTVY v kazdem okne LV (A_LVMEAS).
  * Snimky a detektory T2 ctou jen YUV displeje — BMP vrstvu (cropmarks BAR1: plna cerna 02 mimo obdelnik zaznamu, drive Dim 03; OSD; overlaye ML) T2 nevidel.
  * Mrizka 8×8 px po BM_MS ze ZOBRAZOVANEHO BMP (bmp_vram_real), pod bmp_lock s timeoutem BM_LOCK_MS (jinak vzorek vynechan — tick bezi v rl_task lvfix):
  *  - uvnitr obdelniku zaznamu (lvfix_gd_rect = nas nahled, jinak get_movie_cropmarks_rect; zmenseny o 4 px; bez pasu list ML [pos, pos + 32) pri GD ON
@@ -2314,7 +2314,7 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
         free(bm_snap); bm_snap = 0; }
     return bad ? 1 : 0;
 }
-/* metriky snimku LCD 360×240 (snap): prumer Y, U, V (chroma int8 se znamenkem, feedback_yuv_chroma_se_znamenkem), dh = prumer |Y0 − Y1| sousednich px ×10
+/* metriky snimku LCD 360×240 (snap): prumer Y, U, V (chroma int8 se znamenkem), dh = prumer |Y0 − Y1| sousednich px ×10
  * (sum / mozaika); reference = 1. okno LV po prepnuti rezimu */
 typedef struct { int y, u, v, dh; } im_t;
 static im_t im_ref; static int im_have = 0;
@@ -2387,7 +2387,7 @@ static void hdf_log(const uint8_t *b)
            b ? "" : " (bez snimku M)");   /* 21 konverzi = 21 argumentu */
 }
 /* HD7 (02.12.): snimek zobrazovaneho bufferu HDMI v Canon 720p v geometrii EEKO (rozted 1280 px, 540 r.; ML vram tu hlasi 1920x540) — kazde 4. slovo UYVY
- * (px 8x, 8x + 1) a kazdy 2. radek ⇒ 320 x 270 = SNAP_SZ; na PC sirka x1,5 (pixel bufferu 0,75) ⇒ 480 x 270 = 16:9 obrazovky (research_2026_12_02_hdmi_720p/h7_yuv.py).
+ * (px 8x, 8x + 1) a kazdy 2. radek ⇒ 320 x 270 = SNAP_SZ; na PC sirka x1,5 (pixel bufferu 0,75) ⇒ 480 x 270 = 16:9 obrazovky.
  * Jen cteni RAM, mimo REC, zapis jen s fio_ok (do snap[0] — jen v krocich stavu, prehravac PL720 v tu chvili nebezi). */
 static void hd7_snap(void)
 {
@@ -2436,7 +2436,7 @@ enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4 };   /* T2v16: VAROVANI (krok OK, ver
 #define W_N 3
 enum { F2_MOSAIC = 1, F2_LCDPART = 2 };   /* MZ1 / LZ1 (01.12.): bity step_bad2 (step_bad ma vsech 32 bitu obsazeno) */
 #define F2_N 2
-/* ── X5HF (02.12.2026, memory research_2026_12_02_hdmi_1x1_x5hf): cast „HDMI 1x1 width“ (T2P_X5F) — paka lvfix_x5hf_on, radky X5F1 / X5F2 na konci
+/* ── X5HF (02.12.2026): cast „HDMI 1x1 width“ (T2P_X5F) — paka lvfix_x5hf_on, radky X5F1 / X5F2 na konci
  * okna LV, X5F3 na klip, souhrn X5FS. Jen cteni RAM / snimku M a C0F04010 (stin); zapis jen paky lvfix (jako HDOG). ── */
 extern volatile int __attribute__((weak)) lvfix_x5hf_on;              /* lvfix X5HF: bit 0 = 1x1 Full do 1920 (jinak X5HZ 1620), bit 1 = X0 Full (jinak X5HC 1280); vychozi 0 */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5hf_n[X5F_N];   /* citace, indexy X5F_* (lvfix_api.h) */
@@ -2588,7 +2588,7 @@ static void obv_log(const char *kde)
 }
 /* Cast 3x3 720p HFR (T2P24): SLW (step_finish) za krok citace slr_hook lvfix (lvfix_slw): slurpu, ch4 jeste bezi (radky), zive prearmovani, abort — mimo REC / za REC.
  * UK863 (02.12.): pasivni rekon FX821 (OBV+ / OBVX / RD2+ / CH4R / SLOTOV, otazky cerne / ch4 uzavrene) odlozen do archivu
- * (tag archiv-pred-uklid-fx863, /ml_5d/archiv_kodu/2026_12_02_uklid_fx863/odlozeno/lvtest_RECON_FX821.c). */
+ * (v archivu forku). */
 static int rx_on(void) { return sc == 2 && t2_run == T2P_V720; }
 static uint32_t rx_w0[6];   /* SLW: lvfix_slw na zacatku kroku */
 static void vsx_step_log(void)   /* step_finish: VSX za krok (jen kdyz se v kroku merilo okno LV); citace od zacatku kroku */
@@ -2625,7 +2625,7 @@ static void ac7_step_log(void)   /* step_finish: citace cache crop_rec za krok (
            &crop_aclive ? crop_aclive : -1, (int)d[0], (int)d[1], (int)d[3], (int)d[4], (int)d[5], (int)d[6], (int)d[7], (int)x, x ? " ⇒ CHYBA" : "", (int)d[8]);   /* 11 konverzi = 11 argumentu */
     if (x) step_bad |= F_MODE;
 }
-/* R59-lite (FX872, memory research_2026_12_03_hfr_boot_rozptyl): Canon doba 720p STOP→START predikuje vynechavani nahledu HFR mezi booty (rho 1,0, 6 behu) ⇒ v kazdem okne LV
+/* R59-lite (FX872): Canon doba 720p STOP→START predikuje vynechavani nahledu HFR mezi booty (rho 1,0, 6 behu) ⇒ v kazdem okne LV
  * casti 24 prvnich 1,5 s (uvnitr 3 s grace = mimo hodnocenou cast) lvfix_r59_on 2 = jen razitka STOP/START (bez casovani haku); radek „R59L“ za krok. Ne, kdyz diag R59 zapnul nekdo jiny. */
 static int r5l_on = 0; static uint32_t r5l_b2 = 0, r5l_b4 = 0, r5l_n = 0, r5l_sum = 0;
 static void r5l_start(void)
@@ -3010,11 +3010,11 @@ static void pl7_seg(uint32_t now, const struct lvplay_tstat *st)
     (void)st;
     if (!pl7_bar_ok && now - seg_t >= 1000u && T->clip_text(-1, pl7_bar, sizeof(pl7_bar))) pl7_bar_ok = 1;
 }
-/* FX872 PL720 rychlost (memory research_2026_12_03_prehravac_slow): v uloze sezeni prehravace pri kazdem zobrazenem snimku (LVPLAY_TP_SHOWN, lvtest_ext.c), rizeno INDEXEM
+/* FX872 PL720 rychlost: v uloze sezeni prehravace pri kazdem zobrazenem snimku (LVPLAY_TP_SHOWN, lvtest_ext.c), rizeno INDEXEM
  * snimku klipu: realny cas 0,75–2,25 s klipu, pak slow(1) (= klavesa Creative photo), okno zpomaleni od +300 ms do min(2 s, 92 % klipu REC 5 s), slow(0), po 600 ms konec
  * (az pak GM1). Zamrz pri prepnuti = nejdelsi mezera zobrazenych snimku do konce faze po prepnuti (zap / vyp). Jen porovnani + 2x tapi slow (neblokuje). */
-/* PB2D (07.12.2026, user: v casti 24 FX922 obraz pri prehravani HFR STOJI, 0 FAIL): PB2 LCD Y cte get_yuv422_vram, ktery v HFR (HP1 B) neni zobrazovany
- * buffer (LCD Y konstantni ve vsech HFR prehranich fx838–fx922, i kdyz user 04.12. videl obraz vetsinou jet) ⇒ vedle PB2 (lvtest_ext.c pb2_step, kazdych 500 ms
+/* PB2D (07.12.2026, v casti 24 FX922 obraz pri prehravani HFR STOJI, 0 FAIL): PB2 LCD Y cte get_yuv422_vram, ktery v HFR (HP1 B) neni zobrazovany
+ * buffer (LCD Y konstantni ve vsech HFR prehranich fx838–fx922, i kdyz 04.12. videl obraz vetsinou jet) ⇒ vedle PB2 (lvtest_ext.c pb2_step, kazdych 500 ms
  * v tapu prehravace) otisk ZOBRAZOVANEHO bufferu disp_addr() ze stejnych 192 bodu jako LZ1. Zmena otisku mezi vzorky = LCD zije (sum senzoru / klip);
  * stejny otisk = obraz stal >= interval. INFO (kalibrace), jen cteni. */
 static uint32_t pb2d_n = 0, pb2d_iv = 0, pb2d_chg = 0, pb2d_max = 0, pb2d_maxt = 0, pb2d_off = 0, pb2d_ach = 0, pb2d_h = 0, pb2d_tch = 0, pb2d_a = 0, pb2d_have = 0;
@@ -3536,7 +3536,7 @@ static void act_run(uint32_t now)
         act_next(now); return;
     }
     if (a->a == A_LVRS) {   /* FX803/FX804: plny restart LV jako zavreni menu Crop mood (crop_rec cm_lv_apply: uilock, PauseLiveView, ResumeLiveView); EEKO znovu
-                            * nacte te2 (gmtStop / gmtStart) — zoom bounce ne [research_2026_11_29_hp1_lcd]. FX804 [M FX803 2x]: pri pauze se akce v dalsich ticich
+                            * nacte te2 (gmtStop / gmtStart) — zoom bounce ne. FX804 [M FX803 2x]: pri pauze se akce v dalsich ticich
                             * nevola ⇒ Resume ani odemceni neprislo (tlacitka mrtva, „neni LiveView 20 s“) ⇒ Pause, 600 ms, Resume a odemceni v JEDNOM volani
                             * (rl_task blokovan ~1-2 s jako ZB4); dalsi ticky jen cekaji na bezici LV. Po vypinaci nic (pravidlo 1). */
         static uint32_t ph = 0, tr = 0;
@@ -3623,10 +3623,10 @@ static void act_run(uint32_t now)
 static void osd_draw(uint32_t now)   /* T2v11 */
 {
     if (!osd_t0 || (osd_end && now - osd_end > 60000u)) return;
-    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || !lv || gui_menu_shown() || !display_is_on()) {   /* T2v18: citace proc se nekreslilo (user 30.10. „neukazuje se stav“) */
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || !lv || gui_menu_shown() || !display_is_on()) {   /* T2v18: citace proc se nekreslilo (30.10.) */
         if (&lvfix_pwr_ev && lvfix_pwr_ev) osd_sk[0]++; else if (!lv) osd_sk[1]++; else if (gui_menu_shown()) osd_sk[2]++; else osd_sk[3]++;
         return; }
-    if (RECORDING) { osd_sk[4]++; return; }   /* T2v19: za REC se nekresli (feedback_tester_stav_na_displeji: kresleni BMP za REC = ASSERT PL61 u x5at_osd) */
+    if (RECORDING) { osd_sk[4]++; return; }   /* T2v19: za REC se nekresli (kresleni BMP za REC = ASSERT PL61 u x5at_osd) */
     static char l1[80], l2[80], p1[80], p2[80]; static uint32_t t_last = 0;
     if (osd_end) { snprintf(l1, sizeof(l1), "%s", osd_msg); l2[0] = 0; }
     else if (st == ST_FIN) { snprintf(l1, sizeof(l1), "%s finishing: waiting for the LCD check result", SC[sc].tag); l2[0] = 0; }   /* T2v16 */
@@ -3638,8 +3638,8 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         else if (recording) snprintf(rs, sizeof(rs), "REC %d/%d now", rec_no, rec_tot);
         else if (rec_no < rec_tot) snprintf(rs, sizeof(rs), "next REC %d/%d", rec_no + 1, rec_tot);
         else snprintf(rs, sizeof(rs), "REC %d/%d done", rec_no, rec_tot);
-        const char *ph = (sc == 2 && t2_chain) ? " All 1/2" : (sc == 2 && !t2_run && ch_ok >= 0) ? " All 2/2" : "";   /* OSD1 (user 12.11.: „proc stable jen 30 kroku“) — faze behu All */
-        static char fl[24];   /* OSD2 (user 13.11.: „jenze to zjistim az na konci“): pocet CHYB za behu; Half switch fast i pocet zamrzu */
+        const char *ph = (sc == 2 && t2_chain) ? " All 1/2" : (sc == 2 && !t2_run && ch_ok >= 0) ? " All 2/2" : "";   /* OSD1 (12.11.) — faze behu All */
+        static char fl[24];   /* OSD2 (13.11.): pocet CHYB za behu; Half switch fast i pocet zamrzu */
         if (sc == 2 && t2_run == T2P_HZ2) snprintf(fl, sizeof(fl), "  frz %d cc %d fail %d", hz2_frz, hz2_ccmis, n_fail); else if (sc == 2 && T2P_IS_ZBS(t2_run)) snprintf(fl, sizeof(fl), "  b %d hyb %d fail %d", zs_bt, zs_ht, n_fail); else snprintf(fl, sizeof(fl), "  fail %d", n_fail);
         snprintf(l1, sizeof(l1), "%s%s step %d/%d  %s  %d:%02d%s", SC[sc].tag, ph, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u), fl);
         const char *nm = SC[sc].st[step_i].name; int i = 0;
@@ -3681,7 +3681,7 @@ static void rrs_log(uint32_t now)
            rrs_dt(r, RRS_KT0), (int)r[RRS_KMS], r[RRS_KZIV] ? (int)r[RRS_KZIV] : -1, r[RRS_KTOK] ? (int)r[RRS_KTOK] : -1,
            ke == 'L' ? "LV" : ke == 'C' ? "CAP" : ke == 'R' ? "REC" : ke == 'M' ? "MENU" : ke ? "jiny" : "-", (int)r[RRS_KKEYS], (int)r[RRS_NCAP], (int)r[RRS_NEAT]);
 }
-/* T2F S3 (24.11.2026, audit B G6; memory project_x5_hybrid_po_zoom_bounce_2026_11_24): x5 HYBRID po zoom bounce — property x1 (lv_dispsize 1), senzor nativ x5
+/* T2F S3 (24.11.2026, audit B G6): x5 HYBRID po zoom bounce — property x1 (lv_dispsize 1), senzor nativ x5
  * (6804 0x0566xxxx); dalsi bounce ho neopravi [M FX721 krok 233, FX707 krok 168]. Hlidani v klidovych stavech testu (okno LV, cekani na pripraveny prehravac,
  * pauza po zmene bitu, konec sezeni prehravace) = po kazdem A_MODE / A_PLAYNEW / REC (restart LV); prechodne vzorky uprostred bounce (FX714 / FX717 / FX719,
  * krok OK) ⇒ jen trvale >= X5H_MS. Pak radek X5 HYBRID (6804, ds, zdroj posledniho bounce) a STOP casti s vlastnim verdiktem „ZNAMY PROBLEM“ (oddelene od CHYB —
@@ -3713,7 +3713,7 @@ static int x5h_tick(uint32_t now)   /* 1 = x5 hybrid nalezen, cast zastavena */
     osd_col = COLOR_YELLOW;   /* znamy problem, ne CHYBA */
     return 1;
 }
-/* ═══ ZBS (24.11.2026, user 24.11.: x5 hybrid VYRESIT do v1.0; memory research_2026_11_24_x5_hybrid/NAVRH_SONDA_OPRAVA.md §4) — ZOOM BOUNCE STRES ═══
+/* ═══ ZBS (24.11.2026, 24.11.: x5 hybrid VYRESIT do v1.0) — ZOOM BOUNCE STRES ═══
  * Rameno se armuje samo (A = lvfix_zb_gate 0 = dnesnich 100 ms, B = 1 = brana ZB3; readback pre → post v logu), test-only lvfix_lvg_stress 1 zrusi strop
  * 6 bounce / min pro zdroj TEST; na konci i pri preruseni zb_gate 1 (vychozi produktu) a stres 0 (zbs_restore). Bounce = lvfix_zbs_bounce (arbitr lvg_bounce,
  * zdroj TEST, why = 0x5A0000 | blok << 8 | i) z ticku testu (rl_task) po 3,5 s (sonda ZB2 bere +600 / +3000 ms). Okno po bounce: ds 1, 6804 = readout x1 bloku,
@@ -3996,7 +3996,7 @@ static void t0_tick(uint32_t now)
                             " | cast 24 (HFRC2): 59.94 / 48 / 50 / 45 HP1 B 3 okna, REC 14 b (+59.94 20 s), PL720 50 / 59.94, RS7 x8; ST1 kruh nastupu stani\n",
                      &lvfix_s720[0] ? (int)lvfix_s720[0] : -1, &lvfix_es720[0] ? (int)lvfix_es720[0] : -1);   /* pravidlo 13: 2 konverze = 2 argumenty */
    /* pravidlo 13: 2 %s + 5 %d = 7 argumentu */
-        if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu (research_2026_12_01_hp1_hfr_presety) 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"
+        if (sc == 2) t0_log("   HP1 lvfix (HP4, FX830): sady po presetu: 45 S 992 C 1080 LCD 364 | 48 = 50 S 896 C 960 LCD 324 | 59.94 jen te2 C 720 LCD 243 (QW ❌ FX831)"
                             " | F2 + R-B konstanty | paka lvfix_hp1_on %d, F-H lvfix_fh_on %d | cast 24: vsechny 4 radky rameno B (HP1), 3 okna + REC\n",
                      &lvfix_hp1_on ? lvfix_hp1_on : -1, &lvfix_fh_on ? lvfix_fh_on : 1);   /* pravidlo 13: 2 konverze = 2 argumenty */
         if (sc == 2) t0_log("   PL720 prehravac v 720p: maska lvplay_pl720 %x (1 nativ, 2 45, 4 48, 8 50, 10 59.94; export %s; cast 24: krok prehrani kazdeho presetu + nativ s maskou 1f), lvfix_pl7 %s, lvplay_pl7 %s, pl9 %s, tapi v%d\n",
@@ -4257,7 +4257,7 @@ static void t0_tick(uint32_t now)
         if (pbad) step_bad |= F_PART;
         else if (c11 && part) t0_log("   neuplny 1 snimek u klipu s buffer full (%s) = posledni snimek (predikce README FX607 <= 1) ⇒ INFO, ne CHYBA\n", rf_self ? "zastavil se sam" : "zastaven testem");
         if (chk_dup || chk_cpart) step_bad |= F_DUP;
-        const int pcut = bfk == 1 && part == 1u && psk == 1u;   /* W_PSKIP (memory research_2026_11_15_optimalizace C §2): podpis rezu LV pri buffer_full = vzdy par neuplny 1 + vynechal 1 (18/18 [M]); C1 (mlv_lite fx639) ho ma odstranit ⇒ predikce 0 */
+        const int pcut = bfk == 1 && part == 1u && psk == 1u;   /* W_PSKIP: podpis rezu LV pri buffer_full = vzdy par neuplny 1 + vynechal 1 (18/18 [M]); C1 (mlv_lite fx639) ho ma odstranit ⇒ predikce 0 */
         if (psk && !pcut) step_warn |= W_PSKIP;
         if (pcut) { ag_pcut++; t0_log("   rez LV pri buffer full (neuplny 1 + nahled vynechal 1 = posledni snimek, do MLV se nedostane) ⇒ INFO, ne VAROVANI | C1: ocekavano 0\n"); }
         if (bfk == 1) ag_bf++;
@@ -4646,7 +4646,7 @@ static void rf_strm(int *o)   /* XT1: 1 mereni pv_measure (zobrazovany buffer, j
     o[0] = m.sy; o[1] = m.su; o[2] = m.sv;
 }
 
-/* ── OSD1 (30.10.2026): OSD test — user 30.10. „stav T2 se vubec neukazuje, driv ano“. 4 zpusoby kresleni po 6 s, kazdy s popisem; user rekne, ktere videl.
+/* ── OSD1 (30.10.2026): OSD test — 30.10.. 4 zpusoby kresleni po 6 s, kazdy s popisem; user rekne, ktere videl.
  * A bmp_printf FONT_MED (10,40) = jako osd_draw T2; B totez po bmp_on(); C velke pismo FONT_LARGE uprostred; D NotifyBox. Log OSDTEST.TXT: stav GD/BMP/LV/menu/displej. */
 static volatile int os_run = 0;
 static void os_task(void *unused)
@@ -4679,7 +4679,7 @@ static MENU_SELECT_FUNC(os_run_sel)
  * Tady jen kamera: seznam .MLV na CF (A:/DCIM/<slozka>/ jako lvplay ser_mlv_scan; SD .M00 se NECTE — pravidlo 3), docasna uloha (konci sama, jako Bit matrix),
  * pamet ~340 kB fio_malloc jen behem behu (nic velkeho do .bss — blob modulu), log ML/LOGS/CSCAN.TXT cely po 20 klipech a na konci (pres fio_ok).
  * Stop: znovu vybrat polozku / REC / blokovany zapis (fio_ok) ⇒ souhrn „PRERUSENO“; vypinac ⇒ NIC (ani cteni, ani zapis — pravidlo 1). Na CF se nic nezapisuje.
- * CS2 (FX558, user 08.11.: „idealne pridal moznost zvolit jaky klip chceme testovat“): polozka „Clip to scan“ — All (rychle, vsechny klipy) nebo jeden z CS_RMAX
+ * CS2 (FX558, 08.11.): polozka „Clip to scan“ — All (rychle, vsechny klipy) nebo jeden z CS_RMAX
  * nejnovejsich (hloubkove: cela data vsech sousednich paru). Seznam nejnovejsich cte docasna uloha, kdyz je polozka v menu videt (ne GUI uloha — pravidlo 4). */
 #define CS_NMAX 400        /* klipu na karte */
 #define CS_LOG  49152      /* log (~170 B / klip + kandidati) */
@@ -4892,7 +4892,7 @@ static char m15_fn[24] = "-";
 static uint32_t *m15_buf = 0;
 static uint32_t (*m15_s0)[1024] = 0, (*m15_s1)[1024] = 0;
 static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
-/* HP1W (28.11.2026, memory research_2026_11_28_hp1_impl): rezim 2 = zaznam V LV (Canon 1280x720) jen registru koherentni sady HP1 (nahled HFR L2) —
+/* HP1W (28.11.2026): rezim 2 = zaznam V LV (Canon 1280x720) jen registru koherentni sady HP1 (nahled HFR L2) —
  * KUDY a KDY je Canon pise (engio / pair list kazdy snimek / EngDrvOuts) pri startu LV, re-initu zoomem a v klidu; FIRE (1x3) zmeril, ze 08B64/37AD0/08B6C/2E03C
  * Canon pise jen pri 1. startu LV (x4_force), pro 720p to zmerene neni. Start hned v LV 720p mimo REC a menu, konec po 40 s / strop; pak LVMnn.TXT. */
 static volatile uint32_t m15_lvset = 0;   /* 1 = rezim 2 (filtr na sadu HP1) */

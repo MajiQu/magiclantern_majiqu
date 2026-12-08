@@ -27,7 +27,7 @@ import os
 import re
 import sys
 
-# name, crop_rec keys, note. Names CM1..CM8 as in the asintes package (user 25.11.: renaming in the camera = v1.1).
+# name, crop_rec keys, note. Names CM1..CM8 as in the asintes package (renaming in the camera = v1.1).
 #  cm_mode: 1 = 1x3, 2 = 3x3, 3 = 1x1 (src: crop_rec.c "crop.cm_mode"; the 3x3 45-59.94 rows are cm_mode 2 + a cm_frt row with cp7).
 # mlv_lite keys are NOT listed here: they are derived from the Crop mood choice (cm_mlv_set rules) by mlv_for().
 PRESETS = [

@@ -1,5 +1,5 @@
 /* TK2 (16.11.2026) — ULOHY A CPU ZA LV I ZA RAW REC (jen debug kit lvdbg; produkt beze zmeny).
- * Podklad: memory research_2026_11_16_nativni_ulohy/C_HISTORIE_A_KIT.md §4. Jadro ML tskmon za RAW REC nemeri (src/tskmon.c:328–334 „full speed“)
+ * Jadro ML tskmon za RAW REC nemeri (src/tskmon.c:328–334 „full speed“)
  * ⇒ vlastni retezeny task_dispatch_hook (precedent FX54 ts_hook, bezel na kamere): pri kazdem prepnuti pricte cas od minuleho prepnuti uloze,
  * ktera do ted bezela (casovac DIGIC 20 b us C0242014 = tentyz zdroj jako tskmon). Cas preruseni (ISR, napr. VD tik AEWB) dostane prerusena
  * uloha (5D3 bez ISR haku). Odber 1×/s z ticku rl_task (10×/s) pod cli; okna:
@@ -265,7 +265,7 @@ int lvdbg_tk2_clip(int32_t *o, int n)
     o[11] = (int32_t)c[2]; o[12] = w->sec ? (int32_t)tk2_ps(w->sw, w->us) : -1; o[13] = (int32_t)w->fy_chg; o[14] = (int32_t)w->fy_n; o[15] = (int32_t)tk2_clip;
     return 16;
 }
-/* lvtest (weak, FX874; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md): okno KROKU W4. cmd 1 = start (nulovat, ozbrojit), vraci 0;
+/* lvtest (weak, FX874): okno KROKU W4. cmd 1 = start (nulovat, ozbrojit), vraci 0;
  * cmd 0 = stop + souhrn: o[0] busy promile (−1 = bez odberu), [1] PowerMgr (= volno) us/s, [2] ML us/s, [3] zapis+komprese us/s, [4] Canon us/s, [5] s (skutecne), [6] prepnuti/s;
  * txt = nejvetsi ulohy „id=jmeno:us/s/probuzeni/s“ (max 10; FX875 + probuzeni = prepnuti NA ulohu, 59.94 sezeni 7600–9500 prepnuti/s); vraci 7.
  * cmd 2 (FX876, po stop) = txt ulohy serazene podle PROBUZENI/s „id=jmeno:probuzeni/s/us/s“ (max 10; FX875: 14449–18970 prepnuti/s, top podle CPU je nevysvetlil);

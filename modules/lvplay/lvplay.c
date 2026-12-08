@@ -231,7 +231,7 @@ static volatile int pl_switching = 0;
 static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* the real-time clock starts only when the first frame is shown */
 /* PX59 (priority of the 59.94 player session above Canon's LV tasks, FX881 / FX882) is ARCHIVED (04.12.2026) [M]: v1 (session task created at 0x12)
  * = ERR80 during the ring memset, v2 (only the playback loop at 0x12 via DryOS ChangeTaskPriority RAM 0x23F8) froze the camera right after the
- * stream start (battery pulled). Code: tag archiv-pred-uklid-fx883, /ml_5d/archiv_kodu/2026_12_04_fx883. 59.94 now plays in 50p (PS7, below).
+ * stream start (battery pulled). Code: in the archive of this fork. 59.94 now plays in 50p (PS7, below).
  * The reveal stays factored in pl_reveal_now (atomic guard). */
 static volatile uint32_t pl_rv_guard = 0;
 static int pl_reveal_now(void);   /* defined at pl_draw */
@@ -342,7 +342,7 @@ static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* default OSD
  * For HFR clips the sound button (Creative photo) toggles this instead of mute; only with Speed = real time (all frames plays at
  * the decoder pace). */
 static int pl_slow = 0;
-/* SLOW2 (03.12.2026, FX872; memory research_2026_12_03_prehravac_slow): the slow motion toggle went through pl_seek => flush of every read buffer + re-read of
+/* SLOW2 (03.12.2026, FX872): the slow motion toggle went through pl_seek => flush of every read buffer + re-read of
  * the current frame = 290-480 ms without a new frame on every toggle [M FX871 decode timeline 45 / 48 / 50p; otherwise max 110-184 ms]. The control loop now
  * rebases the clock in place (same task as every other rebase); the buffers read ahead stay. 1 = slow motion, 2 = real time, 0 = nothing pending. */
 static volatile int pl_slow_req = 0;
@@ -625,7 +625,7 @@ static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE :
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
 extern int __attribute__((weak)) crop_mood_og(int cfg);   /* crop_rec: 1 / 2 = LV runs in Crop mood 5.8K / 5.7K 1.53 (the player does not play in it) */
 static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in LV 5.8K / 5.7K 1.53 (Crop mood OG), see pl_ready */
-/* PL720 (02.12.2026, memory research_2026_12_02_prehravac_720p): player in Canon 720p (Movie rec. size 1280x720 50/60). The session plays INSIDE the
+/* PL720 (02.12.2026): player in Canon 720p (Movie rec. size 1280x720 50/60). The session plays INSIDE the
  * running 720p LV (native 720p or a 3x3 HFR preset 45 / 48 / 50 / 59.94 with the HP1 preview) through the native HW path (kind LVM_NAT, lvfix hg_nat:
  * IN-A = shadow + 3 rows, RD H + 62 rows; lvfix PL720 adds the 720p STOP / START lists and Pause/Resume instead of the zoom bounce). No LV mode switch
  * in 720p (crop_mood_play would land in native 720p, the player waited 12 s and cancelled). lvplay_pl7[]: [0] 720p sessions [1] 720p geometry
@@ -635,12 +635,12 @@ static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in L
  * (3x3 45 1/1, 50 4/4 [M lvtest part 24 FX838-FX869]); 48 and 59.94 never played in a healthy LV (refused by the lvfix gate removed in FX871;
  * the only 59.94 session, FX838, hung inside an HP1 B stall) and native 720p never played => they follow once lvtest part 24 plays them
  * (the test arms LVPLAY_PL7_ALL and restores the value). */
-volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86); FX881: + 48p (user 03.12.; [M] plays 5/5 FX873-FX877, decode 9.6-10.7/s) */
+volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86); FX881: + 48p ([M] plays 5/5 FX873-FX877, decode 9.6-10.7/s) */
 volatile uint32_t lvplay_pl7[4];
 static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
 static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p movie mode (any LV state) */
 static int pl7_on(void) { return pl7_720() && (lvplay_pl720 & pl7_bit((uint32_t)shamem_read(0xC0F06804u))) != 0; }   /* the player plays inside this 720p LV mode */
-/* PS7 (04.12.2026, memory research_2026_12_04_prehravac_5994_preset; user: "session in another preset"): in LV 3x3 59.94 Canon's LV tasks take
+/* PS7 (04.12.2026): in LV 3x3 59.94 Canon's LV tasks take
  * 89-97 % CPU and the decoder starves (0-1 frames, [M FX874-FX882]); in 50p 300 ms/s stay free and sessions play 5-13 frames/s [M FX877].
  * PLAY in LV 59.94 (LCD) => crop_rec override 5 | PS7_PI << 16 (RAM only, power-off => 59.94 again) switches LV to 50p by the RS7 Pause/Resume
  * path (never a zoom bounce), the session plays there (804-row clip fits whole: HP1 50p DEV 856), the existing return (pl_xm_restore ->
@@ -2126,11 +2126,11 @@ static void pb2_dump(const char *tag)   /* on clip change and at session end */
  * 59.94 none of them ran, the session stayed under Loading with sound. Not revealed 8 s after the stream start (gallery 11 s) => quit
  * (the stream then ends; lvfix progress watchdog <= 2 s) + PL9 line with the rl_task phase / age and the player tick phase. */
 static volatile uint32_t pl_tick_ph = 0;   /* phase of pl_tick (rl_task): 1 guard / cover / SD / step, 2 draw / push, 3 test tick, 0 done */
-/* RLY1 (03.12.2026, FX873 EXPERIMENT; memory research_2026_12_03_sd_watchdog_prehravac): during a stream lvfix rl_task (0x1F, runs pl_tick) gets no CPU for 0.75-4.5 s
+/* RLY1 (03.12.2026, FX873 EXPERIMENT): during a stream lvfix rl_task (0x1F, runs pl_tick) gets no CPU for 0.75-4.5 s
  * [M FX871 indirect: lvtest tick late, reveal 0.8-1.4 s, 59.94 6.6 s] - the session tasks (0x1E, decoder always behind the clock) eat what Canon leaves (TK2 47-51 ms/s
  * free after REC). Card safety does not depend on it (sd_watchdog is off in a session on purpose, the reader unlocks the SD itself; power switch / APO synchronous),
  * but the reveal, OSD, the SHUT_REQ fallback and the lvtest tick do. The yield lever lvplay_rly_on (decode loop msleep(10) when pl_tick has not run for 200 ms)
- * was SET ASIDE in FX874 ([M FX873 50p ABAB]: decodes -40 %, max gap still 540 / 699 ms with the cap hit; memory research_2026_12_03_hfr_stop_start/VYSLEDEK_FX873.md,
+ * was SET ASIDE in FX874 ([M FX873 50p ABAB]: decodes -40 %, max gap still 540 / 699 ms with the cap hit,
  * patch archiv_kodu/2026_12_03_fx874/odlozeno). Passive export always (diagnostics of the starvation, read by lvtest):
  * lvplay_rly[7]: [0] pl_tick runs during the stream [1] stream ms [2] max gap ms [3] phase rl << 4 | pl at the max [4] [5] 0 (were yields / cap hits) [6] reveal ms after stream on. */
 volatile uint32_t lvplay_rly[7];
@@ -3246,7 +3246,7 @@ static void pl_gal_badges_img(void)   /* tile labels (mode in the centre, resolu
         if (m->xr && m->yr) {
             int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
             snprintf(md, sizeof(md), "%s", pl_bin(m, sx));   /* 1x1 clip: Crop mood preset size, or wider than 4096 (5.8K); 3x5 Canon 720p */
-            snprintf(rs, sizeof(rs), "%dx%d%s", (int)m->xr * sx, (int)m->yr, m->inf_diso == 2u ? " DI" : "");   /* DI1 (user 27.11.): Dual ISO next to the resolution (bottom has room in every grid) */
+            snprintf(rs, sizeof(rs), "%dx%d%s", (int)m->xr * sx, (int)m->yr, m->inf_diso == 2u ? " DI" : "");   /* DI1: Dual ISO next to the resolution (bottom has room in every grid) */
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);

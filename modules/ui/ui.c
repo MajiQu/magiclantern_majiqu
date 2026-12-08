@@ -83,7 +83,7 @@ static int cb_ext = 0, cb_mfail = 0;         /* external output seen (until powe
 static const uint32_t hs_new[3] = { 0, 0xEBFA0EA3u /* bl Judge 0xFF4B7584 */, 0xE3A00000u /* mov r0,#0 */ };
 #define LI_DLG      0x0003326Cu   /* MEM = handle of the DlgLiveView dialog (0 = none) - log only */
 #define LI_DISP     (0x00033268u + 0x74u)   /* state Disp (1) / Undisp (0) - log only */
-static CONFIG_INT("ui.bbar", hs_mode, 2);    /* 0 Canon, 1 On change, 2 Never (default, user 27.11.); old key ui.lvinfo3 is no longer read */
+static CONFIG_INT("ui.bbar", hs_mode, 2);    /* 0 Canon, 1 On change, 2 Never (default); old key ui.lvinfo3 is no longer read */
 static int hs_ret = -99, hs_cur = 0;         /* patch_instruction result (0 = active) + mode applied now */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
 static int cb_ret = -99;                     /* patch_instruction result (0 = active) */
@@ -178,7 +178,7 @@ static void hsz_lock(void) { if (&zoom_tweaks_lock) zoom_tweaks_lock = ui_hszoom
 static MENU_SELECT_FUNC(hsz_select) { ui_hszoom = !ui_hszoom; hsz_lock(); }
 static MENU_UPDATE_FUNC(hsz_update);   /* below (shows a failed BUSY patch) */
 
-/* Half-shutter Zoom: Canon "BUSY" at the bottom (28.11.2026; ROM: research_2026_11_28_busy). With RAW video Canon has no memory
+/* Half-shutter Zoom: Canon "BUSY" at the bottom (28.11.2026; from ROM). With RAW video Canon has no memory
  * for a photo, the MPU reports BUSY on the half-shutter (OLC +0x54 == 1) and SetLvTvDataToWinSystem 0xFF6345EC draws "BUSY" in
  * the Tv field, outside the bottom bar gate (so Bottom bar = Never does not hide it). FUN_ff63d07c ("status text instead of Tv / Av",
  * called only by the Tv and Av fields) without the BUSY case => Tv / Av drawn as usual, through the bottom bar gate; PC FULL, card
@@ -503,7 +503,7 @@ static struct menu_entry qb_menu[] = {
         .select   = menu_open_submenu,
         .help     = "Extra functions for camera buttons in LiveView.",
         .children = (struct menu_entry[]) {
-            /* icons as the stock ML items (user 27.11.: not the cyan IT_DICE slider): grey = Canon as usual, green = our function */
+            /* icons as the stock ML items (not the cyan IT_DICE slider): grey = Canon as usual, green = our function */
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
             { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_BOOL_NEG,   /* 0 = Quick menu = ours => green */
@@ -513,7 +513,7 @@ static struct menu_entry qb_menu[] = {
               .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
-            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = menu_open_submenu, .update = hsz_update, .icon_type = IT_BOOL,   /* HZ1/HZ5: green = Zoom; SET opens the 2 items (user 28.11.: a toggle showed only "Zoom 10x") */
+            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = menu_open_submenu, .update = hsz_update, .icon_type = IT_BOOL,   /* HZ1/HZ5: green = Zoom; SET opens the 2 items (a toggle showed only "Zoom 10x") */
               .help = "Hold half-shutter (MF): 5x or 10x zoom in all modes; release = back.",
               .help2 = "While Zoom: Prefs > LiveView zoom tweaks zoom items are off.",
               .children = (struct menu_entry[]) {
@@ -529,7 +529,7 @@ static struct menu_entry qb_menu[] = {
     },
 };
 
-static struct menu_entry ui_menu[] = {   /* Display > Canon screen (user 27.11.; before: two items in Prefs, UI3 25.11.) */
+static struct menu_entry ui_menu[] = {   /* Display > Canon screen (before: two items in Prefs, UI3 25.11.) */
     {
         .name     = "Canon screen",
         .select   = menu_open_submenu,
@@ -571,7 +571,7 @@ static unsigned int ui_init(void)
     if (ui_dl) ui_dl->init_done();   /* the kit measures the free patch table slots (ui loads last) - without the kit no extra patch/unpatch */
     ui_log("init");
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* REC brightness (LCD) */
-    menu_add("Display", ui_menu, COUNT(ui_menu));   /* Canon screen > 16:9 bars, Bottom bar (user 27.11.) */
+    menu_add("Display", ui_menu, COUNT(ui_menu));   /* Canon screen > 16:9 bars, Bottom bar */
     menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* button shortcuts */
     return 0;
 }

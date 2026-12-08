@@ -1,5 +1,5 @@
 /* lvdbg_e80.c — ERR1 + E80 ABAB (02.12.2026; jen debug kit lvdbg): ERR80 pri prepnuti foto <-> video
- * (memory research_2026_12_02_err80_oprava/SYNTEZA.md, research_2026_12_01_err80_foto_video/SYNTEZA.md §6).
+ *
  *
  * Recon ERR1 (pasivni, jen RAM; zadny hak v casove kriticke ceste, zadny patch, zadna uloha):
  *   - PROP handlery lvdbg (lvdbg.c) pro PROP_SHOOTING_TYPE / PROP_LV_ACTION / PROP_LV_MOVIE_SELECT / PROP_ERROR_FOR_DISPLAY / PROP_ICU_UILOCK
@@ -34,7 +34,7 @@ extern volatile uint32_t mlvl_mem[11] __attribute__((weak));
 volatile int __attribute__((used, section(".data"))) e80_abab_on = 1;   /* ABAB po prepnutich (0 = jen recon, paka se nesaha) */
 volatile int __attribute__((used, section(".data"))) e80_bmask = 1;     /* paka v rameni B: 1 = H1 brana reallocu, 2 = H2 free bez UILOCK */
 
-#define E80_ERRA  0x00026798u   /* GUI 0x26700 + 0x98 = cislo Err [R research_2026_12_01_err80 §2] */
+#define E80_ERRA  0x00026798u   /* GUI 0x26700 + 0x98 = cislo Err [R ] */
 #define E80_RN    64u
 #define E80_QN    4u
 enum { EK_TYP = 1, EK_LV, EK_SEL, EK_ERR, EK_UIL };

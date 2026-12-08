@@ -63,7 +63,7 @@ static void ky_probe(void)
 static volatile uint32_t ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* OG target: time of the first OG2 frame in the episode (from ky_t0), episodes with target OG, of those ended by the cap (cumulative) */
 /* Return from photo mode (lvfix_photo_gate): the LV cover of that return is plain black (no text / icon) and lifts only after the
- * full LV re-init (pg_rs_step) - before it the 1x3 preview was broken for ~1 s (shifted tiles, pink band; FX895 [M user]). Cap: 6 s after
+ * full LV re-init (pg_rs_step) - before it the 1x3 preview was broken for ~1 s (shifted tiles, pink band; FX895 [M]). Cap: 6 s after
  * the (last) re-init, 12 s orphan guard (kryt_tick). */
 static volatile int ky_photo = 0, ky_ph_pend = 0;
 static volatile uint32_t ky_ph_ms = 0, ky_ph_end = 0, ky_ph_n = 0;
@@ -130,7 +130,7 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle,
 {
     static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK);
-    const char *t = ky_ke != KE_ZOOM ? tx[ky_ke < KE_N ? ky_ke : 0] : zc_kind == 1u ? "Loading 5x zoom" : zc_kind == 2u ? "Loading 10x zoom" : tx[KE_ZOOM];   /* zoom: user 28.11. (10x -> full frame = live view) */
+    const char *t = ky_ke != KE_ZOOM ? tx[ky_ke < KE_N ? ky_ke : 0] : zc_kind == 1u ? "Loading 5x zoom" : zc_kind == 2u ? "Loading 10x zoom" : tx[KE_ZOOM];   /* zoom: 28.11. (10x -> full frame = live view) */
     if (full) {   /* by design: smaller grey text in the middle saying what happens; loading icon at the bottom centre */
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
@@ -158,7 +158,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C13N: return lv_dispsize == 1 && IS13V(r6);
         case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= (ky_photo ? 36u : 3u)) || a1a_st == A1A_FAULT);   /* FAULT: a1 does not start => do not block until the cap.
                                      * Photo return: 36 frames (~1.5 s) - after the re-init the 1x1 image still settled for ~1 s after 3 frames
-                                     * (new RAW buffer, zoom 1 -> 5) [M FX912 06.12. user: ~1 s scrambled after the cover lifted at a1 3 frames] */
+                                     * (new RAW buffer, zoom 1 -> 5) [M FX912 06.12. : ~1 s scrambled after the cover lifted at a1 3 frames] */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2   /* first OG2 frame done (FAULT => do not block until the cap) */
