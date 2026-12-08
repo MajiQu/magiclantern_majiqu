@@ -22,7 +22,9 @@
  */
 
 #include "dryos.h"
+#ifdef CONFIG_5D3_123
 #include "boot_screen.h"
+#endif
 #include "config.h"
 #include "version.h"
 #include "bmp.h"
@@ -895,7 +897,11 @@ void config_load()
     config_selected = 1;
     config_preset_name = config_choose_startup_preset();
     
+    #ifdef CONFIG_5D3_123
     if (config_preset_name && !boot_screen_active())   /* no message while the boot screen is up (it would draw over it) */
+    #else
+    if (config_preset_name)
+    #endif
     {
         NotifyBox(2000, "Config: %s", config_preset_name);
         if (!DISPLAY_IS_ON) beep();

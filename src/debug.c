@@ -470,6 +470,7 @@ void request_crash_log(int type)
     crash_log_requested = type;
 }
 
+#ifdef CONFIG_5D3_123
 /* Silent ML ASSERT (type 3, ml_assert_handler): in practice an ML ASSERT is recoverable (in 1140 archived logs recording
  * continued); Canon ASSERT (type 1, ERR70) is unchanged. Silent = no console; during REC no log is written to the card
  * (FIO from this task). */
@@ -599,6 +600,7 @@ static void ml_fatal_step(void)
     }
 }
 
+#endif /* CONFIG_5D3_123 */
 static int core_dump_requested = 0;
 static int core_dump_req_from = 0;
 static int core_dump_req_size = 0;
@@ -631,7 +633,11 @@ static void save_crash_log()
         my_fprintf(f, "%s\n", get_assert_msg());
         my_fprintf(f,
             "Magic Lantern version : %s\n"
+            #ifdef CONFIG_5D3_123
             "Build (git describe)  : %s\n"
+            #else
+            "Mercurial changeset   : %s\n"
+            #endif
             "Built on %s by %s.\n",
             build_version,
             build_id,
@@ -644,22 +650,34 @@ static void save_crash_log()
             "Free Memory  : %dK + %dK\n",
             m/1024, M/1024
         );
+        #ifdef CONFIG_5D3_123
         const char *tr = ml_crash_trace;   /* ui trace line */
         if (tr) my_fprintf(f, "%s\n", tr);
 
         FIO_CloseFile(f);
         if (crash_log_requested == 1) fatal_log_no = log_number;   /* log name shown on the message */
+        #else
+
+        FIO_CloseFile(f);
+        #endif
     }
 
     msleep(1000);
 
     if (crash_log_requested == 1)
     {
+        #ifdef CONFIG_5D3_123
         /* instead of a NotifyBox with the log: the "Error - restart required" message (ml_fatal_step) */
     }
     else if (crash_log_requested == 3)
     {
         /* silent ML ASSERT: the log is on the card, nothing on screen */
+        #else
+        NotifyBox(5000, "Crash detected - log file saved.\n"
+                        "Pls send CRASH%02d.LOG to ML devs.\n"
+                        "\n"
+                        "%s", log_number, get_assert_msg());
+        #endif
     }
     else
     {
@@ -672,11 +690,13 @@ static void save_crash_log()
 static void crash_log_step()
 {
     static int dmlog_saved = 0;
+    #ifdef CONFIG_5D3_123
     if (crash_log_requested == 3 && (RECORDING || ml_shutdown_requested))
     {
         /* no card write during REC / shutdown */
         crash_log_requested = 0;
     }
+    #endif
     if (crash_log_requested)
     {
         //~ beep();
@@ -759,7 +779,9 @@ debug_loop_task( void* unused ) // screenshot, draw_prop
         #endif
 
         #ifdef CONFIG_CRASH_LOG
+        #ifdef CONFIG_5D3_123
         ml_fatal_step();      /* message as early as possible (before the log is written) */
+        #endif
         crash_log_step();
         #endif
 

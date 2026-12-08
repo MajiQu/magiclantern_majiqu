@@ -205,6 +205,7 @@ PROP_HANDLER(PROP_LOGICAL_CONNECT)
     vram_params_set_dirty();
 }
 
+#ifdef CONFIG_5D3_123
 /* lvfix H2 draws the image on HDMI 1080 across the full 1920 width (2.46: 1920x755), but the HDMI os is Canon's 3:2 frame
  * of 1620 (BMP -45..765), so cropmarks / zebras / bars ended at HDMI 150 / 1770 and the edge columns of os counted as
  * "outside" (hairlines). The flag is set by lvfix (rl_task, with hysteresis); every branch requires hdmi_code >= 5, so the
@@ -220,6 +221,7 @@ int kib_hdmi_full_on(void) { return hdmi_code >= 5 && kib_hdmi_full; }
  * and zebras unchanged); LCD and HDMI 480p unchanged */
 int kib_hdmi_bars_edge(void) { return hdmi_code >= 5 && lv; }
 
+#endif /* CONFIG_5D3_123 */
 void _update_vram_params()
 {
     #if CONFIG_DEBUGMSG
@@ -232,6 +234,7 @@ void _update_vram_params()
     // force a redraw when you connect the external monitor
     static int prev_hdmi_code = 0;
     static int prev_EXT_MONITOR_RCA = 0;
+    #ifdef CONFIG_5D3_123
     static int prev_full = 0;                           /* os changed: erase old pixels outside the new os */
     const int full = kib_hdmi_full_on();
     if (prev_hdmi_code != hdmi_code || prev_EXT_MONITOR_RCA != EXT_MONITOR_RCA || prev_full != full) redraw();
@@ -243,6 +246,16 @@ void _update_vram_params()
     os.x0   = hdmi_code >= 5 ? (full ? BMP_W_MINUS : 75 - 120) : (hdmi_code == 2 ? 40 : EXT_MONITOR_RCA ? (video_system_pal ? 40 : 40) :    0);
     os.y0   = hdmi_code >= 5 ?   0 - 30  : (hdmi_code == 2 ? 24 : EXT_MONITOR_RCA ? (video_system_pal ? 29 : 25) :    0);
     os.x_ex = hdmi_code >= 5 ? (full ? BMP_TOTAL_WIDTH : 810) : (hdmi_code == 2 || EXT_MONITOR_RCA) ? 640 : 720;
+    #else /* CONFIG_5D3_123 */
+    if (prev_hdmi_code != hdmi_code || prev_EXT_MONITOR_RCA != EXT_MONITOR_RCA) redraw();
+    prev_hdmi_code = hdmi_code;
+    prev_EXT_MONITOR_RCA = EXT_MONITOR_RCA;
+    
+    // LV crop area (black bars)
+    os.x0   = hdmi_code >= 5 ?  75 - 120 : (hdmi_code == 2 ? 40 : EXT_MONITOR_RCA ? (video_system_pal ? 40 : 40) :    0);
+    os.y0   = hdmi_code >= 5 ?   0 - 30  : (hdmi_code == 2 ? 24 : EXT_MONITOR_RCA ? (video_system_pal ? 29 : 25) :    0);
+    os.x_ex = hdmi_code >= 5 ? 810 : (hdmi_code == 2 || EXT_MONITOR_RCA) ? 640 : 720;
+    #endif /* CONFIG_5D3_123 */
     os.y_ex = hdmi_code >= 5 ? 540 : (hdmi_code == 2 || EXT_MONITOR_RCA) ? 388 : 480;
 #if defined(CONFIG_4_3_SCREEN)
     if (!EXT_MONITOR_CONNECTED)
@@ -386,7 +399,11 @@ void _update_vram_params()
 
     vram_update_luts();
 
+    #ifdef CONFIG_5D3_123
     lv2hd.sx = 1024 * vram_hd.width / BM2LV_DXu(os.x_ex - bar_x * 2);   /* x_ex 960 (full-width HDMI) is outside the cache */
+    #else
+    lv2hd.sx = 1024 * vram_hd.width / BM2LV_DX(os.x_ex - bar_x * 2);
+    #endif
     lv2hd.sy = 1024 * vram_hd.height / BM2LV_DY(os.y_ex - bar_y * 2);
     
     // HD buffer does not contain pillarboxes, LV does

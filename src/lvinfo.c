@@ -3,17 +3,26 @@
 #include <menu.h>
 #include <bmp.h>
 #include <lvinfo.h>
+#ifdef CONFIG_5D3_123
 #include <vram.h>
 #include <propvalues.h>   /* hdmi_code, os */
+#endif
 
 #define MAX_ITEMS 64
 #define MIN_SPACING 24
 #define TOTAL_WIDTH 720
 
+#ifdef CONFIG_5D3_123
 /* On HDMI 1080 the info bars span the whole BMP in LV (-120..840) or the width of os otherwise (Canon's frame -45..765
  * in native modes); elsewhere 0..720 as before (LCD bit-identical: x0 0, w 720). A geometry change rebuilds the layout. */
 static int lvi_x0 = 0;
 static int lvi_w = TOTAL_WIDTH;
+#define LVI_X0 lvi_x0
+#define LVI_W  lvi_w
+#else
+#define LVI_X0 0             /* other cameras: bars 0..720 as upstream */
+#define LVI_W  TOTAL_WIDTH
+#endif
 
 //~ #define LVINFO_PERF_MON
 
@@ -191,7 +200,11 @@ void lvinfo_justify_items(struct lvinfo_item * items[], int count, int total_wid
 
     /* todo: use Bresenham algorithm to get rid of these floats */
     float spacing_per_item = (float) extra_spacing / used_items;
+    #ifdef CONFIG_5D3_123
     float x = lvi_x0 + spacing_per_item / 2;
+    #else
+    float x = spacing_per_item / 2;
+    #endif
     
     for (int i = 0; i < count; i++)
     {
@@ -374,7 +387,7 @@ void lvinfo_refresh_layout()
         /* distribute stuff to top/bottom bars */
         lvinfo_update_items(_info_items, _info_items_count, tight ? small_font : default_font);
         
-        int top_space = tight == 2 ? lvi_w * 10 : lvi_w;
+        int top_space = tight == 2 ? LVI_W * 10 : LVI_W;
         int bot_space = top_space;
         
         /* first, move the items that can't be placed elsewhere */
@@ -405,17 +418,22 @@ void lvinfo_refresh_layout()
     lvinfo_sort_by_position(bot_items, bot_count);
     
     /* distribute spacing evenly between items */
-    lvinfo_justify_items(top_items, top_count, lvi_w);
-    lvinfo_justify_items(bot_items, bot_count, lvi_w);
+    lvinfo_justify_items(top_items, top_count, LVI_W);
+    lvinfo_justify_items(bot_items, bot_count, LVI_W);
 }
 
 static REQUIRES(lvinfo_sem)
 void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int bar_y, int bar_width, int bar_height)
 {
+    #ifdef CONFIG_5D3_123
     /* the ends of the bar always use the cell colour (03 = dim), LCD and HDMI; upstream used 0 (transparent) with
      * COLOR_BG_DARK, so after a mode change the bar background did not reach the screen edges. Cells are always 03 too,
      * so the bar is uniform. */
     int default_bg_out = FONT_BG(default_font);
+    #else
+    int default_bg = FONT_BG(default_font);
+    int default_bg_out = (default_bg == COLOR_BG_DARK ? 0 : default_bg);
+    #endif
     
     int prev_right = bar_x;
     int prev_bg = default_bg_out;
@@ -450,7 +468,11 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
 
         /* fill the gap between this item and previous one */
         /* the Voronoi cell associated with each item will get filled by the same background color */
+        #ifdef CONFIG_5D3_123
         if (now_left > prev_right)   /* no "prev_right >= 0" check (upstream bar_x was always 0): on HDMI bar_x is -120, which would leave a hole left of BMP x 0 (LCD bit-identical) */
+        #else
+        if (prev_right >= 0 && now_left > prev_right)
+        #endif
         {
             int gap = now_left - prev_right + 1;
             bmp_fill(prev_bg, prev_right, y0, gap/2, bar_height);
@@ -483,10 +505,17 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
     /* fill the remaining space till the far right */
     if (count > 0)
     {
+        #ifdef CONFIG_5D3_123
         int now_left = bar_x + bar_width;
         int gap = now_left - prev_right;
         bmp_fill(prev_bg, prev_right, bar_y, gap / 2, bar_height);
         bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap - gap / 2, bar_height);   /* gap - gap / 2: an odd gap left the last pixel unfilled */
+        #else
+        int now_left = TOTAL_WIDTH;
+        int gap = now_left - prev_right;
+        bmp_fill(prev_bg, prev_right, bar_y, gap / 2, bar_height);
+        bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap / 2, bar_height);
+        #endif
     }
 }
 
@@ -498,9 +527,15 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     #endif
     
     /* choose a default font */
+    #ifdef CONFIG_5D3_123
     /* bar background is ALWAYS dim (idx 03) - upstream took the colour from the image corner (TOPBAR/BOTTOMBAR_BGCOLOR),
      * i.e. from the area outside the recording; that is now solid black or empty, so the bar would be opaque / different in every mode. */
     const int bg = COLOR_BG_DARK;
+    #else
+    /* try to borrow the color from the cropmarks; if it's fully transparent, use transparent gray */
+    int bg = (items == top_items) ? TOPBAR_BGCOLOR : BOTTOMBAR_BGCOLOR;
+    if (bg == 0) bg = COLOR_BG_DARK;
+    #endif
     default_font = FONT(default_font, COLOR_WHITE, bg);
     small_font = FONT(small_font, COLOR_WHITE, bg);
     
@@ -572,6 +607,7 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     #endif
 }
 
+#ifdef CONFIG_5D3_123
 /* 1 = user magnification zoom (set by lvfix: zoom x5 / x10 except the x5 presets and native 3.3K / 3.5K Centre, which run
  * in x5 normally and keep their bars): do not draw the ML info bars in LV; erase their area once at the first call (left over
  * from 1x). The ML menu always draws the bars; without lvfix 0 = original behaviour. */
@@ -590,11 +626,13 @@ void lvinfo_zoom_clear(void)
     give_semaphore(lvinfo_sem);
 }
 
+#endif /* CONFIG_5D3_123 */
 EXCLUDES(lvinfo_sem)
 void lvinfo_display(int top, int bottom)
 {
     take_semaphore(lvinfo_sem, 0);
 
+#ifdef CONFIG_5D3_123
     /* bar geometry (LCD / HDMI 480p: 0, 720; whole HDMI width: -120, 960); a change rebuilds the layout at once.
      * On HDMI 1080 the bars span the whole BMP in LV, otherwise os = the image (native: Canon's 3:2 frame -45..765 =
      * HDMI 150..1770); LCD (hdmi_code 0) unchanged. */
@@ -624,15 +662,23 @@ void lvinfo_display(int top, int bottom)
         return;
     }
     lvi_zh_top = lvi_zh_bot = 0;
+#else
+    static int refresh_timer = INT_MIN;
+    if (layout_dirty && should_run_polling_action(2000, &refresh_timer))
+    {
+        lvinfo_refresh_layout();
+        layout_dirty = 0;
+    }
+#endif /* CONFIG_5D3_123 */
 
     if (top)
     {
-        lvinfo_align_and_display(top_items, top_count, lvi_x0, get_ml_topbar_pos(), lvi_w, 32);
+        lvinfo_align_and_display(top_items, top_count, LVI_X0, get_ml_topbar_pos(), LVI_W, 32);
     }
     
     if (bottom)
     {
-        lvinfo_align_and_display(bot_items, bot_count, lvi_x0, get_ml_bottombar_pos(), lvi_w, 32);
+        lvinfo_align_and_display(bot_items, bot_count, LVI_X0, get_ml_bottombar_pos(), LVI_W, 32);
     }
     
     give_semaphore(lvinfo_sem);

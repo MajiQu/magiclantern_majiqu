@@ -17,6 +17,7 @@ static CONFIG_INT( "crop.enable", crop_enabled, 0);  // index of crop file
 static CONFIG_INT( "crop.index", crop_index, 0); // index of crop file
 static CONFIG_INT( "crop.movieonly", cropmark_movieonly, 0);
 static CONFIG_INT("crop.playback", cropmarks_play, 0);
+#ifdef CONFIG_5D3_123
 static CONFIG_INT("crop.border", cropmarks_border, 0);   /* optional gray 1 px border of the recorded area, default OFF */
 /* Area outside the recorded rectangle in the default movie cropmarks: 0 Black = solid (idx 02), 1 Clear = no colour
  * (only the 0x80 flag in the mirror, so zebras / peaking stay inside the image). Black bars are not simulated; where they
@@ -30,6 +31,7 @@ static int kib_rect_img = 0;   /* 1 = the recorded rectangle comes from our prev
 static int cropmarks_outside_color() { return cropmarks_outside == 0 ? COLOR_BLACK : 0; }
 /* cropmarks configuration for the lvfix log (bit 0 enable, 1 Record frame, 2-3 Outside frame 0 Black 1 Clear, 4 movie only, 5 rectangle = our preview) */
 int kib_cropmarks_cfg(void) { return (crop_enabled ? 1 : 0) | (cropmarks_border ? 2 : 0) | ((cropmarks_outside & 3) << 2) | (cropmark_movieonly ? 16 : 0) | (kib_rect_img ? 32 : 0); }
+#endif /* CONFIG_5D3_123 */
 
 static int cropmark_cache_dirty = 1;
 static int crop_dirty = 0; // redraw cropmarks after some time (unit: 0.1s)
@@ -41,6 +43,7 @@ void crop_set_dirty(int value)
 {
     crop_dirty = MAX(crop_dirty, value);
 }
+#ifdef CONFIG_5D3_123
 
 /* On HDMI the frame was drawn misplaced (anchored top-left) while switching crops. So on HDMI 1080 without a KNOWN
  * recorded rectangle (lvfix: the H2 set is still settling, or no set at all) the default cropmarks draw NOTHING - no
@@ -51,6 +54,7 @@ void kib_cropmarks_hide_set(int on) { on = !!on; if (on != kib_crop_hide) { kib_
 static int kib_crop_hidden(void) { return hdmi_code >= 5 && kib_crop_hide; }
 /* from mlv_lite refresh_cropmarks: 1 = the rectangle comes from our preview (lvfix_gd_rect), 0 = RAW geometry / reset; a change forces a redraw */
 void kib_crop_rect_is_image(int on) { on = !!on; if (on != kib_rect_img) { kib_rect_img = on; crop_set_dirty(1); } }
+#endif
 
 static int is_valid_cropmark_filename(char* filename)
 {
@@ -223,6 +227,7 @@ static struct menu_entry cropmarks_menu[] = {
                 .max = 1,
                 .help = "You may also have cropmarks in Playback mode.",
             },
+            #ifdef CONFIG_5D3_123
             {
                 .name = "Outside frame",
                 .priv = &cropmarks_outside,
@@ -238,6 +243,7 @@ static struct menu_entry cropmarks_menu[] = {
                 .help = "Thin gray line around the recorded area (Global Draw ON).",
                 .help2 = "Shown after the next redraw (close the menu).",
             },
+            #endif /* CONFIG_5D3_123 */
             MENU_EOL
         },
     },
@@ -258,7 +264,9 @@ static void cropmark_draw_from_cache()
             uint8_t p = B[BM(j,i)];
             uint8_t m = M[BM(j,i)];
             if (!(m & 0x80)) continue;
+            #ifdef CONFIG_5D3_123
             if (!(m & 0x7F)) continue;   /* transparent cropmark (Clear) has nothing to draw - it would erase the background of the ML info bars (idx 03) */
+            #endif
             if (p != 0 && p != 0x14 && p != 0x3 && p != m) continue;
             B[BM(j,i)] = m & ~0x80;
             #ifdef CONFIG_500D
@@ -418,7 +426,11 @@ cropmark_draw()
 
 end:
 
+    #ifdef CONFIG_5D3_123
     if (!should_use_default_cropmarks() && !kib_crop_hidden())   /* hidden on HDMI without a known rectangle */
+    #else
+    if (!should_use_default_cropmarks())
+    #endif
     {
         /* bitmap cropmarks and overriden default cropmarks? show a simple rectangle */
         cropmarks_draw_frame();
@@ -442,12 +454,16 @@ static int cropmark_cache_get_signature()
         )
         + (hdmi_code + EXT_MONITOR_RCA) * 315 +                     /* force redraw when changing display type (LCD, HDMI, SD) */
         os.x0*811 + os.y0*467 + os.x_ex*571 + os.y_ex*487 +         /* force redraw when bitmap parameters changed */
+        #ifdef CONFIG_5D3_123
         (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765 /* force redraw when video resolution changed, or when switching between video and photo mode */
         + cropmarks_outside * 7919                                  /* redraw when Outside frame changes */
         + (hdmi_code >= 5 ? cropmarks_border * 6151 : 0)            /* Record frame was missing from the signature, so after turning
                                                                      * it OFF the cache stayed valid and the gray lines were redrawn from the
                                                                      * old mirror. HDMI only for now (LCD bit-identical); the LCD has the same issue. */
         + kib_crop_hidden() * 3571;                                 /* hidden on HDMI (rectangle unknown): redraw */
+        #else
+        (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765; /* force redraw when video resolution changed, or when switching between video and photo mode */
+        #endif
     return sig;
 }
 
@@ -546,6 +562,7 @@ static void FAST default_movie_cropmarks()
 
     int crop_x = cropmarks_x;
     int crop_y = cropmarks_y;
+#ifdef CONFIG_5D3_123
     const int out_color = cropmarks_outside_color();   /* Black / Clear */
     const int hide = kib_crop_hidden();                 /* HDMI without a known rectangle: nothing outside (old pixels are erased incrementally) */
 
@@ -555,6 +572,22 @@ static void FAST default_movie_cropmarks()
         crop_x = (os.x0 << 16) | os.x_max;
         crop_y = (os.y0 << 16) | os.y_max;
     }
+#else
+    
+    if(crop_x == -1 || crop_y == -1)
+    {
+        if(video_mode_resolution > 1) // 4:3
+        {
+            crop_x = ((os.x0 + os.off_43) << 16) | (os.x_max - os.off_43);
+            crop_y = (os.y0 << 16) | os.y_max;
+        }
+        else
+        {
+            crop_x = (os.x0 << 16) | os.x_max;
+            crop_y = ((os.y0 + os.off_169) << 16) | (os.y_max - os.off_169);
+        }
+    }
+#endif
     
     /*
         doesn't work with HDMI, please fix that, I don't have it
@@ -572,6 +605,7 @@ static void FAST default_movie_cropmarks()
         {
             int newcolor = 0;
             int newcolor_with_flag = 0;
+            #ifdef CONFIG_5D3_123
             int outside = !hide && (draw || (x < x1 || x > x2));
             if (outside)
             {
@@ -592,6 +626,21 @@ static void FAST default_movie_cropmarks()
                 /* prevent zebras from drawing here (also with Clear, where newcolor = 0) */
                 newcolor_with_flag = newcolor | 0x80;
             }
+            #else
+            if(draw || (x < x1 || x > x2))
+            {
+                /* default cropmarks are black */
+                /* border pixels should be brighter, to be visible in dark */
+                int border = (x > x1-2 && x < x2+2 && y > y1-2 && y < y2+2);
+                newcolor = border ? COLOR_GRAY(70) : COLOR_BLACK;
+            }
+            
+            if (newcolor)
+            {
+                /* prevent zebras from drawing here */
+                newcolor_with_flag = newcolor | 0x80;
+            }
+            #endif
 
             int idx = BM(x,y);
             if (newcolor_with_flag != bvram_mirror[idx])
@@ -614,6 +663,7 @@ static void FAST default_movie_cropmarks()
 
 void set_movie_cropmarks(int x, int y, int w, int h)
 {
+    #ifdef CONFIG_5D3_123
     if (kib_hdmi_full_on())
     {
         /* lvfix H2 image on HDMI reaches the edges (2.46 = BMP -120..839): no 1 px margin, clamp to the BMP limits (not os:
@@ -628,6 +678,11 @@ void set_movie_cropmarks(int x, int y, int w, int h)
         w = COERCE(w, 0, os.x_max-2 - x);
     }
     y = COERCE(y, os.y0+2, os.y_max-2);
+    #else /* CONFIG_5D3_123 */
+    x = COERCE(x, os.x0+1, os.x_max-1);
+    y = COERCE(y, os.y0+2, os.y_max-2);
+    w = COERCE(w, 0, os.x_max-2 - x);
+    #endif /* CONFIG_5D3_123 */
     h = COERCE(h, 0, os.y_max-4 - y);
     cropmarks_x = (x << 16) | (x + w);
     cropmarks_y = (y << 16) | (y + h);
@@ -636,6 +691,7 @@ void set_movie_cropmarks(int x, int y, int w, int h)
 void reset_movie_cropmarks()
 {
     cropmarks_x = cropmarks_y = -1;
+#ifdef CONFIG_5D3_123
 }
 
 /* recorded rectangle for False color (otherwise, after leaving the menu, False color painted over the black bars until
@@ -647,6 +703,7 @@ int get_movie_cropmarks_rect(int * x1, int * x2, int * y1, int * y2)
     *x1 = cropmarks_x >> 16; *x2 = cropmarks_x & 0xFFFF;
     *y1 = cropmarks_y >> 16; *y2 = cropmarks_y & 0xFFFF;
     return 1;
+#endif
 }
 
 static void cropmark_step()

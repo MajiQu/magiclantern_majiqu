@@ -306,6 +306,7 @@ static struct menu_entry vectorscope_menus[] = {
     #endif
 };
 
+#ifdef CONFIG_5D3_123
 /* toggle from a button (ui module, shoot_task tick) - same variable as the ML menu; returns the new state */
 int kib_vectorscope_toggle(void)
 {
@@ -313,6 +314,7 @@ int kib_vectorscope_toggle(void)
     return vectorscope_draw;
 }
 
+#endif
 static void vectorscope_feature_init()
 {
     menu_add( "Overlay", vectorscope_menus, COUNT(vectorscope_menus) );

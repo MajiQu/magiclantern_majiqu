@@ -18,7 +18,14 @@ Changes in this fork
 --------------------
   Author : MajiQu
   Period : all changes listed below were made in 2026.
-  Developed with Claude (Anthropic), mainly Claude Opus.
+  Code   : all changes against the base commit were written by Claude (Anthropic), mainly Claude Opus (an LLM),
+           directed by MajiQu (ideas, decisions, testing on the camera); no part was written by hand.
+  Camera : Canon 5D Mark III, firmware 1.2.3 only. The changes to the ML core are guarded by CONFIG_5D3_123, so the core
+           of every other camera (5D3 1.1.3 included) compiles exactly as the base commit (checked object by object for
+           5D3 1.1.3, 6D 1.1.6 and EOS M 2.0.2). lvfix, lvplay and ui switch themselves off on any other camera; the changes
+           in crop_rec, mlv_lite, sd_uhs and silent were developed and tested on the 5D3 1.2.3 only.
+  Details: the technical findings (registers, ROM routines, measurements) are explained in the comments of the source
+           code and in doc/DEVELOPERS.md; more details on request.
 
   The exact changes can always be listed with:   git diff --stat bdc4796a HEAD
 
@@ -39,14 +46,15 @@ Modified upstream modules
   modules/mlv_lite/mlv_lite.c      recording for the Crop mood presets, REC preview brightness,
                                    AE/WB handling during REC, interfaces used by lvfix / lvplay
   modules/mlv_lite/mlvl_diag.h     versioned interface for the debug module
+  modules/mlv_lite/lj92_huff.h     Smaller files: LJ92 Huffman tables adapted to the recorded frames
   modules/mlv_lite/README.rst      5D Mark III notes
   modules/sd_uhs/sd_uhs.c          overclocked presets read at 96 MHz and write at the preset clock
                                    (avoids the SD driver lock after a read error)
   modules/silent/lossless.c, .h    completion time stamp and hooks around the lossless compression
                                    (used by mlv_lite; the same file is linked into silent.mo)
 
-Modified ML core
-  src/Makefile.src       release build flag, boot_screen.o, build id from git, build user text
+Modified ML core (every change below is guarded by CONFIG_5D3_123, except the build id from git)
+  src/Makefile.src       release build flag and boot_screen.o (5D3 1.2.3), build id from git, build user text
   src/audio-common.c     audio meters hidden together with the info bars while zoomed
   src/bmp.c, bmp.h       ML menu and overlays scaled to the HDMI 1080 canvas
   src/boot-hack.c        boot screen hand-off, restart request after a fatal message
@@ -54,16 +62,18 @@ Modified ML core
   src/cropmarks.c        bars outside the recorded frame: solid black, never simulated or see-through
   src/debug.c            fatal message overlay (error, build, log name); its test entry is hidden in release
   src/falsecolor.c, .h   false color only inside the recorded frame, selectable refresh rate
+  src/fio-ml.c           card test result saved right away (nothing is written to the card after the power switch)
   src/gui.c              fatal message overlay protection, GUI event hook pointer
   src/lens.c             info bars edge to edge on HDMI
   src/lvinfo.c           info bars background and redraw with the Crop mood previews
+  src/mem.c, mem.h       module code block at the same RAM address at every start (Modules > Pinned module memory)
   src/menu.c             menu on the HDMI canvas, build id label
   src/menuhelp.c         build id label; development menus hidden in release
-  src/menuindex.c        development menus hidden in release
-  src/module.c           core module list: lvfix, lvplay, ui always loaded; lua only when enabled
+  src/menuindex.c        Help > About opens the version page
+  src/module.c           core module list: lvfix, lvplay, ui always loaded; lua only when enabled; pinned module memory
   src/powersave.c        LCD brightness mode for the REC preview; no simulated bars
-  src/raw.c              HDMI overlay geometry, preview rectangle for the Crop mood presets
-  src/shoot.c            HDMI overlay fix
+  src/raw.c              HDMI overlay geometry, preview rectangle for the Crop mood presets, counters for the lvfix log
+  src/shoot.c            HDMI overlay fix; LiveView zoom tweaks locked while the half-shutter zoom of ui is on
   src/vectorscope.c      button assignment hook (Q / M-Fn / LIGHT / Creative photo)
   src/vram.c, vram.h     HDMI full-width canvas, bars to the edge
   src/zebra.c            overlays limited to the recorded frame, fatal message handling
@@ -71,7 +81,8 @@ Modified ML core
 
 Build system and tools
   Makefile, platform/5D3.123/Makefile   'make release' target
-  Makefile.user.default                 version string, build user, build id label
+  Makefile.user.default                 version string and build user (5D3 1.2.3), build id from git
+  data/settings/                        Custom modes CM1..CM8 (presets shipped with the release)
   .gitignore                            release output, module build files
   tools/release/                        release build, checks and packaging (make release)
   tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers

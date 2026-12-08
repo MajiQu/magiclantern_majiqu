@@ -9,12 +9,14 @@ extern void menu_easy_advanced_display(void* priv, int x0, int y0, int selected)
 static void menu_nav_help_open(void* priv, int delta)
 {
     menu_help_go_to_label("Magic Lantern menu", 0);
+#ifdef CONFIG_5D3_123
 }
 
 /* About goes straight to page 1 (the version page from menuhelp.c) - without ML/doc, menu_help_go_to_label would show "Help files not found" */
 static void menu_help_about(void* priv, int delta)
 {
     menu_help_go_to_page(1);
+#endif
 }
 
 static MENU_UPDATE_FUNC(user_guide_display)
@@ -146,7 +148,11 @@ static struct menu_entry help_menus[] = {
     },
     {
         .name = "About Magic Lantern",
+        #ifdef CONFIG_5D3_123
         .select = menu_help_about,
+        #else
+        .select = menu_help_go_to_label,
+        #endif
     },
 };
 

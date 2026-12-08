@@ -51,7 +51,9 @@
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
 #include "lcdsensor.h"
 #endif
+#ifdef CONFIG_5D3_123
 #include "boot_screen.h"   /* boot_screen_hold_redraw */
+#endif
 
 #if defined(FEATURE_RAW_HISTOGRAM) || defined(FEATURE_RAW_ZEBRAS) || defined(FEATURE_RAW_SPOTMETER)
 #define FEATURE_RAW_OVERLAYS
@@ -406,6 +408,7 @@ PROP_HANDLER(PROP_LCD_POSITION)
 /* from powersave.c */
 extern int idle_globaldraw_disable;
 
+#ifdef CONFIG_5D3_123
 /* for ui.mo (the * button): Global Draw on/off in LiveView (bit 0x1); returns the previous value; variable write only */
 int kib_global_draw_lv(int on)
 {
@@ -414,6 +417,7 @@ int kib_global_draw_lv(int on)
     return prev;
 }
 
+#endif
 int get_global_draw() // menu setting, or off if 
 {
 #ifdef FEATURE_GLOBAL_DRAW
@@ -425,8 +429,10 @@ int get_global_draw() // menu setting, or off if
     extern int ml_started;
     if (!ml_started) return 0;
     if (!global_draw) return 0;
+    #ifdef CONFIG_5D3_123
     extern volatile int ml_fatal_state;
     if (ml_fatal_state >= 2) return 0;   /* fatal error message drawn (debug.c): no ML overlays (zebra, histogram, ...) may draw over it */
+    #endif
     
     if (PLAY_MODE) return 1; // exception, always draw stuff in play mode
     
@@ -3005,6 +3011,7 @@ struct menu_entry zebra_menus[] = {
             {
                 .name = "Palette      ",
                 .priv = &falsecolor_palette,
+                #ifdef CONFIG_5D3_123
                 .max = 7,
                 .icon_type = IT_DICE,
                 .choices = CHOICES("ARRI", "ARRI overlay", "Marshall", "SmallHD", "50-55%", "67-72%", "Banding detection", "GreenScreen"),
@@ -3019,6 +3026,13 @@ struct menu_entry zebra_menus[] = {
                 .choices = CHOICES("1/4 (ML)", "1/2", "Every frame"),
                 .help = "How often false color is redrawn outside REC. Faster = smoother, more CPU.",
                 .help2 = "During REC always 1/4.",
+                #else /* CONFIG_5D3_123 */
+                .max = 5,
+                .icon_type = IT_DICE,
+                .choices = CHOICES("Marshall", "SmallHD", "50-55%", "67-72%", "Banding detection", "GreenScreen"),
+                .update = falsecolor_display_palette,
+                .help = "False color palettes for exposure, banding, green screen...",
+                #endif /* CONFIG_5D3_123 */
             },
             MENU_EOL
         }
@@ -3479,11 +3493,19 @@ static void draw_zoom_overlay(int dirty)
             zb_y0_lv = H/2 + 50;
             break;
         case 2: // NE
+            #ifdef CONFIG_5D3_123
             zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* x_max 840 (full-width HDMI) is one past the cache */
+            #else
+            zb_x0_lv = BM2LV_X(os.x_max) - W/2 - 50;
+            #endif
             zb_y0_lv = H/2 + 50;
             break;
         case 3: // SE
+            #ifdef CONFIG_5D3_123
             zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* x_max 840 (full-width HDMI) is one past the cache */
+            #else
+            zb_x0_lv = BM2LV_X(os.x_max) - W/2 - 50;
+            #endif
             zb_y0_lv = BM2LV_Y(os.y_max) - H/2 - 50;
             break;
         case 4: // SV
@@ -3899,7 +3921,9 @@ void _redraw_do()
     if (gui_menu_shown()) { menu_redraw(); return; }
     
 BMP_LOCK (
+    #ifdef CONFIG_5D3_123
     const int hold = boot_screen_hold_redraw();   /* boot screen up: no front buffer, no clear (boot_screen.c) */
+    #endif
 
 #ifdef CONFIG_VARIANGLE_DISPLAY
     if (display_dont_mirror && display_dont_mirror_dirty)
@@ -3926,7 +3950,11 @@ BMP_LOCK (
         if (dialog && streq(dialog->type, "DIALOG")) // if dialog seems valid
         {
             // to redraw, we need access to front buffer
+            #ifdef CONFIG_5D3_123
             int front_buffer_disabled = canon_gui_front_buffer_disabled() && !hold;
+            #else
+            int front_buffer_disabled = canon_gui_front_buffer_disabled();
+            #endif
             if (front_buffer_disabled)
             {
                 /* temporarily enable front buffer to allow the redraw */
@@ -3946,7 +3974,11 @@ BMP_LOCK (
                 #endif
             }
         }
+        #ifdef CONFIG_5D3_123
         else if (!hold)
+        #else
+        else
+        #endif
         {
             clrscr(); // out of luck, fallback
         }
@@ -4156,7 +4188,11 @@ livev_hipriority_task( void* unused )
             #ifdef FEATURE_FALSE_COLOR
             if (falsecolor_draw)
             {
+                #ifdef CONFIG_5D3_123
                 if (k % falsecolor_div() == 0)   /* ML: 4; now the Refresh option (always 4 during REC) */
+                #else
+                if (k % 4 == 0)
+                #endif
                     BMP_LOCK( if (lv) draw_false_downsampled(); )
             }
             else
@@ -4656,6 +4692,7 @@ void peaking_benchmark()
     focus_peaking = old_peaking;
 }
 
+#ifdef CONFIG_5D3_123
 /* Toggle an LV overlay from the ui module (button -> flag in the GUI hook, the work is done in the shoot_task tick, since
  * GUI hooks must not block). Same variables as the ML Overlay menu (without select side effects; saved with the config).
  * Returns the new state 0/1, -1 = unknown id. Histogram and Magic Zoom deliberately not: with Global Draw ON the histogram
@@ -4677,3 +4714,5 @@ int kib_lv_toggle(int id)
     }
     return -1;
 }
+
+#endif /* CONFIG_5D3_123 */

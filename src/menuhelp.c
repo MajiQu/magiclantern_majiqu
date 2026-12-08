@@ -55,7 +55,11 @@ draw_beta_warning()
 
     big_bmp_printf(FONT_MED,  10,  410,
         "Magic Lantern version : %s\n"
+        #ifdef CONFIG_5D3_123
         "Build (git describe)  : %s\n"
+        #else
+        "Mercurial changeset   : %s\n"
+        #endif
         "Built on %s by %s.",
         build_version,
         build_id,
@@ -100,9 +104,15 @@ void menu_help_show_page(int page)
 {
     menu_help_active = 1;
     
+    #ifdef CONFIG_5D3_123
     /* Help -> About shows the former "development snapshot" page (version, build, author) in release builds too;
      * only the daily dialog at the first menu opening is disabled (CONFIG_RELEASE_BUILD, menu.c beta_should_warn) */
     if (page == 1) { draw_beta_warning(); return; } // display this instead of the main About page
+    #else
+#ifndef CONFIG_RELEASE_BUILD
+    if (page == 1) { draw_beta_warning(); return; } // display this instead of the main About page
+#endif
+    #endif
 
     if (page == 0) { draw_404_page(); return; } // help page not found
     if (page == -1) { draw_help_not_installed_page(); return; } // help page not found

@@ -102,7 +102,9 @@ static struct semaphore * menu_redraw_sem;
 static int menu_damage;
 static int menu_shown = false;
 static int menu_lv_transparent_mode; // for ISO, kelvin...
+#ifdef CONFIG_5D3_123
 const int kib_menu_hdmi_fit = 1;        /* ML menu scaled 9/8 on HDMI 1080 (exported: crop_rec reads it to place its overlay like the menu) */
+#endif
 static int config_dirty = 0;
 
 static int menu_flags_save_dirty = 0;
@@ -272,7 +274,9 @@ draw_version( void )
 
 #ifdef CONFIG_RELEASE_BUILD
 int beta_should_warn() { return 0; }
+#ifdef CONFIG_5D3_123
 static void beta_set_warned() { }   /* also called from select_menu_by_name (the upstream release branch was out of date) */
+#endif
 #else
 CONFIG_INT("beta.warn", beta_warn, 0);
 static int get_beta_timestamp()
@@ -4730,11 +4734,13 @@ menu_redraw_do()
                             else bmp_idle_copy(1,0);
                         }
                     }
+                    #ifdef CONFIG_5D3_123
                     else if (hdmi_code >= 5 && kib_menu_hdmi_fit && !menu_upside_down)
                     {
                         /* HDMI 1080: menu scaled 9/8 to full height (HDMI 150..1770 x 0..1080), black sides; a transparent menu leaves the sides unchanged */
                         bmp_zoom_hdmi_fit(bmp_vram(), bmp_vram_idle(), menu_lv_transparent_mode ? -1 : COLOR_BLACK);
                     }
+                    #endif
                     else if (EXT_MONITOR_RCA)
                         bmp_zoom(bmp_vram(), bmp_vram_idle(),  360,  200, /* 128 div */ 135, /* 128 div */ 135);
                     else
@@ -5869,7 +5875,11 @@ static void menu_show_version(void)
 {
     big_bmp_printf(FONT(FONT_MED, 60, MENU_BG_COLOR_HEADER_FOOTER),  10,  480 - font_med.height * 3,
         "Magic Lantern version : %s\n"
+        #ifdef CONFIG_5D3_123
         "Build (git describe)  : %s\n"
+        #else
+        "Mercurial changeset   : %s\n"
+        #endif
         "Built on %s by %s.",
         build_version,
         build_id,

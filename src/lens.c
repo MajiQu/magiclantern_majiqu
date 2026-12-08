@@ -335,12 +335,14 @@ int FAST get_ml_topbar_pos()
     {
         return (hdmi_code >= 5) ? 40 : 2; // force it at the top of menu
     }
+    #ifdef CONFIG_5D3_123
     else if (kib_hdmi_bars_edge())   /* any LV mode on HDMI 1080 */
     {
         /* top bar at the very top of the screen: above a 2.46 image there is a black band (image from HDMI line 162),
          * with Fill 16:9 / UHD it covers less of the image than the default layout. LCD unchanged. */
         return BMP_H_MINUS + 3;   /* 3 px margin: HDMI lines 6..69 */
     }
+    #endif
     else
     {
         int screen_layout = get_screen_layout();
@@ -372,10 +374,12 @@ int FAST get_ml_bottombar_pos()
     if (gui_menu_shown())
     {
         return 480 + (hdmi_code >= 5 ? 40 : 0) - bar_height; // force it at the bottom of menu
+    #ifdef CONFIG_5D3_123
     }
     else if (kib_hdmi_bars_edge())   /* any LV mode on HDMI 1080 */
     {
         return BMP_H_PLUS - bar_height - 3;   /* bottom bar at the bottom with a 3 px margin (HDMI 1010..1073) */
+    #endif
     }
     else
     {

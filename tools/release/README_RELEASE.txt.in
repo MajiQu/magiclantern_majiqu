@@ -60,8 +60,10 @@ SOURCE AND LICENSE
  Magic Lantern is free software under the GNU General Public License v2 (ML/doc/COPYING).
  The complete source of this build, the list of changes against upstream Magic Lantern and the credits
  are in the public repository of this fork (ML/doc/NOTICE).
- This fork was developed with Claude (Anthropic), mainly Claude Opus; it is an independent fork,
- not an upstream contribution.
+ All code changes of this fork were written by Claude (Anthropic), mainly Claude Opus, directed by MajiQu
+ (ideas, decisions, testing on the camera). It is an independent fork for the 5D Mark III 1.2.3 only,
+ not an upstream contribution. The technical findings (registers, ROM routines, measurements) are explained
+ in the comments of the source code; more details on request.
 
 Built on the work of the Magic Lantern developers. Special thanks to everyone in the ML community.
 Special thanks to Ozcan Celik (Crop Mor3) - the idea of a bit-depth-tuned LJ92 Huffman table for the 5D3 encoder;

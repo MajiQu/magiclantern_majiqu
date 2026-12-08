@@ -117,6 +117,7 @@ static int GetMaxRegionForAllocateMemory()
     int err = GetSizeOfMaxRegion(&a);
     if (err) return 0;
     return a;
+#ifdef CONFIG_5D3_123
 }
 
 /* Fixed address for the module code block (module.c, option module.pin).
@@ -167,6 +168,7 @@ void* mem_alloc_top_aligned(size_t size, size_t align)
     void* buf = (void*)(((uint32_t)raw + (uint32_t)align - 1u) & ~((uint32_t)align - 1u));
     kib_mod_place[2] = (uint32_t)buf;
     return buf;
+#endif /* CONFIG_5D3_123 */
 }
 
 int GetFreeMemForMalloc()

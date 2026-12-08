@@ -41,6 +41,7 @@ static struct menu_entry module_menu[];
 CONFIG_INT("module.autoload", module_autoload_disabled, 0);
 CONFIG_INT("module.console", module_console_enabled, 0);
 CONFIG_INT("module.ignore_crashes", module_ignore_crashes, 0);
+#ifdef CONFIG_5D3_123
 /* ON: the module code block gets the same RAM address in every start-up (mem.c mem_alloc_top_aligned); OFF: the old malloc
  * (bottom of the largest free region - moved between start-ups with Canon's temporary allocations). Takes effect at the next start. */
 CONFIG_INT("module.pin", module_pin, 1);
@@ -54,6 +55,11 @@ char *module_lockfile = MODULE_PATH"LOADING.LCK";
  * are one contiguous block (CONFIG_TCC_UNLOAD); measured with lua: block 1 687 633 B vs. largest AllocateMemory block
  * 1 691 548 - 1 712 052 B, it ended up in shoot memory, giving ERR70 hJpegMemSuite at 2 of 2 start-ups. */
 char *core_modules[] = {"mlv_lite", "crop_rec", "mlv_snd", "sd_uhs", "file_man", "dual_iso", "silent", "ettr", "focus_sq", "lvfix", "lvplay", "ui"};
+#else /* CONFIG_5D3_123 */
+char *module_lockfile = MODULE_PATH"LOADING.LCK";
+
+char *core_modules[] = {"mlv_lite", "crop_rec", "mlv_play", "mlv_snd", "sd_uhs", "lua", "file_man", "dual_iso", "silent", "ettr", "focus_sq"};
+#endif /* CONFIG_5D3_123 */
 
 static struct msg_queue * module_mq = 0;
 // #define MSG_MODULE_LOAD_ALL 1
@@ -378,11 +384,16 @@ static void _module_load_all(uint32_t list_only)
     
     if (size > 0)
     {
+        #ifdef CONFIG_5D3_123
         /* module.pin: fixed address, 8 kB aligned (the code is never freed: module_code is only a "loaded" flag);
          * OFF or no room for it = the old placement */
         void* buf = module_pin ? mem_alloc_top_aligned(size, 8192) : NULL;
         if (!buf) buf = (void*) malloc(size);
 
+        #else
+        void* buf = (void*) malloc(size);
+        
+        #endif
         reloc_status = tcc_relocate(state, buf);
         module_code = buf;
     }
@@ -1664,6 +1675,7 @@ static struct menu_entry module_debug_menu[] = {
                 .max = 1,
                 .help = "Load modules even after camera crashed and you took battery out.",
             },
+            #ifdef CONFIG_5D3_123
             {
                 .name = "Pinned module memory",
                 .priv = &module_pin,
@@ -1671,6 +1683,7 @@ static struct menu_entry module_debug_menu[] = {
                 .help = "ON: modules at the same RAM address at every start.",
                 .help2 = "OFF: old placement. Takes effect at the next start.",
             },
+            #endif
             MENU_EOL,
         },
     },
@@ -1795,6 +1808,54 @@ static void module_load_task(void* unused)
              * folders CM1..CM8 = config presets): nothing in this build uses them, and an extra Lua task was never tested with
              * the task table nearly full (101/104). */
 
+            #ifndef CONFIG_5D3_123
+            /* autoload tlapse lua script on install. Not clean as disabling don´t work directly on testing first restart. Seems related to MENU.CFG not being created on first start */
+            char config_file[0x80];
+            snprintf(config_file, sizeof(config_file), "ML/FIRST", get_config_dir());
+            int first_run = config_flag_file_setting_load(config_file);
+            
+            if(!first_run)
+            {
+                FILE *file = FIO_CreateFile( "ML/SETTINGS/TLAPSE.LEN" );
+                FILE *file2 = FIO_CreateFile( "ML/FIRST" );
+                //throw in custom folder here for now
+                static char* CM1;
+                static char* CM2;
+                static char* CM3;
+                static char* CM4;
+                static char* CM5;
+                static char* CM6;
+                static char* CM7;
+                static char* CM8;
+                char preset_dir1[0x80];
+                char preset_dir2[0x80];
+                char preset_dir3[0x80];
+                char preset_dir4[0x80];
+                char preset_dir5[0x80];
+                char preset_dir6[0x80];
+                char preset_dir7[0x80];
+                char preset_dir8[0x80];
+                snprintf(preset_dir1, sizeof(preset_dir1), "ML/SETTINGS/CM1", get_config_dir());
+                snprintf(preset_dir2, sizeof(preset_dir2), "ML/SETTINGS/CM2", get_config_dir());
+                snprintf(preset_dir3, sizeof(preset_dir3), "ML/SETTINGS/CM3", get_config_dir());
+                snprintf(preset_dir4, sizeof(preset_dir4), "ML/SETTINGS/CM4", get_config_dir());
+                snprintf(preset_dir5, sizeof(preset_dir5), "ML/SETTINGS/CM5", get_config_dir());
+                snprintf(preset_dir6, sizeof(preset_dir6), "ML/SETTINGS/CM6", get_config_dir());
+                snprintf(preset_dir7, sizeof(preset_dir7), "ML/SETTINGS/CM7", get_config_dir());
+                snprintf(preset_dir8, sizeof(preset_dir8), "ML/SETTINGS/CM8", get_config_dir());
+                if (!is_dir(preset_dir1)) { FIO_CreateDirectory(preset_dir1); }
+                if (!is_dir(preset_dir2)) { FIO_CreateDirectory(preset_dir2); }
+                if (!is_dir(preset_dir3)) { FIO_CreateDirectory(preset_dir3); }
+                if (!is_dir(preset_dir4)) { FIO_CreateDirectory(preset_dir4); }
+                if (!is_dir(preset_dir5)) { FIO_CreateDirectory(preset_dir5); }
+                if (!is_dir(preset_dir6)) { FIO_CreateDirectory(preset_dir6); }
+                if (!is_dir(preset_dir7)) { FIO_CreateDirectory(preset_dir7); }
+                if (!is_dir(preset_dir8)) { FIO_CreateDirectory(preset_dir8); }
+                config_load();
+                config_preset_scan();
+            }
+            
+            #endif /* CONFIG_5D3_123 */
             /* now load modules */
             _module_load_all(0);
             module_menu_update();

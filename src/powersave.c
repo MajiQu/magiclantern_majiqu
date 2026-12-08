@@ -339,7 +339,11 @@ static void idle_bmp_on()
     bmp_on();
 }
 
+#ifdef CONFIG_5D3_123
 PROP_INT(PROP_LCD_BRIGHTNESS_MODE, lcd_brightness_mode);   /* exported for ui.mo (REC brightness): on the 5D3 a module prop handler does not get the initial value (no CONFIG_UNREGISTER_PROP), the core one does */
+#else
+static PROP_INT(PROP_LCD_BRIGHTNESS_MODE, lcd_brightness_mode);
+#endif
 static PROP_INT(PROP_LOGICAL_CONNECT, logical_connect); // EOS utility?
 static int old_backlight_level = 0;
 
@@ -382,16 +386,32 @@ void idle_globaldraw_en()
 
 #ifdef CONFIG_KILL_FLICKER
 
+#ifdef CONFIG_5D3_123
 extern int get_movie_cropmarks_rect(int * x1, int * x2, int * y1, int * y2);
 extern void crop_set_dirty(int value);
+#endif
 static void black_bars_50D()
 {
     if (!get_global_draw()) return;
     if (!is_movie_mode()) return;
+    #ifdef CONFIG_5D3_123
     /* upstream (50D) drew opaque 16:9 bars here; the area outside the recording is now drawn by the default movie cropmarks
      * (Outside frame), so just request a redraw. Without a known recorded rectangle nothing - no simulated 16:9 / 4:3 bars. */
     int x1, x2, y1, y2;
     if (get_movie_cropmarks_rect(&x1, &x2, &y1, &y2)) crop_set_dirty(1);
+    #else /* CONFIG_5D3_123 */
+    get_yuv422_vram();
+    if (video_mode_resolution > 1)
+    {
+        bmp_fill(COLOR_BLACK, os.x0, os.y0, os.off_43, os.y_ex);
+        bmp_fill(COLOR_BLACK, os.x_max - os.off_43, os.y0, os.off_43, os.y_ex);
+    }
+    else
+    {
+        bmp_fill(COLOR_BLACK, os.x0, os.y0, os.x_ex, os.off_169);
+        bmp_fill(COLOR_BLACK, os.x0, os.y_max - os.off_169, os.x_ex, os.off_169);
+    }
+    #endif /* CONFIG_5D3_123 */
 }
 
 

@@ -73,10 +73,12 @@ static int handle_buttons(struct event * event)
     extern int ml_started;
     if (!ml_started) return 1;
 
+    #ifdef CONFIG_5D3_123
     /* fatal error message: SET = restart request (flag only, the GUI task must not block; the debug task does the restart) */
     extern volatile int ml_fatal_state, ml_fatal_restart_req;
     if (ml_fatal_state >= 2 && event->param == BGMT_PRESS_SET) { ml_fatal_restart_req = 1; return 0; }
     if (ml_fatal_state >= 2 && event->param == BGMT_PRESS_HALFSHUTTER) return 0;   /* no focus box over the message (no work in this hook) */
+    #endif
 
     if (handle_common_events_by_feature(event) == 0) return 0;
 
@@ -104,11 +106,13 @@ struct gui_main_struct {
 
 extern struct gui_main_struct gui_main_struct;
 
+#ifdef CONFIG_5D3_123
 
 /* Debug kit hook (lvdbg; 0 in release) — sees every GUI event of all types (modules get type 0 only).
  * Runs in the GUI task: it must only store and return (no waiting, no I/O). */
 void (*kib_gui_event_hook)(int type, int param, int obj, int arg) = 0;
 
+#endif
 void ml_gui_main_task()
 {
     struct event * event = NULL;
@@ -131,9 +135,11 @@ void ml_gui_main_task()
         if (event == NULL) {
             continue;
         }
+        #ifdef CONFIG_5D3_123
 
         void (*const ev_hook)(int, int, int, int) = kib_gui_event_hook;
         if (ev_hook) ev_hook(event->type, event->param, (int)event->obj, event->arg);
+        #endif
 
         index = event->type;
 

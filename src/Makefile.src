@@ -17,9 +17,14 @@ CFLAGS += \
 	-DCAMERA_MODEL=\"$(MODEL)\" \
 	-DCONFIG_DEBUGMSG=$(CONFIG_DEBUGMSG) \
 	-DCONFIG_FW_VERSION=$(FW_VERSION) \
-	-DCURRENT_CAMERA_SIGNATURE=SIG_$(MODEL)_$(FW_VERSION) \
-	-DCONFIG_RELEASE_BUILD=1
-# release build: no daily 'This is a development snapshot' dialog when the ML menu is first opened (menu.c beta_should_warn)
+	-DCURRENT_CAMERA_SIGNATURE=SIG_$(MODEL)_$(FW_VERSION)
+
+# 5D3 1.2.3 fork (THE KING IS BACK): release build = no daily 'This is a development snapshot' dialog when the ML menu
+# is first opened (menu.c beta_should_warn). Other cameras build as upstream.
+ifeq ($(MODEL)$(FW_VERSION),5D3123)
+CFLAGS += -DCONFIG_RELEASE_BUILD=1
+ML_BOOT_SCREEN_OBJ = boot_screen.o
+endif
 
 ifeq ($(ML_BOOT_HACK_OBJ), n)
 ML_BOOT_HACK_OBJ =
@@ -149,7 +154,7 @@ ML_SRC_OBJS = \
 	$(ML_AF_PATTERNS_OBJ) \
 	focus.o \
 	notify_box.o \
-	boot_screen.o \
+	$(ML_BOOT_SCREEN_OBJ) \
 	$(ML_BOOTFLAGS_OBJ) \
 	dialog_test.o \
 	vram.o \

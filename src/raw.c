@@ -675,10 +675,12 @@ static void raw_lv_free_buffer()
 }
 
 /* requires raw_sem */
+#ifdef CONFIG_5D3_123
 /* passive counters for the lvfix log (diagnosing a histogram freeze with Global Draw ON): [0] raw_update_params calls,
  * [1] successes, [2] raw_lv_buffer changes, [3] ms of the last change, [4] new address, [5] CBR_RAW_INFO_UPDATE */
 volatile uint32_t kib_hg[6];
 
+#endif
 static void raw_lv_realloc_buffer()
 {
     int width, height;
@@ -800,11 +802,15 @@ int raw_update_params_work()
         #endif
 
         #ifdef CONFIG_EDMAC_RAW_SLURP
+        #ifdef CONFIG_5D3_123
         {
             void * const old = raw_lv_buffer;   /* does the reallocation move the buffer under a running slurp? (histogram freeze) */
             raw_lv_realloc_buffer();
             if (raw_lv_buffer != old) { kib_hg[2]++; kib_hg[3] = get_ms_clock(); kib_hg[4] = (uint32_t)raw_lv_buffer; }
         }
+        #else
+        raw_lv_realloc_buffer();
+        #endif
         #endif
 
         raw_info.buffer = raw_get_default_lv_buffer();
@@ -1259,8 +1265,12 @@ static int raw_update_params_once()
     int ans = 0;
     take_semaphore(raw_sem, 0);
     ans = raw_update_params_work();
+    #ifdef CONFIG_5D3_123
     kib_hg[0]++; if (ans) kib_hg[1]++;
     if (ans) { kib_hg[5]++; module_exec_cbr(CBR_RAW_INFO_UPDATE); }
+    #else
+    if (ans) module_exec_cbr(CBR_RAW_INFO_UPDATE);
+    #endif
     give_semaphore(raw_sem);
     return ans;
 }
@@ -1319,7 +1329,11 @@ void raw_set_preview_rect(int x, int y, int w, int h, int obey_info_bars)
     int bottom_margin   = (obey_info_bars) ? 38 : 0;
 
     /* scaling factor: raw width should match os.x_ex, same for raw height and os.y_ex */
+    #ifdef CONFIG_5D3_123
     lv2raw.sx = 1024 * w / BM2LV_DXu(os.x_ex);   /* with the full-width HDMI image x_ex is 960, outside bm2lv_x_cache (lv2raw.sx was 22) */
+    #else
+    lv2raw.sx = 1024 * w / BM2LV_DX(os.x_ex);
+    #endif
     lv2raw.sy = 1024 * h / BM2LV_DY(os.y_ex - top_margin - bottom_margin);
 
     /* translation: raw top-left corner (x,y) should match (os.x0,os.y0) */
@@ -2782,11 +2796,15 @@ static void raw_lv_enable()
 #endif
 
 #ifdef CONFIG_EDMAC_RAW_SLURP
+    #ifdef CONFIG_5D3_123
     {
         void * const old = raw_lv_buffer;   /* see kib_hg */
         raw_lv_realloc_buffer();
         if (raw_lv_buffer != old) { kib_hg[2]++; kib_hg[3] = get_ms_clock(); kib_hg[4] = (uint32_t)raw_lv_buffer; }
     }
+    #else
+    raw_lv_realloc_buffer();
+    #endif
 #endif
 }
 

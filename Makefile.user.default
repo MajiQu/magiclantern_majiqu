@@ -201,10 +201,15 @@ QEMU_PATH=$(TOP_DIR)/../$(QEMU_DIR)
 # Release builds:
 # magiclantern-0.2.0.rc1.550d.fw109.zip
 #~ VERSION=0.2.0.rc1.550d.fw109
-# RC13: BUILDVER (hg id) odstranen — nepouzity zbytek z Mercurial ery; build_id = git describe (src/Makefile.src)
-# KIB REL1 C7 (R4 28.10.): verze vydani misto Nightly.<datum>; build_id = git describe (hg tu neni), podpis jako v intru
+# build_id = git describe (src/Makefile.src); the unused BUILDVER (hg id) was removed (this is a git repository).
+# 5D3 1.2.3 fork (THE KING IS BACK): release version and build signature; the other cameras build as upstream.
+ifeq ($(MODEL)$(FW_VERSION),5D3123)
 VERSION = KIB.v1.0.$(MODEL)$(FW_VERSION)
 BUILD_USER = MajiQu & Claude Opus
+else
+VERSION = $(call eval_once,VERSION,Nightly.$(shell LC_TIME=EN date +'%Y%b%d').$(MODEL)$(FW_VERSION))
+BUILD_USER = $(shell whoami)@$(shell hostname)
+endif
 
 # Build configuration - untested and debug stuff handy for devs
 # these can be specified either in Makefile.user, or in the command line:

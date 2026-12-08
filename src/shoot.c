@@ -171,11 +171,13 @@ static CONFIG_INT( "zoom.sharpen", zoom_sharpen, 0);
 static CONFIG_INT( "zoom.halfshutter", zoom_halfshutter, 0);
 static CONFIG_INT( "zoom.focus_ring", zoom_focus_ring, 0);
        CONFIG_INT( "zoom.auto.exposure", zoom_auto_exposure, 0);
+#ifdef CONFIG_5D3_123
 
 /* Half-shutter zoom of ui.mo (Prefs > Button shortcuts > Half-shutter in LV = Zoom, 28.11.2026): while it is on, ui.mo sets this to 1
  * and the zoom triggers of "LiveView zoom tweaks" (Zoom x5 / x10, Zoom on HalfShutter, Zoom with Focus Ring) do nothing, are greyed out
  * and cannot be changed (their saved values stay). 0 = core behaviour unchanged. */
 int zoom_tweaks_lock = 0;
+#endif
 
 #ifdef FEATURE_BULB_TIMER
 static CONFIG_INT_EX( "bulb.duration", bulb_duration, 5, bulb_duration_change);
@@ -1084,7 +1086,11 @@ void center_lv_afframe_do()
                 pos_y[1] = focus_box_raw_x5_y;
                 
                 /* draw a cropmark showing the raw zoom area */
+                #ifdef CONFIG_5D3_123
                 int extent_x = BM2LV_DXu(os.x_ex);   /* x_ex may be outside the cache (full-width HDMI) */
+                #else
+                int extent_x = BM2LV_DX(os.x_ex);
+                #endif
                 int extent_y = BM2LV_DY(os.y_ex);
                 int xl = pos_x[1] * extent_x / W;
                 int yl = pos_y[1] * extent_y / H;
@@ -2452,7 +2458,9 @@ static MENU_UPDATE_FUNC(flash_ae_display)
 #ifdef FEATURE_LV_ZOOM_SETTINGS
 static void zoom_x5_x10_toggle(void* priv, int delta)
 {
+    #ifdef CONFIG_5D3_123
     if (zoom_tweaks_lock) return;
+    #endif
     *(int*)priv = ! *(int*)priv;
     
     if (zoom_disable_x5 && zoom_disable_x10) // can't disable both at the same time
@@ -2460,6 +2468,7 @@ static void zoom_x5_x10_toggle(void* priv, int delta)
         if (priv == &zoom_disable_x5) zoom_disable_x10 = 0;
         else zoom_disable_x5 = 0;
     }
+#ifdef CONFIG_5D3_123
 }
 
 static MENU_SELECT_FUNC(zoom_lock_toggle)   /* Zoom on HalfShutter / Zoom with Focus Ring: no change while zoom_tweaks_lock */
@@ -2472,6 +2481,7 @@ static MENU_UPDATE_FUNC(zoom_lock_update)   /* greyed out with the effective val
     if (!zoom_tweaks_lock) return;
     MENU_SET_VALUE((entry->priv == &zoom_disable_x5 || entry->priv == &zoom_disable_x10) ? "ON" : "OFF");
     MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Off: Prefs > Button shortcuts > Half-shutter in LV = Zoom.");
+#endif
 }
 
 static void zoom_halfshutter_step()
@@ -2526,7 +2536,11 @@ static void zoom_halfshutter_step()
         }
     }
     
+    #ifdef CONFIG_5D3_123
     if (zoom_halfshutter && !zoom_tweaks_lock)
+    #else
+    if (zoom_halfshutter)
+    #endif
     {
         int hs = get_halfshutter_pressed();
         if (hs && lv_dispsize == 1 && display_idle())
@@ -2561,7 +2575,11 @@ void zoom_focus_ring_trigger() // called from prop handler
     if (lv_dispsize > 1) return;
     if (gui_menu_shown()) return;
     if (!DISPLAY_IS_ON) return;
+    #ifdef CONFIG_5D3_123
     int zfr = (zoom_focus_ring == 1 && is_manual_focus() && !zoom_tweaks_lock);
+    #else
+    int zfr = (zoom_focus_ring == 1 && is_manual_focus());
+    #endif
     if (!zfr) return;
     zoom_focus_ring_flag = 1;
 }
@@ -2571,7 +2589,11 @@ void zoom_focus_ring_engage() // called from shoot_task
     if (lv_dispsize > 1) return;
     if (gui_menu_shown()) return;
     if (!DISPLAY_IS_ON) return;
+    #ifdef CONFIG_5D3_123
     int zfr = (zoom_focus_ring && is_manual_focus() && !zoom_tweaks_lock);
+    #else
+    int zfr = (zoom_focus_ring && is_manual_focus());
+    #endif
     if (!zfr) return;
     zoom_focus_ring_disable_time = get_ms_clock() + 5000;
     int zoom = zoom_disable_x10 ? 5 : 10;
@@ -2610,7 +2632,9 @@ int handle_zoom_x5_x10(struct event * event)
 {
     if (!lv) return 1;
     if (RECORDING) return 1;
+    #ifdef CONFIG_5D3_123
     if (zoom_tweaks_lock) return 1;
+    #endif
     
     if (!zoom_disable_x5 && !zoom_disable_x10) return 1;
     #ifdef CONFIG_600D
@@ -4088,7 +4112,9 @@ struct menu_entry tweak_menus_shoot[] = {
                 .max = 1,
                 .choices = CHOICES("ON", "Disable"),
                 .select = zoom_x5_x10_toggle,
+                #ifdef CONFIG_5D3_123
                 .update = zoom_lock_update,
+                #endif
                 .help = "Disable x5 zoom in LiveView.",
                 .icon_type = IT_DISABLE_SOME_FEATURE,
             },
@@ -4097,7 +4123,9 @@ struct menu_entry tweak_menus_shoot[] = {
                 .priv = &zoom_disable_x10, 
                 .max = 1,
                 .select = zoom_x5_x10_toggle,
+                #ifdef CONFIG_5D3_123
                 .update = zoom_lock_update,
+                #endif
                 .choices = CHOICES("ON", "Disable"),
                 .help = "Disable x10 zoom in LiveView.",
                 .icon_type = IT_DISABLE_SOME_FEATURE,
@@ -4128,8 +4156,10 @@ struct menu_entry tweak_menus_shoot[] = {
                 .name = "Zoom on HalfShutter",
                 .priv = &zoom_halfshutter,
                 .max = 1,
+                #ifdef CONFIG_5D3_123
                 .select = zoom_lock_toggle,
                 .update = zoom_lock_update,
+                #endif
                 .help = "Enable zoom when you hold the shutter halfway pressed.",
                 .help2 = "This feature only works as long as you don't trigger autofocus.",
             },
@@ -4137,8 +4167,10 @@ struct menu_entry tweak_menus_shoot[] = {
                 .name = "Zoom with Focus Ring",
                 .priv = &zoom_focus_ring,
                 .max = 1,
+                #ifdef CONFIG_5D3_123
                 .select = zoom_lock_toggle,
                 .update = zoom_lock_update,
+                #endif
                 .help = "Zoom when you turn the focus ring (only some Canon lenses).",
                 .depends_on = DEP_MANUAL_FOCUS,
             },

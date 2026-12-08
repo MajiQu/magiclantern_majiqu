@@ -26,7 +26,9 @@
  */
 
 #include "dryos.h"
+#ifdef CONFIG_5D3_123
 #include "boot_screen.h"
+#endif
 #include "config.h"
 #include "version.h"
 #include "bmp.h"
@@ -53,7 +55,7 @@
 
 /** These are called when new tasks are created */
 static void my_task_dispatch_hook(struct context **, struct task *, struct task *);
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
 static void kib_r1_disp(void);   /* R1 in the core: pool redirect at the first task switch after the EEKO image load (below) */
 static void kib_r1_prep(void);
 #endif
@@ -260,7 +262,7 @@ my_task_dispatch_hook(
 #endif  /* CONFIG_NEW_DRYOS_TASK_HOOKS */
 #endif  /* DEBUG_TASK_HOOK */
 
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
     kib_r1_disp();   /* one flag test per task switch until done */
 #endif
 
@@ -323,7 +325,7 @@ my_task_dispatch_hook(
     }
 }
 
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
 static void kib_r1_poll(void);   /* R1 in the core (below my_big_init_task's helpers): also polled between the init functions */
 #endif
 
@@ -348,7 +350,7 @@ call_init_funcs()
         );
         thunk entry = (thunk) init_func->entry;
         entry();
-        #ifdef CONFIG_5D3
+        #ifdef CONFIG_5D3_123
         kib_r1_poll();   /* FX807: the 1st poll at the boot screen (1.03 s) came after the LV start => poll from the start of this task */
         #endif
     }
@@ -483,7 +485,7 @@ static void led_fade(int arg1, void * on)
     }
 }
 
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
 /* == R1 in the core: the uncached te2 copy for EEKO is made BEFORE LiveView starts ==
  * (R1 itself is explained in lvfix.c, "Working copy of te2 for EEKO".) EEKO reads te2 through 7 literal pools of eeko_main via
  * its write-back D-cache, and only the EEKO WakeUp at LV start drops that cache. lvfix initialises 20-40 ms AFTER the first
@@ -606,16 +608,14 @@ static void kib_r1_sleep(int ms)   /* msleep(ms) of this task; while R1 (or its 
         msleep(10); ms -= 10;
     }
 }
-#else
-static void kib_r1_sleep(int ms) { msleep(ms); }
-#endif
+#endif /* CONFIG_5D3_123 */
 
 /* This runs ML initialization routines and starts user tasks.
  * Unlike init_task, from here we can do file I/O and others.
  */
 static void my_big_init_task()
 {
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
     kib_r1_tt = (uint32_t)get_ms_clock() | 1u;   /* start of this task (FX808: 1st poll after card + fonts only at 811 ms, EEKO already running) */
     kib_r1_poll();   /* earliest point in ML: before _mem_init / the card (ML-off check comes later; a redirect alone is harmless: both tables equal, nobody writes te2) */
 #endif
@@ -653,11 +653,11 @@ static void my_big_init_task()
         return;
     }
 
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
     kib_r1_poll();   /* R1 as early as possible (ML is on): before the fonts, menu, debug and init functions (polled between them) */
 #endif
     _load_fonts();
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
     kib_r1_poll();
 #endif
 
@@ -675,13 +675,17 @@ static void my_big_init_task()
     _ml_cbr_init();
     menu_init();
     debug_init();
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
     kib_r1_poll();
 #endif
     call_init_funcs();
+#ifdef CONFIG_5D3_123
     boot_screen_show();
     kib_r1_sleep(200); // leave some time for property handlers to run
     boot_screen_show();   /* second attempt if the BMP layer was not ready yet (otherwise a no-op) */
+#else
+    msleep(200); // leave some time for property handlers to run
+#endif
 
     #if defined(CONFIG_AUTOBACKUP_ROM)
     /* backup ROM first time to be prepared if anything goes wrong. choose low prio */
@@ -723,17 +727,27 @@ static void my_big_init_task()
         ml_tasks++;
     }
     
+#ifdef CONFIG_5D3_123
     kib_r1_sleep(500);
+#else
+    msleep(500);
+#endif
     ml_started = 1;
 
+#ifdef CONFIG_5D3_123
     /* scan_A5A5 (5D3: scans the 16 MB ROM1 word by word because of the Apr04 2013 build bug) is no longer called:
      * it takes ~1.6 s of full CPU in this task (0x1e) right while LiveView starts, with the LED on, and was measured
      * to stall the boot screen and the loading of further modules.
      * A boot screen that no module has claimed (lvfix disabled / modules not loaded) is ended here. */
     for (int i = 0; i < 30 && boot_screen_active() && !boot_screen_claimed(); i++) kib_r1_sleep(100);
     if (!boot_screen_claimed()) boot_screen_release();
-#ifdef CONFIG_5D3
     while (!kib_r1_end) kib_r1_sleep(10);   /* R1 or its watch still running (ends at 8 s or at lvfix's power flag) */
+#elif defined(CONFIG_5D3)
+    /* scan for the magic number 0xA5A5A5A5 that might have been
+     * written into ROM as a result of a null pointer bug */
+    msleep(1000);
+    void scan_A5A5();
+    scan_A5A5();
 #endif
 }
 
@@ -774,8 +788,10 @@ static int my_assert_handler(char* msg, char* file, int line, int arg4)
     );
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
     request_crash_log(1);
+#ifdef CONFIG_5D3_123
     extern void ml_fatal_request(void);
     ml_fatal_request();   /* show "Error - restart required" (optional soft restart); Canon's ERR70 handling continues */
+#endif
     return old_assert_handler(msg, file, line, arg4);
 }
 
@@ -796,7 +812,11 @@ void ml_assert_handler(char* msg, char* file, int line, const char* func)
         lv, shooting_mode
     );
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
+#ifdef CONFIG_5D3_123
     request_crash_log(3);   /* 3 = silent ML ASSERT (log without console, nothing written during REC) */
+#else
+    request_crash_log(2);
+#endif
 }
 
 void ml_crash_message(char* msg)
@@ -1040,7 +1060,7 @@ my_init_task(int a, int b, int c, int d)
     }
 
     // memory check OK, call Canon's init_task
-#ifdef CONFIG_5D3
+#ifdef CONFIG_5D3_123
     kib_r1_prep();   /* te2 copy from the ROM image of eeko_main, before Canon's init loads it (redirect: kib_r1_disp) */
 #endif
     int ans = init_task_func(a,b,c,d);
