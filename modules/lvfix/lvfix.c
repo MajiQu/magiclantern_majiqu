@@ -1873,61 +1873,8 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* from sed_hook
     if (!a1h_tab || (uint32_t)shamem_read(0xC0F08184u) != a1h_n - 1u) { a1h_curad = sa; return; }      /* coherence 08184 == yb, otherwise Canon */
     regs[1] = a1h_tab | 0x40000000u; regs[2] = (uint32_t)&a1h_desc[0]; a1h_vsub++; a1h_curad = a1h_tab;
 }
-/* C8V (FX930, TEST only): horizontal rows in the 1x1 Preview Centre 8-bit preview during REC (k161 2.8K 2.39, k193 UHD 2.50).
- * Hypothesis A (memory research_2026_12_07_centre_8b_radky): Canon's x5 HIV V-table (ch 0x18, desc 0x329D8, 1380 x 8 B) x push 7 EV.
- * During REC a1 P+H never runs (a1p_ph: !RECORDING) => every Preview uses Canon's table. lvfix_c8v 1 = during REC substitute a copy
- * where every row = the middle row pair 690/691 by parity (same size and descriptor => 08184 coherent, no HIV starvation).
- * Default 0; set only by the lvtest ABAB (odd round), cleared by lvtest after every REC. Stats of Canon's table at every prep. */
-volatile int __attribute__((used, section(".data"))) lvfix_c8v = 0;
-volatile uint32_t lvfix_c8v_st[16];   /* [0] Canon src [1] src changes [2] seen [3] sub [4] prep rc [5] nonzero words [6..9] byte 2 min/max word 0, word 1
-                                       * [10] rows != same-parity row above [11] row 0 word 0 [12] row 690 word 0 [13] row 691 word 0 [14] hf5_seen [15] hf5_sub (x5 H Flat) */
-static volatile uint32_t c8v_tab = 0; static void *c8v_mem = 0;
-/* C8T (FX934, RECON only): which prepro stage adds the horizontal rows of the Centre 8-bit preview during REC? RAW in the MLV (tap 0x10 CCD)
- * has none [M 08.12. mlv_rows.py: UHD 8 b row residual 0.01 DN = pixel-noise average, Centre = Full]. lvfix_c8t = RAW tap C0F37014 written in
- * slr_hook before the slurp, ONLY in LV outside REC (never changes a recording): 0x10 CCD, 0x12 DEFCORRE, 0x04 SHADE, 0x08 HIVSHD (SetRawType
- * FF33B07C; ML writes 0x10 every vsync). Set only by lvtest part 37 (0 = off, default); lvfix_c8t_n = slurps written. */
-volatile int __attribute__((used, section(".data"))) lvfix_c8t = 0;
-volatile uint32_t lvfix_c8t_n = 0;
-extern volatile int __attribute__((weak)) crop_ad0x;           /* AD0 (FX938, crop_rec): 37AB8 block width = IN-A; config line only */
+volatile uint32_t lvfix_hf5[2];   /* x5 Hivshd H Flat: [0] tables seen [1] replaced (lvtest REC line, rule 14) */
 extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];
-static void c8v_sed(uint32_t *regs)   /* from sed_hook, only the x5 V-table key */
-{
-    if (regs[0] != 0x18u || regs[2] != A1H_DESC || regs[3] != 0x40000000u) return;
-    if (!RECORDING) { c8v_tab = 0; return; }   /* the next REC rebuilds the copy (prep) */
-    const uint32_t sa = regs[1] & ~0x40000000u;
-    lvfix_c8v_st[2]++;
-    if (lvfix_c8v_st[0] && sa != lvfix_c8v_st[0]) lvfix_c8v_st[1]++;
-    lvfix_c8v_st[0] = sa;
-    if (lvfix_c8v != 1 || !c8v_tab || a1h_on) return;
-    regs[1] = c8v_tab | 0x40000000u; lvfix_c8v_st[3]++;
-}
-int lvfix_c8v_prep(void)   /* lvtest task only, ~1 s into REC: stats of Canon's V-table + flat copy; 0 OK, -1 no table, -2 descriptor, -3 memory */
-{
-    c8v_tab = 0;
-    const uint32_t sa = lvfix_c8v_st[0] & 0x1FFFFFFFu;
-    int rc = 0;
-    if (!sa || (sa & 7u) || sa < 0x00100000u || sa + A1H_N0 * 8u > 0x1F000000u) rc = -1;
-    else if (MEM(A1H_DESC + 24u) != 8u || MEM(A1H_DESC + 32u) != A1H_N0 - 1u) rc = -2;   /* native xb 8 / yb 0x563 (as a1h_prep) */
-    else { if (!c8v_mem) c8v_mem = fio_malloc(A1H_N0 * 8u + 64u); if (!c8v_mem) rc = -3; }
-    if (!rc) {
-        const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u);
-        uint32_t nz = 0, ch = 0, mn0 = 255u, mx0 = 0, mn1 = 255u, mx1 = 0;
-        for (uint32_t r = 0; r < A1H_N0; r++) {
-            const uint32_t w0 = q[2u * r], w1 = q[2u * r + 1u], b0 = (w0 >> 16) & 0xFFu, b1 = (w1 >> 16) & 0xFFu;
-            nz += (w0 ? 1u : 0u) + (w1 ? 1u : 0u);
-            if (b0 < mn0) mn0 = b0; if (b0 > mx0) mx0 = b0; if (b1 < mn1) mn1 = b1; if (b1 > mx1) mx1 = b1;
-            if (r >= 2u && (w0 != q[2u * (r - 2u)] || w1 != q[2u * (r - 2u) + 1u])) ch++;
-        }
-        lvfix_c8v_st[5] = nz; lvfix_c8v_st[6] = mn0; lvfix_c8v_st[7] = mx0; lvfix_c8v_st[8] = mn1; lvfix_c8v_st[9] = mx1; lvfix_c8v_st[10] = ch;
-        lvfix_c8v_st[11] = q[0]; lvfix_c8v_st[12] = q[2u * 690u]; lvfix_c8v_st[13] = q[2u * 691u];
-        const uint32_t a = (((uint32_t)c8v_mem & 0x1FFFFFFFu) + 31u) & ~31u;
-        volatile uint32_t *d = (volatile uint32_t *)(a | 0x40000000u);
-        for (uint32_t r = 0; r < A1H_N0; r++) { const uint32_t sr = 690u + (r & 1u); d[2u * r] = q[2u * sr]; d[2u * r + 1u] = q[2u * sr + 1u]; }
-        c8v_tab = a;
-    }
-    lvfix_c8v_st[4] = (uint32_t)rc;
-    return rc;
-}
 /* G8: the develop limit (~2037 px) is the core input and there is no HW scaler before it => horizontal selection in our reading
  * EDMAC: of every 16 RAW px keep 8 (8 px = 14 B = smallest even unit of the 14-bit packing => Bayer phase unchanged), pad each
  * row with filler (the first 2996 B of the next row) to 5992 B => IN-A 3424 px and read volume unchanged; the develop window
@@ -3153,7 +3100,6 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         }
     }
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); } }   /* a1_tap: RAW tap (a1 only, never REC) */
-    else if (lvfix_c8t && !RECORDING && !r5_rm) { EngDrvOut(0xC0F37014u, (uint32_t)lvfix_c8t); lvfix_c8t_n++; }   /* C8T recon: RAW tap in LV only */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++; lvfix_slw[RECORDING ? 1 : 0]++;   /* SLW (FX821) */
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* actual slurp target (after the mlv_lite redirect during REC) */
@@ -7159,8 +7105,8 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | AC720 constant (FX875: crop_rec ADTG cache in 720p HFR LV x1)");
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | AD0 37AB8 width = IN-A (crop_rec FX938, 33K + UHD Centre; 4K / 3K 1.60 lever %d): lists %d replaced %d direct %d",
-                  &crop_ad0x ? crop_ad0x : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[0] : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[1] : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[2] : -1);
+    r += snprintf(b + r, n - r, " | AD0 37AB8 width = IN-A (crop_rec FX938, 1x1 33K / CENTER_Z native Centre): lists %d replaced %d direct %d",
+                  &crop_ad0_n[0] ? (int)crop_ad0_n[0] : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[1] : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[2] : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K + 1x1 33K FX933, 12-8 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
@@ -10921,7 +10867,7 @@ static void hflat_sed(uint32_t *regs)
     if (regs[0] != 0x18u || regs[3] != 0x40000000u) return;
     const uint32_t kind = regs[2] == 0x325C0u ? 1u : regs[2] == 0x329ACu ? 5u : 0u;   /* x1 H (2080) / x5 H (3744) */
     if (!kind) return;
-    if (kind == 1u) hf_seen++; else { hf5_seen++; lvfix_c8v_st[14] = hf5_seen; }   /* C8 (FX932) export */
+    if (kind == 1u) hf_seen++; else { hf5_seen++; lvfix_hf5[0] = hf5_seen; }
     if (!hf_buf) return;   /* allocation at init failed => Canon's table, no passive copy */
     const int pi = &crop_preset_index ? crop_preset_index : -1;
     if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1) return;   /* FX933: x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
@@ -10939,9 +10885,9 @@ static void hflat_sed(uint32_t *regs)
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
         && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
     if (!act) return;
-    regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_c8v_st[15] = hf5_sub; } else hf_sub++;
+    regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_hf5[1] = hf5_sub; } else hf_sub++;
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); c8v_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }

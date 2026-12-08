@@ -661,17 +661,17 @@ static inline const czw_t *czw_cur(void) { return (crop_czw >= 1 && crop_czw <= 
  * visible in the Centre preview during REC at low bit depth (push x128). 37AD0 = IN-A (as natively: x1 0x05250207 = IN-A, 3.5K 3744 = IN-A)
  * => LCD rows 117 / 104 -> 6 / 7, RAW unchanged (0 incomplete frames, black 2047) [M FX937 ABAB, 2.8K 2.39 + UHD 2.50]. The other width
  * registers (HIV 08188..08434, 081DC, Hivshd H table width, statistics 37A70/37B8C) had no effect [M] => not written (archiv_kodu/2026_12_08_fx937_pw).
- * Only native Centre (crop_x5_w 0), x5; constant for 33K + CENTER_Z UHD; 4K (W 4256) / 3K 1.60 (W 3232) only with the test lever crop_ad0x.
+ * Only native Centre (crop_x5_w 0), x5, 33K and the CENTER_Z read-out variants UHD / 4K (W 4256) / 3K 1.60 (W 3232) [M FX938: 4K rows V 264 -> 8,
+ * 3K 1.60 263 -> 8, RAW OK]; 3.5K (variant 0, W 3744) keeps the native value.
  * Written synchronously in engio_write_hook: substitution in Canon's list (native value only) + direct lazy write (Canon does not rewrite
  * 37AD0 at every restart); leaving these modes in x5 writes the native value back once. crop_ad0_n: [0] lists with 37AD0 [1] substituted [2] direct. */
-volatile int __attribute__((used, section(".data"))) crop_ad0x = 0;
 volatile uint32_t crop_ad0_n[3];
 static int ad0_dirty = 0;
 static inline uint32_t ad0_tgt(void)   /* 37AD0 target, 0 = native */
 {
     if (!is_5D3 || lv_dispsize != 5 || crop_x5_w) return 0;
     if (crop_preset == CROP_PRESET_33K) return 0x05630357u;
-    if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw_ina) { const czw_t *c = czw_cur(); if (c && (crop_czw == 1 || crop_ad0x)) return (0x563u << 16) | c->ina; }
+    if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw_ina) { const czw_t *c = czw_cur(); if (c) return (0x563u << 16) | c->ina; }   /* czw_cur: variants 1-3 only (3.5K = 0) */
     return 0;
 }
 static void ad0_apply(uint32_t *buf)   /* engio_write_hook, once per Canon list */
@@ -1756,11 +1756,7 @@ static volatile uint32_t crop_push_n = 0;   /* number of RECs with the push (RAM
 /* 8 bit push 6 -> 7 (register max 0..7, src/lv-img-engio.c ISO_PUSH_REGISTER_D5). Measured (1x3, LCD Y during REC / before
  * REC): 14 bit 1.0; 12 bit 0.91; 10 bit 0.80; 9 bit 0.86; 8 bit 0.69 (0.60-0.75) => with push 6, 8 bit in a darker scene
  * fell below the black threshold. Other bit depths unchanged. */
-/* C8 (FX929, test only): runtime lever for the horizontal rows in the 1x1 Preview Centre 8 bit preview during REC. 0 = unchanged
- * (default, = FX928); 1 = 8 bit push 6 EV instead of 7; 2 = no black lift during REC (s 0 => native 0x7800); 3 = 8 bit red lift 100 %
- * instead of 75 %. Set only from the lvtest menu "C8 variant" (weak); logged by lvtest in the REC line and the range header. */
-volatile int __attribute__((used, section(".data"))) crop_c8 = 0;
-static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? (crop_c8 == 1 ? 6 : 7) : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
+static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
 static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
@@ -2735,11 +2731,11 @@ static void FAST crop_pblk(void)
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? (crop_c8 == 2 ? 0 : PBLK_G) : 0;   /* C8 2 = no lift (test) */
+    const int s = act ? PBLK_G : 0;
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
-    const int rsc = bitdepth == 1 ? (crop_c8 == 3 ? 100 : 75) : bitdepth == 2 ? 88 : 100;
+    const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + s * rsc / 100);
     lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v);   /* lazy writes: only when the shadow value differs */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }
@@ -2848,7 +2844,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* once per hook call */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* synchronously in the hook: Canon rewrites C0F42744 every frame */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
-    ad0_apply((uint32_t *) regs[0]);   /* AD0 (FX938): 37AB8 block width = IN-A in 33K / UHD native Centre */
+    ad0_apply((uint32_t *) regs[0]);   /* AD0 (FX938): 37AB8 block width = IN-A in the 33K / CENTER_Z native Centre */
     
     if (!reg_override_func)
     {
