@@ -54,6 +54,9 @@ KNOWN LIMITATIONS
  - Rarely, switching to photo mode right after power-on ended in Err 80 (remove the battery after the card LED is off);
    wait a few seconds after power-on before switching to photo mode.
  - Power-on in photo mode: the intro screen may overlap Canon's sensor cleaning screen.
+ - Power-off: sometimes the sensor cleaning screen is not shown (black screen for about 2 s instead). The camera's
+   records show that the cleaning itself usually still runs; Canon also skips it after a very short power-on.
+   If in doubt: Canon menu > Sensor cleaning > Clean now.
  - Rarely, in 3x3 45-59.94 fps parts of the ML menu stay on the screen after the menu is closed; open and close the menu again.
 
 SOURCE AND LICENSE
