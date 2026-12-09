@@ -103,6 +103,7 @@ typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v
  * 3x3 HFR radek 0 1080p 45 / 1 1050p 48 / 2 960p 50 / 3 804p 59.94 = Resolution v menu, Frame rate s ni svazany),
  * c = -1 = volby usera zpet; A_CMO c = klic << 8 | hodnota (crop_mood_t2opt: 1 3x3 Frame rate id, 2 5.8K Frame rate, 3 5.8K Preview, 4 2K Preview, 5 2.46 nahled z RAM 0/1);
  * RA4 (09.12.): A_A3 c 0 = vynulovat casovou osu lvfix A3 (2.46 23.976), 1 = souhrn A3SUM + poslednich 64 snimku (radky A3) do logu;
+ *   RA6: 2 / 3 = paka lvfix_a3_arm 0 / 1 (zbrojeni ch4 pri x1 STOP), 4 = podminky casti (2.46 23.976 bezi, 1x3 LV fix OFF, jinak STOP);
  * A_MODE W_CFG = rezim podle voleb Crop mood (lvplay lv_goto(0) = SET v menu), volby usera se NEvraci; A_V720 = brana Canon 720p 50/60 (jinak STOP). */
 #define BLK_DISO 0x10   /* T2F S4: blok Dual ISO — podminka dual_iso.mo nacten (crop_qm_diso(-1) >= 0) */
 #define BLK_HDMI 0x20   /* T2F S5: blok HDMI — podminka hdmi_code >= 5 */
@@ -902,19 +903,17 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
     T2_E4R(M, "14 b", 0), T2_E4R(M, "12 b", 4), T2_E4R(M, "14 b", 0), T2_E4R(M, "12 b", 4), T2_E4R(M, "10 b", 3)
 #define T2_E4C T2_E4B("3x3 1080p 3:2 39", 0, 0), T2_E4B("3x3 1080p 3:2 39", 0, 1), T2_E4B("3x3 1080p 16:9 39", 1, 1), T2_E4B("3x3 1080p 16:9 39", 1, 0), \
     { "3x3 1080p 16:9 39: prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
-/* RA4 (09.12.2026): 5.7K 2.46 nahled z RAM = blikajici mozaika (FX946-FX948, user). Casova osa lvfix A3 na kazdy x1 STOP: radky ch4 pri STOP
- * a pri slurpu ML, casy po STOP (nas START hak, RD start / konec, slurp ML, dokonceni ch4). ABAB: P0 nahled Canonu / P1 nahled z RAM, 2.46 14 b 23.976.
- * Nic nemeni (ani ch4), jen meri; ~3 min. */
-#define T2_RA_MODE(NM, R) { NM, { { A_CMO, CMO(5, R) }, { A_MODE, W_CFG } } }
-#define T2_RA_MEAS(NM) { NM ": LV 4 s", { { A_LVMEAS, 4 } } }, { NM ": A3 10 s", { { A_A3, 0 }, { A_LVMEAS, 10 }, { A_A3, 1 } } }
+/* RA6 (09.12.2026): 5.7K 2.46 nahled z RAM = blikajici mozaika. FX950 [M]: slurp ML (zbrojeni ch4) s nahledem z RAM 3,25-4,06 ms po x1 STOP,
+ * dalsi proud zacina ~2,95 ms po STOP => ch4 zachyti snimek od prostredka (r0 2309-2359 z 2400, korelace se slurpem -0,96); s nahledem Canonu
+ * slurp 2,8-3,1 ms a zarovnany zachyt dokonci ~0,17 ms pred dalsim STOP. Paka lvfix_a3_arm = zbrojit ch4 uz pri x1 STOP.
+ * Podminky: 2.46 23.976 uz bezi a 1x3 LV fix OFF (jinak STOP) - nahled z RAM se zapina bez restartu LV (polling crop_rec), zadne A_MODE
+ * (FX950: prepnuti pres prehravac s LV fix OFF nedobehlo do 45 s / odmitnuto). ABAB paka 0 / 1 s nahledem z RAM; ~2 min. */
+#define T2_RA_ARM(NM, V) { NM ": LV 4 s", { { A_A3, 2 + (V) }, { A_LVMEAS, 4 } } }, { NM ": A3 10 s", { { A_A3, 0 }, { A_LVMEAS, 10 }, { A_A3, 1 } } }
 static const tstep_t t2p_ra[] = {
-    { "1x3 5.7K 2.46 14 b: rezim (Crop mood jako menu), nahled Canon", { { A_BITS, 0 }, { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } },
-    T2_RA_MEAS("P0 nahled Canon"),
-    T2_RA_MODE("2.46 nahled z RAM: zapnout (restart LV)", 1), T2_RA_MEAS("P1 nahled z RAM"),
-    T2_RA_MODE("2.46 nahled Canon: zpet (restart LV)", 0), T2_RA_MEAS("P0 nahled Canon 2"),
-    T2_RA_MODE("2.46 nahled z RAM: znovu (restart LV)", 1), T2_RA_MEAS("P1 nahled z RAM 2"),
-    { "nahled z RAM vypnout + volby usera zpet", { { A_CMO, CMO(5, 0) }, { A_CMS, -1 }, { A_MODE, W_CFG } } },
-    T2_BACK };
+    { "2.46 podminky + nahled z RAM zapnout (bez restartu LV)", { { A_A3, 4 }, { A_A3, 2 }, { A_CMO, CMO(5, 1) }, { A_LVMEAS, 4 } } },
+    T2_RA_ARM("A nahled z RAM, ch4 slurp ML", 0), T2_RA_ARM("B nahled z RAM, ch4 pri STOP", 1),
+    T2_RA_ARM("A nahled z RAM, ch4 slurp ML 2", 0), T2_RA_ARM("B nahled z RAM, ch4 pri STOP 2", 1),
+    { "paka 0 + nahled z RAM vypnout (nahled Canonu)", { { A_A3, 2 }, { A_CMO, CMO(5, 0) }, { A_LVMEAS, 4 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
 /* MH1 (16.11.): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
@@ -1197,7 +1196,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA5: nahled Canon / z RAM ABAB, jen LV bez prehravace, casova osa ch4 + slurp + RD, ~3 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA6: nahled z RAM, ch4 slurp ML / pri STOP ABAB, bez restartu LV, casova osa ch4 + slurp + RD, ~3 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1411,6 +1410,7 @@ extern volatile int __attribute__((weak)) lvfix_r59_on;
 extern void __attribute__((weak)) lvfix_a3_reset(void);
 extern void __attribute__((weak)) lvfix_a3_stat(uint32_t *o);
 extern uint32_t __attribute__((weak)) lvfix_a3_ring(uint16_t *o);
+extern volatile uint32_t __attribute__((weak)) lvfix_a3_arm;   /* RA6 paka (lvfix.c A3) */
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
@@ -3516,11 +3516,20 @@ static void act_run(uint32_t now)
     if (a->a == A_A3) {   /* RA4: casova osa lvfix A3 (2.46) - c 0 vynulovat, 1 souhrn + poslednich 64 snimku */
         if (!&lvfix_a3_reset || !&lvfix_a3_stat || !&lvfix_a3_ring) { t0_log("   A3: lvfix bez A3 exportu => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
         if (!a->c) { lvfix_a3_reset(); t0_log("   A3 reset t=%d\n", (int)now); act_next(now); return; }
-        uint32_t s[16]; lvfix_a3_stat(s);
-        t0_log("   A3SUM STOP %d: ok %d, mene radku %d, ch4 stoji %d, neplatne %d, radky %d-%d | slurp %d: %d-%d us, ch4 bezi %d, SLW abort %d | dokonceni %d, do 1,5 ms %d, pred slurpem %d\n",
-               (int)s[0], (int)s[1], (int)s[2], (int)s[3], (int)s[4], (int)s[14], (int)s[15], (int)s[5], (int)s[6], (int)s[7], (int)s[8], (int)s[11], (int)s[9], (int)s[10], (int)s[12]);
+        if (a->c == 2 || a->c == 3) {   /* RA6: paka zbrojeni ch4 pri x1 STOP */
+            if (!&lvfix_a3_arm) { t0_log("   A3: lvfix bez paky lvfix_a3_arm => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+            lvfix_a3_arm = (uint32_t)(a->c - 2); t0_log("   A3 paka zbrojeni ch4 pri x1 STOP := %d, readback %d\n", (int)(a->c - 2), (int)lvfix_a3_arm); act_next(now); return; }
+        if (a->c == 4) {   /* RA6: podminky - bez nich cast nema smysl (prepnuti pres prehravac s LV fix OFF nedobehne, FX950) */
+            const uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u); const int fc = LF ? LF->fire_cfg() : -1;
+            t0_log("   RA6 podminky: 6804 %x (ceka 962011b = 2.46 23.976), 1x3 LV fix %d (ceka 0), video %d\n", (unsigned)r6, fc, (int)video_mode_resolution);
+            if (r6 != 0x0962011Bu || fc != 0 || video_mode_resolution != 0) { t0_abort("RAM 2.46: set Crop mood 1x3 5.7K 2.46 + 1x3 LV fix OFF", now); return; }
+            act_next(now); return; }
+        uint32_t s[20]; lvfix_a3_stat(s);
+        t0_log("   A3SUM STOP %d: ok %d, mene radku %d, ch4 stoji %d, neplatne %d, radky %d-%d | slurp %d: %d-%d us, ch4 bezi %d, SLW abort %d | dokonceni %d, do 1,5 ms %d, pred slurpem %d | zbrojeni pri STOP %d (po abortu %d), nelze %d, slurp ML vynechan %d\n",
+               (int)s[0], (int)s[1], (int)s[2], (int)s[3], (int)s[4], (int)s[14], (int)s[15], (int)s[5], (int)s[6], (int)s[7], (int)s[8], (int)s[11], (int)s[9], (int)s[10], (int)s[12],
+               (int)s[16], (int)s[17], (int)s[18], (int)s[19]);
         const uint32_t n = lvfix_a3_ring(a3_rg), m = n < 64u ? n : 64u;
-        t0_log("   A3 legenda: r0 radky ch4 pri STOP (-1 = stoji) | in nas START hak, rd RD start-konec | sl slurp ML, r radky pri nem | c 1. dokonceni ch4, n pocet | fl 1 bezi STOP, 2 bezi slurp, 4 SLW abort, 8 RAM, 16 FIRE; casy us po STOP, -1 = nebylo\n");
+        t0_log("   A3 legenda: r0 radky ch4 pri STOP (-1 = stoji) | in nas START hak, rd RD start-konec | sl slurp ML, r radky pri nem | c 1. dokonceni ch4, n pocet | fl 1 bezi STOP, 2 bezi slurp, 4 SLW abort, 8 RAM, 16 FIRE, 32 nase zbrojeni pri STOP, 64 abort pri STOP; casy us po STOP, -1 = nebylo\n");
         for (uint32_t j = n - m; j < n; j++) {
             const uint16_t *q = &a3_rg[(j % 64u) * 8u];
             t0_log("   A3 %d: r0 %d | in %d rd %d-%d | sl %d r %d | c %d n %d | fl %d\n", (int)j, A3V(q[0]), A3V(q[2]), A3V(q[3]), A3V(q[4]), A3V(q[5]), A3V(q[1]), A3V(q[6]), (int)(q[7] >> 8), (int)(q[7] & 0xFFu));
@@ -4426,7 +4435,7 @@ static void t0_tick(uint32_t now)
             if (k == ms_k0) ep0 = o[10];
             ep1 = o[10];
             if ((int32_t)(o[0] - ms_t0) < MEAS_GRACE * 1000) continue;
-            if (fire < 0) { fire = LF->fire_mode(o[9]) ? 1 : 0; first6804 = o[9]; }
+            if (fire < 0) { fire = (LF->fire_mode(o[9]) && !(sc == 2 && t2_run == T2P_RA)) ? 1 : 0; first6804 = o[9]; }   /* RA6: cast 38 = 2.46 s LV fix OFF (bez FIRE: full / fz nemeri) */
             if (o[8] & 8u) lcdm = 1;
             n++; ssw += o[1]; sfull += o[2]; slcd += o[3]; spyr += o[4];
             if (o[4] > mpyr) mpyr = o[4];

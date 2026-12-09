@@ -2934,12 +2934,18 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a fr
     { const uint32_t d = now - e40_tstop; if (d < lvfix_e40[13]) lvfix_e40[13] = d; if (d > lvfix_e40[14]) lvfix_e40[14] = d; }
 }
 static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML overwrites it on each of its slurps */
-/* A3 (recon, 5.7K 2.46 at 23.976 outside REC, with the Canon preview or with the preview from RAM): crop_rec 2.46 has HEAD3 = RAW end
- * - 24 rows and B 2600 (row 16.04 us). With the preview from RAM the picture is a flickering colour mosaic; measured per session:
- * ch4 holds 2340..2387 of 2400 rows at the x1 STOP, the ML slurp comes 2.75..3.76 ms after the STOP with ch4 mostly still running,
- * and no capture completes within 1.5 ms after the STOP. A clean re-arm before the slurp and a frame-end arming with a bootstrap at
- * the STOP did not remove it. Passive timeline per x1 STOP (ring a3_r): ch4 rows at the STOP and at the slurp, and the times after
- * the STOP of our START hook, RD start / end, the ML slurp and the ch4 completion (ISR). Read by lvtest; nothing is changed.
+/* A3 (5.7K 2.46 at 23.976 outside REC, with the Canon preview, the 1x3 live preview or the preview from RAM): crop_rec 2.46 has
+ * HEAD3 = RAW end - 24 rows and B 2600 (row 16.04 us). Measured per x1 STOP: the next sensor stream starts ~2.95 ms after the STOP;
+ * with the Canon preview the ML slurp (ch4 arming) comes 2.8..3.1 ms after the STOP and an aligned capture completes ~0.17 ms before
+ * the next STOP (ch4 stopped at the STOP). With the preview from RAM our START hook and RD start run first and the slurp comes
+ * 3.25..4.06 ms after the STOP: ch4 starts inside the stream, holds 2309..2359 of 2400 rows at the next STOP (rows lost correlate
+ * with the slurp time, r = -0.96, ~1 row per 20 us) and SLW aborts it at the slurp => every frame shifted by a varying number of
+ * rows (odd = Bayer phase) => flickering colour mosaic.
+ * Passive timeline per x1 STOP (ring a3_r, read by lvtest): ch4 rows at the STOP and at the slurp, and the times after the STOP of
+ * our START hook, RD start / end, the ML slurp and the ch4 completion (ISR).
+ * Lever lvfix_a3_arm (default 0, set by lvtest): with the preview from RAM arm ch4 at the x1 STOP itself (no stream flows until
+ * ~2.95 ms later), like ML edmac_raw_slurp to the target of its last slurp; a capture still running at the STOP started inside
+ * the stream and is aborted first. es_gate then skips the ML slurp (ch4 = our arming), so SLW does not touch it.
  * Nothing after the power switch. */
 #define A3_TAIL 32u     /* rows: counted as aligned at the x1 STOP (1x3 REC measured: normal >= 2375 of 2400) */
 #define A3_WIN  1500u   /* us: completion right after the x1 STOP */
@@ -2950,16 +2956,22 @@ typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3
 #define A3F_SLWAB 4u   /* SLW aborted ch4 at the slurp */
 #define A3F_OG2   8u   /* preview from RAM running */
 #define A3F_FIRE 16u   /* 1x3 live preview (FIRE) running */
+#define A3F_ARM  32u   /* ch4 armed by us at this STOP (lvfix_a3_arm) */
+#define A3F_ABST 64u   /* a capture still running at the STOP was aborted before arming */
 static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no live 1x3 preview, no player */
-static volatile uint32_t a3_c[16];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
+volatile uint32_t lvfix_a3_arm = 0;   /* lever (lvtest): arm ch4 at the x1 STOP with the 2.46 preview from RAM */
+static volatile uint32_t a3_dst = 0;  /* target of the last ML slurp in this mode (es_gate); 0 = not known (og2_tick clears it outside the mode) */
+static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
                                        * [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions [10] of them < A3_WIN after STOP
-                                       * [11] SLW aborts [12] completions before the slurp [13] reserved [14] min / [15] max rows at STOP */
+                                       * [11] SLW aborts [12] completions before the slurp [13] reserved [14] min / [15] max rows at STOP
+                                       * [16] armed by us at the STOP [17] of them after aborting a running capture [18] arming not possible
+                                       * [19] ML slurps skipped (ch4 = our arming) */
 static volatile a3e_t a3_r[A3_RN];
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 static void a3_reset(void)
 {
     const int o = cli();
-    for (int k = 0; k < 16; k++) a3_c[k] = 0;
+    for (int k = 0; k < 20; k++) a3_c[k] = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r));
     sei(o);
@@ -2994,9 +3006,11 @@ static inline void a3_mark(int k)   /* 0 = our START hook (e2_hook_in), 1 = RD s
     volatile uint16_t *f = k == 0 ? &e->tin : k == 1 ? &e->trd : &e->trde;
     if (*f == 0xFFFFu) *f = (uint16_t)d;
 }
-static inline void a3_slurp_note(void)   /* es_gate (ML vsync): slurp time after the x1 STOP, ch4 state */
+static inline void a3_slurp_note(void *dst)   /* es_gate (ML vsync): slurp target, time after the x1 STOP, ch4 state */
 {
     if (!a3_on || RECORDING || fx_pwr_ev) return;
+    a3_dst = (uint32_t)dst;
+    if (es_dst && (MEM(0xC0F04400u) & 1u) && ((uint32_t)dst & 0x1FFFFFFFu) == es_dst) a3_c[19]++;   /* es_gate will skip it (our arming) */
     uint32_t d = 0;
     volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
     if (!e || e->tsl != 0xFFFFu) return;
@@ -3014,7 +3028,21 @@ static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
     a3_c[11]++;
     if (e) e->fl |= A3F_SLWAB;
 }
-static void a3_stop(void)   /* x1 STOP outside REC in the 2.46 mode: new timeline entry */
+static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the preview from RAM and lvfix_a3_arm: arm ch4 for the next frame now */
+{
+    if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
+    if (run) {   /* still capturing at the STOP = started inside the stream (the next stream would complete it skewed) => abort; nothing flows now */
+        AbortEDmac(4u);
+        const uint32_t ta = (uint32_t)get_us_clock();
+        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        if (MEM(0xC0F04400u) & 1u) { a3_c[18]++; return; }
+        a3_c[17]++; e->fl |= A3F_ABST;
+    }
+    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its empty CBR) */
+    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
+}
+static void a3_stop(void)   /* x1 STOP outside REC in the 2.46 mode: new timeline entry (+ arming with lvfix_a3_arm) */
 {
     const uint32_t now = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height;
     const uint32_t r = run ? sw_rows() : 0xFFFFu;
@@ -3022,11 +3050,10 @@ static void a3_stop(void)   /* x1 STOP outside REC in the 2.46 mode: new timelin
     e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
     e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u)); e->nc = 0;
     a3_ri++; a3_tstop = now | 1u; a3_c[0]++;
-    if (!run) { a3_c[3]++; return; }
-    if (r == 0xFFFFu || !h || r >= h) { a3_c[4]++; return; }
-    if (r < a3_c[14]) a3_c[14] = r;
-    if (r > a3_c[15]) a3_c[15] = r;
-    if (r + A3_TAIL >= h) a3_c[1]++; else a3_c[2]++;
+    if (!run) a3_c[3]++;
+    else if (r == 0xFFFFu || !h || r >= h) a3_c[4]++;
+    else { if (r < a3_c[14]) a3_c[14] = r; if (r > a3_c[15]) a3_c[15] = r; if (r + A3_TAIL >= h) a3_c[1]++; else a3_c[2]++; }
+    if (lvfix_a3_arm && og2_on) a3_arm(e, run);
 }
 static void e40_prep(void)   /* MLV PREPARING (task): E40 clip policy, every 3x3 39 fps clip (row id 1 = A 397 / B 1551, x1, no FIRE) */
 {
@@ -3282,7 +3309,7 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
 {
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
     es_w = (uint32_t)w; es_h = (uint32_t)h;
-    a3_slurp_note();   /* A3: 2.46 timeline (recon) */
+    a3_slurp_note(dst);   /* A3: 2.46 timeline + target for lvfix_a3_arm */
     es2_vsn = r0_n;   /* ES2: vsync of this frame has run (mlvl_next_raw points to the next frame) */
     e40_vsn = e40_sn;   /* E40: the same for the x1 STOP */
     es720_vsn = es720_sn;   /* ES720: the same for the 720p STOP */

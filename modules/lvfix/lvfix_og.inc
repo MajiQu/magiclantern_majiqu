@@ -181,7 +181,8 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
                                      * the mosaic of the preview from RAM (see A3 in lvfix.c) */
     {   const int cpi = &crop_preset_index ? crop_preset_index : -1;   /* A3 timeline: 2.46 23.976 with the Canon preview, the 1x3 live preview or the preview from RAM */
         a3_on = (cpi == 1 && lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
-                 && raw_info.width == 2080 && raw_info.height == 2400 && raw_info.pitch == 3640) ? 1u : 0u; }
+                 && raw_info.width == 2080 && raw_info.height == 2400 && raw_info.pitch == 3640) ? 1u : 0u;
+        if (!a3_on) a3_dst = 0; }   /* LV stopped / other mode: the next ML slurp gives the target again */
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT until the next LV start */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* og2_en or the Crop mood 5.8K / 5.7K 1.53 selection */
@@ -285,10 +286,10 @@ void lvfix_og5_last(uint32_t *o)
     o[4] = og2_rc[OG5_RDMAX]; o[5] = og2_rc[OG5_TCMAX]; o[6] = og2_rc[OG5_DL]; o[7] = og2_rc[OG5_WHY];
     o[8] = og2_hn; o[9] = og2_hchg; o[10] = og2_slwab; o[11] = og2_st;   /* session outside REC: RAW hash ticks / changed, ch4 clean aborts, state */
 }
-/* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 16 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
+/* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 20 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
 void lvfix_a3_reset(void) { a3_reset(); }
-void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 16; k++) o[k] = a3_c[k]; }
+void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
 uint32_t lvfix_a3_ring(uint16_t *o)
 {
     const int s = cli();
