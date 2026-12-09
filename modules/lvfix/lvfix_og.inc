@@ -109,6 +109,7 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not na
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0; cap_have = 0;
     e7_idx = -1; e38_cont = 0; e38_on = 0;
     e39_buf = src;
+    a3_reset();
     og2_rdbad = 0; og2_rdab0 = e2_rdab; og2_hn = 0; og2_hchg = 0; og2_c4s = 0; og2_c4k = 0; og2_pvs = 0;
     og2_h0 = cz0_hash(0x40000000u | ((uint32_t)src & 0x1FFFFFFFu), (uint32_t)raw_info.pitch * (uint32_t)raw_info.height);
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
@@ -283,6 +284,7 @@ void lvfix_og5_last(uint32_t *o)
     o[4] = og2_rc[OG5_RDMAX]; o[5] = og2_rc[OG5_TCMAX]; o[6] = og2_rc[OG5_DL]; o[7] = og2_rc[OG5_WHY];
     o[8] = og2_hn; o[9] = og2_hchg; o[10] = og2_slwab; o[11] = og2_st;   /* session outside REC: RAW hash ticks / changed, ch4 clean aborts, state */
 }
+void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 16; k++) o[k] = a3_c[k]; }   /* crop_rec Test RAM prev / arm: A3 counters of the last og2 session (16 entries) */
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;
