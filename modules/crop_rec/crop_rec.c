@@ -4987,6 +4987,34 @@ static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood lin
     if (!cm_nps) { MENU_SET_VALUE("-"); MENU_SET_ENABLED(0); MENU_SET_HELP("Choose a category on the Crop mood line (SET)."); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
     MENU_SET_VALUE("%s", cm_pch[cm_ui_ps]);
 }
+/* REC performance test in 5.7K 1x3 (temporary: removed, or made a constant, once decided). Runtime levers, default OFF, never saved:
+ * crop_rt_prio = compress_task at the original ML priority while recording (lvfix_ttl_prio / lvfix_ttl_keep),
+ * crop_rt_ppr  = develop job without the Postpro reference while recording (lvfix rt_ppr_job).
+ * Both act only in the 1x3 preview during REC. "Last REC" shows clip statistics mlv_lite keeps anyway (RAM reads only, no card writes). */
+#include "../mlv_lite/mlvl_diag.h"
+volatile int crop_rt_prio = 0, crop_rt_ppr = 0;
+extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];      /* mlv_lite: [4] frames [5] sum us [7] max us [8] frames over 41.7 ms (per clip) */
+extern volatile uint32_t __attribute__((weak)) lvfix_rtc[8];     /* lvfix: [0] PPR jobs seen [1] native 0 [2] set to 0 [3] readback bad [4] prio [5] keep */
+static MENU_UPDATE_FUNC(cm_rt_prio_update)
+{
+    if (&lvfix_rtc[0]) MENU_SET_RINFO("%d", (int)lvfix_rtc[4]);
+}
+static MENU_UPDATE_FUNC(cm_rt_ppr_update)
+{
+    if (&lvfix_rtc[0]) MENU_SET_RINFO("%d/%d", (int)lvfix_rtc[2], (int)lvfix_rtc[0]);
+}
+static MENU_UPDATE_FUNC(cm_rt_last_update)
+{
+    const uint32_t n = &mlvl_tc[0] ? mlvl_tc[4] : 0u;
+    if (!n) { MENU_SET_VALUE("no clip"); return; }
+    const uint32_t avg = mlvl_tc[5] / n;
+    MENU_SET_VALUE("Tc %d.%d / %d ms", (int)(avg / 1000u), (int)(avg % 1000u / 100u), (int)(mlvl_tc[7] / 1000u));
+    MENU_SET_RINFO("%d slow", (int)mlvl_tc[8]);
+    const volatile uint32_t *b = mlvl_bst;
+    if (b) MENU_SET_HELP("End: %d frames, %d of %d MB queued, min free slots %d.", (int)b[16], (int)(b[17] >> 10), (int)(b[4] >> 10),
+                         b[18] == 0xFFFFFFFFu ? -1 : (int)b[18]);
+}
+
 static struct menu_entry cm_menu[] =
 {
     {
@@ -5034,6 +5062,15 @@ static struct menu_entry cm_menu[] =
                   { .name = "More hacks",  .priv = &cm_hk_more, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_more,
                     .help = "During REC: no face detection (lvface); aewb locks WB and shutter.",
                     .help2 = "lvface + aewb: no shutter fine-tuning. As RAW video > More hacks." },
+                  { .name = "Test prio", .priv = (int *)&crop_rt_prio, .max = 1, .update = cm_rt_prio_update, .icon_type = IT_BOOL,
+                    .help = "TEST 1x3: compression at the original ML priority during REC.",
+                    .help2 = "Default OFF, not saved (OFF after power on)." },
+                  { .name = "Test PPR", .priv = (int *)&crop_rt_ppr, .max = 1, .update = cm_rt_ppr_update, .icon_type = IT_BOOL,
+                    .help = "TEST 1x3: preview without temporal noise reference during REC.",
+                    .help2 = "Less memory traffic. Default OFF, not saved (OFF after power on)." },
+                  { .name = "Last REC", .update = cm_rt_last_update, .icon_type = IT_ALWAYS_ON,
+                    .help = "Compression time of the last clip: average / max, slow = over 41.7 ms.",
+                    .help2 = "Read only." },
                   MENU_EOL,
               },
             },

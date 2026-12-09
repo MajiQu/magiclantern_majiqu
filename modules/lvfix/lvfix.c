@@ -456,6 +456,7 @@ static inline int lvfix_tgt13(void)   /* active only for 1x3; target = applied m
 extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 extern int __attribute__((weak)) crop_cm_norec;
+extern volatile int __attribute__((weak)) crop_rt_prio, crop_rt_ppr;   /* crop_rec REC test levers (Crop mood > Hacks), runtime, default 0 - see rt13() */
 extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;   /* mlv_lite res_x/res_y/skip_x/skip_y (passive export), framing check in the log */
 static volatile uint32_t x5t_w = 0;   /* width for which the te2 rows are rewritten */
 volatile uint32_t lvfix_te2w = 0;     /* mirror of x5t_w for crop_rec (the transition to native 5x waits for te2 native) */
@@ -2028,7 +2029,8 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     x5j_j0 = job[0]; x5j_j6 = job[6];
     if (regs[0] >= 0x1000u && !(regs[0] & 3u)) x5j_h85 = MEM(regs[0] + 0x85u * 4u);
 }
-static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; x5hb_job(); x5_job_hook(regs, stack, pc); }   /* fix the histogram window (x5hb_job) before the original hook */
+static void rt_ppr_job(uint32_t *job);   /* REC test lever PPR (at is13_cache) */
+static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; x5hb_job(); rt_ppr_job((uint32_t *)regs[1]); x5_job_hook(regs, stack, pc); }   /* fix the histogram window (x5hb_job) before the original hook */
 
 static volatile int      sslt_ret     = -1;
 
@@ -2670,6 +2672,30 @@ static inline void e2f_frame(uint32_t full)
  * drops (ch 0x0A pointer unchanged) and new LCD frames (ch5 C0F04508 moved to another of the 4 display buffers). 1x/s in ht[]. */
 static volatile uint32_t fx36_dvd = 0;   /* fx36_lcd removed (it had no writer) => ht.lcd 0 */
 static volatile uint32_t is13_cache = 0;   /* live 6804 = 1x3 mode (ctl task) - declared early for the STOP hook */
+/* REC performance test in 5.7K 1x3 (temporary; levers in crop_rec Crop mood > Hacks, runtime, default OFF; counters shown there).
+ * Active only while recording in the armed 1x3 FIRE preview with "1x3 LV fix" ON (RAM flags only, no crop_rec call: safe in hooks).
+ * lvfix_rtc: [0] PPR develop jobs seen, [1] already 0 (Canon's own), [2] set to 0, [3] readback != 0 after the write,
+ * [4] lvfix_ttl_prio returned the test priority, [5] lvfix_ttl_keep returned keep, [6] us clock of the last PPR write (| 1). */
+volatile uint32_t lvfix_rtc[8] = { 0 };
+#define RT_CPRIO 0x0F   /* original ML compress_task priority (= Evf); lvfix sets mlvl_cprio 0x10 at load */
+static inline int rt13(void) { return lvfix_cfg && is13_cache && pset_armed && RECORDING && !fx_pwr_ev; }
+static inline int rt_prio_on(void) { return &crop_rt_prio && crop_rt_prio && rt13() && !r5_keep && !og2_rec; }
+/* PPR: the develop job runs without the Postpro reference (temporal noise reduction reads the previous develop output). This is
+ * Canon's own branch for the first 2 frames after LV start: EvfSetJobParam FF34681C/FF346834 sets desc+0x18 = 1, = 0 for frames 0..1;
+ * ssdevProcessPath FF1840F8 copies desc+0x18 to job 0x46690 +0x50 every frame; SSDEV_StartSsDevelopPath reads job+0x50 at FF3431E4,
+ * after this hook (entry FF34310C). Job parameter = input of the derivation, RAM only; Canon rewrites it every frame => it returns by
+ * itself after REC. The develop pointer C0F04A08 then stands still => the preview guard is held 2.5 s after the last write (rt_ppr_quiet). */
+static void rt_ppr_job(uint32_t *job)
+{
+    if (!(&crop_rt_ppr && crop_rt_ppr) || !rt13() || (uint32_t)job != 0x46690u) return;
+    volatile uint32_t *vj = job;   /* volatile: the readback must really read the job */
+    lvfix_rtc[0]++;
+    if (!vj[0x14]) { lvfix_rtc[1]++; return; }
+    vj[0x14] = 0;
+    lvfix_rtc[vj[0x14] ? 3 : 2]++;
+    lvfix_rtc[6] = (uint32_t)get_us_clock() | 1u;
+}
+static inline int rt_ppr_quiet(void) { const uint32_t t = lvfix_rtc[6]; return t && (uint32_t)get_us_clock() - t < 2500000u; }
 /* 16:9 ran smooth for 30 s (lcd = sw, dvd 0), then froze with a HEALTHY ch4 and develop at 25 full frames/s => develop
  * processes STALE data. Develop input = pyramid/Shrek write channels 0x13/0x14 (C0F26308/C0F26408; SHREK1[W]/SHREK2[W]
  * did not finish). Per frame: pointer unchanged = channel stalled. */
@@ -3044,6 +3070,7 @@ static volatile uint32_t kb_c[8];   /* clip: [0] decisions, [1] keep, [2] drop, 
 static volatile int32_t kb_mmin = 100000, kb_mlast = 0;   /* estimate margin (us): min per clip, last */
 int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started, do not return the priority after TTL_Start; K-B */
 {
+    if (rt_prio_on()) { lvfix_rtc[5]++; return 1; }   /* REC test lever prio: the whole compression at RT_CPRIO (as original ML) */
     if (!(r5_fsc && r5_keep && RECORDING && !fx_pwr_ev)) return 0;
     if (!kb_arm || &mlvl_ttl[0] == 0) return 1;   /* FS5 unchanged */
     const uint32_t k = mlvl_ttl[1];
@@ -3066,6 +3093,7 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started, do not return the pri
 static volatile uint32_t __attribute__((used)) r5_ltdc[16] = { 0 };   /* FS6: read by the kit (state table) */
 int lvfix_ttl_prio(void)   /* mlv_lite compress_task before waiting for RD: priority until TTL_Start (0 = unchanged); clip with policy */
 {
+    if (rt_prio_on()) { lvfix_rtc[4]++; return RT_CPRIO; }   /* REC test lever prio (1x3 FIRE, REC) */
     if (!r5_keep || !r5_fsc || !RECORDING || fx_pwr_ev) return 0;   /* es2_act => r5_fsc (both from keep in PREPARING) */
     r5_cpbn++;
     return R5_CPRIO;
@@ -7480,7 +7508,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
     const int eff = lvg_eff(), inj = wd_inj_until && (int32_t)(wd_inj_until - now) > 0;   /* inj: lvdbg test (D1 injection) */
     if (wd_inj_until && !inj) wd_inj_until = 0;
     if (!eff || ser_on || !lvfix_on || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !pset_armed || !init_gate()
-        || RECORDING || bs_active || pr_state || ps.on || rr_busy(now) || fx_pwr_ev || ml_shutdown_requested)
+        || RECORDING || bs_active || pr_state || ps.on || rr_busy(now) || fx_pwr_ev || ml_shutdown_requested || rt_ppr_quiet())
         { wd_okrun = 0; wd_badrun = 0; return; }
     uint32_t cur[WD_NR]; int same = 1;
     for (int i = 0; i < WD_NR; i++) { cur[i] = shamem_read(wd_reg[i]); if (cur[i] != prev[i]) same = 0; prev[i] = cur[i]; }
