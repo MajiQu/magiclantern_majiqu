@@ -3018,6 +3018,28 @@ static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A
                                        * [19] ML slurps skipped (ch4 = our arming) */
 static volatile a3e_t a3_r[A3_RN];
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
+/* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
+ * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
+ * session adds to the Canon window goes (fast frames 1-4 of a clip vs the rest; torn captures = Blanking DeadLine, 16 clips 1:1). */
+#define A3X_N    14u     /* lists per frame */
+#define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
+#define A3X_TMAX 6000u   /* us after the x1 STOP */
+static volatile uint16_t a3x_t[A3_RN][A3X_N];
+static volatile uint8_t a3x_id[A3_RN][A3X_N], a3x_n[A3_RN], a3x_k[A3_RN];
+static volatile uint32_t a3x_la[A3X_LN], a3x_lan = 0, a3x_ctx = 0;
+static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM only) */
+{
+    if (!a3_on || a3_hold || !a3_ri || !a3_tstop) return;
+    const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
+    if (d >= A3X_TMAX) return;
+    const uint32_t i = (a3_ri - 1u) % A3_RN, n = a3x_n[i];
+    if (n >= A3X_N) return;
+    a &= 0x0FFFFFFFu;
+    uint32_t k = 0;
+    while (k < a3x_lan && a3x_la[k] != a) k++;
+    if (k == a3x_lan) { if (k < A3X_LN) { a3x_la[k] = a; a3x_lan = k + 1u; } else k = 255u; }
+    a3x_id[i][n] = (uint8_t)k; a3x_t[i][n] = (uint16_t)d; a3x_n[i] = (uint8_t)(n + 1u);
+}
 static volatile uint32_t a3_hin[16], a3_hrd[16], a3_hrl[16];   /* A3H (all x1 STOPs since the reset): our START hook / RD start after the STOP in bins of
                                                                 * 75 us from 2000 us (0 = below 2075, 15 = from 3125); a3_hrl = RD bin of a frame whose capture
                                                                 * armed by us at its STOP was still running at the next STOP (lost the start of the stream) */
@@ -3032,6 +3054,8 @@ static void a3_reset(void)
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r));
+    for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; }
+    a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
 static inline volatile a3e_t *a3_cur(uint32_t now, uint32_t *d)   /* entry of the last x1 STOP and the time since it (0 = none / older than 60 ms) */
@@ -3063,7 +3087,10 @@ static inline void a3_mark(int k)   /* 0 = our START hook (e2_hook_in), 1 = RD s
     volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
     if (!e) return;
     volatile uint16_t *f = k == 0 ? &e->tin : k == 1 ? &e->trd : &e->trde;
-    if (*f == 0xFFFFu) *f = (uint16_t)d;
+    if (*f != 0xFFFFu) return;
+    *f = (uint16_t)d;
+    if (k == 0 && a3x_ctx) { const uint32_t c = a3x_ctx, h = MEM(c + 0x2Cu);   /* A3X: handler running / DeadLine flag / skip history b0 b1 */
+        a3x_k[(a3_ri - 1u) % A3_RN] = (uint8_t)(0x80u | (MEM(c + 0x38u) & 1u) | ((MEM(c + 0x3Cu) & 1u) << 1) | ((h & 3u) << 2)); }
 }
 static inline void a3_slurp_note(void *dst)   /* es_gate (ML vsync): slurp target, time after the x1 STOP, ch4 state */
 {
@@ -3119,7 +3146,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
             if (p->tin != 0xFFFFu) a3_hin[a3_bin(p->tin)]++;
             if (p->trd != 0xFFFFu) { const uint32_t k = a3_bin(p->trd); a3_hrd[k]++; if ((p->fl & A3F_ARM) && run) a3_hrl[k]++; }
         }
-        e = &a3_r[a3_ri % A3_RN];
+        e = &a3_r[a3_ri % A3_RN]; a3x_n[a3_ri % A3_RN] = 0u; a3x_k[a3_ri % A3_RN] = 0u;
         e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
         e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u) | (rec ? A3F_REC : 0u)); e->nc = 0;
         a3_ri++; a3_tstop = now | 1u; a3_c[0]++;
@@ -11137,6 +11164,7 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     lm_sync();
     { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
+    a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
     { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }

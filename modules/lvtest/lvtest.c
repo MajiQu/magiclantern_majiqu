@@ -933,6 +933,9 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * nedopsanou pyramidu) a pozdni START = ztrata zacatku dalsiho zachytu. Blok REC 8 s A / B / A / B = paka og5rz (A dnes: rezerva TTL konec
  * -> STOP 3,0 ms, deadline ~12,7 ms; B: 1,5 ms, deadline ~14,2 ms), es246p 0 v obou. Mereni: OG5 (RD dokonceno / zruseno, deadline),
  * OG5X (min rezerva TTL -> STOP, komprese pri STOP), A3H in, A3R roztrzene, LZ1 magenta, LVR START (tools/ra_rd_start.py). */
+/* RA13 (09.12.2026 noc): [M FX954-FX957, 16 klipu] roztrzene zachyty = 1:1 preskoky AW7 (Blanking DeadLine: VD prisel, kdyz obsluha
+ * evfReadOutDone jeste bezela); i bez RD (FX954 B). Snimky 1-4 klipu rychle (nas START hak ~1,65 ms), od 5. pomale (2,0-2,4 ms).
+ * Pasivne: A3X = cas kazdeho Canon listu po x1 STOP + bity ctx pri START haku => kde v okne Canon ztraci ~0,4 ms. Kroky jako RA12. */
 #define T2_RA_Z(NM, V) { NM ": REC 8 s", { { A_A3, 18 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 static const tstep_t t2p_ra[] = {
     { "2.46 podminky + ch4 pri STOP + predfiltr + nahled z RAM zapnout (bez restartu LV)", { { A_A3, 4 }, { A_A3, 3 }, { A_A3, 6 }, { A_CMO, CMO(5, 1) } } },
@@ -1222,7 +1225,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA12: nahled z RAM za REC, REC 8 s ABAB deadline RD dnes / o 1,5 ms pozdeji, roztrzene + ruzove snimky, ~4 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA13: nahled z RAM za REC, REC 8 s ABAB deadline RD dnes / o 1,5 ms pozdeji + osa Canon listu v okne, ~4 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1447,6 +1450,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_es246p;   /* RA11 paka: zbr
 extern void __attribute__((weak)) lvfix_es246p_stat(uint32_t *o);   /* RA11: 9 slov */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5to;   /* RA10 paka: cekani komprese konci na HP deadline (ne na hrane tiku 10 ms) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rz;   /* RA12 paka: 2.46 rezerva TTL konec -> STOP 3,0 / 1,5 ms (deadline RD pozdeji) */
+extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5sk;   /* RA9 paka: za REC bez RD, kdyz se nevejde do deadline */   /* RA8 paka zbrojeni ch4 pri STOP za REC (+ OG2PF za REC) */
 extern void __attribute__((weak)) lvfix_a3_rec(uint32_t *o);
 extern void __attribute__((weak)) lvfix_a3_recmode(uint32_t on);
@@ -1456,6 +1460,7 @@ extern void __attribute__((weak)) lvfix_og5_last(uint32_t *o);
 extern void __attribute__((weak)) lvfix_og5_hist(uint32_t *o);   /* RA9: T_c / start komprese za posledni klip (32 slov) */
 extern void __attribute__((weak)) lvfix_og5_x(uint32_t *o);      /* RA9: rozsirene citace OG5 za posledni klip (22 slov od RA10) */
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
+static uint16_t a3x_rg[64 * 29]; static uint32_t a3x_la[32]; static char a3x_ln[200];   /* RA13: kopie osy listu (3,7 kB static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
 static int hfrc_used = 0; static uint32_t hf0[16], rs0[7];   /* diag nastaven v teto casti; snimky citacu okna */
@@ -3631,6 +3636,16 @@ static void act_run(uint32_t now)
         for (uint32_t j = n - m; j < n; j++) {
             const uint16_t *q = &a3_rg[(j % 64u) * 8u];
             t0_log("   A3 %d: r0 %d | in %d rd %d-%d | sl %d r %d | c %d n %d | fl %d\n", (int)j, A3V(q[0]), A3V(q[2]), A3V(q[3]), A3V(q[4]), A3V(q[5]), A3V(q[1]), A3V(q[6]), (int)(q[7] >> 8), (int)(q[7] & 0xFFu));
+        }
+        if (&lvfix_a3x) {   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
+            const uint32_t nl = lvfix_a3x(a3x_rg, a3x_la);
+            t0_log("   A3X legenda: k = 128 platne + 1 ctx+0x38 (obsluha bezi) + 2 ctx+0x3C + 4 / 8 ctx+0x2C b0 / b1, cteno v nasem START haku | t:id = us po x1 STOP : id listu\n");
+            for (uint32_t j = 0; j < nl && j < 32u; j += 8u) { int p = 0; a3x_ln[0] = 0;
+                for (uint32_t i = j; i < nl && i < j + 8u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d=%x", (int)i, (unsigned)a3x_la[i]);
+                t0_log("   A3X listy:%s\n", a3x_ln); }
+            for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * 29u]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
+                for (uint32_t i = 0; i < c && i < 14u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[15u + i]);
+                t0_log("   A3X %d: k %d n %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, a3x_ln); }
         }
         act_next(now); return;
     }
