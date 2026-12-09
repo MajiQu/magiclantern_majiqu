@@ -82,13 +82,14 @@ static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the fra
                                      * pink / grey (FX919 T2 263M: 5 snapshot rows Y 77 V +21; 05.12. / 07.12.); same class as lvplay PH4 / .THM staging */
     og2_clr++;
 }
-static void og2_clear_tail3(void)   /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAST (read by the RD tail) => black 2047; only inside the Canon default RAW buffer
-                                     * 0x0D31A000 + 13.5 MB (= raw.c DEFAULT_RAW_BUFFER_SIZE, the whole area belongs to the ML LV RAW buffer) */
+static void og2_clear_tail3(void)   /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAST (read by the RD tail / the centred top band) => black 2047; only inside the
+                                     * Canon default RAW buffer 0x0D31A000 + 13.5 MB (= raw.c DEFAULT_RAW_BUFFER_SIZE, the whole area belongs to the ML LV RAW buffer) */
 {
+    og2_t3ok = 0;
     const uint32_t b = (uint32_t)raw_info.buffer & 0x1FFFFFFFu, p = (uint32_t)raw_info.pitch, h = (uint32_t)raw_info.height, e = (OG2_A3_LAST + 1u) * p;
     if (b < 0x0D31A000u || b + e > 0x0E000000u || h >= OG2_A3_LAST) return;
-    og_fill_black((uint8_t *)(0x40000000u | (b + h * p)), e - h * p);   /* 2.03 MB */
-    og2_clr++;
+    og_fill_black((uint8_t *)(0x40000000u | (b + h * p)), e - h * p);   /* 3.14 MB (rows 2400..3262) */
+    og2_clr++; og2_t3ok = 1u;
 }
 static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not native 1080p, -3 no RAW */
 {
@@ -290,6 +291,10 @@ void lvfix_og5_last(uint32_t *o)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
+void lvfix_a3_rec(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = a3_cr[k]; }   /* ES246 / REC counters: 12 words */
+void lvfix_a3_recmode(uint32_t on) { a3_reconly = on ? 1u : 0u; a3_sawrec = 0; a3_hold = 0; }   /* lvtest: after lvfix_a3_reset, log REC frames only */
+void lvfix_og2c_stat(uint32_t *o) { for (int k = 0; k < 8; k++) o[k] = og2c_c[k]; o[3] = og2c_off | (og2_t3ok << 1); }   /* 8 words */
+void lvfix_og2c_reset(void) { for (int k = 0; k < 8; k++) og2c_c[k] = 0; og2c_pend = 0; og2c_miss = 0; og2c_off = 0; }
 void lvfix_a3_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = a3_hin[k]; o[16 + k] = a3_hrd[k]; o[32 + k] = a3_hrl[k]; } }   /* A3H: 48 words */
 uint32_t lvfix_a3_ring(uint16_t *o)
 {
