@@ -5003,8 +5003,13 @@ static MENU_UPDATE_FUNC(cm_rt_ram_update)
 {
     if (crop_rt_ram && !cm_ram246()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only in 1x3 5.7K 2.46 at 23.976.");
     if (!&lvfix_og5_last) return;
-    uint32_t o[8]; lvfix_og5_last(o);
-    if (!o[0]) return;
+    uint32_t o[12]; lvfix_og5_last(o);
+    if (!o[0]) {   /* no clip with the preview yet: RAW liveness of the running session outside REC */
+        if (!o[8]) return;
+        MENU_SET_RINFO("live %d/%d", (int)o[9], (int)o[8]);
+        MENU_SET_HELP("RAW changed %d of %d checks, ch4 re-arm aborts %d.", (int)o[9], (int)o[8], (int)o[10]);
+        return;
+    }
     MENU_SET_RINFO("%d/%d", (int)o[1], (int)o[0]);   /* last clip: frames with a preview / all frames */
     MENU_SET_HELP("Last: abort %d, skip %d, RD max %d, limit %d us, end %x.", (int)o[2], (int)o[3], (int)o[4], (int)o[6], (unsigned)o[7]);
 }

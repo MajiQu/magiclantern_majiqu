@@ -176,7 +176,10 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch */
     if (!lv || LV_PAUSED || lv_dispsize != 1) og2_lvg++;   /* LV stopped / zoom => fast start after the menu does not apply */
-    {   const uint32_t m = og2_mode(); og2_slw = (lv && !LV_PAUSED && !ps.on && (m == 1u || m == 2u)) ? 1u : 0u; }   /* clean ch4 re-arm (abort of the live ch4) in 5.8K / 5.7K 1.53 (slr_hook); 2.46 test unchanged (as live preview off) */
+    {   const uint32_t m = og2_mode(); og2_slw = (lv && !LV_PAUSED && !ps.on && m) ? (m == 3u ? 2u : 1u) : 0u; }   /* clean ch4 re-arm (abort of the live ch4) in slr_hook:
+                                     * 5.8K / 5.7K 1.53 always, 5.7K 2.46 test outside REC only = as the 1x3 live preview (slr_hook lvfix_on). Without it the 1x3 RAW buffer is
+                                     * broken outside REC (ch4 re-armed by ML in the middle of the stream, last rows arrive after vsync) - invisible with the Canon preview,
+                                     * shown as a colour mosaic by the preview from RAM (FX946) */
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT until the next LV start */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* og2_en or the Crop mood 5.8K / 5.7K 1.53 selection */
@@ -272,11 +275,13 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
  * [C4STOP] STOPs during REC with ch4 running; [C4SES] session STOPs with ch4 running at PREPARING (passive). */
 /* export (crop_rec "Test RAM prev", read only): last clip [0] STOPs during REC, [1] RD finished (= frames with a preview), [2] RD cancelled at
  * the deadline, [3] frames without RD (latch skip + RD skipped in e11), [4] max RD us, [5] max T_c us, [6] last deadline us,
- * [7] reason of the session end during the clip (og2_rc WHY, 0 = ran to the clip end) */
+ * [7] reason of the session end during the clip (og2_rc WHY, 0 = ran to the clip end); [8] / [9] RAW liveness of the session outside REC
+ * (hash ticks / ticks with a changed frame), [10] clean ch4 aborts before the ML slurp (og2_slw), [11] og2_st. o[] has 12 entries. */
 void lvfix_og5_last(uint32_t *o)
 {
     o[0] = og2_rc[OG5_STOPS]; o[1] = og2_rc[OG5_RDD]; o[2] = og2_rc[OG5_ABORT]; o[3] = og2_rc[OG5_LSKIP] + og2_rc[OG5_E11SK];
     o[4] = og2_rc[OG5_RDMAX]; o[5] = og2_rc[OG5_TCMAX]; o[6] = og2_rc[OG5_DL]; o[7] = og2_rc[OG5_WHY];
+    o[8] = og2_hn; o[9] = og2_hchg; o[10] = og2_slwab; o[11] = og2_st;   /* session outside REC: RAW hash ticks / changed, ch4 clean aborts, state */
 }
 static void og2_rclip(void)
 {

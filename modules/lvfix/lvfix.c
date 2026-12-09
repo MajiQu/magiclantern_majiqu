@@ -221,7 +221,7 @@ static volatile uint32_t og2_pv = 0;
  * switched off (same failure type as in 1x3). og2_slw = 5.8K / 5.7K 1.53 (og2_mode, rl_task) => clean re-arm (abort the live ch4 before
  * the ML slurp) here too, also during REC (in OG no other path aborts ch4; a frame with live ch4 during the slurp is already bad, the abort
  * saves the next ones). og2_slwab = number of such aborts (BOOTFIX OG2 STOP). */
-static volatile uint32_t og2_slw = 0, og2_slwab = 0;
+static volatile uint32_t og2_slw = 0, og2_slwab = 0;   /* og2_slw: 1 = also during REC (5.8K / 5.7K 1.53), 2 = outside REC only (5.7K 2.46 test, as the 1x3 live preview) */
 extern volatile int __attribute__((weak)) crop_rt_ram_lv;   /* crop_rec REC test: 5.7K 2.46 with the preview from RAM (og2 mode 3) instead of the live preview, applied value */
 #define RT_RAM (&crop_rt_ram_lv && crop_rt_ram_lv)
 /* 5.7K 2.46 test (og2 mode 3, frame 2080 x 2400 in the 13.5 MB Canon default RAW buffer): IN-A rows 0..2*OG2_A3_YN-1 = RAW og2_r0 + 3j
@@ -3172,7 +3172,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         const uint32_t d = (uint32_t)get_us_clock() - t0; c[7] += d; if (d > c[6]) c[6] = d;
         V1_OUT(0u); return;
     }
-    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 3 : 2]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
+    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && og2_slw != 1u) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 3 : 2]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
