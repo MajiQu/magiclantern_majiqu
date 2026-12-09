@@ -4643,13 +4643,15 @@ static int crop_mood_t2set(int mode, int pi)
     return 0;
 }
 /* choice like the menu: 1 = 3x3 Frame rate (cm_frt row id), 2 = 5.8K Frame rate (0 7.4, 1 6, 2 5), 3 = 5.8K Preview (0 Full,
- * 1 Centre), 4 = 2K Preview (0 Full, 1 1:1). Returns the readback, -1 = invalid. Applies on return to Crop mood
- * (cm_change_pending => LV restart). */
+ * 1 Centre), 4 = 2K Preview (0 Full, 1 1:1), 5 = 5.7K 2.46 preview from RAM test (crop_rt_ram 0 / 1, no menu item). Returns the
+ * readback, -1 = invalid. Applies on return to Crop mood (cm_change_pending => LV restart). */
+extern volatile int crop_rt_ram;   /* key 5 (defined with the 2.46 preview from RAM test below) */
 static int crop_mood_t2opt(int key, int val)
 {
     if (RECORDING) return -1;
     if (key == 1 && (val < 0 || cm_frt[cm_fr_row(val)].id != val)) return -1;
-    if ((key == 2 && (unsigned)val >= (unsigned)CM_OGF_N) || ((key == 3 || key == 4) && (unsigned)val > 1u) || key < 1 || key > 4) return -1;
+    if ((key == 2 && (unsigned)val >= (unsigned)CM_OGF_N) || ((key == 3 || key == 4 || key == 5) && (unsigned)val > 1u) || key < 1 || key > 5) return -1;
+    if (key == 5) { crop_rt_ram = val; return crop_rt_ram; }
     cm_t2s_save();
     if (key == 1) cm_hfr = val; else if (key == 2) cm_ogfps = val; else if (key == 3) cm_ogp = val; else cm_2kp = val;
     cm_sync(); cm_mlv_set();
@@ -4994,35 +4996,10 @@ static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood lin
 #include "../mlv_lite/mlvl_diag.h"
 volatile int crop_rt_prio = 0, crop_rt_ppr = 0;
 /* crop_rt_ram = 5.7K 2.46 at 23.976 with the preview from RAM (lvfix og2 mode 3, as 5.7K 1.53) instead of the 1x3 live preview:
- * requested in the menu; crop_rt_ram_lv = applied together with crop_lv_target (the LV restart after the menu closes applies it,
+ * requested by lvtest (crop_mood_t2opt key 5); crop_rt_ram_lv = applied together with crop_lv_target (the LV restart applies it,
  * cm_change_pending), read by lvfix (lvfix_tgt13 = 0 => live preview off, og2_req = Full). Runtime, default OFF, never saved. */
-volatile int crop_rt_ram = 0, crop_rt_ram_lv = 0, crop_rt_arm = 0;
+volatile int crop_rt_ram = 0, crop_rt_ram_lv = 0;
 static int cm_ram246(void) { return crop_rt_ram && cm_mode == 1 && cm_ari() == 0 && !crop_p25_req && !cm_play_ovr; }   /* 5.7K 2.46 23.976 only */
-extern void __attribute__((weak)) lvfix_og5_last(uint32_t *o);
-extern void __attribute__((weak)) lvfix_a3_stat(uint32_t *o);   /* lvfix: preview-from-RAM counters of the last clip (see lvfix_og.inc) */
-static MENU_UPDATE_FUNC(cm_rt_ram_update)
-{
-    if (crop_rt_ram && !cm_ram246()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only in 1x3 5.7K 2.46 at 23.976.");
-    if (&lvfix_a3_stat) {   /* last preview session outside REC: ch4 at the frame end (STOP) */
-        uint32_t a[16]; lvfix_a3_stat(a);
-        if (a[0]) {
-            MENU_SET_RINFO("ok %d/%d", (int)a[1], (int)a[0]);
-            MENU_SET_HELP("Frame end: ok %d, late %d, idle %d, bad %d, rows %d-%d.", (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[14], (int)a[15]);
-        }
-    }
-    if (!&lvfix_og5_last || (crop_rt_ram && !cm_ram246())) return;
-    uint32_t o[12]; lvfix_og5_last(o);
-    if (o[0]) MENU_SET_WARNING(MENU_WARN_INFO, "Last REC: prev %d/%d, abort %d, skip %d, RD max %d us.", (int)o[1], (int)o[0], (int)o[2], (int)o[3], (int)o[4]);
-}
-static MENU_UPDATE_FUNC(cm_rt_arm_update)
-{
-    if (crop_rt_arm && !(crop_rt_ram && cm_ram246())) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Test RAM prev ON in 1x3 5.7K 2.46.");
-    if (!&lvfix_a3_stat) return;
-    uint32_t a[16]; lvfix_a3_stat(a);
-    if (!a[0]) return;
-    MENU_SET_RINFO("arm %d", (int)(a[11] + a[12]));
-    MENU_SET_HELP("Slurp %d-%dus run %d/%d, end %d/%d, arm %d+%d fail %d.", (int)a[6], (int)a[7], (int)a[8], (int)a[5], (int)a[10], (int)a[9], (int)a[11], (int)a[12], (int)a[13]);
-}
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];      /* mlv_lite: [4] frames [5] sum us [7] max us [8] frames over 41.7 ms (per clip) */
 extern volatile uint32_t __attribute__((weak)) lvfix_rtc[8];     /* lvfix: [0] PPR jobs seen [1] native 0 [2] set to 0 [3] readback bad [4] prio [5] keep */
 static MENU_UPDATE_FUNC(cm_rt_prio_update)
@@ -5098,12 +5075,6 @@ static struct menu_entry cm_menu[] =
                   { .name = "Test PPR", .priv = (int *)&crop_rt_ppr, .max = 1, .update = cm_rt_ppr_update, .icon_type = IT_BOOL,
                     .help = "TEST 1x3: preview without temporal noise reference during REC.",
                     .help2 = "Less memory traffic. Default OFF, not saved (OFF after power on)." },
-                  { .name = "Test RAM prev", .priv = (int *)&crop_rt_ram, .max = 1, .update = cm_rt_ram_update, .icon_type = IT_BOOL,
-                    .help = "TEST 5.7K 2.46: preview from RAM (as 5.7K 1.53) instead of live.",
-                    .help2 = "LV restarts when the menu closes. Default OFF, not saved." },
-                  { .name = "Test RAM arm", .priv = (int *)&crop_rt_arm, .max = 1, .update = cm_rt_arm_update, .icon_type = IT_BOOL,
-                    .help = "TEST 2.46 RAM prev: arm the RAW capture at the frame end (as 40p).",
-                    .help2 = "Takes effect at once. Default OFF, not saved." },
                   { .name = "Last REC", .update = cm_rt_last_update, .icon_type = IT_ALWAYS_ON,
                     .help = "Compression time of the last clip: average / max, slow = over 41.7 ms.",
                     .help2 = "Read only." },

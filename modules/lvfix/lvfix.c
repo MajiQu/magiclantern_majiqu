@@ -2934,85 +2934,98 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a fr
     { const uint32_t d = now - e40_tstop; if (d < lvfix_e40[13]) lvfix_e40[13] = d; if (d > lvfix_e40[14]) lvfix_e40[14] = d; }
 }
 static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML overwrites it on each of its slurps */
-/* A3 (5.7K 2.46 preview from RAM, test, outside REC): crop_rec 2.46 at 23.976 has HEAD3 = RAW end - 24 rows and B 2600 => the window
- * from the x1 STOP to the next stream is ~3.5 ms (row 16.04 us); 5.7K 1.53 (15 fps) has 5.3 ms. With the hooks of the preview from RAM
- * the ML slurp (vsync) can come after the next stream has started => ch4 misses the start of the frame, the RAW is shifted by a few
- * rows (odd = Bayer phase) => mosaic (same mechanism as 5.8K 7.4 fps and 3x3 40p REC). Passive (always, per og2 session): ch4 rows at
- * the x1 STOP (aligned = at most A3_TAIL rows missing), slurp time after STOP, ch4 completion time after STOP (ISR).
- * Lever crop_rt_arm (Test RAM arm, default OFF) = E40 outside REC: arm ch4 for the next frame right in the completion ISR of an
- * aligned capture (completion = end of the tail, < A3_WIN after STOP, the next stream starts ~2.7 ms after STOP); es_gate then skips
- * the late ML slurp. Bootstrap at the x1 STOP: a late capture is left to stand still (tail ended, address not moving 40 us),
- * then aborted and an aligned capture armed (never a running or flowing ch4). Nothing after the power switch. */
-extern volatile int __attribute__((weak)) crop_rt_arm;
-#define A3_ARM  (&crop_rt_arm && crop_rt_arm)
-#define A3_TAIL 32u     /* rows: aligned capture at the x1 STOP (1x3 REC measured: normal >= 2375 of 2400) */
-#define A3_WIN  1500u   /* us: completion of an aligned capture after the x1 STOP (tail ~24 rows x 16 us) */
-#define A3_BOOT 700u    /* us: longest bootstrap wait at the x1 STOP for the late capture to stand still */
-static volatile uint32_t a3_c[16];   /* per og2 session: [0] x1 STOPs [1] aligned [2] late (rows missing) [3] ch4 stopped at STOP [4] rows invalid
-                                      * [5] slurps [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions (ISR) [10] of them
-                                      * < A3_WIN after STOP [11] armed in the ISR [12] bootstrap armings [13] bootstrap failed [14] min / [15] max rows at STOP */
-static volatile uint32_t a3_tstop = 0, a3_ok = 0, a3_tarm = 0, a3_dst = 0, a3_lboot = 0;
+/* A3 (recon, 5.7K 2.46 at 23.976 outside REC, with the Canon preview or with the preview from RAM): crop_rec 2.46 has HEAD3 = RAW end
+ * - 24 rows and B 2600 (row 16.04 us). With the preview from RAM the picture is a flickering colour mosaic; measured per session:
+ * ch4 holds 2340..2387 of 2400 rows at the x1 STOP, the ML slurp comes 2.75..3.76 ms after the STOP with ch4 mostly still running,
+ * and no capture completes within 1.5 ms after the STOP. A clean re-arm before the slurp and a frame-end arming with a bootstrap at
+ * the STOP did not remove it. Passive timeline per x1 STOP (ring a3_r): ch4 rows at the STOP and at the slurp, and the times after
+ * the STOP of our START hook, RD start / end, the ML slurp and the ch4 completion (ISR). Read by lvtest; nothing is changed.
+ * Nothing after the power switch. */
+#define A3_TAIL 32u     /* rows: counted as aligned at the x1 STOP (1x3 REC measured: normal >= 2375 of 2400) */
+#define A3_WIN  1500u   /* us: completion right after the x1 STOP */
+#define A3_RN   64u
+typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3e_t;   /* times in us after the x1 STOP, 0xFFFF = none */
+#define A3F_RUN0  1u   /* ch4 running at the STOP */
+#define A3F_RUNSL 2u   /* ch4 running at the ML slurp */
+#define A3F_SLWAB 4u   /* SLW aborted ch4 at the slurp */
+#define A3F_OG2   8u   /* preview from RAM running */
+static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no live 1x3 preview, no player */
+static volatile uint32_t a3_c[16];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
+                                       * [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions [10] of them < A3_WIN after STOP
+                                       * [11] SLW aborts [12] completions before the slurp [13] reserved [14] min / [15] max rows at STOP */
+static volatile a3e_t a3_r[A3_RN];
+static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 static void a3_reset(void)
 {
+    const int o = cli();
     for (int k = 0; k < 16; k++) a3_c[k] = 0;
-    a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ok = 0; a3_tarm = 0; a3_lboot = 0;
+    a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
+    memset((void *)a3_r, 0, sizeof(a3_r));
+    sei(o);
 }
-static void a3_go(uint32_t now)   /* arm ch4 like ML edmac_raw_slurp (without its empty CBR); ch4 is stopped and no stream flows */
+static inline volatile a3e_t *a3_cur(uint32_t now, uint32_t *d)   /* entry of the last x1 STOP and the time since it (0 = none / older than 60 ms) */
 {
-    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_tarm = now | 1u;   /* es_gate: ch4 = our target => the ML slurp skips */
+    if (!a3_tstop || !a3_ri) return 0;
+    const uint32_t t = now - a3_tstop;
+    if (t >= 60000u) return 0;
+    *d = t;
+    return &a3_r[(a3_ri - 1u) % A3_RN];
 }
-static void a3_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a capture */
+static void a3_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a capture (count only) */
 {
     (void)ctx;
-    if (fx_pwr_ev || og2_slw != 2u || RECORDING) return;
-    const uint32_t now = (uint32_t)get_us_clock(), t = now - a3_tstop;
+    if (fx_pwr_ev || !a3_on || RECORDING) return;
+    uint32_t d = 0;
+    volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
     a3_c[9]++;
-    if (!a3_tstop || t >= A3_WIN) return;   /* not right after the STOP = skewed capture => ML slurp */
-    a3_c[10]++;
-    if (!a3_ok || !A3_ARM || !es_ok || !a3_dst || !es_w || !es_h) return;
-    if (MEM(0xC0F04400u) & 1u) return;   /* never re-arm a running ch4 */
-    a3_go(now); a3_c[11]++;
+    if (!e) return;
+    if (d < A3_WIN) a3_c[10]++;
+    if (e->tc == 0xFFFFu) { e->tc = (uint16_t)d; if (e->tsl == 0xFFFFu) a3_c[12]++; }
+    if (e->nc < 255u) e->nc++;
 }
-static inline void a3_reg_cbr(void) { if (og2_slw == 2u && !RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, a3_cbr, 0); }   /* ML overwrites it on each of its slurps */
-static inline void a3_slurp_note(void *dst)   /* es_gate (ML vsync): target + slurp time after the x1 STOP */
+static inline void a3_reg_cbr(void) { if (a3_on && !RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, a3_cbr, 0); }   /* ML overwrites it on each of its slurps (its own CBR is empty) */
+static inline void a3_mark(int k)   /* 0 = our START hook (e2_hook_in), 1 = RD start, 2 = RD end */
 {
-    if (og2_slw != 2u || RECORDING || fx_pwr_ev) return;
-    a3_dst = (uint32_t)dst;
-    if (!a3_tstop) return;
-    const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
-    if (d >= 30000u) return;
-    a3_c[5]++; if (d < a3_c[6]) a3_c[6] = d; if (d > a3_c[7]) a3_c[7] = d;
-    if (MEM(0xC0F04400u) & 1u) a3_c[8]++;
+    if (!a3_on || RECORDING || fx_pwr_ev) return;
+    uint32_t d = 0;
+    volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
+    if (!e) return;
+    volatile uint16_t *f = k == 0 ? &e->tin : k == 1 ? &e->trd : &e->trde;
+    if (*f == 0xFFFFu) *f = (uint16_t)d;
 }
-static void a3_stop(void)   /* x1 STOP outside REC with the 2.46 preview from RAM running */
+static inline void a3_slurp_note(void)   /* es_gate (ML vsync): slurp time after the x1 STOP, ch4 state */
+{
+    if (!a3_on || RECORDING || fx_pwr_ev) return;
+    uint32_t d = 0;
+    volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
+    if (!e || e->tsl != 0xFFFFu) return;
+    const uint32_t run = MEM(0xC0F04400u) & 1u, r = sw_rows();
+    e->tsl = (uint16_t)d; e->rsl = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r);
+    if (run) e->fl |= A3F_RUNSL;
+    a3_c[5]++; if (d < a3_c[6]) a3_c[6] = d; if (d > a3_c[7]) a3_c[7] = d;
+    if (run) a3_c[8]++;
+}
+static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
+{
+    if (!a3_on || RECORDING) return;
+    uint32_t d = 0;
+    volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
+    a3_c[11]++;
+    if (e) e->fl |= A3F_SLWAB;
+}
+static void a3_stop(void)   /* x1 STOP outside REC in the 2.46 mode: new timeline entry */
 {
     const uint32_t now = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height;
-    a3_tstop = now | 1u; a3_tarm = 0; a3_ok = 0; a3_c[0]++;
+    const uint32_t r = run ? sw_rows() : 0xFFFFu;
+    volatile a3e_t *e = &a3_r[a3_ri % A3_RN];
+    e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
+    e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u)); e->nc = 0;
+    a3_ri++; a3_tstop = now | 1u; a3_c[0]++;
     if (!run) { a3_c[3]++; return; }
-    const uint32_t r = sw_rows();
     if (r == 0xFFFFu || !h || r >= h) { a3_c[4]++; return; }
     if (r < a3_c[14]) a3_c[14] = r;
     if (r > a3_c[15]) a3_c[15] = r;
-    if (r + A3_TAIL >= h) { a3_c[1]++; a3_ok = 1u; return; }
-    a3_c[2]++;
-    if (!A3_ARM || !es_ok || !a3_dst || !es_w || !es_h || a3_c[0] - a3_lboot < 4u) return;   /* bootstrap at most every 4th STOP */
-    a3_lboot = a3_c[0];
-    uint32_t a0 = MEM(0xC0F04408u), tm = now, t = now;
-    while (MEM(0xC0F04400u) & 1u) {   /* wait until the late capture stands still (end of the tail) */
-        t = (uint32_t)get_us_clock();
-        const uint32_t a = MEM(0xC0F04408u);
-        if (a != a0) { a0 = a; tm = t; } else if (t - tm >= 40u) break;
-        if (t - now >= A3_BOOT) { a3_c[13]++; return; }   /* still flowing => leave it */
-    }
-    if (MEM(0xC0F04400u) & 1u) {
-        AbortEDmac(4u);
-        const uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-        if (MEM(0xC0F04400u) & 1u) { a3_c[13]++; return; }
-    }
-    a3_go((uint32_t)get_us_clock()); a3_c[12]++;
+    if (r + A3_TAIL >= h) a3_c[1]++; else a3_c[2]++;
 }
 static void e40_prep(void)   /* MLV PREPARING (task): E40 clip policy, every 3x3 39 fps clip (row id 1 = A 397 / B 1551, x1, no FIRE) */
 {
@@ -3256,7 +3269,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
-        AbortEDmac(4u); slw_ab++; lvfix_slw[RECORDING ? 5 : 4]++; ab = 1u; if (og2_slw) og2_slwab++;
+        AbortEDmac(4u); slw_ab++; lvfix_slw[RECORDING ? 5 : 4]++; ab = 1u; if (og2_slw) { og2_slwab++; a3_slw_note(); }
         uint32_t ta = (uint32_t)get_us_clock();
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         if (MEM(0xC0F04400u) & 1u) { slw_to++; ab |= 2u; }   /* abort did not take effect */
@@ -3268,7 +3281,7 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
 {
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
     es_w = (uint32_t)w; es_h = (uint32_t)h;
-    a3_slurp_note(dst);   /* A3: 2.46 preview from RAM (test) */
+    a3_slurp_note();   /* A3: 2.46 timeline (recon) */
     es2_vsn = r0_n;   /* ES2: vsync of this frame has run (mlvl_next_raw points to the next frame) */
     e40_vsn = e40_sn;   /* E40: the same for the x1 STOP */
     es720_vsn = es720_sn;   /* ES720: the same for the 720p STOP */
@@ -3718,8 +3731,8 @@ static void sw_stop_wait(uint32_t *b)
         l13 = a; l14 = c; }
     {   static uint32_t c4run = 0;   /* K4 (a): run of x1 STOPs with ch4 still running outside FIRE (in FIRE ch4 running at STOP is normal, measured 98 %) */
         if (MEM(0xC0F04400u) & 1u) {
-            if (lvfix_on || (RECORDING && e40_act) || og2_slw == 2u) c4run = 0;   /* E40: during REC ch4 running at STOP = our arming of the next frame;
-                                                                                 * 2.46 preview from RAM: 1x3 timing (HEAD3 = RAW end - 24) => running at STOP is normal, as in FIRE */
+            if (lvfix_on || (RECORDING && e40_act) || og2_slw == 2u || a3_on) c4run = 0;   /* E40: during REC ch4 running at STOP = our arming of the next frame;
+                                                                                 * 2.46 23.976 without the live 1x3 preview: 1x3 timing (HEAD3 = RAW end - 24) => running at STOP is normal, as in FIRE */
             else {
                 if (++c4run == 40u) lvfix_k4[11]++;
                 if (c4run >= K4_N && lv_dispsize == 1 && !ps.on && !RECORDING && !fx_pwr_ev) { k4_stop(0); if (!(MEM(0xC0F04400u) & 1u)) c4run = 0; }
@@ -3733,7 +3746,7 @@ static void sw_stop_wait(uint32_t *b)
     if (e2_state == 2u) e2_rollback();
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
     if (og2_on && !fx_pwr_ev) og2_nstop();
-    if (og2_on && og2_slw == 2u && !RECORDING && !fx_pwr_ev) a3_stop();   /* A3: after the HW path rollback (the bootstrap may wait up to A3_BOOT) */   /* STOP period (also outside REC); during REC the RD reservation -> compression or next frame without a1 (lvfix_og.inc) */
+    if (a3_on && !RECORDING && !fx_pwr_ev) a3_stop();   /* A3 timeline (recon) */   /* STOP period (also outside REC); during REC the RD reservation -> compression or next frame without a1 (lvfix_og.inc) */
     /* Wait for RAW + abort ONLY during REC. Running the wait/abort on every frame also outside REC caused preview lag after REC
      * and after reinit; the preview does not need RAW => outside REC the STOP list behaves as in FIRE. */
     if (!RECORDING) { rs_was = 0; return; }
@@ -8124,7 +8137,7 @@ static void o4_cbr(void)   /* from e2_rd_done: R2 end of block A => block B time
     else if (o4_barm == 3u || o4_barm == 4u) { o4_c4note(1u); if (o4_barm == 4u) o4_nA++; else o4_nBd++; o4_barm = 0u;
         if (o4_hon) { if (o4_hash(o4_rawb) != o4_h0) o4_rch[o4_hsrc & 1u]++; else o4_rsm[o4_hsrc & 1u]++; } }   /* did the RD source change during the read? Only when a fingerprint was taken at start */
 }
-static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n++;
+static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n++; a3_mark(2);
     r5_rdrun = 0;
     if (og2_rec) og2_rddone();   /* during REC stop 08060/37270 immediately, then compression (lvfix_og.inc) */
     if (r5_keep && RECORDING && !fx_pwr_ev) { *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u; r5_xoffn++; }   /* = W() from e2_rollback (hw_w, MMIO) */   /* DSUNPACK + crossbar stop right after RD (not only in STOP): otherwise part of the compression stream (read conn 1) leaks into our path (measured) */
@@ -8425,7 +8438,7 @@ static void e11_go(uint32_t now, int run13)   /* RD start */
     if (a0_fb) { if (a0_fb != 9u) { W(0xC0F08BB8u, 0u); W(0xC0F08BB8u, 1u); } W(0xC0F08070u, 1u); }   /* A0 B: EEKO start order: 08BB8 0->1, UNPACK24 before RD (a0_fb 9: 08BB8 already before IN-B) */
     else { W(0xC0F37270u, 1); W(0xC0F08060u, 1); }
     e2_t0 = (uint32_t)get_us_clock();
-    StartEDmac(E18_CH, 2);
+    StartEDmac(E18_CH, 2); a3_mark(1);
     if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* series (SV_NO_CH4AB): count only; during REC ch4 = recording => never abort */
     CZ9_EV(rd);
     if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2, 0); } }   /* e38: the only timer; a1_fast without e38 */
@@ -8433,7 +8446,7 @@ static void e11_go(uint32_t now, int run13)   /* RD start */
 }
 static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0F42000=1 (after the Canon enables); body, wrapper e2_hook below */
 {
-    e2_kick++;
+    e2_kick++; a3_mark(0);
     if (e2_arm != 3u) return;
     e2_arm = 2;
     uint32_t src = MEM(0x25F1Cu + 0x34u);

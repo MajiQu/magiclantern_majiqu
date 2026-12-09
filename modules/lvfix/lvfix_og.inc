@@ -109,7 +109,6 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not na
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0; cap_have = 0;
     e7_idx = -1; e38_cont = 0; e38_on = 0;
     e39_buf = src;
-    a3_reset();
     og2_rdbad = 0; og2_rdab0 = e2_rdab; og2_hn = 0; og2_hchg = 0; og2_c4s = 0; og2_c4k = 0; og2_pvs = 0;
     og2_h0 = cz0_hash(0x40000000u | ((uint32_t)src & 0x1FFFFFFFu), (uint32_t)raw_info.pitch * (uint32_t)raw_info.height);
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
@@ -178,9 +177,11 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
     if (fx_pwr_ev) return;   /* nothing after the power switch */
     if (!lv || LV_PAUSED || lv_dispsize != 1) og2_lvg++;   /* LV stopped / zoom => fast start after the menu does not apply */
     {   const uint32_t m = og2_mode(); og2_slw = (lv && !LV_PAUSED && !ps.on && m) ? (m == 3u ? 2u : 1u) : 0u; }   /* clean ch4 re-arm (abort of the live ch4) in slr_hook:
-                                     * 5.8K / 5.7K 1.53 always, 5.7K 2.46 test outside REC only = as the 1x3 live preview (slr_hook lvfix_on). Without it the 1x3 RAW buffer is
-                                     * broken outside REC (ch4 re-armed by ML in the middle of the stream, last rows arrive after vsync) - invisible with the Canon preview,
-                                     * shown as a colour mosaic by the preview from RAM (FX946) */
+                                     * 5.8K / 5.7K 1.53 always, 5.7K 2.46 test outside REC only = as the 1x3 live preview (slr_hook lvfix_on); in 2.46 it does not remove
+                                     * the mosaic of the preview from RAM (see A3 in lvfix.c) */
+    {   const int cpi = &crop_preset_index ? crop_preset_index : -1;   /* A3 timeline: 2.46 23.976 with the Canon preview or with the preview from RAM */
+        a3_on = (cpi == 1 && lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && !lvfix_on && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
+                 && raw_info.width == 2080 && raw_info.height == 2400 && raw_info.pitch == 3640) ? 1u : 0u; }
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT until the next LV start */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* og2_en or the Crop mood 5.8K / 5.7K 1.53 selection */
@@ -284,7 +285,21 @@ void lvfix_og5_last(uint32_t *o)
     o[4] = og2_rc[OG5_RDMAX]; o[5] = og2_rc[OG5_TCMAX]; o[6] = og2_rc[OG5_DL]; o[7] = og2_rc[OG5_WHY];
     o[8] = og2_hn; o[9] = og2_hchg; o[10] = og2_slwab; o[11] = og2_st;   /* session outside REC: RAW hash ticks / changed, ch4 clean aborts, state */
 }
-void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 16; k++) o[k] = a3_c[k]; }   /* crop_rec Test RAM prev / arm: A3 counters of the last og2 session (16 entries) */
+/* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 16 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
+ * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
+void lvfix_a3_reset(void) { a3_reset(); }
+void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 16; k++) o[k] = a3_c[k]; }
+uint32_t lvfix_a3_ring(uint16_t *o)
+{
+    const int s = cli();
+    for (uint32_t k = 0; k < A3_RN; k++) {
+        const volatile a3e_t *e = &a3_r[k]; uint16_t *q = o + 8u * k;
+        q[0] = e->r0; q[1] = e->rsl; q[2] = e->tin; q[3] = e->trd; q[4] = e->trde; q[5] = e->tsl; q[6] = e->tc; q[7] = (uint16_t)(e->fl | (e->nc << 8));
+    }
+    const uint32_t n = a3_ri;
+    sei(s);
+    return n;
+}
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;
