@@ -1155,6 +1155,7 @@ static const tstep_t t2p_c8[] = {
 #define T2P_ZBK 30   /* ZBK1: cast 30 zkracene ABAB S2 + S3 (T2P30.TXT) */
 #define T2P_IS_ZBS(P) ((P) == T2P_ZB0 || (P) == T2P_ZBS || (P) == T2P_ZBK)
 #define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
+#define T2P_RA 38     /* RA5: cast 38 „RAM 2.46“ (T2P38.TXT) — index v T2P; prehravac nepotrebuje (FX949 [M]: LV fix OFF => „1x3 LV fix is OFF“ 3x 45 s => PRERUSENO) */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
 #define T2P_X0H 27   /* K-H1x: cast 27 „X0 na HDMI“ (T2P27.TXT) — index v T2P */
 #define T2P_HDF 32   /* HDF (02.12.): cast 32 „HDMI full“ (T2P32.TXT) — index v T2P */
@@ -1196,7 +1197,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA4: nahled Canon / z RAM ABAB, casova osa ch4 + slurp + RD, ~3 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA5: nahled Canon / z RAM ABAB, jen LV bez prehravace, casova osa ch4 + slurp + RD, ~3 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1567,7 +1568,7 @@ extern int kryt_keylock(void) __attribute__((weak));   /* lvfix: kryt aktivni, p
  * ostatni casti beze zmeny = s.idle (prehravac by sel spustit). why = duvod, kdyz ne. */
 static int t2_idle(const struct lvplay_tstat *s, const char **why)
 {
-    if (!(sc == 2 && t2_run == T2P_V720)) { *why = s->why; return s->idle; }
+    if (!(sc == 2 && (t2_run == T2P_V720 || t2_run == T2P_RA))) { *why = s->why; return s->idle; }   /* HFR / RA5: jen LV, bez prehravace */
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : gui_menu_shown() ? "menu open" :
                     lv_dispsize != 1 ? "zoom x5/x10" : (s->on || s->req || s->switching) ? "player busy" : (&kryt_keylock && kryt_keylock()) ? "lvfix cover" : 0;
     *why = w ? w : "";
@@ -3519,7 +3520,7 @@ static void act_run(uint32_t now)
         t0_log("   A3SUM STOP %d: ok %d, mene radku %d, ch4 stoji %d, neplatne %d, radky %d-%d | slurp %d: %d-%d us, ch4 bezi %d, SLW abort %d | dokonceni %d, do 1,5 ms %d, pred slurpem %d\n",
                (int)s[0], (int)s[1], (int)s[2], (int)s[3], (int)s[4], (int)s[14], (int)s[15], (int)s[5], (int)s[6], (int)s[7], (int)s[8], (int)s[11], (int)s[9], (int)s[10], (int)s[12]);
         const uint32_t n = lvfix_a3_ring(a3_rg), m = n < 64u ? n : 64u;
-        t0_log("   A3 legenda: r0 radky ch4 pri STOP (-1 = stoji) | in nas START hak, rd RD start-konec | sl slurp ML, r radky pri nem | c 1. dokonceni ch4, n pocet | fl 1 bezi STOP, 2 bezi slurp, 4 SLW abort, 8 RAM; casy us po STOP, -1 = nebylo\n");
+        t0_log("   A3 legenda: r0 radky ch4 pri STOP (-1 = stoji) | in nas START hak, rd RD start-konec | sl slurp ML, r radky pri nem | c 1. dokonceni ch4, n pocet | fl 1 bezi STOP, 2 bezi slurp, 4 SLW abort, 8 RAM, 16 FIRE; casy us po STOP, -1 = nebylo\n");
         for (uint32_t j = n - m; j < n; j++) {
             const uint16_t *q = &a3_rg[(j % 64u) * 8u];
             t0_log("   A3 %d: r0 %d | in %d rd %d-%d | sl %d r %d | c %d n %d | fl %d\n", (int)j, A3V(q[0]), A3V(q[2]), A3V(q[3]), A3V(q[4]), A3V(q[5]), A3V(q[1]), A3V(q[6]), (int)(q[7] >> 8), (int)(q[7] & 0xFFu));
@@ -4141,7 +4142,7 @@ static void t0_tick(uint32_t now)
     case ST_IDLE_WAIT: {   /* prehravac pripraven IDLE_MS v kuse, pak akce (HFR1: cast HFR = LV bez prehravace, t2_idle) */
         const char *why; const int rdy = t2_idle(&s, &why);
         if (!rdy) { idle_since = 0;
-            if (now - st_t > IDLE_TO) { t0_log("   %s neni pripraven %d s: %s\n", sc == 2 && t2_run == T2P_V720 ? "LV (HFR, bez prehravace)" : "prehravac", (int)(IDLE_TO / 1000u), why); step_bad |= F_END; step_finish(0);
+            if (now - st_t > IDLE_TO) { t0_log("   %s neni pripraven %d s: %s\n", sc == 2 && t2_run == T2P_V720 ? "LV (HFR, bez prehravace)" : sc == 2 && t2_run == T2P_RA ? "LV (2.46, bez prehravace)" : "prehravac", (int)(IDLE_TO / 1000u), why); step_bad |= F_END; step_finish(0);
                 if (!idle_to_n++) idle_to_first = step_no();
                 if (idle_to_n >= IDLE_TO_MAX) {   /* T2D1: krok ceka na pripraveny prehravac PRED svou akci (i A_MODE) ⇒ stav, ktery se sam nezmeni, by shodil vsechny dalsi kroky (T2 All FX728: 109× za sebou) */
                     static char ab[80]; snprintf(ab, sizeof(ab), "LV not ready %d steps - T2 from step %d", idle_to_n, idle_to_first); t0_abort(ab, now); return; }
@@ -4361,7 +4362,8 @@ static void t0_tick(uint32_t now)
         if (busy) { if (now - st_t > MODE_TO) { step_bad |= F_MODE; t0_log("   prepnuti rezimu nedobehlo do %d s\n", (int)(MODE_TO / 1000u)); act_next(now); } return; }
         t0_log("   REZIM %s: navrat %d (%s), FIRE %s, %d ms, 6804 %x, lv %d | PowerSave OFF crop_rec %d (PSFIX: 1x3 pravidlo Canonu, jinde B - 5; INFO)\n", mode_name(cur_act()->c), r, r == 1 ? "prepnuto" : r == 0 ? "nebylo treba" : r == -2 ? "1x3 nezdravy" : "NELZE",
                hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (int)ms, (unsigned)shamem_read(0xC0F06804u), lv ? 1 : 0, &crop_ps_off ? crop_ps_off : -9);
-        if (r < 0) step_bad |= F_MODE;
+        if (r == -2 && sc == 2 && t2_run == T2P_RA) t0_log("   RA5: FIRE nezdravy = ocekavano (2.46 s LV fix OFF / s nahledem z RAM FIRE nebezi) ⇒ INFO, ne CHYBA\n");
+        else if (r < 0) step_bad |= F_MODE;
         if (&crop_zb[0]) t0_log("   ZB1 zoom bounce crop_rec: celkem %d (timeoutu %d) | posledni: x5 ack %d za %d ms, x1 ack %d za %d ms\n",
                                 (int)crop_zb[0], (int)crop_zb[5], (int)crop_zb[1], (int)crop_zb[2], (int)crop_zb[3], (int)crop_zb[4]);   /* ZB1 (FX708, krok 168 FX707) */
         if (cur_act()->c == W_CFG) {   /* MX2: rezim z voleb Crop mood — bezi to, co je zvolene? (cm_change_pending po restartu LV a vstupu do x5) */

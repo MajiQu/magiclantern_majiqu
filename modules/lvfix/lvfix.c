@@ -2949,6 +2949,7 @@ typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3
 #define A3F_RUNSL 2u   /* ch4 running at the ML slurp */
 #define A3F_SLWAB 4u   /* SLW aborted ch4 at the slurp */
 #define A3F_OG2   8u   /* preview from RAM running */
+#define A3F_FIRE 16u   /* 1x3 live preview (FIRE) running */
 static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no live 1x3 preview, no player */
 static volatile uint32_t a3_c[16];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
                                        * [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions [10] of them < A3_WIN after STOP
@@ -3019,7 +3020,7 @@ static void a3_stop(void)   /* x1 STOP outside REC in the 2.46 mode: new timelin
     const uint32_t r = run ? sw_rows() : 0xFFFFu;
     volatile a3e_t *e = &a3_r[a3_ri % A3_RN];
     e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
-    e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u)); e->nc = 0;
+    e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u)); e->nc = 0;
     a3_ri++; a3_tstop = now | 1u; a3_c[0]++;
     if (!run) { a3_c[3]++; return; }
     if (r == 0xFFFFu || !h || r >= h) { a3_c[4]++; return; }

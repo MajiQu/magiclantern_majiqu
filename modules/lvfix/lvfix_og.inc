@@ -179,8 +179,8 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
     {   const uint32_t m = og2_mode(); og2_slw = (lv && !LV_PAUSED && !ps.on && m) ? (m == 3u ? 2u : 1u) : 0u; }   /* clean ch4 re-arm (abort of the live ch4) in slr_hook:
                                      * 5.8K / 5.7K 1.53 always, 5.7K 2.46 test outside REC only = as the 1x3 live preview (slr_hook lvfix_on); in 2.46 it does not remove
                                      * the mosaic of the preview from RAM (see A3 in lvfix.c) */
-    {   const int cpi = &crop_preset_index ? crop_preset_index : -1;   /* A3 timeline: 2.46 23.976 with the Canon preview or with the preview from RAM */
-        a3_on = (cpi == 1 && lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && !lvfix_on && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
+    {   const int cpi = &crop_preset_index ? crop_preset_index : -1;   /* A3 timeline: 2.46 23.976 with the Canon preview, the 1x3 live preview or the preview from RAM */
+        a3_on = (cpi == 1 && lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
                  && raw_info.width == 2080 && raw_info.height == 2400 && raw_info.pitch == 3640) ? 1u : 0u; }
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT until the next LV start */
