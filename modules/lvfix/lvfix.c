@@ -266,6 +266,7 @@ static volatile uint32_t og2_tst = 0, og2_per = 0, og2_dl = 0, og2_dlgen = 0, og
 enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
        OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };   /* og2_rc[] -- described at og2_rclip (lvfix_og.inc) */
 static volatile uint32_t og2_rc[OG5_N];
+static volatile uint32_t og5_skdl = 0;   /* clip: frames without an RD reservation (lvfix_og5sk; og2_rc is shared with lvdbg, fixed size) */
 static volatile uint32_t og5_htc[16], og5_hts[16];   /* clip (og2_rclip): T_c of finished compressions in 1 ms bins from 18 ms (0 = below 19, 15 = from 33);
                                                       * compression start after the STOP of its frame in 1 ms bins (0 = below 1 ms, 15 = from 15 ms) */
 static int og2_ttl_wait(void);
@@ -2983,6 +2984,7 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3_arm = 1;   /*
  * done), a capture still running at the STOP goes through c4_stop_abort (counted as a torn record), es_gate skips the ML slurp;
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5sk = 0;   /* lever (lvtest): 2.46 during REC no RD reservation when the deadline is before OG5_RDNEED */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
