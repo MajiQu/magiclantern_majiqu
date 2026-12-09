@@ -4993,6 +4993,21 @@ static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood lin
  * Both act only in the 1x3 preview during REC. "Last REC" shows clip statistics mlv_lite keeps anyway (RAM reads only, no card writes). */
 #include "../mlv_lite/mlvl_diag.h"
 volatile int crop_rt_prio = 0, crop_rt_ppr = 0;
+/* crop_rt_ram = 5.7K 2.46 at 23.976 with the preview from RAM (lvfix og2 mode 3, as 5.7K 1.53) instead of the 1x3 live preview:
+ * requested in the menu; crop_rt_ram_lv = applied together with crop_lv_target (the LV restart after the menu closes applies it,
+ * cm_change_pending), read by lvfix (lvfix_tgt13 = 0 => live preview off, og2_req = Full). Runtime, default OFF, never saved. */
+volatile int crop_rt_ram = 0, crop_rt_ram_lv = 0;
+static int cm_ram246(void) { return crop_rt_ram && cm_mode == 1 && cm_ari() == 0 && !crop_p25_req && !cm_play_ovr; }   /* 5.7K 2.46 23.976 only */
+extern void __attribute__((weak)) lvfix_og5_last(uint32_t *o);   /* lvfix: preview-from-RAM counters of the last clip (see lvfix_og.inc) */
+static MENU_UPDATE_FUNC(cm_rt_ram_update)
+{
+    if (crop_rt_ram && !cm_ram246()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only in 1x3 5.7K 2.46 at 23.976.");
+    if (!&lvfix_og5_last) return;
+    uint32_t o[8]; lvfix_og5_last(o);
+    if (!o[0]) return;
+    MENU_SET_RINFO("%d/%d", (int)o[1], (int)o[0]);   /* last clip: frames with a preview / all frames */
+    MENU_SET_HELP("Last: abort %d, skip %d, RD max %d, limit %d us, end %x.", (int)o[2], (int)o[3], (int)o[4], (int)o[6], (unsigned)o[7]);
+}
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];      /* mlv_lite: [4] frames [5] sum us [7] max us [8] frames over 41.7 ms (per clip) */
 extern volatile uint32_t __attribute__((weak)) lvfix_rtc[8];     /* lvfix: [0] PPR jobs seen [1] native 0 [2] set to 0 [3] readback bad [4] prio [5] keep */
 static MENU_UPDATE_FUNC(cm_rt_prio_update)
@@ -5068,6 +5083,9 @@ static struct menu_entry cm_menu[] =
                   { .name = "Test PPR", .priv = (int *)&crop_rt_ppr, .max = 1, .update = cm_rt_ppr_update, .icon_type = IT_BOOL,
                     .help = "TEST 1x3: preview without temporal noise reference during REC.",
                     .help2 = "Less memory traffic. Default OFF, not saved (OFF after power on)." },
+                  { .name = "Test RAM prev", .priv = (int *)&crop_rt_ram, .max = 1, .update = cm_rt_ram_update, .icon_type = IT_BOOL,
+                    .help = "TEST 5.7K 2.46: preview from RAM (as 5.7K 1.53) instead of live.",
+                    .help2 = "LV restarts when the menu closes. Default OFF, not saved." },
                   { .name = "Last REC", .update = cm_rt_last_update, .icon_type = IT_ALWAYS_ON,
                     .help = "Compression time of the last clip: average / max, slow = over 41.7 ms.",
                     .help2 = "Read only." },
@@ -5204,6 +5222,7 @@ static int cm_change_pending(void)
         || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* + readout variant CENTER_Z */
         || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
         || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d()))   /* 5.8K Frame rate 7.4 / 6 / 5 = timer B (+ HEAD3 at 7.4) => restart */
+        || (active == CROP_PRESET_1x3 && cm_ram246() != crop_rt_ram_lv)   /* REC test preview from RAM (5.7K 2.46) on / off */
         || (cm_c169_lv >= 0 && crop_mood_c169() != cm_c169_lv)   /* player gallery / 3:2 clip (cm_play_ovr) and back; crop_rec state only, not lvfix success (no restart loop) */
         || (cm_mode == 2 && !cm_hfrm() && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* 3x3 HFR has no 3:2 / 16:9 (height and ratio = row, cm_33h / cm_c169_row) => p33 left from 3x3 is no change */   /* 3:2 <-> 16:9 => zoom bounce => EEKO takes over the lvfix preview crop (cmd2 at init) */   /* 25 <-> 40 fps: same preset, other timers => restart */   /* + 3.5K Centre <-> Fast */   /* + recording crop (3K -> 2.5K = same register set) */
 }
@@ -5610,7 +5629,7 @@ static void cm_lv_apply_menu(void)
     cm_a1_off();   /* a1 off before the zoom bounce */
     if (!cm_quiet) cm_ov_start(1);                 /* + key lock (cm_ov_on) */
     else canon_gui_disable_front_buffer(0);
-    crop_lv_target = crop_preset_index;            /* lvfix switches now (50 ms tick), under the overlay */
+    crop_lv_target = crop_preset_index; crop_rt_ram_lv = cm_ram246();            /* lvfix switches now (50 ms tick), under the overlay */
     if (&lvfix_ctl_n && crop_preset_index != 1) {   /* handshake with the lvfix ctl_task instead of 300 ms (non-1x3 target only) */
         const uint32_t n0 = lvfix_ctl_n, th = (uint32_t)get_ms_clock();
         msleep(40);
@@ -5822,7 +5841,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
     cm_play_g13 = g13;   /* before cm_sync (ratios) */
     cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* T2 row only with the 3x3 override 0x1000 */
     cm_sync(); cm_t2_mlv(cm_play_cfg);
-    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; cm_p5_hold = 0; return 0; }
+    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; crop_rt_ram_lv = cm_ram246(); cm_p5_hold = 0; return 0; }
     cm_ov_title = "MLV player"; cm_quiet = quiet;
     cm_lv_apply_menu();
     cm_p5_hold = 0;   /* restart done (crop_lv_target switched) => polling may enter x5 */
@@ -5845,7 +5864,7 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
      * is not enough: clrscr in PauseLiveView and ML redraws erase it; a display that is off has nothing to redraw. */
     cm_a1_off();                                   /* a1 off before Pause/Resume */
     if (!cm_hb_nd) display_off();
-    crop_lv_target = crop_preset_index;            /* lvfix switches only NOW, behind the blanked display */
+    crop_lv_target = crop_preset_index; crop_rt_ram_lv = cm_ram246();            /* lvfix switches only NOW, behind the blanked display */
     msleep(300);                                   /* the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; if (!cm_hb_nd) display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
@@ -5953,7 +5972,7 @@ int crop_qm_set(int i)
     cm_mode = m;
     if (m == 2) cm_33fam(0);                       /* RATE 3x3 rows = family "3x3" (the HFR choice stays in crop.cm_hfr_x) */
     cm_pset(p < 0 ? cm_np0() : p);                 /* cm_sync + cm_mlv_set; crop_preset_index = target => lvfix prepares 1x3 in live LV */
-    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }   /* only mlv_lite options (no readout / register set change), like closing the menu without a restart */
+    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; crop_rt_ram_lv = cm_ram246(); return 0; }   /* only mlv_lite options (no readout / register set change), like closing the menu without a restart */
     cm_ov_start(1);                                /* "Applying" + key lock (REC, half-shutter ...) from now on */
     if (crop_preset_index == 1 && crop_lv_target != 1)   /* 1x3 target from another mode => prepare the 1x3 fix in live native LV (player 1200 ms, crop_x5_cm 1300 ms) */
         for (int t = 0; t < 1300; t += 50) {
@@ -6135,7 +6154,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     cm_hb_tick();         /* HB1: Canon 720p HFR after power-on => LV restart until the HP1 preview runs */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* the menu did not close */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu closed (and the exit handled) */
-    if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* after cm_lv_apply; do not switch lvfix during REC */
+    if (!lv || (!gui_menu_shown() && !RECORDING)) { crop_lv_target = crop_preset_index; crop_rt_ram_lv = cm_ram246(); }   /* after cm_lv_apply; do not switch lvfix during REC */
     cm_raw_find();    /* mlv_lite options are written on selection */
     if (cm_legacy && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())   /* belongs to the old Bitdepth menu (Crop mood OFF = native, bit depth 0 without resetting the user's choice) */
     {
@@ -6622,7 +6641,7 @@ static unsigned int crop_rec_init()
 {
     cm_sync();   /* effective values from the config BEFORE the hooks */
     cm_x5_commit();   /* output unverified at init => 0 (x5 set applied by polling once verified); a boot into 3.3K Full still gets the set at the 1st x5 init (lvfix te2 tick prepares x5t_w from the request) */
-    crop_lv_target = crop_preset_index;   /* LV target mode for lvfix */
+    crop_lv_target = crop_preset_index; crop_rt_ram_lv = cm_ram246();   /* LV target mode for lvfix */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();   /* geometry the LV was started with (restart detection) */
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");

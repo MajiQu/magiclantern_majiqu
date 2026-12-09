@@ -207,7 +207,7 @@ static volatile int32_t x5a1_r0 = 0;
 static const int og2_en = 0;   /* fixed: 0 = Auto by Crop mood */
 static const int32_t og2_r0 = -23;   /* Bayer phase, see og2_r0 above */
 static const int32_t og2_c0 = -518;
-static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (tiles 8 of 24 px), 2 = anamorphic full-res (full lines, step 3) */
+static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (tiles 8 of 24 px), 2 = anamorphic full-res (full lines, step 3), 3 = 5.7K 2.46 test (step 3 + black tail) */
 /* Preview request = og2_en (1 Full, 2 Centre, 3 OFF = force off), otherwise (0 Auto) the Crop mood choice 5.8K / 5.7K 1.53
  * (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood does not want the preview -- incl. old Presets 12/13).
  * og2_pv = request CAPTURED at session start (og2_begin) -- the RD hook reads it every frame, a menu change applies from the next session
@@ -222,7 +222,13 @@ static volatile uint32_t og2_pv = 0;
  * the ML slurp) here too, also during REC (in OG no other path aborts ch4; a frame with live ch4 during the slurp is already bad, the abort
  * saves the next ones). og2_slwab = number of such aborts (BOOTFIX OG2 STOP). */
 static volatile uint32_t og2_slw = 0, og2_slwab = 0;
-static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
+extern volatile int __attribute__((weak)) crop_rt_ram_lv;   /* crop_rec REC test: 5.7K 2.46 with the preview from RAM (og2 mode 3) instead of the live preview, applied value */
+#define RT_RAM (&crop_rt_ram_lv && crop_rt_ram_lv)
+/* 5.7K 2.46 test (og2 mode 3, frame 2080 x 2400 in the 13.5 MB Canon default RAW buffer): IN-A rows 0..2*OG2_A3_YN-1 = RAW og2_r0 + 3j
+ * (RAW -23..2422 = whole frame), the remaining 534 rows read RAW 2425..2958 contiguously (black tail) => last row OG2_A3_LAST, 10.8 MB. */
+#define OG2_A3_YN   408u
+#define OG2_A3_LAST 2958u
+static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (RT_RAM && !lvfix_ext) ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }   /* 5.7K 2.46 test: Full, LCD only */
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
 /* === HDOG: preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 ===
@@ -439,6 +445,7 @@ static inline int lvfix_tgt13(void)   /* active only for 1x3; target = applied m
     /* The FIRE set is for 1080p only. crop_rec applies 1x3 also in Canon 720p (is_supported_mode: 1080p || 720p)
      * => preset 1x3 + video 1280x720 + lvfix => LV freezes at every start (battery pull only). Outside 1080p video lvfix does NOTHING. */
     if (video_mode_resolution != 0) return 0;   /* load+cmp only: tgt13 is inlined in the REC hooks (rov/engio) */
+    if (RT_RAM) return 0;   /* REC test 5.7K 2.46 preview from RAM: native set (= target change), applied with the LV restart */
     if (!&crop_preset_index) return 1;
     if (crop_preset_index == 1) return 1;
     return &crop_lv_target && crop_lv_target == 1;
@@ -8435,6 +8442,11 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             else if (og2_k == 1u) {   /* 259 tiles of 14 B with a 28 B skip + last 14 B = 3640 B (2080 px) per row; next by 3 RAW rows: off3 = 3*10388 - (259*42 + 14) = 20 272 */
                 inf.xa = 14u; inf.xn = 259u; inf.off2a = 28u; inf.off2b = 28u; inf.xb = 14u; inf.ya = 0u; inf.yb = 0u;
                 inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; inf.off3 = 3u * p - (259u * 42u + 14u);
+            } else if (og2_k == 3u) {   /* 5.7K 2.46 (OG2_A3_YN, lvfix_og.inc): yn iterations of row a + off2a 2p, row b + off3 2p = image rows step 3, then the final
+                                     * block 2 x (yb + 1) contiguous rows of the black tail (off1a = off1b = off2b = 0) => last RAW row OG2_A3_LAST, inside the 13.5 MB
+                                     * Canon default RAW buffer (a plain step 3 over H + 62 rows would read up to row 4024 = 14.65 MB) */
+                inf.xa = p; inf.xb = p; inf.xn = 1u; inf.ya = 0u; inf.yn = OG2_A3_YN; inf.yb = rows / 2u - OG2_A3_YN - 1u;
+                inf.off1a = 0u; inf.off1b = 0u; inf.off2a = 2u * p; inf.off2b = 0u; inf.off3 = 2u * p;
             } else inf.off1b = 2u * p;   /* full rows of 3640 B, step 3 (same shape as the 1x3 clip) */
         } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* outside RAM => 1 empty frame + normal cleanup */
     }
