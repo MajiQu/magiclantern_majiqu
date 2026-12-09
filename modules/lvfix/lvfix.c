@@ -237,7 +237,7 @@ extern volatile int __attribute__((weak)) crop_rt_ram_lv;   /* crop_rec REC test
 #define OG2_A3_R0   61u     /* 1st image RAW row (= top edge on the LCD today) */
 #define OG2_A3_Z    2401u   /* black top band: RAW Z + 3j, j < T (black tail >= 2400) */
 #define OG2_A3_LAST 3262u   /* = R0 + 3 * (1350 - T - 1); 11.88 MB < 13.52 MB Canon default RAW buffer (both shapes read <= this) */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_og2c = 0;   /* lever (lvtest): 1 = centred RD shape */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og2c = 1;   /* lever (lvtest): 1 = centred RD shape (default 1: measured centred 46..192 of 240, RD time unchanged, 0 lost frames) */
 static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail3 filled RAW 2400..OG2_A3_LAST with black in this session */
 static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
@@ -266,6 +266,8 @@ static volatile uint32_t og2_tst = 0, og2_per = 0, og2_dl = 0, og2_dlgen = 0, og
 enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
        OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };   /* og2_rc[] -- described at og2_rclip (lvfix_og.inc) */
 static volatile uint32_t og2_rc[OG5_N];
+static volatile uint32_t og5_htc[16], og5_hts[16];   /* clip (og2_rclip): T_c of finished compressions in 1 ms bins from 18 ms (0 = below 19, 15 = from 33);
+                                                      * compression start after the STOP of its frame in 1 ms bins (0 = below 1 ms, 15 = from 15 ms) */
 static int og2_ttl_wait(void);
 static int og2_boot_hold(void);   /* boot screen holds until the preview from RAM (5.8K) has an image (lvfix_og.inc) */
 static int og2_kryt(void);   /* cover: 0 = no preview from RAM, 1 = it will come and the 1st frame is not there yet, 2 = 1st frame done / FAULT (lvfix_og.inc) */
@@ -2981,12 +2983,12 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3_arm = 1;   /*
  * done), a capture still running at the STOP goes through c4_stop_abort (counted as a torn record), es_gate skips the ML slurp;
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 0;
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
                                        * [3] running capture finished within the wait [4] abort did not take [5] no vsync since the last STOP [6] nd 0 / no ML slurp yet
                                        * [7] 0 B ch4 at the STOP (normal logic) [8] max us of the arming [9] STOPs during REC (all) [10] ch4 running at a REC STOP [11] reserved */
-static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;   /* lvtest REC mode: timeline of REC frames only, frozen after the clip until the next reset */
+static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;   /* lvtest REC mode: timeline of the first A3_RN REC frames only, frozen until the next reset */
 static volatile a3e_t a3_dummy;   /* entry for arming while the ring is not written */
 static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs);   /* defined before sw_stop_wait (needs c4_stop_abort) */
 static volatile uint32_t a3_dst = 0;  /* target of the last ML slurp in this mode (es_gate); 0 = not known (og2_tick clears it outside the mode) */
@@ -3084,7 +3086,8 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t now = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
     const uint32_t r = run ? sw_rows() : 0xFFFFu;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
-    if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; } else if (a3_reconly && a3_sawrec) a3_hold = 1u;
+    if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
+    else if (a3_reconly && a3_sawrec) a3_hold = 1u;
     volatile a3e_t *e = &a3_dummy;
     if (!a3_hold && (!a3_reconly || rec)) {
         if (a3_ri && a3_tstop && now - a3_tstop < 60000u) {   /* A3H: the previous frame (its capture is judged at this STOP) */

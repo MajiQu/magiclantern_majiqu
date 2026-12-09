@@ -913,15 +913,15 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * 2.46 23.976 uz bezi a 1x3 LV fix OFF (jinak STOP); bez restartu LV, zadne A_MODE. ~5 min, 4 klipy po 5 s. */
 #define T2_RA_C(NM, V) { NM ": LV 4 s", { { A_A3, 7 + (V) }, { A_LVMEAS, 4 } } }, { NM ": A3 10 s", { { A_A3, 0 }, { A_LVMEAS, 10 }, { A_A3, 1 } } }
 #define T2_RA_R(NM, V) { NM ": REC 5 s", { { A_A3, 9 + (V) }, { A_A3, 11 }, { A_REC, 5 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 6 s", { { A_CHECK, 0 }, { A_LVMEAS, 6 } } }
+/* RA9 (09.12.2026 vecer): FX953 [M] za REC relace nahledu konci po 10-15 snimcich (ochrana 7.4 fps og2_c4k platila i pro 2.46) => FX954 ochrana jen 5.8K;
+ * paky og2c + es246 vychozi 1. Blok REC 8 s A / B / A / B = paka og2c (A obraz nahore, B stred: cerna z ocasu bufferu mlv_lite), es246 1 v obou. */
+#define T2_RA_S(NM, V) { NM ": REC 8 s", { { A_A3, 7 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 static const tstep_t t2p_ra[] = {
     { "2.46 podminky + ch4 pri STOP + predfiltr + nahled z RAM zapnout (bez restartu LV)", { { A_A3, 4 }, { A_A3, 3 }, { A_A3, 6 }, { A_CMO, CMO(5, 1) } } },
-    { "nahled z RAM: rozjezd LV 4 s", { { A_LVMEAS, 4 } } },
-    T2_RA_C("A obraz nahore (dnes)", 0), T2_RA_C("B obraz na stred", 1),
-    T2_RA_C("A obraz nahore 2", 0), T2_RA_C("B obraz na stred 2", 1),
-    { "stred vypnout pro blok REC (1 promenna)", { { A_A3, 7 }, { A_LVMEAS, 4 } } },
-    T2_RA_R("A REC dnes (slurp ML)", 0), T2_RA_R("B REC ch4 pri STOP + predfiltr", 1),
-    T2_RA_R("A REC dnes 2", 0), T2_RA_R("B REC ch4 pri STOP + predfiltr 2", 1),
-    { "paky na vychozi + nahled z RAM vypnout (nahled Canonu)", { { A_A3, 9 }, { A_A3, 7 }, { A_CMO, CMO(5, 0) }, { A_LVMEAS, 4 } } } };
+    { "ES246 1 + stred 1 (vychozi), rozjezd LV 7 s", { { A_A3, 10 }, { A_A3, 8 }, { A_LVMEAS, 7 } } },
+    T2_RA_S("A REC obraz nahore", 0), T2_RA_S("B REC obraz na stred", 1),
+    T2_RA_S("A REC obraz nahore 2", 0), T2_RA_S("B REC obraz na stred 2", 1),
+    { "paky na vychozi (stred 1, ES246 1) + nahled z RAM vypnout (nahled Canonu)", { { A_A3, 8 }, { A_A3, 10 }, { A_CMO, CMO(5, 0) }, { A_LVMEAS, 4 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
 /* MH1 (16.11.): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
@@ -1204,7 +1204,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA8: nahled z RAM, stred obrazu ABAB + REC 5 s ch4 pri STOP ABAB, bez restartu LV, casova osa ch4 + slurp + RD, ~3 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA9: nahled z RAM za REC, relace drzena cely klip, REC 8 s ABAB obraz nahore / stred, T_c + start komprese, ~4 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1430,6 +1430,8 @@ extern void __attribute__((weak)) lvfix_a3_recmode(uint32_t on);
 extern void __attribute__((weak)) lvfix_og2c_stat(uint32_t *o);
 extern void __attribute__((weak)) lvfix_og2c_reset(void);
 extern void __attribute__((weak)) lvfix_og5_last(uint32_t *o);
+extern void __attribute__((weak)) lvfix_og5_hist(uint32_t *o);   /* RA9: T_c / start komprese za posledni klip (32 slov) */
+extern void __attribute__((weak)) lvfix_og5_x(uint32_t *o);      /* RA9: rozsirene citace OG5 za posledni klip (16 slov) */
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
@@ -3574,6 +3576,14 @@ static void act_run(uint32_t now)
         if (&lvfix_og5_last) { uint32_t q[12]; lvfix_og5_last(q);   /* RA8: nahled z RAM za posledni klip */
             t0_log("   OG5 posledni klip: STOPu za REC %d, RD dokonceno %d, zruseno deadline %d, bez RD %d | RD max %d us, T_c max %d us, deadline %d us | konec relace za klipu %x | og2_st %d\n",
                    (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (unsigned)q[7], (int)q[11]); }
+        if (&lvfix_og5_x) { uint32_t q[16]; lvfix_og5_x(q);   /* RA9: rezervace RD -> komprese za posledni klip */
+            t0_log("   OG5X rezervaci %d | pri STOP komprese bezela %d, cekala %d | uvolneno koncem RD %d, deadline %d | bez cekani %d, cekani %d (sum %d us, max %d us) | min rezerva TTL konec -> STOP %d us (komprese %d) | ch4 bezi pri STOP %d | RD vynechan e11 %d, latch bez a1 %d, KDEF %d, RD startu %d\n",
+                   (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[14], (int)q[15]); }   /* 16 konverzi = 16 argumentu */
+        if (&lvfix_og5_hist) { static uint32_t hq[32]; lvfix_og5_hist(hq);
+            for (int g = 0; g < 2; g++) { const uint32_t *v = hq + 16 * g;
+                t0_log("   OG5H %s: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", g == 0 ? "tc" : "ts",
+                       (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
+            t0_log("   OG5H biny 1 ms: tc = T_c komprese od 18 ms (0 = pod 19, 15 = od 33); ts = start komprese po STOP jejiho snimku (0 = pod 1 ms, 15 = od 15 ms)\n"); }
         if (&lvfix_og2c_stat) { uint32_t q[8]; lvfix_og2c_stat(q);   /* RA8: stred obrazu */
             t0_log("   OG2C paka %d | RD stred start %d, dokonceno %d, bez dokonceni %d | pojistka %d, ocas cerny %d | readback 0C %x 10 %x 14 %x 24 %x\n",
                    &lvfix_og2c ? (int)lvfix_og2c : -1, (int)q[0], (int)q[1], (int)q[2], (int)(q[3] & 1u), (int)(q[3] >> 1), (unsigned)q[4], (unsigned)q[5], (unsigned)q[6], (unsigned)q[7]); }

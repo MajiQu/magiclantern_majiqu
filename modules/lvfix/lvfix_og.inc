@@ -289,6 +289,15 @@ void lvfix_og5_last(uint32_t *o)
 }
 /* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 20 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
+void lvfix_og5_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = og5_htc[k]; o[16 + k] = og5_hts[k]; } }   /* last clip: T_c / compression start histograms (32 words) */
+void lvfix_og5_x(uint32_t *o)   /* last clip, 16 words: [0] reservations [1] TTL running at STOP [2] compression waiting at STOP [3] released by RD end [4] by deadline
+                                 * [5] no wait [6] waits [7] wait sum us [8] wait max us [9] min margin TTL end -> STOP us [10] finished compressions [11] ch4 running at STOP
+                                 * [12] RD skipped in e11 [13] latch without a1 [14] ser_emergency deferred [15] RD starts */
+{
+    o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
+    o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
+    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS];
+}
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
 void lvfix_a3_rec(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = a3_cr[k]; }   /* ES246 / REC counters: 12 words */
@@ -310,6 +319,7 @@ uint32_t lvfix_a3_ring(uint16_t *o)
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;
+    for (uint32_t i = 0; i < 16u; i++) { og5_htc[i] = 0; og5_hts[i] = 0; }
     og2_rc[OG5_TRMIN] = 0x7FFFFFFFu;
     og2_ttid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
 }
@@ -325,13 +335,14 @@ static void og2_dltick(int last_expiry, void *priv)   /* HP timer from STOP: dea
 }
 static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_rollback); RAM only, MMIO only in the deferred e2_finish */
 {
-    const uint32_t t = (uint32_t)get_us_clock();
+    const uint32_t t = (uint32_t)get_us_clock(), tp = og2_tst;   /* tp = previous STOP (start of the frame whose compression finishes now) */
     if (og2_tst) { const uint32_t p = t - og2_tst; if (p >= (og2_k == 3u ? 30000u : 60000u) && p <= 400000u) og2_per = p; }   /* 2.46 test: 23.976 = 41.7 ms */
     og2_tst = t;
     if (og2_fpend && !r5_ttl_on()) { og2_fpend = 0; e2_finish(); e2_state = 3; }   /* session end deferred in e2_rollback (TTL was running), now without TTL */
     if (MEM(0xC0F04400u) & 1u) {   /* ch4 did not finish its frame by STOP (one EDMAC status read, not a locked block) */
         og2_c4s++;
-        if (og2_rec && RECORDING) { og2_rc[OG5_C4STOP]++; if (og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u; }   /* kit LVR OG5 line; 7.4 fps Centre guard during REC */
+        if (og2_rec && RECORDING) { og2_rc[OG5_C4STOP]++; if (og2_k == 1u && og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u; }   /* kit LVR OG5 line; 7.4 fps Centre guard
+                                     * during REC (5.8K only: in 2.46, period 41.7 ms, ch4 running at a REC STOP is handled by ES246 abort; the guard ended the preview after 10-15 frames) */
     }
     if (!og2_rec || !RECORDING) return;
     og2_rc[OG5_STOPS]++; og2_rc[OG5_PER] = og2_per;
@@ -341,6 +352,8 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
         const int32_t r = (int32_t)(t - mlvl_ttl[2]), tc = (int32_t)(mlvl_ttl[2] - mlvl_ttl[1]);
         og2_rc[OG5_TRN]++; if (r < (int32_t)og2_rc[OG5_TRMIN]) og2_rc[OG5_TRMIN] = (uint32_t)r;
         if (tc > 0 && tc < 400000 && (uint32_t)tc > og2_rc[OG5_TCMAX]) og2_rc[OG5_TCMAX] = (uint32_t)tc;
+        if (tc > 0 && tc < 400000) og5_htc[tc < 19000 ? 0 : tc >= 33000 ? 15 : (tc - 18000) / 1000]++;
+        if (tp) { const int32_t ts = (int32_t)(mlvl_ttl[1] - tp); og5_hts[ts < 1000 ? 0 : ts >= 15000 ? 15 : ts / 1000]++; }
     }
     const uint32_t ttl = r5_ttl_on();
     if (ttl || r4b_wait) {   /* compression still running / waiting => next frame without a1 (latch writes nothing to C0F37/C0F08), release a waiting compression */
