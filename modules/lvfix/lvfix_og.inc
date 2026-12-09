@@ -304,6 +304,7 @@ void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
 void lvfix_a3_rec(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = a3_cr[k]; }   /* ES246 / REC counters: 12 words */
+void lvfix_es246p_stat(uint32_t *o) { for (int k = 0; k < 8; k++) o[k] = es246p_c[k]; o[8] = lvfix_es246p; }   /* ES246P: 9 words */
 void lvfix_a3_recmode(uint32_t on) { a3_reconly = on ? 1u : 0u; a3_sawrec = 0; a3_hold = 0; }   /* lvtest: after lvfix_a3_reset, log REC frames only */
 void lvfix_og2c_stat(uint32_t *o) { for (int k = 0; k < 8; k++) o[k] = og2c_c[k]; o[3] = og2c_off | (og2_t3ok << 1); }   /* 8 words */
 void lvfix_og2c_reset(void) { for (int k = 0; k < 8; k++) og2c_c[k] = 0; og2c_pend = 0; og2c_miss = 0; og2c_off = 0; }
@@ -342,7 +343,7 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (og2_tst) { const uint32_t p = t - og2_tst; if (p >= (og2_k == 3u ? 30000u : 60000u) && p <= 400000u) og2_per = p; }   /* 2.46 test: 23.976 = 41.7 ms */
     og2_tst = t;
     if (og2_fpend && !r5_ttl_on()) { og2_fpend = 0; e2_finish(); e2_state = 3; }   /* session end deferred in e2_rollback (TTL was running), now without TTL */
-    if (MEM(0xC0F04400u) & 1u) {   /* ch4 did not finish its frame by STOP (one EDMAC status read, not a locked block) */
+    if ((MEM(0xC0F04400u) & 1u) && !(es246p_arm && sw_rows() == 0u)) {   /* ch4 did not finish its frame by STOP (one EDMAC status read, not a locked block); ES246P waiting = not counted */
         og2_c4s++;
         if (og2_rec && RECORDING) { og2_rc[OG5_C4STOP]++; if (og2_k == 1u && og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u; }   /* kit LVR OG5 line; 7.4 fps Centre guard
                                      * during REC (5.8K only: in 2.46, period 41.7 ms, ch4 running at a REC STOP is handled by ES246 abort; the guard ended the preview after 10-15 frames) */

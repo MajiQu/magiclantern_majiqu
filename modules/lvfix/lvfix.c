@@ -2986,7 +2986,7 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3_arm = 1;   /*
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5sk = 0;   /* lever (lvtest): 2.46 during REC no RD reservation when the deadline is before OG5_RDNEED */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5to = 0;   /* lever (lvtest): the compression wait ends at the HP deadline (semaphore timeout + 1 tick as a backstop) */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5to = 1;   /* default 1 (measured: 0 waits ended before the deadline, the preview RD is cut only in the bottom black band) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -2995,6 +2995,15 @@ static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs d
 static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;   /* lvtest REC mode: timeline of the first A3_RN REC frames only, frozen until the next reset */
 static volatile a3e_t a3_dummy;   /* entry for arming while the ring is not written */
 static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs);   /* defined before sw_stop_wait (needs c4_stop_abort) */
+/* ES246P (lever lvfix_es246p): arm ch4 for the next mlv_lite slot already in the ch4 completion ISR (~0.3 ms before STOP), as ES2 / E40 do.
+ * Measured (2.46 during REC): a capture loses the first 1-51 rows of the stream when Canon START comes later than ~2.83-2.9 ms after STOP
+ * (an odd loss swaps the Bayer phase = pink frame); our STOP processing incl. the ES246 arming adds 145-180 us (median) before Canon
+ * runs its STOP->START window. The STOP hook then only checks that the pre-armed ch4 still waits with 0 rows. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246p = 0;
+static volatile uint32_t es246p_arm = 0, es246p_tstop = 0;   /* ch4 armed by the completion ISR for the coming STOP (cleared in a3_stop) / time of the last x1 STOP */
+static volatile uint32_t es246p_c[8];   /* [0] ISR arms [1] completion < 20 ms after STOP [2] no vsync [3] ch4 running [4] no target [5] pre-armed ch4 had rows at the STOP
+                                       * [6] pre-armed ch4 stopped at the STOP [7] pre-armed ch4 waiting at the STOP (OK); reset with A3 */
+static void es246p_isr(void);   /* defined after es246_arm */
 static volatile uint32_t a3_dst = 0;  /* target of the last ML slurp in this mode (es_gate); 0 = not known (og2_tick clears it outside the mode) */
 static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
                                        * [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions [10] of them < A3_WIN after STOP
@@ -3013,6 +3022,7 @@ static void a3_reset(void)
     for (int k = 0; k < 20; k++) a3_c[k] = 0;
     for (int k = 0; k < 16; k++) { a3_hin[k] = 0; a3_hrd[k] = 0; a3_hrl[k] = 0; }
     for (int k = 0; k < 12; k++) a3_cr[k] = 0;
+    for (int k = 0; k < 8; k++) es246p_c[k] = 0;
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r));
@@ -3029,6 +3039,7 @@ static inline volatile a3e_t *a3_cur(uint32_t now, uint32_t *d)   /* entry of th
 static void a3_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a capture (count only) */
 {
     (void)ctx;
+    if (lvfix_es246p && lvfix_es246 && og2_on && og2_rec && RECORDING && a3_on && !fx_pwr_ev) es246p_isr();   /* before the ring hold: every frame of the clip */
     if (fx_pwr_ev || !a3_on || a3_hold) return;   /* also during REC (passive) */
     uint32_t d = 0;
     volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
@@ -3087,8 +3098,11 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
 }
 static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ arming: outside REC lvfix_a3_arm, during REC ES246); 1 = ES246 armed ch4 during REC */
 {
-    const uint32_t now = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
-    const uint32_t r = run ? sw_rows() : 0xFFFFu;
+    const uint32_t now = (uint32_t)get_us_clock(), run0 = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
+    const uint32_t c4r = run0 ? sw_rows() : 0xFFFFu;
+    const uint32_t pre = es246p_arm; es246p_arm = 0u; es246p_tstop = now | 1u;
+    const uint32_t pok = (pre && run0 && c4r == 0u) ? 1u : 0u;   /* ES246P: ch4 pre-armed by the completion ISR, waiting for the stream = not a running capture */
+    const uint32_t run = pok ? 0u : run0, r = pok ? 0xFFFFu : c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
     else if (a3_reconly && a3_sawrec) a3_hold = 1u;
@@ -3107,7 +3121,12 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
         else if (r == 0xFFFFu || !h || r >= h) a3_c[4]++;
         else { if (r < a3_c[14]) a3_c[14] = r; if (r > a3_c[15]) a3_c[15] = r; if (r + A3_TAIL >= h) a3_c[1]++; else a3_c[2]++; }
     }
-    if (rec) return (lvfix_es246 && og2_on && og2_rec) ? es246_arm(e, run, now, vs) : 0u;
+    if (rec) {
+        if (!(lvfix_es246 && og2_on && og2_rec)) return 0u;
+        if (pok) { es246p_c[7]++; a3_cr[0]++; a3_cr[1]++; e->fl |= A3F_ARM; return 1u; }   /* ES246P: armed already, nothing in the STOP->START window */
+        if (pre) es246p_c[run0 ? 5u : 6u]++;   /* pre-armed ch4 took rows / was stopped => arm at the STOP as before */
+        return es246_arm(e, run0, now, vs);
+    }
     if (lvfix_a3_arm && og2_on) a3_arm(e, run);
     return 0u;
 }
@@ -3727,6 +3746,19 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; c[1]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
     { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[8]) c[8] = d; }
     return 1u;
+}
+static void es246p_isr(void)   /* ch4 completion ISR during REC (lever lvfix_es246p); Connect/Set/StartEDmac are MMIO only (ES2) */
+{
+    volatile uint32_t *const c = es246p_c;
+    const uint32_t now = (uint32_t)get_us_clock();
+    if (!es246p_tstop || now - es246p_tstop < 20000u) { c[1]++; return; }   /* completion right after a STOP (shifted frame / abort) => STOP path */
+    if (es246_vsn != es246_sn) { c[2]++; return; }   /* vsync of this frame not done => mlv_lite target unknown */
+    if (MEM(0xC0F04400u) & 1u) { c[3]++; return; }   /* never re-arm a running ch4 */
+    const uint32_t nd = mlvl_next_raw();
+    if (!nd || !es_w || !es_h) { c[4]++; return; }   /* buffer_full / end of REC / no ML slurp yet */
+    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as es246_arm */
+    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es246p_arm = 1u; c[0]++;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
 }
 static void sw_stop_wait(uint32_t *b)
 {
