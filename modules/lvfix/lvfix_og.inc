@@ -291,13 +291,15 @@ void lvfix_og5_last(uint32_t *o)
 /* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 20 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
 void lvfix_og5_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = og5_htc[k]; o[16 + k] = og5_hts[k]; } }   /* last clip: T_c / compression start histograms (32 words) */
-void lvfix_og5_x(uint32_t *o)   /* last clip, 18 words: [0] reservations [1] TTL running at STOP [2] compression waiting at STOP [3] released by RD end [4] by deadline
+void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL running at STOP [2] compression waiting at STOP [3] released by RD end [4] by deadline
                                  * [5] no wait [6] waits [7] wait sum us [8] wait max us [9] min margin TTL end -> STOP us [10] finished compressions [11] ch4 running at STOP
-                                 * [12] RD skipped in e11 [13] latch without a1 [14] ser_emergency deferred [15] RD starts [16] no reservation (lvfix_og5sk) [17] lever */
+                                 * [12] RD skipped in e11 [13] latch without a1 [14] ser_emergency deferred [15] RD starts [16] no reservation (lvfix_og5sk) [17] lever
+                                 * [18] waits ended by the timeout [19] of them before the deadline [20] HP deadline not armed [21] lever og5to */
 {
     o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
     o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
     o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = og5_skdl; o[17] = lvfix_og5sk;
+    o[18] = og5_tmo; o[19] = og5_tme; o[20] = og2_rc[OG5_HPBAD]; o[21] = lvfix_og5to;
 }
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
@@ -320,7 +322,7 @@ uint32_t lvfix_a3_ring(uint16_t *o)
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;
-    for (uint32_t i = 0; i < 16u; i++) { og5_htc[i] = 0; og5_hts[i] = 0; } og5_skdl = 0;
+    for (uint32_t i = 0; i < 16u; i++) { og5_htc[i] = 0; og5_hts[i] = 0; } og5_skdl = 0; og5_tmo = 0; og5_tme = 0;
     og2_rc[OG5_TRMIN] = 0x7FFFFFFFu;
     og2_ttid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
 }
@@ -369,11 +371,12 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     const uint32_t dl = (og2_per > tc + OG5_REZ + dmin) ? og2_per - tc - OG5_REZ : dmin;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
     if (lvfix_og5sk && og2_k == 3u && dl < OG5_RDNEED) { og5_skdl++; return; }   /* RD cannot end by the deadline => no reservation: frame without RD (e11 skips), compression at once */
+    og2_dlok = 0u;
     { const int o = cli(); r4b_pend = 1u; sei(o); }   /* state BEFORE arming (HPTimer 0x15 = ROM calls the cb immediately) */
     og2_rc[OG5_RES]++;
     const uint32_t gen = ++og2_dlgen;
     const uint32_t hr = (uint32_t)SetHPTimerAfterNow((int)dl, og2_dltick, og2_dltick, (void *)gen);
-    if ((hr & 1u) && hr != 0x15u) og2_rc[OG5_HPBAD]++;   /* no HP deadline: fallback = semaphore timeout in og2_ttl_wait (same deadline in ms) */
+    if ((hr & 1u) && hr != 0x15u) og2_rc[OG5_HPBAD]++; else og2_dlok = 1u;   /* no HP deadline: fallback = semaphore timeout in og2_ttl_wait (same deadline in ms) */
 }
 static void og2_rddone(void)   /* e2_rd_done (RD end CBR): during REC stop 08060/37270 at once, else part of the compressor stream on read conn 1 leaks into our path */
 {
@@ -393,8 +396,10 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
     if (!r4b_pend && !og2_rdrun) { sei(o); og2_rc[OG5_NW]++; return 0; }
     r4b_wait = 1u; sei(o);
     const uint32_t ds = t0 - og2_tst, dl = og2_dl;
-    const int ms = (dl > ds + 1000u) ? (int)((dl - ds) / 1000u) : 1;   /* fallback = the same deadline (og2_dltick gives it exactly) */
+    const int ms = ((dl > ds + 1000u) ? (int)((dl - ds) / 1000u) : 1) + ((lvfix_og5to && og2_dlok) ? 11 : 0);   /* DryOS counts the timeout in 10 ms ticks and ends it at a tick edge (up to
+                                     * 10 ms early); lever og5to: + 1 tick => the HP deadline (og2_dltick) decides; without the HP timer the exact-ms fallback */
     const int r = take_semaphore(r4b_sem, ms);
+    if (r) { og5_tmo++; if ((uint32_t)get_us_clock() - og2_tst < dl) og5_tme++; }   /* ended by the timeout / before the deadline (RD then cut early) */
     if (r) { o = cli(); const uint32_t late = r4b_wait ? 0u : 1u; r4b_wait = 0; sei(o); if (late) take_semaphore(r4b_sem, 10); }   /* give between the timeout and cli => consume it */
     if (fx_pwr_ev) return r ? 1 : 0;   /* no write after the power switch */
     o = cli();
