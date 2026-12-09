@@ -107,6 +107,7 @@ typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v
  *   RA7: 5 / 6 = paka lvfix_og2pf 0 / 1 (predfiltr nasich haku v okne x1 STOP -> START); souhrn c 1 navic A3H (histogramy) + OG2PF citace;
  *   RA8: 7 / 8 = paka lvfix_og2c 0 / 1 (stred obrazu), 9 / 10 = paka lvfix_es246 0 / 1 (za REC zbrojeni ch4 pri STOP + OG2PF), 11 = reset + jen snimky za REC;
  *   souhrn c 1 navic A3R (citace za REC), OG5 (posledni klip), OG2C (stred: starty / dokonceni / readback);
+ *   RA9-RA12: 12 / 13 = og5sk 0 / 1, 14 / 15 = og5to 0 / 1, 16 / 17 = es246p 0 / 1, 18 / 19 = og5rz 0 / 1;
  * A_MODE W_CFG = rezim podle voleb Crop mood (lvplay lv_goto(0) = SET v menu), volby usera se NEvraci; A_V720 = brana Canon 720p 50/60 (jinak STOP). */
 #define BLK_DISO 0x10   /* T2F S4: blok Dual ISO — podminka dual_iso.mo nacten (crop_qm_diso(-1) >= 0) */
 #define BLK_HDMI 0x20   /* T2F S5: blok HDMI — podminka hdmi_code >= 5 */
@@ -927,12 +928,18 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * Blok REC 8 s A / B / A / B = paka es246p (A dnes: zbrojeni pri STOP; B: zbrojeni uz v ISR dokonceni ch4 ~0,3 ms pred STOP), og5to 1 v obou.
  * Mereni: ES246P citace, A3R roztrzene, LZ1 magenta, LVR start_minus_stop / canon_us (tools/ra_torn_start.py). */
 #define T2_RA_P(NM, V) { NM ": REC 8 s", { { A_A3, 16 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
+/* RA12 (09.12.2026 vecer): FX956 [M] zbrojeni v ISR nepomohlo (roztrzenych B 79 vs A 43). Za REC RD dobehne jen v ~10 % snimku (deadline
+ * 12,7 ms ho zrusi v dolnim cernem pasu); po zrusenem RD (i bez RD) prijde dalsi Canon START o 150-500 us pozdeji (start SSLT ceka na
+ * nedopsanou pyramidu) a pozdni START = ztrata zacatku dalsiho zachytu. Blok REC 8 s A / B / A / B = paka og5rz (A dnes: rezerva TTL konec
+ * -> STOP 3,0 ms, deadline ~12,7 ms; B: 1,5 ms, deadline ~14,2 ms), es246p 0 v obou. Mereni: OG5 (RD dokonceno / zruseno, deadline),
+ * OG5X (min rezerva TTL -> STOP, komprese pri STOP), A3H in, A3R roztrzene, LZ1 magenta, LVR START (tools/ra_rd_start.py). */
+#define T2_RA_Z(NM, V) { NM ": REC 8 s", { { A_A3, 18 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 static const tstep_t t2p_ra[] = {
     { "2.46 podminky + ch4 pri STOP + predfiltr + nahled z RAM zapnout (bez restartu LV)", { { A_A3, 4 }, { A_A3, 3 }, { A_A3, 6 }, { A_CMO, CMO(5, 1) } } },
-    { "ES246 1 + stred 1 + cekani do deadline 1 (vychozi), rozjezd LV 7 s", { { A_A3, 10 }, { A_A3, 8 }, { A_A3, 15 }, { A_LVMEAS, 7 } } },
-    T2_RA_P("A REC zbrojeni pri STOP (dnes)", 0), T2_RA_P("B REC zbrojeni v ISR dokonceni", 1),
-    T2_RA_P("A REC zbrojeni pri STOP 2", 0), T2_RA_P("B REC zbrojeni v ISR dokonceni 2", 1),
-    { "paka ISR 0 (vychozi) + nahled z RAM vypnout (nahled Canonu)", { { A_A3, 16 }, { A_CMO, CMO(5, 0) }, { A_LVMEAS, 4 } } } };
+    { "ES246 1 + stred 1 + zbrojeni v ISR 0, rozjezd LV 7 s", { { A_A3, 10 }, { A_A3, 8 }, { A_A3, 16 }, { A_LVMEAS, 7 } } },
+    T2_RA_Z("A REC deadline dnes (rezerva 3,0 ms)", 0), T2_RA_Z("B REC deadline pozdeji (rezerva 1,5 ms)", 1),
+    T2_RA_Z("A REC deadline dnes 2", 0), T2_RA_Z("B REC deadline pozdeji 2", 1),
+    { "paka rezervy 0 (vychozi) + nahled z RAM vypnout (nahled Canonu)", { { A_A3, 18 }, { A_CMO, CMO(5, 0) }, { A_LVMEAS, 4 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
 /* MH1 (16.11.): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
@@ -1215,7 +1222,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA11: nahled z RAM za REC, REC 8 s ABAB zbrojeni ch4 pri STOP / v ISR dokonceni, roztrzene + ruzove snimky, ~4 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA12: nahled z RAM za REC, REC 8 s ABAB deadline RD dnes / o 1,5 ms pozdeji, roztrzene + ruzove snimky, ~4 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1439,6 +1446,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_es246;
 extern volatile uint32_t __attribute__((weak)) lvfix_es246p;   /* RA11 paka: zbrojeni ch4 uz v ISR dokonceni (mimo okno STOP->START) */
 extern void __attribute__((weak)) lvfix_es246p_stat(uint32_t *o);   /* RA11: 9 slov */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5to;   /* RA10 paka: cekani komprese konci na HP deadline (ne na hrane tiku 10 ms) */
+extern volatile uint32_t __attribute__((weak)) lvfix_og5rz;   /* RA12 paka: 2.46 rezerva TTL konec -> STOP 3,0 / 1,5 ms (deadline RD pozdeji) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5sk;   /* RA9 paka: za REC bez RD, kdyz se nevejde do deadline */   /* RA8 paka zbrojeni ch4 pri STOP za REC (+ OG2PF za REC) */
 extern void __attribute__((weak)) lvfix_a3_rec(uint32_t *o);
 extern void __attribute__((weak)) lvfix_a3_recmode(uint32_t on);
@@ -3561,6 +3569,9 @@ static void act_run(uint32_t now)
         if (a->c == 16 || a->c == 17) {   /* RA11: paka lvfix_es246p (zbrojeni ch4 v ISR dokonceni) */
             if (!&lvfix_es246p) { t0_log("   A3: lvfix bez paky lvfix_es246p => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_es246p = (uint32_t)(a->c - 16); t0_log("   ES246P paka zbrojeni ch4 v ISR dokonceni := %d, readback %d\n", (int)(a->c - 16), (int)lvfix_es246p); act_next(now); return; }
+        if (a->c == 18 || a->c == 19) {   /* RA12: paka lvfix_og5rz (rezerva deadline 2.46) */
+            if (!&lvfix_og5rz) { t0_log("   A3: lvfix bez paky lvfix_og5rz => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+            lvfix_og5rz = (uint32_t)(a->c - 18); t0_log("   OG5RZ paka rezerva deadline 2.46 (0 = 3,0 ms, 1 = 1,5 ms) := %d, readback %d\n", (int)(a->c - 18), (int)lvfix_og5rz); act_next(now); return; }
         if (a->c == 14 || a->c == 15) {   /* RA10: paka lvfix_og5to (cekani komprese do HP deadline) */
             if (!&lvfix_og5to) { t0_log("   A3: lvfix bez paky lvfix_og5to => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_og5to = (uint32_t)(a->c - 14); t0_log("   OG5TO paka cekani komprese do HP deadline := %d, readback %d\n", (int)(a->c - 14), (int)lvfix_og5to); act_next(now); return; }

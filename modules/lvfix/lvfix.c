@@ -2987,6 +2987,12 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3_arm = 1;   /*
  * would abort our fresh arming as "too early"). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5sk = 0;   /* lever (lvtest): 2.46 during REC no RD reservation when the deadline is before OG5_RDNEED */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5to = 1;   /* default 1 (measured: 0 waits ended before the deadline, the preview RD is cut only in the bottom black band) */
+/* OG5RZ (lever lvfix_og5rz, 2.46 only): reserve between the compression end and the next STOP OG5_REZ_A3 instead of OG5_REZ => the RD
+ * deadline ~1.5 ms later. Measured (2.46 during REC): with the 12.7 ms deadline the RD reaches its end in only ~10 % of frames (cut in the
+ * bottom black band); after a cut RD (and with no RD at all) the next Canon START comes 150-500 us later (median, 12 of 12 clips) - the
+ * SSLT start waits for the unfinished pyramid write - and a START later than ~2.2 ms (START hook after the x1 STOP) loses the first rows
+ * of the next capture (odd loss = Bayer phase swap = pink frame, in the preview and in the clip). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5rz = 0;
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -2999,7 +3005,7 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
  * Measured (2.46 during REC): a capture loses the first 1-51 rows of the stream when Canon START comes later than ~2.83-2.9 ms after STOP
  * (an odd loss swaps the Bayer phase = pink frame); our STOP processing incl. the ES246 arming adds 145-180 us (median) before Canon
  * runs its STOP->START window. The STOP hook then only checks that the pre-armed ch4 still waits with 0 rows. */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246p = 0;
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246p = 0;   /* measured: no earlier Canon START, more torn captures (79 vs 43 in 4 clips) => stays 0 */
 static volatile uint32_t es246p_arm = 0, es246p_tstop = 0;   /* ch4 armed by the completion ISR for the coming STOP (cleared in a3_stop) / time of the last x1 STOP */
 static volatile uint32_t es246p_c[8];   /* [0] ISR arms [1] completion < 20 ms after STOP [2] no vsync [3] ch4 running [4] no target [5] pre-armed ch4 had rows at the STOP
                                        * [6] pre-armed ch4 stopped at the STOP [7] pre-armed ch4 waiting at the STOP (OK); reset with A3 */

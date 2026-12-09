@@ -255,6 +255,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 #define OG5_PMAX_A3 46000u
 #define OG5_RDNEED 14000u   /* us: 2.46 RD start 2.2..2.6 ms after STOP + shortest RD 11.2 ms (outside REC, measured) => deadline below = RD cannot end */
 #define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
+#define OG5_REZ_A3  1500u   /* us: 2.46 with lever lvfix_og5rz (measured min. TTL end -> STOP 2.6-3.1 ms with OG5_REZ => >= 1.1 ms left) */
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 /* 7.4 fps during REC (period 135.1 ms; HEAD3 hi + 1 from crop_rec): by design REC keeps a preview (no REC without preview, and the
  * pink Canon preview during REC is not acceptable) => during REC Centre from RAM (RD contiguous rows 1323..2672, 4.9 MB).
@@ -369,7 +370,8 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (e3_left <= 1u || og2_fpend || !r4b_sem) return;   /* session ending => no reservation */
     const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : og2_k == 3u ? OG5_TC_A3 : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;   /* 5.7K 1.53 T_c 40 ms */
     const uint32_t dmin = og2_k == 3u ? 1000u : OG5_DLMIN;   /* 2.46 test: no minimum RD window - a deadline before the RD start = frame without preview, compression on time */
-    const uint32_t dl = (og2_per > tc + OG5_REZ + dmin) ? og2_per - tc - OG5_REZ : dmin;
+    const uint32_t rez = (og2_k == 3u && lvfix_og5rz) ? OG5_REZ_A3 : OG5_REZ;   /* OG5RZ: later deadline => the RD and the pyramid finish */
+    const uint32_t dl = (og2_per > tc + rez + dmin) ? og2_per - tc - rez : dmin;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
     if (lvfix_og5sk && og2_k == 3u && dl < OG5_RDNEED) { og5_skdl++; return; }   /* RD cannot end by the deadline => no reservation: frame without RD (e11 skips), compression at once */
     og2_dlok = 0u;
