@@ -290,6 +290,7 @@ void lvfix_og5_last(uint32_t *o)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
+void lvfix_a3_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = a3_hin[k]; o[16 + k] = a3_hrd[k]; o[32 + k] = a3_hrl[k]; } }   /* A3H: 48 words */
 uint32_t lvfix_a3_ring(uint16_t *o)
 {
     const int s = cli();
