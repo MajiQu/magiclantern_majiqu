@@ -3092,6 +3092,24 @@ static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM onl
     if (k == a3x_lan) { if (k < A3X_LN) { a3x_la[k] = a; a3x_lan = k + 1u; } else k = 255u; }
     a3x_id[i][n] = (uint8_t)k; a3x_t[i][n] = (uint16_t)d; a3x_n[i] = (uint8_t)(n + 1u);
 }
+/* A3G (passive, A3 measurement on): every Canon engio write (EngDrvOut = our engio hook entry) from the latch (C0F380F0 = 0) to the START
+ * list, every 4th x1 STOP; 16 sampled frames x 64 writes: us after the x1 STOP + register. Same time base as A3X. */
+#define A3G_S 16u
+#define A3G_N 64u
+static volatile uint16_t a3g_t[A3G_S][A3G_N], a3g_n[A3G_S];
+static volatile uint32_t a3g_r[A3G_S][A3G_N], a3g_sq[A3G_S], a3g_on = 0, a3g_cur = 0;
+static inline void a3g_note(uint32_t r, uint32_t v)   /* engio hook entry */
+{
+    if (!a3g_on) {
+        if (r != 0xC0F380F0u || v != 0u || !a3_on || a3_hold || !a3_ri || !a3_tstop || ((a3_ri - 1u) & 3u)) return;
+        const uint32_t s = ((a3_ri - 1u) >> 2) % A3G_S; a3g_n[s] = 0; a3g_sq[s] = a3_ri; a3g_cur = s; a3g_on = 1u;   /* latch of a sampled frame */
+    }
+    const uint32_t s = a3g_cur, n = a3g_n[s];
+    if (n >= A3G_N) return;
+    const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
+    if (d >= 0xFFFFu) { a3g_on = 0; return; }
+    a3g_t[s][n] = (uint16_t)d; a3g_r[s][n] = r; a3g_n[s] = (uint16_t)(n + 1u);
+}
 static volatile uint32_t a3_hin[16], a3_hrd[16], a3_hrl[16];   /* A3H (all x1 STOPs since the reset): our START hook / RD start after the STOP in bins of
                                                                 * 75 us from 2000 us (0 = below 2075, 15 = from 3125); a3_hrl = RD bin of a frame whose capture
                                                                 * armed by us at its STOP was still running at the next STOP (lost the start of the stream) */
@@ -11239,6 +11257,7 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 /* hook wrappers (time measurement in the STOP->START window) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
+    a3g_note(regs[0], regs[1]);   /* A3G: Canon writes latch -> START list (sampled frames) */
     if (regs[0] == 0xC0F380F0u) { if (regs[1] == 0u) a3x_note(0xA4u); }
     else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) a3x_note(0xA5u); else if (regs[1] == 0x80000000u) a3x_note(0xA6u); }   /* A3X: latch / SSLT start / stop (both previews) */
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
@@ -11267,6 +11286,7 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
+    if (a3g_on && (((regs[0] ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u || ((regs[0] ^ 0xFF95C360u) & 0x0FFFFFFFu) == 0u)) a3g_on = 0;   /* A3G: START list (or a STOP) ends */
     if (og2pf_act == 2u && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) og2pf_act = 0;   /* OG2PFS: START list = end of the window */
     if (og5rs_pend) { const uint32_t la = regs[0] & 0x0FFFFFFFu;   /* OG5RS: START list => RD chain; x1 STOP without a START list => drop */
         if (lvfix_og5rv ? la == 0x00033C38u : la == 0x0F95C2F8u) { if (lvfix_og5rv) og5rv_c++; og5rs_go(); }   /* OG5RV: VD list 33C38 */

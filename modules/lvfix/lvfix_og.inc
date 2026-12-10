@@ -321,6 +321,14 @@ uint32_t lvfix_a3_ring(uint16_t *o)
     sei(s);
     return n;
 }
+uint32_t lvfix_a3g(uint32_t *o)   /* A3G: per slot 2 + 2 * A3G_N words: seq, n, (us, register) x A3G_N; returns the slot count */
+{
+    const int s = cli();
+    for (uint32_t k = 0; k < A3G_S; k++) { uint32_t *q = o + (2u + 2u * A3G_N) * k; const uint32_t n = a3g_n[k];
+        q[0] = a3g_sq[k]; q[1] = n; for (uint32_t j = 0; j < A3G_N; j++) { q[2u + 2u * j] = a3g_t[k][j]; q[3u + 2u * j] = a3g_r[k][j]; } }
+    sei(s);
+    return A3G_S;
+}
 uint32_t lvfix_a3x(uint16_t *o, uint32_t *la)   /* A3X: per ring entry 2 * A3X_N + 5 u16 = n | k << 8, A3X_N times, A3X_N list ids, w bits, engio calls STOP -> START hook / START list, e11 ticks; la = 32 list addresses; returns their count */
 {
     const int s = cli();

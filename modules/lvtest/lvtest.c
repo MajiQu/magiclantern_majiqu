@@ -965,6 +965,10 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * og2pfs bez prinosu (START +2). Zaklad og5rs + og5rv + og6rw; W / Z x3, Z = + og7ed (SetEDmac RD az pri startu RD). */
 /* RA21 (10.12.2026): FX965 [M] og7ed START -42 us, AW7 Z 4 vs W 10; es246_arm 81 us (Connect + SetEDmac ch4 = 11 zapisu registru + stin
  * a kod v ROM). Zaklad og5rs + og5rv + og6rw + og7ed; W / Q x3, Q = + og8c4 (RA22: kopie Connect + SetEDmac, zapis jen lisicich se). */
+/* RA23 (10.12.2026): FX967 [M] og8c4 v2 nastaveni ch4 62 -> 14 us (prepis jen flags +4), START jen -15 => zaklad. Prebytek proti nahledu Canonu
+ * je za latch (a4 -> a5 +110 us, a5 -> START +160 us). Pasivni A3G (vsechny zapisy Canonu latch -> START list) W / N x3. */
+#define T2_RA_G(NM, P) { NM ": volba nahledu + LV 8 s", { { A_CMO, CMO(5, P) }, { A_LVMEAS, 8 } } }, \
+    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_C4(NM, C4) { NM ": paka og8c4 + LV 8 s", { { A_A3, 30 + (C4) }, { A_LVMEAS, 8 } } }, \
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_ZE(NM, ED) { NM ": paka og7ed + LV 8 s", { { A_A3, 28 + (ED) }, { A_LVMEAS, 8 } } }, \
@@ -980,8 +984,9 @@ static const tstep_t t2p_ra[] = {
     { "2.46 podminky + ch4 pri STOP + predfiltr + nahled z RAM zapnout (bez restartu LV)", { { A_A3, 4 }, { A_A3, 3 }, { A_A3, 6 }, { A_CMO, CMO(5, 1) } } },
     { "ES246 1 + stred 1 + zbrojeni v ISR 0, rozjezd LV 8 s", { { A_A3, 10 }, { A_A3, 8 }, { A_A3, 16 }, { A_LVMEAS, 8 } } },
     { "zaklad: paky og5rs 1 + og5rv 1 + og6rw 1 + og7ed 1", { { A_A3, 21 }, { A_A3, 25 }, { A_A3, 27 }, { A_A3, 29 } } },
-    T2_RA_C4("W zaklad (og8c4 0)", 0), T2_RA_C4("Q og8c4", 1), T2_RA_C4("W zaklad 2", 0), T2_RA_C4("Q og8c4 2", 1),
-    T2_RA_C4("W zaklad 3", 0), T2_RA_C4("Q og8c4 3", 1),
+    { "zaklad 2: paka og8c4 1", { { A_A3, 31 } } },
+    T2_RA_G("W zaklad (nahled z RAM)", 1), T2_RA_G("N nahled Canonu", 0), T2_RA_G("W zaklad 2 (nahled z RAM)", 1), T2_RA_G("N nahled Canonu 2", 0),
+    T2_RA_G("W zaklad 3 (nahled z RAM)", 1), T2_RA_G("N nahled Canonu 3", 0),
     { "paky og8c4 + og7ed 0", { { A_A3, 30 }, { A_A3, 28 } } },
     { "paky og6rw + og5rv + og5rs 0 (vychozi)", { { A_A3, 26 }, { A_A3, 24 }, { A_A3, 20 } } },
     { "nahled z RAM vypnout (nahled Canonu)", { { A_CMO, CMO(5, 0) }, { A_LVMEAS, 8 } } } };
@@ -1267,7 +1272,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA22: REC 8 s W / Q x3: zaklad og5rs + og5rv + og6rw + og7ed, + ch4 kopie SetEDmac, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA23: REC 8 s W / N x3: zaklad + og8c4, nahled z RAM / Canonu, zapisy Canonu latch -> START, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1499,6 +1504,8 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og6rw;
 extern volatile uint32_t __attribute__((weak)) lvfix_og7ed;
 extern volatile uint32_t __attribute__((weak)) lvfix_og8c4;   /* RA22 paka: ch4 kopii Connect + SetEDmac, zapis jen lisicich se registru */   /* RA20 paka: SetEDmac RD az pri startu RD (ne v START haku) */   /* RA18 paka: rewind ch13/14 uz pri zruseni RD (deadline), ne pri SSLT stop */   /* RA17 paka: start RD az u VD listu 33c38 (s og5rs) */   /* RA16 paka: predfiltr i po C0F42000=1 az do START listu (nemapovane registry) */   /* RA15 paka: 2.46 za REC start RD az po START listu (ne HP poll od C0F42000=1) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rz;   /* RA12 paka: 2.46 rezerva TTL konec -> STOP 3,0 / 1,5 ms (deadline RD pozdeji) */
+extern uint32_t __attribute__((weak)) lvfix_a3g(uint32_t *o);   /* RA23: Canon engio zapisy latch -> START list (vzorek) */
+static uint32_t a3g_rg[16 * (2 + 2 * 64)];   /* RA23: kopie A3G (8,3 kB static) */
 extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5sk;   /* RA9 paka: za REC bez RD, kdyz se nevejde do deadline */   /* RA8 paka zbrojeni ch4 pri STOP za REC (+ OG2PF za REC) */
 extern void __attribute__((weak)) lvfix_a3_rec(uint32_t *o);
@@ -3722,6 +3729,15 @@ static void act_run(uint32_t now)
             for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * (2u * A3XN + 5u)]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
                 for (uint32_t i = 0; i < c && i < A3XN; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[1u + A3XN + i]);
                 t0_log("   A3X %d: k %d n %d w %d e %d/%d t %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[1u + 2u * A3XN], (int)q[2u + 2u * A3XN], (int)q[3u + 2u * A3XN], (int)q[4u + 2u * A3XN], a3x_ln); }
+        }
+        if (&lvfix_a3g) {   /* RA23: Canon engio zapisy latch -> START list, kazdy 4. snimek (pasivne) */
+            const uint32_t ns = lvfix_a3g(a3g_rg);
+            t0_log("   A3G legenda: s = poradi x1 STOPu, n = zapisu; t:reg = us po x1 STOP : registr (vstup engio haku, latch C0F380F0=0 az START list)\n");
+            for (uint32_t k = 0; k < ns && k < 16u; k++) { const uint32_t *q = &a3g_rg[k * (2u + 2u * 64u)]; const uint32_t c = q[1] < 64u ? q[1] : 64u;
+                if (!q[0] || !c) continue;
+                for (uint32_t j = 0; j < c; j += 12u) { int p = 0; a3x_ln[0] = 0;
+                    for (uint32_t i = j; i < c && i < j + 12u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%x", (int)q[2u + 2u * i], (unsigned)q[3u + 2u * i]);
+                    t0_log("   A3G s%d n%d [%d]:%s\n", (int)q[0], (int)c, (int)j, a3x_ln); } }
         }
         act_next(now); return;
     }
