@@ -3055,8 +3055,19 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og12dl = 0;
 static volatile uint32_t og12_ts = 0, og12_dv = 0, og12_d = 0;   /* x1 STOP time; decision of this frame waiting for the next STOP */
 static volatile uint32_t og12_c[8], og12_l[4], og12_h[16], og12_hl[16];   /* c: [0] decisions [1] late [2] skipped [3] postponed [4] late past OG12_GO
                                                                             * [5] rewinds [6] rewind failed [7] nothing to rewind; l: on time, of them lost, late, of them lost */
+/* OG13LV (lever lvfix_og13lv, bits, 2.46 preview from RAM in LV outside REC, steady session): the STOP->START window set measured during
+ * REC applied in LV as well. FX981 [M]: in LV the capture loses its first rows when the Canon START sequence (after ch13) is delayed by
+ * the LCD VD interrupt; our RD start time does not matter. In LV our code still sits in that sequence: the START hook (SetEDmac RD),
+ * 2-3 HP ticks of the e11 poll (22-50 us ISR each) and the RD start before the START list, the full engio path for every Canon write
+ * after C0F42000=1, the Canon ch4 calls at the x1 STOP. 1 = RD chain from the START list (OG5RS), 2 = SetEDmac RD at the RD start
+ * (OG7ED, with 1), 4 = ch4 arming by the register copy (OG8C4) in a3_arm, 8 = engio returns at once after C0F42000=1 except the
+ * mapped blocks (OG9PF). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og13lv = 0;
+#define OG13_LV(b) ((lvfix_og13lv & (b)) && !RECORDING && !fx_pwr_ev && og2_on && og2_k == 3u && a3_on && e3_done >= 4u && !lvfix_on && !ps.on && lv_dispsize == 1)
+static volatile uint32_t og12_sl = 0, og12_slv = 0, og12_hs[16], og12_hsl[16];   /* START list time after the x1 STOP (this frame) x capture lost */
 void lvfix_og12_stat(uint32_t *o) { const int c = cli(); for (int k = 0; k < 8; k++) o[k] = og12_c[k]; for (int k = 0; k < 4; k++) o[8 + k] = og12_l[k];
-    for (int k = 0; k < 16; k++) { o[12 + k] = og12_h[k]; o[28 + k] = og12_hl[k]; } o[44] = lvfix_og12dl; sei(c); }   /* lvtest (45 words) */
+    for (int k = 0; k < 16; k++) { o[12 + k] = og12_h[k]; o[28 + k] = og12_hl[k]; } o[44] = lvfix_og12dl;
+    for (int k = 0; k < 16; k++) { o[45 + k] = og12_hs[k]; o[61 + k] = og12_hsl[k]; } o[77] = lvfix_og13lv; sei(c); }   /* lvtest (78 words) */
 #define OGR_N 80u
 static uint32_t ogr_tb[OGR_N][2]; static volatile uint32_t ogr_n = 0, ogr_nn = 0, ogr_m = 0, ogr_ok = 0, ogr_rec = 0, ogr_t = 0, ogr_fr = 0;
 static volatile uint32_t ogr_c[5];   /* [0] replayed frames [1] computed frames [2] computed != table [3] table overflow [4] new table */
@@ -3192,6 +3203,8 @@ static void a3_reset(void)
     for (int k = 0; k < 4; k++) og12_l[k] = 0;
     for (int k = 0; k < 16; k++) { og12_h[k] = 0; og12_hl[k] = 0; }
     og12_dv = 0;
+    for (int k = 0; k < 16; k++) { og12_hs[k] = 0; og12_hsl[k] = 0; }   /* OG13LV */
+    og12_slv = 0;
     og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
@@ -3270,6 +3283,7 @@ static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
     a3_c[11]++;
     if (e) e->fl |= A3F_SLWAB;
 }
+static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl);
 static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the preview from RAM and lvfix_a3_arm: arm ch4 for the next frame now */
 {
     if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
@@ -3281,7 +3295,10 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
         a3_c[17]++; e->fl |= A3F_ABST;
     }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its empty CBR) */
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    if ((lvfix_og13lv & 4u) && !RECORDING) { const uint32_t tf = (uint32_t)get_us_clock(); og8_set(a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER);   /* OG13LV 4 (a3_arm runs outside REC only) */
+                       const uint32_t d = (uint32_t)get_us_clock() - tf; if (d > og8_c[3]) og8_c[3] = d; }
+    else { ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); }
+    StartEDmac(4u, 0);
     es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
 }
 /* A3I (lever lvfix_a3i, default 0, set by lvtest): IRQs in the window 2.0-3.2 ms after the x1 STOP, live view outside REC only. DryOS calls
@@ -3352,6 +3369,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t run = pok ? 0u : run0, r = pok ? 0xFFFFu : c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     a3i_upd(rec);
+    if (og12_slv) { og12_slv = 0u; if (!rec) { const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u; og12_hs[k]++; if (run) og12_hsl[k]++; } }   /* START list of the previous frame vs its capture */
     if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t k = a3_bin(og12_d), lt = og12_d >= OG12_DL ? 2u : 0u; og12_h[k]++; og12_l[lt]++; if (run) { og12_hl[k]++; og12_l[lt + 1u]++; } } }   /* OG12DL: capture of the previous frame vs its RD decision */
     og12_ts = now | 1u;
     if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
@@ -9032,7 +9050,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     /* Canon RAW processing C0F05024=0xD => conn 1 */   /* ConnectRead base = C0F05020 (ROM literal ffa03098) => Canon C0F05020=0xC = CONN 0 <- ch 0x28; conn 8 = live chain */
     if (o4_barm == 1u) o4_ib = inf;   /* R2: block B = the same flat descriptor */
     a3x_note(0xABu);   /* A3X: cost of the RD channel setup */
-    if (lvfix_og7ed && lvfix_og5rs && og2_rec && RECORDING) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }   /* OG7ED: set at the RD start */
+    if ((lvfix_og7ed && lvfix_og5rs && og2_rec && RECORDING) || (OG13_LV(1u) && OG13_LV(2u))) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }   /* OG7ED: set at the RD start */
     else { og7_pend = 0u; SetEDmac(E18_CH, (void *)src, &inf, 0x1000); }   /* never a stale REC source outside the lever */
     a3x_note(0xACu);
     if (og2c_cur) {   /* centred 2.46: readback of the 1st descriptor; guard outside REC (RD cancelled at the deadline during REC is normal) */
@@ -9046,7 +9064,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     /* +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = effectively 0 (StartEDmac overwrites b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC; a3d_mark(0, e11_t);   /* e11 chain counters */
     e2_state = 2;   /* BEFORE arming (ROM FF9F79D8): on 0x15 the ROM calls e11_tick synchronously; with e2_state 0 the chain ended silently */
-    if (lvfix_og5rs && og2_cpend && og2_k == 3u) { og5rs_pend = e11_gen; og5rs_c[0]++; }   /* OG5RS: the chain starts from the START list */
+    if ((lvfix_og5rs && og2_cpend && og2_k == 3u) || OG13_LV(1u)) { og5rs_pend = e11_gen; og5rs_c[0]++; }   /* OG5RS: the chain starts from the START list */
     else { o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen); if (o4_hpr & 1u) { o4_hpbad++; if (hpk_on) { if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)e11_gen); } } } }   /* 0x15 = callback already ran, do not repeat */   /* return value (DryOS error = bit 0) */   /* start only after Canon's StartEDmac(0x13) (EEKO order 1ad9a) */
     e2_state = 2;
     if (!A1F()) e7_regs(e7_st, d4_n);   /* a1_fast: no diagnostic MMIO reads */
@@ -11460,6 +11478,10 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }
+    if (!og2pf_act && !dh_engio && !x5d_trk && OG13_LV(8u)) {   /* OG13LV 8 (OG9PF in LV): outside the OG2PF window (x1 STOP -> C0F42000=1) only what engio_hook_b uses (with lvfix_on 0 it acts on nothing else) */
+        const uint32_t r = regs[0], b = r & 0xFFFFF000u;
+        if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
+        og9_c[1]++; }
     if (og2pf_act && og2pf_filt(regs)) return;   /* OG2PF: 2.46 preview from RAM, window x1 STOP -> START outside REC (lever lvfix_og2pf) */
     if (lvf1_act && lvf1_filt(regs)) return;   /* prefilter outside REC in 3x3 40p - only AFTER the REC returns (REC path unchanged); body noinline (keeps the REC path registers) */
     if (h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (HP1 arm B) */
@@ -11484,8 +11506,9 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
     if (a3g_on && (((regs[0] ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u || ((regs[0] ^ 0xFF95C360u) & 0x0FFFFFFFu) == 0u)) a3g_on = 0;   /* A3G: START list (or a STOP) ends */
     if (og2pf_act == 2u && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) og2pf_act = 0;   /* OG2PFS: START list = end of the window */
+    if (a3_on && og12_ts && !og12_slv && !RECORDING && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) { og12_sl = (uint32_t)get_us_clock() - og12_ts; og12_slv = 1u; }   /* OG13LV: START list time (passive) */
     if (og5rs_pend) { const uint32_t la = regs[0] & 0x0FFFFFFFu;   /* OG5RS: START list => RD chain; x1 STOP without a START list => drop */
-        if (lvfix_og5rv ? la == 0x00033C38u : la == 0x0F95C2F8u) { if (lvfix_og5rv) og5rv_c++; og5rs_go(); }   /* OG5RV: VD list 33C38 */
+        if ((lvfix_og5rv && RECORDING) ? la == 0x00033C38u : la == 0x0F95C2F8u) { if (lvfix_og5rv && RECORDING) og5rv_c++; og5rs_go(); }   /* OG5RV: VD list 33C38 (during REC only) */
         else if (la == 0x0F95C360u) { og5rs_pend = 0; og5rs_c[2]++; } }
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
