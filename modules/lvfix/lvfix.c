@@ -3018,11 +3018,19 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og6rw = 0;
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og7ed = 0;
 static volatile uint32_t og7_pend = 0, og7_src = 0, og7_c[3];   /* [0] deferred at the START hook [1] set at the RD start [2] overwritten unused */
 static struct edmac_info *volatile og7_inf = 0;
+/* OG8C4 (lever lvfix_og8c4, 2.46 during REC, es246_arm): ch4 re-arm with an unchanged setup writes only the address register.
+ * Canon SetEDmac (ROM FFA02DB8 -> FFA02C84) writes the 8 size registers base+0x0C..0x28, the flags base+4 and the address base+8
+ * (bit 30 cleared), each through FF290C80 = the register and its shadow MEM(0x29B84) | (reg & 0x3FFFF), then clears the channel
+ * state word 0x4EDA0 + ch * 32; ConnectWriteEDmac(4, 0) writes 0 to C0F05010 the same way. The fast path runs only while the shadows
+ * of all of these still hold the values of the last full Canon setup (anything else reconfigured ch4 => full path). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og8c4 = 0;
+static uint32_t og8_sv[10], og8_wh = 0;   /* shadows after the last full setup (0x0C..0x28, 0x04, C0F05010); es_w | es_h << 16, 0 = none */
+static volatile uint32_t og8_c[4];         /* [0] fast re-arms [1] full setups [2] shadow mismatches (=> full) [3] max fast path us */
 static volatile uint32_t og6rw_c[4];   /* [0] rewinds at the deadline [1] of them failed (still running) [2] max us [3] rewinds at the SSLT stop during REC */
 static volatile uint32_t og2pfs_c[2];   /* [0] engio filtered after C0F42000=1 [1] passed (mapped registers) */
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
-void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; }   /* lvtest (19 words) */
+void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; }   /* lvtest (24 words) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -3055,7 +3063,7 @@ static volatile uint32_t a3_ri = 0, a3_tstop = 0;
                           * 0xA4 latch C0F380F0=0 / 0xA5 C0F42000=1 / 0xA6 SSLT stop C0F42000=0x80000000 at the entry of engio_hook, also with
                           * the Canon preview; 0xA7 end of our hook of the SSLT stop during REC; 0xA8 / 0xA9 around es246_arm in the STOP
                           * hook, 0xAA after the block A->B copy in the latch hook, 0xAB / 0xAC around SetEDmac(E18) in the START hook,
-                          * 0xAD / 0xAE around it at the RD start with og7ed) */
+                          * 0xAD / 0xAE around it at the RD start with og7ed, 0xAF / 0xB0 around the ch4 setup in es246_arm) */
 #define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 static volatile uint16_t a3x_t[A3_RN][A3X_N];
@@ -3099,7 +3107,7 @@ static void a3_reset(void)
     memset((void *)a3_r, 0, sizeof(a3_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0;
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; og8_wh = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -3809,6 +3817,19 @@ static uint32_t c4_stop_abort(uint32_t t0, volatile uint32_t *mv)
     const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
     return (MEM(0xC0F04400u) & 1u) ? 2u : 1u;
 }
+#define OG8_SH(r) (*(volatile uint32_t *)(MEM(0x29B84u) | ((r) & 0x3FFFFu)))   /* Canon register shadow (ROM FF290D1C) */
+static const uint32_t og8_r[10] = { 0xC0F0440Cu, 0xC0F04410u, 0xC0F04414u, 0xC0F04418u, 0xC0F0441Cu, 0xC0F04420u, 0xC0F04424u, 0xC0F04428u,
+                                    0xC0F04404u, 0xC0F05010u };
+static void og8_save(uint32_t wh) { for (int k = 0; k < 10; k++) og8_sv[k] = OG8_SH(og8_r[k]); og8_wh = wh; }
+static uint32_t og8_fast(uint32_t nd, uint32_t wh)   /* OG8C4: 1 = ch4 re-armed by its address alone */
+{
+    if (!og8_wh || og8_wh != wh) { og8_wh = 0; return 0u; }
+    for (int k = 0; k < 10; k++) if (OG8_SH(og8_r[k]) != og8_sv[k]) { og8_c[2]++; og8_wh = 0; return 0u; }
+    const uint32_t a = nd & ~0x40000000u;
+    MEM(0xC0F04408u) = a; OG8_SH(0xC0F04408u) = a;   /* as FF290C80 */
+    MEM(0x4EDA0u + 4u * 32u) = 0u;                     /* as the SetEDmac wrapper */
+    return 1u;
+}
 static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs)   /* a3_stop during REC (lever lvfix_es246, og2_rec); 1 = armed; nothing after the power switch (caller) */
 {
     volatile uint32_t *const c = a3_cr;
@@ -3824,7 +3845,12 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
     const uint32_t nd = mlvl_next_raw();
     if (!nd || !es_w || !es_h) { c[6]++; return 0u; }   /* buffer_full / end of REC / no ML slurp yet */
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp, ES720 and E40 */
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    a3x_note(0xAFu);   /* A3X: cost of the ch4 setup (0xAF -> 0xB0) and of StartEDmac (0xB0 -> 0xA9) */
+    const uint32_t wh = es_w | (es_h << 16), tf = (uint32_t)get_us_clock();
+    if (lvfix_og8c4 && og8_fast(nd, wh)) { og8_c[0]++; const uint32_t d = (uint32_t)get_us_clock() - tf; if (d > og8_c[3]) og8_c[3] = d; }
+    else { ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); if (lvfix_og8c4) { og8_save(wh); og8_c[1]++; } }
+    a3x_note(0xB0u);
+    StartEDmac(4u, 0);
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; c[1]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
     { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[8]) c[8] = d; }
     return 1u;
