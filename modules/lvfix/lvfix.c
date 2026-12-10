@@ -3030,11 +3030,6 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og8c4 = 0;
  * return). Measured (A3G, Canon preview vs preview from RAM): each Canon write after C0F42000=1 costs ~3 us more through the full path. */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og9pf = 0;
 static volatile uint32_t og9_c[2];   /* [0] returned at once [1] passed (REC, og2) */
-/* OG10LS (lever lvfix_og10ls, 2.46 preview from RAM during REC): the latch hook rewrites its register set every frame (~26 MMIO writes,
- * ~2 us each, inside the STOP->START window). With the lever a config register is written only when our value changed, Canon wrote it
- * since our last write (single writes: mark in the engio hook; any path with a new value: Canon shadow changed) or the table is new
- * (activation, gap > 150 ms = LV restart / skipped frames). Command registers are always written (wl_w). */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_og10ls = 0;
 /* OG11LR (lever lvfix_og11lr, 2.46 preview from RAM during REC): latch replay. Our code in the STOP->START window runs with a cold cache
  * (measured write timing: a write < 1 us, but ~2.3 us per write of the latch set and ~10 us for a few lines of the START hook) => the latch set is computed
  * in a record frame and the other frames replay the (register, value) table in a tight loop; every 16th frame computes it again and
@@ -3047,7 +3042,7 @@ static volatile uint32_t ogr_key = 0, ogr_lv[2];   /* [0] replayed LV frames [1]
  * the next x1 STOP (= rows lost). A late RD start (skipped or postponed) measured the same loss as no change (FX981) => no lever. */
 #define OG12_DL 2750u   /* us after the x1 STOP: late */
 static volatile uint32_t og12_ts = 0, og12_dv = 0, og12_d = 0;   /* x1 STOP time; decision of this frame waiting for the next STOP */
-static volatile uint32_t og12_c[2], og12_l[4], og12_h[16], og12_hl[16];   /* c: [0] decisions [1] late; l: on time, of them lost, late, of them lost */
+static volatile uint32_t og12_c[2], og12_l[4];   /* c: [0] decisions [1] late; l: on time, of them lost, late, of them lost */
 /* OG13LV (lever lvfix_og13lv, bits, 2.46 preview from RAM in LV outside REC, steady session): the STOP->START window set measured during
  * REC applied in LV as well. FX981 [M]: in LV the capture loses its first rows when the Canon START sequence (after ch13) is delayed by
  * the LCD VD interrupt; our RD start time does not matter. In LV our code still sits in that sequence: the START hook (SetEDmac RD),
@@ -3058,25 +3053,25 @@ static volatile uint32_t og12_c[2], og12_l[4], og12_h[16], og12_hl[16];   /* c: 
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og13lv = 0;
 #define OG13_LV(b) ((lvfix_og13lv & (b)) && !RECORDING && !fx_pwr_ev && og2_on && og2_k == 3u && a3_on && e3_done >= 4u && !lvfix_on && !ps.on && lv_dispsize == 1)
 static volatile uint32_t og12_sl = 0, og12_slv = 0, og12_hs[16], og12_hsl[16];   /* START list time after the x1 STOP (this frame) x capture lost */
+/* OG14PK (lever lvfix_og14pk, 2.46 preview from RAM in LV outside REC): the capture loses its first rows when the Canon START list FF95C2F8
+ * (engio_write FF290F98 from LVx1_StartPreproPath FF491D78: 12 block starts, after SSLT / ch13 / ch14 / OHYITG / RSHD) runs after the stream
+ * reaches the pipeline (~2.85 ms after the x1 STOP). With the CCD tap only PACK32 (C0F08090 -> conn 0 -> our ch4) of those blocks is on
+ * the capture path; Canon starts PACK32 on its own right after arming the write DMA in the MEM1 path (START list {C0F08090=1}). With the
+ * lever PACK32 starts in our START hook (C0F42000=1, after the STOP list and after ch4 is armed), register + Canon shadow as engio_write,
+ * and the START list of that frame runs as a copy without the C0F08090 pair (as dec_sup), so a running PACK32 is never started twice. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og14pk = 0;
+static volatile uint32_t og14_arm = 0, og14_pend = 0, og14_c[9];   /* arm: ch4 armed at this STOP; pend: PACK32 started, START list not yet seen
+                                                                * c: [0] PACK32 started early [1] START list substituted [2] pending, START list not substituted (REC / changed)
+                                                                * [3] sum of us after STOP [4] max [5] shadow C0F37014 [6] shadow C0F08090 before [7] no START list [8] bad list copy */
+static uint32_t og14_l[26];   /* START list FF95C2F8 without the C0F08090 pair */
+void lvfix_og14_stat(uint32_t *o) { for (int k = 0; k < 9; k++) o[k] = og14_c[k]; o[9] = lvfix_og14pk; }   /* lvtest (10 words) */
 void lvfix_og12_stat(uint32_t *o) { const int c = cli(); for (int k = 0; k < 8; k++) o[k] = k < 2 ? og12_c[k] : 0u; for (int k = 0; k < 4; k++) o[8 + k] = og12_l[k];
-    for (int k = 0; k < 16; k++) { o[12 + k] = og12_h[k]; o[28 + k] = og12_hl[k]; } o[44] = 0u;
+    for (int k = 12; k < 45; k++) o[k] = 0u;   /* 12..44 free */
     for (int k = 0; k < 16; k++) { o[45 + k] = og12_hs[k]; o[61 + k] = og12_hsl[k]; } o[77] = lvfix_og13lv; sei(c); }   /* lvtest (78 words) */
 #define OGR_N 80u
 static uint32_t ogr_tb[OGR_N][2]; static volatile uint32_t ogr_n = 0, ogr_nn = 0, ogr_m = 0, ogr_ok = 0, ogr_rec = 0, ogr_t = 0, ogr_fr = 0;
 static volatile uint32_t ogr_c[5];   /* [0] replayed frames [1] computed frames [2] computed != table [3] table overflow [4] new table */
 static void __attribute__((noinline)) ogr_play(void) { const uint32_t n = ogr_n; for (uint32_t i = 0; i < n; i++) *(volatile uint32_t *)ogr_tb[i][0] = ogr_tb[i][1]; }
-#define OGL_N 64u
-static uint32_t ogl_a[OGL_N], ogl_v[OGL_N], ogl_s[OGL_N], ogl_n[OGL_N]; static uint8_t ogl_d[OGL_N];
-static volatile uint32_t ogl_c[6];   /* [0] latch frames [1] written [2] skipped [3] Canon marks (engio) [4] Canon shadow changed [5] table clears */
-static volatile uint32_t ogl_was = 0, ogl_on = 0, ogl_t = 0;
-static void ogl_clear(void) { for (uint32_t i = 0; i < OGL_N; i++) { ogl_a[i] = 0; ogl_v[i] = 0; ogl_s[i] = 0; ogl_d[i] = 0; } }
-static inline void ogl_mark(uint32_t a)   /* engio: Canon writes a register of the set => dirty */
-{
-    uint32_t h = ((a >> 2) ^ (a >> 9)) & (OGL_N - 1u);
-    for (uint32_t k = 0; k < 8u; k++, h = (h + 1u) & (OGL_N - 1u)) {
-        if (ogl_a[h] == a) { ogl_d[h] = 1u; ogl_n[h]++; ogl_c[3]++; return; }
-        if (!ogl_a[h]) return; }
-}
 static volatile uint32_t og8_c[4];    /* [0] arms by the replica [1] of them with a register rewritten [2] OR mask of rewritten indices [3] max us */
 static volatile uint32_t og8_n[10];   /* rewrites per register: 0x0C 0x10 0x14 0x18 0x1C 0x20 0x24 0x28, 0x04 flags, C0F05010 connection */
 static volatile uint32_t og6rw_c[4];   /* [0] rewinds at the deadline [1] of them failed (still running) [2] max us [3] rewinds at the SSLT stop during REC */
@@ -3084,12 +3079,9 @@ static volatile uint32_t og2pfs_c[2];   /* [0] engio filtered after C0F42000=1 [
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
 void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; o[34] = og9_c[0]; o[35] = og9_c[1]; o[36] = lvfix_og9pf;
-    o[37] = lvfix_og10ls; for (int k = 0; k < 6; k++) o[38 + k] = ogl_c[k];
-    uint32_t used = 0; for (uint32_t i = 0; i < OGL_N; i++) if (ogl_n[i]) used++;
+    for (int k = 37; k < 61; k++) o[k] = 0;   /* 37..60 free */
     o[61] = lvfix_og11lr; for (int k = 0; k < 5; k++) o[62 + k] = ogr_c[k]; o[67] = ogr_n; o[68] = lvfix_og11lv; o[69] = ogr_lv[0]; o[70] = ogr_lv[1];
-    o[44] = used; for (int k = 0; k < 8; k++) { uint32_t b = OGL_N; for (uint32_t i = 0; i < OGL_N; i++) { int dup = 0; for (int m = 0; m < k; m++) if (o[45 + 2 * m] == ogl_a[i]) dup = 1;
-        if (!dup && ogl_n[i] && (b == OGL_N || ogl_n[i] > ogl_n[b])) b = i; }   /* 8 registers with the most Canon marks */
-        o[45 + 2 * k] = b < OGL_N ? ogl_a[b] : 0u; o[46 + 2 * k] = b < OGL_N ? ogl_n[b] : 0u; } }   /* lvtest (71 words) */
+}   /* lvtest (71 words) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -3194,11 +3186,11 @@ static void a3_reset(void)
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
     og12_c[0] = 0; og12_c[1] = 0;   /* OG12 */
     for (int k = 0; k < 4; k++) og12_l[k] = 0;
-    for (int k = 0; k < 16; k++) { og12_h[k] = 0; og12_hl[k] = 0; }
     og12_dv = 0;
     for (int k = 0; k < 16; k++) { og12_hs[k] = 0; og12_hsl[k] = 0; }   /* OG13LV */
     og12_slv = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
+    for (int k = 0; k < 9; k++) og14_c[k] = 0;   /* OG14PK */
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -3293,6 +3285,7 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
     else { ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); }
     StartEDmac(4u, 0);
     es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
+    og14_arm = (lvfix_og14pk && !RECORDING) ? 1u : 0u;   /* OG14PK: PACK32 may start in this frame's START hook */
 }
 /* A3I (lever lvfix_a3i, default 0, set by lvtest): IRQs in the window 2.0-3.2 ms after the x1 STOP, live view outside REC only. DryOS calls
  * pre_isr_hook (MEM 0x23D08, r0 = id) before and post_isr_hook (MEM 0x23D0C) after each handler (ROM IRQ entry); the original hooks are
@@ -3362,8 +3355,10 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t run = pok ? 0u : run0, r = pok ? 0xFFFFu : c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     a3i_upd(rec);
+    if (og14_pend) { og14_pend = 0u; og14_c[7]++; }   /* OG14PK: PACK32 started, but no START list in that frame */
+    og14_arm = 0u;
     if (og12_slv) { og12_slv = 0u; if (!rec) { const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u; og12_hs[k]++; if (run) og12_hsl[k]++; } }   /* START list of the previous frame vs its capture */
-    if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t k = a3_bin(og12_d), lt = og12_d >= OG12_DL ? 2u : 0u; og12_h[k]++; og12_l[lt]++; if (run) { og12_hl[k]++; og12_l[lt + 1u]++; } } }   /* OG12DL: capture of the previous frame vs its RD decision */
+    if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t lt = og12_d >= OG12_DL ? 2u : 0u; og12_l[lt]++; if (run) og12_l[lt + 1u]++; } }   /* OG12DL: capture of the previous frame vs its RD decision */
     og12_ts = now | 1u;
     if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
     else if (a3_reconly && a3_sawrec) a3_hold = 1u;
@@ -5503,10 +5498,22 @@ static volatile uint32_t e9_cw = 0, e9_last = 0;
 static void e2_hookA(void);
 static void e6_sslt_stop(void);
 static volatile uint32_t e2_state;
+static void __attribute__((noinline)) og14_go(void)   /* OG14PK: our START hook (C0F42000=1) of a frame whose ch4 we armed at the x1 STOP */
+{
+    og14_arm = 0u;
+    if (!lvfix_og14pk || RECORDING || fx_pwr_ev || !og2_on || og2_k != 3u || !a3_on || e3_done < 4u || lvfix_on || ps.on || dec_sup || lv_dispsize != 1) return;
+    if (!og14_l[0]) { const uint32_t *b = (const uint32_t *)0xFF95C2F8u; uint32_t n = 0, q = 0;   /* copy without PACK32, once (ROM list) */
+        for (; q < 12u && b[2u * q] != 0xFFFFFFFFu; q++) if (b[2u * q] != 0xC0F08090u) { og14_l[n++] = b[2u * q]; og14_l[n++] = b[2u * q + 1u]; }
+        og14_l[n] = 0xFFFFFFFFu; og14_l[n + 1u] = 0xFFFFFFFFu;
+        if (n != 22u || b[2u * q] != 0xFFFFFFFFu) { og14_l[0] = 0u; og14_c[8]++; return; } }   /* 12 pairs, exactly one C0F08090 */
+    og14_c[6] = OG8_SH(0xC0F08090u); og14_c[5] = OG8_SH(0xC0F37014u);
+    MEM(0xC0F08090u) = 1u; OG8_SH(0xC0F08090u) = 1u;   /* PACK32 start: register + Canon shadow (as engio_write) */
+    og14_pend = 1u; og14_c[0]++;
+    const uint32_t d = (uint32_t)get_us_clock() - og12_ts; if (d < 40000u) { og14_c[3] += d; if (d > og14_c[4]) og14_c[4] = d; }
+}
 static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();
-    if (ogl_was) ogl_mark(regs[0]);   /* OG10LS: Canon writes a register of the latch set */
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u) CZ9_EV(la);
     else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) CZ9_EV(st); else if (regs[1] == 0x80000000u) CZ9_EV(ss); }
     if (!PL_HW_ON) return;   /* master switch; in native mode the player uses only the player lines below */
@@ -5523,6 +5530,7 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
             if (regs[0] == 0xC0F42000u) { if (!e->st) { e->st = t; g1_hnote(tn, e); if (rb_on) rb_stn(tn, t); } } else if (!e->la) e->la = t; } }   /* H = ISR ch4 -> START (whole clip) */
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) { a3x_note(0xA1u); e2_hookA(); a3x_note(0xA2u); }   /* before the latch; A3X marks */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* native start */
+    if (og14_arm && regs[0] == 0xC0F42000u && regs[1] == 1u) og14_go();   /* OG14PK: PACK32 before our START hook body */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); if (rb_tst) rb_ehn(); a3x_note(0xA3u); }   /* A3X: end of our START hook */   /* A3X: end of our START hook */
     if (!lvfix_on) return;   /* native (hw_nat): no FIRE substitutions */
     /* During REC engio substitutes NOTHING (h3/h4/p84/x4/pset/dset via engio = 0), but between list 40452fa8 and START
@@ -8604,16 +8612,7 @@ static inline void wl_hw(uint32_t a, uint32_t v)   /* latch-set write (OG11LR: r
     if (ogr_rec) { const uint32_t i = ogr_nn++; if (i < OGR_N) { if (ogr_ok && (i >= ogr_n || ogr_tb[i][0] != a || ogr_tb[i][1] != v)) ogr_m++; ogr_tb[i][0] = a; ogr_tb[i][1] = v; } }   /* OG11LR */
     hw_w(a, v);
 }
-static void __attribute__((noinline)) wl_w(uint32_t a, uint32_t v)   /* OG10LS: latch-set write, skipped when the register still holds our value (one copy: 72 call sites) */
-{
-    if (!ogl_on || (v & 0x80000000u) || a == 0xC0F38804u || a == 0xC0F38860u || (a >= 0xC0F37000u && a <= 0xC0F37008u)
-        || ((a & 0xFFFFF000u) == 0xC0F37000u && !E14_REG(a))) { wl_hw(a, v); if (ogl_on) ogl_c[1]++; return; }   /* commands / not visible in engio */
-    uint32_t h = ((a >> 2) ^ (a >> 9)) & (OGL_N - 1u), f = 0;
-    for (uint32_t k = 0; k < 8u; k++, h = (h + 1u) & (OGL_N - 1u)) { if (ogl_a[h] == a) { f = 1u; break; } if (!ogl_a[h]) { ogl_a[h] = a; f = 2u; break; } }
-    if (f == 1u && ogl_v[h] == v && !ogl_d[h]) { if ((uint32_t)shamem_read(a) == ogl_s[h]) { ogl_c[2]++; return; } ogl_c[4]++; }
-    wl_hw(a, v); ogl_c[1]++;
-    if (f) { ogl_v[h] = v; ogl_d[h] = 0u; ogl_s[h] = (uint32_t)shamem_read(a); }
-}
+static void __attribute__((noinline)) wl_w(uint32_t a, uint32_t v) { wl_hw(a, v); }   /* latch-set write (one copy: 72 call sites) */
 #define WL(a, v) wl_w((uint32_t)(a), (uint32_t)(v))
 static volatile uint32_t e3_route = 0;   /* routing to input B active */
 static volatile uint32_t e3_p1 = 0, e3_p2 = 0, e3_p_saved = 0;   /* original SSLT p1/p2 */
@@ -8704,15 +8703,13 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
         }
         if (v1_ts) { uint32_t d = tn - v1_ts; if (d > 3500u) a1_late++; if (d > a1_latemax) a1_latemax = d; if (d > r4a_latmax) r4a_latmax = d; }   /* R4a: max per phase */
     }
-    { const uint32_t act = (lvfix_og10ls && og2_rec && RECORDING) ? 1u : 0u, tn = (uint32_t)get_us_clock();   /* OG10LS */
-      if (act && (!ogl_was || tn - ogl_t > 150000u)) { ogl_clear(); ogl_c[5]++; }
-      ogl_was = act; ogl_on = act; ogl_t = tn; if (act) ogl_c[0]++;
+    { const uint32_t tn = (uint32_t)get_us_clock();
       ogr_rec = 0u;   /* OG11LR: replay the table, or compute (record / verify every 16th frame) */
       const uint32_t rk = (og2_rec && RECORDING) ? 2u : (lvfix_og11lv && og2_on && !RECORDING) ? 1u : 0u;   /* OG11LV: LV outside REC */
       if (lvfix_og11lr && rk) {
           const uint32_t key = rk | (TB_ON() ? 4u : 0u);
           if (!ogr_ok || tn - ogr_t > 150000u || key != ogr_key) { ogr_ok = 0u; ogr_c[4]++; }
-          ogr_t = tn; ogl_on = 0u; ogr_key = key;
+          ogr_t = tn; ogr_key = key;
           if (ogr_ok && ((ogr_fr++ & 15u) != 8u)) { a3x_note(0xAAu); ogr_play(); ogr_c[0]++; if (rk == 1u) ogr_lv[0]++; goto ogr_tail; }
           ogr_rec = 1u; ogr_m = 0u; ogr_nn = 0u;
       } else ogr_ok = 0u; }
@@ -8783,7 +8780,6 @@ ogr_tail:   /* OG11LR: replayed frames continue here (SSLT state + routing flags
     if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
     if (TB_ON()) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; }   /* port 2 + IN-A */
     else { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x40002u; }
-    ogl_on = 0u;
     e3_route = 1; e2_arm = 3;                                                          /* => Canon now does the latch 380F0 0->1 */
 }
 /* START ORDER as Canon (EEKO 1ad9a/c9fe case 6): StartEDmac wA/wB (ch13/14) -> Shrek enable
@@ -11493,6 +11489,8 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
     { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); const uint32_t a3l = regs[0]; rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs);
+    if (og14_pend && ((a3l ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u) { og14_pend = 0u;   /* OG14PK: START list without PACK32 (already running) */
+        if (regs[0] == a3l && !RECORDING) { regs[0] = (uint32_t)og14_l; og14_c[1]++; } else og14_c[2]++; }
     if (((a3l ^ 0xFF95C360u) & 0x0FFFFFFFu) == 0u) a3x_note(0xA0u); }   /* A3X: end of our x1 STOP hook */
 /* Vertical stripes 10/12 bit in the preview during REC (RAW clean, player clean) are presumably the Hivshd H table (the only column table
  * between the RAW tap 0x10 and the push; Canon uploads it EVERY frame: SetEDmac(0x18, r4[0x30]+0x1040, desc 0x325C0, 0x40000000) = H1st,
