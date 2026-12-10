@@ -107,7 +107,7 @@ typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v
  *   RA7: 5 / 6 = paka lvfix_og2pf 0 / 1 (predfiltr nasich haku v okne x1 STOP -> START); souhrn c 1 navic A3H (histogramy) + OG2PF citace;
  *   RA8: 7 / 8 = paka lvfix_og2c 0 / 1 (stred obrazu), 9 / 10 = paka lvfix_es246 0 / 1 (za REC zbrojeni ch4 pri STOP + OG2PF), 11 = reset + jen snimky za REC;
  *   souhrn c 1 navic A3R (citace za REC), OG5 (posledni klip), OG2C (stred: starty / dokonceni / readback);
- *   RA9-RA12: 12 / 13 = og5sk 0 / 1, 14 / 15 = og5to 0 / 1, 16 / 17 = es246p 0 / 1, 18 / 19 = og5rz 0 / 1; RA15: 20 / 21 = og5rs 0 / 1; RA16: 22 / 23 = og2pfs 0 / 1; RA17: 24 / 25 = og5rv 0 / 1; RA18: 26 / 27 = og6rw 0 / 1; RA20: 28 / 29 = og7ed 0 / 1; RA21: 30 / 31 = og8c4 0 / 1; RA24: 32 / 33 = og9pf 0 / 1; RA25: 34 / 35 = og10ls 0 / 1; RA27: 36 / 37 = og11lr 0 / 1; RA28: 38 / 39 = og11lv 0 / 1;
+ *   RA9-RA12: 12 / 13 = og5sk 0 / 1, 14 / 15 = og5to 0 / 1, 16 / 17 = es246p 0 / 1, 18 / 19 = og5rz 0 / 1; RA15: 20 / 21 = og5rs 0 / 1; RA16: 22 / 23 = og2pfs 0 / 1; RA17: 24 / 25 = og5rv 0 / 1; RA18: 26 / 27 = og6rw 0 / 1; RA20: 28 / 29 = og7ed 0 / 1; RA21: 30 / 31 = og8c4 0 / 1; RA24: 32 / 33 = og9pf 0 / 1; RA25: 34 / 35 = og10ls 0 / 1; RA27: 36 / 37 = og11lr 0 / 1; RA28: 38 / 39 = og11lv 0 / 1; RA29: 40 / 41 = a3off 0 / 1;
  * A_MODE W_CFG = rezim podle voleb Crop mood (lvplay lv_goto(0) = SET v menu), volby usera se NEvraci; A_V720 = brana Canon 720p 50/60 (jinak STOP). */
 #define BLK_DISO 0x10   /* T2F S4: blok Dual ISO — podminka dual_iso.mo nacten (crop_qm_diso(-1) >= 0) */
 #define BLK_HDMI 0x20   /* T2F S5: blok HDMI — podminka hdmi_code >= 5 */
@@ -977,6 +977,10 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * G / R x3, R = + og11lr (latch sada z tabulky v tesne smycce, kazdy 16. snimek prepocet + porovnani). */
 /* RA28 (10.12.2026): FX972 [M] og11lr: START list -105 us, AW7 R 0/0/0 vs G 0/6/4; mozaika LCD v LV mimo REC 4 / 12 oken (og11lr jen za REC).
  * R / V x3, V = + og11lv (latch z tabulky i v LV); A3X i v oknech LV (reset 0 + vypis). */
+/* RA29 (10.12.2026): FX973 [M] og11lv: START v LV -2 us (Canon usporu latch haku pohltil); po zapnuti A3X/A3G v oknech LV (reset 0 + vypis)
+ * pyramida v LV 1,2-4,7 / s v OBOU ramenech (FX972 bez toho 0) => [H] diagnostika / logy. G / D x3, D = a3off (A3X + A3G vypnuto). */
+#define T2_RA_DG(NM, D) { NM ": paka a3off + LV 8 s", { { A_A3, 40 + (D) }, { A_LVMEAS, 8 } } }, \
+    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_LV(NM, V) { NM ": paka og11lv + LV 8 s", { { A_A3, 38 + (V) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }, \
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
 #define T2_RA_LR(NM, LR) { NM ": paka og11lr + LV 8 s", { { A_A3, 36 + (LR) }, { A_LVMEAS, 8 } } }, \
@@ -1002,9 +1006,9 @@ static const tstep_t t2p_ra[] = {
     { "zaklad: paky og5rs 1 + og5rv 1 + og6rw 1 + og7ed 1", { { A_A3, 21 }, { A_A3, 25 }, { A_A3, 27 }, { A_A3, 29 } } },
     { "zaklad 2: paky og8c4 1 + og9pf 1", { { A_A3, 31 }, { A_A3, 33 } } },
     { "zaklad 3: paka og11lr 1", { { A_A3, 37 } } },
-    T2_RA_LV("R zaklad (og11lv 0)", 0), T2_RA_LV("V og11lv", 1), T2_RA_LV("R zaklad 2", 0), T2_RA_LV("V og11lv 2", 1),
-    T2_RA_LV("R zaklad 3", 0), T2_RA_LV("V og11lv 3", 1),
-    { "paky og11lv + og11lr + og10ls 0", { { A_A3, 38 }, { A_A3, 36 }, { A_A3, 34 } } }, { "paky og9pf + og8c4 + og7ed 0", { { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 } } },
+    T2_RA_DG("G zaklad (a3off 0)", 0), T2_RA_DG("D a3off", 1), T2_RA_DG("G zaklad 2", 0), T2_RA_DG("D a3off 2", 1),
+    T2_RA_DG("G zaklad 3", 0), T2_RA_DG("D a3off 3", 1),
+    { "paky a3off + og11lv + og11lr + og10ls 0", { { A_A3, 40 }, { A_A3, 38 }, { A_A3, 36 }, { A_A3, 34 } } }, { "paky og9pf + og8c4 + og7ed 0", { { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 } } },
     { "paky og6rw + og5rv + og5rs 0 (vychozi)", { { A_A3, 26 }, { A_A3, 24 }, { A_A3, 20 } } },
     { "nahled z RAM vypnout (nahled Canonu)", { { A_CMO, CMO(5, 0) }, { A_LVMEAS, 8 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
@@ -1289,7 +1293,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA28: LV + REC 8 s R / V x3: zaklad + og11lr, + latch z tabulky i v LV og11lv, ~7 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA29: REC 8 s G / D x3: zaklad + og11lr, D = diagnostika A3X + A3G vypnuta, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1519,6 +1523,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og2pfs;
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rv;
 extern volatile uint32_t __attribute__((weak)) lvfix_og6rw;
 extern volatile uint32_t __attribute__((weak)) lvfix_og7ed;
+extern volatile uint32_t __attribute__((weak)) lvfix_a3off;   /* RA29 paka: A3X + A3G (diagnostika v okne) vypnout */
 extern volatile uint32_t __attribute__((weak)) lvfix_og11lv;   /* RA28 paka: latch z tabulky i v LV mimo REC */
 extern volatile uint32_t __attribute__((weak)) lvfix_og11lr;   /* RA27 paka: latch hak prehraje tabulku zapisu (studena cache) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og10ls;   /* RA25 paka: latch hak zapisuje jen zmenene registry sady */
@@ -3653,6 +3658,9 @@ static void act_run(uint32_t now)
         if (a->c == 16 || a->c == 17) {   /* RA11: paka lvfix_es246p (zbrojeni ch4 v ISR dokonceni) */
             if (!&lvfix_es246p) { t0_log("   A3: lvfix bez paky lvfix_es246p => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_es246p = (uint32_t)(a->c - 16); t0_log("   ES246P paka zbrojeni ch4 v ISR dokonceni := %d, readback %d\n", (int)(a->c - 16), (int)lvfix_es246p); act_next(now); return; }
+        if (a->c == 40 || a->c == 41) {   /* RA29: paka lvfix_a3off */
+            if (!&lvfix_a3off) { t0_log("   A3: lvfix bez paky lvfix_a3off => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+            lvfix_a3off = (uint32_t)(a->c - 40); t0_log("   A3OFF paka diagnostika A3X + A3G vypnuta := %d, readback %d\n", (int)(a->c - 40), (int)lvfix_a3off); act_next(now); return; }
         if (a->c == 38 || a->c == 39) {   /* RA28: paka lvfix_og11lv */
             if (!&lvfix_og11lv) { t0_log("   A3: lvfix bez paky lvfix_og11lv => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_og11lv = (uint32_t)(a->c - 38); t0_log("   OG11LV paka latch z tabulky i v LV := %d, readback %d\n", (int)(a->c - 38), (int)lvfix_og11lv); act_next(now); return; }

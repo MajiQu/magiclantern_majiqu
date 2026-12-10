@@ -3096,6 +3096,8 @@ static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A
                                        * [16] armed by us at the STOP [17] of them after aborting a running capture [18] arming not possible
                                        * [19] ML slurps skipped (ch4 = our arming) */
 static volatile a3e_t a3_r[A3_RN];
+/* A3OFF (lever lvfix_a3off): A3X marks + A3G record off. Both run by mode (a3_on), also outside the test, inside the STOP->START window. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3off = 0;
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
@@ -3117,7 +3119,7 @@ static volatile uint8_t a3x_w[A3_RN];   /* card write running (mlv_lite write_fr
 static volatile uint32_t a3x_la[A3X_LN], a3x_lan = 0, a3x_ctx = 0;
 static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM only) */
 {
-    if (!a3_on || a3_hold || !a3_ri || !a3_tstop) return;
+    if (!a3_on || a3_hold || !a3_ri || !a3_tstop || lvfix_a3off) return;
     const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
     if (d >= A3X_TMAX) return;
     const uint32_t i = (a3_ri - 1u) % A3_RN, n = a3x_n[i];
@@ -3141,7 +3143,7 @@ static volatile uint32_t a3g_r[A3G_S][A3G_N], a3g_sq[A3G_S], a3g_on = 0, a3g_cur
 static inline void a3g_note(uint32_t r, uint32_t v)   /* engio hook entry */
 {
     if (!a3g_on) {
-        if (r != 0xC0F380F0u || v != 0u || !a3_on || a3_hold || !a3_ri || !a3_tstop || ((a3_ri - 1u) & 3u)) return;
+        if (r != 0xC0F380F0u || v != 0u || !a3_on || a3_hold || lvfix_a3off || !a3_ri || !a3_tstop || ((a3_ri - 1u) & 3u)) return;
         const uint32_t s = ((a3_ri - 1u) >> 2) % A3G_S; a3g_n[s] = 0; a3g_sq[s] = a3_ri; a3g_cur = s; a3g_on = 1u;   /* latch of a sampled frame */
     }
     const uint32_t s = a3g_cur, n = a3g_n[s];
