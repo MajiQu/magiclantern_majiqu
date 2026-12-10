@@ -3043,6 +3043,20 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og11lr = 0;
 /* OG11LV (lever lvfix_og11lv): the same replay in LV outside REC (og2 session). Key REC / LV + TB => a new table when it changes. */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og11lv = 0;
 static volatile uint32_t ogr_key = 0, ogr_lv[2];   /* [0] replayed LV frames [1] LV computed != table */
+/* OG12DL (lever lvfix_og12dl, 2.46 preview from RAM in LV outside REC): late RD start. The LCD VD interrupt (0x68, Canon, ~130 us,
+ * every other frame in some phases after REC) delays the Canon START / ch13 and with it the RD start (RD = ch13 + ~23 us); captures
+ * whose RD started later than ~2.75 ms after the x1 STOP lose their first rows. 1 = such a frame gets no RD (ch13/14 rewound OG12_RW
+ * later, outside the STOP->START window), 2 = its RD start moves to OG12_GO (inside the stream). Passive for every value: decision
+ * time (1st e11 tick that sees ch13) x capture still running at the next x1 STOP (= rows lost). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og12dl = 0;
+#define OG12_DL 2750u   /* us after the x1 STOP */
+#define OG12_GO 3300u   /* us after the x1 STOP (stream starts ~2950) */
+#define OG12_RW 1500u   /* us after the skip decision */
+static volatile uint32_t og12_ts = 0, og12_dv = 0, og12_d = 0;   /* x1 STOP time; decision of this frame waiting for the next STOP */
+static volatile uint32_t og12_c[8], og12_l[4], og12_h[16], og12_hl[16];   /* c: [0] decisions [1] late [2] skipped [3] postponed [4] late past OG12_GO
+                                                                            * [5] rewinds [6] rewind failed [7] nothing to rewind; l: on time, of them lost, late, of them lost */
+void lvfix_og12_stat(uint32_t *o) { const int c = cli(); for (int k = 0; k < 8; k++) o[k] = og12_c[k]; for (int k = 0; k < 4; k++) o[8 + k] = og12_l[k];
+    for (int k = 0; k < 16; k++) { o[12 + k] = og12_h[k]; o[28 + k] = og12_hl[k]; } o[44] = lvfix_og12dl; sei(c); }   /* lvtest (45 words) */
 #define OGR_N 80u
 static uint32_t ogr_tb[OGR_N][2]; static volatile uint32_t ogr_n = 0, ogr_nn = 0, ogr_m = 0, ogr_ok = 0, ogr_rec = 0, ogr_t = 0, ogr_fr = 0;
 static volatile uint32_t ogr_c[5];   /* [0] replayed frames [1] computed frames [2] computed != table [3] table overflow [4] new table */
@@ -3174,6 +3188,10 @@ static void a3_reset(void)
       for (int k = 0; k < 11; k++) { a3v_v[k] = 0; a3v_n[k] = 0; } a3v_irq = 0; sei(o); }
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
+    for (int k = 0; k < 8; k++) og12_c[k] = 0;   /* OG12DL */
+    for (int k = 0; k < 4; k++) og12_l[k] = 0;
+    for (int k = 0; k < 16; k++) { og12_h[k] = 0; og12_hl[k] = 0; }
+    og12_dv = 0;
     og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
@@ -3334,6 +3352,8 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t run = pok ? 0u : run0, r = pok ? 0xFFFFu : c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     a3i_upd(rec);
+    if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t k = a3_bin(og12_d), lt = og12_d >= OG12_DL ? 2u : 0u; og12_h[k]++; og12_l[lt]++; if (run) { og12_hl[k]++; og12_l[lt + 1u]++; } } }   /* OG12DL: capture of the previous frame vs its RD decision */
+    og12_ts = now | 1u;
     if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
     else if (a3_reconly && a3_sawrec) a3_hold = 1u;
     volatile a3e_t *e = &a3_dummy;
@@ -8783,6 +8803,13 @@ static void e38_tick(int last_expiry, void *priv)
     if (e38_cont || ++e38_n < 30u) hpk_arm(200, e38_tick, 2, 0); else { e38_on = 0; e38_loop = 0; }
 }
 static void e11_go(uint32_t now, int run13);
+static volatile uint32_t og12_dg = 0, og12_sg = 0, og12_pg = 0;   /* OG12DL frame tags (e11_gen): decided, skipped, postponed */
+static void og12_rw_tick(int last_expiry, void *priv)   /* OG12DL 1: ch13/14 wait for the skipped frame => rewind here (HP timer), not in the next STOP->START window */
+{
+    if (fx_pwr_ev || (uint32_t)priv != e11_gen || e2_state != 2u || !e6_first) return;
+    if ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) { const uint32_t f0 = e6_rw_fail; e6_rewind(); og12_c[5]++; if (e6_rw_fail != f0) og12_c[6]++; }
+    else og12_c[7]++;
+}
 static void e11_tick(int last_expiry, void *priv)
 {
     if (fx_pwr_ev) return;   /* after the 1st power-switch event no RD start and no timer re-arm */
@@ -8820,6 +8847,15 @@ static void e11_tick(int last_expiry, void *priv)
         }
         ConnectReadEDmac(E18_CH, 1u);
         og2_sln0 = og2_sln; og2_rdrun = 1u; og2_rc[OG5_RDS]++;   /* until e2_rd_done / abort */
+    }
+    if (!RECORDING && og2_on && og2_k == 3u && a3_on && og12_ts) {   /* OG12DL: 2.46 preview from RAM in LV */
+        if (lvfix_og12dl == 1u && og12_sg == e11_gen) return;   /* this frame has no RD (also a stale-tag tick) */
+        if ((uint32_t)priv == e11_gen) {
+            const uint32_t d = now - og12_ts;
+            if (og12_dg != e11_gen) { og12_dg = e11_gen; og12_dv = 1u; og12_d = d; og12_c[0]++; if (d >= OG12_DL) { og12_c[1]++; if (lvfix_og12dl == 2u && d >= OG12_GO) og12_c[4]++; } }
+            if (d >= OG12_DL && lvfix_og12dl == 1u) { og12_sg = e11_gen; og12_c[2]++; og2c_pend = 0u; hpk_arm((int)OG12_RW, og12_rw_tick, 0, priv); return; }   /* no RD: the e2_rollback at STOP runs as for a frame without source */
+            if (d >= OG12_DL && d < OG12_GO && lvfix_og12dl == 2u) { if (og12_pg != e11_gen) { og12_pg = e11_gen; og12_c[3]++; } hpk_arm((int)(OG12_GO - d), e11_tick, 0, priv); return; }
+        }
     }
     e11_go(now, run13);
 }

@@ -1004,18 +1004,24 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 #define T2_RA_V(NM, P, RS, RV) { NM ": volba (nahled, paky) + LV 8 s", { { A_CMO, CMO(5, P) }, { A_A3, 20 + (RS) }, { A_A3, 24 + (RV) }, { A_LVMEAS, 8 } } }, \
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_Q(NM, V) { NM ": REC 8 s", { { A_A3, 20 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+/* RA35 (10.12.2026): FX980 [M+ROM] zdrzeni ob snimek = Canon VD LCD (0x68) => START / ch13 / RD pozde => ztrata zacatku zachytu. F1: paka og12dl
+ * (pozdni RD v LV, rozhodnuti >= 2,75 ms po STOP: 1 = bez RD + rewind ch13/14 o 1,5 ms pozdeji, 2 = start RD odlozen na 3,3 ms). Produktova sada
+ * bez A3I (cena ~55 us); pred REC S / A, po kazdem ze 4 REC A / S / D / A2 (faze LCD po REC nahodna, v mezere stala). Pasivne OG12H + souhrn s VERDIKTEM. */
+#define T2_RA_DL(NM, V) { NM ": paka og12dl " #V " + LV 8 s", { { A_A3, 46 + (V) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
+#define T2_RA_GAP(NM) T2_RA_DL(NM " A", 0), T2_RA_DL(NM " S", 1), T2_RA_DL(NM " D", 2), T2_RA_DL(NM " A2", 0)
 static const tstep_t t2p_ra[] = {
     { "2.46 podminky + ch4 pri STOP + predfiltr + nahled z RAM zapnout (bez restartu LV)", { { A_A3, 4 }, { A_A3, 3 }, { A_A3, 6 }, { A_CMO, CMO(5, 1) } } },
     { "ES246 1 + stred 1 + zbrojeni v ISR 0, rozjezd LV 8 s", { { A_A3, 10 }, { A_A3, 8 }, { A_A3, 16 }, { A_LVMEAS, 8 } } },
     { "zaklad: paky og5rs 1 + og5rv 1 + og6rw 1 + og7ed 1", { { A_A3, 21 }, { A_A3, 25 }, { A_A3, 27 }, { A_A3, 29 } } },
     { "zaklad 2: paky og8c4 1 + og9pf 1", { { A_A3, 31 }, { A_A3, 33 } } },
-    { "zaklad 3: paka og11lr 1 + a3off 1 (produktova sada) + a3d 1 + a3i 1", { { A_A3, 37 }, { A_A3, 41 }, { A_A3, 43 }, { A_A3, 45 } } },
-    T2_RA_LW("L0 pred REC"), T2_RA_LW("L0b pred REC"),
-    T2_RA_RC("REC 1"), T2_RA_LW("L1 po REC 1"), T2_RA_LW("L1b po REC 1"),
-    T2_RA_RC("REC 2"), T2_RA_LW("L2 po REC 2"), T2_RA_LW("L2b po REC 2"),
-    T2_RA_RC("REC 3"), T2_RA_LW("L3 po REC 3"), T2_RA_LW("L3b po REC 3"),
-    { "A3 a3off 0 + LV 8 s (cena A3 v LV)", { { A_A3, 40 }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } },
-    { "paky a3i + a3off + og11lr + og10ls 0", { { A_A3, 44 }, { A_A3, 40 }, { A_A3, 36 }, { A_A3, 34 } } }, { "paky og9pf + og8c4 + og7ed + a3d 0", { { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 }, { A_A3, 42 } } },
+    { "zaklad 3: paka og11lr 1 + a3off 1 (produktova sada) + a3d 1 + a3i 0", { { A_A3, 37 }, { A_A3, 41 }, { A_A3, 43 }, { A_A3, 44 } } },
+    T2_RA_DL("L0 pred REC S", 1), T2_RA_DL("L0 pred REC A", 0),
+    T2_RA_RC("REC 1"), T2_RA_GAP("po REC 1"),
+    T2_RA_RC("REC 2"), T2_RA_GAP("po REC 2"),
+    T2_RA_RC("REC 3"), T2_RA_GAP("po REC 3"),
+    T2_RA_RC("REC 4"), T2_RA_GAP("po REC 4"),
+    { "paky og12dl + a3d + a3off + og11lr 0", { { A_A3, 46 }, { A_A3, 42 }, { A_A3, 40 }, { A_A3, 36 } } },
+    { "paky og10ls + og9pf + og8c4 + og7ed 0", { { A_A3, 34 }, { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 } } },
     { "paky og6rw + og5rv + og5rs 0 (vychozi)", { { A_A3, 26 }, { A_A3, 24 }, { A_A3, 20 } } },
     { "nahled z RAM vypnout (nahled Canonu)", { { A_CMO, CMO(5, 0) }, { A_LVMEAS, 8 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
@@ -1300,7 +1306,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA34: LV pred / po REC + A3D + A3I + zpetna volani VD LCD a GRPCTR A3V, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA35: F1 pozdni RD v LV, okna A / S / D po 4 REC, ~8 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1531,6 +1537,8 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og5rv;
 extern volatile uint32_t __attribute__((weak)) lvfix_og6rw;
 extern volatile uint32_t __attribute__((weak)) lvfix_og7ed;
 extern volatile uint32_t __attribute__((weak)) lvfix_a3i;   /* RA32 paka: preruseni v okne 2,0-3,2 ms po STOP (LV) */
+extern volatile uint32_t __attribute__((weak)) lvfix_og12dl;   /* RA35 paka: pozdni RD v LV (0 beze zmeny, 1 vynechat, 2 odlozit) */
+extern void __attribute__((weak)) lvfix_og12_stat(uint32_t *o);   /* RA35: 45 slov */
 extern void __attribute__((weak)) lvfix_a3i_get(uint32_t j, uint16_t *o);
 extern void __attribute__((weak)) lvfix_a3i_stat(uint32_t *o);
 extern void __attribute__((weak)) lvfix_a3v_get(uint32_t *o);   /* RA33: zpetna volani VD LCD 0x68 */
@@ -3670,6 +3678,9 @@ static void act_run(uint32_t now)
         if (a->c == 16 || a->c == 17) {   /* RA11: paka lvfix_es246p (zbrojeni ch4 v ISR dokonceni) */
             if (!&lvfix_es246p) { t0_log("   A3: lvfix bez paky lvfix_es246p => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_es246p = (uint32_t)(a->c - 16); t0_log("   ES246P paka zbrojeni ch4 v ISR dokonceni := %d, readback %d\n", (int)(a->c - 16), (int)lvfix_es246p); act_next(now); return; }
+        if (a->c >= 46 && a->c <= 48) {   /* RA35: paka lvfix_og12dl */
+            if (!&lvfix_og12dl) { t0_log("   A3: lvfix bez paky lvfix_og12dl => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+            lvfix_og12dl = (uint32_t)(a->c - 46); t0_log("   OG12DL paka pozdni RD v LV (0 beze zmeny, 1 vynechat, 2 odlozit na 3,3 ms) := %d, readback %d\n", (int)(a->c - 46), (int)lvfix_og12dl); act_next(now); return; }
         if (a->c == 44 || a->c == 45) {   /* RA32: paka lvfix_a3i */
             if (!&lvfix_a3i) { t0_log("   A3: lvfix bez paky lvfix_a3i => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_a3i = (uint32_t)(a->c - 44); t0_log("   A3I paka preruseni v okne STOP+2,0..3,2 ms := %d, readback %d\n", (int)(a->c - 44), (int)lvfix_a3i); act_next(now); return; }
@@ -3744,6 +3755,19 @@ static void act_run(uint32_t now)
                        (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
             t0_log("   A3H biny 75 us od 2000 us po STOP (0 = pod 2075, 15 = od 3125); rd_vypadek = RD start snimku, jehoz zachyt (nase zbrojeni) pri dalsim STOP jeste bezel\n");
         }
+        if (&lvfix_og12_stat) { static uint32_t q12[45], sm[3][4]; lvfix_og12_stat(q12);   /* RA35: F1 pozdni RD v LV; souhrn po ramenech pres vsechna okna */
+            t0_log("   OG12DL paka %d: rozhodnuti RD %d, pozdnich (>= 2750 us) %d | vynechano %d (rewind %d, selhal %d, nebylo co %d) | odlozeno na 3300 %d, pozdni uz po 3300 %d | ztrata zachytu: vcas %d z %d, pozdni %d z %d\n",
+                   (int)q12[44], (int)q12[0], (int)q12[1], (int)q12[2], (int)q12[5], (int)q12[6], (int)q12[7], (int)q12[3], (int)q12[4], (int)q12[9], (int)q12[8], (int)q12[11], (int)q12[10]);   /* 13 konverzi = 13 argumentu */
+            for (int g = 0; g < 2; g++) { const uint32_t *v = q12 + 12 + 16 * g;
+                t0_log("   OG12H %s: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", g == 0 ? "d" : "ztrata",
+                       (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
+            t0_log("   OG12H biny 75 us od 2000 us po STOP (0 = pod 2075, 15 = od 3125); d = cas rozhodnuti o startu RD (1. tik, ktery vidi ch13), ztrata = zachyt pri dalsim STOP jeste bezel\n");
+            if (q12[44] < 3u) for (int k = 0; k < 4; k++) sm[q12[44]][k] += q12[8 + k];
+            const uint32_t aT = sm[0][2], aL = sm[0][3], sT = sm[1][2], sL = sm[1][3], dT = sm[2][2], dL = sm[2][3];
+            const int ap = aT ? (int)(100u * aL / aT) : -1, sp = sT ? (int)(100u * sL / sT) : -1, dp = dT ? (int)(100u * dL / dT) : -1;
+            const char *vd = (aT < 20u || sT < 20u || ap < 25) ? "MALO DAT (A pozdnich < 20 / ztrata A < 25 proc)" : sp <= 5 ? "RD START JE PRICINA (S cisty)" : sp >= 15 ? "PRICINA CANON START / ch13 (S nepomohl)" : "NEJASNE";
+            t0_log("   OG12 SOUHRN pozdni ztrata / pozdnich: A %d / %d (%d proc), S %d / %d (%d proc), D %d / %d (%d proc) | vcas ztrata A %d / %d, S %d / %d, D %d / %d | VERDIKT %s\n",
+                   (int)aL, (int)aT, ap, (int)sL, (int)sT, sp, (int)dL, (int)dT, dp, (int)sm[0][1], (int)sm[0][0], (int)sm[1][1], (int)sm[1][0], (int)sm[2][1], (int)sm[2][0], vd); }   /* 16 konverzi = 16 argumentu */
         if (&lvfix_og2pf_stat) { uint32_t pf[10]; lvfix_og2pf_stat(pf);
             t0_log("   OG2PF paka %d | STOPu s paku %d, okno aktivni %d (za REC %d) | engio filtrovano %d (za REC %d) propusteno %d | edo filtrovano %d | rov listu filtrovano %d | konec okna C0F42000=1 %d, stavem %d\n",
                    &lvfix_og2pf ? (int)lvfix_og2pf : -1, (int)pf[7], (int)pf[0], (int)pf[8], (int)pf[1], (int)pf[9], (int)pf[2], (int)pf[3], (int)pf[4], (int)pf[5], (int)pf[6]); }
