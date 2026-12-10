@@ -3098,6 +3098,7 @@ static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A
 static volatile a3e_t a3_r[A3_RN];
 /* A3OFF (lever lvfix_a3off): A3X marks + A3G record off. Both run by mode (a3_on), also outside the test, inside the STOP->START window. */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3off = 0;
+static volatile uint16_t a3d_r[A3_RN][4];   /* A3D record, see a3d_mark */
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
@@ -3165,7 +3166,7 @@ static void a3_reset(void)
     for (int k = 0; k < 8; k++) es246p_c[k] = 0;
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
-    memset((void *)a3_r, 0, sizeof(a3_r));
+    memset((void *)a3_r, 0, sizeof(a3_r)); memset((void *)a3d_r, 0xFF, sizeof(a3d_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
     og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
@@ -3208,6 +3209,21 @@ static inline void a3_mark(int k)   /* 0 = our START hook (e2_hook_in), 1 = RD s
     if (k == 0) { const uint32_t i = (a3_ri - 1u) % A3_RN, c = a3x_ec - a3x_e0;   /* A3X: engio calls since the x1 STOP; SSLT ch 0x13 / 0x14 done flags (RAM) */
         a3x_ein[i] = (uint8_t)(c > 255u ? 255u : c ? c : 1u); a3x_w[i] |= (uint8_t)((MEM(0x0002D328u) ? 64u : 0u) | (MEM(0x0002D32Cu) ? 128u : 0u)); }
 }
+/* A3D (lever lvfix_a3d, default 0, set by lvtest): per-frame breakdown of the RD start - us after the x1 STOP when the e11 chain was armed
+ * (START hook), its 1st tick, the tick that saw Canon ch13 running (RD start follows), and the longest gap between ticks (nominal 50 us). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3d = 0;
+static volatile uint32_t a3d_lt = 0;
+static inline void a3d_mark(int k, uint32_t now)   /* 0 = e11 armed, 1 = e11 tick of this frame's chain, 2 = ch13 seen; RAM only */
+{
+    if (!lvfix_a3d || !a3_on || a3_hold || fx_pwr_ev || !a3_tstop || !a3_ri) return;
+    const uint32_t d = now - a3_tstop;
+    if (d >= 45000u) return;
+    volatile uint16_t *q = a3d_r[(a3_ri - 1u) % A3_RN];
+    if (k == 0) { q[0] = (uint16_t)d; q[1] = 0xFFFFu; q[2] = 0xFFFFu; q[3] = 0u; a3d_lt = now; return; }
+    if (k == 1) { if (q[1] == 0xFFFFu) q[1] = (uint16_t)d; const uint32_t g = now - a3d_lt; if (g > q[3] && g < 0xFFFFu) q[3] = (uint16_t)g; a3d_lt = now; return; }
+    if (q[2] == 0xFFFFu) q[2] = (uint16_t)d;
+}
+void lvfix_a3d_ring(uint16_t *o) { const int s = cli(); for (uint32_t k = 0; k < A3_RN; k++) for (uint32_t j = 0; j < 4u; j++) o[4u * k + j] = a3d_r[k][j]; sei(s); }   /* lvtest (64 x 4) */
 static inline void a3_slurp_note(void *dst)   /* es_gate (ML vsync): slurp target, time after the x1 STOP, ch4 state */
 {
     if (!a3_on || fx_pwr_ev) return;
@@ -8707,9 +8723,10 @@ static void e11_tick(int last_expiry, void *priv)
     if (fx_pwr_ev) return;   /* after the 1st power-switch event no RD start and no timer re-arm */
     uint32_t now = (uint32_t)get_us_clock();
     if ((uint32_t)priv != e11_gen) { e11_old++; e11_oldage = now - e11_t; }   /* tick of a stale frame's chain (counter only) */
-    else { if (!e11_tk) e11_t1 = now - e11_t; if (++e11_tk > e11_tkmax) e11_tkmax = e11_tk; }
+    else { if (!e11_tk) e11_t1 = now - e11_t; if (++e11_tk > e11_tkmax) e11_tkmax = e11_tk; a3d_mark(1, now); }
     int run13 = (MEM(0xC0F26300u) & 1u) != 0;
     if (!run13 && now - e11_t < 4000u && e2_state == 2u) { hpk_arm(50, e11_tick, 0, priv); return; }   /* frame tag passed on */
+    if ((uint32_t)priv == e11_gen) a3d_mark(2, now);
     if (e2_state != 2u) { e11_xs++; return; }   /* silent end of the chain */
     if (r5_cpend) {   /* RD during REC */
         const uint32_t ttl = r5_ttl_on(), ds = now - r0_tstop;
@@ -8926,7 +8943,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         for (int k = 0; k < 7; k++) o4_rb[k] = (uint32_t)shamem_read(E18_BASE + ro[k]); }
     if (o4l_rbq && (o4_barm || hl_barm) && --o4l_rbq == 0u) { o4l_rb[0] = shamem_read(E18_BASE + 0x10u); o4l_rb[1] = shamem_read(E18_BASE + 0x14u); o4l_rb[2] = shamem_read(E18_BASE + 0x18u); o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu); }   /* O4L readback */
     /* +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = effectively 0 (StartEDmac overwrites b16..18) */
-    e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC;   /* e11 chain counters */
+    e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC; a3d_mark(0, e11_t);   /* e11 chain counters */
     e2_state = 2;   /* BEFORE arming (ROM FF9F79D8): on 0x15 the ROM calls e11_tick synchronously; with e2_state 0 the chain ended silently */
     if (lvfix_og5rs && og2_cpend && og2_k == 3u) { og5rs_pend = e11_gen; og5rs_c[0]++; }   /* OG5RS: the chain starts from the START list */
     else { o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen); if (o4_hpr & 1u) { o4_hpbad++; if (hpk_on) { if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)e11_gen); } } } }   /* 0x15 = callback already ran, do not repeat */   /* return value (DryOS error = bit 0) */   /* start only after Canon's StartEDmac(0x13) (EEKO order 1ad9a) */
