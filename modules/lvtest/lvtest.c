@@ -107,7 +107,7 @@ typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v
  *   RA7: 5 / 6 = paka lvfix_og2pf 0 / 1 (predfiltr nasich haku v okne x1 STOP -> START); souhrn c 1 navic A3H (histogramy) + OG2PF citace;
  *   RA8: 7 / 8 = paka lvfix_og2c 0 / 1 (stred obrazu), 9 / 10 = paka lvfix_es246 0 / 1 (za REC zbrojeni ch4 pri STOP + OG2PF), 11 = reset + jen snimky za REC;
  *   souhrn c 1 navic A3R (citace za REC), OG5 (posledni klip), OG2C (stred: starty / dokonceni / readback);
- *   RA9-RA12: 12 / 13 = og5sk 0 / 1, 14 / 15 = og5to 0 / 1, 16 / 17 = es246p 0 / 1, 18 / 19 = og5rz 0 / 1; RA15: 20 / 21 = og5rs 0 / 1; RA16: 22 / 23 = og2pfs 0 / 1; RA17: 24 / 25 = og5rv 0 / 1; RA18: 26 / 27 = og6rw 0 / 1; RA20: 28 / 29 = og7ed 0 / 1; RA21: 30 / 31 = og8c4 0 / 1; RA24: 32 / 33 = og9pf 0 / 1; RA25: 34 / 35 = og10ls 0 / 1;
+ *   RA9-RA12: 12 / 13 = og5sk 0 / 1, 14 / 15 = og5to 0 / 1, 16 / 17 = es246p 0 / 1, 18 / 19 = og5rz 0 / 1; RA15: 20 / 21 = og5rs 0 / 1; RA16: 22 / 23 = og2pfs 0 / 1; RA17: 24 / 25 = og5rv 0 / 1; RA18: 26 / 27 = og6rw 0 / 1; RA20: 28 / 29 = og7ed 0 / 1; RA21: 30 / 31 = og8c4 0 / 1; RA24: 32 / 33 = og9pf 0 / 1; RA25: 34 / 35 = og10ls 0 / 1; RA27: 36 / 37 = og11lr 0 / 1;
  * A_MODE W_CFG = rezim podle voleb Crop mood (lvplay lv_goto(0) = SET v menu), volby usera se NEvraci; A_V720 = brana Canon 720p 50/60 (jinak STOP). */
 #define BLK_DISO 0x10   /* T2F S4: blok Dual ISO — podminka dual_iso.mo nacten (crop_qm_diso(-1) >= 0) */
 #define BLK_HDMI 0x20   /* T2F S5: blok HDMI — podminka hdmi_code >= 5 */
@@ -973,6 +973,10 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 /* RA25 (10.12.2026): FX969 [M] og9pf START list -92 us, AW7 W 42 / G 5; zbyva latch hak (~26 zapisu MMIO ~56 us) + START hak.
  * G / L x3, L = + og10ls (latch hak zapisuje jen registry sady, ktere Canon prepsal nebo se zmenily). */
+/* RA27 (10.12.2026): FX971 [M] A3W: zapis < 1 us, ale ~2,3 us na zapis latch sady a ~10 us na par radku START haku = studena cache.
+ * G / R x3, R = + og11lr (latch sada z tabulky v tesne smycce, kazdy 16. snimek prepocet + porovnani). */
+#define T2_RA_LR(NM, LR) { NM ": paka og11lr + LV 8 s", { { A_A3, 36 + (LR) }, { A_LVMEAS, 8 } } }, \
+    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_LS(NM, LS) { NM ": paka og10ls + LV 8 s", { { A_A3, 34 + (LS) }, { A_LVMEAS, 8 } } }, \
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_G(NM, P) { NM ": volba nahledu + LV 8 s", { { A_CMO, CMO(5, P) }, { A_LVMEAS, 8 } } }, \
@@ -993,8 +997,9 @@ static const tstep_t t2p_ra[] = {
     { "ES246 1 + stred 1 + zbrojeni v ISR 0, rozjezd LV 8 s", { { A_A3, 10 }, { A_A3, 8 }, { A_A3, 16 }, { A_LVMEAS, 8 } } },
     { "zaklad: paky og5rs 1 + og5rv 1 + og6rw 1 + og7ed 1", { { A_A3, 21 }, { A_A3, 25 }, { A_A3, 27 }, { A_A3, 29 } } },
     { "zaklad 2: paky og8c4 1 + og9pf 1", { { A_A3, 31 }, { A_A3, 33 } } },
-    T2_RA_LS("G zaklad", 0), T2_RA_LS("G zaklad 2", 0), T2_RA_LS("G zaklad 3", 0),
-    { "paky og10ls + og9pf + og8c4 + og7ed 0", { { A_A3, 34 }, { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 } } },
+    T2_RA_LR("G zaklad (og11lr 0)", 0), T2_RA_LR("R og11lr", 1), T2_RA_LR("G zaklad 2", 0), T2_RA_LR("R og11lr 2", 1),
+    T2_RA_LR("G zaklad 3", 0), T2_RA_LR("R og11lr 3", 1),
+    { "paky og11lr + og10ls 0", { { A_A3, 36 }, { A_A3, 34 } } }, { "paky og9pf + og8c4 + og7ed 0", { { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 } } },
     { "paky og6rw + og5rv + og5rs 0 (vychozi)", { { A_A3, 26 }, { A_A3, 24 }, { A_A3, 20 } } },
     { "nahled z RAM vypnout (nahled Canonu)", { { A_CMO, CMO(5, 0) }, { A_LVMEAS, 8 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
@@ -1279,7 +1284,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA26: REC 8 s G x3: zaklad + og9pf, recon A3W doba zapisu latch sady, ~4 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA27: REC 8 s G / R x3: zaklad + og9pf, + latch z tabulky og11lr, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1509,6 +1514,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og2pfs;
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rv;
 extern volatile uint32_t __attribute__((weak)) lvfix_og6rw;
 extern volatile uint32_t __attribute__((weak)) lvfix_og7ed;
+extern volatile uint32_t __attribute__((weak)) lvfix_og11lr;   /* RA27 paka: latch hak prehraje tabulku zapisu (studena cache) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og10ls;   /* RA25 paka: latch hak zapisuje jen zmenene registry sady */
 extern volatile uint32_t __attribute__((weak)) lvfix_og9pf;   /* RA24 paka: engio hak za REC hned zpet mimo mapovane bloky */
 extern volatile uint32_t __attribute__((weak)) lvfix_og8c4;   /* RA22 paka: ch4 kopii Connect + SetEDmac, zapis jen lisicich se registru */   /* RA20 paka: SetEDmac RD az pri startu RD (ne v START haku) */   /* RA18 paka: rewind ch13/14 uz pri zruseni RD (deadline), ne pri SSLT stop */   /* RA17 paka: start RD az u VD listu 33c38 (s og5rs) */   /* RA16 paka: predfiltr i po C0F42000=1 az do START listu (nemapovane registry) */   /* RA15 paka: 2.46 za REC start RD az po START listu (ne HP poll od C0F42000=1) */
@@ -3642,6 +3648,9 @@ static void act_run(uint32_t now)
         if (a->c == 16 || a->c == 17) {   /* RA11: paka lvfix_es246p (zbrojeni ch4 v ISR dokonceni) */
             if (!&lvfix_es246p) { t0_log("   A3: lvfix bez paky lvfix_es246p => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_es246p = (uint32_t)(a->c - 16); t0_log("   ES246P paka zbrojeni ch4 v ISR dokonceni := %d, readback %d\n", (int)(a->c - 16), (int)lvfix_es246p); act_next(now); return; }
+        if (a->c == 36 || a->c == 37) {   /* RA27: paka lvfix_og11lr */
+            if (!&lvfix_og11lr) { t0_log("   A3: lvfix bez paky lvfix_og11lr => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+            lvfix_og11lr = (uint32_t)(a->c - 36); t0_log("   OG11LR paka latch prehravani := %d, readback %d\n", (int)(a->c - 36), (int)lvfix_og11lr); act_next(now); return; }
         if (a->c == 34 || a->c == 35) {   /* RA25: paka lvfix_og10ls */
             if (!&lvfix_og10ls) { t0_log("   A3: lvfix bez paky lvfix_og10ls => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_og10ls = (uint32_t)(a->c - 34); t0_log("   OG10LS paka latch sada jen zmeny := %d, readback %d\n", (int)(a->c - 34), (int)lvfix_og10ls); act_next(now); return; }
@@ -3711,7 +3720,7 @@ static void act_run(uint32_t now)
         if (&lvfix_og5_last) { uint32_t q[12]; lvfix_og5_last(q);   /* RA8: nahled z RAM za posledni klip */
             t0_log("   OG5 posledni klip: STOPu za REC %d, RD dokonceno %d, zruseno deadline %d, bez RD %d | RD max %d us, T_c max %d us, deadline %d us | konec relace za klipu %x | og2_st %d\n",
                    (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (unsigned)q[7], (int)q[11]); }
-        if (&lvfix_og5rs_stat) { uint32_t q[61]; lvfix_og5rs_stat(q);   /* RA15 */
+        if (&lvfix_og5rs_stat) { static uint32_t q[68]; lvfix_og5rs_stat(q);   /* RA15 */
             t0_log("   OG5RS paka %d: cekani na START list %d, casovac pri START listu %d, zahozeno (STOP / stary) %d, chyba casovace %d | OG2PFS paka %d: po C0F42000=1 filtrovano %d, propusteno (mapovane) %d | OG5RV paka %d: start RD u VD listu %d\n", (int)q[4], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[7], (int)q[5], (int)q[6], (int)q[9], (int)q[8]);
             t0_log("   OG6RW paka %d: rewind ch13/14 u deadline %d (selhal %d, max %d us), rewind pri SSLT stop za REC %d\n", (int)q[14], (int)q[10], (int)q[11], (int)q[12], (int)q[13]);
             t0_log("   OG7ED paka %d: SetEDmac RD odlozen v START haku %d, nastaven pri startu RD %d, prepsan nepouzit %d\n", (int)q[18], (int)q[15], (int)q[16], (int)q[17]);
@@ -3719,6 +3728,7 @@ static void act_run(uint32_t now)
             t0_log("   OG8C4 prepisy registru ch4: 0C %d 10 %d 14 %d 18 %d 1C %d 20 %d 24 %d 28 %d | 04 flags %d | 5010 conn %d\n", (int)q[24], (int)q[25], (int)q[26], (int)q[27], (int)q[28], (int)q[29], (int)q[30], (int)q[31], (int)q[32], (int)q[33]);
             t0_log("   OG9PF paka %d: engio za REC hned zpet %d, propusteno %d\n", (int)q[36], (int)q[34], (int)q[35]);
             t0_log("   OG10LS paka %d: latch snimku %d, zapsano %d, preskoceno %d, Canon zapsal (engio) %d, stin Canonu zmenen %d, nova tabulka %d\n", (int)q[37], (int)q[38], (int)q[39], (int)q[40], (int)q[41], (int)q[42], (int)q[43]);
+            t0_log("   OG11LR paka %d: prehrano %d snimku, spocteno %d, spocteno != tabulka %d, preteceni %d, nova tabulka %d, zapisu v tabulce %d\n", (int)q[61], (int)q[62], (int)q[63], (int)q[64], (int)q[65], (int)q[66], (int)q[67]);
             t0_log("   OG10LS registry sady se zapisem Canonu %d (8 nejcastejsich adr:pocet): %x:%d %x:%d %x:%d %x:%d %x:%d %x:%d %x:%d %x:%d\n", (int)q[44],
                    (int)(q[45] & 0xFFFFFu), (int)q[46], (int)(q[47] & 0xFFFFFu), (int)q[48], (int)(q[49] & 0xFFFFFu), (int)q[50], (int)(q[51] & 0xFFFFFu), (int)q[52],
                    (int)(q[53] & 0xFFFFFu), (int)q[54], (int)(q[55] & 0xFFFFFu), (int)q[56], (int)(q[57] & 0xFFFFFu), (int)q[58], (int)(q[59] & 0xFFFFFu), (int)q[60]); }
