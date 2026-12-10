@@ -3004,10 +3004,15 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5rs = 0;
 /* OG2PFS (lever lvfix_og2pfs, during REC only): the OG2PF prefilter continues after C0F42000=1 until the START list for the registers our
  * engio path never rewrites; C0F38 / C0F08 / C0F05 / E14 (e12 mapping) and C0F42000 / C0F380F0 still pass => only the overhead goes. */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og2pfs = 0;
+/* OG5RV (lever lvfix_og5rv, with og5rs): the RD start chain is armed from the VD list 33C38 instead of the START list. Measured: a skipped
+ * frame (Blanking DeadLine) is preceded by the evfReadOutDone handler still running at list 33C38 (47 of 54, otherwise 0 of 198), and the
+ * handler still runs at our RD start in every frame => the RD start (ISR + RAW read competing for memory) moves out of the handler. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5rv = 0;
+static volatile uint32_t og5rv_c = 0;   /* RD chains armed at list 33C38 */
 static volatile uint32_t og2pfs_c[2];   /* [0] engio filtered after C0F42000=1 [1] passed (mapped registers) */
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
-void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; }   /* lvtest (8 words) */
+void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; }   /* lvtest (10 words) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -3037,7 +3042,8 @@ static volatile uint32_t a3_ri = 0, a3_tstop = 0;
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
  * session adds to the Canon window goes (fast frames 1-4 of a clip vs the rest; torn captures = Blanking DeadLine, 16 clips 1:1). */
 #define A3X_N    24u     /* lists per frame (+ marks of our hooks: 0xA0 end of our x1 STOP hook, 0xA1 / 0xA2 latch hook e2_hookA start / end, 0xA3 end of our START hook;
-                          * 0xA4 latch C0F380F0=0 / 0xA5 C0F42000=1 at the entry of engio_hook, also with the Canon preview) */
+                          * 0xA4 latch C0F380F0=0 / 0xA5 C0F42000=1 / 0xA6 SSLT stop C0F42000=0x80000000 at the entry of engio_hook, also with
+                          * the Canon preview; 0xA7 end of our hook of the SSLT stop during REC) */
 #define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 static volatile uint16_t a3x_t[A3_RN][A3X_N];
@@ -3081,7 +3087,7 @@ static void a3_reset(void)
     memset((void *)a3_r, 0, sizeof(a3_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0;
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -11183,7 +11189,8 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 /* hook wrappers (time measurement in the STOP->START window) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
-    if (regs[0] == 0xC0F380F0u) { if (regs[1] == 0u) a3x_note(0xA4u); } else if (regs[0] == 0xC0F42000u && regs[1] == 1u) a3x_note(0xA5u);   /* A3X: latch / SSLT start (both previews) */
+    if (regs[0] == 0xC0F380F0u) { if (regs[1] == 0u) a3x_note(0xA4u); }
+    else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) a3x_note(0xA5u); else if (regs[1] == 0x80000000u) a3x_note(0xA6u); }   /* A3X: latch / SSLT start / stop (both previews) */
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
     if (RECORDING) {
         if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */
@@ -11198,7 +11205,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
         uint32_t x1 = ((xa == 3270u) ? x5_win_tile() : x5_wt) ? 349u : 29u, x2 = x1 + 507u;
         regs[1] = (regs[0] == 0xC0F383D4u) ? (0x822A8000u | x1) : (0x85428000u | x2); x5_wsub++; }
     if (RECORDING) { if (r5_keep || og2_rec) { r5_eng++; hk_calls[1]++; if (kd1_act) kd1_c[2]++;
-            engio_hook_b(regs, stack, pc); }
+            engio_hook_b(regs, stack, pc); if (regs[0] == 0xC0F42000u && regs[1] == 0x80000000u) a3x_note(0xA7u); }   /* A3X: end of our SSLT stop hook */
         return; }   /* during REC return at once (Canon window measured +130 us otherwise); r5: a1 hook also during REC (no m15; x5: lvfix_on 0 => no engio_fast) */
     { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* diag tap (lvtest Canon path log); 0 without the kit */
     if (lvfix_hp1_on) hp1_eng(regs);   /* HP1 (Canon 720p 50 fps, x1 entry) after the tap: the kit sees Canon's values */
@@ -11212,7 +11219,8 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
     if (og2pf_act == 2u && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) og2pf_act = 0;   /* OG2PFS: START list = end of the window */
     if (og5rs_pend) { const uint32_t la = regs[0] & 0x0FFFFFFFu;   /* OG5RS: START list => RD chain; x1 STOP without a START list => drop */
-        if (la == 0x0F95C2F8u) og5rs_go(); else if (la == 0x0F95C360u) { og5rs_pend = 0; og5rs_c[2]++; } }
+        if (lvfix_og5rv ? la == 0x00033C38u : la == 0x0F95C2F8u) { if (lvfix_og5rv) og5rv_c++; og5rs_go(); }   /* OG5RV: VD list 33C38 */
+        else if (la == 0x0F95C360u) { og5rs_pend = 0; og5rs_c[2]++; } }
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
     { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); const uint32_t a3l = regs[0]; rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs);
