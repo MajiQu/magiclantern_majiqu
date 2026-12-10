@@ -3099,6 +3099,8 @@ static volatile a3e_t a3_r[A3_RN];
 /* A3OFF (lever lvfix_a3off): A3X marks + A3G record off. Both run by mode (a3_on), also outside the test, inside the STOP->START window. */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3off = 0;
 static volatile uint16_t a3d_r[A3_RN][4];   /* A3D record, see a3d_mark */
+static volatile uint8_t a3i_n[A3_RN];
+static volatile uint32_t a3i_sid[8], a3i_sn[8], a3i_ssum[8], a3i_smax[8], a3i_c[4];   /* A3I, see a3i_pre */
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
@@ -3167,6 +3169,7 @@ static void a3_reset(void)
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r)); memset((void *)a3d_r, 0xFF, sizeof(a3d_r));
+    { const int o = cli(); memset((void *)a3i_n, 0, sizeof(a3i_n)); for (int k = 0; k < 8; k++) { a3i_sid[k] = 0; a3i_sn[k] = 0; a3i_ssum[k] = 0; a3i_smax[k] = 0; } a3i_c[3] = 0; sei(o); }
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
     og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
@@ -3261,6 +3264,48 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
     ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
     es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
 }
+/* A3I (lever lvfix_a3i, default 0, set by lvtest): IRQs in the window 2.0-3.2 ms after the x1 STOP, live view outside REC only. DryOS calls
+ * pre_isr_hook (MEM 0x23D08, r0 = id) before and post_isr_hook (MEM 0x23D0C) after each handler (ROM IRQ entry); the original hooks are
+ * chained. Installed / removed at the x1 STOP (RAM write under cli); after the power switch the IRQ hook removes itself (one RAM write). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3i = 0;
+#define A3I_N 4u
+static volatile uint16_t a3i_r[A3_RN][A3I_N][3];   /* id, us after the x1 STOP, duration us */
+static volatile uint32_t a3i_on = 0, a3i_pre_o = 0, a3i_post_o = 0, a3i_t0 = 0, a3i_slot = 0xFFFFFFFFu;   /* a3i_c: [0] installed [1] removed [2] self-removed [3] slots full */
+static void a3i_restore(void) { if (MEM(0x00023D08u) == a3i_on) { MEM(0x00023D08u) = a3i_pre_o; MEM(0x00023D0Cu) = a3i_post_o; } a3i_on = 0u; }
+static void a3i_pre(uint32_t id)
+{
+    a3i_slot = 0xFFFFFFFFu;
+    if (fx_pwr_ev) { a3i_restore(); a3i_c[2]++; }
+    else if (lvfix_a3i && a3_on && !a3_hold && a3_ri && a3_tstop) {
+        const uint32_t t = (uint32_t)get_us_clock(), d = t - a3_tstop;
+        if (d >= 2000u && d < 3200u) { const uint32_t i = (a3_ri - 1u) % A3_RN, n = a3i_n[i];
+            if (n < A3I_N) { a3i_r[i][n][0] = (uint16_t)id; a3i_r[i][n][1] = (uint16_t)d; a3i_r[i][n][2] = 0xFFFFu; a3i_n[i] = (uint8_t)(n + 1u); a3i_slot = i * A3I_N + n; a3i_t0 = t; }
+            else a3i_c[3]++; } }
+    const uint32_t o = a3i_pre_o;
+    if (o) ((void (*)(uint32_t))o)(id);
+}
+static void a3i_post(uint32_t id)
+{
+    const uint32_t s = a3i_slot;
+    if (s != 0xFFFFFFFFu) { a3i_slot = 0xFFFFFFFFu; const uint32_t du = (uint32_t)get_us_clock() - a3i_t0, i = s / A3I_N, n = s % A3I_N;
+        a3i_r[i][n][2] = (uint16_t)(du > 0xFFFEu ? 0xFFFEu : du);
+        for (uint32_t k = 0; k < 8u; k++) { if (a3i_sn[k] && a3i_sid[k] != id) continue;
+            a3i_sid[k] = id; a3i_sn[k]++; a3i_ssum[k] += du; if (du > a3i_smax[k]) a3i_smax[k] = du; break; } }
+    const uint32_t o = a3i_post_o;
+    if (o) ((void (*)(uint32_t))o)(id);
+}
+static void a3i_upd(uint32_t rec)   /* x1 STOP: hook only with the lever, outside REC, before the power switch */
+{
+    const uint32_t want = (lvfix_a3i && a3_on && !rec && !fx_pwr_ev) ? 1u : 0u;
+    if (want == (a3i_on ? 1u : 0u)) return;
+    const int o = cli();
+    if (want) { a3i_pre_o = MEM(0x00023D08u); a3i_post_o = MEM(0x00023D0Cu); a3i_on = (uint32_t)&a3i_pre; MEM(0x00023D0Cu) = (uint32_t)&a3i_post; MEM(0x00023D08u) = (uint32_t)&a3i_pre; a3i_c[0]++; }
+    else { a3i_restore(); a3i_c[1]++; }
+    sei(o);
+}
+void lvfix_a3i_get(uint32_t j, uint16_t *o) { const int s = cli(); const uint32_t i = j % A3_RN; o[0] = a3i_n[i]; for (uint32_t n = 0; n < A3I_N; n++) for (uint32_t k = 0; k < 3u; k++) o[1u + 3u * n + k] = a3i_r[i][n][k]; sei(s); }
+void lvfix_a3i_stat(uint32_t *o) { for (int k = 0; k < 8; k++) { o[4 * k] = a3i_sid[k]; o[4 * k + 1] = a3i_sn[k]; o[4 * k + 2] = a3i_ssum[k]; o[4 * k + 3] = a3i_smax[k]; }
+    for (int k = 0; k < 4; k++) o[32 + k] = a3i_c[k]; o[36] = a3i_on ? 1u : 0u; }   /* lvtest (37 words) */
 static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ arming: outside REC lvfix_a3_arm, during REC ES246); 1 = ES246 armed ch4 during REC */
 {
     const uint32_t now = (uint32_t)get_us_clock(), run0 = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
@@ -3269,6 +3314,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t pok = (pre && run0 && c4r == 0u) ? 1u : 0u;   /* ES246P: ch4 pre-armed by the completion ISR, waiting for the stream = not a running capture */
     const uint32_t run = pok ? 0u : run0, r = pok ? 0xFFFFu : c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
+    a3i_upd(rec);
     if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
     else if (a3_reconly && a3_sawrec) a3_hold = 1u;
     volatile a3e_t *e = &a3_dummy;
@@ -3279,7 +3325,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
             if (p->trd != 0xFFFFu) { const uint32_t k = a3_bin(p->trd); a3_hrd[k]++; if ((p->fl & A3F_ARM) && run) a3_hrl[k]++; }
         }
         e = &a3_r[a3_ri % A3_RN]; a3x_n[a3_ri % A3_RN] = 0u; a3x_k[a3_ri % A3_RN] = 0u;
-        a3x_ein[a3_ri % A3_RN] = 0u; a3x_est[a3_ri % A3_RN] = 0u; a3x_tk[a3_ri % A3_RN] = 0u; a3x_e0 = a3x_ec;
+        a3x_ein[a3_ri % A3_RN] = 0u; a3x_est[a3_ri % A3_RN] = 0u; a3x_tk[a3_ri % A3_RN] = 0u; a3x_e0 = a3x_ec; a3i_n[a3_ri % A3_RN] = 0u;
         a3x_w[a3_ri % A3_RN] = (uint8_t)((&mlvl_wbusy[0] != 0) ? ((mlvl_wbusy[0] ? 1u : 0u) | (mlvl_wbusy[1] ? 2u : 0u)) : 0u);   /* card write at the x1 STOP */
         e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
         e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u) | (rec ? A3F_REC : 0u)); e->nc = 0;
