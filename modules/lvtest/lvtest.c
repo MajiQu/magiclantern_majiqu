@@ -1537,7 +1537,6 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og5rv;
 extern volatile uint32_t __attribute__((weak)) lvfix_og6rw;
 extern volatile uint32_t __attribute__((weak)) lvfix_og7ed;
 extern volatile uint32_t __attribute__((weak)) lvfix_a3i;   /* RA32 paka: preruseni v okne 2,0-3,2 ms po STOP (LV) */
-extern volatile uint32_t __attribute__((weak)) lvfix_og12dl;   /* RA35 paka: pozdni RD v LV (0 beze zmeny, 1 vynechat, 2 odlozit) */
 extern void __attribute__((weak)) lvfix_og12_stat(uint32_t *o);   /* RA35: 45 slov, RA36: 78 slov */
 extern volatile uint32_t __attribute__((weak)) lvfix_og13lv;   /* RA36 paka: sada okna za REC i v LV (bity 1 og5rs, 2 og7ed, 4 og8c4, 8 og9pf) */
 static int ra_lvwin = 0;   /* RA35 / RA36: posledni reset A3 = okno LV (0), ne REC (11) => souhrn jen z oken LV */
@@ -3684,9 +3683,6 @@ static void act_run(uint32_t now)
         if (a->c == 49 || a->c == 50) {   /* RA36: paka lvfix_og13lv (49 = 0, 50 = 15 = vse) */
             if (!&lvfix_og13lv) { t0_log("   A3: lvfix bez paky lvfix_og13lv => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_og13lv = a->c == 50 ? 15u : 0u; t0_log("   OG13LV paka sada okna za REC i v LV (1 og5rs, 2 og7ed, 4 og8c4, 8 og9pf) := %d, readback %d\n", a->c == 50 ? 15 : 0, (int)lvfix_og13lv); act_next(now); return; }
-        if (a->c >= 46 && a->c <= 48) {   /* RA35: paka lvfix_og12dl */
-            if (!&lvfix_og12dl) { t0_log("   A3: lvfix bez paky lvfix_og12dl => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
-            lvfix_og12dl = (uint32_t)(a->c - 46); t0_log("   OG12DL paka pozdni RD v LV (0 beze zmeny, 1 vynechat, 2 odlozit na 3,3 ms) := %d, readback %d\n", (int)(a->c - 46), (int)lvfix_og12dl); act_next(now); return; }
         if (a->c == 44 || a->c == 45) {   /* RA32: paka lvfix_a3i */
             if (!&lvfix_a3i) { t0_log("   A3: lvfix bez paky lvfix_a3i => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_a3i = (uint32_t)(a->c - 44); t0_log("   A3I paka preruseni v okne STOP+2,0..3,2 ms := %d, readback %d\n", (int)(a->c - 44), (int)lvfix_a3i); act_next(now); return; }
@@ -3761,7 +3757,7 @@ static void act_run(uint32_t now)
                        (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
             t0_log("   A3H biny 75 us od 2000 us po STOP (0 = pod 2075, 15 = od 3125); rd_vypadek = RD start snimku, jehoz zachyt (nase zbrojeni) pri dalsim STOP jeste bezel\n");
         }
-        if (&lvfix_og12_stat) { static uint32_t q12[78], sm[3][4], s13[2][2]; lvfix_og12_stat(q12);   /* RA35: F1 pozdni RD v LV; souhrn po ramenech pres vsechna okna */
+        if (&lvfix_og12_stat) { static uint32_t q12[78], s13[2][2]; lvfix_og12_stat(q12);   /* RA35 / RA36: pasivne d a START list x ztrata; souhrn A / W pres okna LV */
             for (int g = 0; g < 2; g++) { const uint32_t *v = q12 + 45 + 16 * g;   /* RA36: cas START listu po x1 STOP x ztrata */
                 t0_log("   OG12S %s: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", g == 0 ? "start list" : "ztrata",
                        (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
@@ -3770,18 +3766,12 @@ static void act_run(uint32_t now)
             {   const uint32_t aT = s13[0][0], aL = s13[0][1], wT = s13[1][0], wL = s13[1][1];
                 const char *v13 = (aL < 10u || wT < 300u) ? "MALO DAT (ztrata A < 10)" : (100u * wL <= wT) ? "W CISTY (<= 1 proc)" : (2u * wL * aT >= aL * wT) ? "W NEPOMOHL" : "W CASTECNE";
                 t0_log("   OG13 SOUHRN okna LV: paka og13lv %d | ztrata A %d z %d, W %d z %d | VERDIKT %s\n", (int)q12[77], (int)aL, (int)aT, (int)wL, (int)wT, v13); }   /* 6 konverzi = 6 argumentu */
-            t0_log("   OG12DL paka %d: rozhodnuti RD %d, pozdnich (>= 2750 us) %d | vynechano %d (rewind %d, selhal %d, nebylo co %d) | odlozeno na 3300 %d, pozdni uz po 3300 %d | ztrata zachytu: vcas %d z %d, pozdni %d z %d\n",
-                   (int)q12[44], (int)q12[0], (int)q12[1], (int)q12[2], (int)q12[5], (int)q12[6], (int)q12[7], (int)q12[3], (int)q12[4], (int)q12[9], (int)q12[8], (int)q12[11], (int)q12[10]);   /* 13 konverzi = 13 argumentu */
+            t0_log("   OG12D rozhodnuti RD %d, pozdnich (>= 2750 us) %d | ztrata: vcas %d z %d, pozdni %d z %d\n",
+                   (int)q12[0], (int)q12[1], (int)q12[9], (int)q12[8], (int)q12[11], (int)q12[10]);   /* 6 konverzi = 6 argumentu */
             for (int g = 0; g < 2; g++) { const uint32_t *v = q12 + 12 + 16 * g;
                 t0_log("   OG12H %s: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", g == 0 ? "d" : "ztrata",
                        (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
-            t0_log("   OG12H biny 75 us od 2000 us po STOP (0 = pod 2075, 15 = od 3125); d = cas rozhodnuti o startu RD (1. tik, ktery vidi ch13), ztrata = zachyt pri dalsim STOP jeste bezel\n");
-            if (q12[44] < 3u && ra_lvwin) for (int k = 0; k < 4; k++) sm[q12[44]][k] += q12[8 + k];
-            const uint32_t aT = sm[0][2], aL = sm[0][3], sT = sm[1][2], sL = sm[1][3], dT = sm[2][2], dL = sm[2][3];
-            const int ap = aT ? (int)(100u * aL / aT) : -1, sp = sT ? (int)(100u * sL / sT) : -1, dp = dT ? (int)(100u * dL / dT) : -1;
-            const char *vd = (aT < 20u || sT < 20u || ap < 25) ? "MALO DAT (A pozdnich < 20 / ztrata A < 25 proc)" : sp <= 5 ? "RD START JE PRICINA (S cisty)" : sp >= 15 ? "PRICINA CANON START / ch13 (S nepomohl)" : "NEJASNE";
-            t0_log("   OG12 SOUHRN pozdni ztrata / pozdnich: A %d / %d (%d proc), S %d / %d (%d proc), D %d / %d (%d proc) | vcas ztrata A %d / %d, S %d / %d, D %d / %d | VERDIKT %s\n",
-                   (int)aL, (int)aT, ap, (int)sL, (int)sT, sp, (int)dL, (int)dT, dp, (int)sm[0][1], (int)sm[0][0], (int)sm[1][1], (int)sm[1][0], (int)sm[2][1], (int)sm[2][0], vd); }   /* 16 konverzi = 16 argumentu */
+            t0_log("   OG12H biny 75 us od 2000 us po STOP; d = 1. tik, ktery vidi ch13\n"); }
         if (&lvfix_og2pf_stat) { uint32_t pf[10]; lvfix_og2pf_stat(pf);
             t0_log("   OG2PF paka %d | STOPu s paku %d, okno aktivni %d (za REC %d) | engio filtrovano %d (za REC %d) propusteno %d | edo filtrovano %d | rov listu filtrovano %d | konec okna C0F42000=1 %d, stavem %d\n",
                    &lvfix_og2pf ? (int)lvfix_og2pf : -1, (int)pf[7], (int)pf[0], (int)pf[8], (int)pf[1], (int)pf[9], (int)pf[2], (int)pf[3], (int)pf[4], (int)pf[5], (int)pf[6]); }
