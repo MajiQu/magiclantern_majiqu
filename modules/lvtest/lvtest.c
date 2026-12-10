@@ -3727,7 +3727,9 @@ static void act_run(uint32_t now)
             lvfix_a3_arm = (uint32_t)(a->c - 2); t0_log("   A3 paka zbrojeni ch4 pri x1 STOP := %d, readback %d\n", (int)(a->c - 2), (int)lvfix_a3_arm); act_next(now); return; }
         if (a->c == 4) {   /* RA6: podminky - bez nich cast nema smysl (prepnuti pres prehravac s LV fix OFF nedobehne, FX950) */
             const uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u); const int fc = LF ? LF->fire_cfg() : -1;
-            t0_log("   RA6 podminky: 6804 %x (ceka 962011b = 2.46 23.976), 1x3 LV fix %d (ceka 0), video %d\n", (unsigned)r6, fc, (int)video_mode_resolution);
+            const int rv = menu_get_value_from_script("Movie", "RAW video");   /* FX977: RAW video OFF po prehravaci => nahled z RAM ani REC nebezi */
+            t0_log("   RA6 podminky: 6804 %x (ceka 962011b = 2.46 23.976), 1x3 LV fix %d (ceka 0), video %d, RAW video %d (ceka 1)\n", (unsigned)r6, fc, (int)video_mode_resolution, rv);
+            if (rv <= 0) { t0_abort("RAM 2.46: turn Movie > RAW video ON", now); return; }
             if (r6 != 0x0962011Bu || fc != 0 || video_mode_resolution != 0) { t0_abort("RAM 2.46: set Crop mood 1x3 5.7K 2.46 + 1x3 LV fix OFF", now); return; }
             act_next(now); return; }
         uint32_t s[20]; lvfix_a3_stat(s);
