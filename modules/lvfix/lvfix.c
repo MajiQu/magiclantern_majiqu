@@ -3046,9 +3046,10 @@ static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
  * session adds to the Canon window goes (fast frames 1-4 of a clip vs the rest; torn captures = Blanking DeadLine, 16 clips 1:1). */
-#define A3X_N    24u     /* lists per frame (+ marks of our hooks: 0xA0 end of our x1 STOP hook, 0xA1 / 0xA2 latch hook e2_hookA start / end, 0xA3 end of our START hook;
+#define A3X_N    32u     /* lists per frame (+ marks of our hooks: 0xA0 end of our x1 STOP hook, 0xA1 / 0xA2 latch hook e2_hookA start / end, 0xA3 end of our START hook;
                           * 0xA4 latch C0F380F0=0 / 0xA5 C0F42000=1 / 0xA6 SSLT stop C0F42000=0x80000000 at the entry of engio_hook, also with
-                          * the Canon preview; 0xA7 end of our hook of the SSLT stop during REC) */
+                          * the Canon preview; 0xA7 end of our hook of the SSLT stop during REC; 0xA8 / 0xA9 around es246_arm in the STOP
+                          * hook, 0xAA after the block A->B copy in the latch hook, 0xAB / 0xAC around SetEDmac(E18) in the START hook) */
 #define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 static volatile uint16_t a3x_t[A3_RN][A3X_N];
@@ -3200,7 +3201,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
         if (!(lvfix_es246 && og2_on && og2_rec)) return 0u;
         if (pok) { es246p_c[7]++; a3_cr[0]++; a3_cr[1]++; e->fl |= A3F_ARM; return 1u; }   /* ES246P: armed already, nothing in the STOP->START window */
         if (pre) es246p_c[run0 ? 5u : 6u]++;   /* pre-armed ch4 took rows / was stopped => arm at the STOP as before */
-        return es246_arm(e, run0, now, vs);
+        a3x_note(0xA8u); const uint32_t ar = es246_arm(e, run0, now, vs); a3x_note(0xA9u); return ar;   /* A3X: cost of the arming */
     }
     if (lvfix_a3_arm && og2_on) a3_arm(e, run);
     return 0u;
@@ -8481,6 +8482,7 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
                                     0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x3C0, 0x3C4, 0x3C8, 0x3CC };
     if (!(A1F() && TB_ON()))   /* in TB IN-B is not started (e11) and output A <- input A => the A->B copy is skipped in a1_fast */
     for (unsigned i = 0; i < sizeof(blk) / 2; i++) W(0xC0F38000u + 0x800u + blk[i], (uint32_t)shamem_read(0xC0F38000u + blk[i]));   /* block A -> B */
+    a3x_note(0xAAu);   /* A3X: end of the A->B copy */
     /* LV block A = NON-pad mode (38888=0x20030, 38880 H-3): the last rows are pushed out by the next sensor frame; from memory nothing
      * comes => ch13/14 stall at L0 row 2271. Pad mode (Canon memory path): IN generates 3 extra rows => the frame completes. */
     if (TB_ON()) { W(0xC0F38088u, tb_88()); W(0xC0F38080u, tb_80()); W(0xC0F38090u, 0x00030000u);
@@ -8779,7 +8781,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     else ConnectReadEDmac(E18_CH, a0_fb ? 0u : (E21_DS ? 1u : 0u));   /* A0 B: read conn 0 (C0F05020 = idx 0xE, emulated) */
     /* Canon RAW processing C0F05024=0xD => conn 1 */   /* ConnectRead base = C0F05020 (ROM literal ffa03098) => Canon C0F05020=0xC = CONN 0 <- ch 0x28; conn 8 = live chain */
     if (o4_barm == 1u) o4_ib = inf;   /* R2: block B = the same flat descriptor */
-    SetEDmac(E18_CH, (void *)src, &inf, 0x1000);
+    a3x_note(0xABu); SetEDmac(E18_CH, (void *)src, &inf, 0x1000); a3x_note(0xACu);   /* A3X: cost of the RD channel setup */
     if (og2c_cur) {   /* centred 2.46: readback of the 1st descriptor; guard outside REC (RD cancelled at the deadline during REC is normal) */
         if (!og2c_c[0]) { og2c_c[4] = (uint32_t)shamem_read(E18_BASE + 0x0Cu); og2c_c[5] = (uint32_t)shamem_read(E18_BASE + 0x10u); og2c_c[6] = (uint32_t)shamem_read(E18_BASE + 0x14u); og2c_c[7] = (uint32_t)shamem_read(E18_BASE + 0x24u); }
         og2c_c[0]++;
