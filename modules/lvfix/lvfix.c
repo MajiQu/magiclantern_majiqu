@@ -3009,10 +3009,15 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og2pfs = 0;
  * handler still runs at our RD start in every frame => the RD start (ISR + RAW read competing for memory) moves out of the handler. */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5rv = 0;
 static volatile uint32_t og5rv_c = 0;   /* RD chains armed at list 33C38 */
+/* OG6RW (lever lvfix_og6rw, 2.46 during REC): when the deadline cancels the RD (og2_ttl_wait, compression task), ch13/14 (Shrek output, left
+ * waiting for the rest of the frame) are rewound right there instead of at the next SSLT stop. Measured: our SSLT stop hook costs 136 us
+ * in steady REC (14 us in the first frames, before the deadline cuts start), inside the Canon handler whose overrun skips the frame. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og6rw = 0;
+static volatile uint32_t og6rw_c[4];   /* [0] rewinds at the deadline [1] of them failed (still running) [2] max us [3] rewinds at the SSLT stop during REC */
 static volatile uint32_t og2pfs_c[2];   /* [0] engio filtered after C0F42000=1 [1] passed (mapped registers) */
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
-void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; }   /* lvtest (10 words) */
+void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; }   /* lvtest (15 words) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -3087,7 +3092,7 @@ static void a3_reset(void)
     memset((void *)a3_r, 0, sizeof(a3_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0;
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -5280,7 +5285,7 @@ static void e6_rewind(void)
 static void e6_sslt_stop(void)   /* engio: C0F42000=0x80000000 (SSLT stop, every frame) */
 {
     if (e2_arm == 1u && !e6_first) { e7_block(1); e6_rewind(); e6_first = 1; return; }                  /* test start: clean beginning */
-    if (e6_first && (e3_left || e2_state) && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) { if (x5_o4(x5_wm)) o4_rwnote(); { r5t_t *e = r5_trc(); if (e && RECORDING) e->fl |= 128u; } e6_rewind(); }   /* during the test: not finished => rewind */
+    if (e6_first && (e3_left || e2_state) && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) { if (x5_o4(x5_wm)) o4_rwnote(); { r5t_t *e = r5_trc(); if (e && RECORDING) e->fl |= 128u; } if (RECORDING) og6rw_c[3]++; e6_rewind(); }   /* during the test: not finished => rewind */
 }
 static volatile uint32_t e9_cw = 0, e9_last = 0;
 static void e2_hookA(void);

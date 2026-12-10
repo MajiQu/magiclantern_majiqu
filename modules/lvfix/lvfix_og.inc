@@ -419,13 +419,17 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
     if (fx_pwr_ev) return r ? 1 : 0;   /* no write after the power switch */
     o = cli();
     r4b_pend = 0u;
+    uint32_t ab = 0;
     if (og2_rdrun || (MEM(E18_BASE) & 1u)) {   /* RD still running after the deadline => cancel it and stop our path, only then TTL (shared read conn 1) */
         AbortEDmac(E18_CH);
         const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(E18_BASE) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u;
-        og2_rdrun = 0u; og2_rc[OG5_ABORT]++;
+        og2_rdrun = 0u; og2_rc[OG5_ABORT]++; ab = 1u;
     }
     sei(o);
+    if (ab && lvfix_og6rw && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {   /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
+        const uint32_t tr = (uint32_t)get_us_clock(), f0 = e6_rw_fail; e6_rewind();
+        const uint32_t dr = (uint32_t)get_us_clock() - tr; og6rw_c[0]++; if (e6_rw_fail != f0) og6rw_c[1]++; if (dr > og6rw_c[2]) og6rw_c[2] = dr; }
     const uint32_t d = (uint32_t)get_us_clock() - t0; og2_rc[OG5_WN]++; og2_rc[OG5_WSUM] += d; if (d > og2_rc[OG5_WMAX]) og2_rc[OG5_WMAX] = d;
     return r ? 1 : 0;
 }
