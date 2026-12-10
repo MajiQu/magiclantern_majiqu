@@ -3021,11 +3021,12 @@ static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
  * session adds to the Canon window goes (fast frames 1-4 of a clip vs the rest; torn captures = Blanking DeadLine, 16 clips 1:1). */
-#define A3X_N    14u     /* lists per frame */
+#define A3X_N    20u     /* lists per frame (+ marks of our hooks: 0xA0 end of our x1 STOP hook, 0xA1 / 0xA2 latch hook e2_hookA start / end, 0xA3 end of our START hook) */
 #define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 static volatile uint16_t a3x_t[A3_RN][A3X_N];
 static volatile uint8_t a3x_id[A3_RN][A3X_N], a3x_n[A3_RN], a3x_k[A3_RN];
+static volatile uint8_t a3x_w[A3_RN];   /* card write running (mlv_lite write_frames): 1 CF / 2 SD at the x1 STOP, 4 CF / 8 SD at the START list; develop buffer at the STOP 16 A / 32 B */
 static volatile uint32_t a3x_la[A3X_LN], a3x_lan = 0, a3x_ctx = 0;
 static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM only) */
 {
@@ -3033,6 +3034,7 @@ static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM onl
     const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
     if (d >= A3X_TMAX) return;
     const uint32_t i = (a3_ri - 1u) % A3_RN, n = a3x_n[i];
+    if (((a ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u && &mlvl_wbusy[0] != 0) a3x_w[i] |= (uint8_t)((mlvl_wbusy[0] ? 4u : 0u) | (mlvl_wbusy[1] ? 8u : 0u));   /* START list */
     if (n >= A3X_N) return;
     a &= 0x0FFFFFFFu;
     uint32_t k = 0;
@@ -3054,7 +3056,7 @@ static void a3_reset(void)
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r));
-    for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; }
+    for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; }
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -3147,6 +3149,9 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
             if (p->trd != 0xFFFFu) { const uint32_t k = a3_bin(p->trd); a3_hrd[k]++; if ((p->fl & A3F_ARM) && run) a3_hrl[k]++; }
         }
         e = &a3_r[a3_ri % A3_RN]; a3x_n[a3_ri % A3_RN] = 0u; a3x_k[a3_ri % A3_RN] = 0u;
+        {   const uint32_t dp = dv_lastp & 0x3FFFFFFFu;   /* develop ch 0x0A pointer read at this STOP (sw_stop_wait): buffer A / B (period 2 of the window) */
+            a3x_w[a3_ri % A3_RN] = (uint8_t)(((&mlvl_wbusy[0] != 0) ? ((mlvl_wbusy[0] ? 1u : 0u) | (mlvl_wbusy[1] ? 2u : 0u)) : 0u)   /* card write at the x1 STOP */
+                | ((dp >= 0x0C580000u && dp < 0x0C580000u + 0x880000u) ? 16u : (dp >= 0x11680000u && dp < 0x11680000u + 0x880000u) ? 32u : 0u)); }
         e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
         e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u) | (rec ? A3F_REC : 0u)); e->nc = 0;
         a3_ri++; a3_tstop = now | 1u; a3_c[0]++;
@@ -5266,9 +5271,9 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (RECORDING && r5_keep && r5_tprev && ((regs[0] == 0xC0F42000u && regs[1] == 1u) || (regs[0] == 0xC0F380F0u && regs[1] == 0u))) {   /* end of the evfReadOutDone handler (latch C568, START) */
         r5t_t *e = r5_trc(); if (e) { const uint32_t tn = (uint32_t)get_us_clock(); const uint16_t t = r5_t10(tn, r5_tprev);
             if (regs[0] == 0xC0F42000u) { if (!e->st) { e->st = t; g1_hnote(tn, e); if (rb_on) rb_stn(tn, t); } } else if (!e->la) e->la = t; } }   /* H = ISR ch4 -> START (whole clip) */
-    if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) e2_hookA();   /* before the latch */
+    if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) { a3x_note(0xA1u); e2_hookA(); a3x_note(0xA2u); }   /* before the latch; A3X marks */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* native start */
-    if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); if (rb_tst) rb_ehn(); }
+    if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); if (rb_tst) rb_ehn(); a3x_note(0xA3u); }   /* A3X: end of our START hook */
     if (!lvfix_on) return;   /* native (hw_nat): no FIRE substitutions */
     /* During REC engio substitutes NOTHING (h3/h4/p84/x4/pset/dset via engio = 0), but between list 40452fa8 and START
      * there are ~80 _EngDrvOut to C0F37/08/38/42 => prefilter + 3x init_gate + pset/dset lookup cost ~+130 us of the
@@ -11167,7 +11172,8 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
-    { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
+    { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); const uint32_t a3l = regs[0]; rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs);
+    if (((a3l ^ 0xFF95C360u) & 0x0FFFFFFFu) == 0u) a3x_note(0xA0u); }   /* A3X: end of our x1 STOP hook */
 /* Vertical stripes 10/12 bit in the preview during REC (RAW clean, player clean) are presumably the Hivshd H table (the only column table
  * between the RAW tap 0x10 and the push; Canon uploads it EVERY frame: SetEDmac(0x18, r4[0x30]+0x1040, desc 0x325C0, 0x40000000) = H1st,
  * then r4[0x30] = H2nd; 2080 x u16). Replacing it with a flat table of the same size (median of even and odd columns separately) is an
