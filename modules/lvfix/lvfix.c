@@ -3035,6 +3035,17 @@ static volatile uint32_t og9_c[2];   /* [0] returned at once [1] passed (REC, og
  * since our last write (single writes: mark in the engio hook; any path with a new value: Canon shadow changed) or the table is new
  * (activation, gap > 150 ms = LV restart / skipped frames). Command registers are always written (wl_w). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og10ls = 0;
+/* A3W (recon, passive): in every 16th REC frame of the 2.46 preview from RAM the duration of each latch-set write (wl_w) and time marks
+ * of the START hook path (id 0xE00000xx, dt 0); t = us from the latch-set start. Last A3W_F sampled frames for lvtest. */
+#define A3W_F 4u
+#define A3W_N 112u
+static uint32_t a3w_r[A3W_F][A3W_N][2]; static volatile uint32_t a3w_sq[A3W_F], a3w_cnt[A3W_F], a3w_fr = 0, a3w_cur = 0, a3w_on = 0, a3w_fa = 0, a3w_t0 = 0;
+static void a3w_put(uint32_t a, uint32_t t, uint32_t dt)
+{
+    const uint32_t i = a3w_cnt[a3w_cur]; if (i >= A3W_N) return;
+    a3w_r[a3w_cur][i][0] = a; a3w_r[a3w_cur][i][1] = ((t - a3w_t0) & 0xFFFFu) << 16 | (dt & 0xFFFFu); a3w_cnt[a3w_cur] = i + 1u;
+}
+#define A3W_MK(id) do { if (a3w_fa) a3w_put(0xE0000000u | (id), (uint32_t)get_us_clock(), 0u); } while (0)
 #define OGL_N 64u
 static uint32_t ogl_a[OGL_N], ogl_v[OGL_N], ogl_s[OGL_N], ogl_n[OGL_N]; static uint8_t ogl_d[OGL_N];
 static volatile uint32_t ogl_c[6];   /* [0] latch frames [1] written [2] skipped [3] Canon marks (engio) [4] Canon shadow changed [5] table clears */
@@ -3153,7 +3164,7 @@ static void a3_reset(void)
     memset((void *)a3_r, 0, sizeof(a3_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (uint32_t k = 0; k < A3W_F; k++) { a3w_cnt[k] = 0; a3w_sq[k] = 0; } for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -5380,6 +5391,7 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     lm_sync();
     if (ogl_was) ogl_mark(regs[0]);   /* OG10LS: Canon writes a register of the latch set */
+    if (a3w_fa && regs[0] == 0xC0F42000u && regs[1] == 1u) A3W_MK(0x10u);   /* A3W: engio entry C0F42000=1 */
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u) CZ9_EV(la);
     else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) CZ9_EV(st); else if (regs[1] == 0x80000000u) CZ9_EV(ss); }
     if (!PL_HW_ON) return;   /* master switch; in native mode the player uses only the player lines below */
@@ -5396,7 +5408,8 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
             if (regs[0] == 0xC0F42000u) { if (!e->st) { e->st = t; g1_hnote(tn, e); if (rb_on) rb_stn(tn, t); } } else if (!e->la) e->la = t; } }   /* H = ISR ch4 -> START (whole clip) */
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) { a3x_note(0xA1u); e2_hookA(); a3x_note(0xA2u); }   /* before the latch; A3X marks */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* native start */
-    if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); if (rb_tst) rb_ehn(); a3x_note(0xA3u); }   /* A3X: end of our START hook */
+    if (regs[0] == 0xC0F42000u && regs[1] == 1u) { A3W_MK(0x11u); uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); if (rb_tst) rb_ehn(); a3x_note(0xA3u);
+        if (a3w_fa) { A3W_MK(0x1Fu); a3w_fa = 0u; } }   /* A3W: before e2_hook / end of the START hook */   /* A3X: end of our START hook */
     if (!lvfix_on) return;   /* native (hw_nat): no FIRE substitutions */
     /* During REC engio substitutes NOTHING (h3/h4/p84/x4/pset/dset via engio = 0), but between list 40452fa8 and START
      * there are ~80 _EngDrvOut to C0F37/08/38/42 => prefilter + 3x init_gate + pset/dset lookup cost ~+130 us of the
@@ -8472,14 +8485,25 @@ static inline void hw_w(uint32_t a, uint32_t v)
     jr_full++;
 }
 #define W(a, v) hw_w((uint32_t)(a), (uint32_t)(v))
+static inline void wl_hw(uint32_t a, uint32_t v)   /* A3W: timed write in a sampled frame */
+{
+    if (!a3w_on) { hw_w(a, v); return; }
+    const uint32_t t0 = (uint32_t)get_us_clock(); hw_w(a, v); a3w_put(a, t0, (uint32_t)get_us_clock() - t0);
+}
+uint32_t lvfix_a3w(uint32_t *o)   /* lvtest: per frame 2 + 2 * A3W_N words: seq, n, (register / mark, t << 16 | dt) x A3W_N */
+{
+    for (uint32_t f = 0; f < A3W_F; f++) { uint32_t *q = o + f * (2u + 2u * A3W_N); q[0] = a3w_sq[f]; q[1] = a3w_cnt[f];
+        for (uint32_t i = 0; i < A3W_N; i++) { q[2u + 2u * i] = a3w_r[f][i][0]; q[3u + 2u * i] = a3w_r[f][i][1]; } }
+    return A3W_F;
+}
 static void __attribute__((noinline)) wl_w(uint32_t a, uint32_t v)   /* OG10LS: latch-set write, skipped when the register still holds our value (one copy: 72 call sites) */
 {
     if (!ogl_on || (v & 0x80000000u) || a == 0xC0F38804u || a == 0xC0F38860u || (a >= 0xC0F37000u && a <= 0xC0F37008u)
-        || ((a & 0xFFFFF000u) == 0xC0F37000u && !E14_REG(a))) { hw_w(a, v); if (ogl_on) ogl_c[1]++; return; }   /* commands / not visible in engio */
+        || ((a & 0xFFFFF000u) == 0xC0F37000u && !E14_REG(a))) { wl_hw(a, v); if (ogl_on) ogl_c[1]++; return; }   /* commands / not visible in engio */
     uint32_t h = ((a >> 2) ^ (a >> 9)) & (OGL_N - 1u), f = 0;
     for (uint32_t k = 0; k < 8u; k++, h = (h + 1u) & (OGL_N - 1u)) { if (ogl_a[h] == a) { f = 1u; break; } if (!ogl_a[h]) { ogl_a[h] = a; f = 2u; break; } }
     if (f == 1u && ogl_v[h] == v && !ogl_d[h]) { if ((uint32_t)shamem_read(a) == ogl_s[h]) { ogl_c[2]++; return; } ogl_c[4]++; }
-    hw_w(a, v); ogl_c[1]++;
+    wl_hw(a, v); ogl_c[1]++;
     if (f) { ogl_v[h] = v; ogl_d[h] = 0u; ogl_s[h] = (uint32_t)shamem_read(a); }
 }
 #define WL(a, v) wl_w((uint32_t)(a), (uint32_t)(v))
@@ -8574,7 +8598,9 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     }
     { const uint32_t act = (lvfix_og10ls && og2_rec && RECORDING) ? 1u : 0u, tn = (uint32_t)get_us_clock();   /* OG10LS */
       if (act && (!ogl_was || tn - ogl_t > 150000u)) { ogl_clear(); ogl_c[5]++; }
-      ogl_was = act; ogl_on = act; ogl_t = tn; if (act) ogl_c[0]++; }
+      ogl_was = act; ogl_on = act; ogl_t = tn; if (act) ogl_c[0]++;
+      a3w_on = 0u; a3w_fa = 0u;   /* A3W: sample every 16th REC frame */
+      if (og2_rec && RECORDING && !((a3w_fr++) & 15u)) { a3w_cur = (a3w_cur + 1u) % A3W_F; a3w_cnt[a3w_cur] = 0; a3w_sq[a3w_cur] = a3w_fr; a3w_t0 = tn; a3w_on = 1u; a3w_fa = 1u; } }
     static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0, 0xA4,
                                     0x3D0, 0x3D4, 0x3D8, 0x3DC,
                                     /* EEKO FUN_01e0d8a8 = IN-B processing block 0x830..0x858 + 0xBC0..0xBCC: gains 3C/40, clip 50/54, 5C */
@@ -8640,7 +8666,7 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
     if (TB_ON()) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; }   /* port 2 + IN-A */
     else { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x40002u; }
-    ogl_on = 0u;
+    ogl_on = 0u; a3w_on = 0u; A3W_MK(0x01u);   /* A3W: end of the latch set */
     e3_route = 1; e2_arm = 3;                                                          /* => Canon now does the latch 380F0 0->1 */
 }
 /* START ORDER as Canon (EEKO 1ad9a/c9fe case 6): StartEDmac wA/wB (ch13/14) -> Shrek enable
@@ -8768,7 +8794,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
 {
     e2_kick++; a3_mark(0);
     if (e2_arm != 3u) return;
-    e2_arm = 2;
+    e2_arm = 2; A3W_MK(0x12u);
     uint32_t src = MEM(0x25F1Cu + 0x34u);
     if (src) src += E3_SHIFT * 3640u;
     src = e39_buf ? (0x40000000u | (uint32_t)e39_buf) : 0;
@@ -8847,6 +8873,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         else hr_skip++;
     }
     uint32_t og2c_cur = 0u;   /* this frame's RD uses the centred 2.46 shape */
+    A3W_MK(0x13u);
     if (src && og2_on && hg == &hg_nat) {   /* live RAW open gate / anamorphic full-res; Shrek/develop/LCD geometry native (H + 62 rows) */
         if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++; }   /* OG5: during REC the completed buffer of the mlv_lite double buffer (slurp target before this STOP; TTL compresses the same one), not raw_info.buffer */
         const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* request captured at session start */
@@ -8876,16 +8903,17 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             } else inf.off1b = 2u * p;   /* full rows of 3640 B, step 3 (same shape as the 1x3 clip) */
         } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* outside RAM => 1 empty frame + normal cleanup */
     }
+    A3W_MK(0x14u);
     og2_cpend = 0u;   /* OG5: flag only for the e11 chain of this frame */
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* during REC connect conn 1 only at RD start, only when TTL is not running (e11_tick) */
     else if (og2_rec && RECORDING) og2_cpend = 1u;   /* OG5: the same rule for og2 during REC (e11_tick) */
     else ConnectReadEDmac(E18_CH, a0_fb ? 0u : (E21_DS ? 1u : 0u));   /* A0 B: read conn 0 (C0F05020 = idx 0xE, emulated) */
     /* Canon RAW processing C0F05024=0xD => conn 1 */   /* ConnectRead base = C0F05020 (ROM literal ffa03098) => Canon C0F05020=0xC = CONN 0 <- ch 0x28; conn 8 = live chain */
     if (o4_barm == 1u) o4_ib = inf;   /* R2: block B = the same flat descriptor */
-    a3x_note(0xABu);   /* A3X: cost of the RD channel setup */
+    A3W_MK(0x15u); a3x_note(0xABu);   /* A3X: cost of the RD channel setup */
     if (lvfix_og7ed && lvfix_og5rs && og2_rec && RECORDING) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }   /* OG7ED: set at the RD start */
     else { og7_pend = 0u; SetEDmac(E18_CH, (void *)src, &inf, 0x1000); }   /* never a stale REC source outside the lever */
-    a3x_note(0xACu);
+    a3x_note(0xACu); A3W_MK(0x16u);
     if (og2c_cur) {   /* centred 2.46: readback of the 1st descriptor; guard outside REC (RD cancelled at the deadline during REC is normal) */
         if (!og2c_c[0]) { og2c_c[4] = (uint32_t)shamem_read(E18_BASE + 0x0Cu); og2c_c[5] = (uint32_t)shamem_read(E18_BASE + 0x10u); og2c_c[6] = (uint32_t)shamem_read(E18_BASE + 0x14u); og2c_c[7] = (uint32_t)shamem_read(E18_BASE + 0x24u); }
         og2c_c[0]++;
