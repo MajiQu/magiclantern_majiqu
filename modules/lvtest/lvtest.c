@@ -1519,8 +1519,6 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og10ls;   /* RA25 paka: lat
 extern volatile uint32_t __attribute__((weak)) lvfix_og9pf;   /* RA24 paka: engio hak za REC hned zpet mimo mapovane bloky */
 extern volatile uint32_t __attribute__((weak)) lvfix_og8c4;   /* RA22 paka: ch4 kopii Connect + SetEDmac, zapis jen lisicich se registru */   /* RA20 paka: SetEDmac RD az pri startu RD (ne v START haku) */   /* RA18 paka: rewind ch13/14 uz pri zruseni RD (deadline), ne pri SSLT stop */   /* RA17 paka: start RD az u VD listu 33c38 (s og5rs) */   /* RA16 paka: predfiltr i po C0F42000=1 az do START listu (nemapovane registry) */   /* RA15 paka: 2.46 za REC start RD az po START listu (ne HP poll od C0F42000=1) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rz;   /* RA12 paka: 2.46 rezerva TTL konec -> STOP 3,0 / 1,5 ms (deadline RD pozdeji) */
-extern uint32_t __attribute__((weak)) lvfix_a3w(uint32_t *o);   /* RA26: doba zapisu latch sady + znacky START haku (vzorek) */
-static uint32_t a3w_rg[4 * (2 + 2 * 112)];   /* RA26: kopie A3W (3,6 kB static) */
 extern uint32_t __attribute__((weak)) lvfix_a3g(uint32_t *o);   /* RA23: Canon engio zapisy latch -> START list (vzorek) */
 static uint32_t a3g_rg[16 * (2 + 2 * 64)];   /* RA23: kopie A3G (8,3 kB static) */
 extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
@@ -3761,15 +3759,6 @@ static void act_run(uint32_t now)
             for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * (2u * A3XN + 5u)]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
                 for (uint32_t i = 0; i < c && i < A3XN; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[1u + A3XN + i]);
                 t0_log("   A3X %d: k %d n %d w %d e %d/%d t %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[1u + 2u * A3XN], (int)q[2u + 2u * A3XN], (int)q[3u + 2u * A3XN], (int)q[4u + 2u * A3XN], a3x_ln); }
-        }
-        if (&lvfix_a3w) {   /* RA26: doba kazdeho zapisu latch sady + znacky START haku, kazdy 16. snimek za REC (pasivne) */
-            const uint32_t nf = lvfix_a3w(a3w_rg);
-            t0_log("   A3W legenda: t/dt:reg = us od zacatku latch sady / trvani zapisu : registr; e00000xx = znacka (01 konec sady, 10 engio C0F42000=1, 11 pred e2_hook, 12 START hak, 13 pred og2, 14 po og2, 15 pred RD, 16 po RD, 1f konec)\n");
-            for (uint32_t k = 0; k < nf && k < 4u; k++) { const uint32_t *q = &a3w_rg[k * (2u + 2u * 112u)]; const uint32_t c = q[1] < 112u ? q[1] : 112u;
-                if (!q[0] || !c) continue;
-                for (uint32_t j = 0; j < c; j += 10u) { int p = 0; a3x_ln[0] = 0;
-                    for (uint32_t i = j; i < c && i < j + 10u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d/%d:%x", (int)(q[3u + 2u * i] >> 16), (int)(q[3u + 2u * i] & 0xFFFFu), (unsigned)q[2u + 2u * i]);
-                    t0_log("   A3W s%d n%d [%d]:%s\n", (int)q[0], (int)c, (int)j, a3x_ln); } }
         }
         if (&lvfix_a3g) {   /* RA23: Canon engio zapisy latch -> START list, kazdy 4. snimek (pasivne) */
             const uint32_t ns = lvfix_a3g(a3g_rg);
