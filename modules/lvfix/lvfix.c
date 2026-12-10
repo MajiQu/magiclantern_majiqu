@@ -3040,6 +3040,9 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_og10ls = 0;
  * in a record frame and the other frames replay the (register, value) table in a tight loop; every 16th frame computes it again and
  * compares. Table new at activation and after a gap > 150 ms (LV restart / skipped frames). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og11lr = 0;
+/* OG11LV (lever lvfix_og11lv): the same replay in LV outside REC (og2 session). Key REC / LV + TB => a new table when it changes. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og11lv = 0;
+static volatile uint32_t ogr_key = 0, ogr_lv[2];   /* [0] replayed LV frames [1] LV computed != table */
 #define OGR_N 80u
 static uint32_t ogr_tb[OGR_N][2]; static volatile uint32_t ogr_n = 0, ogr_nn = 0, ogr_m = 0, ogr_ok = 0, ogr_rec = 0, ogr_t = 0, ogr_fr = 0;
 static volatile uint32_t ogr_c[5];   /* [0] replayed frames [1] computed frames [2] computed != table [3] table overflow [4] new table */
@@ -3065,10 +3068,10 @@ static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting 
 void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; o[34] = og9_c[0]; o[35] = og9_c[1]; o[36] = lvfix_og9pf;
     o[37] = lvfix_og10ls; for (int k = 0; k < 6; k++) o[38 + k] = ogl_c[k];
     uint32_t used = 0; for (uint32_t i = 0; i < OGL_N; i++) if (ogl_n[i]) used++;
-    o[61] = lvfix_og11lr; for (int k = 0; k < 5; k++) o[62 + k] = ogr_c[k]; o[67] = ogr_n;
+    o[61] = lvfix_og11lr; for (int k = 0; k < 5; k++) o[62 + k] = ogr_c[k]; o[67] = ogr_n; o[68] = lvfix_og11lv; o[69] = ogr_lv[0]; o[70] = ogr_lv[1];
     o[44] = used; for (int k = 0; k < 8; k++) { uint32_t b = OGL_N; for (uint32_t i = 0; i < OGL_N; i++) { int dup = 0; for (int m = 0; m < k; m++) if (o[45 + 2 * m] == ogl_a[i]) dup = 1;
         if (!dup && ogl_n[i] && (b == OGL_N || ogl_n[i] > ogl_n[b])) b = i; }   /* 8 registers with the most Canon marks */
-        o[45 + 2 * k] = b < OGL_N ? ogl_a[b] : 0u; o[46 + 2 * k] = b < OGL_N ? ogl_n[b] : 0u; } }   /* lvtest (68 words) */
+        o[45 + 2 * k] = b < OGL_N ? ogl_a[b] : 0u; o[46 + 2 * k] = b < OGL_N ? ogl_n[b] : 0u; } }   /* lvtest (71 words) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -3163,7 +3166,7 @@ static void a3_reset(void)
     memset((void *)a3_r, 0, sizeof(a3_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -8591,10 +8594,12 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
       if (act && (!ogl_was || tn - ogl_t > 150000u)) { ogl_clear(); ogl_c[5]++; }
       ogl_was = act; ogl_on = act; ogl_t = tn; if (act) ogl_c[0]++;
       ogr_rec = 0u;   /* OG11LR: replay the table, or compute (record / verify every 16th frame) */
-      if (lvfix_og11lr && og2_rec && RECORDING) {
-          if (!ogr_ok || tn - ogr_t > 150000u) { ogr_ok = 0u; ogr_c[4]++; }
-          ogr_t = tn; ogl_on = 0u;
-          if (ogr_ok && ((ogr_fr++ & 15u) != 8u)) { a3x_note(0xAAu); ogr_play(); ogr_c[0]++; goto ogr_tail; }
+      const uint32_t rk = (og2_rec && RECORDING) ? 2u : (lvfix_og11lv && og2_on && !RECORDING) ? 1u : 0u;   /* OG11LV: LV outside REC */
+      if (lvfix_og11lr && rk) {
+          const uint32_t key = rk | (TB_ON() ? 4u : 0u);
+          if (!ogr_ok || tn - ogr_t > 150000u || key != ogr_key) { ogr_ok = 0u; ogr_c[4]++; }
+          ogr_t = tn; ogl_on = 0u; ogr_key = key;
+          if (ogr_ok && ((ogr_fr++ & 15u) != 8u)) { a3x_note(0xAAu); ogr_play(); ogr_c[0]++; if (rk == 1u) ogr_lv[0]++; goto ogr_tail; }
           ogr_rec = 1u; ogr_m = 0u; ogr_nn = 0u;
       } else ogr_ok = 0u; }
     static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0, 0xA4,
@@ -8659,7 +8664,7 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     }
     /* LV per frame ff509c6c(p1=2 port1, p2=0x10011 IN-A) => port1/IN-A without consumer => backpressure => stall.
      * Canon memory path: p1=4 (port2), p2=0x40002 (IN-B + output A source = IN-B) => overwrite the SSLT state, Canon start/stop does the rest. */
-    if (ogr_rec) { ogr_rec = 0u; if (ogr_nn <= OGR_N) { if (ogr_ok && (ogr_m || ogr_nn != ogr_n)) ogr_c[2]++; ogr_n = ogr_nn; ogr_ok = 1u; ogr_c[1]++; } else { ogr_ok = 0u; ogr_c[3]++; } }
+    if (ogr_rec) { ogr_rec = 0u; if (ogr_nn <= OGR_N) { if (ogr_ok && (ogr_m || ogr_nn != ogr_n)) { ogr_c[2]++; if (ogr_key & 1u) ogr_lv[1]++; } ogr_n = ogr_nn; ogr_ok = 1u; ogr_c[1]++; } else { ogr_ok = 0u; ogr_c[3]++; } }
 ogr_tail:   /* OG11LR: replayed frames continue here (SSLT state + routing flags as in the computed frame) */
     if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
     if (TB_ON()) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; }   /* port 2 + IN-A */
