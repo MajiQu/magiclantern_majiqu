@@ -3025,13 +3025,18 @@ static struct edmac_info *volatile og7_inf = 0;
  * then clears the state word 0x4EDA0 + ch * 32. The replica computes the same values and writes a register (+ shadow) only where its
  * shadow differs; the address and the state word always. The register writes are the cost (~2 us each through the bus). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_og8c4 = 0;
+/* OG9PF (lever lvfix_og9pf, 2.46 preview from RAM during REC): the engio hook returns at once for Canon writes that engio_hook_b does
+ * not use during REC (it maps only C0F38xxx / C0F08xxx / C0F05xxx / E14 and acts on C0F42000; everything else ends at its RECORDING
+ * return). Measured (A3G, Canon preview vs preview from RAM): each Canon write after C0F42000=1 costs ~3 us more through the full path. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og9pf = 0;
+static volatile uint32_t og9_c[2];   /* [0] returned at once [1] passed (REC, og2) */
 static volatile uint32_t og8_c[4];    /* [0] arms by the replica [1] of them with a register rewritten [2] OR mask of rewritten indices [3] max us */
 static volatile uint32_t og8_n[10];   /* rewrites per register: 0x0C 0x10 0x14 0x18 0x1C 0x20 0x24 0x28, 0x04 flags, C0F05010 connection */
 static volatile uint32_t og6rw_c[4];   /* [0] rewinds at the deadline [1] of them failed (still running) [2] max us [3] rewinds at the SSLT stop during REC */
 static volatile uint32_t og2pfs_c[2];   /* [0] engio filtered after C0F42000=1 [1] passed (mapped registers) */
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
-void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; }   /* lvtest (34 words) */
+void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; o[34] = og9_c[0]; o[35] = og9_c[1]; o[36] = lvfix_og9pf; }   /* lvtest (37 words) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_es246 = 1;   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
 static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
@@ -3126,7 +3131,7 @@ static void a3_reset(void)
     memset((void *)a3_r, 0, sizeof(a3_r));
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0;
+    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -11264,6 +11269,10 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
     if (RECORDING) {
         if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */
     }
+    if (lvfix_og9pf && og2_rec && RECORDING) {   /* OG9PF: only what engio_hook_b uses during REC */
+        const uint32_t r = regs[0], b = r & 0xFFFFF000u;
+        if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
+        og9_c[1]++; }
     if (og2pf_act && og2pf_filt(regs)) return;   /* OG2PF: 2.46 preview from RAM, window x1 STOP -> START outside REC (lever lvfix_og2pf) */
     if (lvf1_act && lvf1_filt(regs)) return;   /* prefilter outside REC in 3x3 40p - only AFTER the REC returns (REC path unchanged); body noinline (keeps the REC path registers) */
     if (h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (HP1 arm B) */
