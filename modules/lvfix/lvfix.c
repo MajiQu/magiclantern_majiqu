@@ -8472,7 +8472,7 @@ static inline void hw_w(uint32_t a, uint32_t v)
     jr_full++;
 }
 #define W(a, v) hw_w((uint32_t)(a), (uint32_t)(v))
-static inline void wl_w(uint32_t a, uint32_t v)   /* OG10LS: latch-set write, skipped when the register still holds our value */
+static void __attribute__((noinline)) wl_w(uint32_t a, uint32_t v)   /* OG10LS: latch-set write, skipped when the register still holds our value (one copy: 72 call sites) */
 {
     if (!ogl_on || (v & 0x80000000u) || a == 0xC0F38804u || a == 0xC0F38860u || (a >= 0xC0F37000u && a <= 0xC0F37008u)
         || ((a & 0xFFFFF000u) == 0xC0F37000u && !E14_REG(a))) { hw_w(a, v); if (ogl_on) ogl_c[1]++; return; }   /* commands / not visible in engio */
