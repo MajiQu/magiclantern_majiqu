@@ -979,6 +979,10 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * R / V x3, V = + og11lv (latch z tabulky i v LV); A3X i v oknech LV (reset 0 + vypis). */
 /* RA29 (10.12.2026): FX973 [M] og11lv: START v LV -2 us (Canon usporu latch haku pohltil); po zapnuti A3X/A3G v oknech LV (reset 0 + vypis)
  * pyramida v LV 1,2-4,7 / s v OBOU ramenech (FX972 bez toho 0) => [H] diagnostika / logy. G / D x3, D = a3off (A3X + A3G vypnuto). */
+/* RA30 (10.12.2026): FX973 [M] v LV po REC ztraci ch4 radky (mene radku 6-35 z 300, pred 1. REC 0), ale s A3X + A3G v LV (cena ~135 us).
+ * Recon: produktova sada (a3off 1 = jen zaznam snimku), A3SUM + in v kazdem okne LV: 2x pred REC, po kazdem ze 3 REC 2x; nakonec a3off 0. */
+#define T2_RA_LW(NM) { NM ": LV 8 s (A3 vse)", { { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
+#define T2_RA_RC(NM) { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu", { { A_CHECK, 0 } } }
 #define T2_RA_DG(NM, D) { NM ": paka a3off + LV 8 s", { { A_A3, 40 + (D) }, { A_LVMEAS, 8 } } }, \
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_LV(NM, V) { NM ": paka og11lv + LV 8 s", { { A_A3, 38 + (V) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }, \
@@ -1005,9 +1009,12 @@ static const tstep_t t2p_ra[] = {
     { "ES246 1 + stred 1 + zbrojeni v ISR 0, rozjezd LV 8 s", { { A_A3, 10 }, { A_A3, 8 }, { A_A3, 16 }, { A_LVMEAS, 8 } } },
     { "zaklad: paky og5rs 1 + og5rv 1 + og6rw 1 + og7ed 1", { { A_A3, 21 }, { A_A3, 25 }, { A_A3, 27 }, { A_A3, 29 } } },
     { "zaklad 2: paky og8c4 1 + og9pf 1", { { A_A3, 31 }, { A_A3, 33 } } },
-    { "zaklad 3: paka og11lr 1", { { A_A3, 37 } } },
-    T2_RA_DG("G zaklad (a3off 0)", 0), T2_RA_DG("D a3off", 1), T2_RA_DG("G zaklad 2", 0), T2_RA_DG("D a3off 2", 1),
-    T2_RA_DG("G zaklad 3", 0), T2_RA_DG("D a3off 3", 1),
+    { "zaklad 3: paka og11lr 1 + a3off 1 (produktova sada)", { { A_A3, 37 }, { A_A3, 41 } } },
+    T2_RA_LW("L0 pred REC"), T2_RA_LW("L0b pred REC"),
+    T2_RA_RC("REC 1"), T2_RA_LW("L1 po REC 1"), T2_RA_LW("L1b po REC 1"),
+    T2_RA_RC("REC 2"), T2_RA_LW("L2 po REC 2"), T2_RA_LW("L2b po REC 2"),
+    T2_RA_RC("REC 3"), T2_RA_LW("L3 po REC 3"), T2_RA_LW("L3b po REC 3"),
+    { "A3 a3off 0 + LV 8 s (cena A3 v LV)", { { A_A3, 40 }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } },
     { "paky a3off + og11lv + og11lr + og10ls 0", { { A_A3, 40 }, { A_A3, 38 }, { A_A3, 36 }, { A_A3, 34 } } }, { "paky og9pf + og8c4 + og7ed 0", { { A_A3, 32 }, { A_A3, 30 }, { A_A3, 28 } } },
     { "paky og6rw + og5rv + og5rs 0 (vychozi)", { { A_A3, 26 }, { A_A3, 24 }, { A_A3, 20 } } },
     { "nahled z RAM vypnout (nahled Canonu)", { { A_CMO, CMO(5, 0) }, { A_LVMEAS, 8 } } } };
@@ -1293,7 +1300,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA29: REC 8 s G / D x3: zaklad + og11lr, D = diagnostika A3X + A3G vypnuta, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA30: LV pred / po REC, produktova sada a3off 1, A3SUM v LV, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -3779,7 +3786,7 @@ static void act_run(uint32_t now)
                 for (uint32_t i = 0; i < c && i < A3XN; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[1u + A3XN + i]);
                 t0_log("   A3X %d: k %d n %d w %d e %d/%d t %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[1u + 2u * A3XN], (int)q[2u + 2u * A3XN], (int)q[3u + 2u * A3XN], (int)q[4u + 2u * A3XN], a3x_ln); }
         }
-        if (&lvfix_a3g) {   /* RA23: Canon engio zapisy latch -> START list, kazdy 4. snimek (pasivne) */
+        if (&lvfix_a3g && !(&lvfix_a3off && lvfix_a3off)) {   /* RA23: Canon engio zapisy latch -> START list, kazdy 4. snimek (pasivne); RA30: s a3off nic (stara data) */
             const uint32_t ns = lvfix_a3g(a3g_rg);
             t0_log("   A3G legenda: s = poradi x1 STOPu, n = zapisu; t:reg = us po x1 STOP : registr (vstup engio haku, latch C0F380F0=0 az START list)\n");
             for (uint32_t k = 0; k < ns && k < 16u; k++) { const uint32_t *q = &a3g_rg[k * (2u + 2u * 64u)]; const uint32_t c = q[1] < 64u ? q[1] : 64u;
