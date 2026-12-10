@@ -1300,7 +1300,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA33: LV pred / po REC + A3D + preruseni A3I + zpetna volani VD LCD A3V, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA34: LV pred / po REC + A3D + A3I + zpetna volani VD LCD a GRPCTR A3V, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -3798,11 +3798,13 @@ static void act_run(uint32_t now)
             t0_log("   A3I hak: nainstalovan %d, sejmut %d, po vypinaci %d, plne sloty %d, ted %d\n", (int)s[32], (int)s[33], (int)s[34], (int)s[35], (int)s[36]);
             { int p = 0; a3x_ln[0] = 0; for (int k = 0; k < 8; k++) if (s[4 * k + 1]) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %x:%d/%d/%d(%x)", (unsigned)s[4 * k], (int)s[4 * k + 1], (int)s[4 * k + 2], (int)s[4 * k + 3], (unsigned)MEM(0x40000000u | ((s[4 * k] & 0x1FFu) << 2)));
               t0_log("   A3I souhrn id:pocet/sum us/max us(handler):%s\n", a3x_ln); }
-            if (&lvfix_a3v_get) { uint32_t v[14]; lvfix_a3v_get(v); const uint32_t s = MEM(0x0002475Cu);
+            if (&lvfix_a3v_get) { uint32_t v[24]; lvfix_a3v_get(v); const uint32_t s = MEM(0x0002475Cu), g = MEM(0x000263A4u), gv = g && g < 0x20000000u;
                 t0_log("   A3V VD LCD 0x68 (VdInterruptHandler): IRQ %d, s %x | PBSync %x (n %d) arg %x | img %x (n %d) | bmp %x (n %d) | s38 %x (n %d) s30 %x (n %d)\n",
-                       (int)v[12], (unsigned)v[13], (unsigned)v[0], (int)v[6], (unsigned)v[1], (unsigned)v[2], (int)v[8], (unsigned)v[3], (int)v[9], (unsigned)v[4], (int)v[10], (unsigned)v[5], (int)v[11]);
-                t0_log("   A3V ted: s %x PBSync %x arg %x img %x bmp %x s38 %x s30 %x s31 %x | g+D0 %x\n", (unsigned)s, s ? (unsigned)MEM(s + 0xD4u) : 0u, s ? (unsigned)MEM(s + 0xD8u) : 0u,
-                       s ? (unsigned)MEM(s + 0xECu) : 0u, (unsigned)MEM(0x000246F8u), s ? (unsigned)MEM(s + 0xE0u) : 0u, s ? (unsigned)MEM(s + 0xC0u) : 0u, s ? (unsigned)MEM(s + 0xC4u) : 0u, (unsigned)MEM(0x00024754u)); }
+                       (int)v[22], (unsigned)v[23], (unsigned)v[0], (int)v[11], (unsigned)v[1], (unsigned)v[2], (int)v[13], (unsigned)v[3], (int)v[14], (unsigned)v[4], (int)v[15], (unsigned)v[5], (int)v[16]);
+                t0_log("   A3V GRPCTR (PBVDCompleteCBR, G = MEM(263A4) %x): cb14 %x (n %d) arg18 %x (n %d) | cb1C %x (n %d) arg20 %x (n %d) | posl VRAM G+24 %x (n %d)\n",
+                       (unsigned)g, (unsigned)v[6], (int)v[17], (unsigned)v[7], (int)v[18], (unsigned)v[8], (int)v[19], (unsigned)v[9], (int)v[20], (unsigned)v[10], (int)v[21]);
+                t0_log("   A3V ted: s %x PBSync %x arg %x | G cb14 %x arg18 %x cb1C %x arg20 %x\n", (unsigned)s, s ? (unsigned)MEM(s + 0xD4u) : 0u, s ? (unsigned)MEM(s + 0xD8u) : 0u,
+                       gv ? (unsigned)MEM(g + 0x14u) : 0u, gv ? (unsigned)MEM(g + 0x18u) : 0u, gv ? (unsigned)MEM(g + 0x1Cu) : 0u, gv ? (unsigned)MEM(g + 0x20u) : 0u); }
             for (uint32_t j = n - m; j < n; j++) { uint16_t q[13]; lvfix_a3i_get(j, q); int p = 0; a3x_ln[0] = 0;
                 for (uint32_t i = 0; i < q[0] && i < 4u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %x@%d+%d", (unsigned)q[1u + 3u * i], A3V(q[2u + 3u * i]), A3V(q[3u + 3u * i]));
                 t0_log("   A3I %d: n %d |%s\n", (int)j, (int)q[0], a3x_ln); }

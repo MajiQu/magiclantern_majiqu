@@ -3101,7 +3101,7 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_a3off = 0;
 static volatile uint16_t a3d_r[A3_RN][4];   /* A3D record, see a3d_mark */
 static volatile uint8_t a3i_n[A3_RN];
 static volatile uint32_t a3i_sid[8], a3i_sn[8], a3i_ssum[8], a3i_smax[8], a3i_c[4];   /* A3I, see a3i_pre */
-static volatile uint32_t a3v_v[6], a3v_n[6], a3v_irq;   /* A3V, see a3v_sample */
+static volatile uint32_t a3v_v[11], a3v_n[11], a3v_irq;   /* A3V, see a3v_sample */
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
@@ -3171,7 +3171,7 @@ static void a3_reset(void)
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r)); memset((void *)a3d_r, 0xFF, sizeof(a3d_r));
     { const int o = cli(); memset((void *)a3i_n, 0, sizeof(a3i_n)); for (int k = 0; k < 8; k++) { a3i_sid[k] = 0; a3i_sn[k] = 0; a3i_ssum[k] = 0; a3i_smax[k] = 0; } a3i_c[3] = 0;
-      for (int k = 0; k < 6; k++) { a3v_v[k] = 0; a3v_n[k] = 0; } a3v_irq = 0; sei(o); }
+      for (int k = 0; k < 11; k++) { a3v_v[k] = 0; a3v_n[k] = 0; } a3v_irq = 0; sei(o); }
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
     og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0; for (int k = 0; k < 6; k++) ogl_c[k] = 0; for (uint32_t i = 0; i < OGL_N; i++) ogl_n[i] = 0;
@@ -3276,17 +3276,20 @@ static volatile uint32_t a3i_on = 0, a3i_pre_o = 0, a3i_post_o = 0, a3i_t0 = 0, 
 static void a3i_restore(void) { if (MEM(0x00023D08u) == a3i_on) { MEM(0x00023D08u) = a3i_pre_o; MEM(0x00023D0Cu) = a3i_post_o; } a3i_on = 0u; }
 /* A3V: LCD VD interrupt 0x68 (Canon VdInterruptHandler): callbacks it will call, read before the handler (RAM reads only).
  * [k]: 0 PBSync CBR s[0x35], 1 its arg s[0x36], 2 one-shot img s[0x3B], 3 one-shot bmp g[0x74], 4 s[0x38], 5 s[0x30];
- * s = MEM(0x2475C) (display struct 1), g = 0x24684. Last non-zero value + count of non-zero. */
+ * s = MEM(0x2475C) (display struct 1), g = 0x24684. PBSync CBR FF17F538 ([GRPCTR] PBVDCompleteCBR) calls the callbacks of
+ * G = MEM(0x263A4): 6 G+0x14 (arg 7 G+0x18, only with UP), 8 G+0x1C (arg 9 G+0x20, VRAM); 10 G+0x24 = last VRAM.
+ * Last non-zero value + count of non-zero. */
 static volatile uint32_t a3v_s = 0;   /* a3v_v / a3v_n / a3v_irq declared with A3I */
 static void a3v_sample(void)
 {
-    const uint32_t s = MEM(0x0002475Cu); uint32_t v[6];
+    const uint32_t s = MEM(0x0002475Cu), g = MEM(0x000263A4u), gv = g && g < 0x20000000u; uint32_t v[11];
+    v[6] = gv ? MEM(g + 0x14u) : 0u; v[7] = gv ? MEM(g + 0x18u) : 0u; v[8] = gv ? MEM(g + 0x1Cu) : 0u; v[9] = gv ? MEM(g + 0x20u) : 0u; v[10] = gv ? MEM(g + 0x24u) : 0u;
     v[0] = s ? MEM(s + 0xD4u) : 0u; v[1] = s ? MEM(s + 0xD8u) : 0u; v[2] = s ? MEM(s + 0xECu) : 0u;
     v[3] = MEM(0x00024684u + 0x74u); v[4] = s ? MEM(s + 0xE0u) : 0u; v[5] = s ? MEM(s + 0xC0u) : 0u;
     a3v_irq++; a3v_s = s;
-    for (int k = 0; k < 6; k++) if (v[k]) { a3v_v[k] = v[k]; a3v_n[k]++; }
+    for (int k = 0; k < 11; k++) if (v[k]) { a3v_v[k] = v[k]; a3v_n[k]++; }
 }
-void lvfix_a3v_get(uint32_t *o) { const int c = cli(); for (int k = 0; k < 6; k++) { o[k] = a3v_v[k]; o[6 + k] = a3v_n[k]; } o[12] = a3v_irq; o[13] = a3v_s; sei(c); }   /* lvtest (14 words) */
+void lvfix_a3v_get(uint32_t *o) { const int c = cli(); for (int k = 0; k < 11; k++) { o[k] = a3v_v[k]; o[11 + k] = a3v_n[k]; } o[22] = a3v_irq; o[23] = a3v_s; sei(c); }   /* lvtest (24 words) */
 static void a3i_pre(uint32_t id)
 {
     a3i_slot = 0xFFFFFFFFu;
