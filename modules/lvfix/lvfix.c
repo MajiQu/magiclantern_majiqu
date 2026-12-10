@@ -3026,6 +3026,8 @@ static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 static volatile uint16_t a3x_t[A3_RN][A3X_N];
 static volatile uint8_t a3x_id[A3_RN][A3X_N], a3x_n[A3_RN], a3x_k[A3_RN];
+static volatile uint32_t a3x_ec = 0, a3x_e0 = 0;   /* engio calls (every call of engio_hook) / value at the last x1 STOP */
+static volatile uint8_t a3x_ein[A3_RN], a3x_est[A3_RN];   /* engio calls from the x1 STOP to our START hook / to the START list (255 = more) */
 static volatile uint8_t a3x_w[A3_RN];   /* card write running (mlv_lite write_frames): 1 CF / 2 SD at the x1 STOP, 4 CF / 8 SD at the START list; develop buffer at the STOP 16 A / 32 B */
 static volatile uint32_t a3x_la[A3X_LN], a3x_lan = 0, a3x_ctx = 0;
 static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM only) */
@@ -3034,7 +3036,9 @@ static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM onl
     const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
     if (d >= A3X_TMAX) return;
     const uint32_t i = (a3_ri - 1u) % A3_RN, n = a3x_n[i];
-    if (((a ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u && &mlvl_wbusy[0] != 0) a3x_w[i] |= (uint8_t)((mlvl_wbusy[0] ? 4u : 0u) | (mlvl_wbusy[1] ? 8u : 0u));   /* START list */
+    if (((a ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u) {   /* START list: card write, engio calls since the x1 STOP */
+        if (&mlvl_wbusy[0] != 0) a3x_w[i] |= (uint8_t)((mlvl_wbusy[0] ? 4u : 0u) | (mlvl_wbusy[1] ? 8u : 0u));
+        if (!a3x_est[i]) { const uint32_t c = a3x_ec - a3x_e0; a3x_est[i] = (uint8_t)(c > 255u ? 255u : c ? c : 1u); } }
     if (n >= A3X_N) return;
     a &= 0x0FFFFFFFu;
     uint32_t k = 0;
@@ -3056,7 +3060,7 @@ static void a3_reset(void)
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r));
-    for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; }
+    for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; }
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -3093,6 +3097,8 @@ static inline void a3_mark(int k)   /* 0 = our START hook (e2_hook_in), 1 = RD s
     *f = (uint16_t)d;
     if (k == 0 && a3x_ctx) { const uint32_t c = a3x_ctx, h = MEM(c + 0x2Cu);   /* A3X: handler running / DeadLine flag / skip history b0 b1 */
         a3x_k[(a3_ri - 1u) % A3_RN] = (uint8_t)(0x80u | (MEM(c + 0x38u) & 1u) | ((MEM(c + 0x3Cu) & 1u) << 1) | ((h & 3u) << 2)); }
+    if (k == 0) { const uint32_t i = (a3_ri - 1u) % A3_RN, c = a3x_ec - a3x_e0;   /* A3X: engio calls since the x1 STOP; SSLT ch 0x13 / 0x14 done flags (RAM) */
+        a3x_ein[i] = (uint8_t)(c > 255u ? 255u : c ? c : 1u); a3x_w[i] |= (uint8_t)((MEM(0x0002D328u) ? 64u : 0u) | (MEM(0x0002D32Cu) ? 128u : 0u)); }
 }
 static inline void a3_slurp_note(void *dst)   /* es_gate (ML vsync): slurp target, time after the x1 STOP, ch4 state */
 {
@@ -3149,6 +3155,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
             if (p->trd != 0xFFFFu) { const uint32_t k = a3_bin(p->trd); a3_hrd[k]++; if ((p->fl & A3F_ARM) && run) a3_hrl[k]++; }
         }
         e = &a3_r[a3_ri % A3_RN]; a3x_n[a3_ri % A3_RN] = 0u; a3x_k[a3_ri % A3_RN] = 0u;
+        a3x_ein[a3_ri % A3_RN] = 0u; a3x_est[a3_ri % A3_RN] = 0u; a3x_e0 = a3x_ec;
         {   const uint32_t dp = dv_lastp & 0x3FFFFFFFu;   /* develop ch 0x0A pointer read at this STOP (sw_stop_wait): buffer A / B (period 2 of the window) */
             a3x_w[a3_ri % A3_RN] = (uint8_t)(((&mlvl_wbusy[0] != 0) ? ((mlvl_wbusy[0] ? 1u : 0u) | (mlvl_wbusy[1] ? 2u : 0u)) : 0u)   /* card write at the x1 STOP */
                 | ((dp >= 0x0C580000u && dp < 0x0C580000u + 0x880000u) ? 16u : (dp >= 0x11680000u && dp < 0x11680000u + 0x880000u) ? 32u : 0u)); }
@@ -11143,7 +11150,7 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 }
 /* hook wrappers (time measurement in the STOP->START window) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
-static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
+static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
     if (RECORDING) {
         if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */

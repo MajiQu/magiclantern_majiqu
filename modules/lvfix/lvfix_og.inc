@@ -321,13 +321,13 @@ uint32_t lvfix_a3_ring(uint16_t *o)
     sei(s);
     return n;
 }
-uint32_t lvfix_a3x(uint16_t *o, uint32_t *la)   /* A3X: per ring entry 42 u16 = n | k << 8, 20 times, 20 list ids, card write bits; la = 32 list addresses; returns their count */
+uint32_t lvfix_a3x(uint16_t *o, uint32_t *la)   /* A3X: per ring entry 44 u16 = n | k << 8, 20 times, 20 list ids, card write bits, engio calls STOP -> START hook / START list; la = 32 list addresses; returns their count */
 {
     const int s = cli();
-    for (uint32_t k = 0; k < A3_RN; k++) { uint16_t *q = o + 42u * k;
+    for (uint32_t k = 0; k < A3_RN; k++) { uint16_t *q = o + 44u * k;
         q[0] = (uint16_t)(a3x_n[k] | (a3x_k[k] << 8));
         for (uint32_t j = 0; j < A3X_N; j++) { q[1u + j] = a3x_t[k][j]; q[21u + j] = a3x_id[k][j]; }
-        q[41] = a3x_w[k]; }
+        q[41] = a3x_w[k]; q[42] = a3x_ein[k]; q[43] = a3x_est[k]; }
     const uint32_t n = a3x_lan;
     for (uint32_t j = 0; j < A3X_LN; j++) la[j] = a3x_la[j];
     sei(s);

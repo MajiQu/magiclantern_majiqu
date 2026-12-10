@@ -1468,7 +1468,7 @@ extern void __attribute__((weak)) lvfix_og5_last(uint32_t *o);
 extern void __attribute__((weak)) lvfix_og5_hist(uint32_t *o);   /* RA9: T_c / start komprese za posledni klip (32 slov) */
 extern void __attribute__((weak)) lvfix_og5_x(uint32_t *o);      /* RA9: rozsirene citace OG5 za posledni klip (22 slov od RA10) */
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
-static uint16_t a3x_rg[64 * 42]; static uint32_t a3x_la[32]; static char a3x_ln[220];   /* RA13 / RA14: kopie osy listu (5,4 kB static) */
+static uint16_t a3x_rg[64 * 44]; static uint32_t a3x_la[32]; static char a3x_ln[220];   /* RA13 / RA14: kopie osy listu (5,4 kB static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
 static int hfrc_used = 0; static uint32_t hf0[16], rs0[7];   /* diag nastaven v teto casti; snimky citacu okna */
@@ -3648,13 +3648,13 @@ static void act_run(uint32_t now)
         if (&lvfix_a3x) {   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
             const uint32_t nl = lvfix_a3x(a3x_rg, a3x_la);
             t0_log("   A3X legenda: k = 128 platne + 1 ctx+0x38 (obsluha bezi) + 2 ctx+0x3C + 4 / 8 ctx+0x2C b0 / b1, cteno v nasem START haku | t:id = us po x1 STOP : id listu\n");
-            t0_log("   A3X legenda 2: w = zapis karet bezi: 1 CF / 2 SD pri x1 STOP, 4 CF / 8 SD pri START listu, develop ch 0x0A pri STOP v bufferu 16 A / 32 B | znacky: a0 konec naseho STOP haku, a1 / a2 latch e2_hookA zacatek / konec, a3 konec naseho START haku\n");
+            t0_log("   A3X legenda 2: w = zapis karet bezi: 1 CF / 2 SD pri x1 STOP, 4 CF / 8 SD pri START listu, develop ch 0x0A pri STOP v bufferu 16 A / 32 B, SSLT 0x2D328 / 0x2D32C != 0 pri START haku 64 / 128 | e = engio volani od x1 STOP do START haku / START listu (0 = nebylo) | znacky: a0 konec naseho STOP haku, a1 / a2 latch e2_hookA zacatek / konec, a3 konec naseho START haku\n");
             for (uint32_t j = 0; j < nl && j < 32u; j += 8u) { int p = 0; a3x_ln[0] = 0;
                 for (uint32_t i = j; i < nl && i < j + 8u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d=%x", (int)i, (unsigned)a3x_la[i]);
                 t0_log("   A3X listy:%s\n", a3x_ln); }
-            for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * 42u]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
+            for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * 44u]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
                 for (uint32_t i = 0; i < c && i < 20u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[21u + i]);
-                t0_log("   A3X %d: k %d n %d w %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[41], a3x_ln); }
+                t0_log("   A3X %d: k %d n %d w %d e %d/%d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[41], (int)q[42], (int)q[43], a3x_ln); }
         }
         act_next(now); return;
     }
