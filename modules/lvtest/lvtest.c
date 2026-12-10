@@ -964,7 +964,7 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 /* RA20 (10.12.2026): FX964 [M] rozpad: SetEDmac(E18) v START haku 50 us, es246_arm 81 us, kopie A->B 10 us, zbytek latch 53 us;
  * og2pfs bez prinosu (START +2). Zaklad og5rs + og5rv + og6rw; W / Z x3, Z = + og7ed (SetEDmac RD az pri startu RD). */
 /* RA21 (10.12.2026): FX965 [M] og7ed START -42 us, AW7 Z 4 vs W 10; es246_arm 81 us (Connect + SetEDmac ch4 = 11 zapisu registru + stin
- * a kod v ROM). Zaklad og5rs + og5rv + og6rw + og7ed; W / Q x3, Q = + og8c4 (ch4 pri stejnem nastaveni jen adresa). */
+ * a kod v ROM). Zaklad og5rs + og5rv + og6rw + og7ed; W / Q x3, Q = + og8c4 (RA22: kopie Connect + SetEDmac, zapis jen lisicich se). */
 #define T2_RA_C4(NM, C4) { NM ": paka og8c4 + LV 8 s", { { A_A3, 30 + (C4) }, { A_LVMEAS, 8 } } }, \
     { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RA_ZE(NM, ED) { NM ": paka og7ed + LV 8 s", { { A_A3, 28 + (ED) }, { A_LVMEAS, 8 } } }, \
@@ -1267,7 +1267,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA21: REC 8 s W / Q x3: zaklad og5rs + og5rv + og6rw + og7ed, + ch4 jen adresa, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA22: REC 8 s W / Q x3: zaklad og5rs + og5rv + og6rw + og7ed, + ch4 kopie SetEDmac, ~6 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1497,7 +1497,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_og2pfs;
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rv;
 extern volatile uint32_t __attribute__((weak)) lvfix_og6rw;
 extern volatile uint32_t __attribute__((weak)) lvfix_og7ed;
-extern volatile uint32_t __attribute__((weak)) lvfix_og8c4;   /* RA21 paka: ch4 pri stejnem nastaveni jen adresa (ne Connect + SetEDmac) */   /* RA20 paka: SetEDmac RD az pri startu RD (ne v START haku) */   /* RA18 paka: rewind ch13/14 uz pri zruseni RD (deadline), ne pri SSLT stop */   /* RA17 paka: start RD az u VD listu 33c38 (s og5rs) */   /* RA16 paka: predfiltr i po C0F42000=1 az do START listu (nemapovane registry) */   /* RA15 paka: 2.46 za REC start RD az po START listu (ne HP poll od C0F42000=1) */
+extern volatile uint32_t __attribute__((weak)) lvfix_og8c4;   /* RA22 paka: ch4 kopii Connect + SetEDmac, zapis jen lisicich se registru */   /* RA20 paka: SetEDmac RD az pri startu RD (ne v START haku) */   /* RA18 paka: rewind ch13/14 uz pri zruseni RD (deadline), ne pri SSLT stop */   /* RA17 paka: start RD az u VD listu 33c38 (s og5rs) */   /* RA16 paka: predfiltr i po C0F42000=1 az do START listu (nemapovane registry) */   /* RA15 paka: 2.46 za REC start RD az po START listu (ne HP poll od C0F42000=1) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5rz;   /* RA12 paka: 2.46 rezerva TTL konec -> STOP 3,0 / 1,5 ms (deadline RD pozdeji) */
 extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og5sk;   /* RA9 paka: za REC bez RD, kdyz se nevejde do deadline */   /* RA8 paka zbrojeni ch4 pri STOP za REC (+ OG2PF za REC) */
@@ -3687,11 +3687,12 @@ static void act_run(uint32_t now)
         if (&lvfix_og5_last) { uint32_t q[12]; lvfix_og5_last(q);   /* RA8: nahled z RAM za posledni klip */
             t0_log("   OG5 posledni klip: STOPu za REC %d, RD dokonceno %d, zruseno deadline %d, bez RD %d | RD max %d us, T_c max %d us, deadline %d us | konec relace za klipu %x | og2_st %d\n",
                    (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (unsigned)q[7], (int)q[11]); }
-        if (&lvfix_og5rs_stat) { uint32_t q[24]; lvfix_og5rs_stat(q);   /* RA15 */
+        if (&lvfix_og5rs_stat) { uint32_t q[34]; lvfix_og5rs_stat(q);   /* RA15 */
             t0_log("   OG5RS paka %d: cekani na START list %d, casovac pri START listu %d, zahozeno (STOP / stary) %d, chyba casovace %d | OG2PFS paka %d: po C0F42000=1 filtrovano %d, propusteno (mapovane) %d | OG5RV paka %d: start RD u VD listu %d\n", (int)q[4], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[7], (int)q[5], (int)q[6], (int)q[9], (int)q[8]);
             t0_log("   OG6RW paka %d: rewind ch13/14 u deadline %d (selhal %d, max %d us), rewind pri SSLT stop za REC %d\n", (int)q[14], (int)q[10], (int)q[11], (int)q[12], (int)q[13]);
             t0_log("   OG7ED paka %d: SetEDmac RD odlozen v START haku %d, nastaven pri startu RD %d, prepsan nepouzit %d\n", (int)q[18], (int)q[15], (int)q[16], (int)q[17]);
-            t0_log("   OG8C4 paka %d: ch4 jen adresa %d, plne nastaveni Canon %d (nesouhlas stinu %d), max rychle cesty %d us\n", (int)q[23], (int)q[19], (int)q[20], (int)q[21], (int)q[22]); }
+            t0_log("   OG8C4 paka %d: ch4 nastaveno kopii %d, z toho s prepisem registru %d (maska %d), max %d us\n", (int)q[23], (int)q[19], (int)q[20], (int)q[21], (int)q[22]);
+            t0_log("   OG8C4 prepisy registru ch4: 0C %d 10 %d 14 %d 18 %d 1C %d 20 %d 24 %d 28 %d | 04 flags %d | 5010 conn %d\n", (int)q[24], (int)q[25], (int)q[26], (int)q[27], (int)q[28], (int)q[29], (int)q[30], (int)q[31], (int)q[32], (int)q[33]); }
         if (&lvfix_og5_x) { uint32_t q[22]; lvfix_og5_x(q);   /* RA9: rezervace RD -> komprese za posledni klip */
             t0_log("   OG5X paka bez RD %d: bez rezervace %d | rezervaci %d | pri STOP komprese bezela %d, cekala %d | uvolneno koncem RD %d, deadline %d | bez cekani %d, cekani %d (sum %d us, max %d us) | min rezerva TTL konec -> STOP %d us (komprese %d) | ch4 bezi pri STOP %d | RD vynechan e11 %d, latch bez a1 %d, KDEF %d, RD startu %d\n", (int)q[17], (int)q[16],
                    (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[14], (int)q[15]);   /* 18 konverzi = 18 argumentu */
