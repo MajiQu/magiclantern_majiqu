@@ -8706,7 +8706,7 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     { const uint32_t tn = (uint32_t)get_us_clock();
       ogr_rec = 0u;   /* OG11LR: replay the table, or compute (record / verify every 16th frame) */
       const uint32_t rk = (og2_rec && RECORDING) ? 2u : (lvfix_og11lv && og2_on && !RECORDING) ? 1u : 0u;   /* OG11LV: LV outside REC */
-      if (lvfix_og11lr && rk) {
+      if (lvfix_og11lr && rk && og2_k == 3u) {   /* 2.46 only (measured there) */
           const uint32_t key = rk | (TB_ON() ? 4u : 0u);
           if (!ogr_ok || tn - ogr_t > 150000u || key != ogr_key) { ogr_ok = 0u; ogr_c[4]++; }
           ogr_t = tn; ogr_key = key;
@@ -9026,7 +9026,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     /* Canon RAW processing C0F05024=0xD => conn 1 */   /* ConnectRead base = C0F05020 (ROM literal ffa03098) => Canon C0F05020=0xC = CONN 0 <- ch 0x28; conn 8 = live chain */
     if (o4_barm == 1u) o4_ib = inf;   /* R2: block B = the same flat descriptor */
     a3x_note(0xABu);   /* A3X: cost of the RD channel setup */
-    if ((lvfix_og7ed && lvfix_og5rs && og2_rec && RECORDING) || (OG13_LV(1u) && OG13_LV(2u))) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }   /* OG7ED: set at the RD start */
+    if ((lvfix_og7ed && lvfix_og5rs && og2_rec && og2_k == 3u && RECORDING) || (OG13_LV(1u) && OG13_LV(2u))) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }   /* OG7ED: set at the RD start */
     else { og7_pend = 0u; SetEDmac(E18_CH, (void *)src, &inf, 0x1000); }   /* never a stale REC source outside the lever */
     a3x_note(0xACu);
     if (og2c_cur) {   /* centred 2.46: readback of the 1st descriptor; guard outside REC (RD cancelled at the deadline during REC is normal) */
@@ -11450,7 +11450,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
     if (RECORDING) {
         if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */
     }
-    if (lvfix_og9pf && og2_rec && RECORDING) {   /* OG9PF: only what engio_hook_b uses during REC */
+    if (lvfix_og9pf && og2_rec && og2_k == 3u && RECORDING) {   /* OG9PF (2.46 only): only what engio_hook_b uses during REC */
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }

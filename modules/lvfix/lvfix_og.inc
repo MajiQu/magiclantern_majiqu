@@ -435,7 +435,7 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
         og2_rdrun = 0u; og2_rc[OG5_ABORT]++; ab = 1u;
     }
     sei(o);
-    if (ab && lvfix_og6rw && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {   /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
+    if (ab && lvfix_og6rw && og2_k == 3u && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {   /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
         const uint32_t tr = (uint32_t)get_us_clock(), f0 = e6_rw_fail; e6_rewind();
         const uint32_t dr = (uint32_t)get_us_clock() - tr; og6rw_c[0]++; if (e6_rw_fail != f0) og6rw_c[1]++; if (dr > og6rw_c[2]) og6rw_c[2] = dr; }
     const uint32_t d = (uint32_t)get_us_clock() - t0; og2_rc[OG5_WN]++; og2_rc[OG5_WSUM] += d; if (d > og2_rc[OG5_WMAX]) og2_rc[OG5_WMAX] = d;
