@@ -1513,14 +1513,10 @@ extern uint32_t __attribute__((weak)) lvfix_a3_ring(uint16_t *o);
 extern void __attribute__((weak)) lvfix_a3_hist(uint32_t *o);   /* RA7: A3H 48 slov */
 extern void __attribute__((weak)) lvfix_og2pf_stat(uint32_t *o);
 extern void __attribute__((weak)) lvfix_og2pf_reset(void);
-extern void __attribute__((weak)) lvfix_es246p_stat(uint32_t *o);   /* RA11: 9 slov */
 extern void __attribute__((weak)) lvfix_og5rs_stat(uint32_t *o);   /* RA15: citace paky og5rs */
 extern void __attribute__((weak)) lvfix_og12_stat(uint32_t *o);   /* RA35: 45 slov, RA36: 78 slov */
 extern void __attribute__((weak)) lvfix_og14_stat(uint32_t *o);   /* RA37: 10 slov */
 static int ra_lvwin = 0;   /* RA35 / RA36: posledni reset A3 = okno LV (0), ne REC (11) => souhrn jen z oken LV */
-extern void __attribute__((weak)) lvfix_a3i_get(uint32_t j, uint16_t *o);
-extern void __attribute__((weak)) lvfix_a3i_stat(uint32_t *o);
-extern void __attribute__((weak)) lvfix_a3v_get(uint32_t *o);   /* RA33: zpetna volani VD LCD 0x68 */
 extern volatile uint32_t __attribute__((weak)) lvfix_a3d;   /* RA31 paka: rozpad startu RD po snimcich */
 extern void __attribute__((weak)) lvfix_a3d_ring(uint16_t *o);
 extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
@@ -3686,25 +3682,21 @@ static void act_run(uint32_t now)
         if (&lvfix_a3_rec) { uint32_t q[12]; lvfix_a3_rec(q);   /* RA8: za REC */
             t0_log("   A3R STOPu za REC %d (ch4 bezi %d) | ES246 STOPu %d: zbrojeno %d, roztrzeny zaznam %d, dobehl ve wait %d, abort selhal %d, bez vsync %d, nd 0 %d, 0 B %d | max zbrojeni %d us\n",
                    (int)q[9], (int)q[10], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8]); }
-        if (&lvfix_es246p_stat) { uint32_t q[9]; lvfix_es246p_stat(q);   /* RA11 */
-            t0_log("   ES246P paka %d: zbrojeno v ISR %d | pri STOP ceka OK %d, mel radky %d, stal %d | ISR nezbrojil: brzy po STOP %d, bez vsync %d, ch4 bezi %d, bez cile %d\n",
-                   (int)q[8], (int)q[0], (int)q[7], (int)q[5], (int)q[6], (int)q[1], (int)q[2], (int)q[3], (int)q[4]); }   /* 9 konverzi = 9 argumentu */
         if (&lvfix_og5_last) { uint32_t q[12]; lvfix_og5_last(q);   /* RA8: nahled z RAM za posledni klip */
             t0_log("   OG5 posledni klip: STOPu za REC %d, RD dokonceno %d, zruseno deadline %d, bez RD %d | RD max %d us, T_c max %d us, deadline %d us | konec relace za klipu %x | og2_st %d\n",
                    (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (unsigned)q[7], (int)q[11]); }
         if (&lvfix_og5rs_stat) { static uint32_t q[71]; lvfix_og5rs_stat(q);   /* RA15 */
-            t0_log("   OG5RS paka %d: cekani na START list %d, casovac pri START listu %d, zahozeno (STOP / stary) %d, chyba casovace %d | OG2PFS paka %d: po C0F42000=1 filtrovano %d, propusteno (mapovane) %d | OG5RV paka %d: start RD u VD listu %d\n", (int)q[4], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[7], (int)q[5], (int)q[6], (int)q[9], (int)q[8]);
+            t0_log("   OG5RS paka %d: cekani na START list %d, casovac pri START listu %d, zahozeno (STOP / stary) %d, chyba casovace %d | OG5RV paka %d: start RD u VD listu %d\n", (int)q[4], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[9], (int)q[8]);
             t0_log("   OG6RW paka %d: rewind ch13/14 u deadline %d (selhal %d, max %d us), rewind pri SSLT stop za REC %d\n", (int)q[14], (int)q[10], (int)q[11], (int)q[12], (int)q[13]);
             t0_log("   OG7ED paka %d: SetEDmac RD odlozen v START haku %d, nastaven pri startu RD %d, prepsan nepouzit %d\n", (int)q[18], (int)q[15], (int)q[16], (int)q[17]);
             t0_log("   OG8C4 paka %d: ch4 nastaveno kopii %d, z toho s prepisem registru %d (maska %d), max %d us\n", (int)q[23], (int)q[19], (int)q[20], (int)q[21], (int)q[22]);
             t0_log("   OG8C4 prepisy registru ch4: 0C %d 10 %d 14 %d 18 %d 1C %d 20 %d 24 %d 28 %d | 04 flags %d | 5010 conn %d\n", (int)q[24], (int)q[25], (int)q[26], (int)q[27], (int)q[28], (int)q[29], (int)q[30], (int)q[31], (int)q[32], (int)q[33]);
             t0_log("   OG9PF paka %d: engio za REC hned zpet %d, propusteno %d\n", (int)q[36], (int)q[34], (int)q[35]);
             t0_log("   OG11LR paka %d: prehrano %d snimku, spocteno %d, spocteno != tabulka %d, preteceni %d, nova tabulka %d, zapisu v tabulce %d\n", (int)q[61], (int)q[62], (int)q[63], (int)q[64], (int)q[65], (int)q[66], (int)q[67]);
-            t0_log("   OG11LV paka %d: v LV mimo REC prehrano %d snimku, spocteno != tabulka %d\n", (int)q[68], (int)q[69], (int)q[70]);
         }
         if (&lvfix_og5_x) { uint32_t q[22]; lvfix_og5_x(q);   /* RA9: rezervace RD -> komprese za posledni klip */
-            t0_log("   OG5X paka bez RD %d: bez rezervace %d | rezervaci %d | pri STOP komprese bezela %d, cekala %d | uvolneno koncem RD %d, deadline %d | bez cekani %d, cekani %d (sum %d us, max %d us) | min rezerva TTL konec -> STOP %d us (komprese %d) | ch4 bezi pri STOP %d | RD vynechan e11 %d, latch bez a1 %d, KDEF %d, RD startu %d\n", (int)q[17], (int)q[16],
-                   (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[14], (int)q[15]);   /* 18 konverzi = 18 argumentu */
+            t0_log("   OG5X rezervaci %d | pri STOP komprese bezela %d, cekala %d | uvolneno koncem RD %d, deadline %d | bez cekani %d, cekani %d (sum %d us, max %d us) | min rezerva TTL konec -> STOP %d us (komprese %d) | ch4 bezi pri STOP %d | RD vynechan e11 %d, latch bez a1 %d, KDEF %d, RD startu %d\n",
+                   (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[14], (int)q[15]);   /* 16 konverzi = 16 argumentu */
             t0_log("   OG5T paka cekani do deadline %d: konec cekani timeoutem semaforu %d (z toho pred deadline %d) | HP deadline nenastaven %d\n", (int)q[21], (int)q[18], (int)q[19], (int)q[20]); }   /* 4 konverze = 4 argumenty */
         if (&lvfix_og5_hist) { static uint32_t hq[32]; lvfix_og5_hist(hq);
             for (int g = 0; g < 2; g++) { const uint32_t *v = hq + 16 * g;

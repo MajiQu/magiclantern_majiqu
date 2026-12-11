@@ -253,9 +253,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 #define OG5_TC_A3   26000u
 #define OG5_PMIN_A3 38000u
 #define OG5_PMAX_A3 46000u
-#define OG5_RDNEED 14000u   /* us: 2.46 RD start 2.2..2.6 ms after STOP + shortest RD 11.2 ms (outside REC, measured) => deadline below = RD cannot end */
 #define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
-#define OG5_REZ_A3  1500u   /* us: 2.46 with lever lvfix_og5rz (measured min. TTL end -> STOP 2.6-3.1 ms with OG5_REZ => >= 1.1 ms left) */
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 /* 7.4 fps during REC (period 135.1 ms; HEAD3 hi + 1 from crop_rec): by design REC keeps a preview (no REC without preview, and the
  * pink Canon preview during REC is not acceptable) => during REC Centre from RAM (RD contiguous rows 1323..2672, 4.9 MB).
@@ -299,13 +297,12 @@ void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL
 {
     o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
     o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
-    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = og5_skdl; o[17] = lvfix_og5sk;
+    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = 0; o[17] = 0;   /* [16] [17] free */
     o[18] = og5_tmo; o[19] = og5_tme; o[20] = og2_rc[OG5_HPBAD]; o[21] = lvfix_og5to;
 }
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
 void lvfix_a3_rec(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = a3_cr[k]; }   /* ES246 / REC counters: 12 words */
-void lvfix_es246p_stat(uint32_t *o) { for (int k = 0; k < 8; k++) o[k] = es246p_c[k]; o[8] = lvfix_es246p; }   /* ES246P: 9 words */
 void lvfix_a3_recmode(uint32_t on) { a3_reconly = on ? 1u : 0u; a3_sawrec = 0; a3_hold = 0; }   /* lvtest: after lvfix_a3_reset, log REC frames only */
 void lvfix_og2c_stat(uint32_t *o) { for (int k = 0; k < 8; k++) o[k] = og2c_c[k]; o[3] = og2c_off | (og2_t3ok << 1); }   /* 8 words */
 void lvfix_og2c_reset(void) { for (int k = 0; k < 8; k++) og2c_c[k] = 0; og2c_pend = 0; og2c_miss = 0; og2c_off = 0; }
@@ -320,14 +317,6 @@ uint32_t lvfix_a3_ring(uint16_t *o)
     const uint32_t n = a3_ri;
     sei(s);
     return n;
-}
-uint32_t lvfix_a3g(uint32_t *o)   /* A3G: per slot 2 + 2 * A3G_N words: seq, n, (us, register) x A3G_N; returns the slot count */
-{
-    const int s = cli();
-    for (uint32_t k = 0; k < A3G_S; k++) { uint32_t *q = o + (2u + 2u * A3G_N) * k; const uint32_t n = a3g_n[k];
-        q[0] = a3g_sq[k]; q[1] = n; for (uint32_t j = 0; j < A3G_N; j++) { q[2u + 2u * j] = a3g_t[k][j]; q[3u + 2u * j] = a3g_r[k][j]; } }
-    sei(s);
-    return A3G_S;
 }
 uint32_t lvfix_a3x(uint16_t *o, uint32_t *la)   /* A3X: per ring entry 2 * A3X_N + 5 u16 = n | k << 8, A3X_N times, A3X_N list ids, w bits, engio calls STOP -> START hook / START list, e11 ticks; la = 32 list addresses; returns their count */
 {
@@ -344,7 +333,7 @@ uint32_t lvfix_a3x(uint16_t *o, uint32_t *la)   /* A3X: per ring entry 2 * A3X_N
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;
-    for (uint32_t i = 0; i < 16u; i++) { og5_htc[i] = 0; og5_hts[i] = 0; } og5_skdl = 0; og5_tmo = 0; og5_tme = 0;
+    for (uint32_t i = 0; i < 16u; i++) { og5_htc[i] = 0; og5_hts[i] = 0; } og5_tmo = 0; og5_tme = 0;
     og2_rc[OG5_TRMIN] = 0x7FFFFFFFu;
     og2_ttid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
 }
@@ -364,7 +353,7 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (og2_tst) { const uint32_t p = t - og2_tst; if (p >= (og2_k == 3u ? 30000u : 60000u) && p <= 400000u) og2_per = p; }   /* 2.46 test: 23.976 = 41.7 ms */
     og2_tst = t;
     if (og2_fpend && !r5_ttl_on()) { og2_fpend = 0; e2_finish(); e2_state = 3; }   /* session end deferred in e2_rollback (TTL was running), now without TTL */
-    if ((MEM(0xC0F04400u) & 1u) && !(es246p_arm && sw_rows() == 0u)) {   /* ch4 did not finish its frame by STOP (one EDMAC status read, not a locked block); ES246P waiting = not counted */
+    if (MEM(0xC0F04400u) & 1u) {   /* ch4 did not finish its frame by STOP (one EDMAC status read, not a locked block); ES246P waiting = not counted */
         og2_c4s++;
         if (og2_rec && RECORDING) { og2_rc[OG5_C4STOP]++; if (og2_k == 1u && og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u; }   /* kit LVR OG5 line; 7.4 fps Centre guard
                                      * during REC (5.8K only: in 2.46, period 41.7 ms, ch4 running at a REC STOP is handled by ES246 abort; the guard ended the preview after 10-15 frames) */
@@ -390,10 +379,9 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (e3_left <= 1u || og2_fpend || !r4b_sem) return;   /* session ending => no reservation */
     const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : og2_k == 3u ? OG5_TC_A3 : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;   /* 5.7K 1.53 T_c 40 ms */
     const uint32_t dmin = og2_k == 3u ? 1000u : OG5_DLMIN;   /* 2.46 test: no minimum RD window - a deadline before the RD start = frame without preview, compression on time */
-    const uint32_t rez = (og2_k == 3u && lvfix_og5rz) ? OG5_REZ_A3 : OG5_REZ;   /* OG5RZ: later deadline => the RD and the pyramid finish */
+    const uint32_t rez = OG5_REZ;
     const uint32_t dl = (og2_per > tc + rez + dmin) ? og2_per - tc - rez : dmin;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
-    if (lvfix_og5sk && og2_k == 3u && dl < OG5_RDNEED) { og5_skdl++; return; }   /* RD cannot end by the deadline => no reservation: frame without RD (e11 skips), compression at once */
     og2_dlok = 0u;
     { const int o = cli(); r4b_pend = 1u; sei(o); }   /* state BEFORE arming (HPTimer 0x15 = ROM calls the cb immediately) */
     og2_rc[OG5_RES]++;

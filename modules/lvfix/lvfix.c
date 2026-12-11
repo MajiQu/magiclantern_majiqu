@@ -267,7 +267,6 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
        OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };   /* og2_rc[] -- described at og2_rclip (lvfix_og.inc) */
 static volatile uint32_t og2_rc[OG5_N];
 static volatile uint32_t og5_tmo = 0, og5_tme = 0, og2_dlok = 0;   /* clip: compression waits ended by the semaphore timeout / of them before the deadline; HP deadline armed for this frame */
-static volatile uint32_t og5_skdl = 0;   /* clip: frames without an RD reservation (lvfix_og5sk; og2_rc is shared with lvdbg, fixed size) */
 static volatile uint32_t og5_htc[16], og5_hts[16];   /* clip (og2_rclip): T_c of finished compressions in 1 ms bins from 18 ms (0 = below 19, 15 = from 33);
                                                       * compression start after the STOP of its frame in 1 ms bins (0 = below 1 ms, 15 = from 15 ms) */
 static int og2_ttl_wait(void);
@@ -2985,14 +2984,7 @@ static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no l
  * done), a capture still running at the STOP goes through c4_stop_abort (counted as a torn record), es_gate skips the ML slurp;
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
-#define lvfix_og5sk 0u   /* decided (constant) */   /* lever (lvtest): 2.46 during REC no RD reservation when the deadline is before OG5_RDNEED */
 #define lvfix_og5to 1u   /* decided (constant) */   /* default 1 (measured: 0 waits ended before the deadline, the preview RD is cut only in the bottom black band) */
-/* OG5RZ (lever lvfix_og5rz, 2.46 only): reserve between the compression end and the next STOP OG5_REZ_A3 instead of OG5_REZ => the RD
- * deadline ~1.5 ms later. Measured (2.46 during REC): with the 12.7 ms deadline the RD reaches its end in only ~10 % of frames (cut in the
- * bottom black band); after a cut RD (and with no RD at all) the next Canon START comes 150-500 us later (median, 12 of 12 clips) - the
- * SSLT start waits for the unfinished pyramid write - and a START later than ~2.2 ms (START hook after the x1 STOP) loses the first rows
- * of the next capture (odd loss = Bayer phase swap = pink frame, in the preview and in the clip). */
-#define lvfix_og5rz 0u   /* decided (constant) */
 /* OG5RS (lever lvfix_og5rs, 2.46 during REC only): the RD start chain (e11) is armed from the START list (rov hook FF95C2F8, one HP
  * timer OG5RS_US later) instead of the 50 us HP poll from C0F42000=1. Measured (RAM preview vs Canon preview, same run): x1 STOP -> list
  * 452FA8 costs the RAM preview only +40 us (Canon waits on hardware there and absorbs our delay), 452FA8 -> START list +440..560 us
@@ -3001,9 +2993,6 @@ static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no l
  * comes before the START list (ROM) => ch13 already runs when the timer fires; the Canon start order (ch13 -> Shrek -> RD) is kept. */
 #define lvfix_og5rs 1u   /* decided (constant) */   /* default: product set */
 #define OG5RS_US 40u
-/* OG2PFS (lever lvfix_og2pfs, during REC only): the OG2PF prefilter continues after C0F42000=1 until the START list for the registers our
- * engio path never rewrites; C0F38 / C0F08 / C0F05 / E14 (e12 mapping) and C0F42000 / C0F380F0 still pass => only the overhead goes. */
-#define lvfix_og2pfs 0u   /* decided (constant) */
 /* OG5RV (lever lvfix_og5rv, with og5rs): the RD start chain is armed from the VD list 33C38 instead of the START list. Measured: a skipped
  * frame (Blanking DeadLine) is preceded by the evfReadOutDone handler still running at list 33C38 (47 of 54, otherwise 0 of 198), and the
  * handler still runs at our RD start in every frame => the RD start (ISR + RAW read competing for memory) moves out of the handler. */
@@ -3035,9 +3024,7 @@ static volatile uint32_t og9_c[2];   /* [0] returned at once [1] passed (REC, og
  * in a record frame and the other frames replay the (register, value) table in a tight loop; every 16th frame computes it again and
  * compares. Table new at activation and after a gap > 150 ms (LV restart / skipped frames). */
 #define lvfix_og11lr 1u   /* decided (constant) */   /* default: product set */
-/* OG11LV (lever lvfix_og11lv): the same replay in LV outside REC (og2 session). Key REC / LV + TB => a new table when it changes. */
-#define lvfix_og11lv 0u   /* decided (constant) */
-static volatile uint32_t ogr_key = 0, ogr_lv[2];   /* [0] replayed LV frames [1] LV computed != table */
+static volatile uint32_t ogr_key = 0;
 /* OG12 (passive, 2.46 preview from RAM in LV outside REC): RD decision time (1st e11 tick that sees ch13) x capture still running at
  * the next x1 STOP (= rows lost). A late RD start (skipped or postponed) measured the same loss as no change (FX981) => no lever. */
 #define OG12_DL 2750u   /* us after the x1 STOP: late */
@@ -3075,12 +3062,11 @@ static void __attribute__((noinline)) ogr_play(void) { const uint32_t n = ogr_n;
 static volatile uint32_t og8_c[4];    /* [0] arms by the replica [1] of them with a register rewritten [2] OR mask of rewritten indices [3] max us */
 static volatile uint32_t og8_n[10];   /* rewrites per register: 0x0C 0x10 0x14 0x18 0x1C 0x20 0x24 0x28, 0x04 flags, C0F05010 connection */
 static volatile uint32_t og6rw_c[4];   /* [0] rewinds at the deadline [1] of them failed (still running) [2] max us [3] rewinds at the SSLT stop during REC */
-static volatile uint32_t og2pfs_c[2];   /* [0] engio filtered after C0F42000=1 [1] passed (mapped registers) */
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
-void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = og2pfs_c[0]; o[6] = og2pfs_c[1]; o[7] = lvfix_og2pfs; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; o[34] = og9_c[0]; o[35] = og9_c[1]; o[36] = lvfix_og9pf;
+void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = lvfix_og5rs; o[5] = 0; o[6] = 0; o[7] = 0; o[8] = og5rv_c; o[9] = lvfix_og5rv; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = lvfix_og6rw; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = lvfix_og7ed; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = lvfix_og8c4; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; o[34] = og9_c[0]; o[35] = og9_c[1]; o[36] = lvfix_og9pf;
     for (int k = 37; k < 61; k++) o[k] = 0;   /* 37..60 free */
-    o[61] = lvfix_og11lr; for (int k = 0; k < 5; k++) o[62 + k] = ogr_c[k]; o[67] = ogr_n; o[68] = lvfix_og11lv; o[69] = ogr_lv[0]; o[70] = ogr_lv[1];
+    o[61] = lvfix_og11lr; for (int k = 0; k < 5; k++) o[62 + k] = ogr_c[k]; o[67] = ogr_n; o[68] = 0; o[69] = 0; o[70] = 0;   /* 68..70 free */
 }   /* lvtest (71 words) */
 #define lvfix_es246 1u   /* decided (constant) */   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
@@ -3090,15 +3076,6 @@ static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs d
 static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;   /* lvtest REC mode: timeline of the first A3_RN REC frames only, frozen until the next reset */
 static volatile a3e_t a3_dummy;   /* entry for arming while the ring is not written */
 static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs);   /* defined before sw_stop_wait (needs c4_stop_abort) */
-/* ES246P (lever lvfix_es246p): arm ch4 for the next mlv_lite slot already in the ch4 completion ISR (~0.3 ms before STOP), as ES2 / E40 do.
- * Measured (2.46 during REC): a capture loses the first 1-51 rows of the stream when Canon START comes later than ~2.83-2.9 ms after STOP
- * (an odd loss swaps the Bayer phase = pink frame); our STOP processing incl. the ES246 arming adds 145-180 us (median) before Canon
- * runs its STOP->START window. The STOP hook then only checks that the pre-armed ch4 still waits with 0 rows. */
-#define lvfix_es246p 0u   /* decided (constant) */   /* measured: no earlier Canon START, more torn captures (79 vs 43 in 4 clips) => stays 0 */
-static volatile uint32_t es246p_arm = 0, es246p_tstop = 0;   /* ch4 armed by the completion ISR for the coming STOP (cleared in a3_stop) / time of the last x1 STOP */
-static volatile uint32_t es246p_c[8];   /* [0] ISR arms [1] completion < 20 ms after STOP [2] no vsync [3] ch4 running [4] no target [5] pre-armed ch4 had rows at the STOP
-                                       * [6] pre-armed ch4 stopped at the STOP [7] pre-armed ch4 waiting at the STOP (OK); reset with A3 */
-static void es246p_isr(void);   /* defined after es246_arm */
 static volatile uint32_t a3_dst = 0;  /* target of the last ML slurp in this mode (es_gate); 0 = not known (og2_tick clears it outside the mode) */
 static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
                                        * [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions [10] of them < A3_WIN after STOP
@@ -3106,12 +3083,9 @@ static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A
                                        * [16] armed by us at the STOP [17] of them after aborting a running capture [18] arming not possible
                                        * [19] ML slurps skipped (ch4 = our arming) */
 static volatile a3e_t a3_r[A3_RN];
-/* A3OFF (lever lvfix_a3off): A3X marks + A3G record off. Both run by mode (a3_on), also outside the test, inside the STOP->START window. */
+/* A3OFF: A3X marks off (they run by mode (a3_on), also outside the test, inside the STOP->START window). */
 #define lvfix_a3off 1u   /* decided (constant) */   /* default: product set */
 static volatile uint16_t a3d_r[A3_RN][4];   /* A3D record, see a3d_mark */
-static volatile uint8_t a3i_n[A3_RN];
-static volatile uint32_t a3i_sid[8], a3i_sn[8], a3i_ssum[8], a3i_smax[8], a3i_c[4];   /* A3I, see a3i_pre */
-static volatile uint32_t a3v_v[11], a3v_n[11], a3v_irq;   /* A3V, see a3v_sample */
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 /* A3X (passive recon): axis of the Canon engio lists in the STOP->START window per ring entry (time after the x1 STOP of every list
  * passing rov_hook, also the ones OG2PF filters) + evf ctx bits at our START hook; RAM reads only. Goal: where the ~0.4 ms that the RAM
@@ -3148,24 +3122,6 @@ static inline void a3x_note(uint32_t a)   /* rov_hook: every engio list (RAM onl
     if (k == a3x_lan) { if (k < A3X_LN) { a3x_la[k] = a; a3x_lan = k + 1u; } else k = 255u; }
     a3x_id[i][n] = (uint8_t)k; a3x_t[i][n] = (uint16_t)d; a3x_n[i] = (uint8_t)(n + 1u);
 }
-/* A3G (passive, A3 measurement on): every Canon engio write (EngDrvOut = our engio hook entry) from the latch (C0F380F0 = 0) to the START
- * list, every 4th x1 STOP; 16 sampled frames x 64 writes: us after the x1 STOP + register. Same time base as A3X. */
-#define A3G_S 16u
-#define A3G_N 64u
-static volatile uint16_t a3g_t[A3G_S][A3G_N], a3g_n[A3G_S];
-static volatile uint32_t a3g_r[A3G_S][A3G_N], a3g_sq[A3G_S], a3g_on = 0, a3g_cur = 0;
-static inline void a3g_note(uint32_t r, uint32_t v)   /* engio hook entry */
-{
-    if (!a3g_on) {
-        if (r != 0xC0F380F0u || v != 0u || !a3_on || a3_hold || lvfix_a3off || !a3_ri || !a3_tstop || ((a3_ri - 1u) & 3u)) return;
-        const uint32_t s = ((a3_ri - 1u) >> 2) % A3G_S; a3g_n[s] = 0; a3g_sq[s] = a3_ri; a3g_cur = s; a3g_on = 1u;   /* latch of a sampled frame */
-    }
-    const uint32_t s = a3g_cur, n = a3g_n[s];
-    if (n >= A3G_N) return;
-    const uint32_t d = (uint32_t)get_us_clock() - a3_tstop;
-    if (d >= 0xFFFFu) { a3g_on = 0; return; }
-    a3g_t[s][n] = (uint16_t)d; a3g_r[s][n] = r; a3g_n[s] = (uint16_t)(n + 1u);
-}
 static volatile uint32_t a3_hin[16], a3_hrd[16], a3_hrl[16];   /* A3H (all x1 STOPs since the reset): our START hook / RD start after the STOP in bins of
                                                                 * 75 us from 2000 us (0 = below 2075, 15 = from 3125); a3_hrl = RD bin of a frame whose capture
                                                                 * armed by us at its STOP was still running at the next STOP (lost the start of the stream) */
@@ -3176,12 +3132,9 @@ static void a3_reset(void)
     for (int k = 0; k < 20; k++) a3_c[k] = 0;
     for (int k = 0; k < 16; k++) { a3_hin[k] = 0; a3_hrd[k] = 0; a3_hrl[k] = 0; }
     for (int k = 0; k < 12; k++) a3_cr[k] = 0;
-    for (int k = 0; k < 8; k++) es246p_c[k] = 0;
     a3_reconly = 0; a3_sawrec = 0; a3_hold = 0;
     a3_c[6] = 0xFFFFFFFFu; a3_c[14] = 0xFFFFFFFFu; a3_tstop = 0; a3_ri = 0;
     memset((void *)a3_r, 0, sizeof(a3_r)); memset((void *)a3d_r, 0xFF, sizeof(a3d_r));
-    { const int o = cli(); memset((void *)a3i_n, 0, sizeof(a3i_n)); for (int k = 0; k < 8; k++) { a3i_sid[k] = 0; a3i_sn[k] = 0; a3i_ssum[k] = 0; a3i_smax[k] = 0; } a3i_c[3] = 0;
-      for (int k = 0; k < 11; k++) { a3v_v[k] = 0; a3v_n[k] = 0; } a3v_irq = 0; sei(o); }
     for (uint32_t k = 0; k < A3_RN; k++) { a3x_n[k] = 0; a3x_k[k] = 0; a3x_w[k] = 0; a3x_ein[k] = 0; a3x_est[k] = 0; a3x_tk[k] = 0; }
     for (int k = 0; k < 4; k++) og5rs_c[k] = 0;
     og12_c[0] = 0; og12_c[1] = 0;   /* OG12 */
@@ -3190,7 +3143,7 @@ static void a3_reset(void)
     for (int k = 0; k < 16; k++) { og12_hs[k] = 0; og12_hsl[k] = 0; }   /* OG13LV */
     og12_slv = 0;
     for (int k = 0; k < 9; k++) og14_c[k] = 0;   /* OG14PK */
-    og2pfs_c[0] = 0; og2pfs_c[1] = 0; og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0; ogr_lv[0] = 0; ogr_lv[1] = 0;
+    og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0;
     a3x_lan = 0; a3x_ctx = evf_ctx_find();   /* A3X: ctx of the VD CBR FF16AB00 (RAM table 0x5670C, read only) */
     sei(o);
 }
@@ -3205,7 +3158,6 @@ static inline volatile a3e_t *a3_cur(uint32_t now, uint32_t *d)   /* entry of th
 static void a3_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a capture (count only) */
 {
     (void)ctx;
-    if (lvfix_es246p && lvfix_es246 && og2_on && og2_rec && RECORDING && a3_on && !fx_pwr_ev) es246p_isr();   /* before the ring hold: every frame of the clip */
     if (fx_pwr_ev || !a3_on || a3_hold) return;   /* also during REC (passive) */
     uint32_t d = 0;
     volatile a3e_t *e = a3_cur((uint32_t)get_us_clock(), &d);
@@ -3287,74 +3239,12 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
     es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
     og14_arm = (lvfix_og14pk && !RECORDING) ? 1u : 0u;   /* OG14PK: PACK32 may start in this frame's START hook */
 }
-/* A3I (lever lvfix_a3i, default 0, set by lvtest): IRQs in the window 2.0-3.2 ms after the x1 STOP, live view outside REC only. DryOS calls
- * pre_isr_hook (MEM 0x23D08, r0 = id) before and post_isr_hook (MEM 0x23D0C) after each handler (ROM IRQ entry); the original hooks are
- * chained. Installed / removed at the x1 STOP (RAM write under cli); after the power switch the IRQ hook removes itself (one RAM write). */
-#define lvfix_a3i 0u   /* decided (constant) */
-#define A3I_N 4u
-static volatile uint16_t a3i_r[A3_RN][A3I_N][3];   /* id, us after the x1 STOP, duration us */
-static volatile uint32_t a3i_on = 0, a3i_pre_o = 0, a3i_post_o = 0, a3i_t0 = 0, a3i_slot = 0xFFFFFFFFu;   /* a3i_c: [0] installed [1] removed [2] self-removed [3] slots full */
-static void a3i_restore(void) { if (MEM(0x00023D08u) == a3i_on) { MEM(0x00023D08u) = a3i_pre_o; MEM(0x00023D0Cu) = a3i_post_o; } a3i_on = 0u; }
-/* A3V: LCD VD interrupt 0x68 (Canon VdInterruptHandler): callbacks it will call, read before the handler (RAM reads only).
- * [k]: 0 PBSync CBR s[0x35], 1 its arg s[0x36], 2 one-shot img s[0x3B], 3 one-shot bmp g[0x74], 4 s[0x38], 5 s[0x30];
- * s = MEM(0x2475C) (display struct 1), g = 0x24684. PBSync CBR FF17F538 ([GRPCTR] PBVDCompleteCBR) calls the callbacks of
- * G = MEM(0x263A4): 6 G+0x14 (arg 7 G+0x18, only with UP), 8 G+0x1C (arg 9 G+0x20, VRAM); 10 G+0x24 = last VRAM.
- * Last non-zero value + count of non-zero. */
-static volatile uint32_t a3v_s = 0;   /* a3v_v / a3v_n / a3v_irq declared with A3I */
-static void a3v_sample(void)
-{
-    const uint32_t s = MEM(0x0002475Cu), g = MEM(0x000263A4u), gv = g && g < 0x20000000u; uint32_t v[11];
-    v[6] = gv ? MEM(g + 0x14u) : 0u; v[7] = gv ? MEM(g + 0x18u) : 0u; v[8] = gv ? MEM(g + 0x1Cu) : 0u; v[9] = gv ? MEM(g + 0x20u) : 0u; v[10] = gv ? MEM(g + 0x24u) : 0u;
-    v[0] = s ? MEM(s + 0xD4u) : 0u; v[1] = s ? MEM(s + 0xD8u) : 0u; v[2] = s ? MEM(s + 0xECu) : 0u;
-    v[3] = MEM(0x00024684u + 0x74u); v[4] = s ? MEM(s + 0xE0u) : 0u; v[5] = s ? MEM(s + 0xC0u) : 0u;
-    a3v_irq++; a3v_s = s;
-    for (int k = 0; k < 11; k++) if (v[k]) { a3v_v[k] = v[k]; a3v_n[k]++; }
-}
-void lvfix_a3v_get(uint32_t *o) { const int c = cli(); for (int k = 0; k < 11; k++) { o[k] = a3v_v[k]; o[11 + k] = a3v_n[k]; } o[22] = a3v_irq; o[23] = a3v_s; sei(c); }   /* lvtest (24 words) */
-static void a3i_pre(uint32_t id)
-{
-    a3i_slot = 0xFFFFFFFFu;
-    if (fx_pwr_ev) { a3i_restore(); a3i_c[2]++; }
-    else if (lvfix_a3i && a3_on && !a3_hold && a3_ri && a3_tstop) {
-        const uint32_t t = (uint32_t)get_us_clock(), d = t - a3_tstop;
-        if (id == 0x68u) a3v_sample();
-        if (d >= 2000u && d < 3200u) { const uint32_t i = (a3_ri - 1u) % A3_RN, n = a3i_n[i];
-            if (n < A3I_N) { a3i_r[i][n][0] = (uint16_t)id; a3i_r[i][n][1] = (uint16_t)d; a3i_r[i][n][2] = 0xFFFFu; a3i_n[i] = (uint8_t)(n + 1u); a3i_slot = i * A3I_N + n; a3i_t0 = t; }
-            else a3i_c[3]++; } }
-    const uint32_t o = a3i_pre_o;
-    if (o) ((void (*)(uint32_t))o)(id);
-}
-static void a3i_post(uint32_t id)
-{
-    const uint32_t s = a3i_slot;
-    if (s != 0xFFFFFFFFu) { a3i_slot = 0xFFFFFFFFu; const uint32_t du = (uint32_t)get_us_clock() - a3i_t0, i = s / A3I_N, n = s % A3I_N;
-        a3i_r[i][n][2] = (uint16_t)(du > 0xFFFEu ? 0xFFFEu : du);
-        for (uint32_t k = 0; k < 8u; k++) { if (a3i_sn[k] && a3i_sid[k] != id) continue;
-            a3i_sid[k] = id; a3i_sn[k]++; a3i_ssum[k] += du; if (du > a3i_smax[k]) a3i_smax[k] = du; break; } }
-    const uint32_t o = a3i_post_o;
-    if (o) ((void (*)(uint32_t))o)(id);
-}
-static void a3i_upd(uint32_t rec)   /* x1 STOP: hook only with the lever, outside REC, before the power switch */
-{
-    const uint32_t want = (lvfix_a3i && a3_on && !rec && !fx_pwr_ev) ? 1u : 0u;
-    if (want == (a3i_on ? 1u : 0u)) return;
-    const int o = cli();
-    if (want) { a3i_pre_o = MEM(0x00023D08u); a3i_post_o = MEM(0x00023D0Cu); a3i_on = (uint32_t)&a3i_pre; MEM(0x00023D0Cu) = (uint32_t)&a3i_post; MEM(0x00023D08u) = (uint32_t)&a3i_pre; a3i_c[0]++; }
-    else { a3i_restore(); a3i_c[1]++; }
-    sei(o);
-}
-void lvfix_a3i_get(uint32_t j, uint16_t *o) { const int s = cli(); const uint32_t i = j % A3_RN; o[0] = a3i_n[i]; for (uint32_t n = 0; n < A3I_N; n++) for (uint32_t k = 0; k < 3u; k++) o[1u + 3u * n + k] = a3i_r[i][n][k]; sei(s); }
-void lvfix_a3i_stat(uint32_t *o) { for (int k = 0; k < 8; k++) { o[4 * k] = a3i_sid[k]; o[4 * k + 1] = a3i_sn[k]; o[4 * k + 2] = a3i_ssum[k]; o[4 * k + 3] = a3i_smax[k]; }
-    for (int k = 0; k < 4; k++) o[32 + k] = a3i_c[k]; o[36] = a3i_on ? 1u : 0u; }   /* lvtest (37 words) */
 static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ arming: outside REC lvfix_a3_arm, during REC ES246); 1 = ES246 armed ch4 during REC */
 {
     const uint32_t now = (uint32_t)get_us_clock(), run0 = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
     const uint32_t c4r = run0 ? sw_rows() : 0xFFFFu;
-    const uint32_t pre = es246p_arm; es246p_arm = 0u; es246p_tstop = now | 1u;
-    const uint32_t pok = (pre && run0 && c4r == 0u) ? 1u : 0u;   /* ES246P: ch4 pre-armed by the completion ISR, waiting for the stream = not a running capture */
-    const uint32_t run = pok ? 0u : run0, r = pok ? 0xFFFFu : c4r;
+    const uint32_t run = run0, r = c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
-    a3i_upd(rec);
     if (og14_pend) { og14_pend = 0u; og14_c[7]++; }   /* OG14PK: PACK32 started, but no START list in that frame */
     og14_arm = 0u;
     if (og12_slv) { og12_slv = 0u; if (!rec) { const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u; og12_hs[k]++; if (run) og12_hsl[k]++; } }   /* START list of the previous frame vs its capture */
@@ -3370,7 +3260,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
             if (p->trd != 0xFFFFu) { const uint32_t k = a3_bin(p->trd); a3_hrd[k]++; if ((p->fl & A3F_ARM) && run) a3_hrl[k]++; }
         }
         e = &a3_r[a3_ri % A3_RN]; a3x_n[a3_ri % A3_RN] = 0u; a3x_k[a3_ri % A3_RN] = 0u;
-        a3x_ein[a3_ri % A3_RN] = 0u; a3x_est[a3_ri % A3_RN] = 0u; a3x_tk[a3_ri % A3_RN] = 0u; a3x_e0 = a3x_ec; a3i_n[a3_ri % A3_RN] = 0u;
+        a3x_ein[a3_ri % A3_RN] = 0u; a3x_est[a3_ri % A3_RN] = 0u; a3x_tk[a3_ri % A3_RN] = 0u; a3x_e0 = a3x_ec;
         a3x_w[a3_ri % A3_RN] = (uint8_t)((&mlvl_wbusy[0] != 0) ? ((mlvl_wbusy[0] ? 1u : 0u) | (mlvl_wbusy[1] ? 2u : 0u)) : 0u);   /* card write at the x1 STOP */
         e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
         e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u) | (rec ? A3F_REC : 0u)); e->nc = 0;
@@ -3381,8 +3271,6 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     }
     if (rec) {
         if (!(lvfix_es246 && og2_on && og2_rec)) return 0u;
-        if (pok) { es246p_c[7]++; a3_cr[0]++; a3_cr[1]++; e->fl |= A3F_ARM; return 1u; }   /* ES246P: armed already, nothing in the STOP->START window */
-        if (pre) es246p_c[run0 ? 5u : 6u]++;   /* pre-armed ch4 took rows / was stopped => arm at the STOP as before */
         a3x_note(0xA8u); const uint32_t ar = es246_arm(e, run0, now, vs); a3x_note(0xA9u); return ar;   /* A3X: cost of the arming */
     }
     if (lvfix_a3_arm && og2_on) a3_arm(e, run);
@@ -4028,19 +3916,6 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; c[1]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
     { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[8]) c[8] = d; }
     return 1u;
-}
-static void es246p_isr(void)   /* ch4 completion ISR during REC (lever lvfix_es246p); Connect/Set/StartEDmac are MMIO only (ES2) */
-{
-    volatile uint32_t *const c = es246p_c;
-    const uint32_t now = (uint32_t)get_us_clock();
-    if (!es246p_tstop || now - es246p_tstop < 20000u) { c[1]++; return; }   /* completion right after a STOP (shifted frame / abort) => STOP path */
-    if (es246_vsn != es246_sn) { c[2]++; return; }   /* vsync of this frame not done => mlv_lite target unknown */
-    if (MEM(0xC0F04400u) & 1u) { c[3]++; return; }   /* never re-arm a running ch4 */
-    const uint32_t nd = mlvl_next_raw();
-    if (!nd || !es_w || !es_h) { c[4]++; return; }   /* buffer_full / end of REC / no ML slurp yet */
-    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as es246_arm */
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es246p_arm = 1u; c[0]++;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
 }
 static void sw_stop_wait(uint32_t *b)
 {
@@ -8705,12 +8580,12 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     }
     { const uint32_t tn = (uint32_t)get_us_clock();
       ogr_rec = 0u;   /* OG11LR: replay the table, or compute (record / verify every 16th frame) */
-      const uint32_t rk = (og2_rec && RECORDING) ? 2u : (lvfix_og11lv && og2_on && !RECORDING) ? 1u : 0u;   /* OG11LV: LV outside REC */
+      const uint32_t rk = (og2_rec && RECORDING) ? 2u : 0u;
       if (lvfix_og11lr && rk && og2_k == 3u) {   /* 2.46 only (measured there) */
           const uint32_t key = rk | (TB_ON() ? 4u : 0u);
           if (!ogr_ok || tn - ogr_t > 150000u || key != ogr_key) { ogr_ok = 0u; ogr_c[4]++; }
           ogr_t = tn; ogr_key = key;
-          if (ogr_ok && ((ogr_fr++ & 15u) != 8u)) { a3x_note(0xAAu); ogr_play(); ogr_c[0]++; if (rk == 1u) ogr_lv[0]++; goto ogr_tail; }
+          if (ogr_ok && ((ogr_fr++ & 15u) != 8u)) { a3x_note(0xAAu); ogr_play(); ogr_c[0]++; goto ogr_tail; }
           ogr_rec = 1u; ogr_m = 0u; ogr_nn = 0u;
       } else ogr_ok = 0u; }
     static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0, 0xA4,
@@ -8775,7 +8650,7 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     }
     /* LV per frame ff509c6c(p1=2 port1, p2=0x10011 IN-A) => port1/IN-A without consumer => backpressure => stall.
      * Canon memory path: p1=4 (port2), p2=0x40002 (IN-B + output A source = IN-B) => overwrite the SSLT state, Canon start/stop does the rest. */
-    if (ogr_rec) { ogr_rec = 0u; if (ogr_nn <= OGR_N) { if (ogr_ok && (ogr_m || ogr_nn != ogr_n)) { ogr_c[2]++; if (ogr_key & 1u) ogr_lv[1]++; } ogr_n = ogr_nn; ogr_ok = 1u; ogr_c[1]++; } else { ogr_ok = 0u; ogr_c[3]++; } }
+    if (ogr_rec) { ogr_rec = 0u; if (ogr_nn <= OGR_N) { if (ogr_ok && (ogr_m || ogr_nn != ogr_n)) ogr_c[2]++; ogr_n = ogr_nn; ogr_ok = 1u; ogr_c[1]++; } else { ogr_ok = 0u; ogr_c[3]++; } }
 ogr_tail:   /* OG11LR: replayed frames continue here (SSLT state + routing flags as in the computed frame) */
     if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
     if (TB_ON()) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; }   /* port 2 + IN-A */
@@ -11392,11 +11267,8 @@ static int __attribute__((noinline)) og2pf_filt(const uint32_t *regs)   /* 1 = f
 {
     if (!og2pf_live()) { og2pf_act = 0; og2pf_c[6]++; return 0; }
     const uint32_t r = regs[0];
-    if (r == 0xC0F42000u) { og2pf_c[2]++; if (regs[1] == 1u) { og2pf_act = (lvfix_og2pfs && RECORDING) ? 2u : 0u; og2pf_c[5]++; } return 0; }   /* SSLT stop (e6) / START (e2_hook_in) = end of the window */
+    if (r == 0xC0F42000u) { og2pf_c[2]++; if (regs[1] == 1u) { og2pf_act = 0; og2pf_c[5]++; } return 0; }   /* SSLT stop (e6) / START (e2_hook_in) = end of the window */
     if (r == 0xC0F380F0u) { og2pf_c[2]++; return 0; }   /* latch -> e2_hookA */
-    if (og2pf_act == 2u) {   /* OG2PFS: after C0F42000=1 until the START list */
-        if ((r & 0xFFFFF000u) == 0xC0F38000u || (r & 0xFFFFF000u) == 0xC0F08000u || (r & 0xFFFFF000u) == 0xC0F05000u || E14_REG(r)) { og2pfs_c[1]++; return 0; }
-        og2pfs_c[0]++; return 1; }
     og2pf_c[1]++; if (RECORDING) og2pf_c[9]++; return 1;
 }
 static int __attribute__((noinline)) og2pf_rov(uint32_t a)   /* 1 = filter out this list in the window (all except the x1 STOP / START list) */
@@ -11443,7 +11315,6 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 /* hook wrappers (time measurement in the STOP->START window) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
-    a3g_note(regs[0], regs[1]);   /* A3G: Canon writes latch -> START list (sampled frames) */
     if (regs[0] == 0xC0F380F0u) { if (regs[1] == 0u) a3x_note(0xA4u); }
     else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) a3x_note(0xA5u); else if (regs[1] == 0x80000000u) a3x_note(0xA6u); }   /* A3X: latch / SSLT start / stop (both previews) */
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
@@ -11480,8 +11351,6 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
-    if (a3g_on && (((regs[0] ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u || ((regs[0] ^ 0xFF95C360u) & 0x0FFFFFFFu) == 0u)) a3g_on = 0;   /* A3G: START list (or a STOP) ends */
-    if (og2pf_act == 2u && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) og2pf_act = 0;   /* OG2PFS: START list = end of the window */
     if (a3_on && og12_ts && !og12_slv && !RECORDING && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) { og12_sl = (uint32_t)get_us_clock() - og12_ts; og12_slv = 1u; }   /* OG13LV: START list time (passive) */
     if (og5rs_pend) { const uint32_t la = regs[0] & 0x0FFFFFFFu;   /* OG5RS: START list => RD chain; x1 STOP without a START list => drop */
         if ((lvfix_og5rv && RECORDING) ? la == 0x00033C38u : la == 0x0F95C2F8u) { if (lvfix_og5rv && RECORDING) og5rv_c++; og5rs_go(); }   /* OG5RV: VD list 33C38 (during REC only) */
