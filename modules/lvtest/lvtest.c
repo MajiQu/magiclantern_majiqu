@@ -1417,6 +1417,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];           /* MX2: m
 extern int GetBatteryLevel(void);                                       /* MX2: jadro battery.c (obnova 1× za 10 s) */
 extern int fps_get_current_x1000(void);                                  /* MX2: jadro fps.c — fps bezicich casovacu (prah LV, delka REC) */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;            /* T2v11: lvfix — vypinac ⇒ ani OSD (pravidlo 1) */
+extern volatile uint32_t __attribute__((weak)) mlvl_fn[4];   /* NM1: mlv_lite jmena klipu — [0] pismennych, [1] odmitnuto, [2] prob posledniho, [3] pismenne jmeno posledniho (AA = 1) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];             /* T2v12: mlv_lite — [14] chyb komprese za REC klipu (nuluje PREPARING) */
 extern volatile int __attribute__((weak)) crop_h1_cur;     /* T2v14: crop_rec F1 — HEAD1 (VD) aktualni posun = rameno ABAB (FX340: po minutach) */
 #include "../crop_rec/crop_rec_tapi.h"
@@ -2574,6 +2575,7 @@ static void hd7_snap(void)
 }
 
 /* souhrn testu pro verdikt */
+static uint32_t nm1_az0 = 0, nm1_rf0 = 0, nm1_maxp = 0;   /* NM1: mlvl_fn [0] / [1] na zacatku casti, max prob pri startu REC */
 static uint32_t ag_pcut = 0, ag_bf = 0, ag_rdscn = 0;   /* C1: klipu s buffer_full / z nich s rezem LV; T2E1: tma za REC zrusena RAW (scena) */
 static uint32_t ag_frz = 0, ag_frzs = 0, ag_rfrz = 0, ag_rfrzs = 0, ag_clips = 0, ag_part = 0, ag_dup = 0, ag_miss = 0, ag_cerr = 0, ag_img = 0, ag_pskip = 0, ag_nsnap = 0, ag_win = 0, ag_dark = 0;
 static uint32_t ag_mz = 0, ag_mzs = 0, ag_mg = 0, ag_hr = 0, ag_lag = 0, ag_lp = 0, ag_lpm = 0, ag_lps = 0;   /* MZ1 / HR1 / LZ1: oken s mozaikou (posl. krok), s magentou (INFO), LV pod prahem bez haku, LCD opakuje, castecne stani (max ms, krok) */
@@ -3086,6 +3088,8 @@ static void t0_final(uint32_t now)
                (int)ag_frz, (int)ag_frzs, (int)ag_rfrz, (int)ag_rfrzs, (int)ag_win, (int)ag_dark, lit ? "" : " ⇒ NEUPLNY: pustit pred fotak svetle video", (int)l, (int)ok, (int)pj, pend);
         t0_log("   zaznam: klipu %d, neuplnych (ruzovych) snimku %d (1x1, lvfix), opakovanych %d, klipu s chybejicimi snimky %d, s chybami komprese %d | dlouhy klip: %s\n",
                (int)ag_clips, (int)ag_part, (int)ag_dup, (int)ag_miss, (int)ag_cerr, ag_long[0] ? ag_long : "NEBYL");
+        if (&mlvl_fn[0]) t0_log("   jmena klipu (NM1): pismennych %d, odmitnuto %d, max prob pri startu REC %d\n", (int)(mlvl_fn[0] - nm1_az0), (int)(mlvl_fn[1] - nm1_rf0), (int)nm1_maxp);
+        else t0_log("   jmena klipu (NM1): mlv_lite bez mlvl_fn (stary modul)\n");
         t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV), neporizeno pro malloc %d | nahled za REC vynechal snimku %d (R5) | klipu s buffer full %d, z nich s rezem LV (neuplny 1 + vynechal 1) %d (C1: 0) | tma za REC zrusena RAW (scena se menila, T2E1) %d\n", (int)ag_img, (int)ag_nsnap, (int)snap_mf, (int)ag_pskip, (int)ag_bf, (int)ag_pcut, (int)ag_rdscn);
         t0_log("   mozaika / plynulost (MZ1 / HR1 / LZ1): oken s mozaikou %d (posl. krok %d), s magentou bez svu (INFO) %d | 720p: LV pod prahem bez haku %d, LCD opakuje snimky %d, LCD castecne stoji %d (max %d ms, krok %d)\n",
                (int)ag_mz, (int)ag_mzs, (int)ag_mg, (int)ag_hr, (int)ag_lag, (int)ag_lp, (int)ag_lpm, (int)ag_lps);   /* 8 konverzi = 8 argumentu */
@@ -4355,7 +4359,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_mz = ag_mzs = ag_mg = ag_hr = ag_lag = ag_lp = ag_lpm = ag_lps = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_tabB, 0, sizeof(hfr_tabB)); pl_ag_reset(); hp1_arm = 0; hp1_ever = 0; hp1_bn = 0; hp1_n[0] = hp1_n[1] = hp1_e[0] = hp1_e[1] = 0; memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; nm1_az0 = &mlvl_fn[0] ? mlvl_fn[0] : 0u; nm1_rf0 = &mlvl_fn[0] ? mlvl_fn[1] : 0u; nm1_maxp = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_mz = ag_mzs = ag_mg = ag_hr = ag_lag = ag_lp = ag_lpm = ag_lps = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_tabB, 0, sizeof(hfr_tabB)); pl_ag_reset(); hp1_arm = 0; hp1_ever = 0; hp1_bn = 0; hp1_n[0] = hp1_n[1] = hp1_e[0] = hp1_e[1] = 0; memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         rx_reset();   /* FX821 RECON: SLW od zacatku behu */
@@ -4447,9 +4451,17 @@ static void t0_tick(uint32_t now)
     case ST_REC_ON:   /* REC se rozbehl? */
         if (!RECORDING && now - rs_t >= 250u) { rs_y1 = rs_y0; rs_t1 = rs_t; rs_y0 = lcd_ys(); rs_t = now; }   /* T2E2 (INFO): predposledni vzorek = 250–500 ms pred RECORDING */
         if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d | T2E2 LCD Y pred startem REC %d (%d ms pred RECORDING, -1 nemereno)\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
-                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1); rd2_log("REC bezi"); obv_log("REC bezi"); go(ST_REC_RUN, now); return; }
+                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0, rs_y1 ? (int)(rs_y1 / 384u) : -1, rs_y1 ? (int)(now - rs_t1) : -1);
+                         if (&mlvl_fn[0]) {   /* NM1: jmeno klipu po vycerpani minutovych jmen hodiny = pismena (driv prepis M..-HH99) */
+                             if (mlvl_fn[2] > nm1_maxp) nm1_maxp = mlvl_fn[2];
+                             if (mlvl_fn[3] || mlvl_fn[2] >= 50u)
+                                 t0_log("   JMENO KLIPU (NM1): %s (pismenne jmeno %d, AA = 1), prob %d | od zacatku casti pismennych %d, odmitnuto %d\n",
+                                        mlvl_fn[3] ? "minutova jmena hodiny vycerpana => pismena" : "mnoho prob", (int)mlvl_fn[3], (int)mlvl_fn[2],
+                                        (int)(mlvl_fn[0] - nm1_az0), (int)(mlvl_fn[1] - nm1_rf0)); }   /* 5 konverzi = 5 argumentu */
+                         rd2_log("REC bezi"); obv_log("REC bezi"); go(ST_REC_RUN, now); return; }
         if (rn_on && &lvfix_rrs[0] && lvfix_rrs[RRS_NEAT] != rn_neat && now - rn_t >= 300u && rn_n < 20u) { rn_neat = lvfix_rrs[RRS_NEAT]; rn_n++; rn_t = now; schedule_movie_start(); }   /* RR1 */
         if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n");
+            if (&mlvl_fn[0] && mlvl_fn[1] != nm1_rf0) t0_log("   JMENO KLIPU (NM1): REC odmitnut - zadne volne jmeno v teto hodine (odmitnuto %d, prob %d)\n", (int)(mlvl_fn[1] - nm1_rf0), (int)mlvl_fn[2]);
             {   /* RECF1 (FX813): REC start selhava od FX801 11/11 na klipu #10-17 (unik pameti / karta / A_LVRS vyvraceno) — stav v okamziku selhani, pasivne;
                  * mlv_lite raw_start_stop nekontroluje task_create vlakna 0 (tabulka uloh 101/104) ⇒ uloh + REC startu se spanningem + snimek konzole ML (printf mlv_lite) */
                 int ta, tm; tasks_count(&ta, &tm);

@@ -3954,39 +3954,68 @@ static const char* get_cf_dcim_dir()
 }
 
 
+/* Clip names: [0] clips named with two letters (the minute names of the hour were used up), [1] REC refused (no free name),
+ * [2] names tried for the last clip, [3] letter name of the last clip (AA = 1, 0 = minute name). Read by lvtest. */
+volatile uint32_t mlvl_fn[4] = { 0 };
+
+/* Upstream tried the minute names tm_min..99 of the hour and, with all of them taken, returned the last one tried: an existing
+ * clip, overwritten without a warning (more than 100 - tm_min clips in one hour). The minute names are unchanged; after them
+ * come two letters (M15-19AA .. M15-19ZZ, 676 more per hour, sorted after the digits). An existing clip is never returned:
+ * with no free name the result is 0 and REC is refused. */
 static char* get_next_raw_movie_file_name()
 {
     static char filename[100];
+    static int az_key = -1, az_next = 0;   /* day * 100 + hour whose minute names were used up; next letter name to try */
+    char fn[100];
 
     struct tm now;
     LoadCalendarFromRTC(&now);
 
-    for (int number = 0 ; number < 100; number++)
+    const int proxy = use_h264_proxy();
+    const int nnum = proxy ? 100 : 100 - COERCE(now.tm_min, 0, 99);
+    const int key = now.tm_mday * 100 + now.tm_hour;
+    const int az0 = (key == az_key) ? az_next : 0;
+    const int ntot = proxy ? nnum : nnum + 26 * 26;
+    for (int number = 0; number < ntot; number++)
     {
-        if (use_h264_proxy())
+        int az = -1;
+        if (proxy)
         {
             /**
              * Try to match Canon movie file names
              * Use the file number from the H.264 card; increment if there are duplicates
              */
-            snprintf(filename, sizeof(filename), "%s/%s%04d.MLV", get_cf_dcim_dir(), get_file_prefix(), MOD(get_shooting_card()->file_number + number, 10000));
+            snprintf(fn, sizeof(fn), "%s/%s%04d.MLV", get_cf_dcim_dir(), get_file_prefix(), MOD(get_shooting_card()->file_number + number, 10000));
         }
-        else
+        else if (number < nnum)
         {
             /**
              * Get unique file names from the current date/time
              * last field gets incremented if there's another video with the same name
              */
-            snprintf(filename, sizeof(filename), "%s/M%02d-%02d%02d.MLV", get_cf_dcim_dir(), now.tm_mday, now.tm_hour, COERCE(now.tm_min + number, 0, 99));
+            snprintf(fn, sizeof(fn), "%s/M%02d-%02d%02d.MLV", get_cf_dcim_dir(), now.tm_mday, now.tm_hour, now.tm_min + number);
         }
-        
-        /* already existing file? */
+        else
+        {
+            az = (az0 + number - nnum) % (26 * 26);
+            const char ab[3] = { (char)('A' + az / 26), (char)('A' + az % 26), 0 };
+            snprintf(fn, sizeof(fn), "%s/M%02d-%02d%s.MLV", get_cf_dcim_dir(), now.tm_mday, now.tm_hour, ab);
+        }
+
+        /* already existing file? (an empty one is reused) */
         uint32_t size;
-        if( FIO_GetFileSize( filename, &size ) != 0 ) break;
-        if (size == 0) break;
+        if (FIO_GetFileSize(fn, &size) != 0 || size == 0)
+        {
+            mlvl_fn[2] = (uint32_t)number + 1u;
+            mlvl_fn[3] = az >= 0 ? (uint32_t)az + 1u : 0u;
+            if (az >= 0) { mlvl_fn[0]++; az_key = key; az_next = az + 1; }
+            snprintf(filename, sizeof(filename), "%s", fn);
+            return filename;
+        }
     }
 
-    return filename;
+    mlvl_fn[1]++; mlvl_fn[2] = (uint32_t)ntot;
+    return 0;
 }
 
 /* Returns output to filename_out, which should have length MAX_PATH */
@@ -4482,7 +4511,15 @@ void raw_video_rec_task(uint32_t thread)
         }
 
         /* create output file */
-        raw_movie_filename = get_next_raw_movie_file_name();
+        {
+            char * name = get_next_raw_movie_file_name();
+            if (!name)   /* never overwrite an existing clip; raw_movie_filename keeps the previous clip */
+            {
+                NotifyBox(5000, "No free clip name in this hour");
+                goto cleanup;
+            }
+            raw_movie_filename = name;
+        }
         strcpy(chunk_filename[thread], raw_movie_filename);
         f = FIO_CreateFile(raw_movie_filename);
         if (!f)
