@@ -9135,15 +9135,27 @@ static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); whi
 /* Full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call), then wait for LV
  * (max 3 s) and the first frames (700 ms, as crop_rec). Task context only. -1 = not allowed now, 0 = LV did not come back, 1 = OK;
  * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
+static void ky_keep(void);   /* lvfix_kryt.inc: keep the cover's palette isolation (no-op without a cover episode) */
+static void lv_rs_wait(uint32_t max_ms, int until_lv)   /* wait by the wall clock in 25 ms steps and keep a running cover's palette isolation
+                                                         * (the caller blocks rl_task, whose kryt_tick does it otherwise): FX917/FX919 [M] 1x3 photo
+                                                         * return - Canon rewrote the palette during our re-init ("tab 1"), isolation back only after
+                                                         * the re-init => LV flashed under the cover. Wall clock, not a step count: FX918 counted 28
+                                                         * steps of 25 ms = 1232 ms instead of 700 (re-init 2222 ms instead of ~1690).
+                                                         * With the preview from RAM the flash is Canon's squeezed 1x3 image: the RAM preview
+                                                         * starts again only >= 1.5 s after the re-init (FX991 [M]: 3 returns 'tab 1', cover 5.2 s). */
+{
+    const uint32_t t0 = (uint32_t)get_ms_clock();
+    while (!fx_pwr_ev && (uint32_t)get_ms_clock() - t0 < max_ms && !(until_lv && lv && !LV_PAUSED)) { msleep(25); ky_keep(); }
+}
 static int lv_restart_full(uint32_t *ms)
 {
     if (fx_pwr_ev || ml_shutdown_requested || RECORDING || !lv || LV_PAUSED || gui_menu_shown()) return -1;
     const uint32_t t0 = (uint32_t)get_ms_clock();
     gui_uilock(UILOCK_EVERYTHING); PauseLiveView(); ResumeLiveView(); gui_uilock(UILOCK_NONE);
-    for (int i = 0; i < 30 && (!lv || LV_PAUSED) && !fx_pwr_ev; i++) msleep(100);
+    lv_rs_wait(3000u, 1);   /* LV back (max 3 s) */
     if (ms) *ms = (uint32_t)get_ms_clock() - t0;
     if (!lv || LV_PAUSED) return 0;
-    msleep(700);   /* first frames after the re-init (as crop_rec) */
+    lv_rs_wait(700u, 0);    /* first frames after the re-init (as crop_rec) */
     return 1;
 }
 static int pl7_restart(void)   /* PL720: full LV restart (lv_restart_full) + PL7 counters */
