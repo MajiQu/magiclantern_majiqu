@@ -5265,7 +5265,9 @@ static int cm_change_pending(void)
         || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* + readout variant CENTER_Z */
         || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
         || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d()))   /* 5.8K Frame rate 7.4 / 6 / 5 = timer B (+ HEAD3 at 7.4) => restart */
-        || (active == CROP_PRESET_1x3 && cm_ram13() != crop_ram13_lv)   /* 1x3 Preview Full (from RAM) <-> Full LL */
+        || (active == CROP_PRESET_1x3 && cm_ram13() != (crop_ram13_lv && !(&lvfix_ext && lvfix_ext)))   /* 1x3 Preview Full (from RAM) <-> Full LL; compared with
+                                     * what lvfix runs (RAM13 = crop_ram13_lv && !lvfix_ext): HDMI is detected ~2.4 s after boot, after the init
+                                     * applied Full from RAM => the first menu use on HDMI restarted LV ("Applying") without any change */
         || (cm_c169_lv >= 0 && crop_mood_c169() != cm_c169_lv)   /* player gallery / 3:2 clip (cm_play_ovr) and back; crop_rec state only, not lvfix success (no restart loop) */
         || (cm_mode == 2 && !cm_hfrm() && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* 3x3 HFR has no 3:2 / 16:9 (height and ratio = row, cm_33h / cm_c169_row) => p33 left from 3x3 is no change */   /* 3:2 <-> 16:9 => zoom bounce => EEKO takes over the lvfix preview crop (cmd2 at init) */   /* 25 <-> 40 fps: same preset, other timers => restart */   /* + 3.5K Centre <-> Fast */   /* + recording crop (3K -> 2.5K = same register set) */
 }
