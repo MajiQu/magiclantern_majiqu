@@ -4279,6 +4279,18 @@ static int cm_ram13_why(void)   /* 0 = Full from RAM can run; 1 aspect ratio, 2 
 }
 static int cm_ram13(void) { return cm_mode == 1 && !cm_ogc() && !cm_prv13 && !cm_play_ovr && !cm_ram13_why(); }
 volatile int crop_ram13_lv = 0;   /* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
+volatile uint32_t crop_ram13_sw[2] = { 0 };   /* switches applied at an LV restart: [0] to Full from RAM, [1] to Full LL (lvtest) */
+/* Applies the 1x3 Preview at an LV restart (only there, or with LV off: a live switch changed the lvfix set without the re-init).
+ * Returns the wait before the re-init in ms: Full (RAM) -> Full LL = the live develop prepares in live native LV like entering 1x3 from
+ * another mode (1300 ms, as crop_x5_cm / crop_qm_set); 0 = the caller's wait (Full LL -> RAM: the live develop switches off like
+ * leaving 1x3 = lvfix handshake). */
+static int cm_ram13_apply(void)
+{
+    const int was = crop_ram13_lv;
+    crop_ram13_lv = cm_ram13();
+    if (was != crop_ram13_lv) crop_ram13_sw[crop_ram13_lv ? 0 : 1]++;
+    return (was && !crop_ram13_lv && crop_preset_index == 1) ? 1300 : 0;
+}
 static const char * cm_prv13ch[2] = { "Full", "Full LL" };
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
@@ -5597,8 +5609,8 @@ static int cm_quiet = 0;                           /* the player draws its own "
 /* Before the restart, instead of a fixed 300 ms, wait until the lvfix ctl_task has processed the new crop_lv_target
  * (lvfix_ctl_n +2 = one full lvfix_off_tick/native_tick/ctl_apply loop after the write; a 1x3 -> 3x3 restart with lvfix
  * still active froze the display), min 40 / max 300 ms.
- * Only for a non-1x3 target (leaving 1x3, 1x1 <-> 3x3); entering 1x3 keeps 300 ms (preparation / arming of the register
- * set). Without lvfix (weak) always 300 ms. */
+ * Only for a target without the live develop (leaving 1x3, 1x1 <-> 3x3, 1x3 Full from RAM); entering the live develop keeps 300 ms
+ * (preparation / arming of the register set), 1300 ms from 1x3 Full from RAM (cm_ram13_apply). Without lvfix (weak) always 300 ms. */
 extern volatile uint32_t __attribute__((weak)) lvfix_ctl_n;
 /* (lvplay, weak): number of completed x5 entries in polling (after set_lv_zoom 5) and the time of the last one
  * => lvplay detects a 1x1 target without reading 6804 three times at 100 ms */
@@ -5637,18 +5649,27 @@ static void cm_wait(uint32_t ms)   /* same loop as the former e1_wait (steps of 
     const uint32_t tw = (uint32_t)get_ms_clock();
     do msleep(5); while ((uint32_t)get_ms_clock() - tw < ms);
 }
+static int cm_prep_wait(int ms)   /* wait for the lvfix preparation in steps of 50 ms; -1 = power switch (the caller does nothing more) */
+{
+    for (int t = 0; t < ms; t += 50) {
+        if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return -1;
+        msleep(50);
+    }
+    return 0;
+}
 static void cm_lv_apply_menu(void)
 {
     if (!lv || RECORDING) return;
     cm_a1_off();   /* a1 off before the zoom bounce */
     if (!cm_quiet) cm_ov_start(1);                 /* + key lock (cm_ov_on) */
     else canon_gui_disable_front_buffer(0);
-    crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13();            /* lvfix switches now (50 ms tick), under the overlay */
-    if (&lvfix_ctl_n && crop_preset_index != 1) {   /* handshake with the lvfix ctl_task instead of 300 ms (non-1x3 target only) */
+    crop_lv_target = crop_preset_index;            /* lvfix switches now (50 ms tick), under the overlay */
+    const int prep = cm_ram13_apply();
+    if (&lvfix_ctl_n && (crop_preset_index != 1 || crop_ram13_lv)) {   /* handshake with the lvfix ctl_task instead of 300 ms (target without the live develop: non-1x3 or 1x3 Full from RAM) */
         const uint32_t n0 = lvfix_ctl_n, th = (uint32_t)get_ms_clock();
         msleep(40);
         while (lvfix_ctl_n - n0 < 2u && (uint32_t)get_ms_clock() - th < 300u) msleep(10);
-    } else msleep(300);
+    } else if (cm_prep_wait(prep ? prep : 300) < 0) { cm_ov_draw_on = 0; return; }   /* power switch: nothing more, only stop drawing (as crop_qm_set) */
     if (lv && !RECORDING)
     {
         for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
@@ -5855,7 +5876,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
     cm_play_g13 = g13;   /* before cm_sync (ratios) */
     cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* T2 row only with the 3x3 override 0x1000 */
     cm_sync(); cm_t2_mlv(cm_play_cfg);
-    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13(); cm_p5_hold = 0; return 0; }
+    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; if (!lv) cm_ram13_apply(); cm_p5_hold = 0; return 0; }   /* 1x3 Preview only with an LV restart */
     cm_ov_title = "MLV player"; cm_quiet = quiet;
     cm_lv_apply_menu();
     cm_p5_hold = 0;   /* restart done (crop_lv_target switched) => polling may enter x5 */
@@ -5878,8 +5899,9 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
      * is not enough: clrscr in PauseLiveView and ML redraws erase it; a display that is off has nothing to redraw. */
     cm_a1_off();                                   /* a1 off before Pause/Resume */
     if (!cm_hb_nd) display_off();
-    crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13();            /* lvfix switches only NOW, behind the blanked display */
-    msleep(300);                                   /* the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV */
+    crop_lv_target = crop_preset_index;            /* lvfix switches only NOW, behind the blanked display */
+    const int prep = cm_ram13_apply();
+    if (cm_prep_wait(prep ? prep : 300) < 0) return;   /* the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV; power switch => nothing more */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; if (!cm_hb_nd) display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
@@ -5986,7 +6008,7 @@ int crop_qm_set(int i)
     cm_mode = m;
     if (m == 2) cm_33fam(0);                       /* RATE 3x3 rows = family "3x3" (the HFR choice stays in crop.cm_hfr_x) */
     cm_pset(p < 0 ? cm_np0() : p);                 /* cm_sync + cm_mlv_set; crop_preset_index = target => lvfix prepares 1x3 in live LV */
-    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13(); return 0; }   /* only mlv_lite options (no readout / register set change), like closing the menu without a restart */
+    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }   /* only mlv_lite options (no readout / register set change), like closing the menu without a restart */
     cm_ov_start(1);                                /* "Applying" + key lock (REC, half-shutter ...) from now on */
     if (crop_preset_index == 1 && crop_lv_target != 1)   /* 1x3 target from another mode => prepare the 1x3 fix in live native LV (player 1200 ms, crop_x5_cm 1300 ms) */
         for (int t = 0; t < 1300; t += 50) {
@@ -6168,7 +6190,8 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     cm_hb_tick();         /* HB1: Canon 720p HFR after power-on => LV restart until the HP1 preview runs */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* the menu did not close */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu closed (and the exit handled) */
-    if (!lv || (!gui_menu_shown() && !RECORDING)) { crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13(); }   /* after cm_lv_apply; do not switch lvfix during REC */
+    if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* after cm_lv_apply; do not switch lvfix during REC */
+    if (!lv) cm_ram13_apply();   /* 1x3 Preview: with LV off only (in LV only an LV restart applies it - cm_change_pending) */
     cm_raw_find();    /* mlv_lite options are written on selection */
     if (cm_legacy && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())   /* belongs to the old Bitdepth menu (Crop mood OFF = native, bit depth 0 without resetting the user's choice) */
     {
@@ -6655,7 +6678,7 @@ static unsigned int crop_rec_init()
 {
     cm_sync();   /* effective values from the config BEFORE the hooks */
     cm_x5_commit();   /* output unverified at init => 0 (x5 set applied by polling once verified); a boot into 3.3K Full still gets the set at the 1st x5 init (lvfix te2 tick prepares x5t_w from the request) */
-    crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13();   /* LV target mode for lvfix */
+    crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13();   /* LV target mode for lvfix (init: the LV start applies it) */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();   /* geometry the LV was started with (restart detection) */
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");
