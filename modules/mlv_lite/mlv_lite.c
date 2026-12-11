@@ -556,6 +556,9 @@ static void mlvl_tc_note(uint32_t us, int sz)
 }
 /* lvfix: does REC 1x1 write to CF (alone, or CF+SD spanning), NOT to SD only? (logic of get_cf_dcim_dir; variables only, no FIO - called from a key handler) */
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
+/* crop_rec: container bit depth the next REC requests from the LV RAW stream (14 = the LV pitch stays; 12 / 10 = uncompressed, the pitch
+ * changes at REC start), 0 = RAW video OFF. Decides the 1x3 preview from RAM before REC (variables only). */
+int mlvl_lv_bpp(void) { return raw_video_enabled ? BPP : 0; }
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec: extra readout rows removed at the BOTTOM (3.3K / 3.5K Full REC), 0 = unchanged */
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix: the a1 preview is running (RD from RAM on read conn 1) */
 extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix: RAW buffer incomplete outside REC (full-scene 1x3) => black level autodetection from it is invalid */

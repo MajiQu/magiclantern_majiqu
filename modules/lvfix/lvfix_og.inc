@@ -31,7 +31,7 @@ static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anamorphic full-res, 3 = 
     const uint32_t r6804 = (uint32_t)shamem_read(0xC0F06804u), w = (uint32_t)raw_info.width, h = (uint32_t)raw_info.height, p = (uint32_t)raw_info.pitch;
     if (cpi == 12 && r6804 == 0x0F5C02FEu && w == 5936u && h == 3930u && p == 10388u) return 1u;
     if (cpi == 13 && r6804 == 0x0EEE011Bu && w == 2080u && h == 3820u && p == 3640u) return 2u;
-    if (cpi == 1 && RT_RAM && r6804 == 0x0962011Bu && w == 2080u && h == 2400u && p == 3640u) return 3u;   /* REC test 5.7K 2.46 23.976 (crop_rec 1x3, live preview off) */
+    if (cpi == 1 && RAM13 && r6804 == 0x0962011Bu && w == 2080u && h == 2400u && p == 3640u) return 3u;   /* 1x3 readout 2.46 23.976, Preview Full from RAM (live preview off) */
     return 0u;
 }
 static uint32_t og2_why_now(const uint8_t *src)   /* why the preview must not run (bits as in a1a_why: 1 menu, 2 crop_rec hold, 4 key, 8 mode, 16 tester, 32 player,
