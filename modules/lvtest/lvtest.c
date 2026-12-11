@@ -2513,7 +2513,7 @@ extern volatile uint32_t __attribute__((weak)) crop_ram13_sw[2];   /* FR1: crop_
 extern int __attribute__((weak)) crop_mood_ram13(void);            /* FR1: crop_rec — volby Crop mood => Full z RAM (bez prepisu prehravace) */
 extern int __attribute__((weak)) kryt_og(void);                    /* FR1: lvfix — 0 bez nahledu z RAM, 1 ceka na 1. snimek, 2 hotovo / FAULT */
 extern int __attribute__((weak)) mlvl_bpp(void);                   /* FR1: mlv_lite — bity kontejneru Data format (Full z RAM jen 14) */
-static int t2_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !(&lvfix_ext && lvfix_ext); }   /* FR1: = lvfix RAM13 (na HDMI / AV vzdy Full LL) */
+static int t2_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !(&lvfix_ext && lvfix_ext) && video_mode_fps == 24; }   /* FR1: = lvfix RAM13 (na HDMI / AV vzdy Full LL) */
 /* U7 (11.12.): Full z RAM v 2.20 / 2:1 / UHD = vyrez radku LCD te2 (1,4) sadou lvfix c169_t (kind = crop_rec_ratio 4..6); 2.46 bez vyrezu.
  * Podpis C0F11590 po initu = emulace EEKO FUN_01e17834 z nativniho radku (2.46 = mereni T2P39), vystup 720 x out centrovany Canonem. */
 extern int __attribute__((weak)) crop_rec_ratio(void);
