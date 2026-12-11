@@ -495,7 +495,7 @@ typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y
 extern int mlvl_rec_state(void) __attribute__((weak));
 #define KY_W 0x1C   /* white cover text (index unused by Canon) */
 #define KY_G 0x1D   /* grey subtitle */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_N };
+enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_ZRAM, KE_N };
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };
 extern int lvplay_busy(void) __attribute__((weak));
 #define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)

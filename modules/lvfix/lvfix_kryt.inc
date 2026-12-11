@@ -35,7 +35,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #define KY_W 0x1C   /* white cover text (index unused by Canon) */
 #define KY_G 0x1D   /* grey subtitle */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_N };   /* KE_ZOOM (ZC1): zoom transition in 1x1 - "Loading 5x / 10x zoom" / "Loading live view" */
+enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_ZRAM, KE_N };   /* KE_ZOOM (ZC1): zoom transition in 1x1 - "Loading 5x / 10x zoom" / "Loading live view";
+                                     * KE_ZRAM (ZR1): back to x1 from a Canon zoom with the preview from RAM - "Loading live view" until its first frame */
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
 extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: session / Loading / mode switch by the player */
 static struct semaphore *ky_sem = 0;   /* palette: tick (rl_task) vs kryt_yield (lvplay task) */
@@ -83,6 +84,8 @@ static int kl_unpress(unsigned int k)
     return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
         || k == MODULE_KEY_UNPRESS_FLASH_MOVIE || k == MODULE_KEY_UNPRESS_DP;
 }
+static int ky_zr_key(unsigned int k) { return ky_st && ky_ke == KE_ZRAM && k == MODULE_KEY_PRESS_ZOOMIN; }   /* ZR1: the magnifier passes under the zoom-return cover
+                                     * (focus check again right away); the cover ends as soon as the zoom is on (kryt_tick) */
 
 static uint32_t ky_val(int c) { return c == KY_W ? 0x03EB0000u : c == KY_G ? 0x03930000u : 0x03000000u; }   /* 0xAAYYUUVV: white Y 235, grey Y 147, covering black (as in the lvplay cover) */
 static int ky_tab_ok(void) { return ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }   /* Canon table (register, -, value) is filled */
@@ -128,7 +131,7 @@ static int ky_bad(void)   /* flip (the other buffer without text is on screen) o
 }
 static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle, 0 = dots only; directly into the displayed BMP */
 {
-    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
+    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK);
     const char *t = ky_ke != KE_ZOOM ? tx[ky_ke < KE_N ? ky_ke : 0] : zc_kind == 1u ? "Loading 5x zoom" : zc_kind == 2u ? "Loading 10x zoom" : tx[KE_ZOOM];   /* zoom: 28.11. (10x -> full frame = live view) */
     if (full) {   /* by design: smaller grey text in the middle saying what happens; loading icon at the bottom centre */
@@ -255,6 +258,8 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     const int e_lv = lv_prev == 0 && lvn, e_pz = pz_prev == 1 && !pzn;
     int ph = 0; if (e_lv) { ph = ky_ph_pend; ky_ph_pend = 0; }   /* the photo-mode return is consumed by its LV edge (episode started or not) */
     lv_prev = lvn; pz_prev = pzn;
+    static int ds_prev = 1; const int dsn = lv_dispsize;   /* ZR1: edge = back to x1 from a zoom (half-shutter zoom, magnifier key, test) in running LV */
+    const int e_zr = lvn && !pzn && ds_prev != 1 && dsn == 1; ds_prev = (lvn && !pzn) ? dsn : 1;
     static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
     if (zc_pend) {   /* ZC1: zoom request from the key hook / hz_step - cover first, then crop_rec */
@@ -270,12 +275,15 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         else if (e_pz) ky_begin(KE_RESUME, now);
         else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* after the menu in 5.8K Canon's pink noise showed for ~2 s until OG2 started again (measured): under the menu OG2 stands still
                                      * => cover until the first RAM frame (target OG, cap 9 s); FAULT / no preview => nothing */
+        else if (e_zr && og2_kryt() == 1) ky_begin(KE_ZRAM, now);   /* ZR1: the zoom stopped the preview from RAM; until it started again (>= 1.5 s of calm + 1st frame)
+                                     * Canon's native squeezed 1x3 image showed => cover until the first RAM frame (target OG, cap 9 s); Full LL / no RAM => nothing */
         return;
     }
     /* episode running */
     if (RECORDING) { ky_end("REC", now, 0); return; }   /* new clip (do not cover the preview during REC; BMP drawing during REC risks an ASSERT) */
     if (ky_foreign()) { kryt_yield(); return; }          /* another cover took over the screen */
     if (gui_menu_shown()) { ky_end("MENU", now, 0); return; }   /* the ML menu must be visible */
+    if (ky_ke == KE_ZRAM && lv_dispsize != 1) { ky_end("ZOOM", now, 0); return; }   /* ZR1: zoomed in again under the cover => show the zoom; new episode on the way back */
     if (bs_hd() != ky_hd) { ky_end("VIDEO", now, 0); return; }   /* HDMI connected / disconnected */
     if (e_lv || e_pz || lb_ph) ky_tp = now | 1u;      /* new reconfiguration trigger => cap counted from it */
     ky_keep();

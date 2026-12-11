@@ -111,7 +111,7 @@ static uint32_t a1a_nflog = 0, a1a_nlog = 0;   /* UK8: z rozdelene deklarace lvf
 static void a1a_put(const char *b);   /* radek do BOOTFIX (definice nize, presunuto z lvfix) */
 static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pri zbrojeni, doba, verdikt pred nulovanim citacu) */
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
-static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
+static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM", "ZRAM" };   /* ZR1 ZRAM: navrat ze zoomu na x1 s nahledem z RAM (do 1. snimku z RAM) */   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
 static char ky_lb[560];   /* + HDMI band probe segment */
 static volatile int ky_ln = 0;
@@ -3727,7 +3727,7 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
 static void ky_cfg_log_k(uint32_t now)   /* kit: 1 radek KRYT2 konfig (KR1) po zapnuti */
 {
     if (!ky_cfg && (*lvdbg_lvd->fio_ok)()) { ky_cfg = 1;
-        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) ZOOM(1x1) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
+        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) ZOOM(1x1) ZRAM(OG, lupa projde) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
                                             (int)now, (unsigned)(uint32_t)ky_sem);
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
 }
