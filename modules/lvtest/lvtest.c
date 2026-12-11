@@ -986,8 +986,8 @@ static const tstep_t t2p_ra[] = {
     T2_RA_RC("REC 3"), T2_RA_LW("po REC 3 L1"), T2_RA_LW("po REC 3 L2"),
     T2_RA_RC("REC 4"), T2_RA_LW("po REC 4 L1"), T2_RA_LW("po REC 4 L2"),
     { "Full LL (zivy develop; s LV fix OFF nahled Canonu) + LV 8 s", { { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } } };
-/* FR1 (11.12.2026): 1x3 Preview = 1. Full (z RAM, vychozi), 2. Full LL (zivy develop). Full z RAM v1.0 jen 2.46 na LCD s RAW video ON a 14b kontejnerem
- * (Data format nekomprimovany 12 / 10 => Full LL; 2.39 / 2.20 / 2:1 / UHD => Full LL, HDMI / AV => Full LL). T2 A_MODE 1 = prepis prehravace = vzdy Full LL,
+/* FR1 (11.12.2026): 1x3 Preview = 1. Full (z RAM, vychozi), 2. Full LL (zivy develop). Full z RAM na LCD s RAW video ON a 14b kontejnerem
+ * (Data format nekomprimovany 12 / 10 => Full LL; 2.39 / 2.35 / 16:9 => Full LL, HDMI / AV => Full LL); U7: i 2.20 / 2:1 / UHD (vyrez LCD, A_R13 kontroluje sadu). T2 A_MODE 1 = prepis prehravace = vzdy Full LL,
  * Full z RAM jen pres volby Crop mood (A_CMS / A_CMO + A_MODE W_CFG = SET v menu). Matice: start, okna LV se ztratou zachytu (A3 / OG14), REC 14 / 12 / 10 b
  * analog, prehravac tam a zpet, ML menu, Full <-> Full LL, Data format, ostatni pomery, Dual ISO. A_R13 = stav + 1. snimek z RAM do 4 s. PREDIKCE v README buildu. */
 #define T2_FR_SET(NM, ROW, RAM, EXP) { NM ": volba + restart LV (SET v menu)", { { A_CMS, CMS(1, ROW) }, { A_CMO, CMO(5, RAM) }, { A_MODE, W_CFG }, { A_R13, EXP } } }
@@ -1005,9 +1005,14 @@ static const tstep_t t2p_rm[] = {
     { "Data format 12-bit (nekomprimovany) => Full LL", { { A_DFMT, 1 }, { A_MODE, W_CFG }, { A_R13, 0 }, { A_LVMEAS, 8 } } },
     { "Data format 14-bit lossless => Full z RAM", { { A_DFMT, 3 }, { A_MODE, W_CFG }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
     T2_FR_SET("2.39 + Full => Full LL", 1, 1, 0), { "2.39: LV 8 s", { { A_LVMEAS, 8 } } },
-    T2_FR_SET("2.20 + Full => Full LL", 3, 1, 0), { "2.20: LV 8 s", { { A_LVMEAS, 8 } } },
-    T2_FR_SET("2:1 + Full => Full LL", 4, 1, 0), { "2:1: LV 8 s", { { A_LVMEAS, 8 } } },
-    T2_FR_SET("UHD + Full => Full LL", 6, 1, 0), { "UHD: LV 8 s", { { A_LVMEAS, 8 } } },
+    T2_FR_SET("2.20 Full", 3, 1, 1), T2_RA_LW("2.20 Full L0"), T2_RA_RC("2.20 Full REC 14 b"), T2_RA_LW("2.20 Full po REC"),
+    T2_FR_SET("2:1 Full", 4, 1, 1), T2_RA_LW("2:1 Full L0"), T2_RA_RC("2:1 Full REC 14 b"),
+    T2_FR_SET("UHD Full", 6, 1, 1), T2_RA_LW("UHD Full L0"), T2_RA_RC("UHD Full REC 14 b"),
+    { "UHD Full: prehravac tam a zpet + LV 8 s", { { A_PLAYNEW, 0 }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
+    { "UHD Full: ML menu + LV 8 s", { { A_MENU, 0 }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
+    T2_FR_SET("UHD Full LL", 6, 0, 0), { "UHD Full LL: LV 8 s", { { A_LVMEAS, 8 } } },
+    T2_FR_SET("2.20 Full (z UHD Full LL)", 3, 1, 1), { "2.20 Full: LV 8 s", { { A_LVMEAS, 8 } } },
+    { "3x3 1080p 16:9 23.976 C169 (regrese)", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_R13, 3 } } }, { "3x3 16:9 C169: LV 8 s", { { A_LVMEAS, 8 } } },
     T2_FR_SET("2.46 Full zpet", 0, 1, 1),
     { "Dual ISO Clean preview + Full z RAM", { { A_BLK, BLK_DISO | 1 }, { A_DISO, 1 }, { A_MODE, W_CFG }, { A_R13, 1 } } },
     { "Dual ISO: REC 8 s + kontrola + Full z RAM", { { A_REC, 8 }, { A_CHECK, 0 }, { A_R13, 1 } } },
@@ -1297,7 +1302,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
     { "RAM 2.46 (RA38 / FR1: Full z RAM jako SET v menu, 4 REC + okna LV, na konci Full LL, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) },
-    { "Full RAM matrix (FR1: 2.46 Full z RAM / Full LL, bity, Data format, prehravac, menu, pomery, Dual ISO, ~8 min)", t2p_rm, (int)COUNT(t2p_rm) } };   /* HUF */
+    { "Full RAM matrix (FR1 + U7: 2.46 / 2.20 / 2:1 / UHD Full z RAM, Full LL, bity, Data format, prehravac, menu, C169, Dual ISO, ~13 min)", t2p_rm, (int)COUNT(t2p_rm) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2494,6 +2499,13 @@ extern int __attribute__((weak)) crop_mood_ram13(void);            /* FR1: crop_
 extern int __attribute__((weak)) kryt_og(void);                    /* FR1: lvfix — 0 bez nahledu z RAM, 1 ceka na 1. snimek, 2 hotovo / FAULT */
 extern int __attribute__((weak)) mlvl_bpp(void);                   /* FR1: mlv_lite — bity kontejneru Data format (Full z RAM jen 14) */
 static int t2_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !(&lvfix_ext && lvfix_ext); }   /* FR1: = lvfix RAM13 (na HDMI / AV vzdy Full LL) */
+/* U7 (11.12.): Full z RAM v 2.20 / 2:1 / UHD = vyrez radku LCD te2 (1,4) sadou lvfix c169_t (kind = crop_rec_ratio 4..6); 2.46 bez vyrezu.
+ * Podpis C0F11590 po initu = emulace EEKO FUN_01e17834 z nativniho radku (2.46 = mereni T2P39), vystup 720 x out centrovany Canonem. */
+extern int __attribute__((weak)) crop_rec_ratio(void);
+extern volatile uint32_t __attribute__((weak)) lvfix_c169;   /* lvfix: sada vyrezu LCD pripravena (te2 + patch + okno histogramu), 0 = nativ */
+static int t2_r13k(void) { const int r = &crop_rec_ratio ? crop_rec_ratio() : 0; return (r >= 4 && r <= 6) ? r : 0; }
+static uint32_t t2_r13sig(int k) { return k == 4 ? 0x01840357u : k == 5 ? 0x01830307u : k == 6 ? 0x02CF04FFu : k == 1 ? 0x021B03B7u : 0x027F03BFu; }
+static int t2_r13out(int k) { return k == 4 ? 327 : k == 5 ? 360 : (k == 6 || k == 1) ? 405 : 0; }
 static int hdog_used = 0;
 static int hdf_a_step = -1;   /* krok s A_HDOG 0 v casti HDF (rameno A = nahled Canonu: ruzovy sum 5.8K = ocekavana mozaika MZ1 ⇒ jen INFO v tomto kroku) */
 static void hdog_restore(void)   /* konec / preruseni casti ⇒ prepinac na vychozi 1 (nahled z RAM i na HDMI; plati hned: og2_tick) */
@@ -3643,17 +3655,18 @@ static void act_run(uint32_t now)
         if (kbad || mbad) step_bad |= F_RES;
         act_next(now); return;
     }
-    if (a->a == A_R13) {   /* FR1: 1x3 Full z RAM — c 1 ceka Full z RAM + 1. snimek z RAM (overlay), 0 ceka Full LL (zivy develop), 2 = podminky casti (jinak STOP) */
+    if (a->a == A_R13) {   /* FR1: 1x3 Full z RAM — c 1 ceka Full z RAM + 1. snimek z RAM (overlay) + vyrez LCD pomeru (U7), 0 ceka Full LL (zivy develop),
+                            * 2 = podminky casti (jinak STOP), 3 = C169 3x3 16:9 (sada 1, regrese U7) */
         if (a->c == 2) {
             const int rv = menu_get_value_from_script("Movie", "RAW video"), fc = LF ? LF->fire_cfg() : -1;
             t0_log("   FR1 podminky: RAW video %d (ceka 1), 1x3 LV fix %d (ceka 1 = Full LL), ext %x (ceka 0 = LCD), video %d, Canon %d fps (ceka 24)\n",
                    rv, fc, &lvfix_ext ? (unsigned)lvfix_ext : 0u, (int)video_mode_resolution, video_mode_fps);
-            if (rv <= 0) { t0_abort("Full RAM: turn Movie > RAW video ON", now); return; }
-            if (fc != 1) { t0_abort("Full RAM: turn 1x3 LV fix ON (Full LL)", now); return; }
-            if (&lvfix_ext && lvfix_ext) { t0_abort("Full RAM: LCD only - camera OFF, disconnect HDMI / AV", now); return; }
-            if (video_mode_resolution != 0 || video_mode_fps != 24) { t0_abort("Full RAM: Canon Movie rec. size 1920x1080 23.976", now); return; }
+            if (rv <= 0) { t0_abort("RAW video OFF", now); return; }   /* kratke texty: na displeji je jen ~20 znaku (FX987) */
+            if (fc != 1) { t0_abort("1x3 LV fix is OFF", now); return; }
+            if (&lvfix_ext && lvfix_ext) { t0_abort("HDMI/AV connected", now); return; }
+            if (video_mode_resolution != 0 || video_mode_fps != 24) { t0_abort("Need 1080p 23.976", now); return; }
             act_next(now); return; }
-        r13_want = a->c ? 1 : 0; go(ST_R13, now); return; }
+        r13_want = a->c == 3 ? 3 : a->c ? 1 : 0; go(ST_R13, now); return; }
     if (a->a == A_DFMT) {   /* FR1: RAW video > Data format jako menu (0 14-bit, 1 12-bit, 2 10-bit, 3 14-bit lossless ...); plati od dalsiho startu LV / REC */
         const int u = menu_get_value_from_script("RAW video", "Data format");
         if (a->c < 0) { df_restore(); t0_log("   Data format usera zpet: readback %d (mlvl_bpp %d)\n", menu_get_value_from_script("RAW video", "Data format"), &mlvl_bpp ? mlvl_bpp() : -1); act_next(now); return; }
@@ -3679,9 +3692,9 @@ static void act_run(uint32_t now)
             const int rv = menu_get_value_from_script("Movie", "RAW video");   /* FX977: RAW video OFF po prehravaci => nahled z RAM ani REC nebezi */
             t0_log("   RA6 podminky: 6804 %x (ceka 962011b = 2.46 23.976), video %d, RAW video %d (ceka 1), Full z RAM %d (ceka 1; crop_ram13_lv %d, ext %x, mlvl_bpp %d)\n",
                    (unsigned)r6, (int)video_mode_resolution, rv, t2_ram13(), &crop_ram13_lv ? crop_ram13_lv : -1, &lvfix_ext ? (unsigned)lvfix_ext : 0u, &mlvl_bpp ? mlvl_bpp() : -1);
-            if (rv <= 0) { t0_abort("RAM 2.46: turn Movie > RAW video ON", now); return; }
-            if (r6 != 0x0962011Bu || video_mode_resolution != 0) { t0_abort("RAM 2.46: Canon Movie rec. size 1920x1080 23.976", now); return; }
-            if (!t2_ram13()) { t0_abort("RAM 2.46: Full from RAM not running (14-bit lossless, LCD only)", now); return; }
+            if (rv <= 0) { t0_abort("RAW video OFF", now); return; }
+            if (r6 != 0x0962011Bu || video_mode_resolution != 0) { t0_abort("Need 1080p 23.976", now); return; }
+            if (!t2_ram13()) { t0_abort("Full RAM not running", now); return; }
             act_next(now); return; }
         uint32_t s[20]; lvfix_a3_stat(s);
         t0_log("   A3SUM STOP %d: ok %d, mene radku %d, ch4 stoji %d, neplatne %d, radky %d-%d | slurp %d: %d-%d us, ch4 bezi %d, SLW abort %d | dokonceni %d, do 1,5 ms %d, pred slurpem %d | zbrojeni pri STOP %d (po abortu %d), nelze %d, slurp ML vynechan %d\n",
@@ -4717,7 +4730,10 @@ static void t0_tick(uint32_t now)
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
                        mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
             if (have && sc == 2 && (t2_run == T2P_RA || t2_run == T2P_RM) && t2_ram13()) { static mz_t zc; mz_calc(snap[2], &zc);   /* RA8: poloha obrazu (stred) na snimku M */
-                t0_log("   STRED snimek M: aktivni radky %d..%d z %d (stred %d, aktivnich %d)\n", zc.a0, zc.a1, (int)SNAP_H, (zc.a0 + zc.a1) / 2, zc.act); }
+                const int ko = t2_r13out(t2_r13k()), p0 = ko ? (480 - ko) / 4 : 46, p1 = ko ? p0 + ko / 2 - 1 : 192;   /* U7: vystup 720 x ko centrovany (snimek = LCD / 2); 2.46 = pas 46..192 [M] */
+                const int sok = zc.a0 >= p0 - 3 && zc.a0 <= p0 + 3 && zc.a1 >= p1 - 3 && zc.a1 <= p1 + 3;
+                t0_log("   STRED snimek M: aktivni radky %d..%d z %d (stred %d, aktivnich %d) | predikce %d..%d ⇒ %s\n", zc.a0, zc.a1, (int)SNAP_H, (zc.a0 + zc.a1) / 2, zc.act, p0, p1,
+                       sok ? "OK" : "INFO: mimo predikci (tma u okraje sceny?)"); }   /* 8 konverzi = 8 argumentu */
             if (have && (ref || dev || mv || frz >= LCDF_MS || still || bmb || t2_run == T2P_KDS || t2_run == T2P_HDF || t2_run == T2P_RA || t2_run == T2P_RM || t2_run == T2P_X5F || t2_run == T2P_X5R || (hp1_arm && t2_run == T2P_V720))) {   /* FX820: rameno B vzdy (R-B / F-H offline) */   /* T2F S2: + CHYBA BMP (snimek M k BMP snimku) */   /* snimky na kartu: reference rezimu (M), pri odchylce / stani oba; K-D (FX719): v casti schody VZDY M (detektor svisleho rozmazani) */   /* MZ1: + mozaika / magenta */
                 if (dev || mv || frz >= LCDF_MS || still) { snap_write_lv(1, "L"); ag_nsnap++; }
                 snap_write_lv(2, "M"); ag_nsnap++; }
@@ -4802,12 +4818,17 @@ static void t0_tick(uint32_t now)
         if (lad_pending() && now - st_t < 12000u) return;
         t0_final(now); return;
     case ST_R13: {   /* FR1: ceka na ocekavany stav nejdele R13_TO od konce prepnuti; Full z RAM = az s 1. snimkem z RAM (kryt_og 2) */
-        const int on = t2_ram13(), k = &kryt_og ? kryt_og() : -1, ok = on == r13_want && (!r13_want || k == 2);
+        const int on = t2_ram13(), k = &kryt_og ? kryt_og() : -1, c169 = r13_want == 3, rk = c169 ? 1 : t2_r13k();
+        const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u), ck = &lvfix_c169 ? lvfix_c169 : 0xFFu;
+        const int lcd = sg == t2_r13sig(rk) && ck == (uint32_t)rk;   /* U7: sada vyrezu LCD (2.46 / Full LL v 3x3 = 0) a podpis po initu */
+        const int ok = c169 ? (!on && lcd) : (on == r13_want && (!r13_want || (k == 2 && lcd)));
         if (!ok && now - st_t < R13_TO) return;
         t0_log("   FULL RAM: ceka %s, bezi %s za %d ms (mez %d) | crop_ram13_lv %d, volby => RAM %d, ext %x, kryt_og %d | prepnuti do RAM %d, z RAM %d | Data format %d, mlvl_bpp %d ⇒ %s\n",
-               r13_want ? "Full z RAM" : "Full LL", on ? "Full z RAM" : "Full LL", (int)(now - st_t), (int)R13_TO, &crop_ram13_lv ? crop_ram13_lv : -1,
+               c169 ? "3x3 16:9 C169" : r13_want ? "Full z RAM" : "Full LL", on ? "Full z RAM" : "Full LL", (int)(now - st_t), (int)R13_TO, &crop_ram13_lv ? crop_ram13_lv : -1,
                &crop_mood_ram13 ? crop_mood_ram13() : -1, &lvfix_ext ? (unsigned)lvfix_ext : 0u, k, &crop_ram13_sw[0] ? (int)crop_ram13_sw[0] : -1,
                &crop_ram13_sw[0] ? (int)crop_ram13_sw[1] : -1, menu_get_value_from_script("RAW video", "Data format"), &mlvl_bpp ? mlvl_bpp() : -1, ok ? "OK" : "CHYBA");   /* 13 konverzi = 13 argumentu */
+        if (r13_want) t0_log("   FULL RAM LCD (U7): sada vyrezu %d (ceka %d), 11590 %x (ceka %x), vystup 720 x %d ⇒ %s\n", (int)ck, rk, (unsigned)sg, (unsigned)t2_r13sig(rk),
+                             rk ? t2_r13out(rk) : 480, lcd ? "OK" : "CHYBA");   /* 6 konverzi = 6 argumentu */
         if (!ok) step_bad |= F_MODE;
         act_next(now); return; }
     case ST_BITS:   /* T2v17: po zmene Bit depth 3,5 s pauza (bez REC) */
