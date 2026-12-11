@@ -227,7 +227,7 @@ extern volatile int __attribute__((weak)) crop_rt_ram_lv;   /* crop_rec REC test
 /* 5.7K 2.46 test (og2 mode 3, frame 2080 x 2400 in the 13.5 MB Canon default RAW buffer): IN-A rows 0..2*OG2_A3_YN-1 = RAW og2_r0 + 3j
  * (RAW -23..2422 = whole frame), the remaining 534 rows read RAW 2425..2958 contiguously (black tail) => last row OG2_A3_LAST, 10.8 MB. */
 #define OG2_A3_YN   408u
-/* Centred variant (lever lvfix_og2c, default 0 until measured): IN-A 0..T-1 black (tail RAW Z + 3j), T..T+779 image RAW R0 + 3k,
+/* Centred variant (lvfix_og2c, constant 1): IN-A 0..T-1 black (tail RAW Z + 3j), T..T+779 image RAW R0 + 3k,
  * then the tail (step 3) => active IN-A 28..1315 = 254 black / 780 image / 254 black (emulated EDMAC model R7: 1350 rows, Bayer
  * parity 0 errors, black only from RAW >= 2400, nothing before the buffer). One descriptor: group 0 = A0 (T black rows) + off2a back
  * to RAW R0 + B0, group 1 = A1 + B1 (negative off2a: as Canon's ch 0x0A lists; measured negative off2b on 0x2A = O4 R1).
@@ -237,7 +237,7 @@ extern volatile int __attribute__((weak)) crop_rt_ram_lv;   /* crop_rec REC test
 #define OG2_A3_R0   61u     /* 1st image RAW row (= top edge on the LCD today) */
 #define OG2_A3_Z    2401u   /* black top band: RAW Z + 3j, j < T (black tail >= 2400) */
 #define OG2_A3_LAST 3262u   /* = R0 + 3 * (1350 - T - 1); 11.88 MB < 13.52 MB Canon default RAW buffer (both shapes read <= this) */
-#define lvfix_og2c 1u   /* decided (constant) */   /* lever (lvtest): 1 = centred RD shape (default 1: measured centred 46..192 of 240, RD time unchanged, 0 lost frames) */
+#define lvfix_og2c 1u   /* decided (constant) */   /* 1 = centred RD shape (measured centred 46..192 of 240, RD time unchanged, 0 lost frames) */
 static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail3 filled RAW 2400..OG2_A3_LAST with black in this session */
 static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
@@ -2960,7 +2960,7 @@ static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) R
  * rows (odd = Bayer phase) => flickering colour mosaic.
  * Passive timeline per x1 STOP (ring a3_r, read by lvtest): ch4 rows at the STOP and at the slurp, and the times after the STOP of
  * our START hook, RD start / end, the ML slurp and the ch4 completion (ISR).
- * Lever lvfix_a3_arm (default 0, set by lvtest): with the preview from RAM arm ch4 at the x1 STOP itself (no stream flows until
+ * lvfix_a3_arm (constant 1): with the preview from RAM arm ch4 at the x1 STOP itself (no stream flows until
  * ~2.95 ms later), like ML edmac_raw_slurp to the target of its last slurp; a capture still running at the STOP started inside
  * the stream and is aborted first. es_gate then skips the ML slurp (ch4 = our arming), so SLW does not touch it.
  * Nothing after the power switch. */
@@ -2978,14 +2978,14 @@ typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3
 #define A3F_REC 128u   /* x1 STOP during REC */
 static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no live 1x3 preview, no player */
 #define lvfix_a3_arm 1u   /* decided (constant) */   /* arm ch4 at the x1 STOP with the 2.46 preview from RAM (decided [M FX951 + FX952]: with OG2PF 0/693 lost) */
-/* ES246 (lever lvfix_es246, default 0, set by lvtest): during REC with the 2.46 preview from RAM held over REC (og2_rec) the late ML
+/* ES246 (lvfix_es246, constant 1): during REC with the 2.46 preview from RAM held over REC (og2_rec) the late ML
  * slurp has the same problem as outside REC (capture starting inside the stream => shifted frame IN THE CLIP, the RD previews the same
  * buffer). ES246 = ES720 for this mode: at the x1 STOP arm ch4 for the next mlv_lite slot (mlvl_next_raw, vsync since the last STOP
  * done), a capture still running at the STOP goes through c4_stop_abort (counted as a torn record), es_gate skips the ML slurp;
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
 #define lvfix_og5to 1u   /* decided (constant) */   /* default 1 (measured: 0 waits ended before the deadline, the preview RD is cut only in the bottom black band) */
-/* OG5RS (lever lvfix_og5rs, 2.46 during REC only): the RD start chain (e11) is armed from the START list (rov hook FF95C2F8, one HP
+/* OG5RS (constant lvfix_og5rs, 2.46 during REC only): the RD start chain (e11) is armed from the START list (rov hook FF95C2F8, one HP
  * timer OG5RS_US later) instead of the 50 us HP poll from C0F42000=1. Measured (RAM preview vs Canon preview, same run): x1 STOP -> list
  * 452FA8 costs the RAM preview only +40 us (Canon waits on hardware there and absorbs our delay), 452FA8 -> START list +440..560 us
  * every frame: our latch and START hook bodies ~160 us, the rest Canon code running slower while the e11 poll ticks and the RD runs
@@ -2993,33 +2993,33 @@ static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no l
  * comes before the START list (ROM) => ch13 already runs when the timer fires; the Canon start order (ch13 -> Shrek -> RD) is kept. */
 #define lvfix_og5rs 1u   /* decided (constant) */   /* default: product set */
 #define OG5RS_US 40u
-/* OG5RV (lever lvfix_og5rv, with og5rs): the RD start chain is armed from the VD list 33C38 instead of the START list. Measured: a skipped
+/* OG5RV (constant lvfix_og5rv, with og5rs): the RD start chain is armed from the VD list 33C38 instead of the START list. Measured: a skipped
  * frame (Blanking DeadLine) is preceded by the evfReadOutDone handler still running at list 33C38 (47 of 54, otherwise 0 of 198), and the
  * handler still runs at our RD start in every frame => the RD start (ISR + RAW read competing for memory) moves out of the handler. */
 #define lvfix_og5rv 1u   /* decided (constant) */   /* default: product set */
 static volatile uint32_t og5rv_c = 0;   /* RD chains armed at list 33C38 */
-/* OG6RW (lever lvfix_og6rw, 2.46 during REC): when the deadline cancels the RD (og2_ttl_wait, compression task), ch13/14 (Shrek output, left
+/* OG6RW (constant lvfix_og6rw, 2.46 during REC): when the deadline cancels the RD (og2_ttl_wait, compression task), ch13/14 (Shrek output, left
  * waiting for the rest of the frame) are rewound right there instead of at the next SSLT stop. Measured: our SSLT stop hook costs 136 us
  * in steady REC (14 us in the first frames, before the deadline cuts start), inside the Canon handler whose overrun skips the frame. */
 #define lvfix_og6rw 1u   /* decided (constant) */   /* default: product set */
-/* OG7ED (lever lvfix_og7ed, 2.46 during REC with og5rs): SetEDmac of the RD channel moves from the START hook (50 us inside the Canon
+/* OG7ED (constant lvfix_og7ed, 2.46 during REC with og5rs): SetEDmac of the RD channel moves from the START hook (50 us inside the Canon
  * handler, measured) to the RD start (e11_go, after the START list or at the VD list with og5rv), right before StartEDmac. */
 #define lvfix_og7ed 1u   /* decided (constant) */   /* default: product set */
 static volatile uint32_t og7_pend = 0, og7_src = 0, og7_c[3];   /* [0] deferred at the START hook [1] set at the RD start [2] overwritten unused */
 static struct edmac_info *volatile og7_inf = 0;
-/* OG8C4 (lever lvfix_og8c4, 2.46 during REC, es246_arm): ch4 setup without the Canon calls, writing only what differs.
+/* OG8C4 (constant lvfix_og8c4, 2.46 during REC, es246_arm): ch4 setup without the Canon calls, writing only what differs.
  * ConnectWriteEDmac(4, 0) (ROM FFA02E64) writes 0 to C0F05010; SetEDmac (FFA02DB8 -> FFA02C84) writes the 8 size registers
  * base+0x0C..0x28 computed from edmac_info, the flags base+4 = (table word & ~0xE0001007) | flags (table word 0x4EDA0 + ch * 32 + 4
  * updated) and the address base+8 (bit 30 cleared), each through FF290C80 = the register and its shadow MEM(0x29B84) | (reg & 0x3FFFF),
  * then clears the state word 0x4EDA0 + ch * 32. The replica computes the same values and writes a register (+ shadow) only where its
  * shadow differs; the address and the state word always. The register writes are the cost (~2 us each through the bus). */
 #define lvfix_og8c4 1u   /* decided (constant) */   /* default: product set */
-/* OG9PF (lever lvfix_og9pf, 2.46 preview from RAM during REC): the engio hook returns at once for Canon writes that engio_hook_b does
+/* OG9PF (constant lvfix_og9pf, 2.46 preview from RAM during REC): the engio hook returns at once for Canon writes that engio_hook_b does
  * not use during REC (it maps only C0F38xxx / C0F08xxx / C0F05xxx / E14 and acts on C0F42000; everything else ends at its RECORDING
  * return). Measured (A3G, Canon preview vs preview from RAM): each Canon write after C0F42000=1 costs ~3 us more through the full path. */
 #define lvfix_og9pf 1u   /* decided (constant) */   /* default: product set */
 static volatile uint32_t og9_c[2];   /* [0] returned at once [1] passed (REC, og2) */
-/* OG11LR (lever lvfix_og11lr, 2.46 preview from RAM during REC): latch replay. Our code in the STOP->START window runs with a cold cache
+/* OG11LR (constant lvfix_og11lr, 2.46 preview from RAM during REC): latch replay. Our code in the STOP->START window runs with a cold cache
  * (measured write timing: a write < 1 us, but ~2.3 us per write of the latch set and ~10 us for a few lines of the START hook) => the latch set is computed
  * in a record frame and the other frames replay the (register, value) table in a tight loop; every 16th frame computes it again and
  * compares. Table new at activation and after a gap > 150 ms (LV restart / skipped frames). */
@@ -3030,7 +3030,7 @@ static volatile uint32_t ogr_key = 0;
 #define OG12_DL 2750u   /* us after the x1 STOP: late */
 static volatile uint32_t og12_ts = 0, og12_dv = 0, og12_d = 0;   /* x1 STOP time; decision of this frame waiting for the next STOP */
 static volatile uint32_t og12_c[2], og12_l[4];   /* c: [0] decisions [1] late; l: on time, of them lost, late, of them lost */
-/* OG13LV (lever lvfix_og13lv, bits, 2.46 preview from RAM in LV outside REC, steady session): the STOP->START window set measured during
+/* OG13LV (constant lvfix_og13lv, bits, 2.46 preview from RAM in LV outside REC, steady session): the STOP->START window set measured during
  * REC applied in LV as well. FX981 [M]: in LV the capture loses its first rows when the Canon START sequence (after ch13) is delayed by
  * the LCD VD interrupt; our RD start time does not matter. In LV our code still sits in that sequence: the START hook (SetEDmac RD),
  * 2-3 HP ticks of the e11 poll (22-50 us ISR each) and the RD start before the START list, the full engio path for every Canon write
@@ -3040,7 +3040,7 @@ static volatile uint32_t og12_c[2], og12_l[4];   /* c: [0] decisions [1] late; l
 #define lvfix_og13lv 15u   /* decided (constant) */   /* default: product set */
 #define OG13_LV(b) ((lvfix_og13lv & (b)) && !RECORDING && !fx_pwr_ev && og2_on && og2_k == 3u && a3_on && e3_done >= 4u && !lvfix_on && !ps.on && lv_dispsize == 1)
 static volatile uint32_t og12_sl = 0, og12_slv = 0, og12_hs[16], og12_hsl[16];   /* START list time after the x1 STOP (this frame) x capture lost */
-/* OG14PK (lever lvfix_og14pk, 2.46 preview from RAM in LV outside REC): the capture loses its first rows when the Canon START list FF95C2F8
+/* OG14PK (constant lvfix_og14pk, 2.46 preview from RAM in LV outside REC): the capture loses its first rows when the Canon START list FF95C2F8
  * (engio_write FF290F98 from LVx1_StartPreproPath FF491D78: 12 block starts, after SSLT / ch13 / ch14 / OHYITG / RSHD) runs after the stream
  * reaches the pipeline (~2.85 ms after the x1 STOP). With the CCD tap only PACK32 (C0F08090 -> conn 0 -> our ch4) of those blocks is on
  * the capture path; Canon starts PACK32 on its own right after arming the write DMA in the MEM1 path (START list {C0F08090=1}). With the
@@ -3892,7 +3892,7 @@ static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl)   /* 
     t[0] = 0u;                                        /* as the SetEDmac wrapper */
     og8_c[0]++; if (m) { og8_c[1]++; og8_c[2] |= m; }
 }
-static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs)   /* a3_stop during REC (lever lvfix_es246, og2_rec); 1 = armed; nothing after the power switch (caller) */
+static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs)   /* a3_stop during REC (ES246, og2_rec); 1 = armed; nothing after the power switch (caller) */
 {
     volatile uint32_t *const c = a3_cr;
     c[0]++;
@@ -4010,7 +4010,7 @@ static void sw_stop_wait(uint32_t *b)
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
     lvf1_upd();   /* prefilter decision for the window of this frame (RAM only) */
-    og2pf_upd();   /* OG2PF: the same for the 2.46 preview from RAM (lever lvfix_og2pf) */
+    og2pf_upd();   /* OG2PF: the same for the 2.46 preview from RAM */
     if (&mlvl_ttl[0] && mlvl_ttl[0]) tm_run++;
     {   /* rows the develop (ch 0x0A, C0F04A08) produced in this frame - A 0x4C580000 / B 0x51680000, 3808 B/row (1 read) */
         uint32_t p = MEM(0xC0F04A08u) & 0x3FFFFFFFu, rows = 0xFFFFu;
@@ -11241,7 +11241,7 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
     dh_log   = (a && a->log)   ? a->log   : (b && b->log)   ? b->log   : 0;
     return 0;
 }
-/* OG2PF (5.7K 2.46 preview from RAM, lever lvfix_og2pf, default 0, set by lvtest): measured - ch4 armed at the x1 STOP loses the first
+/* OG2PF (5.7K 2.46 preview from RAM, lvfix_og2pf constant 1): measured - ch4 armed at the x1 STOP loses the first
  * rows of the sensor stream (~2.975 ms after the STOP) when the RD start (our START hook C0F42000=1 + ~215 us, it waits for Canon ch13)
  * comes later than ~2.75 ms (loss 0/45 below 2.75 ms, 5/10 above 2.85 ms) => flashes of a shifted magenta frame. Canon's START is the
  * end of the chain STOP list -> StopPreproPath -> StartPreproPath -> SSLT start, so every us our hooks spend in that window delays it
@@ -11329,7 +11329,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }
-    if (og2pf_act && og2pf_filt(regs)) return;   /* OG2PF: 2.46 preview from RAM, window x1 STOP -> START outside REC (lever lvfix_og2pf) */
+    if (og2pf_act && og2pf_filt(regs)) return;   /* OG2PF: 2.46 preview from RAM, window x1 STOP -> START outside REC */
     if (lvf1_act && lvf1_filt(regs)) return;   /* prefilter outside REC in 3x3 40p - only AFTER the REC returns (REC path unchanged); body noinline (keeps the REC path registers) */
     if (h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (HP1 arm B) */
     if (x5d_trk) x5d_poll();   /* x5 tracking poll */

@@ -103,6 +103,7 @@ typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v
  * 3x3 HFR radek 0 1080p 45 / 1 1050p 48 / 2 960p 50 / 3 804p 59.94 = Resolution v menu, Frame rate s ni svazany),
  * c = -1 = volby usera zpet; A_CMO c = klic << 8 | hodnota (crop_mood_t2opt: 1 3x3 Frame rate id, 2 5.8K Frame rate, 3 5.8K Preview, 4 2K Preview, 5 2.46 nahled z RAM 0/1);
  * RA4 (09.12.): A_A3 c 0 = vynulovat casovou osu lvfix A3 (2.46 23.976), 1 = souhrn A3SUM + poslednich 64 snimku (radky A3) do logu;
+ *   (RA6-RA37 historie; od RA38 jsou paky 2.46 v lvfix konstanty a zbyva: 0 / 11 reset, 1 souhrn, 4 podminky, 42 / 43 a3d)
  *   RA6: 2 / 3 = paka lvfix_a3_arm 0 / 1 (zbrojeni ch4 pri x1 STOP), 4 = podminky casti (2.46 23.976 bezi, 1x3 LV fix OFF, jinak STOP);
  *   RA7: 5 / 6 = paka lvfix_og2pf 0 / 1 (predfiltr nasich haku v okne x1 STOP -> START); souhrn c 1 navic A3H (histogramy) + OG2PF citace;
  *   RA8: 7 / 8 = paka lvfix_og2c 0 / 1 (stred obrazu), 9 / 10 = paka lvfix_es246 0 / 1 (za REC zbrojeni ch4 pri STOP + OG2PF), 11 = reset + jen snimky za REC;
@@ -912,22 +913,17 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * Blok 2 (ABAB paka lvfix_es246): REC 5 s s nahledem z RAM — za REC zbrojeni ch4 pri STOP do slotu mlv_lite + predfiltr i za REC;
  * A3 casova osa jen ze snimku za REC (A_A3 11), A3R / OG5 citace, kontrola klipu. Stred za REC vypnuty (1 promenna). Podminky:
  * 2.46 23.976 uz bezi a 1x3 LV fix OFF (jinak STOP); bez restartu LV, zadne A_MODE. ~5 min, 4 klipy po 5 s. */
-#define T2_RA_C(NM, V) { NM ": LV 4 s", { { A_A3, 7 + (V) }, { A_LVMEAS, 4 } } }, { NM ": A3 10 s", { { A_A3, 0 }, { A_LVMEAS, 10 }, { A_A3, 1 } } }
-#define T2_RA_R(NM, V) { NM ": REC 5 s", { { A_A3, 9 + (V) }, { A_A3, 11 }, { A_REC, 5 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 6 s", { { A_CHECK, 0 }, { A_LVMEAS, 6 } } }
 /* RA9 (09.12.2026 vecer): FX953 [M] za REC relace nahledu konci po 10-15 snimcich (ochrana 7.4 fps og2_c4k platila i pro 2.46) => FX954 ochrana jen 5.8K;
  * paky og2c + es246 vychozi 1. Blok REC 8 s A / B / A / B = paka og5sk (A dnes: RD se spusti a na deadline zrusi; B: RD vubec, kdyz deadline < 14 ms),
  * stred 1 v obou. Mereni: T_c a start komprese (OG5H), rezervace (OG5X), zacatek klipu (kruh A3 = prvnich 64 snimku). */
-#define T2_RA_S(NM, V) { NM ": REC 8 s", { { A_A3, 12 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 /* RA10 (09.12.2026 vecer): FX954 [M] v ramenu A (RD pokus) komprese ceka na semaforu s timeoutem v ms, DryOS ho ale konci na hrane tiku 10 ms
  * => start komprese rovnomerne 5-13 ms po STOP, RD zrusen uprostred obrazu ve ~3/4 snimku (cekani max 10004 us, HP deadline uvolnil 25 z 207).
  * Blok REC 8 s A / B / A / B = paka og5to (A dnes: timeout na hrane tiku; B: timeout + 1 tik, rozhoduje HP deadline), og5sk 0 v obou.
  * Mereni: OG5T (timeouty pred deadline), OG5H ts (start komprese), LZ1 radek mrizky LCD bez zmeny za REC, kruh A3 (roztrzene zaznamy, pasivne). */
-#define T2_RA_T(NM, V) { NM ": REC 8 s", { { A_A3, 14 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 /* RA11 (09.12.2026 vecer): FX955 [M] roztrzene zachyty za REC (ch4 ztrati 1-51 radku zacatku proudu; licha ztrata = Bayer => ruzovy snimek)
  * prave kdyz Canon START prijde pozdeji nez ~2,83-2,9 ms po STOP; nase zpracovani STOP (vc. zbrojeni ES246) pridava 145-180 us.
  * Blok REC 8 s A / B / A / B = paka es246p (A dnes: zbrojeni pri STOP; B: zbrojeni uz v ISR dokonceni ch4 ~0,3 ms pred STOP), og5to 1 v obou.
  * Mereni: ES246P citace, A3R roztrzene, LZ1 magenta, LVR start_minus_stop / canon_us (tools/ra_torn_start.py). */
-#define T2_RA_P(NM, V) { NM ": REC 8 s", { { A_A3, 16 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 /* RA12 (09.12.2026 vecer): FX956 [M] zbrojeni v ISR nepomohlo (roztrzenych B 79 vs A 43). Za REC RD dobehne jen v ~10 % snimku (deadline
  * 12,7 ms ho zrusi v dolnim cernem pasu); po zrusenem RD (i bez RD) prijde dalsi Canon START o 150-500 us pozdeji (start SSLT ceka na
  * nedopsanou pyramidu) a pozdni START = ztrata zacatku dalsiho zachytu. Blok REC 8 s A / B / A / B = paka og5rz (A dnes: rezerva TTL konec
@@ -936,15 +932,12 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 /* RA13 (09.12.2026 noc): [M FX954-FX957, 16 klipu] roztrzene zachyty = 1:1 preskoky AW7 (Blanking DeadLine: VD prisel, kdyz obsluha
  * evfReadOutDone jeste bezela); i bez RD (FX954 B). Snimky 1-4 klipu rychle (nas START hak ~1,65 ms), od 5. pomale (2,0-2,4 ms).
  * Pasivne: A3X = cas kazdeho Canon listu po x1 STOP + bity ctx pri START haku => kde v okne Canon ztraci ~0,4 ms. Kroky jako RA12. */
-#define T2_RA_Z(NM, V) { NM ": REC 8 s", { { A_A3, 18 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 /* RA14 (10.12.2026): FX958 [M 20/20 klipu] presne 3 rychle snimky na zacatku REC, pak +0,5 ms; FX953 [M] ve stejnem klipu po konci relace
  * Canon cast okna 1,87-2,27 ms vs s relaci 2,2-2,8 => relace prodluzuje hlavne CANON cast (~0,5 ms), nase STOP zpracovani jen +130 us;
  * srovnani s FIRE FX907 je zkreslene (12 b, ~3 MiB/snimek, SD ~11 % zapisu vs 14 b 4,4 MiB, SD ~48 %). Blok REC 8 s R / N / R / N =
  * nahled z RAM (relace za REC) / nahled Canonu, vse ostatni stejne. Pasivne: osa A3X (20 polozek) + znacky nasich haku (a0 konec STOP,
  * a1 / a2 latch e2_hookA, a3 konec START haku) + zapis karet CF / SD pri STOP a pri START listu (w) => kde v okne relace pridava cas
  * a zda skok od 4. snimku klipu = 1. zapis karet. */
-#define T2_RA_W(NM, V) { NM ": volba nahledu + LV 7 s", { { A_CMO, CMO(5, V) }, { A_LVMEAS, 7 } } }, \
-    { NM ": REC 8 s", { { A_A3, 18 }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 7 s", { { A_CHECK, 0 }, { A_LVMEAS, 7 } } }
 /* RA15 (10.12.2026): FX959 [M, R / N v jednom behu] x1 STOP -> 452FA8 stoji relaci jen +40 us (Canon tam ceka na HW a nase zpozdeni
  * spolkne), 452FA8 -> START list +440..560 us KAZDY snimek: nase telo latch + START haku ~160 us, zbytek Canon kod pomalejsi, zatimco
  * tika HP poll e11 a bezi RD (START list = start RD + 142 us, korelace 0,99); SHREK[W] (priznaky SSLT) bez vlivu. Blok REC 8 s
@@ -969,8 +962,6 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * je za latch (a4 -> a5 +110 us, a5 -> START +160 us). Pasivni A3G (vsechny zapisy Canonu latch -> START list) W / N x3. */
 /* RA24 (10.12.2026): FX968 [M] A3G: kazdy zapis Canonu po C0F42000=1 stoji ve W o ~3 us vic nez v N (rovnomerne, Canon necekal).
  * W / G x3, G = + og9pf (engio hak za REC hned zpet mimo mapovane bloky a C0F42000). */
-#define T2_RA_PF(NM, PF) { NM ": paka og9pf + LV 8 s", { { A_A3, 32 + (PF) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 /* RA25 (10.12.2026): FX969 [M] og9pf START list -92 us, AW7 W 42 / G 5; zbyva latch hak (~26 zapisu MMIO ~56 us) + START hak.
  * G / L x3, L = + og10ls (latch hak zapisuje jen registry sady, ktere Canon prepsal nebo se zmenily). */
 /* RA27 (10.12.2026): FX971 [M] A3W: zapis < 1 us, ale ~2,3 us na zapis latch sady a ~10 us na par radku START haku = studena cache.
@@ -983,25 +974,6 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
  * Recon: produktova sada (a3off 1 = jen zaznam snimku), A3SUM + in v kazdem okne LV: 2x pred REC, po kazdem ze 3 REC 2x; nakonec a3off 0. */
 #define T2_RA_LW(NM) { NM ": LV 8 s (A3 vse)", { { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
 #define T2_RA_RC(NM) { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu", { { A_CHECK, 0 } } }
-#define T2_RA_DG(NM, D) { NM ": paka a3off + LV 8 s", { { A_A3, 40 + (D) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_LV(NM, V) { NM ": paka og11lv + LV 8 s", { { A_A3, 38 + (V) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
-#define T2_RA_LR(NM, LR) { NM ": paka og11lr + LV 8 s", { { A_A3, 36 + (LR) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_G(NM, P) { NM ": volba nahledu + LV 8 s", { { A_CMO, CMO(5, P) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_C4(NM, C4) { NM ": paka og8c4 + LV 8 s", { { A_A3, 30 + (C4) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_ZE(NM, ED) { NM ": paka og7ed + LV 8 s", { { A_A3, 28 + (ED) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_Y(NM, PF) { NM ": paka og2pfs + LV 8 s", { { A_A3, 22 + (PF) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_X(NM, RW) { NM ": paka og6rw + LV 8 s", { { A_A3, 26 + (RW) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_V(NM, P, RS, RV) { NM ": volba (nahled, paky) + LV 8 s", { { A_CMO, CMO(5, P) }, { A_A3, 20 + (RS) }, { A_A3, 24 + (RV) }, { A_LVMEAS, 8 } } }, \
-    { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_RA_Q(NM, V) { NM ": REC 8 s", { { A_A3, 20 + (V) }, { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu + LV 8 s", { { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 /* RA38 (11.12.2026): uklid 2.46 — sada okna STOP->START je v lvfix konstanta (F4b PACK32 v nasem START haku [M FX983]: ztrata 0,04 %),
  * lvtest uz zadne paky nenastavuje. Overuje produktovou sadu: rozjezd, L0 pred REC, 4 REC a po kazdem 2 okna LV, na konci nahled Canonu.
  * Kumulativni „OG14 SOUHRN … VERDIKT“ = ztrata zachytu v oknech LV (OG12S = Canon START list x ztrata). */
@@ -1296,7 +1268,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 1x1 REC (X5R: 14 sad Full, REC A X5HZ / B X5HF; jen s HDMI)", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB (HUF: OFF / ON, 1x3 12 / 10 / 8 / 14 b, 3.3K, 4K 2.71, ISO 6400, tma, 3x3 12 / 14 b, PLAY)", t2p_huf, (int)COUNT(t2p_huf) },
     { "Centre 8 b radky za REC (37AD0 = IN-A): 2.8K / 3.3K / 3K / 2.5K / UHD / 4K / 3K 1.60 + 3.5K, LCD radky + KONTROLA; ~8 min, krytka", t2p_c8, (int)COUNT(t2p_c8) },
-    { "RAM 2.46 (RA37: F4b PACK32 v nasem START haku, okna W / F po 4 REC, ~9 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
+    { "RAM 2.46 (RA38: produktova sada bez pak, 4 REC + okna LV, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
