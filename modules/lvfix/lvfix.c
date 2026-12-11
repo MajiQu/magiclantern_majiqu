@@ -9519,7 +9519,9 @@ int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite:
 int lvfix_raw_partial(void)
 {
     const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* running line id 1 of the 3x3 preset (39 fps) */
-    return (lvfix_on || r40 || hfr720()) ? 1 : 0;   /* F1 (FX825) */
+    const int r13 = &crop_preset_index && crop_preset_index == 1 && video_mode_resolution == 0;   /* 1x3 readout also without FIRE (1x3 Full from RAM, Canon
+                    * preview): the detection before REC varies (2147..8132 in the console), RAWI 2162 / 2368 / 2440 in 3 of ~50 clips, real black 2047 */
+    return (lvfix_on || r13 || r40 || hfr720()) ? 1 : 0;   /* F1 (FX825) */
 }
 /* GD1: is our HW preview running? (mlv_lite: no Framing, kill GD during REC, no Frozen LV). Reason bits: 1 FIRE 1x3,
  * 2 lvfix 1x1 set, 4 a1, 8 player, 16 Crop mood (incl. 3x3 / 3.5K Centre).
