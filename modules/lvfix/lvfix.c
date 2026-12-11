@@ -223,7 +223,9 @@ static volatile uint32_t og2_pv = 0;
  * saves the next ones). og2_slwab = number of such aborts (BOOTFIX OG2 STOP). */
 static volatile uint32_t og2_slw = 0, og2_slwab = 0;   /* og2_slw: 1 = also during REC (5.8K / 5.7K 1.53), 2 = outside REC only (5.7K 2.46 test, as the 1x3 live preview) */
 extern volatile int __attribute__((weak)) crop_ram13_lv;   /* crop_rec: 1x3 Preview Full = preview from RAM (og2 mode 3) instead of the live preview (Full LL), applied value */
-#define RAM13 (&crop_ram13_lv && crop_ram13_lv)
+/* 1x3 Full from RAM is LCD only: with an external output (lvfix_ext: set on connect outside REC, cleared only with LV stopped) the 1x3
+ * target is the live develop (Full LL, HDMI per Crop mood > HDMI preview) - as crop_rec selects on HDMI (cm_ram13_why 2), without a restart. */
+#define RAM13 (&crop_ram13_lv && crop_ram13_lv && !lvfix_ext)
 /* 5.7K 2.46 test (og2 mode 3, frame 2080 x 2400 in the 13.5 MB Canon default RAW buffer): IN-A rows 0..2*OG2_A3_YN-1 = RAW og2_r0 + 3j
  * (RAW -23..2422 = whole frame), the remaining 534 rows read RAW 2425..2958 contiguously (black tail) => last row OG2_A3_LAST, 10.8 MB. */
 #define OG2_A3_YN   408u
@@ -242,7 +244,7 @@ static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail3 filled RAW 2400..OG2
 static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
                                        * [4..7] readback of the 1st centred descriptor: +0x0C (xn/ya? as written), +0x10, +0x14, +0x24 (off2a) */
-static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (RAM13 && !lvfix_ext) ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }   /* 1x3 Full from RAM: LCD only */
+static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }   /* 1x3 Full from RAM (LCD only, RAM13) */
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
 /* === HDOG: preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 ===

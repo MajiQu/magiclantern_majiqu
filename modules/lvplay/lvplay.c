@@ -60,7 +60,6 @@ static int fire_cfg(void)   { return lf && lf->fire_cfg(); }   /* "1x3 LV fix" s
 static int fire_tgt13(void) { return lf && lf->tgt13(); }
 extern volatile int __attribute__((weak)) crop_ram13_lv;   /* crop_rec: the running 1x3 preview is Full from RAM (lvfix FIRE off => lv_mode_of LVM_NONE => the clip switches) */
 extern int __attribute__((weak)) crop_mood_ram13(void);   /* crop_rec: the selected 1x3 preview is Full from RAM (target of the next restart) */
-static int pl_ram13(void) { return &crop_ram13_lv && crop_ram13_lv; }
 static int fire_armed(void) { return lf && lf->armed(); }
 static void hw_st(uint32_t *arm, uint32_t *st, uint32_t *left, uint32_t *bounce_req)   /* HW path state (diagnostics, waiting) */
 {
@@ -302,6 +301,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite: [
 static CONFIG_INT("lvplay.hdmi", pl_hdmi, 1);   /* default ON: 1x3, 3x3 and the gallery play on HDMI (verified) */
 #define PH_HD() (hdmi_code >= 5)                                    /* BMP of HDMI 1080 (960x540): decides the coordinates, independent of the switch */
 static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* external output (lvfix) */
+static int pl_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !pl_ext(); }   /* 1x3 Full from RAM runs (LCD only: lvfix RAM13 - external output => live develop) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* player allowed on the external output: HDMI 1080 only, not AV */
 extern volatile int __attribute__((weak)) lvfix_hd7_on;   /* lvfix HD7: HDMI 1080 in Canon 720p HFR in the right aspect (0 Canon, 1 aspect, 2 + HP1 B on HDMI) */
 static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && &lvfix_hd7_on && lvfix_hd7_on >= 1; }   /* PL720 on HDMI 1080 only with the HD7 geometry (te2 (2,0)) */
