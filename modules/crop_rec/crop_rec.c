@@ -2542,7 +2542,8 @@ int crop_mood_hfr(int cfg);
 extern volatile uint32_t __attribute__((weak)) lvfix_c169;      /* lvfix: te2 + patch + window for 3x3 16:9 prepared (0 = native) */
 extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix supports it (LV fix ON, EEKO patch, no HDMI / AV / fallback active) */
 int crop_mood_c169(void);
-static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(crop_mood_c169() && lvfix_c169_ok); }   /* te2 + patch before the re-init (like 25x) */
+static int cm_ncrop_kind(void);   /* lvfix native LCD crop set the next LV init needs (defined with the 1x3 Preview) */
+static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(lvfix_c169_ok ? cm_ncrop_kind() : 0); }   /* te2 + patch of the set before the re-init (like 25x) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1_want, lvfix_hp1_te2;   /* lvfix HP1 (3x3 50 fps preview in Canon 720p): canvas rows wanted / te2 (2,4) prepared */
 static int cm_hp1_wait(void) { return &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want != lvfix_hp1_te2; }   /* te2 (2,4) + histogram window before the re-init (like C169) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hd7_want, lvfix_hd7_te2;   /* lvfix HD7 (HDMI 1080 in Canon 720p 3x3 HFR): te2 (2,0) wanted / prepared */
@@ -4265,7 +4266,7 @@ static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || c
 /* 1x3 Preview "Full" = preview from RAM (lvfix og2 mode 3: the RAW frame captured to RAM and developed whole, one frame later) instead of
  * "Full LL" = the live develop (lvfix FIRE: lower latency, ~97 % of the frame height in 2.46). Full is the default; where it cannot run,
  * Full LL runs and the Preview item says why. The choice is applied by an LV restart (cm_change_pending: cm_ram13() != crop_ram13_lv). */
-#define CM_RAM13_AR 0x01u   /* aspect ratios (bit = cm_ari()) with the preview from RAM: 2.46 */
+#define CM_RAM13_AR 0x71u   /* aspect ratios (bit = cm_ari()) with the preview from RAM: 2.46, 2.20, 2:1, UHD (the 2.46 read-out; lvfix crops the LCD to the recording) */
 extern int __attribute__((weak)) mlvl_bpp(void);   /* mlv_lite: container bits of the next REC */
 extern int __attribute__((weak)) lvplay_raw_hold(void);   /* lvplay: RAW video is off only for playback (switched on again after the return) */
 static struct config_var * cm_rawv_cv = 0;
@@ -4290,6 +4291,12 @@ static int cm_ram13(void) { return cm_ram13_cfg() && !cm_play_ovr; }
 int crop_mood_ram13(void) { return cm_ram13(); }   /* export (lvplay weak): the selected 1x3 preview is Full from RAM (the target of the next LV restart) */
 volatile int crop_ram13_lv = 0;   /* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
 volatile uint32_t crop_ram13_sw[2] = { 0 };   /* switches applied at an LV restart: [0] to Full from RAM, [1] to Full LL (lvtest) */
+static int cm_ncrop_kind(void)   /* as lvfix c169_kind: 1 = 3x3 16:9, 4..6 = applied 1x3 Full from RAM in 2.20 / 2:1 / UHD (LCD crop of the recording), 0 = none */
+{
+    if (crop_mood_c169()) return 1;
+    const int g = crop_ram13_lv ? cm_geo() : 0;
+    return g >= 4 ? g : 0;
+}
 /* Applies the 1x3 Preview at an LV restart (only there, or with LV off: a live switch changed the lvfix set without the re-init).
  * Returns the wait before the re-init in ms: Full (RAM) -> Full LL = the live develop prepares in live native LV like entering 1x3 from
  * another mode (1300 ms, as crop_x5_cm / crop_qm_set); 0 = the caller's wait (Full LL -> RAM: the live develop switches off like
@@ -4484,7 +4491,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         else if (pm >= 995 || cm_ari() == 6) MENU_SET_HELP("Full LL: live preview, lowest latency, whole frame.");
         else MENU_SET_HELP("Full LL: live preview, lowest latency, ~%d.%d%s", pm / 10, pm % 10, " % of the frame height.");   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
         const int why = cm_ui_prv ? 0 : cm_ram13_why();
-        if (why) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", why == 1 ? "Full from RAM: 2.46 only. Full LL runs."
+        if (why) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", why == 1 ? "Full from RAM: not in this ratio. Full LL runs."
                                                           : why == 2 ? "HDMI: Full LL runs (Full from RAM is LCD only)."
                                                           : why == 3 ? "Needs RAW video ON. Full LL runs."
                                                           : why == 4 ? "Uncompressed 12/10 bit: Full LL runs. Lossless keeps Full."
