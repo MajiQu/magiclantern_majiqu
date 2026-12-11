@@ -8062,6 +8062,17 @@ static void be_remove(void)
  * LCD unchanged. */
 static int bs_hd(void) { return hdmi_code >= 5 || ext_monitor_hdmi; }
 static void bs_fill(int c) { if (bs_hd()) bmp_fill(c, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(c, 0, 0, 720, 480); }
+static int bs_band_bad(void)   /* HDMI 1080: a cover's black OUTSIDE the 720x480 window (top / bottom bands, sides) is damaged; LCD 0.
+                               * The covers' own check points lie inside the window only => a redraw that cleared the bands left the
+                               * live image visible above and below the cover on HDMI. Points away from the cover text / icon. */
+{
+    if (!bs_hd()) return 0;
+    static const short px[8][2] = { { BMP_W_MINUS + 4, BMP_H_MINUS + 4 }, { 360, BMP_H_MINUS + 4 }, { BMP_W_PLUS - 5, BMP_H_MINUS + 4 },
+                                    { BMP_W_MINUS + 4, BMP_H_PLUS - 5 }, { 360, BMP_H_PLUS - 5 }, { BMP_W_PLUS - 5, BMP_H_PLUS - 5 },
+                                    { BMP_W_MINUS + 4, 240 }, { BMP_W_PLUS - 5, 240 } };
+    for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
+    return 0;
+}
 static void bs_draw(uint32_t now)
 {
     if (gui_menu_shown() || FATAL_UP) return;   /* the intro must not overdraw the fatal error message */
@@ -8239,7 +8250,7 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         if (!bmp_is_on()) { be_add(8); bmp_on(); }
         boot_screen_keep();   /* Canon overwrote the palette => cover black again (counter boot_screen_reiso) */
         int bad = 0, bcol = 0; for (int k = 0; k < 8; k++) { const int c = bmp_getpixel(px[k][0], px[k][1]); if (c != COLOR_BLACK) { if (!bad) bcol = c; bad |= 1 << k; } }   /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
-        if (!bad && bs_hd() && (bmp_getpixel(-100, 240) != COLOR_BLACK || bmp_getpixel(820, 240) != COLOR_BLACK)) bad = 1;   /* HDMI detected later / borders overwritten */
+        if (!bad && bs_band_bad()) bad = 1;   /* HDMI detected later / borders (also top / bottom bands) overwritten */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* plain black without text */
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (ia_cand && lv && !fx_pwr_ev) ia_on = 1; }   /* INTRO: phase 2 => redraw everything */
@@ -9868,7 +9879,9 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
             static const uint16_t px[6][2] = { { 100, 100 }, { 360, 240 }, { 620, 380 }, { 200, 300 }, { 520, 150 }, { 360, 420 } };
             int bad = r0_blk_on ? 0 : 1;
             for (int i = 0; i < 6 && !bad; i++) if (bmp_getpixel(px[i][0], px[i][1]) != COLOR_BLACK) bad = 1;
-            if (bad) { if (bs_hd()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, 32, BMP_TOTAL_WIDTH, 416); else bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++;   /* on HDMI the full width */ r0_blk_on = 1u; r0_blk_n++;
+            if (!bad && bs_band_bad()) bad = 1;
+            if (bad) { if (bs_hd()) bs_fill(COLOR_BLACK); else bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++;   /* LCD: y 32..448 (the 16:9 image; Canon's bars stay);
+                                     * HDMI: the image fills the whole height => the whole BMP (32..448 left the live image visible above and below) */ r0_blk_on = 1u; r0_blk_n++;
                 /* Once, with the cover, tell what the preview does during REC (plain black is not usable); text y 176..227 avoids the
                  * check points (y 150 / 240) */
                 const uint32_t fc = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER;
@@ -9876,7 +9889,7 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
                 bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : (r0_npcur == 3u || r0_npcur == 5u) ? "Preview Full or Centre: live view while recording" : "Preview Centre: live view while recording"); }
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
             const int take = (a1c_on && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* a1c in the same tick (a1_ticks: a1a_tick -> a1c_tick) keeps covering */
-            if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bmp_fill(COLOR_EMPTY, BMP_W_MINUS, 32, BMP_TOTAL_WIDTH, 416); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* on HDMI the full width */
+            if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bs_fill(COLOR_EMPTY); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* the area of the fill above */
             r0_blk_on = 0u;
         }
     }
@@ -10005,6 +10018,7 @@ static void a1c_tick(uint32_t now)
         if (bs_active || ky_st) return;   /* boot screen / transition cover (ky_st) cover themselves (the end of the cover goes straight to black) */
         static const short px[4][2] = { { 4, 4 }, { 715, 475 }, { 360, 240 }, { 100, 300 } };
         int bad = 0; for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
+        if (!bad && bs_band_bad()) bad = 1;   /* HDMI: bands outside the 720x480 window */
         if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) a1c_rd++; }   /* on HDMI the whole BMP (bs_fill) */   /* as bs_draw: hidden buffer, then at once */
         return;
     }

@@ -127,7 +127,7 @@ static int ky_bad(void)   /* flip (the other buffer without text is on screen) o
     if ((uint32_t)bmp_vram_real() != ky_real) return 1;
     static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
-    return 0;
+    return bs_band_bad();   /* HDMI: bands outside the 720x480 window */
 }
 static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle, 0 = dots only; directly into the displayed BMP */
 {

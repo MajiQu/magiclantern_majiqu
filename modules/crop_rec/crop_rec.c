@@ -5568,6 +5568,12 @@ static void cm_ov_task(void * unused)
             for (int x = 30; x < 720 && !bad; x += 132)      /* 30 .. 690 */
                 if (!(y == 170 || y == 310) || x < 200 || x > 520)   /* centre = text */
                     if (bmp_getpixel(x, y) != COLOR_BLACK) bad = 1;
+        if (!bad && cm_ov_hdmi()) {   /* HDMI: the bands outside the 720x480 window too (the fill covers the whole 960x540 BMP) */
+            static const short bp[8][2] = { { BMP_W_MINUS + 4, BMP_H_MINUS + 4 }, { 360, BMP_H_MINUS + 4 }, { BMP_W_PLUS - 5, BMP_H_MINUS + 4 },
+                                            { BMP_W_MINUS + 4, BMP_H_PLUS - 5 }, { 360, BMP_H_PLUS - 5 }, { BMP_W_PLUS - 5, BMP_H_PLUS - 5 },
+                                            { BMP_W_MINUS + 4, 240 }, { BMP_W_PLUS - 5, 240 } };
+            for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(bp[k][0], bp[k][1]) != COLOR_BLACK) bad = 1;
+        }
         if (bad || !drawn) cm_ov_draw(1);
         else if (((get_ms_clock() / 50) & 1) == 0) cm_ov_draw(0);   /* loading icon animation (125 ms step) */
         drawn = 1;
