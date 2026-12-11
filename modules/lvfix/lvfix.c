@@ -225,10 +225,11 @@ static volatile uint32_t og2_slw = 0, og2_slwab = 0;   /* og2_slw: 1 = also duri
 extern volatile int __attribute__((weak)) crop_ram13_lv;   /* crop_rec: 1x3 Preview Full = preview from RAM (og2 mode 3) instead of the live preview (Full LL), applied value */
 /* 1x3 Full from RAM is LCD only: with an external output (lvfix_ext: set on connect outside REC, cleared only with LV stopped) the 1x3
  * target is the live develop (Full LL, HDMI per Crop mood > HDMI preview) - as crop_rec selects on HDMI (cm_ram13_why 2), without a restart. */
-#define RAM13 (&crop_ram13_lv && crop_ram13_lv && !lvfix_ext && video_mode_fps == 24)   /* + Canon 1080p 23.976 only: in other movie modes
-                                                                                        * Crop mood runs native (crop_rec cm_fps_off) while the applied Preview
-                                                                                        * choice stays set => the cover waited for a preview from RAM that never
-                                                                                        * starts (720p: 9 s up to the cap) and c169_kind chose an LCD crop set */
+#define RAM13 (&crop_ram13_lv && crop_ram13_lv && !lvfix_ext)
+#define RAM13_RUN (RAM13 && video_mode_fps == 24)   /* RAM13 in Canon 1080p 23.976: in other movie modes Crop mood runs native (crop_rec
+                                                    * cm_fps_off) while the applied Preview choice stays set => the cover waited for
+                                                    * a preview from RAM that never starts (720p: 9 s up to the cap) and c169_kind
+                                                    * chose an LCD crop set. lvfix_tgt13 / og2_mode / og2_nogeo check the mode themselves. */
 /* 5.7K 2.46 test (og2 mode 3, frame 2080 x 2400 in the 13.5 MB Canon default RAW buffer): IN-A rows 0..2*OG2_A3_YN-1 = RAW og2_r0 + 3j
  * (RAW -23..2422 = whole frame), the remaining 534 rows read RAW 2425..2958 contiguously (black tail) => last row OG2_A3_LAST, 10.8 MB. */
 #define OG2_A3_YN   408u
@@ -6849,7 +6850,7 @@ static void c169_back(void)   /* the written fields of the owned set back to the
 static int c169_kind(void)   /* target set: 1 = Crop mood 3x3 16:9 (crop_rec), 4..6 = 1x3 Full from RAM 2.20 / 2:1 / UHD (centred RD shape only), 0 = native */
 {
     if (&crop_mood_c169 && crop_mood_c169()) return 1;
-    const int r = (RAM13 && !og2c_off) ? fx7_ratio() : 0;
+    const int r = (RAM13_RUN && !og2c_off) ? fx7_ratio() : 0;
     return (r >= 4 && r <= 6) ? r : 0;
 }
 static uint32_t nat_out(void)   /* LCD output height of a native set with a reduced image (C169 sets), 0 = full 720x480 */
