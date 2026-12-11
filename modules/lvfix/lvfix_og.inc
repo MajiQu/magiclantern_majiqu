@@ -145,7 +145,7 @@ static void og2_end(uint32_t now, uint32_t kill)   /* cleanup from the task afte
 static int og2_kryt(void)
 {
     if (og2_st == OG2_FAULT) return og2_req() ? 2 : 0;
-    if (!og2_req() || !(&crop_mood_og && crop_mood_og(1)) || !h3_raw()) return 0;
+    if (!og2_req() || !(RAM13 || (&crop_mood_og && crop_mood_og(1))) || !h3_raw()) return 0;   /* + 1x3 Full from RAM */
     return (og2_on && e3_done >= 1u) ? 2 : 1;
 }
 /* intro screen: 1 = hold (preview from RAM will run, OG2 has no 1st frame + 3 more yet), 0 = will not / done / FAULT. Read-only (rl_task). */

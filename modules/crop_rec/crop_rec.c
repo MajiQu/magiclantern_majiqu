@@ -4266,18 +4266,28 @@ static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || c
  * "Full LL" = the live develop (lvfix FIRE: lower latency, ~97 % of the frame height in 2.46). Full is the default; where it cannot run,
  * Full LL runs and the Preview item says why. The choice is applied by an LV restart (cm_change_pending: cm_ram13() != crop_ram13_lv). */
 #define CM_RAM13_AR 0x01u   /* aspect ratios (bit = cm_ari()) with the preview from RAM: 2.46 */
-extern int __attribute__((weak)) mlvl_lv_bpp(void);   /* mlv_lite: container bits of the next REC, 0 = RAW video OFF */
+extern int __attribute__((weak)) mlvl_bpp(void);   /* mlv_lite: container bits of the next REC */
+extern int __attribute__((weak)) lvplay_raw_hold(void);   /* lvplay: RAW video is off only for playback (switched on again after the return) */
+static struct config_var * cm_rawv_cv = 0;
+static int cm_rawv(void)   /* Movie > RAW video ON (mlv_lite persistent setting, as lvfix h3_raw); the player's temporary OFF counts as ON
+                            * (otherwise the return from the player would land in Full LL: RAW comes back only after the mode) */
+{
+    if (&lvplay_raw_hold && lvplay_raw_hold()) return 1;
+    if (!cm_rawv_cv) cm_rawv_cv = module_get_config_var("raw.video.enabled");
+    return cm_rawv_cv && cm_rawv_cv->value && *cm_rawv_cv->value;
+}
 static int cm_ram13_why(void)   /* 0 = Full from RAM can run; 1 aspect ratio, 2 HDMI (LCD only), 3 RAW video OFF, 4 uncompressed 12 / 10 bit
                                  * (REC changes the RAW pitch => decided before REC), 5 25p */
 {
     if (!((CM_RAM13_AR >> cm_ari()) & 1u)) return 1;
     if (&lvfix_ext && lvfix_ext) return 2;
-    const int b = &mlvl_lv_bpp ? mlvl_lv_bpp() : 0;
-    if (!b) return 3;
-    if (b != 14) return 4;
+    if (!cm_rawv()) return 3;
+    if (!&mlvl_bpp || mlvl_bpp() != 14) return 4;
     return crop_p25_req ? 5 : 0;
 }
-static int cm_ram13(void) { return cm_mode == 1 && !cm_ogc() && !cm_prv13 && !cm_play_ovr && !cm_ram13_why(); }
+static int cm_ram13_cfg(void) { return cm_mode == 1 && !cm_ogc() && !cm_prv13 && !cm_ram13_why(); }   /* by the user's choices (without the player override) */
+static int cm_ram13(void) { return cm_ram13_cfg() && !cm_play_ovr; }
+int crop_mood_ram13(void) { return cm_ram13(); }   /* export (lvplay weak): the selected 1x3 preview is Full from RAM (the target of the next LV restart) */
 volatile int crop_ram13_lv = 0;   /* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
 volatile uint32_t crop_ram13_sw[2] = { 0 };   /* switches applied at an LV restart: [0] to Full from RAM, [1] to Full LL (lvtest) */
 /* Applies the 1x3 Preview at an LV restart (only there, or with LV off: a live switch changed the lvfix set without the re-init).
@@ -5857,6 +5867,7 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
         if (!r && cm_mode == 3 && !cm_ogc()) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }   /* 1x1 -> 1x1 (another register set / recording crop = restart); 5.8K has no x5 set */
         if (!r) r = p25_code(cm_mode, op) != crop_p25;   /* back to 25p (the player runs 23.976) = restart */
         if (!r) r = cm_c169_lv >= 0 && cm_c169_cfg() != cm_c169_lv;   /* back from native 3:2 (gallery / 3:2 clip) to the 3x3 16:9 crop = restart */
+        if (!r) r = cm_ram13_cfg() != crop_ram13_lv;   /* back from the live develop of the player to 1x3 Full from RAM (or the other way) = restart */
         return r;
     }
     /* bit 0x400 (restore via Pause/Resume) is gone: the restore uses a zoom bounce */

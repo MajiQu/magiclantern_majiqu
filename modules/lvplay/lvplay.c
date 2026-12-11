@@ -58,6 +58,9 @@ static struct lvfix_play_state *ps = &pl_ps_dummy;
 static int fire_on(void)    { return lf && lf->fire_on(); }    /* lvfix active (1x3 FIRE path) */
 static int fire_cfg(void)   { return lf && lf->fire_cfg(); }   /* "1x3 LV fix" switch */
 static int fire_tgt13(void) { return lf && lf->tgt13(); }
+extern volatile int __attribute__((weak)) crop_ram13_lv;   /* crop_rec: the running 1x3 preview is Full from RAM (lvfix FIRE off => lv_mode_of LVM_NONE => the clip switches) */
+extern int __attribute__((weak)) crop_mood_ram13(void);   /* crop_rec: the selected 1x3 preview is Full from RAM (target of the next restart) */
+static int pl_ram13(void) { return &crop_ram13_lv && crop_ram13_lv; }
 static int fire_armed(void) { return lf && lf->armed(); }
 static void hw_st(uint32_t *arm, uint32_t *st, uint32_t *left, uint32_t *bounce_req)   /* HW path state (diagnostics, waiting) */
 {
@@ -2672,10 +2675,12 @@ static void pl_rest_boot(void)   /* rl_task: once after start in LV - restore RA
 }
 static int pl_raw_ok = 1;
 static uint32_t ph_rec_eat = 0;   /* REC/LV keys swallowed during the RAW exception */
+static volatile int pl_raw_off = 0;   /* RAW video switched off by pl_raw(0), until pl_raw(1) */
 static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 stops (not a fixed 4 s + 1 s); on => no waiting */
 {
-    if (!on) ph_hold(1);   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
+    if (!on) { ph_hold(1); pl_raw_off = 1; }   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
     int r = menu_set_value_from_script("Movie", "RAW video", on);
+    if (on) pl_raw_off = 0;
     if (on) { ph_hold(0); SP(105, r, (int)ph_rec_eat); return; }
     uint32_t t = (uint32_t)get_ms_clock(), quiet = 0;
     msleep(200);
@@ -2683,6 +2688,10 @@ static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 sto
     SP(106, r, quiet >= 15u ? "idle" : "RUNNING", (int)((uint32_t)get_ms_clock() - t));
     pl_raw_ok = quiet >= 15u;
 }
+/* export (crop_rec weak): RAW video is OFF only for playback and comes back after the return (session / mode return / carry to the next
+ * session); crop_rec counts it as ON (1x3 Full from RAM needs RAW video, the return restores the mode BEFORE RAW). Outside a session 0:
+ * a RAW video left OFF then counts as OFF (crop_rec => Full LL, a live preview instead of Canon's). */
+int lvplay_raw_hold(void) { return pl_raw_off && (pl_on || pl_xm_active || pl_xm_state || pl_raw_after || pl_raw_carry); }
 /* clean ML/DATA: .IDX/.THM of clips no longer on the CF card (deleted) */
 static int pl_cleanup_data(void)
 {
@@ -2830,7 +2839,7 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
     uint32_t tp = (uint32_t)get_ms_clock(); int hz = -1, r;
     int to13 = 0;
     const int f169 = w & 0x2000; w &= ~0x2000;   /* 3x3 with 16:9 crop - crop_rec cm_play_169 */
-    if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1;   /* 1) select */
+    if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1 && !(&crop_mood_ram13 && crop_mood_ram13());   /* 1) select; 1x3 Full from RAM = no FIRE (6804 stable, then the RAM frame) */
     pl_lg_hivt = 0;   /* timing mark: 1st hivt_ready during preparation (input for a readiness gate) */
     if (to13) while (((uint32_t)get_ms_clock() - tp < 1200u || (!lf->hivt_ready() && (uint32_t)get_ms_clock() - tp < 3000u)) && !pl_shut && !pl_pwr_ev) { if (!pl_lg_hivt && lf->hivt_ready()) pl_lg_hivt = ((uint32_t)get_ms_clock() - tp) | 1u; msleep(50); }
     *tprep = (uint32_t)get_ms_clock() - tp;
@@ -2946,7 +2955,7 @@ static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with
      * Switching away from OG is already available: the session (rl_task, pl_xm) takes the clip's target (1x3 / 3x3 / 1x1
      * preset; a 5.8K / 5.7K 1.53 clip => 3x3 + message) and at the end the crop_mood_play query returns cm_ogc (back to
      * 5.8K). So, as above, only take the key - no request or switch here (GUI hook, must not block). */
-    if (!pl7_720() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
+    if (!pl7_720() && !pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && ((&crop_mood_og && crop_mood_og(0)) || pl_ram13()) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }   /* + 1x3 Full from RAM (no FIRE either; the clip's target is a switch) */
     if (pl7_ok()) {   /* PL720: play inside the running 720p LV (PS7: after the switch 59.94 -> 50p); HDMI 1080 only with lvfix HD7 (the decoded frame takes the LV path develop -> canvas -> te2 (2,0)) */
         const char *w7 = (pl_ext() && !pl7_hdmi()) ? "HDMI: 720p player is LCD only" : !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                          gui_menu_shown() ? "menu open" : 0;   /* pl7_on() = a known 720p mode with its bit */
@@ -3957,10 +3966,11 @@ static uint32_t img_disp(void) { const uint32_t p = MEM(0x24758u + (pl_ext() ? 4
 static int img_mode_ok(void)
 {
     if (!lf || !lv || LV_PAUSED || !display_is_on() || gui_menu_shown()) return 0;
+    if (lv_dispsize == 1 && &kryt_og && kryt_og()) return kryt_og() == 2;   /* preview from RAM (5.8K / 5.7K 1.53 / 1x3 Full): its first frame; before the FIRE
+                                                                          * check (1x3 Full from RAM has the 1x3 readout without FIRE) */
     if (lf->fire_mode((uint32_t)shamem_read(0xC0F06804u))) return lf->healthy();   /* 1x3 FIRE */
     if (lv_dispsize == 5) return (&kryt_a1_tgt && !kryt_a1_tgt()) ? 1 : lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); Centre (a1 not targeted) -> LV running is enough (otherwise only the 3.5 s fallback revealed) */
-    if (&kryt_og && kryt_og() == 1) return 0;   /* 5.8K: wait for the first frame from RAM (revealing earlier showed pink noise for ~3.5 s, measured) */
-    return 1;
+    return 1;   /* (5.8K: the first frame from RAM above - revealing earlier showed pink noise for ~3.5 s, measured) */
 }
 static void img_tick(uint32_t now)
 {

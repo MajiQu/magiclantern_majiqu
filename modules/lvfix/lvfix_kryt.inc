@@ -148,7 +148,7 @@ static int ky_target(void)   /* target = applied Crop mood mode (lvfix_tgt13 / x
     if (w) return x5_full(w) ? KT_C11A : KT_C11N;
     if (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) return KT_C11N;   /* 1x1 with Centre preview: there is no x5 set (x5_act 0), measured: target C33 ... ds 5 ... ended by CAP after 4.3 s
                                      * (mode 1x1 crop_preset 3, x5 0) */
-    if (og2_kryt()) return KT_OG;   /* 5.8K with preview from RAM => lift only with the OG2 image */
+    if (og2_kryt()) return KT_OG;   /* 5.8K / 5.7K 1.53 / 1x3 Full with preview from RAM => lift only with the OG2 image */
     return KT_C33;
 }
 static int ky_mode_ok(int t, uint32_t r6)
@@ -161,7 +161,7 @@ static int ky_mode_ok(int t, uint32_t r6)
                                      * (new RAW buffer, zoom 1 -> 5) [M FX912 06.12. : ~1 s scrambled after the cover lifted at a1 3 frames] */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
-        case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2   /* first OG2 frame done (FAULT => do not block until the cap) */
+        case KT_OG:   return lv_dispsize == 1 && (RAM13 ? IS13V(r6) : !IS13V(r6)) && og2_kryt() == 2   /* readout of the target (1x3 Full from RAM: 1x3); first OG2 frame done (FAULT => do not block until the cap) */
                              && (!ky_photo || (og2_on && e3_done >= (og2_k == 2u ? 30u : 10u)));   /* photo return: ~2 s of a running OG2 session - after the
                              * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [M FX914 06.12.]; FAULT => photo cap 6 s */
         case KT_ZM:   return lv_dispsize == 5 || lv_dispsize == 10;
