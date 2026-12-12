@@ -953,14 +953,18 @@ static volatile uint32_t hl_barm = 0, hl_off = 0;
 #define HL_X1 18u
 #define HL_C4K 1904u        /* 4K Half 2027: RD start +RAW column 1088 (IN-A window 18..537 as 1637) => DEV <-> RAW 1182.. (recording centre -2 px) */
 static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : (w == 2027u) ? HL_C4K : HL_C; }   /* Half-lean RD start per set: X0 UHD +960 px, 3K +576 px (window 18 => RAW 1032 / 648 = recording centre; start = 0 mod 8) */
-/* R2K (13.12., recon, lever lvfix_r5_2k default 0 = product unchanged; only lvtest arms it for the T2 run): 2K 16:9 1:1 (set 1641) REC with
- * preview through R5 + ES2 (as 3.3K 16:9 Full). FX998 (without the lever) broke the clips: ch4 still running at 86 of 97 x5 STOPs during
+/* R2K (13.12.): 2K 16:9 1:1 (set 1641) REC with
+ * preview through R5 + ES2 (as 3.3K 16:9 Full), lever lvfix_r5_2k (default 1). FX998 broke the clips: ch4 still running at 86 of 97 x5 STOPs during
  * REC, RAWI black 7163 (image in the OB columns). [H] the a1 RAW geometry of 1641 (tap 0x12 + prepro area 3744 x 1733 + HIV 0x6C4 = a stream
  * 1 row shorter than the 1896 x 5992 buffer => ch4 never completes) stays during REC => ES2 never gets its completion ISR.
  * lvfix_r2k (per clip, x5 STOPs during REC in 1641 with R5): [0] STOPs [1] ch4 running [2] a1p_on [3] a1h_on [4] shadow 08184 native 0x563
  * [5] shadow tap 37014 == 0x12 [6] es2_n [7] es2_late [8] es2_busy [9] es2_ab_n [10] es_arm [11] es_busy [12] es2_act [13] r5_rm
- * [14] ch4 rows at the 1st STOP [15] clips. */
-volatile int __attribute__((used, section(".data"))) lvfix_r5_2k = 0;
+ * [14] ch4 rows at the 1st STOP [15] clips.
+ * [M FX1005 recon]: during REC the geometry is native (P 0, H 0, 08184 0x563 97/97, tap 0x12 0) and ES2 armed 86/97 => the [H] above is
+ * refuted; the only broken frame is the FIRST one (1st STOP ch4 1875 of 1896 rows): in PREPARING (r5_rm) ES2L stopped arming, v1_stop no
+ * longer aborts and ES2 waits for RECORDING => the late ML slurp armed it. => ES2L arms at the x5 STOP also in PREPARING (es2l_why);
+ * fixed black (lvfix_raw_partial: the LV buffer holds the a1 geometry at the REC start: FX998 RAWI 7163). */
+volatile int __attribute__((used, section(".data"))) lvfix_r5_2k = 1;   /* default 1 (FX1006): 2K 1:1 REC with preview */
 volatile uint32_t lvfix_r2k[16] = { 0 };
 #define R5_SET(w) ((w) == 1643u || ((w) == 1641u && lvfix_r5_2k) || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_X0H(w) && !hl_off) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* REC with preview: K5 1643, 3.5K Full REC 1803, K9 1649, X0 Full; X0 Half and 3.3K 16:9 Half only until fallback hl_off (then r0_rec_no) */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
 /* K5 LCD vertical (368 -> 404/405) variants: 0 = V code 9 (x2) + fraction, 1 = fraction only (magnification x2*vn/vdn),
@@ -3554,7 +3558,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * gate, 64 power switch, 128 no slurp size) [8] last x5a1_wt [9] STOPs with a failed condition. */
 volatile uint32_t lvfix_es2l[10] = { 0 };
 static volatile uint32_t es2l_dst = 0;
-static inline uint32_t es2l_why(void) { return (x5a1_on ? 0u : 1u) | (x5a1_wt == 1641u ? 0u : 2u) | ((RECORDING || r5_rm) ? 4u : 0u) | (ps.on ? 8u : 0u)
+static inline uint32_t es2l_why(void) { return (x5a1_on ? 0u : 1u) | (x5a1_wt == 1641u ? 0u : 2u) | (RECORDING ? 4u : 0u) | (ps.on ? 8u : 0u)   /* also in PREPARING (r5_rm): see R2K */
                                          | ((lv && !LV_PAUSED && lv_dispsize == 5) ? 0u : 16u) | (es_ok ? 0u : 32u) | (fx_pwr_ev ? 64u : 0u); }   /* 0 = ES2L may run */
 static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hook (common to all modes) stays small; sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
 {

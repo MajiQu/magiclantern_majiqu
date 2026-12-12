@@ -2132,7 +2132,6 @@ extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F427
 extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
 static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
 extern volatile uint32_t __attribute__((weak)) lvfix_bl1[8], lvfix_mc1[4];
-extern volatile int __attribute__((weak)) lvfix_r5_2k;   /* R2K (lvfix): 2K 1:1 REC s nahledem jen pro beh T2 (recon) */
 extern volatile uint32_t __attribute__((weak)) lvfix_r2k[16];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
 static uint32_t mn_tr = 0, mn_trfb = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2); zaloh v behu */
 static void mz2_obs(uint32_t now, int m)
@@ -3067,7 +3066,6 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } }   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)
 {
-    if (&lvfix_r5_2k) lvfix_r5_2k = 0;   /* R2K: 2K 1:1 REC s nahledem jen behem T2 */
     if (st == ST_OFF || st == ST_DONE) return;
     if (T) T->quit();
     if (RECORDING) schedule_movie_end();
@@ -3107,7 +3105,6 @@ static int32_t lad_pending(void)   /* T2v16: zaseky lvfix od startu testu bez vy
 }
 static void t0_final(uint32_t now)
 {
-    if (&lvfix_r5_2k) lvfix_r5_2k = 0;   /* R2K: 2K 1:1 REC s nahledem jen behem T2 */
     const int pend = lad_pending();
     tlog_fin = 1;   /* T2v21: verdikt smi do rezervy TLOG_FIN */
     if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, prepnuti vynechano (cekalo na REC) %d, kroku zkraceno po hz2_max %d: %d | OK prepnuti s neodpovidajicim CC: %d ===\n", hz2_n, hz2_frz, hz2_skip, (int)hz2_max, hz2_cut, hz2_ccmis);
@@ -5472,7 +5469,6 @@ static void t_start(int which)
         if (hd7_prog) { SC[2].st = t2p_v720h; SC[2].n = (int)COUNT(t2p_v720h); t2_rng = 0; } }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
     t2_prev = -1; t2_zpn = 0; t2_zpi = 0;   /* T2v19; ZBR1: pripravne kroky nastavi jen ZBS rozsah */
-    if (which == 2 && &lvfix_r5_2k) lvfix_r5_2k = 1;   /* R2K (recon): 2K 1:1 REC s nahledem jen behem T2; vypnuto v t0_final / t0_abort */
     t40_arm = -1; t40_prev_bad = 0; t40_lbl = "?"; step_pyr10 = 0; t40_n = t40_bad = t40_lag = t40_hv = t40_c4 = 0;   /* 40p souhrn */
     bd_user = -1; if (which == 2 && &crop_mood_bitget && &crop_mood_bitset) { bd_user = crop_mood_bitget(); if (bd_user != 0) crop_mood_bitset(0); }   /* T2v17: zaklad T2 vzdy 14 b (urcity stav), Bit depth usera se vrati */
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
