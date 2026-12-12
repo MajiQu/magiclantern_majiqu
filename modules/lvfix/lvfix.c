@@ -3547,7 +3547,7 @@ volatile uint32_t lvfix_es2l[10] = { 0 };
 static volatile uint32_t es2l_dst = 0;
 static inline uint32_t es2l_why(void) { return (x5a1_on ? 0u : 1u) | (x5a1_wt == 1641u ? 0u : 2u) | ((RECORDING || r5_rm) ? 4u : 0u) | (ps.on ? 8u : 0u)
                                          | ((lv && !LV_PAUSED && lv_dispsize == 5) ? 0u : 16u) | (es_ok ? 0u : 32u) | (fx_pwr_ev ? 64u : 0u); }   /* 0 = ES2L may run */
-static void es2l_stop_arm(void)   /* sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
+static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hook (common to all modes) stays small; sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
 {
     if (fx_pwr_ev) return;
     lvfix_es2l[0]++;
