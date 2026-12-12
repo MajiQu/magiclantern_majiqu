@@ -3598,7 +3598,7 @@ static CONFIG_INT("crop.cm_fr",     cm_fr,     3);   /* default Full */   /* 3.3
  * 2 Half (X0; 3.5K treats it as Full), 0 Centre (native x5 centre); invalid values -> 3 (cm_norm). */
 static CONFIG_INT("crop.cm_35p",    cm_35p,    3);   /* default Full */
 /* Preview 2K: 0 Full = set 1643 with 2K framing (x5rc in lvfix, preview also DURING REC),
- * 1 = 1:1 = set 1641 (every row, sharper; no preview during REC = black). The player always plays 2K clips via set 1643. */
+ * 1 = 1:1 = set 1641 (every row, sharper; preview also during REC, as 3.3K 16:9 Full). The player always plays 2K clips via set 1643. */
 static CONFIG_INT("crop.cm_2kp",    cm_2kp,    0);
 /* Legacy menu Movie -> Presets / Ratio / Bitdepth (key crop.legacy).
  * 0 = hidden (default): Crop mood OFF = native Canon and the hidden submenu switches of Presets are forced to 0
@@ -4512,7 +4512,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 1; entry->choices = cm_2kch; cm_pick2(entry, info, &cm_2kp);
         MENU_SET_VALUE("%s", cm_2kch[cm_2kp ? 1 : 0]);
         MENU_SET_ENABLED(1);
-        MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper). While recording: no preview (black)." : "Full: whole frame, every 5th row - preview stays on while recording.");
+        MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper) - preview stays on while recording." : "Full: whole frame, every 5th row - preview stays on while recording.");
         return;
     }
     if (cm_mode == 3 && cm_czf(CM_P11.x5w)) {   /* + UHD / 3K 1.60 */   /* 3.5K = Full / Centre (2 choices => toggle via cm_pick2, cm_35p) */
