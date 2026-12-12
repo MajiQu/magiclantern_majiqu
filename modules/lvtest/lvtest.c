@@ -2046,7 +2046,9 @@ static void hz2_dump(const char *tag)
  * Tmava scena (terminal, zhasly notebook) je tmava uz pred REC ⇒ nehodnoti se (FX695 kroky 345/357/1089 [M snimky]).
  * T2E1 (24.11.): F_RECDARK nastaveny pri STOP REC zrusi KONTROLA klipu, kdyz se velikosti RAW snimku v klipu (CF cast) lisi o >= RD_SPREAD_PM promile
  * = scena se za REC menila (video pred fotakem), ne cerny nahled. [M] stala scena max 58 promile (n 86, FX729), tma za REC u stale sceny max 16 (n 15);
- * falesne poplachy 95 (FX729 krok 63) a 107 (FX703 krok 12). Skutecna vada (analog. bity bez pushe) nemeni RAW v klipu ⇒ CHYBA zustava (FX705 krok 36: 4). */
+ * falesne poplachy 95 (FX729 krok 63) a 107 (FX703 krok 12). Skutecna vada (analog. bity bez pushe) nemeni RAW v klipu ⇒ CHYBA zustava (FX705 krok 36: 4).
+ * T2E3 (12.12.): CHYBA jen kdyz je svetly i jas tesne pred startem REC (T2E2, 250–500 ms pred RECORDING; nemereno = jako drive). FX996 All krok 328:
+ * stisk Y 48 → start Y 25 → za REC Y 10, push 4 EV proveden, RAW rozptyl 58 (scena ztmavla PRED startem a zustala tmava) ⇒ falesna CHYBA; jinak INFO. */
 #define LW_LIT 30u
 #define RD_SPREAD_PM 70u
 static uint32_t rec_pre_ys = 0, rec_push0 = 0, rec_dark = 0;
@@ -2117,8 +2119,29 @@ static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku o
 #define LW_MG 8u
 static uint32_t lw_rh[LW_NB][LW_GR], lw_rt[LW_GR], lw_tv[LW_NB];   /* LZ1: otisk radku mrizky na adrese, cas posledni zmeny radku, cas posledni navstevy adresy */
 static uint32_t lw_rmax = 0, lw_rmr = 0, lw_rmy = 0, lw_rv = 0, lw_rs = 0, lw_mg = 0, lw_mgn = 0, lw_mgmax = 0, lw_mgt = 0, lw_mgs = 0;
+/* MZ2 (12.12., recon, INFO): FX996 All kroky 376/378/379 (2K 16:9 1:1) = magenta jen na zacatku okna LV (1. hodnoceny vzorek, pak 5–12 vzorku, snimek M
+ * na konci okna cisty) a snimek L = TAZ scena jako M, jen zesilena (tma = barevny sum, svetla = magenta) ⇒ zisk / push na prvnich snimcich?
+ * Pasivne: magenta i v rozjezdu (dosud nehodnocena), cas posledniho magenta vzorku a stav registru (jen stin shamem, zadne MMIO) v 1. magenta vzorku
+ * a v 1. cistem po nem: push C0F42744 (crop_rec REC / lvplay), bity 0815C, odbocka RAW 37014, oblast prepro 37A70/37B8C/37AD0, HIV 08184, SHAD_GAIN 08030,
+ * SSLT zisk 42748; a1 lvfix bezi, push lvplay, pocet REC s pushem (crop_rec). */
+#define MZ2_N 10
+static const uint32_t mz2_reg[MZ2_N] = { 0xC0F42744u, 0xC0F0815Cu, 0xC0F37014u, 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u, 0xC0F08184u, 0xC0F08030u, 0xC0F42748u, 0xC0F38024u };
+static uint32_t mz2_t[2], mz2_r[2][MZ2_N], mz2_a1[2], mz2_pp[2], mz2_pn[2], lw_mgr = 0, lw_mgl = 0;   /* [0] 1. magenta vzorek, [1] 1. cisty po nem */
+extern int __attribute__((weak)) lvfix_a1_active(void);   /* lvfix: a1 / OG2 develop z RAM bezi */
+extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F42744, ktery prave chce (0 = zadny) */
+static void mz2_obs(uint32_t now, int m)
+{
+    const int k = m ? 0 : 1;
+    if (mz2_t[k] || (k == 1 && !mz2_t[0])) return;   /* cisty se bere jen po 1. magente */
+    mz2_t[k] = now | 1u;
+    for (int i = 0; i < MZ2_N; i++) mz2_r[k][i] = (uint32_t)shamem_read(mz2_reg[i]);
+    mz2_a1[k] = &lvfix_a1_active ? (uint32_t)lvfix_a1_active() : 0xFFFFFFFFu;
+    mz2_pp[k] = &lvplay_iso_push ? (uint32_t)lvplay_iso_push() : 0xFFFFFFFFu;
+    mz2_pn[k] = CT ? *CT->push_n : 0xFFFFFFFFu;
+}
 static void lw_reset(uint32_t now) { lw_ysum = 0; lw_yn = 0; for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0;
-    for (uint32_t r = 0; r < LW_GR; r++) { lw_rt[r] = now; } lw_rmax = lw_rmr = lw_rmy = lw_rv = lw_rs = lw_mg = lw_mgn = lw_mgmax = lw_mgt = lw_mgs = 0; }   /* LZ1 */
+    for (uint32_t r = 0; r < LW_GR; r++) { lw_rt[r] = now; } lw_rmax = lw_rmr = lw_rmy = lw_rv = lw_rs = lw_mg = lw_mgn = lw_mgmax = lw_mgt = lw_mgs = 0;   /* LZ1 */
+    mz2_t[0] = mz2_t[1] = 0; lw_mgr = lw_mgl = 0; }   /* MZ2 */
 static uint32_t lz_gap(void) { return ms_fps > 1000 ? 1500u * LW_NB * 1000u / (uint32_t)ms_fps : 0u; }   /* LZ1: 1,5 periody prepisu bufferu displeje (ms): 45p 133, 59.94 100 */
 /* PIPE1 (FX813, 30.11.): stav LV pipeline v okne LV po 100 ms — pasivne, jen cteni RAM (ROM 30.11.):
  *  SsDevelopStage = MEM(MEM(MEM(0x26408 + 4) + 8) + 0x1C): 0 init, 1 volno, 2 ceka na pamet (MEMNAVI), 3 cesta EEKO bezi, 4 zruseno (matice 0xFF8055BC);
@@ -2286,6 +2309,8 @@ static void lw_tick(uint32_t now, int eval)
         for (uint32_t r = 0; r < LW_GR; r++) if (lw_rh[k][r] != rh[r]) { lw_rh[k][r] = rh[r]; lw_rt[r] = now; }   /* LZ1 (a) */
     }
     lw_tv[k] = now;
+    if (mg >= LW_MG) { lw_mgl = now; if (!eval) lw_mgr++; }   /* MZ2: posledni magenta vzorek (i v rozjezdu) */
+    mz2_obs(now, mg >= LW_MG);   /* MZ2: registry v 1. magenta vzorku a v 1. cistem po nem */
     if (!eval) { if (ys >= LW_DARK * 384u && now - lw_tchg > lw_gmax) lw_gmax = now - lw_tchg; return; }   /* T2v17: rozjezd jen INFO (tma nehodnocena) */
     if (!lw_seen) { lw_seen = 1; lw_tchg = now; for (uint32_t r = 0; r < LW_GR; r++) lw_rt[r] = now; }   /* zacatek hodnoceni: stani pred nim (rozjezd LV) se nepocita */
     const uint32_t dt = lw_tl ? now - lw_tl : 0u; lw_tl = now; lw_evms += dt;
@@ -4759,6 +4784,14 @@ static void t0_tick(uint32_t now)
                 t0_log("   mozaika LCD (MZ1, snimek %s): magenta bloku %d, radku %d, sev %d promile (r %d), aktivni radku %d | vzorku LCD s magentou %d z %d (max bodu %d, 1. za %d ms) ⇒ %s\n",
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
                        mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
+            if (mz2_t[0]) {   /* MZ2 (recon, INFO): kdy a s jakymi registry */
+                t0_log("   MZ2 (INFO): magenta vzorku v rozjezdu %d, hodnocenych %d | 1. +%d ms, posledni +%d ms, cisty po ni +%d ms (-1 = nebyl) | okno od %d ms\n",
+                       (int)lw_mgr, (int)lw_mg, (int)(mz2_t[0] - ms_t0), (int)(lw_mgl - ms_t0), mz2_t[1] ? (int)(mz2_t[1] - ms_t0) : -1, (int)(MEAS_GRACE * 1000u));   /* 6 konverzi = 6 argumentu */
+                for (int k = 0; k < 2; k++) if (mz2_t[k])
+                    t0_log("   MZ2 %s: 42744 %x | 0815C %x | 37014 %x | 37A70 %x 37B8C %x 37AD0 %x | 08184 %x | 08030 %x | 42748 %x | 38024 %x | a1 %d | push lvplay %x, REC s pushem %d\n",
+                           k ? "cisty" : "magenta", (unsigned)mz2_r[k][0], (unsigned)mz2_r[k][1], (unsigned)mz2_r[k][2], (unsigned)mz2_r[k][3], (unsigned)mz2_r[k][4],
+                           (unsigned)mz2_r[k][5], (unsigned)mz2_r[k][6], (unsigned)mz2_r[k][7], (unsigned)mz2_r[k][8], (unsigned)mz2_r[k][9],
+                           (int)mz2_a1[k], (unsigned)mz2_pp[k], (int)mz2_pn[k]); }   /* 1 %s + 10 %x + %d + %x + %d = 14 konverzi = 14 argumentu */
             if (have && sc == 2 && (t2_run == T2P_RA || t2_run == T2P_RM) && t2_ram13()) { static mz_t zc; mz_calc(snap[2], &zc);   /* RA8: poloha obrazu (stred) na snimku M */
                 const int ko = t2_r13out(t2_r13k()), p0 = ko ? (480 - ko) / 4 : 46, p1 = ko ? p0 + ko / 2 - 1 : 192;   /* U7: vystup 720 x ko centrovany (snimek = LCD / 2); 2.46 = pas 46..192 [M] */
                 const int sok = zc.a0 >= p0 - 3 && zc.a0 <= p0 + 3 && zc.a1 >= p1 - 3 && zc.a1 <= p1 + 3;
@@ -4895,11 +4928,13 @@ static void t0_tick(uint32_t now)
         if (RECORDING) { rec_dt = 0; if (now - st_t > 20000u) { step_bad |= F_REC; t0_log("   REC se nezastavil do 20 s\n"); t0_abort("REC nejde zastavit", now); } return; }
         if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); sd_log("po REC");
             const uint32_t np = tev_d(tevR, LT_NOPRV), rf = lw_seen ? lw_max : 0u;   /* T2v16: nahled za REC — stal / cerno (REC bez nahledu z Crop mood = N/A) */
-            const int py = (int)(rec_pre_ys / 384u), rdk = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT;   /* PSH2 */
+            const int py = (int)(rec_pre_ys / 384u), e2y = rs_y1 ? (int)(rs_y1 / 384u) : -1,
+                      rdk0 = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT, rdk = rdk0 && (e2y < 0 || e2y >= (int)LW_LIT);   /* PSH2; T2E3: i tesne pred startem REC svetly */
             t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: REC s pushem %d ⇒ %s\n",
                    (int)rf, (int)lw_dark, (int)lw_evms, py, lw_yn ? (int)(lw_ysum / lw_yn) : -1, np ? " (REC bez nahledu — Crop mood)" : "",
                    CT ? CT->push_bits() : -1, CT ? (int)(*CT->push_n - rec_push0) : -1,
-                   np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
+                   np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)"
+                   : rdk0 ? "INFO: tma za REC, scena ztmavla uz pred startem REC (T2E2 < 30)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
             if (sc == 2 && (t2_run == T2P_V720 || t2_run == T2P_RA || t2_run == T2P_RM) && !np && lw_seen)   /* LZ1 / MZ1 za REC: jen INFO z existujicich 192 bodu (za REC zadny snimek — 172 kB cteni VRAM by soutezilo s EDMAC v casovani -3) */
                 t0_log("   nahled za REC zivost 720p (LZ1, INFO): navratu na buffer beze zmeny %d z %d | radek mrizky bez zmeny max %d ms (r %d) | vzorku s magentou %d z %d (max bodu %d)\n",
                        (int)lw_rs, (int)lw_rv, (int)lw_rmax, (int)lw_rmr, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax);   /* 7 konverzi = 7 argumentu */

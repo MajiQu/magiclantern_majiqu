@@ -7855,6 +7855,10 @@ static void fx8_step(uint32_t now)
         } else same = 0;
         return;
     }
+    /* The LAD-OFF bounce result is judged only while the patch is OFF. When the bounce brings the patch back ON (1x3 again), the LAD
+     * watch above takes over ch5; a pending result must not wait for the next switch-off: there it was judged minutes later in an
+     * unrelated player start as "no result" [M FX996 All: bounce at 7495 s, judged at 7813 s]. */
+    if (fx8_offt) { fx8_offt = 0u; same = 0; if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u)); }   /* nothing after the power switch */
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
     if (ml_shutdown_requested || (FX8_SRC && lv_dispsize != 1)) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }
