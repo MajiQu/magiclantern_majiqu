@@ -953,7 +953,7 @@ static volatile uint32_t hl_barm = 0, hl_off = 0;
 #define HL_X1 18u
 #define HL_C4K 1904u        /* 4K Half 2027: RD start +RAW column 1088 (IN-A window 18..537 as 1637) => DEV <-> RAW 1182.. (recording centre -2 px) */
 static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : (w == 2027u) ? HL_C4K : HL_C; }   /* Half-lean RD start per set: X0 UHD +960 px, 3K +576 px (window 18 => RAW 1032 / 648 = recording centre; start = 0 mod 8) */
-#define R5_SET(w) ((w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_X0H(w) && !hl_off) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* REC with preview: K5 1643, 3.5K Full REC 1803, K9 1649, X0 Full; X0 Half and 3.3K 16:9 Half only until fallback hl_off (then r0_rec_no) */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
+#define R5_SET(w) ((w) == 1643u || (w) == 1641u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_X0H(w) && !hl_off) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* REC with preview: K5 1643, 3.5K Full REC 1803, K9 1649, X0 Full; X0 Half and 3.3K 16:9 Half only until fallback hl_off (then r0_rec_no) */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
 /* K5 LCD vertical (368 -> 404/405) variants: 0 = V code 9 (x2) + fraction, 1 = fraction only (magnification x2*vn/vdn),
  * 2 = no V scaling 720x368, 3 = no code 9, V 1:1 (bypass 11308/11310/11314 = 0, as Half) for ALL 1643 rows. Code 9 froze the display (measured).
  * Downscaling is impossible everywhere: DEV crop rows = recording/5, LCD target = recording*720/width (3.3K 0.2206*recording) => always
@@ -3533,6 +3533,32 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
     V1_OUT((ab & 1u) << 27);
 }
+/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV reads the same full x5 readout as 3.3K 16:9 (1896 rows, blanking 4.42 ms). With a1 the
+ * ML slurp (Evf task) arms ch4 ~3.0-3.4 ms after the x5 STOP and the stream starts ~3.7 ms after it, so in some frames ch4 starts inside
+ * the stream: the frame lacks its first rows (odd shift = Bayer phase) => magenta / noisy frames in the 1:1 preview [M FX996 / FX997
+ * 9 / 9 LV windows; FX928 0 / 6 on the same scene: the slurp came ~90 us later in fx997, measured at the x5 STOP during REC].
+ * Same cure as ES2 during REC and the 2.46 preview from RAM: arm ch4 for the next frame right in the ch4 completion ISR (HW end of
+ * frame) to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp and the x5 STOP does not abort
+ * the waiting arming (v1_stop). Only set 1641 in LV (not REC / RAW REC mode / player); nothing after the power switch.
+ * lvfix_es2l: [0] ISR [1] armed [2] late (< 20 ms after the x5 STOP) [3] ch4 running [4] no target [5] x5 STOPs with our arming waiting. */
+volatile uint32_t lvfix_es2l[6];
+static volatile uint32_t es2l_dst = 0, es2l_tstop = 0, es2l_tarm = 0;
+static inline int es2l_on(void) { return x5a1_on && x5a1_wt == 1641u && !RECORDING && !r5_rm && !ps.on && lv && !LV_PAUSED && lv_dispsize == 5 && es_ok && !fx_pwr_ev; }
+static void es2l_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame (Connect/Set/StartEDmac = MMIO only, as ES2) */
+{
+    (void)ctx;
+    if (!es2l_on() || !es_w || !es_h) return;
+    const uint32_t now = (uint32_t)get_us_clock();
+    lvfix_es2l[0]++;
+    if (!es2l_tstop || (int32_t)(now - es2l_tstop) < 20000) { lvfix_es2l[2]++; return; }   /* completed only after this frame's STOP => shifted => ML slurp path */
+    if (MEM(0xC0F04400u) & 1u) { lvfix_es2l[3]++; return; }   /* never re-arm a running ch4 */
+    const uint32_t nd = es2l_dst;
+    if (!nd) { lvfix_es2l[4]++; return; }
+    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its CBR) */
+    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es2l_tarm = now | 1u; lvfix_es2l[1]++;   /* es_gate: ch4 = our target => the ML slurp skips */
+}
+static inline void es2l_reg_cbr(void) { if (es2l_on()) RegisterEDmacCompleteCBR(4, es2l_cbr, 0); }   /* ML overwrites it on each of its slurps */
 static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slurp in raw_lv_vsync (ML vsync task, after CBR_VSYNC) */
 {
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
@@ -3554,9 +3580,11 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     if (slr_skip) { slr_skip = 0; return; }   /* SLW720: ch4 still flowing in LV => leave it, skip this ML slurp */
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
     if (e40_act && RECORDING) lvfix_e40[12]++;   /* E40: normal ML slurp (first frames / fallback path) */
+    if (x5a1_on && !RECORDING) es2l_dst = rg[0];   /* ES2L: LV RAW buffer = target of the next arming in the ISR */
     es2_reg_cbr();
     e40_reg_cbr();
     a3_reg_cbr();
+    es2l_reg_cbr();
 }
 /* DBG TASKS - TASK SWITCH RECORDER:
  * an ML hook on the DryOS dispatcher (task_dispatch_hook, chained to the previous one) writes (us, name of the new task) into a
@@ -3993,8 +4021,11 @@ static void sw_stop_wait(uint32_t *b)
         if (a1s_end == 1u) { a1s_rb1 = (uint32_t)shamem_read(0xC0F383D4u); a1s_end = 2u; }   /* window shadow at the 1st STOP after a1 ends (crop_rec has already written it) */
         a1p_stop(x5a1_on && (TB_ON() || a0_s3) && e2_state == 2u && e3_left > 1u);   /* prepro area in a1 / restore; gate = an a1 frame runs and the next one will be a1 (before e2_rollback); also outside TB: P+H are on the RAW side, not the Shrek input */
         if (x5a1_on && !fx_pwr_ev) {   /* as in x1: end of the test frame (nothing after the power switch) */
-            
-            if (!RECORDING || !r5_keep || !es2_act) v1_stop();   /* ch4 per frame + V1 switch (abort only while a1_v1 and ch4 run) - before the HW path rollback */
+            const uint32_t tn = (uint32_t)get_us_clock();
+            const int own = !RECORDING && es2l_tarm && es_dst && tn - es2l_tarm < 30000u;   /* ES2L: ch4 = our arming of this frame (waits for the stream) */
+            if (!RECORDING) es2l_tstop = tn | 1u;
+            if (own) { v1_ts = tn; g1_v1n++; lvfix_es2l[5]++; }   /* ES2L: v1_stop would abort the waiting arming */
+            else if (!RECORDING || !r5_keep || !es2_act) v1_stop();   /* ch4 per frame + V1 switch (abort only while a1_v1 and ch4 run) - before the HW path rollback */
             else { v1_ts = (uint32_t)get_us_clock(); g1_v1n++; }   /* during REC only the STOP time (latch latency in e2_hookA); ch4 statistics at STOP are in R0 */
             if (e2_state == 2u) e2_rollback();
             else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
@@ -9780,7 +9811,6 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
     const int c33 = (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;   /* 3.3K Centre (not the crop_zm magnifier) (Preview Centre = native x5 centre, without a1 - as 3.5K Centre) */
-    if (r0_np && a == 1641u) { if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* 2K without preview */
     if (r0_np && X5_X0H(a) && hl_off) { if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* X0 Half after the hl_off safeguard = REC without preview (full UHD RD 3.2 MB ~5.3-5.8 ms during REC not verified) */
     if (a != 1635u && a != 1637u && !c35 && !c33 && !R5_SET(a)) return "1x1 REC: use Preview Full, Half or Centre";   /* allowed: sets 1635 / 1637, 3.5K / 3.3K Centre, R5 sets (Full REC) */
     if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)";
@@ -9789,7 +9819,7 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c model (measured: 2.39 25.2 / 3.5K 29.0 / 16:9 32.8 ms) */
-        const uint32_t shortr = (a == 1803u || rh <= 1400u || ((a == 1643u || a == 1637u) && crop_rec_ycut() > 0)) ? 1u : 0u;   /* HALF1: + Half */   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
+        const uint32_t shortr = a != 1641u /* 2K 1:1 = full readout 1896 rows, blanking 4.42 ms (as 3.3K 16:9) => ES2 */ && (a == 1803u || rh <= 1400u || ((a == 1643u || a == 1637u) && crop_rec_ycut() > 0)) ? 1u : 0u;   /* HALF1: + Half */   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
         const uint32_t rde = shortr ? 8400u : 9000u;   /* end of RD: with shortened readout <= 8.4 ms, full readout <= 8.9 ms (measured, 16:9) */
         if (!rw || !rh) return "1x1 REC: recording size unknown - reopen LiveView";
         const int es169 = es_ok;   /* ES2 arms ch4 in the ISR => 3.3K 16:9 (full readout, blanking 4.42 ms) with preview */
