@@ -2131,7 +2131,7 @@ extern int __attribute__((weak)) lvfix_a1_active(void);   /* lvfix: a1 / OG2 dev
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F42744, ktery prave chce (0 = zadny) */
 extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
 static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
-extern volatile uint32_t __attribute__((weak)) lvfix_bl1[6], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
+extern volatile uint32_t __attribute__((weak)) lvfix_bl1[8], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
 static uint32_t mn_tr = 0, mn_trfb = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2); zaloh v behu */
 static void mz2_obs(uint32_t now, int m)
 {
@@ -2956,12 +2956,13 @@ static void step_finish(int end_bad)
         if (dk[0]) t0_log("   K4 ZASAH: t %d | pre bit0 %d 0x34 %x stav %x ptr-adr %d | post bit0 %d 0x34 %x stav %x | bit0 0 za %d us\n", (int)lvfix_k4[5], (int)(lvfix_k4[6] & 1u),
                           (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
     if (&lvfix_bl1[0] && &lvfix_mc1[0]) {   /* BL1 / MC1 (12.12.): nekryte nesložene LV a zavirani ML menu za krok (INFO) */
-        static uint32_t b0[2], c0[4]; const uint32_t d0 = lvfix_bl1[0] - b0[0], d1 = lvfix_bl1[1] - b0[1]; uint32_t dc[4];
+        static uint32_t b0[2], c0[4], a0 = 0, g0 = 0; const uint32_t d0 = lvfix_bl1[0] - b0[0], d1 = lvfix_bl1[1] - b0[1], da = lvfix_bl1[6] - a0, dg = lvfix_bl1[7] - g0; uint32_t dc[4];
+        a0 = lvfix_bl1[6]; g0 = lvfix_bl1[7];
         for (int j = 0; j < 4; j++) { dc[j] = lvfix_mc1[j] - c0[j]; c0[j] = lvfix_mc1[j]; }
         b0[0] = lvfix_bl1[0]; b0[1] = lvfix_bl1[1];
-        if (d0 || dc[0])
-            t0_log("   BL1 nekryte nesložene LV v kroku: tiku %d (po 100 ms), epizod %d, posl. pricina %d (1 menu 2 LV 3 resume 4 zoom 5 rezim), max epizoda (od bootu) %d tiku | MC1 Trash v menu %d: pod cernou %d, bez potreby %d, zahozeno %d\n",
-                   (int)d0, (int)d1, (int)lvfix_bl1[3], (int)lvfix_bl1[2], (int)dc[0], (int)dc[1], (int)dc[2], (int)dc[3]);   /* 8 konverzi = 8 argumentu */
+        if (d0 || dc[0] || da)
+            t0_log("   BL1 nekryte nesložene LV v kroku: tiku %d (po 100 ms), epizod %d, posl. pricina %d (1 menu 2 LV 3 resume 4 zoom 5 rezim 6 konec ciziho krytu), max epizoda (od bootu) %d tiku | AUTO kryt %d | MC1 Trash v menu %d: pod cernou %d (z toho cil RAM %d), bez potreby %d, zahozeno %d\n",
+                   (int)d0, (int)d1, (int)lvfix_bl1[3], (int)lvfix_bl1[2], (int)da, (int)dc[0], (int)dc[1], (int)dg, (int)dc[2], (int)dc[3]);   /* 10 konverzi = 10 argumentu */
     }
     rx_slw_log();   /* FX821 RECON: SLW za krok (jen cast 3x3 720p HFR) */
     vsx_step_log();   /* VSX (FX872): za krok */

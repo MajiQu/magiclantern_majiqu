@@ -95,7 +95,8 @@ volatile uint32_t lvfix_mc1[4] = { 0 };
  * blink of raw LV. Counted per tick (10x/s) in movie mode outside REC; episode = consecutive ticks; cause = last transition edge before it
  * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
  * episode in ticks [3] cause of the last episode [4] episodes by cause bits (1 << cause) OR [5] tick number of the last episode start. */
-volatile uint32_t lvfix_bl1[6] = { 0 };
+#define BL_AUTO_MS 6000u   /* AUTO cover only this long after a transition edge (never in the middle of shooting) */
+volatile uint32_t lvfix_bl1[8] = { 0 };   /* + [6] AUTO covers started by BL1 [7] MC1 covers forced by the target OG */
 static int ky_zr_key(unsigned int k) { return ky_st && ky_ke == KE_ZRAM && k == MODULE_KEY_PRESS_ZOOMIN; }   /* ZR1: the magnifier passes under the zoom-return cover
                                      * (focus check again right away); the cover ends as soon as the zoom is on (kryt_tick) */
 
@@ -275,12 +276,16 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     const int e_zr = lvn && !pzn && ds_prev != 1 && dsn == 1; ds_prev = (lvn && !pzn) ? dsn : 1;
     static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
-    static uint32_t bl_cause = 0, bl_r6 = 0, bl_run = 0, bl_tick = 0;   /* BL1 */
-    {   const uint32_t r6n = (uint32_t)shamem_read(0xC0F06804u);
-        if (e_mn) bl_cause = 1; else if (e_lv) bl_cause = 2; else if (e_pz) bl_cause = 3; else if (e_zr) bl_cause = 4; else if (bl_r6 && r6n != bl_r6) bl_cause = 5;
-        bl_r6 = r6n; bl_tick++;
-        const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !ky_foreign() && !lvfix_a1cover && !lb_ph && !zc_pend;
-        if (vis && !ky_mode_ok(ky_target(), r6n)) {   /* raw LV on screen */
+    static uint32_t bl_cause = 0, bl_r6 = 0, bl_run = 0, bl_tick = 0, bl_t = 0; static int bl_fg = 0;   /* BL1 */
+    int bl_auto = 0;   /* AUTO: raw LV within BL_AUTO_MS after a transition => cover now */
+    {   const uint32_t r6n = (uint32_t)shamem_read(0xC0F06804u); const int fg = ky_foreign() ? 1 : 0;
+        const uint32_t c = e_mn ? 1u : e_lv ? 2u : e_pz ? 3u : e_zr ? 4u : (bl_r6 && r6n != bl_r6) ? 5u : (bl_fg && !fg) ? 6u : 0u;   /* 6 = another cover ended (Applying / player / intro) */
+        if (c) { bl_cause = c; bl_t = now | 1u; }
+        bl_r6 = r6n; bl_fg = fg; bl_tick++;
+        const int t = ky_target(), dsok = (t == KT_C11A || t == KT_C11N) ? lv_dispsize == 5 : (t == KT_ZM) ? 0 : lv_dispsize == 1;   /* the user's zoom (magnifier, focus) is not a blink */
+        const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !fg && !lvfix_a1cover && !lb_ph && !zc_pend && dsok;
+        if (vis && !ky_mode_ok(t, r6n)) {   /* raw LV on screen */
+            bl_auto = bl_t && (int32_t)(now - bl_t) < (int32_t)BL_AUTO_MS;
             lvfix_bl1[0]++;
             if (!bl_run) { lvfix_bl1[1]++; lvfix_bl1[3] = bl_cause; lvfix_bl1[4] |= 1u << bl_cause; lvfix_bl1[5] = bl_tick; }
             if (++bl_run > lvfix_bl1[2]) lvfix_bl1[2] = bl_run;
@@ -289,7 +294,10 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     if (mc_pend) {   /* MC1: Trash in the ML menu (key hook flag); the key was swallowed => the menu is closed here in every case */
         mc_pend = 0;
         if (!gui_menu_shown()) lvfix_mc1[3]++;
-        else if (lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !ky_st && !ky_foreign() && !bs_hd() && !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u))) {
+        else if (lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !ky_st && !ky_foreign() && !bs_hd()
+                 && (ky_target() == KT_OG || !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u)))) {   /* preview from RAM: it restarts after the menu in any case
+                                     * (FX999 T2: composed at the close, then 1.9 s of raw LV) => always covered */
+            if (ky_target() == KT_OG) lvfix_bl1[7]++;
             ky_mc = 1; ky_begin(KE_MENU, now); lvfix_mc1[1]++;   /* palette isolated over the menu (ky_keep with ky_mc) => black */
             gui_stop_menu();
         } else { gui_stop_menu(); lvfix_mc1[2]++; }
@@ -307,7 +315,9 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         else if (e_pz) ky_begin(KE_RESUME, now);
         else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* after the menu in 5.8K Canon's pink noise showed for ~2 s until OG2 started again (measured): under the menu OG2 stands still
                                      * => cover until the first RAM frame (target OG, cap 9 s); FAULT / no preview => nothing */
-        else if (e_zr && og2_kryt() == 1) ky_begin(KE_ZRAM, now);   /* ZR1: the zoom stopped the preview from RAM; until it started again (>= 1.5 s of calm + 1st frame)
+        else if (e_zr && og2_kryt() == 1) ky_begin(KE_ZRAM, now);
+        else if (bl_auto) { ky_begin(KE_LV, now); lvfix_bl1[6]++; }   /* AUTO (BL1): raw LV after a transition that no entry covered (mode change after Applying,
+                                     * menu close via half-shutter, ...) => cover until the image is composed (cap as LV) */   /* ZR1: the zoom stopped the preview from RAM; until it started again (>= 1.5 s of calm + 1st frame)
                                      * Canon's native squeezed 1x3 image showed => cover until the first RAM frame (target OG, cap 9 s); Full LL / no RAM => nothing */
         return;
     }
