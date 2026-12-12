@@ -2131,8 +2131,7 @@ extern int __attribute__((weak)) lvfix_a1_active(void);   /* lvfix: a1 / OG2 dev
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F42744, ktery prave chce (0 = zadny) */
 extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
 static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
-extern volatile uint32_t __attribute__((weak)) lvfix_bl1[8], lvfix_mc1[4];
-extern volatile uint32_t __attribute__((weak)) lvfix_r2k[16];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
+extern volatile uint32_t __attribute__((weak)) lvfix_bl1[8], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
 static uint32_t mn_tr = 0, mn_trfb = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2); zaloh v behu */
 static void mz2_obs(uint32_t now, int m)
 {
@@ -3351,11 +3350,6 @@ static void rf_post(uint32_t now)
         const volatile uint32_t *e = lvfix_e40;
         t0_log("   REC+ E40 klipu: konst %d, klip E40 %d | ISR %d, zbrojeno %d, pozde %d, bez vsync %d, ch4 bezi %d, nd0 %d | x1 STOP %d: s nasim zbrojenim %d (ch4 stal %d), bez neho s ch4 %d | slurp ML preskocen %d, normalne %d | F-E odmitnuto %d\n",
                (int)e[0], (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (int)e[7], (int)e[8], (int)e[9], (int)e[10], (int)e[15], (int)e[11], (int)e[12], (int)e[16]); }
-    if (&lvfix_r2k[0] && lvfix_r2k[0]) {   /* R2K (13.12., recon): 2K 1:1 REC s nahledem — geometrie a zbrojeni ch4 pri x5 STOP za REC */
-        const volatile uint32_t *e = lvfix_r2k;
-        t0_log("   R2K (2K 1:1 REC s nahledem, recon): x5 STOP %d, ch4 bezi %d | a1 P %d H %d, 08184 nativ %d, tap 0x12 %d | ES2 zbrojeno %d pozde %d busy %d abort %d | ES zbrojeno %d busy %d | es2_act %d r5_rm %d | 1. STOP ch4 radky %d (klip %d)\n",
-               (int)e[0], (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (int)e[7], (int)e[8], (int)e[9], (int)e[10], (int)e[11], (int)e[12], (int)e[13], (int)e[14], (int)e[15]);   /* 16 konverzi = 16 argumentu */
-    }
     if (&lvfix_k4r[0]) {   /* K4R (FX719): citace klipu (STOP (i), slurp (ii), zasahy) + provokace celkem */
         const volatile uint32_t *e = lvfix_k4r;
         t0_log("   REC+ K4R klipu: paka %d | STOP s (i) %d, slurp s (ii) %d, zasahu %d ok %d fail %d, max %d us, zahozeno %d, pre-stav %x, pri sn %d, znovu do 8 sn %d, rozpocet %d | provokace celkem drzeno %d vyprselo %d, klipu s (i) %d\n",
