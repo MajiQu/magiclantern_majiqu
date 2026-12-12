@@ -4799,7 +4799,7 @@ static void t0_tick(uint32_t now)
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
                        mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
             if (&lvfix_es2l[0] && lvfix_es2l[1] != es2l0[1])   /* ES2L (pravidlo 14): zbrojeni ch4 v ISR v tomto okne */
-                t0_log("   ES2L (2K 1:1, ch4 pri x5 STOP) v okne: STOP %d, zbrojeno %d, ch4 bezel po v1 (abort) %d, bezel i po abortu %d, bez cile %d, - %d | - %d, STOP bez podminek %d, duvody OR %x, x5a1_wt %d\n",
+                t0_log("   ES2L (2K 1:1, ch4 pri x5 STOP) v okne: STOP %d, zbrojeno %d, ch4 bezel po v1 (abort) %d, bezel i po abortu %d, bez cile %d | ML slurp preskocen %d, nase zbrojeni nevyuzito %d, STOP bez podminek %d, duvody OR %x, x5a1_wt %d\n",
                        (int)(lvfix_es2l[0] - es2l0[0]), (int)(lvfix_es2l[1] - es2l0[1]), (int)(lvfix_es2l[2] - es2l0[2]), (int)(lvfix_es2l[3] - es2l0[3]),
                        (int)(lvfix_es2l[4] - es2l0[4]), (int)(lvfix_es2l[5] - es2l0[5]), (int)(lvfix_es2l[6] - es2l0[6]), (int)(lvfix_es2l[9] - es2l0[9]),
                        (unsigned)lvfix_es2l[7], (int)lvfix_es2l[8]);   /* 10 konverzi = 10 argumentu */

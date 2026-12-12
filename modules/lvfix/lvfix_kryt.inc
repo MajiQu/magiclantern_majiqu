@@ -285,7 +285,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         if (c) { bl_cause = c; bl_t = now | 1u; }
         bl_r6 = r6n; bl_fg = fg; bl_tick++;
         const int t = ky_target(), dsok = (t == KT_C11A || t == KT_C11N) ? lv_dispsize == 5 : (t == KT_ZM) ? 0 : lv_dispsize == 1;   /* the user's zoom (magnifier, focus) is not a blink */
-        const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !fg && !lvfix_a1cover && !lb_ph && !zc_pend && dsok;
+        const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !fg && !lvfix_a1cover && !lb_ph && !zc_pend && dsok && !r0_blk_on;   /* r0: black "No preview while recording" (PREPARING..STOPPED) covers */
         if (vis && !ky_mode_ok(t, r6n)) {   /* raw LV on screen */
             bl_auto = bl_t && (int32_t)(now - bl_t) < (int32_t)BL_AUTO_MS;
             lvfix_bl1[0]++;
