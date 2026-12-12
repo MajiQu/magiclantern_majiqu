@@ -91,7 +91,7 @@ static int kl_unpress(unsigned int k)
  * lvfix_mc1: [0] requests [1] closes under the cover [2] closes without need (image composed) [3] dropped (menu already closed / REC / LV). */
 static volatile uint32_t mc_pend = 0, ky_mc = 0;
 volatile uint32_t lvfix_mc1[4] = { 0 };
-/* BL1 (12.12., passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = what the user sees as a
+/* BL1 (12.12., passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = seen as a
  * blink of raw LV. Counted per tick (10x/s) in movie mode outside REC; episode = consecutive ticks; cause = last transition edge before it
  * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
  * episode in ticks [3] cause of the last episode [4] episodes by cause bits (1 << cause) OR [5] tick number of the last episode start. */
@@ -317,10 +317,10 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         else if (e_pz) ky_begin(KE_RESUME, now);
         else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* after the menu in 5.8K Canon's pink noise showed for ~2 s until OG2 started again (measured): under the menu OG2 stands still
                                      * => cover until the first RAM frame (target OG, cap 9 s); FAULT / no preview => nothing */
-        else if (e_zr && og2_kryt() == 1) ky_begin(KE_ZRAM, now);
-        else if (bl_auto) { ky_begin(KE_LV, now); lvfix_bl1[6]++; }   /* AUTO (BL1): raw LV after a transition that no entry covered (mode change after Applying,
-                                     * menu close via half-shutter, ...) => cover until the image is composed (cap as LV) */   /* ZR1: the zoom stopped the preview from RAM; until it started again (>= 1.5 s of calm + 1st frame)
+        else if (e_zr && og2_kryt() == 1) ky_begin(KE_ZRAM, now);   /* ZR1: the zoom stopped the preview from RAM; until it started again (>= 1.5 s of calm + 1st frame)
                                      * Canon's native squeezed 1x3 image showed => cover until the first RAM frame (target OG, cap 9 s); Full LL / no RAM => nothing */
+        else if (bl_auto) { ky_begin(KE_LV, now); lvfix_bl1[6]++; }   /* AUTO (BL1): raw LV after a transition that no entry covered (mode change after Applying,
+                                     * menu close via half-shutter, ...) => cover until the image is composed (cap as LV) */
         return;
     }
     /* episode running */

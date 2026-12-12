@@ -2129,10 +2129,10 @@ static const uint32_t mz2_reg[MZ2_N] = { 0xC0F42744u, 0xC0F0815Cu, 0xC0F37014u, 
 static uint32_t mz2_t[2], mz2_r[2][MZ2_N], mz2_a1[2], mz2_pp[2], mz2_pn[2], lw_mgr = 0, lw_mgl = 0;   /* [0] 1. magenta vzorek, [1] 1. cisty po nem */
 extern int __attribute__((weak)) lvfix_a1_active(void);   /* lvfix: a1 / OG2 develop z RAM bezi */
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F42744, ktery prave chce (0 = zadny) */
-extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
+extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 pri x5 STOP: [0] STOP [1] zbrojeno [2] abort [3] bezel i po abortu [4] bez cile [5] ML slurp preskocen [6] nevyuzito [7] duvody OR [8] x5a1_wt [9] STOP bez podminek */
 static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
 extern volatile uint32_t __attribute__((weak)) lvfix_bl1[8], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
-static uint32_t mn_tr = 0, mn_trfb = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2); zaloh v behu */
+static uint32_t mn_tr = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2) */
 static void mz2_obs(uint32_t now, int m)
 {
     const int k = m ? 0 : 1;
@@ -4798,7 +4798,7 @@ static void t0_tick(uint32_t now)
                 t0_log("   mozaika LCD (MZ1, snimek %s): magenta bloku %d, radku %d, sev %d promile (r %d), aktivni radku %d | vzorku LCD s magentou %d z %d (max bodu %d, 1. za %d ms) ⇒ %s\n",
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
                        mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
-            if (&lvfix_es2l[0] && lvfix_es2l[1] != es2l0[1])   /* ES2L (pravidlo 14): zbrojeni ch4 v ISR v tomto okne */
+            if (&lvfix_es2l[0] && lvfix_es2l[1] != es2l0[1])   /* ES2L (dukaz ucinku): zbrojeni ch4 pri x5 STOP v tomto okne */
                 t0_log("   ES2L (2K 1:1, ch4 pri x5 STOP) v okne: STOP %d, zbrojeno %d, ch4 bezel po v1 (abort) %d, bezel i po abortu %d, bez cile %d | ML slurp preskocen %d, nase zbrojeni nevyuzito %d, STOP bez podminek %d, duvody OR %x, x5a1_wt %d\n",
                        (int)(lvfix_es2l[0] - es2l0[0]), (int)(lvfix_es2l[1] - es2l0[1]), (int)(lvfix_es2l[2] - es2l0[2]), (int)(lvfix_es2l[3] - es2l0[3]),
                        (int)(lvfix_es2l[4] - es2l0[4]), (int)(lvfix_es2l[5] - es2l0[5]), (int)(lvfix_es2l[6] - es2l0[6]), (int)(lvfix_es2l[9] - es2l0[9]),
@@ -4939,7 +4939,7 @@ static void t0_tick(uint32_t now)
         if (pm_ph) pm_tick(now);   /* CMPEND1: A_PSM */
         if (now - st_t >= 2500u && gui_menu_shown()) {   /* MC1: zavrit jako user (Trash pres modulovy hak lvfix), zaloha gui_stop_menu po 1 s */
             if (!mn_tr) { mn_tr = 1; module_send_keypress(MODULE_KEY_TRASH); }
-            else if (mn_tr == 1 && now - st_t >= 3500u) { mn_tr = 2; mn_trfb++; gui_stop_menu(); } }
+            else if (mn_tr == 1 && now - st_t >= 3500u) { mn_tr = 2; gui_stop_menu(); } }
         if (now - st_t < 4500u) return;
         if (gui_menu_shown()) { step_bad |= F_MENU; t0_log("   ML menu se nezavrelo\n"); gui_stop_menu(); }
         else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x) | zavreno %s\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u), mn_tr == 2 ? "ZALOHOU gui_stop_menu (Trash nezavrel)" : mn_tr == 1 ? "klavesou Trash" : "bez Trash (menu zavrel jiny / neotevrelo se)");

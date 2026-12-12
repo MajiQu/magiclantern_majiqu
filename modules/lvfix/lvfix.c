@@ -3546,7 +3546,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * registrations, 0 ISR) => as the 2.46 preview from RAM (a3_arm): arm ch4 for the next frame at the x5 STOP itself, after the abort,
  * to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp (SLW does not touch it). Set 1641 only, LV only.
  * lvfix_es2l: [0] x5 STOPs [1] armed [2] ch4 still running after v1_stop => aborted here [3] still running after the abort (skipped)
- * [4] no target / target is no longer the ML LV RAW buffer [5] ML slurp skipped (our arming waits) [6] our arming not used (lost / other target) [7] OR of failed conditions (1 a1 off, 2 other set, 4 REC / RAW REC mode, 8 player, 16 LV / zoom, 32 no slurp
+ * [4] no target / target is no longer the ML LV RAW buffer [5] ML slurp skipped (our arming waits) [6] our arming not used (lost / other target) [7] OR of failed conditions (1 a1 off, 2 other set, 4 REC, 8 player, 16 LV / zoom, 32 no slurp
  * gate, 64 power switch, 128 no slurp size) [8] last x5a1_wt [9] STOPs with a failed condition. */
 volatile uint32_t lvfix_es2l[10] = { 0 };
 static volatile uint32_t es2l_dst = 0;
@@ -3583,8 +3583,7 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && d == a) { es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++;   /* ES2L: ML slurp skipped (our arming) */
-            if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm */
+        if (run && d == a) { es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
         if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[6]++;   /* ES2L: our arming not used (lost / other target) */
         if (!run) es_lost++;   /* arming was cancelled by someone else (or already finished) => normal slurp */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
