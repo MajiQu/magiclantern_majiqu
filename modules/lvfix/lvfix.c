@@ -3533,35 +3533,37 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
     V1_OUT((ab & 1u) << 27);
 }
-/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV reads the same full x5 readout as 3.3K 16:9 (1896 rows, blanking 4.42 ms). With a1 the
- * ML slurp (Evf task) arms ch4 ~3.0-3.4 ms after the x5 STOP and the stream starts ~3.7 ms after it, so in some frames ch4 starts inside
- * the stream: the frame lacks its first rows (odd shift = Bayer phase) => magenta / noisy frames in the 1:1 preview [M FX996 / FX997
- * 9 / 9 LV windows; FX928 0 / 6 on the same scene: the slurp came ~90 us later in fx997, measured at the x5 STOP during REC].
- * Same cure as ES2 during REC and the 2.46 preview from RAM: arm ch4 for the next frame right in the ch4 completion ISR (HW end of
- * frame) to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp and the x5 STOP does not abort
- * the waiting arming (v1_stop). Only set 1641 in LV (not REC / RAW REC mode / player); nothing after the power switch.
- * lvfix_es2l: [0] ISR [1] armed [2] late (< 20 ms after the x5 STOP) [3] ch4 running [4] no target [5] x5 STOPs with our arming waiting. */
-volatile uint32_t lvfix_es2l[10] = { 0 };   /* + [6] CBR registrations [7] OR of failed es2l_on conditions [8] last x5a1_wt [9] es2l_on false in the ISR */
-static volatile uint32_t es2l_dst = 0, es2l_tstop = 0, es2l_tarm = 0;
+/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV reads the full x5 readout (1896 rows, blanking 4.42 ms). The ML slurp (Evf task, measured
+ * ~3.0-3.4 ms after the x5 STOP with a1; the stream starts ~3.7 ms after it) armed ch4 inside the stream in some frames: the capture lost
+ * its first rows (odd shift = Bayer phase) => magenta / noisy frames. [M CZ5 ch4 at the x5 STOP: fx928 always 11354496 B = the same
+ * 1 row short in 16/16 frames (aligned), fx997 / fx1000 11184000..11354496 B = 0..27 rows lost; MZ1 0/6 vs 6/6 windows on the same scene.]
+ * In a1 ch4 never completes (it stays 1 row short and v1_stop aborts it at every STOP) => no completion ISR (FX1000: 195 CBR
+ * registrations, 0 ISR) => as the 2.46 preview from RAM (a3_arm): arm ch4 for the next frame at the x5 STOP itself, after the abort,
+ * to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp (SLW does not touch it). Set 1641 only, LV only.
+ * lvfix_es2l: [0] x5 STOPs [1] armed [2] ch4 still running after v1_stop => aborted here [3] still running after the abort (skipped)
+ * [4] no target [5] - [6] - [7] OR of failed conditions (1 a1 off, 2 other set, 4 REC / RAW REC mode, 8 player, 16 LV / zoom, 32 no slurp
+ * gate, 64 power switch, 128 no slurp size) [8] last x5a1_wt [9] STOPs with a failed condition. */
+volatile uint32_t lvfix_es2l[10] = { 0 };
+static volatile uint32_t es2l_dst = 0;
 static inline uint32_t es2l_why(void) { return (x5a1_on ? 0u : 1u) | (x5a1_wt == 1641u ? 0u : 2u) | ((RECORDING || r5_rm) ? 4u : 0u) | (ps.on ? 8u : 0u)
                                          | ((lv && !LV_PAUSED && lv_dispsize == 5) ? 0u : 16u) | (es_ok ? 0u : 32u) | (fx_pwr_ev ? 64u : 0u); }   /* 0 = ES2L may run */
-static inline int es2l_on(void) { return es2l_why() == 0u; }
-static void es2l_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame (Connect/Set/StartEDmac = MMIO only, as ES2) */
+static void es2l_stop_arm(void)   /* sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
 {
-    (void)ctx;
     if (fx_pwr_ev) return;
     lvfix_es2l[0]++;
-    { const uint32_t w = es2l_why(); if (w || !es_w || !es_h) { lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u); lvfix_es2l[8] = x5a1_wt; lvfix_es2l[9]++; return; } }
-    const uint32_t now = (uint32_t)get_us_clock();
-    if (!es2l_tstop || (int32_t)(now - es2l_tstop) < 20000) { lvfix_es2l[2]++; return; }   /* completed only after this frame's STOP => shifted => ML slurp path */
-    if (MEM(0xC0F04400u) & 1u) { lvfix_es2l[3]++; return; }   /* never re-arm a running ch4 */
+    { const uint32_t w = es2l_why(); if (w || !es_w || !es_h) { if (x5a1_on) { lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u); lvfix_es2l[8] = x5a1_wt; lvfix_es2l[9]++; } return; } }
     const uint32_t nd = es2l_dst;
     if (!nd) { lvfix_es2l[4]++; return; }
+    if (MEM(0xC0F04400u) & 1u) {   /* still capturing (v1_stop aborts only with a1_v1) => the stream of this frame has ended => abort */
+        AbortEDmac(4u); lvfix_es2l[2]++;
+        const uint32_t ta = (uint32_t)get_us_clock();
+        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        if (MEM(0xC0F04400u) & 1u) { lvfix_es2l[3]++; return; }
+    }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its CBR) */
     ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es2l_tarm = now | 1u; lvfix_es2l[1]++;   /* es_gate: ch4 = our target => the ML slurp skips */
+    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; lvfix_es2l[1]++;   /* es_gate: ch4 = our target => the ML slurp skips */
 }
-static inline void es2l_reg_cbr(void) { if (es2l_on()) { RegisterEDmacCompleteCBR(4, es2l_cbr, 0); lvfix_es2l[6]++; } else if (x5a1_on && !RECORDING) { lvfix_es2l[7] |= es2l_why() << 8; lvfix_es2l[8] = x5a1_wt; } }   /* ML overwrites it on each of its slurps */
 static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slurp in raw_lv_vsync (ML vsync task, after CBR_VSYNC) */
 {
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
@@ -3587,7 +3589,6 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     es2_reg_cbr();
     e40_reg_cbr();
     a3_reg_cbr();
-    es2l_reg_cbr();
 }
 /* DBG TASKS - TASK SWITCH RECORDER:
  * an ML hook on the DryOS dispatcher (task_dispatch_hook, chained to the previous one) writes (us, name of the new task) into a
@@ -4024,17 +4025,14 @@ static void sw_stop_wait(uint32_t *b)
         if (a1s_end == 1u) { a1s_rb1 = (uint32_t)shamem_read(0xC0F383D4u); a1s_end = 2u; }   /* window shadow at the 1st STOP after a1 ends (crop_rec has already written it) */
         a1p_stop(x5a1_on && (TB_ON() || a0_s3) && e2_state == 2u && e3_left > 1u);   /* prepro area in a1 / restore; gate = an a1 frame runs and the next one will be a1 (before e2_rollback); also outside TB: P+H are on the RAW side, not the Shrek input */
         if (x5a1_on && !fx_pwr_ev) {   /* as in x1: end of the test frame (nothing after the power switch) */
-            const uint32_t tn = (uint32_t)get_us_clock();
-            const int own = !RECORDING && es2l_tarm && es_dst && tn - es2l_tarm < 30000u;   /* ES2L: ch4 = our arming of this frame (waits for the stream) */
-            if (!RECORDING) es2l_tstop = tn | 1u;
-            if (own) { v1_ts = tn; g1_v1n++; lvfix_es2l[5]++; }   /* ES2L: v1_stop would abort the waiting arming */
-            else if (!RECORDING || !r5_keep || !es2_act) v1_stop();   /* ch4 per frame + V1 switch (abort only while a1_v1 and ch4 run) - before the HW path rollback */
+            if (!RECORDING || !r5_keep || !es2_act) v1_stop();   /* ch4 per frame + V1 switch (abort only while a1_v1 and ch4 run) - before the HW path rollback */
             else { v1_ts = (uint32_t)get_us_clock(); g1_v1n++; }   /* during REC only the STOP time (latch latency in e2_hookA); ch4 statistics at STOP are in R0 */
             if (e2_state == 2u) e2_rollback();
             else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
             if (r5_rm) { r5_done = r5_slr; if (!a1p_on && !a1h_on) r5_rmstops++; }   /* frame N is in the target of the last slurp; RAW REC mode confirmed (P/H restored) */
             if (a1s_req) { if (&crop_x5_a1win) crop_x5_a1win = 1; a1s_req = 0; a1s_tarm = (uint32_t)get_us_clock(); e2_arm = 1; }   /* a1 window + start in the SAME hook (registers read live by HW are written only synchronously from the hook) */
             if (O4L_SET(x5a1_wt) && &crop_x5_8024) { const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u && !r5_skipn) ? (int)o4l_w(x5a1_wt) : 0; if (crop_x5_8024 != v) { crop_x5_8024 = v; o4l_sw++; } }   /* O4L: IN-A W from the next frame (crop_rec writes it in the STOP->START window, like the a1 window) */
+            if (!RECORDING && x5a1_wt == 1641u) es2l_stop_arm();   /* ES2L: 2K 1:1 in LV - ch4 for the next frame armed now (not by the late ML slurp) */
         }
         if (es_ok && r5_keep && RECORDING && x5a1_on && !fx_pwr_ev && es_w && es_h) {   /* ES: arm ch4 for the next frame right away (the stream starts ~3.7 ms after STOP) */
             const uint32_t nd = mlvl_next_raw();
