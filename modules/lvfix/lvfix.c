@@ -3966,18 +3966,20 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
     { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[8]) c[8] = d; }
     return 1u;
 }
+static void __attribute__((noinline)) r2k_note(uint32_t run, uint32_t r)   /* R2K recon at the x5 STOP during REC (rov_hook keeps its size) */
+{
+    volatile uint32_t *q = lvfix_r2k;
+    if (!q[0]) q[14] = r;
+    q[0]++; if (run) q[1]++; if (a1p_on) q[2]++; if (a1h_on) q[3]++;
+    if ((uint32_t)shamem_read(0xC0F08184u) == 0x563u) q[4]++; if ((uint32_t)shamem_read(0xC0F37014u) == 0x12u) q[5]++;
+    q[6] = es2_n; q[7] = es2_late; q[8] = es2_busy; q[9] = es2_ab_n; q[10] = es_arm; q[11] = es_busy; q[12] = es2_act; q[13] = r5_rm;
+}
 static void sw_stop_wait(uint32_t *b)
 {
     if (RECORDING && (((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95FD6Cu & 0x0FFFFFFFu)) {   /* x5 STOP during REC (passive, 3 reads) */
         uint32_t run = MEM(0xC0F04400u) & 1u, r = sw_rows(), h = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u;
         r0_n++; if (run) r0_run++;
-        if (lvfix_r5_2k && r5_keep && x5a1_wt == 1641u) {   /* R2K recon (RAM only) */
-            volatile uint32_t *q = lvfix_r2k;
-            if (!q[0]) q[14] = r;
-            q[0]++; if (run) q[1]++; if (a1p_on) q[2]++; if (a1h_on) q[3]++;
-            if ((uint32_t)shamem_read(0xC0F08184u) == 0x563u) q[4]++; if ((uint32_t)shamem_read(0xC0F37014u) == 0x12u) q[5]++;
-            q[6] = es2_n; q[7] = es2_late; q[8] = es2_busy; q[9] = es2_ab_n; q[10] = es_arm; q[11] = es_busy; q[12] = es2_act; q[13] = r5_rm;
-        }
+        if (lvfix_r5_2k && r5_keep && x5a1_wt == 1641u) r2k_note(run, r);   /* R2K recon (RAM only, out of line)*/
         if (r == 0xFFFFu) r0_inv++;
         else { if (r < r0_rmin) r0_rmin = r; if (r > r0_rmax) r0_rmax = r; uint32_t d = h > r ? h - r : 0u; r0_b[d <= 2u ? 0 : d < 32u ? 1 : d < 256u ? 2 : 3]++; }
         r0_tstop = (uint32_t)get_us_clock();
