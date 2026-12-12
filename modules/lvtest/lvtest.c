@@ -2129,8 +2129,8 @@ static const uint32_t mz2_reg[MZ2_N] = { 0xC0F42744u, 0xC0F0815Cu, 0xC0F37014u, 
 static uint32_t mz2_t[2], mz2_r[2][MZ2_N], mz2_a1[2], mz2_pp[2], mz2_pn[2], lw_mgr = 0, lw_mgl = 0;   /* [0] 1. magenta vzorek, [1] 1. cisty po nem */
 extern int __attribute__((weak)) lvfix_a1_active(void);   /* lvfix: a1 / OG2 develop z RAM bezi */
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F42744, ktery prave chce (0 = zadny) */
-extern volatile uint32_t __attribute__((weak)) lvfix_es2l[6];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
-static uint32_t es2l0[6];   /* ES2L: stav citacu na zacatku okna */
+extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
+static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
 extern volatile uint32_t __attribute__((weak)) lvfix_bl1[6], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
 static uint32_t mn_tr = 0, mn_trfb = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2); zaloh v behu */
 static void mz2_obs(uint32_t now, int m)
@@ -2146,7 +2146,7 @@ static void mz2_obs(uint32_t now, int m)
 static void lw_reset(uint32_t now) { lw_ysum = 0; lw_yn = 0; for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0;
     for (uint32_t r = 0; r < LW_GR; r++) { lw_rt[r] = now; } lw_rmax = lw_rmr = lw_rmy = lw_rv = lw_rs = lw_mg = lw_mgn = lw_mgmax = lw_mgt = lw_mgs = 0;   /* LZ1 */
     mz2_t[0] = mz2_t[1] = 0; lw_mgr = lw_mgl = 0;   /* MZ2 */
-    if (&lvfix_es2l[0]) for (int k = 0; k < 6; k++) es2l0[k] = lvfix_es2l[k]; }   /* ES2L */
+    if (&lvfix_es2l[0]) for (int k = 0; k < 10; k++) es2l0[k] = lvfix_es2l[k]; }   /* ES2L */
 static uint32_t lz_gap(void) { return ms_fps > 1000 ? 1500u * LW_NB * 1000u / (uint32_t)ms_fps : 0u; }   /* LZ1: 1,5 periody prepisu bufferu displeje (ms): 45p 133, 59.94 100 */
 /* PIPE1 (FX813, 30.11.): stav LV pipeline v okne LV po 100 ms — pasivne, jen cteni RAM (ROM 30.11.):
  *  SsDevelopStage = MEM(MEM(MEM(0x26408 + 4) + 8) + 0x1C): 0 init, 1 volno, 2 ceka na pamet (MEMNAVI), 3 cesta EEKO bezi, 4 zruseno (matice 0xFF8055BC);
@@ -4797,10 +4797,11 @@ static void t0_tick(uint32_t now)
                 t0_log("   mozaika LCD (MZ1, snimek %s): magenta bloku %d, radku %d, sev %d promile (r %d), aktivni radku %d | vzorku LCD s magentou %d z %d (max bodu %d, 1. za %d ms) ⇒ %s\n",
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
                        mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
-            if (&lvfix_es2l[0] && lvfix_es2l[0] != es2l0[0])   /* ES2L (pravidlo 14): zbrojeni ch4 v ISR v tomto okne */
-                t0_log("   ES2L (2K 1:1, ch4 v ISR) v okne: ISR %d, zbrojeno %d, pozde %d, ch4 bezi %d, bez cile %d, STOP s nasim zbrojenim %d\n",
+            if (&lvfix_es2l[0] && (lvfix_es2l[0] != es2l0[0] || lvfix_es2l[6] != es2l0[6] || lvfix_es2l[7]))   /* ES2L (pravidlo 14): zbrojeni ch4 v ISR v tomto okne */
+                t0_log("   ES2L (2K 1:1, ch4 v ISR) v okne: ISR %d, zbrojeno %d, pozde %d, ch4 bezi %d, bez cile %d, STOP s nasim zbrojenim %d | registraci CBR %d, ISR bez podminek %d, duvody OR %x, x5a1_wt %d\n",
                        (int)(lvfix_es2l[0] - es2l0[0]), (int)(lvfix_es2l[1] - es2l0[1]), (int)(lvfix_es2l[2] - es2l0[2]), (int)(lvfix_es2l[3] - es2l0[3]),
-                       (int)(lvfix_es2l[4] - es2l0[4]), (int)(lvfix_es2l[5] - es2l0[5]));   /* 6 konverzi = 6 argumentu */
+                       (int)(lvfix_es2l[4] - es2l0[4]), (int)(lvfix_es2l[5] - es2l0[5]), (int)(lvfix_es2l[6] - es2l0[6]), (int)(lvfix_es2l[9] - es2l0[9]),
+                       (unsigned)lvfix_es2l[7], (int)lvfix_es2l[8]);   /* 10 konverzi = 10 argumentu */
             if (mz2_t[0]) {   /* MZ2 (recon, INFO): kdy a s jakymi registry */
                 t0_log("   MZ2 (INFO): magenta vzorku v rozjezdu %d, hodnocenych %d | 1. +%d ms, posledni +%d ms, cisty po ni +%d ms (-1 = nebyl) | okno od %d ms\n",
                        (int)lw_mgr, (int)lw_mg, (int)(mz2_t[0] - ms_t0), (int)(lw_mgl - ms_t0), mz2_t[1] ? (int)(mz2_t[1] - ms_t0) : -1, (int)(MEAS_GRACE * 1000u));   /* 6 konverzi = 6 argumentu */
