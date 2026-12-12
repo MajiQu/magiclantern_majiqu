@@ -10433,6 +10433,8 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     if (lvfix_photo_gate && !is_movie_mode())   /* photo mode: covers, "Saving", REC guards and zoom logic are for movie LV (their state is not tracked here); only the intro screen keeps keys */
         return (key && !kl_unpress(key) && bs_active && !RECORDING && !gui_menu_shown()) ? 0 : 1;
     if (ps.on || (ps.ui_lock && key)) return 1;   /* player session / Loading screen: keys belong to lvplay */
+    if (key == MODULE_KEY_TRASH && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
+                                     * kryt_tick closes the ML menu (under the black when the image after it is not composed yet) */
     {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? kryt_keylock() : 0;   /* key lock: KRYT2 cover + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);
                                      * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */

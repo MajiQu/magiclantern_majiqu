@@ -84,6 +84,18 @@ static int kl_unpress(unsigned int k)
     return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
         || k == MODULE_KEY_UNPRESS_FLASH_MOVIE || k == MODULE_KEY_UNPRESS_DP;
 }
+/* MC1 (12.12.): closing the ML menu where the image after the menu is not composed yet (preview from RAM, a1, ...): the cover started
+ * only at the first tick after the close (rl_task 10x/s) => 0-100 ms of Canon's native LV between the menu and the cover (seen as a blink).
+ * Now the key hook only flags Trash and swallows it (lvfix_keypress); the tick isolates the palette first (whole screen black, the menu
+ * too) and only then closes the menu (gui_stop_menu) => menu -> black -> Loading -> image. LCD only (HDMI: the palette does not cover).
+ * lvfix_mc1: [0] requests [1] closes under the cover [2] closes without need (image composed) [3] dropped (menu already closed / REC / LV). */
+static volatile uint32_t mc_pend = 0, ky_mc = 0;
+volatile uint32_t lvfix_mc1[4] = { 0 };
+/* BL1 (12.12., passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = what the user sees as a
+ * blink of raw LV. Counted per tick (10x/s) in movie mode outside REC; episode = consecutive ticks; cause = last transition edge before it
+ * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
+ * episode in ticks [3] cause of the last episode [4] episodes by cause bits (1 << cause) OR [5] tick number of the last episode start. */
+volatile uint32_t lvfix_bl1[6] = { 0 };
 static int ky_zr_key(unsigned int k) { return ky_st && ky_ke == KE_ZRAM && k == MODULE_KEY_PRESS_ZOOMIN; }   /* ZR1: the magnifier passes under the zoom-return cover
                                      * (focus check again right away); the cover ends as soon as the zoom is on (kryt_tick) */
 
@@ -105,7 +117,7 @@ static void ky_keep(void)   /* keep the isolation (from the tick): menu / HDMI =
     static int ld = -1, lp = -1;
     if (!ky_sem || take_semaphore(ky_sem, 100) != 0) return;
     if (!ky_st) { give_semaphore(ky_sem); return; }   /* the episode was just ended by a yield (another task) => never isolate again */
-    if (ky_hd || gui_menu_shown() || !ky_tab_ok()) { if (ky_iso) ky_pal(0); give_semaphore(ky_sem); return; }
+    if (ky_hd || (gui_menu_shown() && !ky_mc) || !ky_tab_ok()) { if (ky_iso) ky_pal(0); give_semaphore(ky_sem); return; }   /* MC1: black also over the closing menu */
     if (!ky_iso) { ky_pal(1); ld = display_is_on() ? 1 : 0; lp = LV_PAUSED ? 1 : 0; give_semaphore(ky_sem); return; }
     int chg = 0;
     for (int c = 0; c < 0x100; c++) { const uint32_t t = (uint32_t)LCD_Palette[3 * c + 2]; if (t != ky_val(c)) { ky_orig[c] = t; chg = 1; } }
@@ -218,6 +230,7 @@ static void ky_begin(int ke, uint32_t now)
 static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = handover to another owner: do not touch BMP, gate or redraw (the new owner draws) */
 {
     if (!ky_st || !ky_sem) return;
+    ky_mc = 0;   /* MC1 */
     const int yield = why[0] == 'U';
     if (!yield && !gui_menu_shown()) { BMP_LOCK( bmp_draw_to_idle(0); bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY); ) }   /* first remove our text (a1c in 1x1 keeps the black) */
     if (take_semaphore(ky_sem, 200) != 0) return;   /* (does not happen: only ky_keep / ky_end hold it, briefly) */
@@ -262,6 +275,25 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     const int e_zr = lvn && !pzn && ds_prev != 1 && dsn == 1; ds_prev = (lvn && !pzn) ? dsn : 1;
     static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
+    static uint32_t bl_cause = 0, bl_r6 = 0, bl_run = 0, bl_tick = 0;   /* BL1 */
+    {   const uint32_t r6n = (uint32_t)shamem_read(0xC0F06804u);
+        if (e_mn) bl_cause = 1; else if (e_lv) bl_cause = 2; else if (e_pz) bl_cause = 3; else if (e_zr) bl_cause = 4; else if (bl_r6 && r6n != bl_r6) bl_cause = 5;
+        bl_r6 = r6n; bl_tick++;
+        const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !ky_foreign() && !lvfix_a1cover && !lb_ph && !zc_pend;
+        if (vis && !ky_mode_ok(ky_target(), r6n)) {   /* raw LV on screen */
+            lvfix_bl1[0]++;
+            if (!bl_run) { lvfix_bl1[1]++; lvfix_bl1[3] = bl_cause; lvfix_bl1[4] |= 1u << bl_cause; lvfix_bl1[5] = bl_tick; }
+            if (++bl_run > lvfix_bl1[2]) lvfix_bl1[2] = bl_run;
+        } else bl_run = 0;
+    }
+    if (mc_pend) {   /* MC1: Trash in the ML menu (key hook flag); the key was swallowed => the menu is closed here in every case */
+        mc_pend = 0;
+        if (!gui_menu_shown()) lvfix_mc1[3]++;
+        else if (lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !ky_st && !ky_foreign() && !bs_hd() && !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u))) {
+            ky_mc = 1; ky_begin(KE_MENU, now); lvfix_mc1[1]++;   /* palette isolated over the menu (ky_keep with ky_mc) => black */
+            gui_stop_menu();
+        } else { gui_stop_menu(); lvfix_mc1[2]++; }
+    }
     if (zc_pend) {   /* ZC1: zoom request from the key hook / hz_step - cover first, then crop_rec */
         if (!lv || !is_movie_mode() || RECORDING || gui_menu_shown() || FATAL_UP) zc_pend = 0;   /* drop (no hand-over) */
         else if (ky_st || ky_foreign()) zc_go(now, 2u);   /* already covered (another episode / another owner) */
@@ -282,7 +314,9 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     /* episode running */
     if (RECORDING) { ky_end("REC", now, 0); return; }   /* new clip (do not cover the preview during REC; BMP drawing during REC risks an ASSERT) */
     if (ky_foreign()) { kryt_yield(); return; }          /* another cover took over the screen */
-    if (gui_menu_shown()) { ky_end("MENU", now, 0); return; }   /* the ML menu must be visible */
+    if (gui_menu_shown()) { if (ky_mc && (int32_t)(now - ky_t0) < 1500) { ky_keep(); return; }   /* MC1: the menu is closing under the black */
+                            ky_end("MENU", now, 0); return; }   /* the ML menu must be visible */
+    ky_mc = 0;   /* MC1: menu closed => normal palette rules again */
     if (ky_ke == KE_ZRAM && lv_dispsize != 1) { ky_end("ZOOM", now, 0); return; }   /* ZR1: zoomed in again under the cover => show the zoom; new episode on the way back */
     if (bs_hd() != ky_hd) { ky_end("VIDEO", now, 0); return; }   /* HDMI connected / disconnected */
     if (e_lv || e_pz || lb_ph) ky_tp = now | 1u;      /* new reconfiguration trigger => cap counted from it */

@@ -34,11 +34,17 @@ static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anamorphic full-res, 3 = 
     if (cpi == 1 && RAM13 && r6804 == 0x0962011Bu && w == 2080u && h == 2400u && p == 3640u) return 3u;   /* 1x3 readout 2.46 23.976, Preview Full from RAM (live preview off) */
     return 0u;
 }
+/* MO1 (12.12.): the ML menu stopped the preview from RAM at once (next tick), while the menu draws a moment later => Canon's native
+ * squeezed 1x3 / pink 5.8K image could show between the last RAM frame and the menu. The menu counts as a reason only after MO1_MS of
+ * being shown (the menu is on the screen by then); a1 (1x1) does not stop under the ML menu at all. rl_task only (og2_tick). */
+#define MO1_MS 400u
+static uint32_t mo1_t = 0;
+static int mo1_menu(void) { if (!gui_menu_shown()) { mo1_t = 0; return 0; } const uint32_t n = (uint32_t)get_ms_clock(); if (!mo1_t) mo1_t = n | 1u; return n - mo1_t >= MO1_MS; }
 static uint32_t og2_why_now(const uint8_t *src)   /* why the preview must not run (bits as in a1a_why: 1 menu, 2 crop_rec hold, 4 key, 8 mode, 16 tester, 32 player,
                                                        * 64 LV, 128 REC, 8192 PREPARING, 0x4000 7.4 fps Centre guard during REC) */
 {
     uint32_t w = 0;
-    if (gui_menu_shown()) w |= 1u;
+    if (mo1_menu()) w |= 1u;   /* MO1 */
     if (&crop_a1_hold && crop_a1_hold) w |= 2u;
     if (og2_kreq) w |= 4u;
     if (!og2_req() || !is_movie_mode() || og2_mode() != og2_k || !raw_info.buffer || (!og2_rec && (const uint8_t *)raw_info.buffer != src)) w |= 8u;   /* request (og2_req) or Crop mood; during REC the source is the mlv_lite double buffer */

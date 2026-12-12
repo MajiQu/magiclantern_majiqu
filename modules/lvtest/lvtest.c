@@ -2131,6 +2131,8 @@ extern int __attribute__((weak)) lvfix_a1_active(void);   /* lvfix: a1 / OG2 dev
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F42744, ktery prave chce (0 = zadny) */
 extern volatile uint32_t __attribute__((weak)) lvfix_es2l[6];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 v ISR: [0] ISR [1] zbrojeno [2] pozde [3] ch4 bezi [4] bez cile [5] STOP s nasim zbrojenim */
 static uint32_t es2l0[6];   /* ES2L: stav citacu na zacatku okna */
+extern volatile uint32_t __attribute__((weak)) lvfix_bl1[6], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
+static uint32_t mn_tr = 0, mn_trfb = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2); zaloh v behu */
 static void mz2_obs(uint32_t now, int m)
 {
     const int k = m ? 0 : 1;
@@ -2953,6 +2955,14 @@ static void step_finish(int end_bad)
                    (int)dk[0], (int)dk[3], (int)dk[4], (int)dk[10], (int)dk[1], (int)dk[2], (int)dk[11], (int)dh[0], (int)dh[1], (int)dh[2]);
         if (dk[0]) t0_log("   K4 ZASAH: t %d | pre bit0 %d 0x34 %x stav %x ptr-adr %d | post bit0 %d 0x34 %x stav %x | bit0 0 za %d us\n", (int)lvfix_k4[5], (int)(lvfix_k4[6] & 1u),
                           (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
+    if (&lvfix_bl1[0] && &lvfix_mc1[0]) {   /* BL1 / MC1 (12.12.): nekryte nesložene LV a zavirani ML menu za krok (INFO) */
+        static uint32_t b0[2], c0[4]; const uint32_t d0 = lvfix_bl1[0] - b0[0], d1 = lvfix_bl1[1] - b0[1]; uint32_t dc[4];
+        for (int j = 0; j < 4; j++) { dc[j] = lvfix_mc1[j] - c0[j]; c0[j] = lvfix_mc1[j]; }
+        b0[0] = lvfix_bl1[0]; b0[1] = lvfix_bl1[1];
+        if (d0 || dc[0])
+            t0_log("   BL1 nekryte nesložene LV v kroku: tiku %d (po 100 ms), epizod %d, posl. pricina %d (1 menu 2 LV 3 resume 4 zoom 5 rezim), max epizoda (od bootu) %d tiku | MC1 Trash v menu %d: pod cernou %d, bez potreby %d, zahozeno %d\n",
+                   (int)d0, (int)d1, (int)lvfix_bl1[3], (int)lvfix_bl1[2], (int)dc[0], (int)dc[1], (int)dc[2], (int)dc[3]);   /* 8 konverzi = 8 argumentu */
+    }
     rx_slw_log();   /* FX821 RECON: SLW za krok (jen cast 3x3 720p HFR) */
     vsx_step_log();   /* VSX (FX872): za krok */
     r5l_step_log();   /* R59-lite (FX872): za krok */
@@ -3934,7 +3944,7 @@ static void act_run(uint32_t now)
     if (a->a == A_MENU || a->a == A_PSM) {   /* CMPEND1: A_PSM = totez menu + pm_tick (bez crop_rec tapi CHYBA) */
         pm_ph = a->a == A_PSM; pm_c = (int)a->c; memset(pm_r, 0, sizeof(pm_r));
         if (pm_ph && !CT) { step_bad |= F_MODE; pm_ph = 0; }
-        t0_log("   ML menu otevrit (2,5 s) + zavrit\n"); gui_open_menu(); go(ST_MENU, now); return; }
+        t0_log("   ML menu otevrit (2,5 s) + zavrit\n"); mn_tr = 0; gui_open_menu(); go(ST_MENU, now); return; }
     if (seg_n >= 3) { t0_log("   (vic nez 3 useky v kroku — konec kroku)\n"); step_finish(0); next_step(now); return; }
     int k = seg_n, idx = -1;
     if (a->a == A_PLAYNEW) {
@@ -4925,10 +4935,12 @@ static void t0_tick(uint32_t now)
         act_next(now); return;
     case ST_MENU:   /* T2: ML menu otevrene 2,5 s, pak zavrit; verdikt po 4,5 s */
         if (pm_ph) pm_tick(now);   /* CMPEND1: A_PSM */
-        if (now - st_t >= 2500u && gui_menu_shown()) gui_stop_menu();
+        if (now - st_t >= 2500u && gui_menu_shown()) {   /* MC1: zavrit jako user (Trash pres modulovy hak lvfix), zaloha gui_stop_menu po 1 s */
+            if (!mn_tr) { mn_tr = 1; module_send_keypress(MODULE_KEY_TRASH); }
+            else if (mn_tr == 1 && now - st_t >= 3500u) { mn_tr = 2; mn_trfb++; gui_stop_menu(); } }
         if (now - st_t < 4500u) return;
         if (gui_menu_shown()) { step_bad |= F_MENU; t0_log("   ML menu se nezavrelo\n"); gui_stop_menu(); }
-        else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x)\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u));
+        else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x) | zavreno %s\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u), mn_tr == 2 ? "ZALOHOU gui_stop_menu (Trash nezavrel)" : "klavesou Trash");
         if (pm_ph) { step_bad |= F_MODE; t0_log("   PSM nedokonceno (faze %d)\n", pm_ph); pm_ph = 0; }   /* CMPEND1: menu se neotevrelo => CHYBA, ne prazdno */
         act_next(now); return;
     case ST_REC_OFF:   /* REC dobehl + 3 s na dopsani; pak pripraveny prehravac (ST_IDLE_WAIT) */
