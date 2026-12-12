@@ -3541,7 +3541,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * frame) to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp and the x5 STOP does not abort
  * the waiting arming (v1_stop). Only set 1641 in LV (not REC / RAW REC mode / player); nothing after the power switch.
  * lvfix_es2l: [0] ISR [1] armed [2] late (< 20 ms after the x5 STOP) [3] ch4 running [4] no target [5] x5 STOPs with our arming waiting. */
-volatile uint32_t lvfix_es2l[6];
+volatile uint32_t lvfix_es2l[6] = { 0 };
 static volatile uint32_t es2l_dst = 0, es2l_tstop = 0, es2l_tarm = 0;
 static inline int es2l_on(void) { return x5a1_on && x5a1_wt == 1641u && !RECORDING && !r5_rm && !ps.on && lv && !LV_PAUSED && lv_dispsize == 5 && es_ok && !fx_pwr_ev; }
 static void es2l_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame (Connect/Set/StartEDmac = MMIO only, as ES2) */
