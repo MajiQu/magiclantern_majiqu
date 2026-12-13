@@ -123,7 +123,7 @@ typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v
  * edit po SET 1 (1080p bez SET 0), pending po navratu 0, edit po 2. SET 0, pauza LV 0 vzorku (restart pri zavreni menu = Pause/Resume), pending po zavreni 0,
  * preset po zavreni = k0 1. k1 25 / 34 (3x3 16:9 / 3:2) meni klic p33, ktery 3x3 HFR nepouziva (FX852: pending po navratu 1 = zbytecny restart). */
 #define PSM(k1, k2) ((k1) | ((k2) << 8))
-#define KW(k, sec) ((k) | ((sec) << 8))   /* PR1: A_KEY klavesa modulu + cekani s po stisku */
+#define KW(k, sec, n) ((k) | ((sec) << 8) | ((n) << 16))   /* PR2: klavesa, cekani po stisku s, max stisku (lupa do navratu na vychozi zoom, MENU do bezici LV) */   /* PR1: A_KEY klavesa modulu + cekani s po stisku */
 #define T2_PSM(k1, k2) { "PSM Crop mood menu + LV 8 s", { { A_PSM, PSM(k1, k2) }, { A_LVMEAS, 8 } } }
 #define PSALL(n, a, b, c, d) ((n) | ((a) << 8) | ((b) << 13) | ((c) << 18) | ((d) << 23))   /* CMCAT2: ocekavany pocet presetu a v kategoriich */
 typedef struct { const char *name; act_t act[4]; } tstep_t;
@@ -1037,9 +1037,9 @@ static const tstep_t t2p_rm[] = {
     { NM ": menu", { { A_MENU, 0 }, { A_WAIT, 6 } } }, \
     { NM ": REC 3 s", { { A_REC, 3 }, { A_WAIT, 6 } } }, \
     { NM ": prehravac", { { A_PLAYNEW, 0 }, { A_WAIT, 6 } } }, \
-    { NM ": Canon MENU", { { A_KEY, KW(MODULE_KEY_MENU, 3) }, { A_KEY, KW(MODULE_KEY_MENU, 6) } } }, \
+    { NM ": Canon MENU", { { A_KEY, KW(MODULE_KEY_MENU, 4, 3) }, { A_WAIT, 6 } } }, \
     { NM ": restart LV", { { A_LVRS, 0 }, { A_WAIT, 6 } } }
-#define T2_PRZ(NM) { NM ": lupa 3x", { { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4) }, { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4) }, { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 6) } } }
+#define T2_PRZ(NM) { NM ": lupa", { { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4, 4) }, { A_WAIT, 6 } } }   /* PR2: stisky v JEDNE akci (mezi akcemi ST_IDLE_WAIT ceka na prehravac, v x10 / Canon menu neni pripraven ⇒ 45 s [M FX1010]) */
 static const tstep_t t2p_pr[] = {
     { "podminky, 14b lossless, Preview Full", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 }, { A_PREV, 3 } } },
     { "OFF (Canon): styl + SET", { { A_PSST, 0 }, { A_CMS, CMS(0, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("OFF (Canon)"), T2_PRB("OFF (Canon)"),
@@ -2219,8 +2219,28 @@ extern int __attribute__((weak)) lvplay_iso_push(void);   /* lvplay: push C0F427
 extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix): 2K 1:1 v LV zbrojeni ch4 pri x5 STOP: [0] STOP [1] zbrojeno [2] abort [3] bezel i po abortu [4] bez cile [5] ML slurp preskocen [6] nevyuzito [7] duvody OR [8] x5a1_wt [9] STOP bez podminek */
 static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
 extern volatile uint32_t __attribute__((weak)) lvfix_bl1[8], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
-static int kw_key = 0, kw_ph = 0; static uint32_t kw_ms = 0, kw_t = 0;   /* PR1: A_KEY / A_WAIT */
+static int kw_key = 0, kw_ph = 0, kw_n = 0, kw_np = 0, kw_ds0 = 0; static uint32_t kw_ms = 0, kw_t = 0;   /* PR1: A_KEY / A_WAIT; PR2: max stisku, stisknuto, zoom na zacatku */
 static int mn_cm = 0, mn_pd0 = -1, mn_pd1 = -1;   /* PR1: A_MENU 1 = SET na Crop mood (0 vyp, 1 ceka, 2 stisknuto); pending pred SET / pri Trash */
+/* PR2 (13.12.): volby Crop mood kroku se zmenou rezimu (A_MENU 1) se zapisi az v OTEVRENEM ML menu tesne pred SET, jako je meni user —
+ * zapis pred menu menil cil lvfix pri bezicim starem rezimu ⇒ 1,9 s „R“ v ose, artefakt testu [M FX1010 krok 2]. */
+static act_t mn_dq[3]; static int mn_dqn = 0;
+static int mn_defer(const act_t *a)
+{
+    if (!bl2_on || mn_dqn >= 3 || !step_has(A_MENU)) return 0;
+    mn_dq[mn_dqn++] = *a; return 1;
+}
+static int mn_apply(void)   /* 1 = volba odmitnuta */
+{
+    int bad = 0;
+    for (int i = 0; i < mn_dqn; i++) {
+        const act_t *q = &mn_dq[i]; const int c = (int)q->c; int r = 0;
+        if (q->a == A_CMS) r = CT->t2set(c & 0xFF, (c >> 8) & 0xFF);
+        else if (q->a == A_CMO) { r = CT->t2opt((c >> 8) & 0xFF, c & 0xFF); if (r != (c & 0xFF)) r = -1; }
+        else { CT->prevset(c); t2_prev = c; }
+        t0_log("   v menu: %s %x ⇒ %d\n", q->a == A_CMS ? "rezim" : q->a == A_CMO ? "volba" : "Preview", (unsigned)c, r);
+        bad |= r < 0; }
+    mn_dqn = 0; return bad;
+}
 static uint32_t mn_tr = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2) */
 static void mz2_obs(uint32_t now, int m)
 {
@@ -3599,6 +3619,7 @@ static void act_run(uint32_t now)
             if (rb != (int)(a->c & 0xFF)) api_skip("crop_mood_prevset(0x100/0x103) Preview CENTER_Z", 1, now); else act_next(now);
             return; }
         t0_log("   Preview 3.3K/3K/2.8K/2.5K := %s\n", a->c == 2 ? "Half" : a->c == 3 ? "Full" : a->c == 4 ? "Centre" : a->c == 5 ? "Full half" : "?"); act_next(now); return; }
+    if ((a->a == A_CMS || a->a == A_CMO || a->a == A_PREV) && mn_defer(a)) { act_next(now); return; }   /* PR2: v kroku s A_MENU 1 az v otevrenem menu */
     if (a->a == A_CMS || a->a == A_CMO) {   /* MX2: volby Crop mood jako menu; plati od dalsiho A_MODE W_CFG (restart LV jako SET v menu) */
         if (!CT) { step_bad |= F_MODE; t0_log("   A_CMS / A_CMO: crop_rec bez crop_mood_t2set / t2opt\n"); act_next(now); return; }
         static const char *const mn[8] = { "OFF", "1x3", "3x3", "1x1", "3x3 HFR", "?", "?", "?" }, *const kn[6] = { "?", "3x3 Frame rate id", "5.8K Frame rate", "5.8K Preview", "2K Preview", "1x3 Full z RAM (0 = Full LL)" };
@@ -3618,7 +3639,8 @@ static void act_run(uint32_t now)
         if (video_mode_resolution != 1 || (video_mode_fps != 50 && video_mode_fps != 60)) { t0_abort("Canon Movie rec. size neni 1280x720 50/60 fps (3x3 45-59.94 = puvodni 720p presety)", now); return; }
         t0_log("   Canon 720p %d fps: OK\n", video_mode_fps); act_next(now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
-        kw_key = a->a == A_KEY ? (int)(a->c & 0xFF) : 0; kw_ms = (uint32_t)(a->a == A_KEY ? ((uint32_t)a->c >> 8) : (uint32_t)a->c) * 1000u; kw_ph = 0; kw_t = now;
+        kw_key = a->a == A_KEY ? (int)(a->c & 0xFF) : 0; kw_ms = (a->a == A_KEY ? (((uint32_t)a->c >> 8) & 0xFFu) : (uint32_t)a->c) * 1000u; kw_ph = 0; kw_t = now;
+        kw_n = a->a == A_KEY ? (int)(((uint32_t)a->c >> 16) & 0xFFu) : 0; if (kw_key && kw_n < 1) kw_n = 1; kw_np = 0; kw_ds0 = lv_dispsize;
         go(ST_KEYW, now); return; }
     if (a->a == A_ZM) {   /* ZR1: zoom 10x a zpet jako pulstisk „Zoom 10x“ (set_lv_zoom v rl_task jako hz_step lvfix); c 1 = Full z RAM: overlay do 1. snimku z RAM, 0 = Full LL: bez overlaye */
         zm_want = a->c ? 1 : 0; zm_ph = 0; zm_tr = zm_t1 = zm_cv0 = zm_cv1 = zm_ram = zm_nk = zm_zds = 0;
@@ -4598,7 +4620,7 @@ static void t0_tick(uint32_t now)
             if (t2_zpn > 3) t0_log("   ZBS rozsah: priprava kroky 1,2,3,%d + kroky %d-%d z %d (pak navrat)\n", t2_zpre[3] + 1, t2_rs + 1, t2_re + 1, SC[sc].n);
             else if (t2_zpn) t0_log("   ZBS rozsah: priprava kroky 1,2,3 + kroky %d-%d z %d (pak navrat)\n", t2_rs + 1, t2_re + 1, SC[sc].n); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
-        bl2_on = sc == 2 && t2_run == T2P_PR; bl2_reset(now);   /* PR1: BL2 osa od startu kroku (jen cast Prechody) */
+        bl2_on = sc == 2 && t2_run == T2P_PR; bl2_reset(now); mn_dqn = 0;   /* PR1: BL2 osa od startu kroku (jen cast Prechody) */
         /* T2v21 (FX557): radek OSD jen v 1. kroku a pri anomalii (BMP vypnuta, GD / BMP OFF) — za krok ~170 B = 16 kB z 128 kB logu ⇒ T2 All 08.11. [M] „LOG PLNY“ v kroku 96; souhrn OSD je ve verdiktu */
         if (sc == 2 && (step_no() == 1 || osd_bmpoff != osd_bmpoff_log || !get_global_draw() || !bmp_is_on())) { osd_bmpoff_log = osd_bmpoff; t0_log("   OSD: osd_t0 %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_t0, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF"); }
         t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
@@ -5062,18 +5084,21 @@ static void t0_tick(uint32_t now)
                              rk ? t2_r13out(rk) : 480, lcd ? "OK" : "CHYBA");   /* 6 konverzi = 6 argumentu */
         if (!ok) step_bad |= F_MODE;
         act_next(now); return; }
-    case ST_KEYW: {   /* PR1: A_KEY = pockat na volnou klavesnici (zamek overlaye, max 8 s), stisk, cekat; A_WAIT = jen cekat */
+    case ST_KEYW: {   /* PR1 / PR2: A_KEY = pockat na volnou klavesnici (zamek overlaye, max 8 s), stisk, cekat; dalsi stisk, dokud lupa neni zpet na vychozim
+                       * zoomu (>= 2 stisky) / Canon MENU neni zpet v LV (>= 2 stisky), max kw_n; A_WAIT = jen cekat */
         if (kw_key && !kw_ph) {
             const int kl = &kryt_keylock ? kryt_keylock() : 0;
-            if (kl && now - st_t < 8000u) return;
+            if (kl && now - kw_t < 8000u) return;
             bl2_mark(kw_key == MODULE_KEY_PRESS_ZOOMIN ? 'z' : kw_key == MODULE_KEY_MENU ? 'n' : 'k');
-            module_send_keypress(kw_key); kw_ph = 1; kw_t = now;
-            t0_log("   klavesa %s (zamek overlaye %d, cekal %d ms) | lv %d ds %d 6804 %x\n", kw_key == MODULE_KEY_PRESS_ZOOMIN ? "lupa" : kw_key == MODULE_KEY_MENU ? "MENU" : "?",
-                   kl, (int)(now - st_t), lv ? 1 : 0, lv_dispsize, (unsigned)shamem_read(0xC0F06804u));   /* 6 konverzi = 6 argumentu */
-            return; }
+            module_send_keypress(kw_key); kw_ph = 1; kw_np++;
+            t0_log("   klavesa %s %d/%d (zamek overlaye %d, cekal %d ms) | lv %d ds %d 6804 %x\n", kw_key == MODULE_KEY_PRESS_ZOOMIN ? "lupa" : kw_key == MODULE_KEY_MENU ? "MENU" : "?",
+                   kw_np, kw_n, kl, (int)(now - kw_t), lv ? 1 : 0, lv_dispsize, (unsigned)shamem_read(0xC0F06804u));   /* 8 konverzi = 8 argumentu */
+            kw_t = now; return; }
         if (now - kw_t < kw_ms) return;
-        if (kw_key == MODULE_KEY_MENU && !lv && kw_ph == 1 && kw_ms >= 5000u) {   /* Canon menu zustalo (2. MENU spolknuto) => jeste 1 stisk */
-            kw_ph = 2; kw_t = now; bl2_mark('n'); module_send_keypress(kw_key); t0_log("   klavesa MENU znovu (LV nebezi %d ms po stisku)\n", (int)kw_ms); return; }
+        if (kw_key) {
+            const int zm = kw_key == MODULE_KEY_PRESS_ZOOMIN, mn = kw_key == MODULE_KEY_MENU, done = zm ? (kw_np >= 2 && lv_dispsize == kw_ds0) : mn ? (kw_np >= 2 && lv) : 1;
+            if (!done && kw_np < kw_n) { kw_ph = 0; kw_t = now; return; }
+            if (!done) { step_bad |= F_MODE; t0_log("   klavesa %s: po %d stiscich %s ⇒ CHYBA\n", zm ? "lupa" : "MENU", kw_np, zm ? "zoom neni zpet" : "LV nebezi"); } }
         act_next(now); return; }
     case ST_ZM: {   /* ZR1: faze 0 drzi zoom ZM_HOLD, pak zpet na x1; faze 1 sleduje navrat (overlay lvfix, 1. snimek z RAM) */
         const int kl = &kryt_keylock ? kryt_keylock() : -1, k = &kryt_og ? kryt_og() : -1, ds = lv_dispsize;
@@ -5101,7 +5126,7 @@ static void t0_tick(uint32_t now)
         if (pm_ph) pm_tick(now);   /* CMPEND1: A_PSM */
         {   const uint32_t tt = mn_cm ? 5800u : 2500u;   /* PR1: s SET (A_MENU 1) Trash az 5 s po SET (Applying = zoom bounce pod overlayem, zamek klaves) */
         if (mn_cm == 1 && now - st_t >= 800u && gui_menu_shown()) {   /* PR1: SET na radku Crop mood jako user (crop_rec: cm_confirm ⇒ cm_lv_apply_menu) */
-            mn_cm = 2; select_menu_by_name("Movie", "Crop mood"); mn_pd0 = CT->pending(); bl2_mark('e');
+            mn_cm = 2; if (mn_apply()) step_bad |= F_MODE; select_menu_by_name("Movie", "Crop mood"); mn_pd0 = CT->pending(); bl2_mark('e');
             module_send_keypress(MODULE_KEY_PRESS_SET); module_send_keypress(MODULE_KEY_UNPRESS_SET); }
         if (now - st_t >= tt && gui_menu_shown()) {   /* MC1: zavrit jako user (Trash pres modulovy hak lvfix), zaloha gui_stop_menu po 1 s */
             if (!mn_tr) { mn_tr = 1; if (mn_cm) mn_pd1 = CT->pending(); bl2_mark('m'); module_send_keypress(MODULE_KEY_TRASH); }
