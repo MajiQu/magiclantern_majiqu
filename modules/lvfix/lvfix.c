@@ -8230,6 +8230,25 @@ static const uint32_t ia_pal[256] = {
 };
 static const short ia_px[4][2] = { { 40, 40 }, { 680, 40 }, { 40, 440 }, { 680, 440 } };
 static uint8_t ia_chk[4]; static int ia_tries = 0;
+/* Intro over Canon's live LV (start with Crop mood OFF / x5 / 3x3: our preview does not take over, Canon's LV runs under the intro
+ * from ~2.3 s): the core palette isolation keeps the text colours with the values of Canon's table - the live image showed through
+ * the text (user 09.12.). Same colour, alpha forced opaque (0x03 in 0xAAYYUUVV, as the cover constants); registers only, the table
+ * stays Canon's (boot_screen_end reloads it). lvfix_bsopq: [0..6] Canon's values at the first pass, [7] passes, [8] forced colours (kit log). */
+uint32_t lvfix_bsopq[9];
+static void bs_opaque(void)
+{
+    if ((LCD_Palette[0] & 0xF0000000) != 0xC0000000) return;   /* Canon table not filled yet (as in bs_palette) */
+    static const uint8_t kc[7] = { COLOR_BLACK, COLOR_WHITE, COLOR_YELLOW, COLOR_GRAY(40), COLOR_GRAY(60), COLOR_GRAY(80), COLOR_RED };   /* = core bs_keep */
+    uint32_t f = 0;
+    for (int i = 0; i < 7; i++) {
+        const uint32_t v = LCD_Palette[3 * kc[i] + 2];
+        if (!lvfix_bsopq[7]) lvfix_bsopq[i] = v;
+        if ((v >> 24) >= 3u) continue;
+        const uint32_t o = (v & 0x00FFFFFFu) | 0x03000000u;
+        EngDrvOut(LCD_Palette[3 * kc[i]], o); EngDrvOut(LCD_Palette[3 * kc[i] + 0x300], o); f++;
+    }
+    lvfix_bsopq[7]++; if (f > lvfix_bsopq[8]) lvfix_bsopq[8] = f;
+}
 static void ia_pal_set(void)
 {
     if ((LCD_Palette[0] & 0xF0000000) != 0xC0000000) return;   /* Canon table not filled yet (as in bs_palette) */
@@ -8294,6 +8313,7 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); }
         boot_screen_keep();   /* Canon overwrote the palette => cover black again (counter boot_screen_reiso) */
+        bs_opaque();          /* text colours opaque over Canon's live LV */
         int bad = 0, bcol = 0; for (int k = 0; k < 8; k++) { const int c = bmp_getpixel(px[k][0], px[k][1]); if (c != COLOR_BLACK) { if (!bad) bcol = c; bad |= 1 << k; } }   /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
         if (!bad && bs_band_bad()) bad = 1;   /* HDMI detected later / borders (also top / bottom bands) overwritten */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }

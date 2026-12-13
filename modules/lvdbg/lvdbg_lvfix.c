@@ -393,6 +393,7 @@ static const char *const kg_nm[KG_N] = { "create", "open", "write", "read", "rem
 extern int mlvl_huff __attribute__((weak));   /* HUF1: mlv_lite Smaller files option (raw.smaller_files) */
 extern volatile uint32_t kib_bt[8] __attribute__((weak));   /* BT1: jadro boot-hack.c — casy ms kroku startu */
 extern volatile uint32_t kib_mod_place[4] __attribute__((weak));   /* PIN1: jadro mem.c mem_alloc_top_aligned (module.pin) */
+extern uint32_t lvfix_bsopq[9] __attribute__((weak));   /* BSA: lvfix intro - barvy textu z tabulky Canonu + vynucena alfa */
 extern volatile uint32_t boot_screen_rd_n __attribute__((weak)), boot_screen_rd_pre __attribute__((weak)), boot_screen_rd_t __attribute__((weak)), boot_screen_rd_pal __attribute__((weak));   /* BS1: jadro boot_screen.c */
 static const char *const be_name[] = { "bmp_off", "bmp_on", "clrscr", "redraw", "fb_ENABLE", "fb_disable", "REINIT", "nase_prekresleni", "nase_bmp_on", "lv=1", "lv=0", "paused", "resume" };
 /* UK0 (AUDIT 11.11.: od fx559 byl jediny radek KONFIG v bufferu 8 kB useknuty na 7906 znaku a radek KIB vypadl): KONFIG se sklada do bufferu
@@ -1822,6 +1823,12 @@ static void bf_bootend(void)   /* UK8 C3: BOOTFIX na konci uvodu (CL6, KIB, KONF
                           &kib_bt ? (int)kib_bt[0] : -1, &kib_bt ? (int)kib_bt[1] : -1, &kib_bt ? (int)kib_bt[2] : -1, &kib_bt ? (int)kib_bt[3] : -1, &kib_bt ? (int)kib_bt[4] : -1, &kib_bt ? (int)kib_bt[5] : -1, &kib_bt ? (int)kib_bt[6] : -1,
                           &boot_screen_rd_n ? (int)boot_screen_rd_n : -1, &boot_screen_rd_pre ? (int)boot_screen_rd_pre : -1,
                           &boot_screen_rd_t ? (int)boot_screen_rd_t : -1, &boot_screen_rd_pal ? (unsigned)boot_screen_rd_pal : 0u);   /* BS1 (weak: older core -1) */
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            FIO_WriteFile(f, b, n); }
+        if (&lvfix_bsopq) {   /* BSA (13.12.): barvy textu intra v tabulce Canonu (alfa = horni bajt, 03 = nepruhledne) + kolik lvfix vynutil */
+            n = snprintf(b, sizeof(b), "BSA intro alfa textu: cerna %x bila %x zluta %x seda40 %x seda60 %x seda80 %x cervena %x | pruchodu %d, vynuceno barev max %d\n",
+                         (unsigned)lvfix_bsopq[0], (unsigned)lvfix_bsopq[1], (unsigned)lvfix_bsopq[2], (unsigned)lvfix_bsopq[3], (unsigned)lvfix_bsopq[4], (unsigned)lvfix_bsopq[5], (unsigned)lvfix_bsopq[6],
+                         (int)lvfix_bsopq[7], (int)lvfix_bsopq[8]);   /* 9 konverzi = 9 argumentu */
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             FIO_WriteFile(f, b, n); }
         if (&kib_mod_place) {   /* PIN1: umisteni bloku modulu (stav 0 = stara cesta malloc / module.pin OFF) */

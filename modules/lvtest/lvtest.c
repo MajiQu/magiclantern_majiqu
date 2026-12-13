@@ -2036,7 +2036,9 @@ static unsigned int hz_vsync_cbr(unsigned int unused)
 {
     const uint32_t c0 = MEM(0xC0242014u);   /* VSX: surovy us citac (20 b) */
     hz_vs++;
-    if (bl2_on && !(&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* BL2: 1 vzorek za snimek + cena (us) */
+    if (bl2_on && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !(&crop_x5_w && crop_x5_w == 1641 && lv_dispsize == 5)) {   /* BL2: 1 vzorek za snimek + cena (us).
+                                     * 2K 1:1 (sada 1641) NE: tam vzorkuje jen tik (bl2_tick, 10x/s) — prace v Evf behem snimku zpozdila zbrojeni ch4
+                                     * (blanking 4,4 ms) ⇒ mozaika jen v behu Transitions [M CZ5 FX1011–FX1014: 3/7/0/8 z 16 posun 22 r., bez BL2 0–1/16] */
         bl2_vs++; bl2_push(bl2_state(), (uint32_t)get_ms_clock());
         const uint32_t d = (MEM(0xC0242014u) - c0) & 0xFFFFFu; bl2_us += d; bl2_usn++; if (d > bl2_usmax) bl2_usmax = d; }
     if (pl_on && !(&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* PL1: 1 vzorek za snimek */
