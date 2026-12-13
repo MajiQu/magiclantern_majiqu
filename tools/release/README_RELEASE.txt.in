@@ -11,13 +11,21 @@ INSTALL
 
 MODES (Movie -> Crop mood)
  - 1x3 anamorphic: 5.7K 2.46, 5.4K 2.39 / 2.35, 5.1K 2.20, 4.7K 2:1, 4.1K 16:9, UHD 16:9, with a full desqueezed
-   live preview, also while recording. 5.7K 1.53 (15 fps, full sensor height).
+   preview, also while recording. 5.7K 1.53 (15 fps, full sensor height).
+   Crop mood > Preview: Full (default) develops the whole recorded frame from RAM, one frame later (5.7K 2.46,
+   5.1K 2.20, 4.7K 2:1 and UHD, on the camera screen); Full LL is the live preview with the lowest latency.
+   Where Full cannot run (other ratios, HDMI, uncompressed 12 / 10 bit, RAW video OFF), Full LL runs and the menu says why.
  - 1x1: 3.3K / 3.5K / 3K / 2.8K / 2.5K / 2K, 4K 2.71, UHD 2.50, 3K 1.60, with preview Full / Full half / Half / Centre
-   (choices depend on the preset). 5.8K 3:2 at 7.4 / 6 / 5 fps (timelapse / full-resolution frames).
+   (choices depend on the preset); 2K 16:9 also 1:1 (every sensor row, sharper), with the preview kept while recording.
+   5.8K 3:2 at 7.4 / 6 / 5 fps (timelapse / full-resolution frames).
  - 3x3: 1080p 3:2 / 16:9, Frame rate 23.976 / 25 / 39; 45 / 48 / 50 / 59.94 in Canon 720p.
  - Bit depth 14 / 12 / 10 / 9 / 8, in-camera MLV player and gallery (PLAY), Dual ISO, RATE quick menu, HDMI monitor.
+ - Mode changes, zoom, closing the ML menu and the return from the player show a black "Loading ..." screen until
+   the corrected preview is ready, instead of a squeezed or half-ready image.
  - Movie -> RAW video -> Smaller files (ON by default): lossless - the same pixels in smaller files. The Huffman table of the encoder
    follows the recorded frames; 12 bit up to about 25 % smaller, 10 / 9 / 8 bit up to about 50 % (less in detailed or noisy scenes).
+ - Clip names count up within the clock hour (M<day>-<hour><00..99>.MLV); when the numbered names of the hour are used up,
+   two letters follow (for example M15-19AA.MLV). An existing clip is never overwritten.
  For longer clips turn on Movie -> RAW video -> Card Spanning and Movie -> SD Overclock 160MHz (both OFF by default).
 
 CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
@@ -36,18 +44,20 @@ KNOWN LIMITATIONS
  - 3x3 high frame rate in 1080p is 39 fps (38.977), not 40.
  - 5.8K 3:2 and 5.7K 1.53: low frame rates, recording to the CF card only; Canon preview on an HDMI monitor.
    12 / 10 / 8-bit lossless records 14-bit in these two modes.
- - 1x3 preview shows 97-100 % of the recorded height, 3x3 45-59.94 fps the top 80-94 % (help of Crop mood > Preview tells the value).
+ - 1x3 Preview Full LL shows 97-100 % of the recorded height (Full from RAM the whole frame), 3x3 45-59.94 fps the top 80-94 %
+   (help of Crop mood > Preview tells the value).
+ - 1x3 Preview Full (from RAM): after a mode change, a zoom or closing the ML menu the black screen stays about
+   2-4 s until the first frame from RAM.
+ - 1x3 UHD with Preview Full: after switching the Canon movie size to 1280x720 the image can stand still for a few
+   seconds, then live view restarts by itself.
  - Recording length is limited by card write speed; the Full preview while recording, an HDMI monitor and
    More hacks OFF make the cards write slower.
  - More hacks (default lvface + aewb): exposure and white balance are locked while recording.
- - HDMI: 1x3 crop presets are shown at most about 1770 px wide; 720p presets look vertically stretched.
-   Connect the HDMI cable while the camera is off.
+ - HDMI: 1x3 runs the Full LL preview (Full from RAM is for the camera screen only). 1x3 crop presets are shown
+   at most about 1770 px wide; 720p presets look vertically stretched. Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
- - Clip names count up within the clock hour (M<day>-<hour><00..99>.MLV). When the names of that hour run out
-   (about 100 clips in one hour, or 50 clips between 19:50 and 19:59), every further clip in that hour
-   overwrites the clip ending in 99 without a warning.
  - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes
    while Canon switches to movie mode, then the "Loading live view" cover follows;
    the cover then takes about 3-5 s (5.8K / 5.7K 1.53 up to about 8 s). In 1x3 a short flicker can show under the cover.
