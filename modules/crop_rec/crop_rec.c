@@ -5064,6 +5064,14 @@ static MENU_UPDATE_FUNC(cm_rt_ppr_update)
 {
     if (&lvfix_rtc[0]) MENU_SET_RINFO("%d/%d", (int)lvfix_rtc[2], (int)lvfix_rtc[0]);
 }
+/* The test items of Hacks (Test prio, Test PPR, Last REC) only with the debug kit (lvdbg loaded): the release build shows
+ * the two hacks only. Set when the Hacks row is drawn, i.e. before its submenu opens; the kit does not change while browsing. */
+static MENU_UPDATE_FUNC(cm_hacks_update)
+{
+    static const char * const tn[3] = { "Test prio", "Test PPR", "Last REC" };
+    for (int i = 0; entry->children && i < 16 && entry->children[i].name; i++)
+        for (int k = 0; k < 3; k++) if (!strcmp(entry->children[i].name, tn[k])) entry->children[i].shidden = CR_DBGKIT ? 0 : 1;
+}
 static MENU_UPDATE_FUNC(cm_rt_last_update)
 {
     const uint32_t n = &mlvl_tc[0] ? mlvl_tc[4] : 0u;
@@ -5114,7 +5122,7 @@ static struct menu_entry cm_menu[] =
             { .name = "Sound",        .priv = &cm_hk_snd, .max = 1, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_BOOL,
               .help = "Record sound into the clip (48 kHz). Keep ON for music videos and sync.",   /* OFF does not beep: Sync beep defaults to 0 */
               .help2 = "Same setting as RAW video > Sound recording > Enable sound." },
-            { .name = "Hacks",        .select = menu_open_submenu, .icon_type = IT_ACTION,
+            { .name = "Hacks",        .select = menu_open_submenu, .update = cm_hacks_update, .icon_type = IT_ACTION,
               .help = "Recording hacks: free CPU during REC (same as RAW video).",
               .children = (struct menu_entry[]) {
                   { .name = "Small hacks", .priv = &cm_hk_small, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_small,
