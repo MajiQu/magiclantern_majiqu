@@ -2808,7 +2808,7 @@ static void pl_task(void *unused)
 static int pl_fw_nw = 0;   /* 0 = old criterion, 1 = new criterion met, 2 = new not met (healthy decided) */
 static int pl_fire_wait(void)   /* step 3: healthy FIRE after LV restart; 1 = healthy, 2 = healthy after bounce, 0 = unhealthy */
 {
-    int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
+    int bounced = 0, tried = 0; uint32_t tb = (uint32_t)get_ms_clock();
     pl_fw_h1 = 0; pl_fw_nw = 0;   /* timing mark: 1st healthy (how much of the 1200 ms minimum is extra) */
     const int nw = &lvfix_fire_run_ok != 0;   /* always the new criterion (12 full frames in a row decided 4/4 in an ABAB test, "healthy" 0); 0 only without lvfix_fire_run_ok */
     for (;;) {
@@ -2818,7 +2818,8 @@ static int pl_fire_wait(void)   /* step 3: healthy FIRE after LV restart; 1 = he
         if (healthy && !pl_fw_h1) pl_fw_h1 = el | 1u;
         if (nw && el >= 300u && fire_on() && lvfix_fire_run_ok(12)) { pl_fw_nw = 1; return 1 + bounced; }   /* 12 full frames in a row */
         if (el >= 1200u && healthy) { pl_fw_nw = nw ? 2 : 0; return 1 + bounced; }   /* dv_s_* 1x/s => at least 1 full second after the restart */
-        if (el >= 3500u) { if (bounced) return 0; if (lf->lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }
+        if (el >= 3500u) { if (tried) return 0; tried = 1; if (lf->lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }   /* one attempt: a refused bounce
+                                     * (menu, budget, no HW path) used to loop here forever => the return never restored RAW video (gallery -> LV, Full LL / HDMI) */
         msleep(100);
     }
 }
