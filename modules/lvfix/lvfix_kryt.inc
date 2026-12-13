@@ -203,7 +203,8 @@ static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u :
 static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness and liveness times (only reads RAM / shamem) */
 {
     const uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), ds = (uint32_t)lv_dispsize;
-    const int zbusy = ky_ke == KE_ZOOM && (zc_pend || !(&crop_zm_done && (int32_t)((uint32_t)crop_zm_done - ky_t0) >= 0));   /* ZC1: crop_rec has not finished the transition yet */
+    const int zbusy = (ky_ke == KE_ZOOM && (zc_pend || !(&crop_zm_done && (int32_t)((uint32_t)crop_zm_done - ky_t0) >= 0)))   /* ZC1: crop_rec has not finished the transition yet */
+                   || (ky_ke == KE_MENU && &crop_menu_close_relv && crop_menu_close_relv());   /* MC2: the re-init after the menu (bounce ~0.5 s after the close) is still coming */
     const int base = lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !lb_ph && !RECORDING && !zbusy;
     if (!base || r6 != ky_r6 || ds != ky_ds) { ky_stab = 0; ky_rdy_t = 0; ky_ziv = 0; ky_la = 0; }
     else if (ky_stab < 1000u) ky_stab++;

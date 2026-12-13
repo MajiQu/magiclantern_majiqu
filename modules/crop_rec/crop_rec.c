@@ -4743,11 +4743,7 @@ static int crop_mood_pending(void) { return cm_change_pending(); }   /* lvtest S
  * BEFORE the menu closes; otherwise the image showed for 40-380 ms between the menu and the black of the re-init. */
 volatile int crop_menu_nb13 = 0;   /* TEST lever (lvtest): 1x3 without the zoom bounce after closing the ML menu without a change; bit 0 Full LL, bit 1 Full from RAM */
 static int cm_nb13(void) { return cm_mode == 1 && (crop_menu_nb13 & (crop_ram13_lv ? 2 : 1)); }
-int crop_menu_close_relv(void)
-{
-    if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
-    return cm_change_pending() || cm_menu_applied || (cm_mode == 1 && CROP_PRESET_MENU && !cm_play_ovr && !cm_nb13());
-}
+int crop_menu_close_relv(void);   /* (after lv_dirty) */
 static void crop_mood_prevset(int fr)   /* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Half / Centre (cm_fr 3 / 2 / 4); the set applies from the next LV restart (cm_x5_pend) */
 {
     if (fr == 0x100 || fr == 0x102 || fr == 0x103 || fr == 0x105) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }   /* Preview CENTER_Z (3.5K / UHD / 3K 1.60) Centre / Full like the menu (cm_35p); + 0x105 Full half, + 0x102 Half */
@@ -5528,6 +5524,13 @@ static void iso()
  * update_patch() then runs from PROP_LV_ACTION outside live LV. No bounce after this restart (the manual path has none either).
  * Boot unchanged: triggered only on the menu close edge. mlv_lite options are written already on selection. */
 static int lv_dirty = 1;
+/* lvfix MC2: 1 = closing the ML menu re-inits LV, or that re-init is still on its way after the close (the zoom bounce comes ~0.5 s
+ * after it; lv_dirty is cleared only after the bounce) => the menu cover holds until then. In the menu lv_dirty is 1. */
+int crop_menu_close_relv(void)
+{
+    if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
+    return cm_change_pending() || cm_menu_applied || (lv_dirty && cm_mode == 1 && CROP_PRESET_MENU && !cm_play_ovr && !cm_nb13());
+}
 static int cm_menu_was_shown = 0;
 /* Mode the LV actually runs / is being applied (index like crop_preset_index). lvfix reads this instead of
  * crop_preset_index: while the menu is open, LV keeps the old mode and lvfix with it (switching lvfix already on the menu
