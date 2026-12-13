@@ -6538,7 +6538,7 @@ static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)   
             if (h2_n && te2p_n && te2_geo != -2) h4_switch();
             else if (!h2_n) { h4_on = h4_req; h4_m = 0xFFu; }
         }
-        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
+        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !c169_own) {   /* KD1: the LCD row (1,4) only after C169 released it (same ctl_task tick, c169_tick runs first) */
             /* Key 640/637/1274 is present in ALL x1 rows (1, 0..4), but the LCD reads only (1, 4) (measured 100/100).
              * (1,0)/(1,1) = HDMI canvas 1620x1080 / 1320x880, (1,2)/(1,3) = 656x388/466.
              * Emulation of cmd2 (FUN_01e17834): rewriting (1,0) gives a 1620x1911 canvas (C0F11450 0x07760653) in a 1080-line
@@ -6892,6 +6892,8 @@ static int c169_ltg = 0;               /* target kind of the previous tick (c169
 static uint32_t c169_mm[5];            /* MMIO at the last init check: 11930 11934 110C0 11590 04010 */
 static volatile uint32_t c169_seen = 0, c169_sub = 0, c169_rb = 0, c169_miss = 0, c169_bad = 0, c169_rest = 0, c169_init = 0, c169_bn = 0, c169_ladn = 0, c169_vyp = 0;
 static volatile uint32_t c169_app = 0, c169_wt = 0, c169_nb = 0, c169_dis = 0, c169_lad_t = 0, c169_lreq = 0;
+static volatile uint32_t c169_ht = 0, c169_hn = 0, c169_hmax = 0, c169_hto = 0, c169_hwhy = 0;   /* KD1 hold (c169_hold): start, count, longest ms, timeouts, last release (1 re-init 2 LV not live x1 3 timeout) */
+extern volatile int __attribute__((weak)) crop_reinit_now;   /* crop_rec: 1 = the LV re-init of a mode change follows right after its te2 wait */
 static inline uint32_t c169_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u + TE2_LCD_J * 0xE8u) | 0x40000000u; }   /* uncached alias */
 static int c169_rb_ok(void)
 {
@@ -6922,13 +6924,13 @@ int lvfix_raw_partial(void);   /* BLK1 (below) */
 static int c169_text(char *b, int n)   /* KONFIG, LVR and events (RAM only) */
 {
     return snprintf(b, n, "C169 native LCD crop cfg %d can %d want %d owner %d kind %d nat %d | seen %d sub %d rb %d miss %d bad %d back %d | patch %x/%x/%x on %d | win %d"
-                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d off %d | K4 N %d Z %d acts %d (a %d b %d c %d) ok %d fail %d row40 %d | BLK1 40p %d",
+                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d off %d | K4 N %d Z %d acts %d (a %d b %d c %d) ok %d fail %d row40 %d | BLK1 40p %d | KD1 %d max %d to %d why %d",
                     c169_cfg, (int)lvfix_c169_ok, c169_kind(), (int)c169_own, (int)c169_k, (int)nat_own,
                     (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
                     (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(c169_t[c169_k].out)) ? 1 : 0,
                     (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
                     (int)c169_bn, (int)c169_ladn, (int)c169_vyp,
-                    (int)K4_N, (int)K4_Z, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[10], (int)lvfix_k4[1], (int)lvfix_k4[2], (int)lvfix_k4[11], lvfix_raw_partial());   /* K4, BLK1 */
+                    (int)K4_N, (int)K4_Z, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[10], (int)lvfix_k4[1], (int)lvfix_k4[2], (int)lvfix_k4[11], lvfix_raw_partial(), (int)c169_hn, (int)c169_hmax, (int)c169_hto, (int)c169_hwhy);   /* K4, BLK1, KD1 */
 }
 #define c169_log(now, what) DIAG_LOG(LVFIX_LOG_C169, (now), (uint32_t)(what), 0)   /* log line = kit (c169_log_k), the product only has the tap */
 static int c169_on(uint32_t now, int kind)   /* take over the native row (1,4) => crop of set kind + read-back => patch; 1 = armed */
@@ -7047,6 +7049,19 @@ static void c169h_tick(uint32_t now, uint32_t want)   /* called from c169_tick (
     }
     if (want && !c169_own && !eeko_crop_on && c169h_on(want)) c169h_log(now, want == 1u ? "ON T0 (set (1,0) + input shift before init)" : "ON T3 (topology 3, native win)");
 }
+/* KD1: 1x3 Full from RAM (kind 4..6) and the selection moved to a set without the RAM crop while the LV still runs the RAM set (live 1x3 x1).
+ * EEKO took the crop row at init and runs it together with the patch => keep both until the re-init: crop_rec about to re-init (crop_reinit_now,
+ * its te2 wait right before the bounce / restart) or the LV left live 1x3 x1 (x5 of a bounce, pause). Patch off in live LV = crop without
+ * the patch => ch5 stalls until a LAD-OFF bounce (measured 2/2 for 2:1 -> 4.1K 16:9: the re-init came ~2.5 s after the selection, after the
+ * live develop preparation). FIRE writes the same te2 row only outside live 1x3 x1 and only without the C169 owner (ctl_apply). */
+#define C169_HOLD_MS 6000u   /* the longest regular wait: player preparation <= 3 s + crop_rec 1.3 s + te2 wait 0.4 s */
+static int c169_hold(uint32_t now)
+{
+    const uint32_t w = (&crop_reinit_now && crop_reinit_now) ? 1u : (!decl_gate() || LV_PAUSED) ? 2u : (c169_ht && now - c169_ht >= C169_HOLD_MS) ? 3u : 0u;
+    if (!w) { if (!c169_ht) { c169_ht = now | 1u; c169_hn++; c169_log(now, "HOLD (RAM crop + patch kept until the re-init)"); } return 1; }
+    if (c169_ht) { const uint32_t d = now - c169_ht; if (d > c169_hmax) c169_hmax = d; if (w == 3u) c169_hto++; c169_hwhy = w; c169_ht = 0u; }
+    return 0;
+}
 static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, before ctl_apply) */
 {
     const int tgt = c169_kind();
@@ -7065,11 +7080,13 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
         return;
     }
     if (!want || tgt != (int)c169_k) {   /* another set: off now, the next tick takes the new one (crop_rec waits for it before the re-init) */
+        if (ok_lcd && !tgt && c169_k >= 4u && !og2c_off && c169_hold(now)) return;   /* KD1: RAM crop until the re-init */
         const int rd = c169_k >= 4u && og2c_off && lv && !LV_PAUSED;   /* Full from RAM left the centred RD shape in live LV => re-init without the crop */
         c169_off(); c169_log(now, "OFF (to native)");
         if (rd && lvg_bounce(LVG_BOOT, 0x16Bu, 1)) c169_bn++;
         return;
     }
+    c169_ht = 0u;   /* KD1: the selection returned to the running set (no release) */
     if (c169_lreq) {   /* fx8_step: ch5 stalled 2 s with the C169 patch (LV x1, outside menu and player) */
         const uint32_t q = c169_lreq; c169_lreq = 0;
         if (q == 1u) { c169_ladn = 1; c169_lad_t = now | 1u; c169_wt = now | 1u; c169_log(now, "LAD: ch5 stuck 2 s => lv_bounce + crop"); if (lvg_bounce(LVG_LAD, 0x169u, 1)) c169_bn++; }

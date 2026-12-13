@@ -4293,6 +4293,7 @@ static int cm_ram13_why(void)   /* 0 = Full from RAM can run; 1 aspect ratio, 2 
 static int cm_ram13_cfg(void) { return cm_mode == 1 && !cm_ogc() && !cm_prv13 && !cm_ram13_why(); }   /* by the user's choices (without the player override) */
 static int cm_ram13(void) { return cm_ram13_cfg() && !cm_play_ovr; }
 int crop_mood_ram13(void) { return cm_ram13(); }   /* export (lvplay weak): the selected 1x3 preview is Full from RAM (the target of the next LV restart) */
+volatile int crop_reinit_now = 0;   /* 1 = the te2 wait right before the LV re-init of a mode change (lvfix keeps the LCD crop of 1x3 Full from RAM until now) */
 volatile int crop_ram13_lv = 0;   /* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
 volatile uint32_t crop_ram13_sw[2] = { 0 };   /* switches applied at an LV restart: [0] to Full from RAM, [1] to Full LL (lvtest) */
 static int cm_ncrop_kind(void)   /* as lvfix c169_kind: 1 = 3x3 16:9, 4..6 = applied 1x3 Full from RAM in 2.20 / 2:1 / UHD (LCD crop of the recording), 0 = none */
@@ -5724,7 +5725,9 @@ static void cm_lv_apply_menu(void)
     } else if (cm_prep_wait(prep ? prep : 300) < 0) { cm_ov_draw_on = 0; return; }   /* power switch: nothing more, only stop drawing (as crop_qm_set) */
     if (lv && !RECORDING)
     {
+        crop_reinit_now = 1;   /* lvfix: release the LCD crop of 1x3 Full from RAM now (the re-init follows) */
         for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+        crop_reinit_now = 0;
         cm_x5_commit();                 /* apply right before the re-init (lvfix already has te2 prepared from the menu selection) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
@@ -5957,7 +5960,9 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     if (cm_prep_wait(prep ? prep : 300) < 0) return;   /* the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV; power switch => nothing more */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; if (!cm_hb_nd) display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
+    crop_reinit_now = 1;   /* lvfix: release the LCD crop of 1x3 Full from RAM now (the re-init follows) */
     for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+    crop_reinit_now = 0;
     cm_x5_commit();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
