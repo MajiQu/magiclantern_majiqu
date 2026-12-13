@@ -4738,6 +4738,16 @@ static int crop_mood_rec_dims(int *w, int *h)
     return 1;
 }
 static int crop_mood_pending(void) { return cm_change_pending(); }   /* lvtest ST_MODE: the chosen mode is not applied yet (running LV differs from the choices) */
+/* Seamless ML menu close (lvfix MC1): closing the menu now re-inits LV - a choice still waiting or applied in the open menu (cm_lv_apply
+ * restarts LV behind the blanked display) or 1x3 (zoom bounce after the menu, crop_rec_needs_lv_refresh) => lvfix blacks the screen
+ * BEFORE the menu closes; otherwise the image showed for 40-380 ms between the menu and the black of the re-init. */
+volatile int crop_menu_nb13 = 0;   /* TEST lever (lvtest): 1x3 without the zoom bounce after closing the ML menu without a change; bit 0 Full LL, bit 1 Full from RAM */
+static int cm_nb13(void) { return cm_mode == 1 && (crop_menu_nb13 & (crop_ram13_lv ? 2 : 1)); }
+int crop_menu_close_relv(void)
+{
+    if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
+    return cm_change_pending() || cm_menu_applied || (cm_mode == 1 && CROP_PRESET_MENU && !cm_play_ovr && !cm_nb13());
+}
 static void crop_mood_prevset(int fr)   /* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Half / Centre (cm_fr 3 / 2 / 4); the set applies from the next LV restart (cm_x5_pend) */
 {
     if (fr == 0x100 || fr == 0x102 || fr == 0x103 || fr == 0x105) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }   /* Preview CENTER_Z (3.5K / UHD / 3K 1.60) Centre / Full like the menu (cm_35p); + 0x105 Full half, + 0x102 Half */
@@ -6326,6 +6336,10 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (lv_dirty && cm_lvd_menu && cm_is_720p(crop_preset) && patch_active == 1 && lv_dispsize == 1 && !cm_change_pending())
     {   /* 720p preset unchanged after closing the ML menu => no zoom bounce: a bounce x1 -> x5 -> x1 in 3x3 50 raised the rate
          * 49.7 -> 57.5 fps (native 720p60 timers + preset 6804) => freeze (measured) */
+        lv_dirty = 0;
+    }
+    if (lv_dirty && cm_lvd_menu && cm_nb13() && !cm_play_ovr && lv_dispsize == 1 && !cm_change_pending())
+    {   /* TEST (crop_menu_nb13): 1x3 unchanged after closing the ML menu => no zoom bounce (as 1x1: the preview runs on) */
         lv_dirty = 0;
     }
     cm_lvd_menu = 0;

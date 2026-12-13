@@ -93,7 +93,7 @@ static volatile uint32_t mc_pend = 0, ky_mc = 0;
 volatile uint32_t lvfix_mc1[4] = { 0 };
 /* BL1 (12.12., passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = seen as a
  * blink of raw LV. Counted per tick (10x/s) in movie mode outside REC; episode = consecutive ticks; cause = last transition edge before it
- * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
+ * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 6 another cover ended, 7 preview from RAM restarts, 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
  * episode in ticks [3] cause of the last episode [4] episodes by cause bits (1 << cause) OR [5] tick number of the last episode start. */
 #define BL_AUTO_MS 6000u   /* AUTO cover only this long after a transition edge (never in the middle of shooting) */
 volatile uint32_t lvfix_bl1[8] = { 0 };   /* + [6] AUTO covers started by BL1 [7] MC1 covers forced by the target OG */
@@ -132,6 +132,16 @@ static void ky_keep(void)   /* keep the isolation (from the tick): menu / HDMI =
         }
         ld = d; lp = pz;
     }
+    give_semaphore(ky_sem);
+}
+/* MC2 (13.12.): the core closes the ML menu in LV with bmp_off() = palette_disable(1) (EVERY index transparent) for ~100 ms
+ * (close_canon_menu: msleep 100) and bmp_on() after it => 1-2 frames of live LV through our black [M BL2 FX1011: 7 closes, 41-42 ms].
+ * Muted beforehand (and isolated again right away) the core bmp_off is a no-op and its bmp_on reloads Canon's table = our black. */
+static int ky_pm = 0;   /* MC2: we muted the BMP (only then the cover end may unmute it) */
+static void ky_premute(void)
+{
+    if (!bmp_is_on() || !ky_sem || take_semaphore(ky_sem, 100) != 0) return;
+    bmp_off(); ky_pm = 1; if (ky_st) ky_pal(1);
     give_semaphore(ky_sem);
 }
 static int ky_fg(int g) { return ky_iso ? (g ? KY_G : KY_W) : (g ? COLOR_GRAY(60) : COLOR_WHITE); }
@@ -251,6 +261,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = ha
     ky_st = 0;                                        /* state and palette atomic with respect to ky_keep */
     if (ky_iso) ky_pal(0);
     give_semaphore(ky_sem);
+    if (ky_pm) { ky_pm = 0; if (!bmp_is_on() && lv && !gui_menu_shown()) bmp_on(); }   /* MC2: our premute and the core did not unmute (menu close without bmp_on) => unmute with Canon's palette */
     if (ky_fb) { if (!yield && !fb_by_bounce && !bs_active) canon_gui_enable_front_buffer(0); ky_fb = 0; }   /* yield: the new owner holds the gate (lvplay / cm_ov close it themselves) */
     if (ky_gd && &kib_global_draw_lv) kib_global_draw_lv(1);
     const uint32_t d = now - ky_t0;
@@ -291,7 +302,9 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     static uint32_t bl_cause = 0, bl_r6 = 0, bl_run = 0, bl_tick = 0, bl_t = 0; static int bl_fg = 0;   /* BL1 */
     int bl_auto = 0;   /* AUTO: raw LV within BL_AUTO_MS after a transition => cover now */
     {   const uint32_t r6n = (uint32_t)shamem_read(0xC0F06804u); const int fg = ky_foreign() ? 1 : 0;
-        const uint32_t c = e_mn ? 1u : e_lv ? 2u : e_pz ? 3u : e_zr ? 4u : (bl_r6 && r6n != bl_r6) ? 5u : (bl_fg && !fg) ? 6u : 0u;   /* 6 = another cover ended (Applying / player / intro) */
+        static int og_prev = 0; const int ogk = og2_kryt(), e_og = og_prev == 2 && ogk == 1; og_prev = ogk;   /* 7: the preview from RAM restarts (LV pause/resume or
+                                     * a bounce inside one blocking call is not seen by this 10x/s tick; raw 1x3 showed 2.1 s [M BL2 FX1011 restart LV]) */
+        const uint32_t c = e_mn ? 1u : e_lv ? 2u : e_pz ? 3u : e_zr ? 4u : (bl_r6 && r6n != bl_r6) ? 5u : (bl_fg && !fg) ? 6u : e_og ? 7u : 0u;   /* 6 = another cover ended (Applying / player / intro) */
         if (c) { bl_cause = c; bl_t = now | 1u; }
         bl_r6 = r6n; bl_fg = fg; bl_tick++;
         const int t = ky_target(), dsok = (t == KT_C11A || t == KT_C11N) ? lv_dispsize == 5 : (t == KT_ZM) ? 0 : lv_dispsize == 1;   /* the user's zoom (magnifier, focus) is not a blink */
@@ -309,10 +322,13 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         const uint32_t tq = mc_pend; mc_pend = 0;
         if (!gui_menu_shown() || (int32_t)(now - tq) > 1000) lvfix_mc1[3]++;   /* menu gone / stale request (rl_task skipped the tick, e.g. photo mode) => nothing */
         else if (lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !ky_st && !ky_foreign() && !bs_hd()
-                 && (ky_target() == KT_OG || !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u)))) {   /* preview from RAM: it restarts after the menu in any case
+                 && (ky_target() == KT_OG || !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u))
+                     || (&crop_menu_close_relv && crop_menu_close_relv()))) {   /* MC2: crop_rec re-inits LV after the close (change / 1x3 bounce)
+                                     * => black first [M BL2: menu -> image 40-380 ms -> black of the re-init -> image] */   /* preview from RAM: it restarts after the menu in any case
                                      * (FX999 T2: composed at the close, then 1.9 s of raw LV) => always covered */
             if (ky_target() == KT_OG) lvfix_bl1[7]++;
             ky_mc = 1; ky_begin(KE_MENU, now); lvfix_mc1[1]++;   /* palette isolated over the menu (ky_keep with ky_mc) => black */
+            ky_premute();   /* MC2: the core bmp_off of the menu close must not turn the palette transparent */
             gui_stop_menu();
         } else { gui_stop_menu(); lvfix_mc1[2]++; }
     }

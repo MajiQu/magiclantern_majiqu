@@ -223,6 +223,7 @@ static volatile uint32_t og2_pv = 0;
  * saves the next ones). og2_slwab = number of such aborts (BOOTFIX OG2 STOP). */
 static volatile uint32_t og2_slw = 0, og2_slwab = 0;   /* og2_slw: 1 = also during REC (5.8K / 5.7K 1.53), 2 = outside REC only (5.7K 2.46 test, as the 1x3 live preview) */
 extern volatile int __attribute__((weak)) crop_ram13_lv;   /* crop_rec: 1x3 Preview Full = preview from RAM (og2 mode 3) instead of the live preview (Full LL), applied value */
+extern int __attribute__((weak)) crop_menu_close_relv(void);   /* crop_rec: closing the ML menu now re-inits LV (restart / 1x3 bounce) => MC1 blacks first */
 /* 1x3 Full from RAM is LCD only: with an external output (lvfix_ext: set on connect outside REC, cleared only with LV stopped) the 1x3
  * target is the live develop (Full LL, HDMI per Crop mood > HDMI preview) - as crop_rec selects on HDMI (cm_ram13_why 2), without a restart. */
 #define RAM13 (&crop_ram13_lv && crop_ram13_lv && !lvfix_ext)
@@ -10443,7 +10444,8 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     if (lvfix_photo_gate && !is_movie_mode())   /* photo mode: covers, "Saving", REC guards and zoom logic are for movie LV (their state is not tracked here); only the intro screen keeps keys */
         return (key && !kl_unpress(key) && bs_active && !RECORDING && !gui_menu_shown()) ? 0 : 1;
     if (ps.on || (ps.ui_lock && key)) return 1;   /* player session / Loading screen: keys belong to lvplay */
-    if (key == MODULE_KEY_TRASH && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = (uint32_t)get_ms_clock() | 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
+    if ((key == MODULE_KEY_TRASH || (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden()))   /* MC2: MENU on the top level closes the ML menu too */
+        && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = (uint32_t)get_ms_clock() | 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
                                      * kryt_tick closes the ML menu (under the black when the image after it is not composed yet) */
     {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? kryt_keylock() : 0;   /* key lock: KRYT2 cover + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);
