@@ -9,6 +9,7 @@ static inline int lvfix_tgt13(void)   /* active only for 1x3; target = applied m
     /* The FIRE set is for 1080p only. crop_rec applies 1x3 also in Canon 720p (is_supported_mode: 1080p || 720p)
      * => preset 1x3 + video 1280x720 + lvfix => LV freezes at every start (battery pull only). Outside 1080p video lvfix does NOTHING. */
     if (video_mode_resolution != 0) return 0;   /* load+cmp only: tgt13 is inlined in the REC hooks (rov/engio) */
+    if (RAM13) return 0;   /* 1x3 Full from RAM: native set (= target change), applied with the LV restart */
     if (!&crop_preset_index) return 1;
     if (crop_preset_index == 1) return 1;
     return &crop_lv_target && crop_lv_target == 1;
@@ -22,7 +23,7 @@ static inline uint32_t x5_act(void)
     if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* sets 1795/1799/1803 only in CENTER_Z (3.5K), 33K sets only in 3.3K */
     return (x5w_find(w) && w == x5t_w) ? w : 0u;
 }
-static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
+static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
 static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 1; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }
 static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
