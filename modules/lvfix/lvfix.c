@@ -954,8 +954,8 @@ static volatile uint32_t hl_barm = 0, hl_off = 0;
 #define HL_X1 18u
 #define HL_C4K 1904u        /* 4K Half 2027: RD start +RAW column 1088 (IN-A window 18..537 as 1637) => DEV <-> RAW 1182.. (recording centre -2 px) */
 static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : (w == 2027u) ? HL_C4K : HL_C; }   /* Half-lean RD start per set: X0 UHD +960 px, 3K +576 px (window 18 => RAW 1032 / 648 = recording centre; start = 0 mod 8) */
-/* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2, as 3.3K 16:9 Full (full readout 1896 rows, blanking 4.42 ms => not
- * shortr in r0_rec_no). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
+/* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; until fx1017 it read the full 1896 rows
+ * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
  * [M FX1005: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
  * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [M FX1005]); the black level is fixed (lvfix_raw_partial: at the
  * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [M FX998]). */
@@ -3556,7 +3556,8 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
     V1_OUT((ab & 1u) << 27);
 }
-/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV reads the full x5 readout (1896 rows, blanking 4.42 ms). The ML slurp (Evf task, measured
+/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV read the full x5 readout (1896 rows, blanking 4.42 ms; since fx1018 crop_rec cuts 120 rows,
+ * as 2K Full, so the next stream starts ~6 ms after STOP and ES2L is only the second guard). The ML slurp (Evf task, measured
  * ~3.0-3.4 ms after the x5 STOP with a1; the stream starts ~3.7 ms after it) armed ch4 inside the stream in some frames: the capture lost
  * its first rows (odd shift = Bayer phase) => magenta / noisy frames. [M CZ5 ch4 at the x5 STOP: fx928 always 11354496 B = the same
  * 1 row short in 16/16 frames (aligned), fx997 / fx1000 11184000..11354496 B = 0..27 rows lost; MZ1 0/6 vs 6/6 windows on the same scene.]
@@ -9837,7 +9838,7 @@ static int gd1_yrow(int y, int x0, int w)   /* mean Y of 16 samples of one row o
     return (int)(sum / 16u);
 }
 /* Where REC with preview is not possible, record WITHOUT preview (a1 down in PREPARING, as for Fast/Half - verified path):
- * 3.3K 16:9 Full REC and 2K 1:1 (set 1641) - both full readout of 1896 rows, blanking 4.4 ms measured - when ES2 is not available
+ * 3.3K 16:9 Full REC (full readout of 1896 rows, blanking 4.4 ms measured) and 2K 1:1 (set 1641, ES2 path) - when ES2 is not available
  * (es_ok 0), X0 Half and 3.3K 16:9 Half after the hl_off safeguard. Constant r0_np = 0 => refuse with a message instead. */
 static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the message (UI text in English) */
 {
@@ -9854,7 +9855,7 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c model (measured: 2.39 25.2 / 3.5K 29.0 / 16:9 32.8 ms) */
-        const uint32_t shortr = a != 1641u /* 2K 1:1 = full readout 1896 rows, blanking 4.42 ms (as 3.3K 16:9) => ES2 */ && (a == 1803u || rh <= 1400u || ((a == 1643u || a == 1637u) && crop_rec_ycut() > 0)) ? 1u : 0u;   /* HALF1: + Half */   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
+        const uint32_t shortr = a != 1641u /* 2K 1:1 keeps the ES2 path (verified with preview during REC) */ && (a == 1803u || rh <= 1400u || ((a == 1643u || a == 1637u) && crop_rec_ycut() > 0)) ? 1u : 0u;   /* HALF1: + Half */   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
         const uint32_t rde = shortr ? 8400u : 9000u;   /* end of RD: with shortened readout <= 8.4 ms, full readout <= 8.9 ms (measured, 16:9) */
         if (!rw || !rh) return "1x1 REC: recording size unknown - reopen LiveView";
         const int es169 = es_ok;   /* ES2 arms ch4 in the ISR => 3.3K 16:9 (full readout, blanking 4.42 ms) with preview */

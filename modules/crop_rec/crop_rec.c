@@ -2753,12 +2753,16 @@ static void h1_put(int v)   /* only from engio_write_hook */
  * ML slurp (4.4-4.6 ms) exceeds the blanking (4.39 ms) => c4 1861-1865 => shifted RAW => cascade of Compression errors (measured).
  * So 16:9 sizes smaller than 3.3K also read N rows less at the BOTTOM (as 2.39 / 2.35); the recording stays in place
  * (crop_rec_ycut). Limit = last RAW row read by the preview of set 1643: 3K 1840 => cut <= 54, 2.8K 1795 => <= 100,
- * 2.5K 1705 => <= 190 (+ 4 rows margin). 0 = full read-out (16:9 without REC with preview). */
+ * 2.5K 1705 => <= 190 (+ 4 rows margin). 0 = full read-out (16:9 without REC with preview).
+ * 2K 16:9 Preview 1:1 (set 1641) reads the same read-out as 2K Full (set 1643, cut 120): with the full 1896 rows (blanking 4.39 ms)
+ * ch4 was sometimes armed after the next stream had started, also outside REC => shifted RAW = magenta part + black OB band in
+ * the preview (measured in 1/3 of the LV windows). Its preview reads RAW rows up to ~1570 < 1776; the recording (rows 438..1517)
+ * stays in place (crop_rec_ycut). */
 static const int crop_169_cut3k = 50, crop_169_cut28 = 96, crop_169_cut25 = 120;
 static inline int k5_cut(void)
 {
     if (crop_p25 == 3) return 0x76A - P25_33K_HI;   /* 1x1 25p reads 1712 rows in every set (Centre too): blanking (2000 - 1712) x 20 us = 5.76 ms */
-    if ((crop_x5_w != 1643 && crop_x5_w != 1637) || !crop_x5_rec) return 0;   /* Half too (same recording => same read-out limit; Half reads RAW only up to ~row 1420) */
+    if ((crop_x5_w != 1643 && crop_x5_w != 1637 && crop_x5_w != 1641) || !crop_x5_rec) return 0;   /* Half too (same recording => same read-out limit; Half reads RAW only up to ~row 1420); + 2K 1:1 (1641) */
     const int h = crop_x5_rec & 0xFFFF;
     const int c = (h <= 1400) ? crop_33k_cut : (h == 1728) ? MIN(crop_169_cut3k, 50) : (h == 1620) ? MIN(crop_169_cut28, 96) : (h == 1440) ? MIN(crop_169_cut25, 186) : 0;   /* 3.3K 16:9 (1836): no cut */
     return (c > 0 && c <= 400) ? (c & ~1) : 0;

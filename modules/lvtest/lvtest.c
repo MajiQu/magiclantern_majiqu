@@ -2753,9 +2753,9 @@ enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_N
 #define F_N 32
 #define CRN_REF 2047   /* CERNA (FX822): cerna 5D3 ve 14 b (raw.c BLACK_LEVEL, mlv_lite BLACK14_5D3) */
 #define CRN_TOL 50     /* tolerance ve 14 b (FX817–FX820 [M]: ciste starty 2047, spatne 910..12702) */
-enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4, W_BFULL = 8 };   /* BF2 (U9): W_BFULL jen INFO (REC sam pri buffer full = CF nestiha, vykon meri REL) */   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
-#define W_VERD (W_STALL | W_PSKIP)
-#define W_N 4
+enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4, W_BFULL = 8, W_MG = 16 };   /* MG1 (fx1018): magenta bez svu jen v casti vzorku okna = mozaika se svislym svem (2K 1:1 FX1005 / FX1017), ne ruzova scena */   /* BF2 (U9): W_BFULL jen INFO (REC sam pri buffer full = CF nestiha, vykon meri REL) */   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
+#define W_VERD (W_STALL | W_PSKIP | W_MG)
+#define W_N 5
 enum { F2_MOSAIC = 1, F2_LCDPART = 2 };   /* MZ1 / LZ1 (01.12.): bity step_bad2 (step_bad ma vsech 32 bitu obsazeno) */
 #define F2_N 2
 /* ── X5HF (02.12.2026): cast „HDMI 1x1 width“ (T2P_X5F) — paka lvfix_x5hf_on, radky X5F1 / X5F2 na konci
@@ -3009,7 +3009,7 @@ static void reasons2(int bad, char *o, int n)   /* MZ1 / LZ1: step_bad2 */
 }
 static void wreasons(int w, char *o, int n)   /* T2v16 */
 {
-    static const char *const nm[W_N] = { "zasek LCD opraveny bounce (lvfix LAD / LAD-OFF)", "obraz LCD: odchylka metrik (snimky L/M na karte, prahy nekalibrovane)", "nahled za REC vynechal snimky (R5)", "REC sam pri buffer full (CF nestiha)" };
+    static const char *const nm[W_N] = { "zasek LCD opraveny bounce (lvfix LAD / LAD-OFF)", "obraz LCD: odchylka metrik (snimky L/M na karte, prahy nekalibrovane)", "nahled za REC vynechal snimky (R5)", "REC sam pri buffer full (CF nestiha)", "magenta obcas bez svu (mozaika se svislym svem?)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < W_N; i++) if (w & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -4972,11 +4972,11 @@ static void t0_tick(uint32_t now)
             if (snap_have[1]) { static mz_t z1; mz_calc(snap[1], &z1); const int v1 = mz_v(&z1); if (v1 > mv || (!have && v1 >= mv)) { mv = v1; mz = z1; mzs = "L"; } }
             if (mv == 2 && hd7_prog) mv = 1;   /* HD7: snimek z bufferu HDMI 720p podle ML vram (1920x540) neni geometrie EEKO (rozted 1280) ⇒ MZ1 jen INFO */
             if (mv == 2 && sc == 2 && t2_run == T2P_HDF && hdf_a_step == step_i) { mv = 1; ag_mg++; }   /* HDF rameno A: mozaika = nahled Canonu (dnesni stav) ⇒ INFO */
-            else if (mv == 2) { step_bad2 |= F2_MOSAIC; ag_mz++; ag_mzs = (uint32_t)step_no(); } else if (mv == 1) ag_mg++;
+            else if (mv == 2) { step_bad2 |= F2_MOSAIC; ag_mz++; ag_mzs = (uint32_t)step_no(); } else if (mv == 1) { ag_mg++; if (!hd7_prog && lw_mg && lw_mg * 2u < lw_mgn) step_warn |= W_MG; }   /* MG1: ruzova scena = magenta ve vetsine vzorku (INFO) */
             if (x720 || mv || lw_mg)
                 t0_log("   mozaika LCD (MZ1, snimek %s): magenta bloku %d, radku %d, sev %d promile (r %d), aktivni radku %d | vzorku LCD s magentou %d z %d (max bodu %d, 1. za %d ms) ⇒ %s\n",
                        mzs, mz.blk, mz.rows, mz.seam, mz.srow, mz.act, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax, lw_mg ? (int)(lw_mgt - ms_t0) : -1,
-                       mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
+                       mv == 2 ? "CHYBA: mozaika (magenta + posunute dlazdice)" : (mv == 1 && (step_warn & W_MG)) ? "VAROVANI: magenta obcas bez svu (mozaika se svislym svem?)" : mv == 1 ? "INFO: magenta bez svu (scena / celoplosny nadech?)" : "OK");   /* 1 %s + 9 %d + 1 %s = 11 argumentu */
             if (&lvfix_es2l[0] && lvfix_es2l[1] != es2l0[1])   /* ES2L (dukaz ucinku): zbrojeni ch4 pri x5 STOP v tomto okne */
                 t0_log("   ES2L (2K 1:1, ch4 pri x5 STOP) v okne: STOP %d, zbrojeno %d, ch4 bezel po v1 (abort) %d, bezel i po abortu %d, bez cile %d | ML slurp preskocen %d, nase zbrojeni nevyuzito %d, STOP bez podminek %d, duvody OR %x, x5a1_wt %d\n",
                        (int)(lvfix_es2l[0] - es2l0[0]), (int)(lvfix_es2l[1] - es2l0[1]), (int)(lvfix_es2l[2] - es2l0[2]), (int)(lvfix_es2l[3] - es2l0[3]),
