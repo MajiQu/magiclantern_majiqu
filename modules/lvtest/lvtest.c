@@ -974,7 +974,7 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 /* RA30 (10.12.2026): FX973 [M] v LV po REC ztraci ch4 radky (mene radku 6-35 z 300, pred 1. REC 0), ale s A3X + A3G v LV (cena ~135 us).
  * Recon: produktova sada (a3off 1 = jen zaznam snimku), A3SUM + in v kazdem okne LV: 2x pred REC, po kazdem ze 3 REC 2x; nakonec a3off 0. */
 #define T2_RA_LW(NM) { NM ": LV 8 s (A3 vse)", { { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
-#define T2_RA_D2(ON, NM) { "D2 " NM " dvojity buffer " #ON ": LV 8 s (A3 vse)", { { A_A3, 50 + (ON) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }   /* D2 (13.12.): ABAB okno */
+#define T2_RA_D2(ON, NM) { "D2 " NM " " #ON ": LV 8 s", { { A_A3, 50 + (ON) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }   /* D2 (13.12.): ABAB okno */
 #define T2_RA_RC(NM) { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu", { { A_CHECK, 0 } } }
 /* RA38 (11.12.2026): uklid 2.46 — sada okna STOP->START je v lvfix konstanta (F4b PACK32 v nasem START haku [M FX983]: ztrata 0,04 %),
  * lvtest uz zadne paky nenastavuje. Overuje produktovou sadu: rozjezd, L0 pred REC, 4 REC a po kazdem 2 okna LV, na konci nahled Canonu.
@@ -3934,7 +3934,7 @@ static void act_run(uint32_t now)
             act_next(now); return; }
         if (&lvfix_og2dbc[0]) { const volatile uint32_t *q = lvfix_og2dbc;   /* D2: kolik RD cetlo buffer, do ktereho ch4 uz psal dalsi snimek (sev nahore) */
             const uint32_t n = q[8] + q[9];
-            t0_log("   D2 paka %d | zbrojeno do fs0 %d, do LV bufferu %d | RD z fs0 %d, z LV bufferu %d | fs0 overen %d, zneplatnen %d | ML slurp preskocen %d, fs0 nepouzit %d | RD konec: ch4 pise do cteneho bufferu %d z %d (%d proc), radek max %d posl %d\n",
+            t0_log("   D2 %d | zbroj fs0 %d LV %d | RD fs0 %d LV %d | fs0 ok %d zneplat %d | slurp skip %d nepouzit %d | RD konec ch4 v ctenem %d/%d (%d proc) radek max %d posl %d\n",
                    &lvfix_og2db ? (int)lvfix_og2db : -1, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)n, n ? (int)(100u * q[8] / n) : -1, (int)q[10], (int)q[11]); }   /* 14 konverzi = 14 argumentu */
         uint32_t s[20]; lvfix_a3_stat(s);
         t0_log("   A3SUM STOP %d: ok %d, mene radku %d, ch4 stoji %d, neplatne %d, radky %d-%d | slurp %d: %d-%d us, ch4 bezi %d, SLW abort %d | dokonceni %d, do 1,5 ms %d, pred slurpem %d | zbrojeni pri STOP %d (po abortu %d), nelze %d, slurp ML vynechan %d\n",
