@@ -1034,24 +1034,24 @@ static const tstep_t t2p_rm[] = {
  * a 2K 1:1), REC 3 s (Saving), prehravac tam a zpet, Canon MENU (2x klavesa), restart LV (Pause / Resume = zavreni menu se zmenou); na konci
  * navrat do rezimu usera. Jen mereni (BL2 + BL1 lvfix), zadna paka; ~14 min, ~3 GB. Podminky jako Full RAM matrix (RAW video ON, LCD, 1080p 23.976). */
 #define T2_PRB(NM) \
-    { NM ": ML menu + Trash + 6 s", { { A_MENU, 0 }, { A_WAIT, 6 } } }, \
-    { NM ": REC 3 s + Saving + 6 s", { { A_REC, 3 }, { A_WAIT, 6 } } }, \
-    { NM ": prehravac tam a zpet + 6 s", { { A_PLAYNEW, 0 }, { A_WAIT, 6 } } }, \
-    { NM ": Canon MENU tam a zpet + 6 s", { { A_KEY, KW(MODULE_KEY_MENU, 3) }, { A_KEY, KW(MODULE_KEY_MENU, 6) } } }, \
-    { NM ": restart LV (Pause / Resume) + 6 s", { { A_LVRS, 0 }, { A_WAIT, 6 } } }
-#define T2_PRZ(NM) { NM ": lupa x5 / x10 / zpet + 6 s", { { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4) }, { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4) }, { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 6) } } }
+    { NM ": menu", { { A_MENU, 0 }, { A_WAIT, 6 } } }, \
+    { NM ": REC 3 s", { { A_REC, 3 }, { A_WAIT, 6 } } }, \
+    { NM ": prehravac", { { A_PLAYNEW, 0 }, { A_WAIT, 6 } } }, \
+    { NM ": Canon MENU", { { A_KEY, KW(MODULE_KEY_MENU, 3) }, { A_KEY, KW(MODULE_KEY_MENU, 6) } } }, \
+    { NM ": restart LV", { { A_LVRS, 0 }, { A_WAIT, 6 } } }
+#define T2_PRZ(NM) { NM ": lupa 3x", { { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4) }, { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 4) }, { A_KEY, KW(MODULE_KEY_PRESS_ZOOMIN, 6) } } }
 static const tstep_t t2p_pr[] = {
-    { "podminky + 14-bit lossless + 14 b + 1x1 Preview Full", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 }, { A_PREV, 3 } } },
-    { "OFF (Canon): styl Crop mood + rezim (SET v menu) + 6 s", { { A_PSST, 0 }, { A_CMS, CMS(0, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("OFF (Canon)"), T2_PRB("OFF (Canon)"),
-    { "1x3 2.46 Full z RAM: rezim (SET v menu) + 6 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("1x3 2.46 Full z RAM"), T2_PRB("1x3 2.46 Full z RAM"),
-    { "1x3 UHD Full z RAM: rezim (SET v menu) + 6 s", { { A_CMS, CMS(1, 6) }, { A_CMO, CMO(5, 1) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("1x3 UHD Full z RAM"), T2_PRB("1x3 UHD Full z RAM"),
-    { "1x3 2.46 Full LL: rezim (SET v menu) + 6 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("1x3 2.46 Full LL"), T2_PRB("1x3 2.46 Full LL"),
-    { "1x1 3.3K 16:9 Full: rezim (SET v menu) + 6 s", { { A_CMS, CMS(3, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("1x1 3.3K 16:9 Full"), T2_PRB("1x1 3.3K 16:9 Full"),
-    { "1x1 2K 16:9 1:1: rezim (SET v menu) + 6 s", { { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 1) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRB("1x1 2K 16:9 1:1"),
-    { "1x1 3.3K 16:9 Centre: rezim (SET v menu) + 6 s", { { A_PREV, 4 }, { A_CMS, CMS(3, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRB("1x1 3.3K 16:9 Centre"),
-    { "3x3 1080p 16:9 23.976: rezim (SET v menu) + 6 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } },
-    T2_PRZ("3x3 1080p 16:9"), T2_PRB("3x3 1080p 16:9"),
-    { "volby usera zpet (Data format, Crop mood) + LV 10 s", { { A_DFMT, -1 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
+    { "podminky, 14b lossless, Preview Full", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 }, { A_PREV, 3 } } },
+    { "OFF (Canon): styl + SET", { { A_PSST, 0 }, { A_CMS, CMS(0, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("OFF (Canon)"), T2_PRB("OFF (Canon)"),
+    { "2.46 RAM: SET", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("2.46 RAM"), T2_PRB("2.46 RAM"),
+    { "UHD RAM: SET", { { A_CMS, CMS(1, 6) }, { A_CMO, CMO(5, 1) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("UHD RAM"), T2_PRB("UHD RAM"),
+    { "2.46 LL: SET", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("2.46 LL"), T2_PRB("2.46 LL"),
+    { "3.3K Full: SET", { { A_CMS, CMS(3, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRZ("3.3K Full"), T2_PRB("3.3K Full"),
+    { "2K 1:1: SET", { { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 1) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRB("2K 1:1"),
+    { "3.3K Centre: SET", { { A_PREV, 4 }, { A_CMS, CMS(3, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } }, T2_PRB("3.3K Centre"),
+    { "3x3 1080p: SET", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 0) }, { A_MENU, 1 }, { A_WAIT, 6 } } },
+    T2_PRZ("3x3 1080p"), T2_PRB("3x3 1080p"),
+    { "volby usera zpet + LV 10 s", { { A_DFMT, -1 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
 static const tstep_t t2p_e40[] = { T2_E4C, T2_E4C, T2_E4C, T2_E4C, T2_BACK };
 /* MH1 (16.11.): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
@@ -1582,7 +1582,8 @@ extern void __attribute__((weak)) lvfix_og5_hist(uint32_t *o);   /* RA9: T_c / s
 extern void __attribute__((weak)) lvfix_og5_x(uint32_t *o);      /* RA9: rozsirene citace OG5 za posledni klip (22 slov od RA10) */
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
 #define A3XN 32u   /* = lvfix A3X_N */
-static uint16_t a3x_rg[64 * (2 * A3XN + 5)]; static uint32_t a3x_la[32]; static char a3x_ln[340];   /* RA13 / RA14: kopie osy listu (5,4 kB static) */
+#define A3X_RG_B (64u * (2u * A3XN + 5u) * 2u)   /* RA13 / RA14: kopie osy listu 8,8 kB — malloc jen pri vypisu (PR1: blob modulu) */
+static uint32_t a3x_la[32]; static char a3x_ln[340];
 static uint16_t a3d_rg[64 * 4];   /* RA31: kopie A3D (512 B static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
@@ -2994,7 +2995,7 @@ static void wreasons(int w, char *o, int n)   /* T2v16 */
 static const char bl2_mk[] = "ecomfznSspqrk";   /* typy znacek (poradi souhrnu); posledni k = jina klavesa (i neznama znacka) */
 static const char *const bl2_mkn[BL2_NK] = { "rezim SET v menu (Applying)", "rezim cestou T2 (navrat)", "ML menu otevrit", "ML menu Trash", "ML menu zaloha", "lupa", "Canon MENU", "REC start", "REC stop (Saving)", "prehravac start", "prehravac konec", "restart LV", "klavesa" };
 static uint32_t bl2_ag[BL2_NK][8];   /* [0] oken [1] cistych [2] R ms celkem [3] R max [4] PROBLIK [5] unik max ms [6] cil max ms [7] oken bez cile V / Z */
-static char bl2_bad[400]; static int bl2_badn = 0;   /* necista okna: "krok+znacka" */
+static char bl2_bad[240]; static int bl2_badn = 0;   /* necista okna: "krok+znacka" */
 static int bl2_vis1(int c) { return c == B2_V || c == B2_R || c == B2_Z; }
 static int bl2_cov1(int c) { return c == B2_K || c == B2_A || c == B2_B || c == B2_D || c == B2_X || c == B2_M; }
 static void __attribute__((noinline)) bl2_log(uint32_t now)
@@ -3967,7 +3968,9 @@ static void act_run(uint32_t now)
             for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3d_rg[(j % 64u) * 4u];
                 t0_log("   A3D %d: e11 %d t1 %d r13 %d gap %d\n", (int)j, A3V(q[0]), A3V(q[1]), A3V(q[2]), A3V(q[3])); }
         }
-        if (&lvfix_a3x) {   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
+        uint16_t *const a3x_rg = &lvfix_a3x ? malloc(A3X_RG_B) : 0;
+        if (&lvfix_a3x && !a3x_rg) t0_log("   A3X: malloc %d B selhal (vypis vynechan)\n", (int)A3X_RG_B);
+        if (a3x_rg) {   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
             const uint32_t nl = lvfix_a3x(a3x_rg, a3x_la);
             t0_log("   A3X legenda: k = 128 platne + 1 ctx+0x38 (obsluha bezi) + 2 ctx+0x3C + 4 / 8 ctx+0x2C b0 / b1, cteno v nasem START haku | t:id = us po x1 STOP : id listu\n");
             t0_log("   A3X legenda 2: w = zapis karet bezi: 1 CF / 2 SD pri x1 STOP, 4 CF / 8 SD pri START listu, obsluha Canonu bezi (ctx+0x38) 16 pri nasem startu RD / 32 u listu 33c38, SSLT 0x2D328 / 0x2D32C != 0 pri START haku 64 / 128\n");
@@ -3978,6 +3981,7 @@ static void act_run(uint32_t now)
             for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * (2u * A3XN + 5u)]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
                 for (uint32_t i = 0; i < c && i < A3XN; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[1u + A3XN + i]);
                 t0_log("   A3X %d: k %d n %d w %d e %d/%d t %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[1u + 2u * A3XN], (int)q[2u + 2u * A3XN], (int)q[3u + 2u * A3XN], (int)q[4u + 2u * A3XN], a3x_ln); }
+            free(a3x_rg);
         }
         act_next(now); return;
     }
