@@ -3089,6 +3089,18 @@ static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;   /* lvtest
 static volatile a3e_t a3_dummy;   /* entry for arming while the ring is not written */
 static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs);   /* defined before sw_stop_wait (needs c4_stop_abort) */
 static volatile uint32_t a3_dst = 0;  /* target of the last ML slurp in this mode (es_gate); 0 = not known (og2_tick clears it outside the mode) */
+/* D2: 2.46 Full from RAM outside REC in a double buffer. With one RAW buffer the RD read frame N while ch4 already wrote frame N+1 into the
+ * same buffer; the centred shape reads the black band first (~2.5 ms), so the top ~3..5 % of the image came from the next frame (a horizontal
+ * seam with motion). As during REC (mlv_lite double buffer) and as RAW2 in 3.3K: at every x1 STOP ch4 is armed alternately into the LV RAW
+ * buffer and mlv_lite fullsize_buffers[0] (idle outside REC; sized by lvfix_og_rdspan, so mlv_lite filled the tail past the frame black),
+ * and the RD reads the buffer of the frame completed at this STOP. og2_dbf = validated 2nd buffer (og2_db_tick, physical), 0 = single
+ * buffer. lvfix_og2db = runtime lever (lvtest ABAB), 1 = product.
+ * lvfix_og2dbc: [0] x1 STOPs armed into fs0 [1] into the LV buffer with D2 active [2] RD from fs0 [3] RD from the LV buffer (outside REC)
+ * [4] fs0 validations [5] invalidations [6] ML slurps skipped for the fs0 arming [7] fs0 arming not used (the ML slurp armed the LV buffer)
+ * [8] RD ends with ch4 writing into the buffer the RD read (seam possible) [9] without [10] max / [11] last ch4 row in it at the RD end. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og2db = 1u;
+volatile uint32_t lvfix_og2dbc[12];
+static volatile uint32_t og2_dbf = 0, og2_dbg = 0, og2_dbl = 0, og2_dbd = 0, og2_rdb = 0;
 static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A3_TAIL) [2] fewer rows [3] ch4 stopped at STOP [4] rows invalid [5] slurps
                                        * [6] min / [7] max slurp us after STOP [8] ch4 running at the slurp [9] completions [10] of them < A3_WIN after STOP
                                        * [11] SLW aborts [12] completions before the slurp [13] reserved [14] min / [15] max rows at STOP
@@ -3235,6 +3247,7 @@ static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
 static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl);
 static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the preview from RAM and lvfix_a3_arm: arm ch4 for the next frame now */
 {
+    og2_dbd = og2_dbl; og2_dbl = a3_dst & 0x1FFFFFFFu;   /* D2: the frame completed at this STOP is in the target armed at the previous one; next = LV buffer unless armed below */
     if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
     if (run) {   /* still capturing at the STOP = started inside the stream (the next stream would complete it skewed) => abort; nothing flows now */
         AbortEDmac(4u);
@@ -3244,11 +3257,14 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
         a3_c[17]++; e->fl |= A3F_ABST;
     }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its empty CBR) */
-    if ((lvfix_og13lv & 4u) && !RECORDING) { const uint32_t tf = (uint32_t)get_us_clock(); og8_set(a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER);   /* OG13LV 4 (a3_arm runs outside REC only) */
+    uint32_t t = a3_dst;   /* D2: frame completed in the LV buffer => the next one into fs0 (re-checked against mlv_lite here: freed / reallocated => LV buffer) */
+    if (lvfix_og2db && og2_dbf && og2_dbd != og2_dbf && !r5_rm && &mlvl_fs0 && (mlvl_fs0 & 0x1FFFFFFFu) == og2_dbf && mlvl_fs0_gen == og2_dbg) { t = (a3_dst & 0xE0000000u) | og2_dbf; lvfix_og2dbc[0]++; }
+    else if (og2_dbf) lvfix_og2dbc[1]++;
+    if ((lvfix_og13lv & 4u) && !RECORDING) { const uint32_t tf = (uint32_t)get_us_clock(); og8_set(t, &in, EDMAC_8_BYTES_PER_TRANSFER);   /* OG13LV 4 (a3_arm runs outside REC only) */
                        const uint32_t d = (uint32_t)get_us_clock() - tf; if (d > og8_c[3]) og8_c[3] = d; }
-    else { ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)a3_dst, &in, EDMAC_8_BYTES_PER_TRANSFER); }
+    else { ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)t, &in, EDMAC_8_BYTES_PER_TRANSFER); }
     StartEDmac(4u, 0);
-    es_dst = a3_dst & 0x1FFFFFFFu; sw_dst4 = a3_dst; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
+    es_dst = t & 0x1FFFFFFFu; sw_dst4 = t; og2_dbl = t & 0x1FFFFFFFu; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
     og14_arm = (lvfix_og14pk && !RECORDING) ? 1u : 0u;   /* OG14PK: PACK32 may start in this frame's START hook */
 }
 static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ arming: outside REC lvfix_a3_arm, during REC ES246); 1 = ES246 armed ch4 during REC */
@@ -3584,9 +3600,9 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && d == a) { es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
+        if (run && (d == a || (a && a == og2_dbf))) { if (d != a) lvfix_og2dbc[6]++; es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
         if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[6]++;   /* ES2L: our arming not used (lost / other target) */
-        if (!run) es_lost++;   /* arming was cancelled by someone else (or already finished) => normal slurp */
+        if (!run) { es_lost++; if (a == og2_dbf) { og2_dbl = d; lvfix_og2dbc[7]++; } }   /* arming was cancelled by someone else (or already finished) => normal slurp (D2: frame goes to the LV buffer) */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
         else { es_mis++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* different target and the stream already flows into ours => leave it */
     }
@@ -8573,6 +8589,10 @@ static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n+
     if (og2c_pend) { og2c_pend = 0u; og2c_miss = 0u; og2c_c[1]++; }   /* centred 2.46 RD completed */
     r5_rdrun = 0;
     if (og2_rec) og2_rddone();   /* during REC stop 08060/37270 immediately, then compression (lvfix_og.inc) */
+    if (og2_rdb) {   /* D2: is ch4 writing the next frame into the buffer this RD has just read? (row of the write pointer = how far the seam could reach) */
+        const uint32_t b = og2_rdb, a = MEM(0xC0F04408u) & 0x1FFFFFFFu; og2_rdb = 0;
+        if (og2_on && !RECORDING && (MEM(0xC0F04400u) & 1u) && a >= b && a - b < 2400u * 3640u) { const uint32_t r = (a - b) / 3640u; lvfix_og2dbc[8]++; lvfix_og2dbc[11] = r; if (r > lvfix_og2dbc[10]) lvfix_og2dbc[10] = r; }
+        else lvfix_og2dbc[9]++; }
     if (r5_keep && RECORDING && !fx_pwr_ev) { *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u; r5_xoffn++; }   /* = W() from e2_rollback (hw_w, MMIO) */   /* DSUNPACK + crossbar stop right after RD (not only in STOP): otherwise part of the compression stream (read conn 1) leaks into our path (measured) */
     if (r5_keep && r4b_pend) { r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; r5_rdgive++; } }   /* RD first => compression now */
     if (r5_keep && RECORDING) { r5t_t *e = r5_trc(); if (e) { e->re = r5_t10(e2_rd_t, r0_tstop); e->c4e = (uint16_t)sw_rows();
@@ -8988,6 +9008,9 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     uint32_t og2c_cur = 0u;   /* this frame's RD uses the centred 2.46 shape */
     if (src && og2_on && hg == &hg_nat) {   /* live RAW open gate / anamorphic full-res; Shrek/develop/LCD geometry native (H + 62 rows) */
         if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++; }   /* OG5: during REC the completed buffer of the mlv_lite double buffer (slurp target before this STOP; TTL compresses the same one), not raw_info.buffer */
+        else if (og2_k == 3u && !RECORDING && og2_dbd && og2_dbd == og2_dbf) { src = 0x40000000u | og2_dbf; lvfix_og2dbc[2]++; }   /* D2: frame of this STOP in fs0 */
+        else if (og2_k == 3u && !RECORDING) lvfix_og2dbc[3]++;
+        og2_rdb = (og2_k == 3u && !RECORDING) ? (src & 0x1FFFFFFFu) : 0u;   /* D2: buffer this RD reads (seam check at the RD end) */
         const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* request captured at session start */
         /* Full: row j of input IN-A = RAW og2_r0 + 3j (+ og2_c0 B only OG); Centre (only OG): 1:1 centre of the area, RAW columns 1920..3999
          * (3360 B), rows 1323..2672 (native active centre 1111.5 / 672.5 <-> RAW 3035.5 / 1994.5; even => CFA parity), step 1 */

@@ -108,6 +108,7 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not na
     og2_k = k; og2_pitch = (uint32_t)raw_info.pitch; og2_pv = og2_req();   /* Full / Centre for the whole session */
     if (k == 2u) og2_clear_tail();
     if (k == 3u) og2_clear_tail3();
+    og2_dbf = 0; og2_dbl = 0; og2_dbd = 0; og2_rdb = 0;   /* D2: the first frames into the LV buffer, fs0 validated by og2_db_tick */
     sp_cl = 0; ser_xreg = 0; ser_xl = 0; e13_saved = 0; e21_saved = 0; e3_p_saved = 0;
     e2_kick = 0; e12_sub = 0; e12_n = 0; e6_rw = 0; e6_rw_fail = 0; e42_msg = 0; a1f_e12skip = 0;
     hg = &hg_nat; hr_step = 1; og2_on = 1; ser_on = 1;   /* A1F() = x5a1_on || og2_on => no e38, no e7/e32 diagnostics, e12 from the 4th frame, no A->B copy, no B fall-through in TB */
@@ -131,7 +132,7 @@ static void og2_end(uint32_t now, uint32_t kill)   /* cleanup from the task afte
 {
     UnregisterEDmacCompleteCBR(E18_CH); e38_cont = 0;
     e2_state = 0; e2_arm = 0; e39_buf = 0; e6_bounce_req = 0; pf_have = 0; ser_fl = 0; ser_xreg = 0; ser_xl = 0; e12_n = 0; e12_sub = 0; cap_have = 0;
-    og2_on = 0; hg = &hg_13; ser_on = 0;
+    og2_on = 0; hg = &hg_13; ser_on = 0; og2_dbf = 0; og2_dbl = 0; og2_dbd = 0;   /* D2 off */
     if (og2_rec) {   /* why the session ended during the clip (BOOTFIX is not written during a clip); drop the reservation, release a waiting compression */
         og2_rc[OG5_WHY] = og2_why | (kill ? 0x80000000u : 0u) | (RECORDING ? 0x40000000u : 0u);
         uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); } if (g) { give_semaphore(r4b_sem); r4b_give++; } }
@@ -179,6 +180,15 @@ static void og2_nogeo(uint32_t now, uint32_t k)
 }
 #define og2_log_snelze(now, k, r) DIAG_LOG(LVFIX_LOG_OG2 | (2 << 8), (now), (k), (uint32_t)(r))
 #define og2_log_on(now) DIAG_LOG(LVFIX_LOG_OG2 | (3 << 8), (now), 0, 0)
+static void og2_db_tick(void)   /* D2 (rl_task): mlv_lite fullsize_buffers[0] as the 2nd RAW buffer of the 2.46 preview from RAM, outside REC only */
+{
+    const uint32_t f = &mlvl_fs0 ? mlvl_fs0 & 0x1FFFFFFFu : 0u, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, sz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u;
+    const uint32_t p = (uint32_t)raw_info.pitch, e = (OG2_A3_LAST + 1u) * p, lb = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
+    const uint32_t ok = lvfix_og2db && og2_on && og2_k == 3u && !RECORDING && !og2_prep && !og2_rec && !r5_rm && f && lb && f != lb
+                        && p == 3640u && sz >= e && sz - e < 64u;   /* sized by lvfix_og_rdspan for 2.46 => mlv_lite filled the tail past the frame with black 2047 */
+    if (!ok) { if (og2_dbf) { og2_dbf = 0; lvfix_og2dbc[5]++; } return; }
+    if (og2_dbf != f || og2_dbg != g) { og2_dbf = 0; og2_dbg = g; og2_dbf = f; lvfix_og2dbc[4]++; }
+}
 static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch */
@@ -190,6 +200,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         a3_on = (cpi == 1 && lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
                  && raw_info.width == 2080 && raw_info.height == 2400 && raw_info.pitch == 3640) ? 1u : 0u;
         if (!a3_on) a3_dst = 0; }   /* LV stopped / other mode: the next ML slurp gives the target again */
+    og2_db_tick();
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT until the next LV start */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* og2_en or the Crop mood 5.8K / 5.7K 1.53 selection */
@@ -446,7 +457,7 @@ static void og2_rec_prep(uint32_t ev)
         if (og2_pvs) { og2_pv = og2_pvs; og2_pvs = 0; }   /* after the clip back to the selected mode (7.4 fps Full) */
         return; }
     if (!(ev & (1u << 7))) return;
-    og2_prep = 1;
+    og2_prep = 1; og2_dbf = 0;   /* D2: from the next x1 STOP into the LV buffer only (REC = the mlv_lite double buffer) */
     og2_rclip();   /* clip counters (RAM only) */
     if (!og2_on) { og2_rc[OG5_ACT] |= 0x100u; return; }
     {   const uint32_t p = og2_per;
