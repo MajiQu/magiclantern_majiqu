@@ -197,7 +197,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         if (og2_st == OG2_FAULT || !k || ser_on || og2_on) { og2_tc = 0; return; }
         og2_k = k;   /* og2_why_now compares the mode with og2_k */
         if (!raw_info.buffer) { og2_tc = 0; return; }
-        if (og2_why_now((const uint8_t *)raw_info.buffer)) { og2_tc = 0; return; }
+        if (gui_menu_shown() || og2_why_now((const uint8_t *)raw_info.buffer)) { og2_tc = 0; return; }   /* start: the menu counts at once (MO1 delays only the stop) */
         if (!og2_tc) { og2_tc = now | 1u; return; }
         const uint32_t fast = og2_fast && og2_flvg == og2_lvg && (uint32_t)raw_info.buffer == og2_fbuf && (uint32_t)shamem_read(0xC0F06804u) == og2_f6804;   /* fast start after the menu */
         if ((int32_t)(now - og2_tc) < (fast ? OG2_CALM_MENU : 1500)) return;   /* 1.5 s of calm (LV settled, RAW buffer ready); after a menu-only stop OG2_CALM_MENU */

@@ -3554,7 +3554,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * registrations, 0 ISR) => as the 2.46 preview from RAM (a3_arm): arm ch4 for the next frame at the x5 STOP itself, after the abort,
  * to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp (SLW does not touch it). Set 1641 only, LV only.
  * lvfix_es2l: [0] x5 STOPs [1] armed [2] ch4 still running after v1_stop => aborted here [3] still running after the abort (skipped)
- * [4] no target [5] ML slurp skipped (our arming waits) [6] our arming not used (lost / other target) [7] OR of failed conditions (1 a1 off, 2 other set, 4 REC / RAW REC mode, 8 player, 16 LV / zoom, 32 no slurp
+ * [4] no target / target is no longer the ML LV RAW buffer [5] ML slurp skipped (our arming waits) [6] our arming not used (lost / other target) [7] OR of failed conditions (1 a1 off, 2 other set, 4 REC / RAW REC mode, 8 player, 16 LV / zoom, 32 no slurp
  * gate, 64 power switch, 128 no slurp size) [8] last x5a1_wt [9] STOPs with a failed condition. */
 volatile uint32_t lvfix_es2l[10] = { 0 };
 static volatile uint32_t es2l_dst = 0;
@@ -3564,9 +3564,11 @@ static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hoo
 {
     if (fx_pwr_ev) return;
     lvfix_es2l[0]++;
-    { const uint32_t w = es2l_why(); if (w || !es_w || !es_h) { if (x5a1_on) { lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u); lvfix_es2l[8] = x5a1_wt; lvfix_es2l[9]++; } return; } }
+    { const uint32_t w = es2l_why(); if (w || !es_w || !es_h) { es2l_dst = 0; if (x5a1_on) { lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u); lvfix_es2l[8] = x5a1_wt; lvfix_es2l[9]++; } return; } }
     const uint32_t nd = es2l_dst;
-    if (!nd) { lvfix_es2l[4]++; return; }
+    /* the target must still be the ML LV RAW buffer: after a mode change / RAW off ML can free or move it (raw_lv_realloc_buffer)
+     * => never arm a stale address; the next ML slurp sets a fresh one */
+    if (!nd || ((nd ^ (uint32_t)raw_info.buffer) & 0x1FFFFFFFu) || !raw_info.buffer) { es2l_dst = 0; lvfix_es2l[4]++; return; }
     if (MEM(0xC0F04400u) & 1u) {   /* still capturing (v1_stop aborts only with a1_v1) => the stream of this frame has ended => abort */
         AbortEDmac(4u); lvfix_es2l[2]++;
         const uint32_t ta = (uint32_t)get_us_clock();
@@ -3600,7 +3602,7 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     if (slr_skip) { slr_skip = 0; return; }   /* SLW720: ch4 still flowing in LV => leave it, skip this ML slurp */
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
     if (e40_act && RECORDING) lvfix_e40[12]++;   /* E40: normal ML slurp (first frames / fallback path) */
-    if (x5a1_on && !RECORDING) es2l_dst = rg[0];   /* ES2L: LV RAW buffer = target of the next arming in the ISR */
+    if (x5a1_on && x5a1_wt == 1641u && !RECORDING) es2l_dst = rg[0];   /* ES2L: LV RAW buffer = target of the arming at the next x5 STOP (set 1641 only) */
     es2_reg_cbr();
     e40_reg_cbr();
     a3_reg_cbr();
@@ -3973,6 +3975,7 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
 static void __attribute__((noinline)) r2k_note(uint32_t run, uint32_t r)   /* R2K recon at the x5 STOP during REC (rov_hook keeps its size) */
 {
     volatile uint32_t *q = lvfix_r2k;
+    if (fx_pwr_ev) return;   /* nothing after the power switch */
     if (!q[0]) q[14] = r;
     q[0]++; if (run) q[1]++; if (a1p_on) q[2]++; if (a1h_on) q[3]++;
     if ((uint32_t)shamem_read(0xC0F08184u) == 0x563u) q[4]++; if ((uint32_t)shamem_read(0xC0F37014u) == 0x12u) q[5]++;
@@ -7914,7 +7917,7 @@ static void fx8_step(uint32_t now)
     /* The LAD-OFF bounce result is judged only while the patch is OFF. When the bounce brings the patch back ON (1x3 again), the LAD
      * watch above takes over ch5; a pending result must not wait for the next switch-off: there it was judged minutes later in an
      * unrelated player start as "no result" [M FX996 All: bounce at 7495 s, judged at 7813 s]. */
-    if (fx8_offt) { fx8_offt = 0u; same = 0; if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u)); }   /* nothing after the power switch */
+    if (fx8_offt) { fx8_offt = 0u; same = 0; lvfix_tev[LT_OFF_ON]++; if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u)); }   /* counted: LAD-OFF episode closed (lvtest pending) */   /* nothing after the power switch */
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
     if (ml_shutdown_requested || (FX8_SRC && lv_dispsize != 1)) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }
@@ -10461,7 +10464,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     if (lvfix_photo_gate && !is_movie_mode())   /* photo mode: covers, "Saving", REC guards and zoom logic are for movie LV (their state is not tracked here); only the intro screen keeps keys */
         return (key && !kl_unpress(key) && bs_active && !RECORDING && !gui_menu_shown()) ? 0 : 1;
     if (ps.on || (ps.ui_lock && key)) return 1;   /* player session / Loading screen: keys belong to lvplay */
-    if (key == MODULE_KEY_TRASH && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
+    if (key == MODULE_KEY_TRASH && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = (uint32_t)get_ms_clock() | 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
                                      * kryt_tick closes the ML menu (under the black when the image after it is not composed yet) */
     {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? kryt_keylock() : 0;   /* key lock: KRYT2 cover + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);

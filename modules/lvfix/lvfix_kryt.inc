@@ -178,7 +178,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && (RAM13 ? IS13V(r6) : !IS13V(r6)) && og2_kryt() == 2   /* readout of the target (1x3 Full from RAM: 1x3); first OG2 frame done (FAULT => do not block until the cap) */
-                             && (c169_kind() < 4 || !lvfix_c169_ok || (c169_own && c169_app && (int)c169_k == c169_kind()))   /* C169 off (HDMI, LAD) => no crop to wait for */   /* 2.20 / 2:1 / UHD from RAM: also the LCD crop of the set applied
+                             && (c169_kind() < 4 || !lvfix_c169_ok || (c169_own && c169_app && (int)c169_k == c169_kind()) || c169_nb >= 2u)   /* C169 off (HDMI, LAD) => no crop to wait for */   /* 2.20 / 2:1 / UHD from RAM: also the LCD crop of the set applied
                              * (otherwise the cover lifted on the uncropped 2.46 image and the crop followed later - seen when switching by RATE) */
                              && (!ky_photo || (og2_on && e3_done >= (og2_k == 2u ? 30u : 10u)));   /* photo return: ~2 s of a running OG2 session - after the
                              * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [M FX914 06.12.]; FAULT => photo cap 6 s */
@@ -293,9 +293,9 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
             if (++bl_run > lvfix_bl1[2]) lvfix_bl1[2] = bl_run;
         } else bl_run = 0;
     }
-    if (mc_pend) {   /* MC1: Trash in the ML menu (key hook flag); the key was swallowed => the menu is closed here in every case */
-        mc_pend = 0;
-        if (!gui_menu_shown()) lvfix_mc1[3]++;
+    if (mc_pend) {   /* MC1: Trash in the ML menu (key hook flag = its time); the key was swallowed => the menu is closed here in every case */
+        const uint32_t tq = mc_pend; mc_pend = 0;
+        if (!gui_menu_shown() || (int32_t)(now - tq) > 1000) lvfix_mc1[3]++;   /* menu gone / stale request (rl_task skipped the tick, e.g. photo mode) => nothing */
         else if (lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !ky_st && !ky_foreign() && !bs_hd()
                  && (ky_target() == KT_OG || !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u)))) {   /* preview from RAM: it restarts after the menu in any case
                                      * (FX999 T2: composed at the close, then 1.9 s of raw LV) => always covered */
@@ -324,6 +324,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         return;
     }
     /* episode running */
+    bl_t = 0;   /* AUTO needs a NEW transition edge after this episode (a cover ended by its cap must not start again on the same edge) */
     if (RECORDING) { ky_end("REC", now, 0); return; }   /* new clip (do not cover the preview during REC; BMP drawing during REC risks an ASSERT) */
     if (ky_foreign()) { kryt_yield(); return; }          /* another cover took over the screen */
     if (gui_menu_shown()) { if (ky_mc && (int32_t)(now - ky_t0) < 1500) { ky_keep(); return; }   /* MC1: the menu is closing under the black */

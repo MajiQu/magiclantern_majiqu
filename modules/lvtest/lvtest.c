@@ -2962,7 +2962,7 @@ static void step_finish(int end_bad)
         for (int j = 0; j < 4; j++) { dc[j] = lvfix_mc1[j] - c0[j]; c0[j] = lvfix_mc1[j]; }
         b0[0] = lvfix_bl1[0]; b0[1] = lvfix_bl1[1];
         if (d0 || dc[0] || da)
-            t0_log("   BL1 nekryte nesložene LV v kroku: tiku %d (po 100 ms), epizod %d, posl. pricina %d (1 menu 2 LV 3 resume 4 zoom 5 rezim 6 konec ciziho krytu), max epizoda (od bootu) %d tiku | AUTO kryt %d | MC1 Trash v menu %d: pod cernou %d (z toho cil RAM %d), bez potreby %d, zahozeno %d\n",
+            t0_log("   BL1 nekryte neslozene LV v kroku: tiku %d (po 100 ms), epizod %d, posl. pricina %d (1 menu 2 LV 3 resume 4 zoom 5 rezim 6 konec ciziho krytu), max epizoda (od bootu) %d tiku | AUTO kryt %d | MC1 Trash v menu %d: pod cernou %d (z toho cil RAM %d), bez potreby %d, zahozeno %d\n",
                    (int)d0, (int)d1, (int)lvfix_bl1[3], (int)lvfix_bl1[2], (int)da, (int)dc[0], (int)dc[1], (int)dg, (int)dc[2], (int)dc[3]);   /* 10 konverzi = 10 argumentu */
     }
     rx_slw_log();   /* FX821 RECON: SLW za krok (jen cast 3x3 720p HFR) */
@@ -3100,7 +3100,7 @@ static void next_step(uint32_t now)
 }
 static int32_t lad_pending(void)   /* T2v16: zaseky lvfix od startu testu bez vysledku (vyreseno / pojistka) */
 {
-    const int32_t a = (int32_t)(tev_d(tevT, LT_LAD) - tev_d(tevT, LT_LAD_OK) - tev_d(tevT, LT_LAD_POJ)), b = (int32_t)(tev_d(tevT, LT_OFF) - tev_d(tevT, LT_OFF_OK) - tev_d(tevT, LT_OFF_BAD));
+    const int32_t a = (int32_t)(tev_d(tevT, LT_LAD) - tev_d(tevT, LT_LAD_OK) - tev_d(tevT, LT_LAD_POJ)), b = (int32_t)(tev_d(tevT, LT_OFF) - tev_d(tevT, LT_OFF_OK) - tev_d(tevT, LT_OFF_BAD) - tev_d(tevT, LT_OFF_ON));   /* LT_OFF_ON: patch zase ON pred vysledkem = epizoda uzavrena */
     return (a > 0 ? a : 0) + (b > 0 ? b : 0);
 }
 static void t0_final(uint32_t now)
@@ -4948,7 +4948,7 @@ static void t0_tick(uint32_t now)
             else if (mn_tr == 1 && now - st_t >= 3500u) { mn_tr = 2; mn_trfb++; gui_stop_menu(); } }
         if (now - st_t < 4500u) return;
         if (gui_menu_shown()) { step_bad |= F_MENU; t0_log("   ML menu se nezavrelo\n"); gui_stop_menu(); }
-        else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x) | zavreno %s\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u), mn_tr == 2 ? "ZALOHOU gui_stop_menu (Trash nezavrel)" : "klavesou Trash");
+        else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x) | zavreno %s\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u), mn_tr == 2 ? "ZALOHOU gui_stop_menu (Trash nezavrel)" : mn_tr == 1 ? "klavesou Trash" : "bez Trash (menu zavrel jiny / neotevrelo se)");
         if (pm_ph) { step_bad |= F_MODE; t0_log("   PSM nedokonceno (faze %d)\n", pm_ph); pm_ph = 0; }   /* CMPEND1: menu se neotevrelo => CHYBA, ne prazdno */
         act_next(now); return;
     case ST_REC_OFF:   /* REC dobehl + 3 s na dopsani; pak pripraveny prehravac (ST_IDLE_WAIT) */

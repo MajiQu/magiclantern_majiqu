@@ -35,6 +35,7 @@ enum { LT_LAD = 0,   /* LAD: ch5 stalls for 2 s in 1x3 (after the patch is re-ap
        LT_LVG_DENY,  /* ... reinit postponed / refused by the LVG budget (other source < 5 s ago, per-minute cap) - once per source episode */
        LT_LVG_DET,   /* ... watchdog (wd_step) detected a fault of the settled 1x3 (incident; also in Log-only) */
        LT_LVG_GIVEUP,/* ... watchdog: reinit cap per LV session reached => nothing more */
+       LT_OFF_ON,    /* LAD-OFF: the wait for the bounce result ended because the patch is ON again (neither solved nor stalled) */
        LT_N };       /* new entries only BEFORE LT_N (lvtest reads the prefix) */
 /* HZ1: LOG-ONLY probe for a frozen LCD after switching Half -> Half.
  * lvfix only increments lvfix_hz[HZ_N] (cumulative since power-on, only with the debug kit); lvtest reads it through a weak symbol
