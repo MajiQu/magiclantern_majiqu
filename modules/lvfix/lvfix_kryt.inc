@@ -215,6 +215,16 @@ static int ky_foreign(void)   /* another cover / screen owner (they cover by the
                                      * lv_bounce (fb_by_bounce, lb_ph) is not: it only closes the gate; post-REC restore runs under the cover */
 }
      /* the line of the last episode waits to be written from the tick (the yield runs in the lvplay task) */
+/* BL2 (13.12., passive, for lvtest): screen owner and whether the image of the target mode is composed, read once per sensor frame by the
+ * lvtest transitions part (its CBR_VSYNC). The predicate part (MODE of the target as the cover lifts on it, target, normal zoom of the target
+ * as BL1: not the user's magnifier) is computed in kryt_tick (rl_task, 10x/s) - the frame callback only reads RAM. Bits: [0] composed,
+ * [1] this cover, [2] another cover (Applying / player / intro), [3] black a1c / r0 "No preview while recording", [4] normal zoom of the
+ * target, [8..11] target KT_*. */
+static volatile uint32_t ky_bl2c = 0;
+int kryt_bl2(void)
+{
+    return (int)ky_bl2c | (ky_st ? 2 : 0) | (ky_foreign() ? 4 : 0) | ((lvfix_a1cover || r0_blk_on) ? 8 : 0);
+}
 #define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)
 #define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)
 static void ky_begin(int ke, uint32_t now)
@@ -286,7 +296,9 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         bl_r6 = r6n; bl_fg = fg; bl_tick++;
         const int t = ky_target(), dsok = (t == KT_C11A || t == KT_C11N) ? lv_dispsize == 5 : (t == KT_ZM) ? 0 : lv_dispsize == 1;   /* the user's zoom (magnifier, focus) is not a blink */
         const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !fg && !lvfix_a1cover && !lb_ph && !zc_pend && dsok && !r0_blk_on;   /* r0: black "No preview while recording" (PREPARING..STOPPED) covers */
-        if (vis && !ky_mode_ok(t, r6n)) {   /* raw LV on screen */
+        const int mok = ky_mode_ok(t, r6n);
+        ky_bl2c = (mok ? 1u : 0u) | (dsok ? 16u : 0u) | ((uint32_t)t << 8);   /* BL2 (lvtest): predicate part, read per frame */
+        if (vis && !mok) {   /* raw LV on screen */
             bl_auto = bl_t && (int32_t)(now - bl_t) < (int32_t)BL_AUTO_MS;
             lvfix_bl1[0]++;
             if (!bl_run) { lvfix_bl1[1]++; lvfix_bl1[3] = bl_cause; lvfix_bl1[4] |= 1u << bl_cause; lvfix_bl1[5] = bl_tick; }
