@@ -35,6 +35,8 @@ New modules (not in upstream)
                       (lvfix.mo also carries the image data of modules/lvfix/lvfix_tab.bin, see Image data below)
   modules/lvplay/     in-camera MLV player (gallery, playback, delete) on the lvfix hardware path
   modules/ui/         live view UI module (Q menu, Canon bars handling, button assignments)
+  modules/rbench/     REC benchmark for A/B comparisons between builds (records until the buffer is full and
+                      logs frames, length and write rate per clip; not part of the release package)
 
 Modified upstream modules
   modules/crop_rec/crop_rec.c      Crop mood menu and presets (1x3 5.7K / 4.1K, 1x1 3.3K and others,
