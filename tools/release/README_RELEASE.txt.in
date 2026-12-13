@@ -42,7 +42,8 @@ MODULES
 KNOWN LIMITATIONS
  - The Canon movie mode has to be set by hand (see INSTALL 3).
  - 3x3 high frame rate in 1080p is 39 fps (38.977), not 40.
- - 5.8K 3:2 and 5.7K 1.53: low frame rates, recording to the CF card only; Canon preview on an HDMI monitor.
+ - 5.8K 3:2 and 5.7K 1.53: low frame rates, recording to the CF card only. On an HDMI monitor with a 1080 output
+   the preview from RAM is shown; 480p, mirroring and AV out show the Canon preview.
    12 / 10 / 8-bit lossless records 14-bit in these two modes.
  - 1x3 Preview Full LL shows 97-100 % of the recorded height (Full from RAM the whole frame), 3x3 45-59.94 fps the top 80-94 %
    (help of Crop mood > Preview tells the value).
