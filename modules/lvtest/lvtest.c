@@ -974,7 +974,6 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 /* RA30 (10.12.2026): FX973 [M] v LV po REC ztraci ch4 radky (mene radku 6-35 z 300, pred 1. REC 0), ale s A3X + A3G v LV (cena ~135 us).
  * Recon: produktova sada (a3off 1 = jen zaznam snimku), A3SUM + in v kazdem okne LV: 2x pred REC, po kazdem ze 3 REC 2x; nakonec a3off 0. */
 #define T2_RA_LW(NM) { NM ": LV 8 s (A3 vse)", { { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }
-#define T2_RA_D2(ON, NM) { "D2 " NM " " #ON ": LV 8 s", { { A_A3, 50 + (ON) }, { A_A3, 0 }, { A_LVMEAS, 8 }, { A_A3, 1 } } }   /* D2 (13.12.): ABAB okno */
 #define T2_RA_RC(NM) { NM ": REC 8 s", { { A_A3, 11 }, { A_REC, 8 }, { A_A3, 1 } } }, { NM ": kontrola klipu", { { A_CHECK, 0 } } }
 /* RA38 (11.12.2026): uklid 2.46 — sada okna STOP->START je v lvfix konstanta (F4b PACK32 v nasem START haku [M FX983]: ztrata 0,04 %),
  * lvtest uz zadne paky nenastavuje. Overuje produktovou sadu: rozjezd, L0 pred REC, 4 REC a po kazdem 2 okna LV, na konci nahled Canonu.
@@ -982,7 +981,6 @@ static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K4
 static const tstep_t t2p_ra[] = {
     { "2.46 Full z RAM: volba + restart LV (SET v menu) + podminky", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_A3, 4 } } },
     { "rozjezd LV 8 s", { { A_LVMEAS, 8 } } },
-    T2_RA_D2(0, "A1"), T2_RA_D2(1, "B1"), T2_RA_D2(0, "A2"), T2_RA_D2(1, "B2"),   /* D2 ABAB, konci 1 = produkt */
     T2_RA_LW("L0 pred REC"), T2_RA_LW("L0 pred REC 2"),
     T2_RA_RC("REC 1"), T2_RA_LW("po REC 1 L1"), T2_RA_LW("po REC 1 L2"),
     T2_RA_RC("REC 2"), T2_RA_LW("po REC 2 L1"), T2_RA_LW("po REC 2 L2"),
@@ -1573,7 +1571,6 @@ extern void __attribute__((weak)) lvfix_og12_stat(uint32_t *o);   /* RA35: 45 sl
 extern void __attribute__((weak)) lvfix_og14_stat(uint32_t *o);   /* RA37: 10 slov */
 static int ra_lvwin = 0;   /* RA35 / RA36: posledni reset A3 = okno LV (0), ne REC (11) => souhrn jen z oken LV */
 extern volatile uint32_t __attribute__((weak)) lvfix_a3d;   /* RA31 paka: rozpad startu RD po snimcich */
-extern volatile uint32_t __attribute__((weak)) lvfix_og2db;   /* D2 (13.12.): paka dvojity buffer 2.46 z RAM mimo REC (1 = produkt) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og2dbc[12];   /* D2 citace (popis v lvfix.c u lvfix_og2db) */
 extern void __attribute__((weak)) lvfix_a3d_ring(uint16_t *o);
 extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
@@ -3917,9 +3914,6 @@ static void act_run(uint32_t now)
             ra_lvwin = (a->c == 0);
             if (a->c == 0 && &lvfix_a3_recmode) lvfix_a3_recmode(0);   /* RA28: reset 0 = vsechny snimky (i LV) */
             t0_log("   A3 reset%s t=%d\n", a->c == 11 ? " (jen za REC)" : "", (int)now); act_next(now); return; }
-        if (a->c == 50 || a->c == 51) {   /* D2: paka lvfix_og2db (dvojity buffer mimo REC) */
-            if (!&lvfix_og2db) { t0_log("   A3: lvfix bez paky lvfix_og2db => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
-            lvfix_og2db = (uint32_t)(a->c - 50); t0_log("   D2 paka dvojity buffer 2.46 z RAM := %d, readback %d\n", (int)(a->c - 50), (int)lvfix_og2db); act_next(now); return; }
         if (a->c == 42 || a->c == 43) {   /* RA31: paka lvfix_a3d */
             if (!&lvfix_a3d) { t0_log("   A3: lvfix bez paky lvfix_a3d => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
             lvfix_a3d = (uint32_t)(a->c - 42); t0_log("   A3D paka rozpad startu RD po snimcich := %d, readback %d\n", (int)(a->c - 42), (int)lvfix_a3d); act_next(now); return; }
@@ -3934,8 +3928,8 @@ static void act_run(uint32_t now)
             act_next(now); return; }
         if (&lvfix_og2dbc[0]) { const volatile uint32_t *q = lvfix_og2dbc;   /* D2: kolik RD cetlo buffer, do ktereho ch4 uz psal dalsi snimek (sev nahore) */
             const uint32_t n = q[8] + q[9];
-            t0_log("   D2 %d | zbroj fs0 %d LV %d | RD fs0 %d LV %d | fs0 ok %d zneplat %d | slurp skip %d nepouzit %d | RD konec ch4 v ctenem %d/%d (%d proc) radek max %d posl %d\n",
-                   &lvfix_og2db ? (int)lvfix_og2db : -1, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)n, n ? (int)(100u * q[8] / n) : -1, (int)q[10], (int)q[11]); }   /* 14 konverzi = 14 argumentu */
+            t0_log("   D2 | zbroj fs0 %d LV %d | RD fs0 %d LV %d | fs0 ok %d zneplat %d | slurp skip %d nepouzit %d | RD konec ch4 v ctenem %d/%d (%d proc) radek max %d posl %d\n",
+                   (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)n, n ? (int)(100u * q[8] / n) : -1, (int)q[10], (int)q[11]); }   /* 13 konverzi = 13 argumentu (paka D2 = konstanta v lvfix od fx1017) */
         uint32_t s[20]; lvfix_a3_stat(s);
         t0_log("   A3SUM STOP %d: ok %d, mene radku %d, ch4 stoji %d, neplatne %d, radky %d-%d | slurp %d: %d-%d us, ch4 bezi %d, SLW abort %d | dokonceni %d, do 1,5 ms %d, pred slurpem %d | zbrojeni pri STOP %d (po abortu %d), nelze %d, slurp ML vynechan %d\n",
                (int)s[0], (int)s[1], (int)s[2], (int)s[3], (int)s[4], (int)s[14], (int)s[15], (int)s[5], (int)s[6], (int)s[7], (int)s[8], (int)s[11], (int)s[9], (int)s[10], (int)s[12],
