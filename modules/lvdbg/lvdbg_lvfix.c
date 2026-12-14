@@ -436,7 +436,7 @@ static void hflat_log(void);
 extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
 static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1, rl_ab = 0, rl_h34 = 0;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR); FPS1: + casovace radku */
 static volatile uint32_t hk_us_all[HK_N], hk_us_slow[HK_N], hk_win_all = 0, hk_win_slow = 0;
-static wl_t wl_buf[3];
+static wl_t wl_buf[1];   /* LVP1 (blob): jen nejpomalejsi okno (stredni / nejrychlejsi pryc, -1560 B) */
 static uint32_t ml_t[16], ml_d[16], ml_c[16], ml_b[16], ms_t[16], ms_c[16], ml_can = 0, ml_n = 0;   /* MOD65: prumerna osa listu */
 static uint32_t sio0[12], sio1[12], sio_ok = 0;
 /* MOD50 — PO SNIMCICH pri REC: vystupni velikost kodéru JPCORE (TTL ctx 0x315dc+0x34 = 0x31610, pise ji jen
@@ -524,9 +524,15 @@ static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop 
     fr_vds[i] = R4_VD(); fr_vdt[i] = 0; fr_h[i] = 0xFFFFFFFFu; fr_slt[i] = 0; fr_sl8[i] = 0;   /* R40F: VD tohoto snimku (STOP je ~0,5–1,4 ms po HEAD3, dalsi VD az +3,36 ms) */
 }
 static volatile uint32_t sw_tend = 0;
+/* LVP1 (14.12.): profil okna STOP->START MIMO REC (zivy Full LL) na zadost lvtest (lvdbg_lvp = pocet oken; nula pri startu REC):
+ * osa listu (list, t od otevreni okna, rov us) + volani engio v okne; jen RAM, vypis do nasledujiciho LVR a nulovani. */
+volatile uint32_t lvdbg_lvp = 0;
+#define LP_N 24
+static uint32_t lp_t[LP_N], lp_d[LP_N], lp_c[LP_N], lp_b[LP_N], lp_can = 0, lp_max = 0, lp_n = 0, lp_hk = 0, lp_nl = 0, lp_eng = 0, lp_e0 = 0, lp_open = 0;
 static void lvr_win(void)   /* UK8 C2: tap win (kit) — MOD61 mereni okna STOP→START */
 {
-    if (!fr_on) { win_on = 0; return; }   /* MOD65: znovu, ale casuje JEN rov (listy ~13/okno). MOD63: mereni casu vypnuto (rusi). MOD62: MOD61 otevrel okno i mimo REC a nikdy nezavrel ⇒ mereni ve vsech hoocich trvale ⇒ freeze */
+    if (!fr_on) { win_on = 0; if (!lvdbg_lvp || RECORDING) { lp_open = 0; return; } lvdbg_lvp--; lp_open = 1; lp_e0 = eng_win; }   /* LVP1: okno mimo REC na zadost lvtest */
+      /* MOD65: znovu, ale casuje JEN rov (listy ~13/okno). MOD63: mereni casu vypnuto (rusi). MOD62: MOD61 otevrel okno i mimo REC a nikdy nezavrel ⇒ mereni ve vsech hoocich trvale ⇒ freeze */
     sw_tend = (uint32_t)get_us_clock();
     hk_acc = 0; hk_cnt = 0; for (int i = 0; i < HK_N; i++) hk_cur[i] = 0;
     wl_cur.n = 0; win_t0 = sw_tend; sw_lastw = 0; win_on = 1;
@@ -543,14 +549,15 @@ static void win_close(uint32_t t, uint32_t fi)   /* na START listu */
     wl_cur.canon = canon; wl_cur.hk = hk;
     /* MOD65: slot 0 = nejpomalejsi okno, slot 2 = nejrychlejsi, slot 1 = prvni „stredni“ (2400–2600) */
     if (!wl_buf[0].n || canon > wl_buf[0].canon) wl_buf[0] = wl_cur;
-    if (!wl_buf[2].n || canon < wl_buf[2].canon) wl_buf[2] = wl_cur;
-    if (!wl_buf[1].n && canon >= 2400u && canon < 2600u) wl_buf[1] = wl_cur;
     for (uint32_t j = 0; j < wl_cur.n && j < 16u; j++) { ml_t[j] += wl_cur.t[j]; ml_d[j] += wl_cur.d[j]; ml_c[j]++; ml_b[j] = wl_cur.b[j];
         if (canon >= 2700u) { ms_t[j] += wl_cur.t[j]; ms_c[j]++; } }
     ml_can += canon; ml_n++;
 }
 static void lvr_start(uint32_t t)   /* UK8 C2: tap start (kit) — MOD60 cas START listu, MOD61 konec okna */
 {
+    if (lp_open) { lp_open = 0; win_on = 0; const uint32_t c = t - sw_tend; lp_can += c; if (c > lp_max) lp_max = c; lp_n++; lp_hk += hk_acc; lp_eng += eng_win - lp_e0;   /* LVP1 */
+        if (wl_cur.n > lp_nl) lp_nl = wl_cur.n;
+        for (uint32_t j = 0; j < wl_cur.n && j < LP_N; j++) { lp_t[j] += wl_cur.t[j]; lp_d[j] += wl_cur.d[j]; lp_c[j]++; lp_b[j] = wl_cur.b[j]; } }
     {   const uint32_t sn = slr_n, d = sn - r4_sln; r4_sln = sn;   /* R40F: slurpu ML od predchoziho START (jen cteni RAM) */
         const uint32_t s8 = (d > 15u ? 15u : d) | (slr_b ? 0x80u : 0u), h = r4_hist(), vd = R4_VD();
         if (fr_on) { if (fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) { const uint32_t i = fr_n - 1; fr_vdt[i] = vd; fr_h[i] = h; fr_slt[i] = slr_t; fr_sl8[i] = (uint8_t)s8; } }
@@ -959,7 +966,12 @@ static void rl_write(uint32_t t0)
         n = snprintf(b, sizeof(b), "\n=== PRUMERNA OSA LISTU (oken %d, canon prumer %d us): idx list t_prumer t_pomala(>=2700) rov_us ===\n", (int)ml_n, ml_n ? (int)(ml_can / ml_n) : 0);
         rl_app(b, n);
         for (int j = 0; j < 16; j++) if (ml_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)ml_b[j], (int)(ml_t[j] / ml_c[j]), ms_c[j] ? (int)(ms_t[j] / ms_c[j]) : -1, (int)(ml_d[j] / ml_c[j])); rl_app(b, n); }
-        for (int c = 0; c < 3; c++) {
+        n = snprintf(b, sizeof(b), "\n=== LVP1 OSA LISTU MIMO REC (oken %d, canon prumer %d max %d us, rov %d us/okno, engio v okne %d/okno, listu max %d): idx list t_prumer rov_us n ===\n",
+                     (int)lp_n, lp_n ? (int)(lp_can / lp_n) : 0, (int)lp_max, lp_n ? (int)(lp_hk / lp_n) : 0, lp_n ? (int)(lp_eng / lp_n) : 0, (int)lp_nl);   /* 6 konverzi = 6 argumentu */
+        rl_app(b, n);
+        for (int j = 0; j < LP_N; j++) if (lp_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)lp_b[j], (int)(lp_t[j] / lp_c[j]), (int)(lp_d[j] / lp_c[j]), (int)lp_c[j]); rl_app(b, n); }
+        lp_n = lp_can = lp_max = lp_hk = lp_nl = lp_eng = 0; for (int j = 0; j < LP_N; j++) lp_t[j] = lp_d[j] = lp_c[j] = 0;   /* LVP1: profil = okno pred timto REC */
+        for (int c = 0; c < 1; c++) {
             wl_t *x = &wl_buf[c]; if (!x->n) continue;
             n = snprintf(b, sizeof(b), "\n=== OKNO %s: canon=%d us nase(rov)=%d us, listu %d (list t_od_konce_cekani_us rov_us) ===\n", c == 0 ? "NEJPOMALEJSI" : (c == 1 ? "STREDNI" : "NEJRYCHLEJSI"), (int)x->canon, (int)x->hk, (int)x->n);
             rl_app(b, n);
@@ -1502,6 +1514,7 @@ static void lvr_ev(int ev, uint32_t now)
     case LVFIX_EV_LVR_START:
         rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
         fr_n = 0; fr_on = 1;   /* MOD50 */
+        lvdbg_lvp = 0;   /* LVP1: profil jen LV pred REC */
         he_recn = 0; he_lvseg = he_lvc - he_lv0; he_lv0 = he_lvc;   /* HE1: klip / usek LV od minuleho PREPARING */
         r4_sn = r4_n; for (uint32_t q = 0; q < R4_N; q++) for (uint32_t w = 0; w < R4_W; w++) r4_snap[q][w] = r4_ring[q][w];   /* R40F: kruh LV pred REC (tap START ho za REC nepise) */
         cs_snap(cs0); for (int q = 0; q < PSET_N; q++) ps0[q] = pset_subn[q];   /* MOD63/64 */
