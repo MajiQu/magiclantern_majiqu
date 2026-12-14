@@ -3001,13 +3001,14 @@ static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no l
  * done), a capture still running at the STOP goes through c4_stop_abort (counted as a torn record), es_gate skips the ML slurp;
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
-/* OG5RZ (lever lvfix_og5rz, 2.46 only): reserve between the compression end and the next STOP OG5_REZ_A3 instead of OG5_REZ.
- * With OG5_REZ the deadline is at most 12.7 ms after STOP (T_c floor 26 ms) while the centred RD reaches the last image row (IN-A 1061)
- * 12.2..13.1 ms after STOP [M FX1016: RD start 3.3..3.65 ms, 1350 rows in 11.3..12.0 ms] => part of the REC frames is cancelled inside
- * the image (bottom rows from an older frame = seam at the bottom). Measured FX957 (ABAB): deadline 14.2 ms, RD finished 198 / 188 of
- * 218 (vs 53 / 22), min. compression end -> STOP 1.68 ms, compression running at STOP 0. OG5SV counts the seam. */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5rz = 1;   /* 1 = reserve 1.5 ms (default); 0 = TEST ONLY (lvtest arm A): 3.0 ms as before */
-#define lvfix_og5to 1u   /* decided (constant) */   /* default 1 (measured: 0 waits ended before the deadline, the preview RD is cut only in the bottom black band) */
+/* OG5RZ (2.46 during REC): reserve between the compression end and the next STOP OG5_REZ_A3 (1.5 ms) instead of OG5_REZ (3.0 ms).
+ * A cancelled RD is not a frame without preview: the develop rewrites the LCD only down to the cancel => the bottom rows stay from an
+ * older frame (seam at the bottom). The centred RD reaches the last image row (IN-A 1061) 12.2..14.8 ms after STOP (RD start 3.3..3.65 ms,
+ * 9.5..10.2 us per row); with OG5_REZ the deadline was 12.7 ms. Measured FX1021 (ABAB, OG5SV = RD pointer at the cancel): 3.0 ms =>
+ * cancelled inside the image in 54..61 % of REC frames (up to 117 of 780 rows); 1.5 ms (deadline 14.2 ms) => 0 of 442 (+ 0 of 322),
+ * compression end -> STOP >= 1.69 ms, compression running at STOP 0, clips complete. Slack 21..52 tail rows (~0.2..0.5 ms): a clip T_c
+ * above ~26.2 ms moves the deadline earlier (OG5SV in lvtest flags a seam). */
+#define lvfix_og5to 1u   /* decided (constant) */   /* default 1 (measured: 0 waits ended before the deadline; where the RD is cut: OG5RZ / OG5SV) */
 /* OG5RS (constant lvfix_og5rs, 2.46 during REC only): the RD start chain (e11) is armed from the START list (rov hook FF95C2F8, one HP
  * timer OG5RS_US later) instead of the 50 us HP poll from C0F42000=1. Measured (RAM preview vs Canon preview, same run): x1 STOP -> list
  * 452FA8 costs the RAM preview only +40 us (Canon waits on hardware there and absorbs our delay), 452FA8 -> START list +440..560 us

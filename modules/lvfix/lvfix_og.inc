@@ -270,12 +270,12 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 #define OG5_PMIN_AF 60000u  /* us: period 5.7K 1.53 (15 fps 66 650) */
 #define OG5_PMAX_AF 75000u
 /* 5.7K 2.46 (og2_k 3, 23.976, period 41.7 ms): T_c measured 24.0..26.8 ms (FX953..FX1016, also ISO 8000); the deadline uses
- * max(OG5_TC_A3, max T_c of the clip) - reserve (OG5_REZ_A3 with lever lvfix_og5rz) => ~14.2 ms after STOP (12.7 with OG5_REZ).
+ * max(OG5_TC_A3, max T_c of the clip) - OG5_REZ_A3 => ~14.2 ms after STOP (OG5RZ in lvfix.c).
  * RD 1350 rows as 1.53 (10.0..13.8 ms there, from ~STOP + 2.6) => some frames without preview during REC (RD cancelled / skipped). */
 #define OG5_TC_A3   26000u
 #define OG5_PMIN_A3 38000u
 #define OG5_PMAX_A3 46000u
-#define OG5_REZ_A3  1500u   /* us: 2.46 with lvfix_og5rz (measured min. compression end -> STOP 1.68 / 1.82 ms, FX957) */
+#define OG5_REZ_A3  1500u   /* us: 2.46 (OG5RZ; measured min. compression end -> STOP 1.69..1.81 ms, FX957 + FX1021) */
 #define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 /* 7.4 fps during REC (period 135.1 ms; HEAD3 hi + 1 from crop_rec): by design REC keeps a preview (no REC without preview, and the
@@ -321,7 +321,7 @@ void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL
 {
     o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
     o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
-    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = 0; o[17] = lvfix_og5rz;   /* [16] free, [17] lever og5rz */
+    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = 0; o[17] = 0;   /* [16] [17] free */
     o[18] = og5_tmo; o[19] = og5_tme; o[20] = og2_rc[OG5_HPBAD]; o[21] = lvfix_og5to;
 }
 void lvfix_a3_reset(void) { a3_reset(); }
@@ -405,7 +405,7 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (e3_left <= 1u || og2_fpend || !r4b_sem) return;   /* session ending => no reservation */
     const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : og2_k == 3u ? OG5_TC_A3 : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;   /* 5.7K 1.53 T_c 40 ms */
     const uint32_t dmin = og2_k == 3u ? 1000u : OG5_DLMIN;   /* 2.46 test: no minimum RD window - a deadline before the RD start = frame without preview, compression on time */
-    const uint32_t rez = (og2_k == 3u && lvfix_og5rz) ? OG5_REZ_A3 : OG5_REZ;   /* OG5RZ: the centred RD reaches the image end */
+    const uint32_t rez = og2_k == 3u ? OG5_REZ_A3 : OG5_REZ;   /* OG5RZ (lvfix.c): the centred RD reaches the image end */
     const uint32_t dl = (og2_per > tc + rez + dmin) ? og2_per - tc - rez : dmin;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
     og2_dlok = 0u;

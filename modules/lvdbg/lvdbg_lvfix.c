@@ -424,7 +424,6 @@ static uint32_t rl_len = 0;
 #define RL_BUF_SZ 65536u
 static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl_len + (uint32_t)n > RL_BUF_SZ) n = (int)(RL_BUF_SZ - rl_len); memcpy(rl_buf + rl_len, p, n); rl_len += (uint32_t)n; }
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
-extern volatile uint32_t __attribute__((weak)) lvfix_og5rz;       /* SV1 (14.12.): lvfix paka rezervy deadline 2.46 za REC */
 extern volatile int __attribute__((weak)) lvfix_hdog_on;          /* HDOG (02.12.): lvfix paka nahledu z RAM (5.8K / 5.7K 1.53) na HDMI 1080 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* HDOG: povoleno / odmitnuto / sezeni OG2 s ext. vystupem / snimku bezici */
 extern volatile int __attribute__((weak)) lvfix_x5hf_on;          /* X5HF: lvfix platno 1x1 Full na HDMI do 1920 px (0 = jen overene radky, TEST bit 0 vsechny, bit 1 X0, bit 2 zadne) */
@@ -1626,8 +1625,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
                   &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), 5.8K nahled z RAM (konstanta od UK40) | OG5RZ rezerva deadline 2.46 za REC paka %d (1 = 1,5 ms vychozi, 0 = TEST 3,0 ms)",
-                  &lvfix_og5rz ? (int)lvfix_og5rz : -1);   /* 1 konverze = 1 argument */
+    r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), 5.8K nahled z RAM (konstanta od UK40), OG5RZ rezerva deadline 2.46 za REC 1,5 ms (konstanta od FX1022)");
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HDOG nahled z RAM na HDMI paka %d (1 = z RAM na overenem HDMI 1080 = vychozi, 0 = TEST Canon) povoleno %d odmitnuto %d sezeni %d snimku %d",
                   &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[0] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[1] : -1,
