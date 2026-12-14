@@ -529,6 +529,7 @@ static volatile uint32_t sw_tend = 0;
 volatile uint32_t lvdbg_lvp = 0;
 extern volatile uint32_t lvfix_lfp __attribute__((weak));
 extern volatile uint32_t lvfix_lfp_c[4] __attribute__((weak));
+extern volatile uint32_t lvfix_lfp_m[2] __attribute__((weak));
 #define LP_N 12   /* namereno max 12 listu v okne (FX1032) */
 static uint32_t lp_t[LP_N], lp_d[LP_N], lp_c[LP_N], lp_b[LP_N], lp_can = 0, lp_max = 0, lp_n = 0, lp_hk = 0, lp_nl = 0, lp_kw = 0, lp_open = 0;
 static void lvr_win(void)   /* UK8 C2: tap win (kit) — MOD61 mereni okna STOP→START */
@@ -973,14 +974,16 @@ static void rl_write(uint32_t t0)
         n = snprintf(b, sizeof(b), "\n=== PRUMERNA OSA LISTU (oken %d, canon prumer %d us): idx list t_prumer t_pomala(>=2700) rov_us ===\n", (int)ml_n, ml_n ? (int)(ml_can / ml_n) : 0);
         rl_app(b, n);
         for (int j = 0; j < 16; j++) if (ml_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)ml_b[j], (int)(ml_t[j] / ml_c[j]), ms_c[j] ? (int)(ms_t[j] / ms_c[j]) : -1, (int)(ml_d[j] / ml_c[j])); rl_app(b, n); }
-        n = snprintf(b, sizeof(b), "\n=== LVP1 OSA LISTU MIMO REC (oken %d, STOP->START prumer %d max %d us, rov v okne %d us/okno, listu v okne max %d, rov za snimek max %d): idx list t_od_STOP rov_us n ===\n",
+        n = snprintf(b, sizeof(b), "\n=== LVP1 MIMO REC (oken %d, STOP->START %d max %d us, rov v okne %d us, listu %d, za snimek %d): idx list t rov n ===\n",
                      (int)lp_n, lp_n ? (int)(lp_can / lp_n) : 0, (int)lp_max, lp_n ? (int)(lp_hk / lp_n) : 0, (int)lp_kw, (int)lp_nl);   /* 6 konverzi = 6 argumentu */
         rl_app(b, n);
         for (int j = 0; j < LP_N; j++) if (lp_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)lp_b[j], (int)(lp_t[j] / lp_c[j]), (int)(lp_d[j] / lp_c[j]), (int)lp_c[j]); rl_app(b, n); }
         if (&lvfix_lfp && &lvfix_lfp_c[0]) {   /* LFP1: paka + citace lvfix od minuleho LVR */
             static uint32_t q0[4]; uint32_t q[4]; for (int j = 0; j < 4; j++) { q[j] = lvfix_lfp_c[j]; }
-            n = snprintf(b, sizeof(b), "LFP1 paka %d | hned %d uceni %d poz %d rq %d\n",
-                         (int)lvfix_lfp, (int)(q[0] - q0[0]), (int)(q[1] - q0[1]), (int)(q[3] - q0[3]), (int)q[2]);   /* 5 konverzi = 5 argumentu */
+            const uint32_t mo = &lvfix_lfp_m[0] ? lvfix_lfp_m[0] : 0xFFFFFFFFu, ml = &lvfix_lfp_m[0] ? lvfix_lfp_m[1] : 0xFFFFFFFFu;
+            if (&lvfix_lfp_m[0]) lvfix_lfp_m[0] = 0;   /* OR po LVR */
+            n = snprintf(b, sizeof(b), "LFP1 paka %d | hned %d uceni %d poz %d rq %d | maska OR %x posl %x\n",
+                         (int)lvfix_lfp, (int)(q[0] - q0[0]), (int)(q[1] - q0[1]), (int)(q[3] - q0[3]), (int)q[2], (unsigned)mo, (unsigned)ml);   /* 7 konverzi = 7 argumentu */
             rl_app(b, n); for (int j = 0; j < 4; j++) q0[j] = q[j]; }
         lp_n = lp_can = lp_max = lp_hk = lp_nl = lp_kw = 0; for (int j = 0; j < LP_N; j++) lp_t[j] = lp_d[j] = lp_c[j] = 0;   /* LVP1: profil = okno pred timto REC */
         for (int c = 0; c < 1; c++) {

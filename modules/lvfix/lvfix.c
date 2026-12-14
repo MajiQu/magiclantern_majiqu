@@ -2476,6 +2476,7 @@ static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((align
  * scan each), the window margin is ~150 us. lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again). */
 volatile uint32_t lvfix_lfp = 0;
 volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
+volatile uint32_t lvfix_lfp_m[2] = { 0, 0 };   /* failing steady conditions (bits, see lfp_step): OR since the kit cleared it / last frame */
 static volatile uint32_t lfp_k = 0;
 static void lfp_step(void);
 static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;   /* state captured before it is cleared (LVR log ~3 s after REC); torn frames over the whole clip */
@@ -2536,7 +2537,7 @@ static void rov_fast(uint32_t *regs)
         for (uint32_t j = 0; j < rc_np[ri]; j++) {
             uint32_t m = rc_pos[ri][j], r = b[2 * m], v = b[2 * m + 1];
             int k = pset_idx(r);
-            if (k >= 0) { pset_seen[k]++; if (ig && PSET_KEY(v)) { b[2 * m + 1] = PSET_MAP(v); pset_subn[k]++; } continue; }
+            if (k >= 0) { pset_seen[k]++; if (ig && PSET_KEY(v) && (rec == 1u || pset_armed)) { b[2 * m + 1] = PSET_MAP(v); pset_subn[k]++; } continue; }   /* outside REC as the full path (pset_armed) */
             if (r == 0xC0F0713Cu) { h3_seen++; if (pset_armed && ig && H3_KEY(v)) { b[2 * m + 1] = H3_NEW; h3_sub++; } continue; }
             if (r == 0xC0F07150u) { h4_seen++; if (pset_armed && ig && v == H4_NAT) { b[2 * m + 1] = H4_NEW; h4_sub++; } continue; }
             if (r == 0xC0F06804u) { if (v != rc_val[ri][j]) { ok = 0; break; } continue; }   /* geometry unchanged */
@@ -4583,10 +4584,28 @@ static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Ca
 static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outside REC without menu / player / mode change for >= 24 frames => key */
 {
     static uint32_t st = 0, g0 = 0;
-    const uint32_t ok = lvfix_lfp && lvfix_on && lv && pset_armed && !RECORDING && !og2_on && lv_dispsize == 1 && !dec_sup && !e2_arm && !e3_left && !e3_route
-                        && !hw_nat && video_mode_resolution == 0 && !lvfix_hp1_on && !fx_pwr_ev && !gui_menu_shown();
-    const uint32_t g = ok ? (uint32_t)shamem_read(0xC0F06804u) : 0u;
-    if (!ok || !IS13V(g) || g != g0) { st = 0; g0 = g; lfp_k = 0; return; }
+    if (!lvfix_lfp) { st = 0; lfp_k = 0; return; }
+    if (fx_pwr_ev) { st = 0; lfp_k = 0; lvfix_lfp_m[1] = 1u << 12; return; }   /* after the power switch nothing more */
+    uint32_t m = 0;   /* bit = failing condition */
+    if (!lvfix_on) m |= 1u << 0;
+    if (!lv) m |= 1u << 1;
+    if (RECORDING) m |= 1u << 2;
+    if (og2_on) m |= 1u << 3;
+    if (lv_dispsize != 1) m |= 1u << 4;
+    if (dec_sup) m |= 1u << 5;
+    if (e2_arm) m |= 1u << 6;
+    if (e3_left) m |= 1u << 7;
+    if (e3_route) m |= 1u << 8;
+    if (hw_nat) m |= 1u << 9;
+    if (video_mode_resolution != 0) m |= 1u << 10;
+    if (lvfix_hp1_on) m |= 1u << 11;
+    if (gui_menu_shown()) m |= 1u << 13;
+    const uint32_t g = m ? 0u : (uint32_t)shamem_read(0xC0F06804u);
+    if (!m && !IS13V(g)) m |= 1u << 14;
+    if (!m && g != g0) m |= 1u << 15;
+    {   const uint32_t mi = m | (pset_armed ? 0u : 1u << 16);   /* bit 16 = pset_armed 0 (information, not a condition) */
+        lvfix_lfp_m[0] |= mi; lvfix_lfp_m[1] = mi; }
+    if (m) { st = 0; g0 = g; lfp_k = 0; return; }
     if (st < LFP_STEADY) { st++; lfp_k = 0; return; }
     lfp_k = 2u | ((sw_n >> 7) << 2);   /* new key every 128 frames => learn again */
 }
