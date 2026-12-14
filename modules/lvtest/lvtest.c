@@ -1308,12 +1308,13 @@ static const tstep_t t2p_c8[] = {
 #define T2P_PY 41    /* PY1 (14.12.): cast 41 „Full LL prepnuti ABAB“ (T2P41.TXT) */
 #define T2P_N 42   /* PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 /* PY1 / PY2 (14.12.2026): pyramida (opakovany vystup developu) ve Full LL 2.46 po prepnuti [M FX1022 krok 21, FX1023 krok 25; fx991 0].
- * A = z Full z RAM do Full LL, B = Full LL 2.39 -> 2.46 (restart LV bez nahledu z RAM); 1x ABAB, opakovat volbou Rounds; radek PY1 po sekundach. */
+ * A = z Full z RAM do Full LL, B = Full LL 2.39 -> 2.46 (restart LV bez nahledu z RAM); 1x ABAB, opakovat volbou Rounds; radek PY1 po sekundach.
+ * OW1: po kazdem okne REC 1 s => radek FX250 v LVR = okno STOP->START 16 s pred REC (rezerva zivego 1x3). */
 #define PY_SET(NM, ROW, RAM) { NM, { { A_CMS, CMS(1, ROW) }, { A_CMO, CMO(5, RAM) }, { A_MODE, W_CFG }, { A_R13, RAM } } }
 static const tstep_t t2p_py[] = {
     { "PY podminky", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 } } },
-    PY_SET("PY A RAM", 0, 1), PY_SET("PY A -> LL", 0, 0), { "PY A LV", { { A_LVMEAS, 8 } } },
-    PY_SET("PY B 2.39 LL", 1, 0), PY_SET("PY B -> LL", 0, 0), { "PY B LV", { { A_LVMEAS, 8 } } },
+    PY_SET("PY A RAM", 0, 1), PY_SET("PY A -> LL", 0, 0), { "PY A LV", { { A_LVMEAS, 8 }, { A_REC, 1 } } },
+    PY_SET("PY B 2.39 LL", 1, 0), PY_SET("PY B -> LL", 0, 0), { "PY B LV", { { A_LVMEAS, 8 }, { A_REC, 1 } } },
     { "PY zpet", { { A_DFMT, -1 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
