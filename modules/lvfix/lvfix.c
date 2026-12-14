@@ -2471,6 +2471,13 @@ static uint32_t rc_val[32][6];
  * Always on (measured ON median 2555 / max 2729 / 0 bad vs OFF 2645 / 2890 / 4 + ASSERT); rq.on = 1 at clip start. */
 #define RQ_N 12u
 static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((aligned(32)));
+/* LFP1 (experiment lever, default 0): outside REC in a steady live 1x3 develop the same learned list fast path as during REC
+ * (rq return at the start of rov_hook + learned positions). Outside REC rov costs ~240 us per STOP->START window (11 lists, full
+ * scan each), the window margin is ~150 us. lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again). */
+volatile uint32_t lvfix_lfp = 0;
+volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
+static volatile uint32_t lfp_k = 0;
+static void lfp_step(void);
 static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;   /* state captured before it is cleared (LVR log ~3 s after REC); torn frames over the whole clip */
 static uint8_t rc_rq[RC_N];
 static volatile uint32_t eng_rwin = 0;   /* EngDrvOut writes in the window during REC (engio_hook returns immediately) */
@@ -2515,14 +2522,14 @@ static void rov_fast_b(uint32_t *regs);
 static void rov_fast(uint32_t *regs)
 {
     uint32_t *b = (uint32_t *)regs[0];
-    int rec = (RECORDING && lvfix_on) ? 1 : 0;
-    if (rec != (int)rc_rec) { rc_rec = (uint32_t)rec; rc_used = 0; rq.n = 0; }      /* new REC / end of REC => forget; also the fast rq path */
+    const uint32_t rec = (RECORDING && lvfix_on) ? 1u : RECORDING ? 0u : lfp_k;   /* 1 = REC, >= 2 = LFP1 steady live 1x3 outside REC */
+    if (rec != rc_rec) { if (rec >= 2u) lvfix_lfp_c[1]++; rc_rec = rec; rc_used = 0; rq.n = 0; }      /* new REC / end of REC / new LFP1 key => forget; also the fast rq path */
     if (!rec || !b || ((uint32_t)b & 3)) { rov_fast_b(regs); return; }
     int ri = -1;
     for (uint32_t i = 0; i < rc_used; i++) if (rc_a[i] == (uint32_t)b) { ri = (int)i; break; }
     if (ri >= 0 && !rc_crit[ri] && rc_scan[ri] >= RC_LEARN && !rc_sub[ri]) { rc_skip++;
         if (!rc_rq[ri]) { rc_rq[ri] = 1; const uint32_t a = (uint32_t)b & 0x0FFFFFFFu, n = rq.n;   /* learn the fast path (once per list and REC) */
-            if (n < RQ_N && a != (0xFF95C360u & 0x0FFFFFFFu) && a != (0xFF95C2F8u & 0x0FFFFFFFu) && a != (0xFF95FD6Cu & 0x0FFFFFFFu)) { rq.a[n] = (uint32_t)b; rq.n = n + 1u; } }
+            if (n < RQ_N && a != (0xFF95C360u & 0x0FFFFFFFu) && a != (0xFF95C2F8u & 0x0FFFFFFFu) && a != (0xFF95FD6Cu & 0x0FFFFFFFu)) { rq.a[n] = (uint32_t)b; rq.n = n + 1u; if (rec >= 2u) lvfix_lfp_c[2] = n + 1u; } }
         return; }
     if (ri >= 0 && rc_scan[ri] >= RC_LEARN && !rc_oth[ri] && rc_np[ri]) {   /* fast path (substitution or sensitive register), also the hard lists */
         int ok = 1, ig = init_gate();
@@ -2538,7 +2545,7 @@ static void rov_fast(uint32_t *regs)
                 continue; }
             ok = 0; break;                                   /* list changed => full scan + learn again */
         }
-        if (ok) { rc_fast++; return; }
+        if (ok) { rc_fast++; if (rec >= 2u) lvfix_lfp_c[3]++; return; }
         rc_relearn++; rc_scan[ri] = 0; rc_sub[ri] = 0; rc_np[ri] = 0;
     }
     if (ri < 0 && rc_used < RC_N) { ri = (int)rc_used; rc_a[ri] = (uint32_t)b; rc_scan[ri] = 0; rc_sub[ri] = 0; rc_crit[ri] = rc_is_crit(b); rc_hard[ri] = rc_is_hard(b); rc_oth[ri] = 0; rc_np[ri] = 0; rc_rq[ri] = 0; rc_used++; }
@@ -4086,6 +4093,7 @@ static void sw_stop_wait(uint32_t *b)
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
+    lfp_step();   /* LFP1 key for this frame */
     lvf1_upd();   /* prefilter decision for the window of this frame (RAM only) */
     og2pf_upd();   /* OG2PF: the same for the 2.46 preview from RAM */
     if (&mlvl_ttl[0] && mlvl_ttl[0]) tm_run++;
@@ -4570,6 +4578,17 @@ static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Ca
     if (lvfix_r59_on) r59_rov(a);   /* R59 (diagnostics): 720p STOP -> START list time (original address, before dec_sup / HP1 substitutions) */
     if (a == FH_STOP) { lvf1_act = 0; h7f_upd(); }   /* not 3x3 40p: LVF1 is decided only at the x1 STOP, so after 40p -> 720p its decision stayed 1 and filtered
                                                      * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
+}
+#define LFP_STEADY 24u
+static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outside REC without menu / player / mode change for >= 24 frames => key */
+{
+    static uint32_t st = 0, g0 = 0;
+    const uint32_t ok = lvfix_lfp && lvfix_on && lv && pset_armed && !RECORDING && !og2_on && lv_dispsize == 1 && !dec_sup && !e2_arm && !e3_left && !e3_route
+                        && !hw_nat && video_mode_resolution == 0 && !lvfix_hp1_on && !fx_pwr_ev && !gui_menu_shown();
+    const uint32_t g = ok ? (uint32_t)shamem_read(0xC0F06804u) : 0u;
+    if (!ok || !IS13V(g) || g != g0) { st = 0; g0 = g; lfp_k = 0; return; }
+    if (st < LFP_STEADY) { st++; lfp_k = 0; return; }
+    lfp_k = 2u | ((sw_n >> 7) << 2);   /* new key every 128 frames => learn again */
 }
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -8021,7 +8040,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
                 }
             }
             if (RECORDING) { if (!ow_snap_ok) { for (uint32_t j = 0; j < 16u; j++) for (int q = 0; q < 4; q++) ow_snap[j][q] = ow_r[(ow_i + j) & 15u][q]; ow_snap_ok = 1; } }
-            else { ow_snap_ok = 0; if (rq.n || rq.on) { hp_log_on = rq.on; hp_log_n = rq.n; rq.on = 0; rq.n = 0; } } }
+            else { ow_snap_ok = 0; if (rq.on || (rq.n && rc_rec == 1u)) {   /* rq learned outside REC (LFP1) stays */ hp_log_on = rq.on; hp_log_n = rq.n; rq.on = 0; rq.n = 0; } } }
         uint32_t df = dv_full, dp = dv_part, dd = dv_drop, dox = dv_other; dv_full = dv_part = dv_drop = dv_other = 0;
         dv_s_full = df; dv_s_part = dp; dv_s_drop = dd; dv_s_other = dox;
         uint32_t fr = df + dp + dd + dox; frames_bad = (fr >= 10u && df * 2u < fr);   /* < 1/2 of frames complete */
@@ -11534,6 +11553,8 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
         else if (la == 0x0F95C360u) { og5rs_pend = 0; og5rs_c[2]++; } }
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
+    if (lfp_k && !RECORDING && lvfix_on && !dec_sup && !e2_arm && !e3_left && !e3_route) { const uint32_t b = regs[0], n = rq.n;   /* LFP1: the same outside REC (lever) */
+        for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { lvfix_lfp_c[0]++; return; } }
     { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); const uint32_t a3l = regs[0]; rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs);
     if (og14_pend && ((a3l ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u) { og14_pend = 0u;   /* OG14PK: START list without PACK32 (already running) */
         if (regs[0] == a3l && !RECORDING) { regs[0] = (uint32_t)og14_l; og14_c[1]++; } else og14_c[2]++; }

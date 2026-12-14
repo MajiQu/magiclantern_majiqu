@@ -527,7 +527,9 @@ static volatile uint32_t sw_tend = 0;
 /* LVP1 (14.12.): profil okna STOP->START MIMO REC (zivy Full LL) na zadost lvtest (lvdbg_lvp = pocet oken; nula pri startu REC):
  * osa listu (list, t od otevreni okna, rov us) + volani engio v okne; jen RAM, vypis do nasledujiciho LVR a nulovani. */
 volatile uint32_t lvdbg_lvp = 0;
-#define LP_N 24
+extern volatile uint32_t lvfix_lfp __attribute__((weak));
+extern volatile uint32_t lvfix_lfp_c[4] __attribute__((weak));
+#define LP_N 12   /* namereno max 12 listu v okne (FX1032) */
 static uint32_t lp_t[LP_N], lp_d[LP_N], lp_c[LP_N], lp_b[LP_N], lp_can = 0, lp_max = 0, lp_n = 0, lp_hk = 0, lp_nl = 0, lp_kw = 0, lp_open = 0;
 static void lvr_win(void)   /* UK8 C2: tap win (kit) — MOD61 mereni okna STOP→START */
 {
@@ -975,6 +977,11 @@ static void rl_write(uint32_t t0)
                      (int)lp_n, lp_n ? (int)(lp_can / lp_n) : 0, (int)lp_max, lp_n ? (int)(lp_hk / lp_n) : 0, (int)lp_kw, (int)lp_nl);   /* 6 konverzi = 6 argumentu */
         rl_app(b, n);
         for (int j = 0; j < LP_N; j++) if (lp_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)lp_b[j], (int)(lp_t[j] / lp_c[j]), (int)(lp_d[j] / lp_c[j]), (int)lp_c[j]); rl_app(b, n); }
+        if (&lvfix_lfp && &lvfix_lfp_c[0]) {   /* LFP1: paka + citace lvfix od minuleho LVR */
+            static uint32_t q0[4]; uint32_t q[4]; for (int j = 0; j < 4; j++) { q[j] = lvfix_lfp_c[j]; }
+            n = snprintf(b, sizeof(b), "LFP1 paka %d | hned %d uceni %d poz %d rq %d\n",
+                         (int)lvfix_lfp, (int)(q[0] - q0[0]), (int)(q[1] - q0[1]), (int)(q[3] - q0[3]), (int)q[2]);   /* 5 konverzi = 5 argumentu */
+            rl_app(b, n); for (int j = 0; j < 4; j++) q0[j] = q[j]; }
         lp_n = lp_can = lp_max = lp_hk = lp_nl = lp_kw = 0; for (int j = 0; j < LP_N; j++) lp_t[j] = lp_d[j] = lp_c[j] = 0;   /* LVP1: profil = okno pred timto REC */
         for (int c = 0; c < 1; c++) {
             wl_t *x = &wl_buf[c]; if (!x->n) continue;
