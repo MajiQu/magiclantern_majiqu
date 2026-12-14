@@ -155,11 +155,16 @@ static int og2_kryt(void)
     if (!og2_req() || !(RAM13_RUN || (&crop_mood_og && crop_mood_og(1))) || !h3_raw()) return 0;   /* + 1x3 Full from RAM */
     return (og2_on && e3_done >= 1u) ? 2 : 1;
 }
-/* intro screen: 1 = hold (preview from RAM will run, OG2 has no 1st frame + 3 more yet), 0 = will not / done / FAULT. Read-only (rl_task). */
+/* intro screen: 1 = hold (preview from RAM will run, OG2 has not completed OG2_BOOT_N frames yet), 0 = will not / done / FAULT. Read-only (rl_task).
+ * OG2_BOOT_N: the capture protection of the STOP->START window (OG13_LV, OG14PK) starts at the 4th frame, so after a cold start the first
+ * frames can lose their capture (late Canon START list) and reach the LCD a few frames later as mosaic. Measured in the release set
+ * (LCD, 5.7K 2.46, 3 starts): with the end at the 4th frame (+164..+170 ms after the 1st frame) the LCD showed the previous image and then
+ * 1-3 magenta frames until +248..+297 ms after the 1st frame. 12 frames (~0.5 s at 23 fps) end the intro on the clean preview. */
+#define OG2_BOOT_N 12u
 static int og2_boot_hold(void)
 {
     if (!og2_kryt() || og2_st == OG2_FAULT) return 0;
-    return (og2_on && e3_done >= 4u) ? 0 : 1;
+    return (og2_on && e3_done >= OG2_BOOT_N) ? 0 : 1;
 }
 static uint32_t og2_ng_t = 0, og2_ng_done = 0, og2_ng_sig = 0, og2_ng_tr = 0;
 #define og2_log_nelze(now, cpi, raw) DIAG_LOG(LVFIX_LOG_OG2 | (1 << 8), (now), (uint32_t)(cpi), (uint32_t)(raw))

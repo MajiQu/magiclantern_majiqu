@@ -8359,8 +8359,8 @@ static int bs_hdmi_stall(void)   /* 1x/s from bootscr_step: H2 on HDMI 1080 and 
     return dead;
 }
 /* Starting directly in 5.8K showed Canon's pink noise after the intro: outside FIRE the intro ends after INTRO_MIN (3 s) (measured: intro end
- * 5463 ms, preview start 7485 ms => ~2.2 s pink noise). With the 5.8K preview from RAM (og2_kryt) hold until the preview has its 1st frame
- * + 3 more (= the OG target of the cover: 1st frame + 3 live display changes); FAULT / no preview => at once. Cap BS_OG_CAP from LV start,
+ * 5463 ms, preview start 7485 ms => ~2.2 s pink noise). With the 5.8K preview from RAM (og2_kryt) hold until the preview has completed
+ * OG2_BOOT_N frames (lvfix_og.inc: the first frames of a cold start can be mosaic); FAULT / no preview => at once. Cap BS_OG_CAP from LV start,
  * total intro cap 15 s unchanged. bs_ogw = extra hold in ms (bit 31 = ended by the cap) => CL6 line in BOOTFIX (kit). */
 #define BS_OG_CAP 9000u
 static volatile uint32_t bs_ogw = 0; static uint32_t bs_ogt = 0;
