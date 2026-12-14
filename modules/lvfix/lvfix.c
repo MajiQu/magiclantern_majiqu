@@ -243,10 +243,15 @@ extern int __attribute__((weak)) crop_menu_close_relv(void);   /* crop_rec: clos
 #define OG2_A3_T    282u    /* 1st image IN-A row = 28 + (1288 - 780) / 2; even = Bayer phase of RAW 61 (as IN-A 28 today) */
 #define OG2_A3_R0   61u     /* 1st image RAW row (= top edge on the LCD today) */
 #define OG2_A3_Z    2401u   /* black top band: RAW Z + 3j, j < T (black tail >= 2400) */
+#define OG2_A3_IMG  780u    /* image IN-A rows of the centred shape (T .. T + 779 = RAW R0 + 3k) */
 #define OG2_A3_LAST 3262u   /* = R0 + 3 * (1350 - T - 1); 11.88 MB < 13.52 MB Canon default RAW buffer (both shapes read <= this) */
 #define lvfix_og2c 1u   /* decided (constant) */   /* 1 = centred RD shape (measured centred 46..192 of 240, RD time unchanged, 0 lost frames) */
 static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail3 filled RAW 2400..OG2_A3_LAST with black in this session */
 static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
+/* OG5SV (passive): seam of the preview from RAM during REC (2.46 centred shape). The RD reads IN-A T .. T + 779 = RAW R0 + 3k, then the
+ * black tail; the RD pointer at its cancel (deadline before the compression) gives k => 780 - k bottom image rows stay from an older frame. */
+static volatile uint32_t og5_i0 = 0, og5_pp = 0;   /* this REC RD: address of image row 0 (RAW R0, & 0x1FFFFFFF) and the pitch; 0 = not a centred REC RD */
+static volatile uint32_t og5_sv[12];   /* clip counters (og2_rclip), described at og5_sv_note (lvfix_og.inc) */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
                                        * [4..7] readback of the 1st centred descriptor: +0x0C (xn/ya? as written), +0x10, +0x14, +0x24 (off2a) */
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }   /* 1x3 Full from RAM (LCD only, RAM13) */
@@ -2996,6 +3001,12 @@ static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no l
  * done), a capture still running at the STOP goes through c4_stop_abort (counted as a torn record), es_gate skips the ML slurp;
  * the same lever enables OG2PF during REC (earlier Canon START). The fl logic of sw_stop_wait is skipped for an armed STOP (it
  * would abort our fresh arming as "too early"). */
+/* OG5RZ (lever lvfix_og5rz, 2.46 only): reserve between the compression end and the next STOP OG5_REZ_A3 instead of OG5_REZ.
+ * With OG5_REZ the deadline is at most 12.7 ms after STOP (T_c floor 26 ms) while the centred RD reaches the last image row (IN-A 1061)
+ * 12.2..13.1 ms after STOP [M FX1016: RD start 3.3..3.65 ms, 1350 rows in 11.3..12.0 ms] => part of the REC frames is cancelled inside
+ * the image (bottom rows from an older frame = seam at the bottom). Measured FX957 (ABAB): deadline 14.2 ms, RD finished 198 / 188 of
+ * 218 (vs 53 / 22), min. compression end -> STOP 1.68 ms, compression running at STOP 0. OG5SV counts the seam. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_og5rz = 1;   /* 1 = reserve 1.5 ms (default); 0 = TEST ONLY (lvtest arm A): 3.0 ms as before */
 #define lvfix_og5to 1u   /* decided (constant) */   /* default 1 (measured: 0 waits ended before the deadline, the preview RD is cut only in the bottom black band) */
 /* OG5RS (constant lvfix_og5rs, 2.46 during REC only): the RD start chain (e11) is armed from the START list (rov hook FF95C2F8, one HP
  * timer OG5RS_US later) instead of the 50 us HP poll from C0F42000=1. Measured (RAM preview vs Canon preview, same run): x1 STOP -> list
@@ -9004,6 +9015,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         if ((s2 & 0xE0000000u) == 0x40000000u && hi < 0x5F000000u && hi > s2) { src = s2; inf.off1b = (hr_step - 1u) * inf.xb; hr_n++; }
         else hr_skip++;
     }
+    og5_i0 = 0u;   /* OG5SV: set below only for a centred RD during REC */
     uint32_t og2c_cur = 0u;   /* this frame's RD uses the centred 2.46 shape */
     if (src && og2_on && hg == &hg_nat) {   /* live RAW open gate / anamorphic full-res; Shrek/develop/LCD geometry native (H + 62 rows) */
         if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++; }   /* OG5: during REC the completed buffer of the mlv_lite double buffer (slurp target before this STOP; TTL compresses the same one), not raw_info.buffer */
@@ -9029,6 +9041,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
                 inf.off1a = 2u * p; inf.off1b = 2u * p; inf.off2b = 2u * p; inf.off3 = 2u * p;
                 inf.off2a = (uint32_t)((int32_t)(OG2_A3_R0 * p) - (int32_t)((OG2_A3_Z + 3u * (OG2_A3_T - 1u) + 1u) * p));   /* -11 589 760 = 0xFF4F2780 */
                 og2c_cur = 1u;
+                if (og2_rec && RECORDING) { og5_pp = p; og5_i0 = (b0 + OG2_A3_R0 * p) & 0x1FFFFFFFu; }   /* OG5SV */
             } else if (og2_k == 3u) {   /* 5.7K 2.46 (OG2_A3_YN, lvfix_og.inc): yn iterations of row a + off2a 2p, row b + off3 2p = image rows step 3, then the final
                                      * block 2 x (yb + 1) contiguous rows of the black tail (off1a = off1b = off2b = 0) => last RAW row 2958, inside the 13.5 MB
                                      * Canon default RAW buffer (a plain step 3 over H + 62 rows would read up to row 4024 = 14.65 MB) */

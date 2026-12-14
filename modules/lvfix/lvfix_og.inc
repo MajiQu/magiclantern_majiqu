@@ -269,12 +269,13 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 #define OG5_TC_AF  40000u   /* us: T_c 5.7K 1.53 */
 #define OG5_PMIN_AF 60000u  /* us: period 5.7K 1.53 (15 fps 66 650) */
 #define OG5_PMAX_AF 75000u
-/* 5.7K 2.46 test (og2_k 3, 23.976, period 41.7 ms): T_c NOT measured yet - estimate from 1.53 / 5.8K (~5 ms per Mpx, recording
- * 1920 x 2340 = 4.5 Mpx => ~23 ms) + margin; the deadline then uses max(OG5_TC_A3, max T_c of the clip) => ~12.7 ms after STOP.
+/* 5.7K 2.46 (og2_k 3, 23.976, period 41.7 ms): T_c measured 24.0..26.8 ms (FX953..FX1016, also ISO 8000); the deadline uses
+ * max(OG5_TC_A3, max T_c of the clip) - reserve (OG5_REZ_A3 with lever lvfix_og5rz) => ~14.2 ms after STOP (12.7 with OG5_REZ).
  * RD 1350 rows as 1.53 (10.0..13.8 ms there, from ~STOP + 2.6) => some frames without preview during REC (RD cancelled / skipped). */
 #define OG5_TC_A3   26000u
 #define OG5_PMIN_A3 38000u
 #define OG5_PMAX_A3 46000u
+#define OG5_REZ_A3  1500u   /* us: 2.46 with lvfix_og5rz (measured min. compression end -> STOP 1.68 / 1.82 ms, FX957) */
 #define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 /* 7.4 fps during REC (period 135.1 ms; HEAD3 hi + 1 from crop_rec): by design REC keeps a preview (no REC without preview, and the
@@ -311,6 +312,7 @@ void lvfix_og5_last(uint32_t *o)
 }
 /* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 20 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
+void lvfix_og5sv(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = og5_sv[k]; o[9] = og2_rc[OG5_TEAR]; }   /* last clip, 12 words: OG5SV (og5_sv_note), [9] slurp into the buffer the RD read */
 void lvfix_og5_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = og5_htc[k]; o[16 + k] = og5_hts[k]; } }   /* last clip: T_c / compression start histograms (32 words) */
 void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL running at STOP [2] compression waiting at STOP [3] released by RD end [4] by deadline
                                  * [5] no wait [6] waits [7] wait sum us [8] wait max us [9] min margin TTL end -> STOP us [10] finished compressions [11] ch4 running at STOP
@@ -319,7 +321,7 @@ void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL
 {
     o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
     o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
-    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = 0; o[17] = 0;   /* [16] [17] free */
+    o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = 0; o[17] = lvfix_og5rz;   /* [16] free, [17] lever og5rz */
     o[18] = og5_tmo; o[19] = og5_tme; o[20] = og2_rc[OG5_HPBAD]; o[21] = lvfix_og5to;
 }
 void lvfix_a3_reset(void) { a3_reset(); }
@@ -358,6 +360,8 @@ static void og2_rclip(void)
     for (uint32_t i = 0; i < 16u; i++) { og5_htc[i] = 0; og5_hts[i] = 0; } og5_tmo = 0; og5_tme = 0;
     og2_rc[OG5_TRMIN] = 0x7FFFFFFFu;
     og2_ttid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
+    for (uint32_t i = 0; i < 12u; i++) { og5_sv[i] = 0; }
+    og5_sv[8] = 0xFFFFFFFFu; og5_i0 = 0;
 }
 static void og2_dltick(int last_expiry, void *priv)   /* HP timer from STOP: deadline for the compression start */
 {
@@ -401,7 +405,7 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (e3_left <= 1u || og2_fpend || !r4b_sem) return;   /* session ending => no reservation */
     const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : og2_k == 3u ? OG5_TC_A3 : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;   /* 5.7K 1.53 T_c 40 ms */
     const uint32_t dmin = og2_k == 3u ? 1000u : OG5_DLMIN;   /* 2.46 test: no minimum RD window - a deadline before the RD start = frame without preview, compression on time */
-    const uint32_t rez = OG5_REZ;
+    const uint32_t rez = (og2_k == 3u && lvfix_og5rz) ? OG5_REZ_A3 : OG5_REZ;   /* OG5RZ: the centred RD reaches the image end */
     const uint32_t dl = (og2_per > tc + rez + dmin) ? og2_per - tc - rez : dmin;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
     og2_dlok = 0u;
@@ -411,10 +415,29 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     const uint32_t hr = (uint32_t)SetHPTimerAfterNow((int)dl, og2_dltick, og2_dltick, (void *)gen);
     if ((hr & 1u) && hr != 0x15u) og2_rc[OG5_HPBAD]++; else og2_dlok = 1u;   /* no HP deadline: fallback = semaphore timeout in og2_ttl_wait (same deadline in ms) */
 }
+/* OG5SV: where the centred REC RD ended (done = finished; a = RD pointer & 0x1FFFFFFF at the cancel, el = us since the RD start). Clip counters:
+ * [0] centred REC RDs ended [1] finished [2] cancelled in the black tail (image complete) [3] cancelled inside the image = SEAM
+ * [4] cancelled before the image [5] max image rows not read (of 780) [6] their sum [7] last [8] min tail rows read at [2] (slack)
+ * [9] (export: slurp into the read buffer) [10] of [2] with < 32 tail rows (the develop may not have output the last image rows yet)
+ * [11] slowest RD at a cancel, us per 1000 IN-A rows */
+static void og5_sv_note(uint32_t done, uint32_t a, uint32_t el)
+{
+    const uint32_t i0 = og5_i0, p = og5_pp; og5_i0 = 0u;
+    if (!i0 || !p) return;
+    og5_sv[0]++;
+    if (done) { og5_sv[1]++; return; }
+    if (a < i0) { og5_sv[4]++; return; }
+    const uint32_t k = (a - i0) / (3u * p), r = el * 1000u / (OG2_A3_T + k + 1u);
+    if (k >= OG2_A3_IMG && el < 5000u) { og5_sv[4]++; return; }   /* the black top band reads the RAW rows of the tail (Z = R0 + 3 * 780) => by time */
+    if (r > og5_sv[11]) og5_sv[11] = r;
+    if (k >= OG2_A3_IMG) { og5_sv[2]++; if (k - OG2_A3_IMG < og5_sv[8]) og5_sv[8] = k - OG2_A3_IMG; if (k - OG2_A3_IMG < 32u) og5_sv[10]++; return; }
+    const uint32_t u = OG2_A3_IMG - k; og5_sv[3]++; og5_sv[6] += u; og5_sv[7] = u; if (u > og5_sv[5]) og5_sv[5] = u;
+}
 static void og2_rddone(void)   /* e2_rd_done (RD end CBR): during REC stop 08060/37270 at once, else part of the compressor stream on read conn 1 leaks into our path */
 {
     const uint32_t was = og2_rdrun; og2_rdrun = 0u;
     if (!was || !RECORDING || fx_pwr_ev) return;   /* only an RD started during REC (e11 og2_cpend); the CBR after an abort in og2_ttl_wait does nothing (the abort did the writes) */
+    og5_sv_note(1u, 0u, 0u);   /* OG5SV: whole frame read */
     *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u;
     const uint32_t d = e2_rd_t - e2_t0; og2_rc[OG5_RDD]++; og2_rc[OG5_RDSUM] += d; if (d > og2_rc[OG5_RDMAX]) og2_rc[OG5_RDMAX] = d;
     if (og2_sln != og2_sln0 && og2_slr == og2_done) og2_rc[OG5_TEAR]++;   /* slurp into the buffer RD was reading (no redirect, buffer_full) */
@@ -439,7 +462,9 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
     r4b_pend = 0u;
     uint32_t ab = 0;
     if (og2_rdrun || (MEM(E18_BASE) & 1u)) {   /* RD still running after the deadline => cancel it and stop our path, only then TTL (shared read conn 1) */
+        const uint32_t ap = MEM(E18_BASE + 8u) & 0x1FFFFFFFu, ael = (uint32_t)get_us_clock() - e2_t0;   /* OG5SV: how far the RD got */
         AbortEDmac(E18_CH);
+        og5_sv_note(0u, ap, ael);
         const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(E18_BASE) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u;
         og2_rdrun = 0u; og2_rc[OG5_ABORT]++; ab = 1u;
