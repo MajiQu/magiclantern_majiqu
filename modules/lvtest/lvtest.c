@@ -1307,14 +1307,14 @@ static const tstep_t t2p_c8[] = {
 #define T2P_PR 40    /* PR1 (13.12.): cast 40 „Prechody“ (T2P40.TXT) — index v T2P; BL2 jen v ni */
 #define T2P_PY 41    /* PY1 (14.12.): cast 41 „Full LL prepnuti ABAB“ (T2P41.TXT) */
 #define T2P_N 42   /* PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
-/* PY1 (14.12.2026): pyramida (opakovany vystup developu) ve Full LL 2.46 po prepnuti [M FX1022 krok 21, FX1023 krok 25; fx991 0]. Rameno A = prepnuti
- * z Full z RAM do Full LL (jako tam), B = Full LL 2.39 -> Full LL 2.46 (restart LV bez nahledu z RAM). 5x ABAB, okno LV 8 s, radek PY1 po sekundach. */
-#define T2_PY_AB(I) T2_FR_SET("PY A" I " 2.46 Full z RAM", 0, 1, 1), T2_FR_SET("PY A" I " -> 2.46 Full LL", 0, 0, 0), { "PY A" I " 2.46 Full LL: LV 8 s", { { A_LVMEAS, 8 } } }, \
-                     T2_FR_SET("PY B" I " 2.39 Full LL", 1, 0, 0), T2_FR_SET("PY B" I " -> 2.46 Full LL", 0, 0, 0), { "PY B" I " 2.46 Full LL: LV 8 s", { { A_LVMEAS, 8 } } }
+/* PY1 / PY2 (14.12.2026): pyramida (opakovany vystup developu) ve Full LL 2.46 po prepnuti [M FX1022 krok 21, FX1023 krok 25; fx991 0].
+ * A = z Full z RAM do Full LL, B = Full LL 2.39 -> 2.46 (restart LV bez nahledu z RAM); 1x ABAB, opakovat volbou Rounds; radek PY1 po sekundach. */
+#define PY_SET(NM, ROW, RAM) { NM, { { A_CMS, CMS(1, ROW) }, { A_CMO, CMO(5, RAM) }, { A_MODE, W_CFG }, { A_R13, RAM } } }
 static const tstep_t t2p_py[] = {
-    { "podminky + 14-bit lossless + 14 b", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 } } },
-    T2_PY_AB("1"), T2_PY_AB("2"), T2_PY_AB("3"), T2_PY_AB("4"), T2_PY_AB("5"),
-    { "volby usera zpet (Data format, Crop mood) + LV 10 s", { { A_DFMT, -1 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
+    { "PY podminky", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 } } },
+    PY_SET("PY A RAM", 0, 1), PY_SET("PY A -> LL", 0, 0), { "PY A LV", { { A_LVMEAS, 8 } } },
+    PY_SET("PY B 2.39 LL", 1, 0), PY_SET("PY B -> LL", 0, 0), { "PY B LV", { { A_LVMEAS, 8 } } },
+    { "PY zpet", { { A_DFMT, -1 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -1352,7 +1352,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "RAM 2.46 (SV2: Full z RAM, 4 REC + sev za REC (OG5SV), okna LV, na konci Full LL, ~5 min)", t2p_ra, (int)COUNT(t2p_ra) },
     { "Full RAM matrix (FR1 + U7 + U9 + ZR1: 2.46 / 2.20 / 2:1 / UHD Full z RAM, Full LL, bity, Data format, prehravac, menu, zoom, REC po prehrani, REC hned, 60 s, C169, Dual ISO, ~21 min)", t2p_rm, (int)COUNT(t2p_rm) },
     { "Prechody (PR1 / BL2: 8 typu nahledu x rezim, ML menu, lupa, REC, prehravac, Canon MENU, restart LV; ~14 min)", t2p_pr, (int)COUNT(t2p_pr) },
-    { "Full LL prepnuti ABAB (PY1: A Full z RAM -> Full LL, B 2.39 LL -> 2.46 LL, 5x, pyramida po sekundach; ~6 min)", t2p_py, (int)COUNT(t2p_py) } };   /* HUF */
+    { "Full LL ABAB (PY2)", t2p_py, (int)COUNT(t2p_py) } };   /* HUF */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -5074,7 +5074,7 @@ static void t0_tick(uint32_t now)
         if (pq_any || (sc == 2 && t2_run == T2P_PY)) {   /* PY1: kdy po startu okna LV develop opakoval vystup (C0F26308 beze zmeny mezi STOPy) */
             static char pq_s[180]; int m = 0; pq_s[0] = 0;
             for (uint32_t i = 0; i < pq_n && m < 160; i++) m += snprintf(pq_s + m, sizeof(pq_s) - m, " %d:%d", (int)((int32_t)(pq_t[i] - ms_t0)), (int)pq_v[i]);
-            t0_log("   PY1 pyramida po sekundach (ms od startu okna : opakovanych STOPu, prvnich %d s nehodnoceno):%s\n", (int)MEAS_GRACE, pq_s); }   /* 2 konverze = 2 argumenty */
+            t0_log("   PY1 pyr/s (ms:n):%s\n", pq_s); }   /* 1 konverze = 1 argument; ms od startu okna, prvni 3 s = rozjezd (nehodnoceno) */
         if (!T2P_IS_HZ(t2_run) || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
         t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x | EEKO radek mi %d/%d p5 %d | 11588 %x 118B0 %x 11314 %x 04010 %x 11410 %x maska %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
                (int)*(volatile uint32_t *)0x41E8054Cu, (int)*(volatile uint32_t *)0x41E80550u, (int)*(volatile uint32_t *)0x41E805CCu,
