@@ -5694,6 +5694,7 @@ static void t_start(int which)
             t2_rng = (t2_from > 1 && t2_from <= n) || (t2_to > 0 && t2_to < n); }
         t2_chain = !t2_part && !t2_rng; ch_ok = -1; sd_abort_keep = 0;   /* XT1: „All“ = 1. faze cast navic (T2P12.TXT; 1. REC od zapnuti), pak brana (t0_final ⇒ T2SUM.TXT) */
         const int p = t2_chain ? T2P_EXT : t2_part; SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p;
+        if (p == T2P_PY && t0_rounds < 6) t0_rounds = 6;   /* PY3: part 41 = at least 6 rounds (12 Full LL windows) without the menu */
         hd7_prog = p == T2P_V720 && hdmi_code >= 5;   /* HD7: cast 24 s HDMI 1080 = HDMI program (cely, bez rozsahu kroku) */
         if (hd7_prog) { SC[2].st = t2p_v720h; SC[2].n = (int)COUNT(t2p_v720h); t2_rng = 0; } }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
