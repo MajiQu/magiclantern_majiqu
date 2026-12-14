@@ -88,9 +88,9 @@ static void br_write(void)
     br_ocap = 2048 + br_n * 48; br_ol = 0;
     br_out = fio_malloc(br_ocap);
     if (!br_out) return;
-    char l[300];
+    char l[420];
     /* summary from the samples; covered = any cover bit of kryt_bl2 (without lvfix: the intro is not over) */
-    int i_lv = -1, i_og1 = -1, i_og2 = -1, i_over = -1, i_ky = -1, umg = 0, umg_og2 = 0, umg_og01 = 0, cmg = 0, ky_eps = 0, frames_u = 0;
+    int i_lv = -1, i_og1 = -1, i_og2 = -1, i_over = -1, i_ky = -1, umg = 0, umg_og2 = 0, umg_og01 = 0, cmg = 0, ky_eps = 0, frames_u = 0, unc = 0;
     uint32_t umg_t0 = 0, umg_t1 = 0, pa = 0; int pky = 0;
     for (int i = 0; i < br_n; i++) {
         const struct br_s *s = &br_s[i];
@@ -105,18 +105,30 @@ static void br_write(void)
         if (m && cov) cmg++;
         if (!cov && i_over >= 0 && i >= i_over) {
             if (s->a != pa) frames_u++;
+            if (s->bl2 != 0xFFFFu && !(s->bl2 & 1)) unc++;
             if (m) { umg++; if (!umg_t0) umg_t0 = s->t; umg_t1 = s->t; if (og == 2) umg_og2++; else umg_og01++; }
         }
         pa = s->a;
     }
+    /* mode from the Crop mood menu (read once, after sampling) */
+    static const char *const q[][2] = { { "Movie", "Crop mood" }, { "Crop mood", "Resolution" }, { "Crop mood", "Aspect ratio" }, { "Crop mood", "Frame rate" }, { "Crop mood", "Preview" } };
+    char mode[200]; int mk = 0; mode[0] = 0;
+    for (int i = 0; i < (int)COUNT(q) && mk < (int)sizeof(mode) - 1; i++) {
+        struct menu_display_info info; memset(&info, 0, sizeof(info));
+        const char *v = menu_get_str_value_from_script(q[i][0], q[i][1], &info);
+        mk += snprintf(mode + mk, sizeof(mode) - mk, "%s%s", i ? " | " : "", v ? v : "-");
+    }
+    for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
 #define T(i) ((i) >= 0 ? (int)br_s[i].t : -1)
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== BOOTREC v1 | RTC %02d.%02d. %02d:%02d:%02d | %s %s | lvfix %d crop_rec %d | init %d ms, samples %d (%d ms), end %d ms ===\n",
+    snprintf(l, sizeof(l), "=== BOOTREC v2 | RTC %02d.%02d. %02d:%02d:%02d | %s %s | lvfix %d crop_rec %d | init %d ms, samples %d (%d ms), end %d ms ===\n",
              tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id, &lvfix_bs_over ? 1 : 0, &crop_preset_index ? 1 : 0,
              (int)br_t0, br_n, (int)BR_PERIOD, (int)br_tend);   /* 13 conversions = 13 arguments */
     br_line(l);
-    snprintf(l, sizeof(l), "SUMMARY lv %d | og 1 at %d, og 2 at %d | intro over %d | 1st cover after intro %d, cover episodes %d | after intro uncovered: new buffers %d, magenta samples %d (og2 %d, og0/1 %d) %d..%d ms | magenta under a cover %d\n",
-             T(i_lv), T(i_og1), T(i_og2), T(i_over), T(i_ky), ky_eps, frames_u, umg, umg_og2, umg_og01, (int)umg_t0, (int)umg_t1, cmg);   /* 13 conversions = 13 arguments */
+    snprintf(l, sizeof(l), "SUMMARY lv %d | og 1 at %d, og 2 at %d | intro over %d | 1st cover after intro %d, cover episodes %d | after intro uncovered: new buffers %d, magenta samples %d (og2 %d, og0/1 %d) %d..%d ms, not composed %d | magenta under a cover %d\n",
+             T(i_lv), T(i_og1), T(i_og2), T(i_over), T(i_ky), ky_eps, frames_u, umg, umg_og2, umg_og01, (int)umg_t0, (int)umg_t1, unc, cmg);   /* 14 conversions = 14 arguments */
+    br_line(l);
+    snprintf(l, sizeof(l), "MODE %s\n", mode);   /* Crop mood | Resolution | Aspect ratio | Frame rate | Preview */
     br_line(l);
     if (br_n) {
         const struct br_s *s = &br_s[br_n - 1];
