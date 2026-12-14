@@ -3009,7 +3009,7 @@ static void reasons(int bad, char *o, int n)
 static void reasons2(int bad, char *o, int n)   /* MZ1 / LZ1: step_bad2 */
 {
     static const char *const nm[F2_N] = { "mozaika LCD (magenta + posunute dlazdice, snimek L/M na karte)", "LCD castecne stoji (pas obrazu bez zmeny >= 1 s, radek LZ1)",
-                                          "sev za REC: nahled z RAM prepsan jen do zruseni RD ve > 1 % snimku klipu (radek OG5SV)" };
+                                          "sev za REC: nahled z RAM prepsan jen do zruseni RD ve > 1 % snimku klipu (radek OG5SV kontrola klipu)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F2_N && m < n - 1; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -3574,6 +3574,12 @@ static void act_run(uint32_t now)
         if (a->c == 2) { struct lvplay_tclip c1; const int h1 = T->clip(1, &c1);   /* RR1: par REC + REC HNED — predposledni musi byt taky novy */
             if (!h1 || !strcmp(c1.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   1. klip paru nevznikl (predposledni %s, pred parem %s)\n", h1 ? c1.name : "-", rec_prev); }
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
+        if (&lvfix_og5sv && t2_ram13() && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu) {   /* SV3: sev za REC (RD stred zrusen v obraze) u KAZDEHO klipu 2.46 z RAM */
+            uint32_t q[12]; lvfix_og5sv(q);
+            uint32_t g[12] = { 0 }; if (&lvfix_og5_last) lvfix_og5_last(g);   /* T_c max a deadline klipu (dlouhy klip: T_c > 26,2 ms posune deadline drive) */
+            if (q[0]) { t0_log("   OG5SV kontrola klipu: RD stred ukonceno %d, zruseno V OBRAZE (sev) %d, max neprectenych %d (z 780), min radku ocasu %d (pod 32: %d), nejpomalejsi RD %d us / 1000 r. | T_c max %d us, deadline %d us\n",
+                               (int)q[0], (int)q[3], (int)q[5], q[8] == 0xFFFFFFFFu ? -1 : (int)q[8], (int)q[10], (int)q[11], (int)g[5], (int)g[6]);   /* 8 konverzi = 8 argumentu */
+                if (q[0] >= 50u && 100u * q[3] > q[0]) step_bad2 |= F2_SEV; } }   /* sev ve > 1 % snimku klipu = CHYBA */
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
         chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0; chk_blk = -1;   /* MX2; CERNA (FX822) */
         chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_h4n = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0; for (int q = 0; q < 2; q++) chk_qfn[q] = chk_qsz[q] = chk_qn[q] = chk_qeq[q] = chk_qrun[q] = chk_qmax[q] = 0;   /* FX821 KONTROLA parita */
@@ -3975,8 +3981,7 @@ static void act_run(uint32_t now)
         if (&lvfix_og5sv) { uint32_t q[12]; lvfix_og5sv(q);   /* SV2: sev za REC = RD stred zrusen uvnitr obrazu (rezerva 1,5 ms = konstanta od FX1022) */
             t0_log("   OG5SV klip: RD stred ukonceno %d, dobehlo %d, zruseno v cernem ocasu %d, zruseno V OBRAZE (sev) %d, pred obrazem %d | neprectenych radku obrazu max %d prum %d posl %d (z 780) | min radku ocasu pri zruseni %d (pod 32: %d) | nejpomalejsi RD %d us / 1000 r. | slurp do cteneho %d\n",
                    (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], q[3] ? (int)(q[6] / q[3]) : 0, (int)q[7], q[8] == 0xFFFFFFFFu ? -1 : (int)q[8], (int)q[10], (int)q[11], (int)q[9]);   /* 12 konverzi = 12 argumentu */
-            if (sv_pend) { sv_pend = 0; sv_s[0] += q[0]; sv_s[1] += q[3]; if (q[5] > sv_s[2]) sv_s[2] = q[5]; sv_s[3]++;
-                if (q[0] >= 50u && 100u * q[3] > q[0]) step_bad2 |= F2_SEV; }   /* SV2: sev ve > 1 % snimku klipu = CHYBA kroku REC */
+            if (sv_pend) { sv_pend = 0; sv_s[0] += q[0]; sv_s[1] += q[3]; if (q[5] > sv_s[2]) sv_s[2] = q[5]; sv_s[3]++; }   /* SV3: CHYBA F2_SEV az v A_CHECK (kazdy klip 2.46 z RAM) */
             {   const char *v = sv_s[0] < 150u ? "MALO DAT (< 150 snimku)" : sv_s[1] == 0u ? "BEZ SEVU" : (100u * sv_s[1] <= sv_s[0]) ? "SEV <= 1 proc" : "SEV TRVA";
                 t0_log("   OG5SV SOUHRN: klipu %d, sev %d z %d snimku (max %d r.) | VERDIKT %s\n", (int)sv_s[3], (int)sv_s[1], (int)sv_s[0], (int)sv_s[2], v); } }   /* 5 konverzi = 5 argumentu */
         if (&lvfix_og5rs_stat) { static uint32_t q[71]; lvfix_og5rs_stat(q);   /* RA15 */
