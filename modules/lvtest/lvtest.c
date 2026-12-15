@@ -2167,6 +2167,7 @@ static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobraz
     return ys;
 }
 static uint32_t rs_y0 = 0, rs_y1 = 0, rs_t = 0, rs_t1 = 0;   /* T2E2 (26.11., INFO): jas LCD po 250 ms mezi stiskem REC a RECORDING (All fx745 krok 260: REC bezi za 2270 ms, scena ztmavla mezitim) */
+extern volatile uint32_t __attribute__((weak)) lvfix_lfe;   /* LFE1 (lvfix): predfiltr engio v ustalenem zivem 1x3 mimo REC */
 extern volatile uint32_t __attribute__((weak)) lvdbg_rd[6];   /* RECF2 (FX816): raw detect mlv_lite pri startu REC (lvdbg, RAM) */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815): mlv_lite pamet ([0] realokaci [1] bez pameti [3] uvolneno po REC [5] obnova v klidu [6] REC bez bufferu [7] odmitnuto) */
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC ([0] startu, [1] OK, [2] pokusu, [3] ms; duvody = kit) */
@@ -3261,6 +3262,7 @@ static void t0_abort(const char *why, uint32_t now)
     mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hd7_restore(); hdog_restore(); x5f_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
+    if (&lvfix_lfe) lvfix_lfe = 0;   /* LFE1: vychozi stav */
     powersave_permit();   /* APO1: Auto power off zase povolen */
     sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
@@ -3348,6 +3350,7 @@ static void t0_final(uint32_t now)
     mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hd7_restore(); hdog_restore(); x5f_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
+    if (&lvfix_lfe) lvfix_lfe = 0;   /* LFE1: vychozi stav */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
     sd_log("konec testu"); t0_flush();
     NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped%s%s\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? "\n" : "", sc == 2 ? vo : ""); beep_times(3);
@@ -3608,6 +3611,7 @@ static void act_run(uint32_t now)
         go(ST_MODE, now); return;
     }
     if (a->a == A_LVMEAS) {   /* T2: okno mereni LV ze sekundoveho zaznamu lvfix + 2 snimky LCD */
+        if (t2_run == T2P_PY && &lvfix_lfe) lvfix_lfe = (round_i & 1) ? 0u : 1u;   /* LFE1: kola 1, 3, 5 paka ON, 2, 4, 6 OFF (ABAB v jednom bootu) */
         if (!LF || !LSEC) { step_bad |= F_LVOFF; t0_log("   LV mereni: lvfix API %d chybi\n", LVFIX_API_VER); act_next(now); return; }
         {   int sec = (int)a->c;   /* T2v20 (FX549 [M]: A_LVMEAS 4 s ⇒ „0 s hodnoceno“ ⇒ n < 3 ⇒ 4 falesne CHYBY „LV neni / pauza“) */
             /* T2v24 (FX559 [M]: A_LVMEAS 6 s ⇒ „2 s hodnoceno“ ⇒ 24 falesnych CHYB; 8 s ⇒ 4 s) — hodnoti se sec − MEAS_GRACE − 1 (posledni neuplna) ⇒ min. MEAS_GRACE + 4 */

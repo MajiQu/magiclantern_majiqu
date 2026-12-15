@@ -2478,6 +2478,8 @@ static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((align
  * no image difference. lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again); lfp_now() checks the state
  * again at use time and the ctl_task watchdog (lfp_tick) drops the key when the x1 STOP cadence breaks (LV pause, x5, Canon menu). */
 volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
+volatile uint32_t lvfix_lfe = 0;   /* LFE1 (experiment lever, runtime): engio prefilter in the steady live 1x3 outside REC (with LFP1) */
+volatile uint32_t lvfix_lfe_c[2] = { 0, 0 };   /* LFE1: [0] _EngDrvOut returned at once, [1] passed on */
 volatile uint32_t lvfix_lfp_m[2] = { 0, 0 };   /* failing steady conditions (bits, see lfp_step): OR since the kit cleared it / last frame */
 static volatile uint32_t lfp_k = 0, lfp_brk = 0;   /* key / x1 STOP cadence broken (set by lfp_tick, taken by lfp_step) */
 static void lfp_step(void);
@@ -11547,7 +11549,19 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 }
 /* hook wrappers (time measurement in the STOP->START window) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
+/* LFE1: every register the engio path (engio_hook, engio_hook_b, engio_fast) can act on in the steady live 1x3; any other _EngDrvOut
+ * there only goes through the gates and counters (~140 per STOP->START window) => exact prefilter, the values reaching HW do not change. */
+static inline int lfe_pass(uint32_t r)
+{
+    switch (r) {
+    case 0xC0F42000u: case 0xC0F380F0u: case 0xC0F383D4u: case 0xC0F383DCu: case 0xC0F08214u: case 0xC0F08DB0u:
+    case 0xC0F07150u: case 0xC0F0713Cu: case 0xC0F08184u: case 0xC0F26808u: case 0xC0F26810u:
+    case 0xC0F08B64u: case 0xC0F37AD0u: case 0xC0F08B6Cu: case 0xC0F2E03Cu: return 1;
+    default: return E14_REG(r) || pset_idx(r) >= 0 || dset_idx(r) >= 0;
+    }
+}
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
+    if (lvfix_lfe && !RECORDING && !dh_engio && !hp1_own && lfp_now()) { if (!lfe_pass(regs[0])) { lvfix_lfe_c[0]++; return; } lvfix_lfe_c[1]++; }   /* LFE1 */
     if (regs[0] == 0xC0F380F0u) { if (regs[1] == 0u) a3x_note(0xA4u); }
     else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) a3x_note(0xA5u); else if (regs[1] == 0x80000000u) a3x_note(0xA6u); }   /* A3X: latch / SSLT start / stop (both previews) */
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */

@@ -528,6 +528,8 @@ static volatile uint32_t sw_tend = 0;
 extern volatile uint32_t lvfix_lfp __attribute__((weak));
 extern volatile uint32_t lvfix_lfp_c[4] __attribute__((weak));
 extern volatile uint32_t lvfix_lfp_m[2] __attribute__((weak));
+extern volatile uint32_t lvfix_lfe __attribute__((weak));   /* LFE1 (lvfix): predfiltr engio */
+extern volatile uint32_t lvfix_lfe_c[2] __attribute__((weak));
 static void lvr_win(void)   /* UK8 C2: tap win (kit) — MOD61 mereni okna STOP→START */
 {
     if (!fr_on) { win_on = 0; return; }   /* MOD65: znovu, ale casuje JEN rov (listy ~13/okno). MOD63: mereni casu vypnuto (rusi). MOD62: MOD61 otevrel okno i mimo REC a nikdy nezavrel ⇒ mereni ve vsech hoocich trvale ⇒ freeze */
@@ -968,6 +970,10 @@ static void rl_write(uint32_t t0)
             n = snprintf(b, sizeof(b), "LFP1 paka %d | hned %d uceni %d poz %d rq %d | maska OR %x posl %x\n",
                          &lvfix_lfp ? (int)lvfix_lfp : 1, (int)(q[0] - q0[0]), (int)(q[1] - q0[1]), (int)(q[3] - q0[3]), (int)q[2], (unsigned)mo, (unsigned)ml);   /* 7 konverzi = 7 argumentu */
             rl_app(b, n); for (int j = 0; j < 4; j++) q0[j] = q[j]; }
+        if (&lvfix_lfe_c[0]) {   /* LFE1: paka + citace predfiltru engio od minuleho LVR */
+            static uint32_t e0[2]; const uint32_t e1 = lvfix_lfe_c[0], e2 = lvfix_lfe_c[1];
+            n = snprintf(b, sizeof(b), "LFE1 paka %d | vraceno hned %d propusteno %d\n", &lvfix_lfe ? (int)lvfix_lfe : -1, (int)(e1 - e0[0]), (int)(e2 - e0[1]));   /* 3 konverze = 3 argumenty */
+            rl_app(b, n); e0[0] = e1; e0[1] = e2; }
         for (int c = 0; c < 1; c++) {
             wl_t *x = &wl_buf[c]; if (!x->n) continue;
             n = snprintf(b, sizeof(b), "\n=== OKNO %s: canon=%d us nase(rov)=%d us, listu %d (list t_od_konce_cekani_us rov_us) ===\n", c == 0 ? "NEJPOMALEJSI" : (c == 1 ? "STREDNI" : "NEJRYCHLEJSI"), (int)x->canon, (int)x->hk, (int)x->n);
