@@ -1192,7 +1192,7 @@ static const tstep_t t2p_st[] = {
  * „MK1 LV start / stop pri drzene pameti mlv_lite“. Po mixech jednotlive klavesy (ktera restartuje LV), pak 1x3 a 3.3K jako regrese. T2P30.TXT, ~15 min. */
 #define MK3 { "MK1 3x3 1080p (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }
 #define MKX MS("mix 24x po 120 ms", 100, 24, 12)
-static const tstep_t t2p_mk[] __attribute__((unused)) = {   /* MK1 (FX1044 / FX1045), navrat za MK2 */
+static const tstep_t t2p_mk[] = {   /* MK1 (FX1044 / FX1045 Err70 2/2); VQ1 (FX1047): zpet misto MK2 — otisk VramStage v lvdbg E80 */
     { "MK1: 14 b", { { A_BITS, 0 } } }, MK3, MKX, MKX, MKX, MKX, MKX, MKX, MKX, MKX,
     MS("MENU 7x po 150 ms", MODULE_KEY_MENU, 7, 15), MS("PLAY 5x po 200 ms", MODULE_KEY_PLAY, 5, 20), MS("Q 7x po 150 ms", MODULE_KEY_Q, 7, 15),
     MS("REC 6x po 250 ms", MODULE_KEY_LV, 6, 25), MS("INFO 10x po 100 ms", MODULE_KEY_INFO, 10, 10), MS("lupa 12x po 120 ms", MODULE_KEY_PRESS_ZOOMIN, 12, 12),
@@ -1206,7 +1206,7 @@ static const tstep_t t2p_mk[] __attribute__((unused)) = {   /* MK1 (FX1044 / FX1
 #define MK2SEQ MK3, MKX, MKX, MKX, MKX, MKX, MKX, MKX, MKX, \
     MS("MENU 7x po 150 ms", MODULE_KEY_MENU, 7, 15), MS("PLAY 5x po 200 ms", MODULE_KEY_PLAY, 5, 20), MS("Q 7x po 150 ms", MODULE_KEY_Q, 7, 15), \
     MS("REC 6x po 250 ms", MODULE_KEY_LV, 6, 25), MS("INFO 10x po 100 ms", MODULE_KEY_INFO, 10, 10), MS("lupa 12x po 120 ms", MODULE_KEY_PRESS_ZOOMIN, 12, 12)
-static const tstep_t t2p_mk2[] = {
+static const tstep_t t2p_mk2[] __attribute__((unused)) = {   /* MK2 (FX1046, nerozhodl: T0 0x) */
     { "MK2: 14 b", { { A_BITS, 0 } } },
     { "MK2 rameno A: mlv_lite v klidu bez pameti (paka 1) + LV 5 s", { { A_NOHOLD, 1 }, { A_LVMEAS, 5 } } }, MK2SEQ,
     { "MK2 rameno B: mlv_lite drzi pamet (paka 0, vychozi) + LV 5 s", { { A_NOHOLD, 0 }, { A_LVMEAS, 5 } } }, MK2SEQ,
@@ -1400,7 +1400,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) },   /* K-H1x */
     { "ZBS0 zoom bounce sonda (rameno A: 100x 3x3 39 + 50x 1x3 24p + 20x Crop mood, ~12 min)", t2p_zb0, (int)COUNT(t2p_zb0) },   /* ZBS beh 0 */
     { "Stress ISO (ST1: ISO 100 - H2, 3.3K 16:9 / 1x3 RAM / 5.8K / 3x3 14 b, REC 120 s pres 4 GiB, REC + kontrola + prehrani; ~25 min)", t2p_st, (int)COUNT(t2p_st) },   /* ST1 (misto ZBS ABAB, archiv_kodu) */
-    { "Stress keys 3x3 (MK2: tataz sekvence klaves A bez pameti mlv_lite / B s pameti; ~10 min)", t2p_mk2, (int)COUNT(t2p_mk2) },   /* MK2 (MK1 tabulka t2p_mk zustava pro navrat) */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
+    { "Stress keys 3x3 (VQ1: sekvence MK1 + otisk VramStage v E80; ~15 min)", t2p_mk, (int)COUNT(t2p_mk) },   /* VQ1 = MK1 sekvence (FX1044 / FX1045); MK2 tabulka t2p_mk2 zustava */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "HDMI full (HDF: 5.8K / 5.7K 1.53 nahled z RAM ABAB + REC + PLAY, 1x3 7 pomeru, 3x3, 1x1 sady Full / Half; jen s HDMI)", t2p_hdf, (int)COUNT(t2p_hdf) },   /* HDF */
     { "HDMI 1x1 sirka (X5HF: 7 sad Full + 2 X0, REC ABAB X5HZ / X5HF; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* X5HF */
@@ -2241,8 +2241,10 @@ static void ms_ev(uint32_t k, int pl)
 }
 extern volatile uint32_t __attribute__((weak)) mlvl_rsv[4];   /* RSV1: rezerva JPEG Canonu v mlv_lite ([0] precteno this+0x58, [1] rezerva B, [2] ok, [3] selhala) */
 extern volatile int __attribute__((weak)) mlvl_rsv_on;
+extern volatile uint32_t __attribute__((weak)) lvdbg_vq[3];   /* VQ1 (lvdbg E80): maska zmenenych slov nizke pameti, stav VramStage, udalosti V */
 static void ms_sum(void)
 {
+    t0_log("   VQ1 nizka pamet maska %x | stav VramStage %d | udalosti V %d\n", &lvdbg_vq[0] ? (unsigned)lvdbg_vq[0] : 0xFFFFu, &lvdbg_vq[0] ? (int)lvdbg_vq[1] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[2] : -1);   /* 3 = 3 */
     t0_log("   MK1 odchod Canonu z LV (typ 0) %d (VRAM JPEG max %d B, vzorku se suite %d) | LV start / stop pri drzene pameti mlv_lite: %d / %d | realokaci mlv_lite v kroku %d | RSV1 paka %d, JPEG Canonu (this+0x58) %d B, rezerva %d B, ok %d / chyb %d\n",
            (int)ms_t0n, (int)ms_jmax, (int)ms_jsu, (int)ms_lvs, (int)ms_lvh, &mlvl_mem[0] ? (int)(mlvl_mem[0] - ms_m0) : -1, &mlvl_rsv_on ? mlvl_rsv_on : -1,
            &mlvl_rsv[0] ? (int)mlvl_rsv[0] : -1, &mlvl_rsv[0] ? (int)mlvl_rsv[1] : -1, &mlvl_rsv[0] ? (int)mlvl_rsv[2] : -1, &mlvl_rsv[0] ? (int)mlvl_rsv[3] : -1);   /* 11 konverzi = 11 argumentu */

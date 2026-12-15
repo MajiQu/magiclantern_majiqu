@@ -35,10 +35,10 @@ volatile int __attribute__((used, section(".data"))) e80_abab_on = 1;   /* ABAB 
 volatile int __attribute__((used, section(".data"))) e80_bmask = 1;     /* paka v rameni B: 1 = H1 brana reallocu, 2 = H2 free bez UILOCK */
 
 #define E80_ERRA  0x00026798u   /* GUI 0x26700 + 0x98 = cislo Err [R ] */
-#define E80_RN    128u   /* MK1: 64 -> 128 (klavesy MS1 + pamet mlv_lite) */
+#define E80_RN    160u   /* MK1: 64 -> 128 (klavesy MS1 + pamet mlv_lite); VQ1: 160 (udalosti V VramStage) */
 #define E80_QN    4u
-enum { EK_TYP = 1, EK_LV, EK_SEL, EK_ERR, EK_UIL, EK_KEY, EK_MEM };
-static const char *const e80_kn[8] = { "?", "T", "L", "S", "E", "U", "K", "M" };   /* MK1: K klavesa / oprava MS1 (lvtest), M pamet mlv_lite */   /* typ snimani, LV_ACTION (0 start 1 stop), prepinac (2 video), Err, UILOCK */
+enum { EK_TYP = 1, EK_LV, EK_SEL, EK_ERR, EK_UIL, EK_KEY, EK_MEM, EK_VQ };
+static const char *const e80_kn[9] = { "?", "T", "L", "S", "E", "U", "K", "M", "V" };   /* VQ1: V VramStage (vq_ev) */   /* MK1: K klavesa / oprava MS1 (lvtest), M pamet mlv_lite */   /* typ snimani, LV_ACTION (0 start 1 stop), prepinac (2 video), Err, UILOCK */
 
 static int (*e80_fio)(void) = 0; static const volatile uint32_t *e80_pwr = 0;
 void e80_bind(int (*fio_ok)(void), const volatile uint32_t *pwr) { e80_fio = fio_ok; e80_pwr = pwr; }
@@ -133,7 +133,7 @@ static int e80_pv1r(const e80_cyc_t *c, uint32_t *i, uint32_t r1)   /* kruh udal
     int n = snprintf(e80_l, sizeof(e80_l), "   PV1R #%d (druh hodnota @ms od odchodu; T typ L lv_action S prepinac E err U uilock)", (int)c->k);
     for (int j = 0; j < 16 && *i < r1 && n < (int)sizeof(e80_l) - 40; j++, (*i)++) {
         const e80_ev_t *e = &e80_r[*i % E80_RN];
-        n += snprintf(e80_l + n, sizeof(e80_l) - n, " %s%x@%d", e80_kn[(e->kv >> 24) < 8u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, c->tl));
+        n += snprintf(e80_l + n, sizeof(e80_l) - n, " %s%x@%d", e80_kn[(e->kv >> 24) < 9u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, c->tl));
     }
     if (n > (int)sizeof(e80_l) - 2) n = (int)sizeof(e80_l) - 2;
     e80_l[n++] = '\n'; e80_l[n] = 0;
@@ -175,6 +175,60 @@ static int e80_put(int n)   /* e80_l (n znaku) do otevreneho souboru bloku ERR; 
     if (e80_f && n > 0) FIO_WriteFile(e80_f, e80_l, (size_t)n);
     return 0;
 }
+/* VQ1 (15.12.): pasivni otisk VramStage pro Err70 hJpegMemSuite (VramStage.c:891) [R ROM 5D3 1.2.3]:
+ * this = MEM(0x26430) (malloc 0x8C jen v initu FF1848E8), +8 state object (stav = +0x1C, GetState 0x17A74), +0x10 fronta jobu
+ * (q[1] pole, q[2] kapacita, q[3] pocet, q[4] index zapisu; celo = pole[(q4 + q2 - q3) % q2], FF485764 pri prazdne fronte vrati 0).
+ * vramPathComplete FF1858E0 bere celo fronty BEZ kontroly poctu: job NULL => cte MEM(0x38) jako priznak JPEG a MEM(0x7C) jako suite (assert);
+ * vrmProcessJob FF185548 / vramCancelMemory FF185848 s NULL zapisou MEM(0x60/0x64/0x7C), vramPathComplete MEM(0x58/0x5C), PostNextStage MEM(0x08).
+ * Otisk: slova nizke pameti proti baseline pri startu kitu (pocet zmen + cas posledni), stav automatu (0 init 1 volno 2 pamet 3 cesta 4 ruseni),
+ * fronta, LvJob pool 0x463D4 (5 x 0x8C: [0] volny, [1] ID, [2] pozice, +0x14 param, +0x38 priznak JPEG, +0x7c suite). Jen cteni, 10 Hz tik rl_task.
+ * Udalost V (kruh): kv bity 0-7 slova zmenena, 8-11 stav, 12-15 pocet ve fronte, 16-18 obsazenych jobu, 20-21 duvod (1 zmena slova, 2 hrana stavu 0/4). */
+static const uint16_t vq_a[8] = { 0x08u, 0x0Cu, 0x38u, 0x58u, 0x5Cu, 0x60u, 0x64u, 0x7Cu };
+static uint32_t vq_b[8], vq_v[8], vq_n[8], vq_t[8], vq_ok = 0, vq_m = 0, vq_st = 0xFu;
+volatile uint32_t __attribute__((used)) lvdbg_vq[3] = { 0, 0, 0 };   /* VQ1 pro lvtest (souhrn kroku): [0] maska zmenenych slov, [1] posledni stav automatu, [2] udalosti V */
+static uint32_t vq_this(void) { const uint32_t t = e80_rd(0x26430u); return (t > 0x1000u && t < 0x20000000u && !(t & 3u)) ? t : 0u; }
+static uint32_t vq_state(uint32_t t) { const uint32_t so = t ? e80_rd(t + 8u) : 0u; return e80_okd(so) ? e80_rd(so + 0x1Cu) : 0xFu; }
+static uint32_t vq_q(uint32_t t, uint32_t i) { const uint32_t q = t ? e80_rd(t + 0x10u) : 0u; return e80_okd(q) ? e80_rd(q + 4u * i) : 0u; }
+static uint32_t vq_pool(void) { uint32_t n = 0; for (uint32_t i = 0; i < 5u; i++) if (!e80_rd(0x463D4u + 0x8Cu * i)) n++; return n; }
+static void vq_ev(uint32_t now, uint32_t why, uint32_t st, uint32_t t)
+{
+    const uint32_t c = vq_q(t, 3u);
+    e80_ev_t *x = &e80_r[e80_rn % E80_RN];
+    x->t = now | 1u;
+    x->kv = ((uint32_t)EK_VQ << 24) | (why << 20) | ((vq_pool() & 7u) << 16) | ((c > 15u ? 15u : c) << 12) | ((st & 0xFu) << 8) | (vq_m & 0xFFu);
+    e80_rn++; lvdbg_vq[2]++;
+}
+static void vq_tick(uint32_t now)
+{
+    const uint32_t t = vq_this(), st = vq_state(t);
+    if (!vq_ok) { for (int i = 0; i < 8; i++) vq_b[i] = vq_v[i] = e80_rd(vq_a[i]); vq_ok = 1; vq_st = st; return; }
+    int ev = 0;
+    for (int i = 0; i < 8; i++) { const uint32_t v = e80_rd(vq_a[i]); if (v != vq_v[i]) { vq_v[i] = v; vq_n[i]++; vq_t[i] = now | 1u; vq_m |= 1u << i; if (vq_n[i] <= 3u) ev = 1; } }
+    if (ev) vq_ev(now, 1u, st, t);
+    if (st != vq_st && (st == 0u || st == 4u || st > 4u || vq_st == 0u || vq_st == 4u)) vq_ev(now, 2u, st, t);
+    vq_st = st; lvdbg_vq[0] = vq_m; lvdbg_vq[1] = st;
+}
+static void vq_dump(uint32_t now)   /* 3 radky, kazdy zvlast pres e80_put (e80_l 640 B; radek <= ~360 znaku) */
+{
+    const uint32_t t = vq_this(), q = t ? e80_rd(t + 0x10u) : 0u, qa = vq_q(t, 1u), cap = vq_q(t, 2u), cnt = vq_q(t, 3u), wi = vq_q(t, 4u);
+    const uint32_t ok = e80_okd(qa) && cap > 0u && cap <= 8u && cnt <= cap && wi < cap, head = ok ? e80_rd(qa + 4u * ((wi + cap - cnt) % cap)) : 0u;
+    int b = snprintf(e80_l, sizeof(e80_l), "E80 VQ1 VramStage this %x stav %d | fronta %x pocet %d kap %d zapis %d celo %x pole",
+                     (unsigned)t, (int)vq_state(t), (unsigned)q, (int)cnt, (int)cap, (int)wi, (unsigned)head);   /* 7 konverzi = 7 argumentu */
+    for (uint32_t i = 0; ok && i < cap; i++) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %x", (unsigned)e80_rd(qa + 4u * i));
+    if (t) b += snprintf(e80_l + b, sizeof(e80_l) - b, " | this 18 %x 24 %x 28 %x 34 %x 40 %x 58 %x 70 %x 78 %x",
+                         (unsigned)e80_rd(t + 0x18u), (unsigned)e80_rd(t + 0x24u), (unsigned)e80_rd(t + 0x28u), (unsigned)e80_rd(t + 0x34u),
+                         (unsigned)e80_rd(t + 0x40u), (unsigned)e80_rd(t + 0x58u), (unsigned)e80_rd(t + 0x70u), (unsigned)e80_rd(t + 0x78u));   /* 8 = 8 */
+    b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n"); e80_put(b);
+    b = snprintf(e80_l, sizeof(e80_l), "E80 VQ1 low (adr ted/baseline/zmen/posledni @ms od Err)");
+    for (int i = 0; i < 8; i++) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %x %x/%x/%d/@%d", (unsigned)vq_a[i], (unsigned)e80_rd(vq_a[i]), (unsigned)vq_b[i], (int)vq_n[i], e80_rel(vq_t[i], now));   /* 5 = 5 */
+    b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n"); e80_put(b);
+    b = snprintf(e80_l, sizeof(e80_l), "E80 VQ1 LvJob (j adr [0] id poz param 38 7c)");
+    for (uint32_t i = 0; i < 5u; i++) { const uint32_t j = 0x463D4u + 0x8Cu * i;
+        b += snprintf(e80_l + b, sizeof(e80_l) - b, " | j%d %x %x %x %x %x %x %x", (int)i, (unsigned)j, (unsigned)e80_rd(j), (unsigned)e80_rd(j + 4u), (unsigned)e80_rd(j + 8u),
+                      (unsigned)e80_rd(j + 0x14u), (unsigned)e80_rd(j + 0x38u), (unsigned)e80_rd(j + 0x7Cu)); }   /* 8 = 8 */
+    b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n"); e80_put(b);
+}
+
 static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za zapnuti (pres fio_ok; vypinac = e80_off); 1 otevreni souboru, zapis po <= 640 B */
 {
     e80_dumped = 1;
@@ -205,12 +259,13 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
     for (uint32_t a = 0x26780u; a < 0x267C0u; a += 4u) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %x", (unsigned)e80_rd(a));
     b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n");
     b = e80_put(b);
-    b = snprintf(e80_l, sizeof(e80_l), "E80 PROP kruh (vsech %d; druh hodnota @ms od Err; T typ L lv_action S prepinac E err U uilock K klavesa MS1 M pamet mlv_lite)", (int)e80_rn);
+    vq_dump(now);   /* VQ1 */
+    b = snprintf(e80_l, sizeof(e80_l), "E80 PROP kruh (vsech %d; druh hodnota @ms od Err; T typ L lv_action S prepinac E err U uilock K klavesa MS1 M pamet mlv_lite V VramStage)", (int)e80_rn);
     {   const uint32_t r1 = e80_rn, r0 = r1 > E80_RN ? r1 - E80_RN : 0u;
         for (uint32_t i = r0; i < r1; i++) {
             if (b > (int)sizeof(e80_l) - 40) { e80_l[b++] = '\n'; b = e80_put(b); }
             const e80_ev_t *e = &e80_r[i % E80_RN];
-            b += snprintf(e80_l + b, sizeof(e80_l) - b, " %s%x@%d", e80_kn[(e->kv >> 24) < 8u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, now));
+            b += snprintf(e80_l + b, sizeof(e80_l) - b, " %s%x@%d", e80_kn[(e->kv >> 24) < 9u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, now));
         } }
     b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n");
     b = e80_put(b);
@@ -263,6 +318,7 @@ void e80_tick(uint32_t now)   /* rl_task 10×/s (po vypinaci se nevola; i tak ko
         else if (!e80_dumped && (int32_t)(now - e80_et0) >= 1000 && e80_fio && e80_fio()) e80_dump(now, m); }
     else e80_et0 = 0;
 
+    vq_tick(now);   /* VQ1 (i bez mlv_lite; dump >= 1 s po Err vidi stav posledniho tiku) */
     if (!&mlvl_e80[0]) return;   /* bez mlv_lite jen detekce Err */
     {   static uint32_t r1 = 0, f3 = 0;   /* MK1: konec realloc_buffers / free_buffers */
         const uint32_t a = E80(1), f = E80(3);
