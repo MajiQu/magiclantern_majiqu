@@ -197,6 +197,15 @@ static void pv_sort(void)   /* by frame number (insertion sort; pl_merge calls i
 #define PR_NB 3
 static uint8_t *pr_ring[PR_NB]; static ser_mlv_t *pr_m; static uint32_t pr_xoff = 266u;
 static volatile int pr_stop = 0, pr_run = 0;
+/* VS1: decodes by frame size (above / up to 7.25 MB) and error code - do large frames decode? (3 x 11 MB sources in Nov.: errors at once, cause unknown) */
+#define VS_X5 (7424u * 1024u)   /* = PL_SBSZ_X5 (defined further below) */
+static uint32_t vs_okb, vs_okmax, vs_badb, vs_bads, vs_lsz, vs_c[4];
+static void vs_note(int r, uint32_t sz)
+{
+    if (r == 1) { vs_okb += sz > VS_X5; if (sz > vs_okmax) vs_okmax = sz; return; }
+    if (sz > VS_X5) vs_badb++; else vs_bads++;
+    vs_lsz = sz; vs_c[r == -100 ? 0 : r == -11 ? 1 : r == -13 ? 2 : 3]++;
+}
 static volatile uint32_t pr_ok = 0, pr_bad = 0, pr_dsum = 0, pr_dmax = 0, pr_tsum = 0, pr_tmax = 0, pr_last_err = 0, pr_loops = 0;
 static char pr_path[2][64]; static uint8_t *pr_sb[1];
 static volatile uint32_t rd_n[2], rd_ms_sum[2], rd_ms_max[2], rd_bad[2], rd_wait = 0, dc_wait = 0;
@@ -1222,6 +1231,11 @@ static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0;
 #define PL_NSB 3
 #define PL_SBSZ_13 (4864u * 1024u)
 #define PL_SBSZ_OG (23552u * 1024u)   /* 23 MiB - a 5.8K frame is 20.6-22.9 MB (measured, first VIDF 21 376 960 B); larger = "too big" (skipped) */
+/* VS1: sources of every non-5.8K session try 11 MiB first: mlv_lite writes a compressed frame up to its uncompressed size (85 % above
+ * 10 MiB), e.g. 3.3K 16:9 14-bit up to 8.9 MB and 1x3 5.7K 2.46 14-bit up to 7.9 MB; a bright detailed scene at ISO 12800 gave 3.3K frames
+ * of 7.8-7.9 MB, which the 7.25 MB sources refused ("cannot read first frame"). 3 x 11 MiB sources + 2 RAW slots were measured to fit.
+ * When they do not fit, the session falls back to the previous sizes (7.25 MB, in 1x3 / native then 4.75 MB). */
+#define PL_SBSZ_BIG (11264u * 1024u)
 #define PL_SBSZ_X5 (7424u * 1024u)   /* 3.3K 16:9 VIDF ~5.9 MB (0.98 B/px measured on 5.7K), noisy scenes up to ~7 MB.
  * Measured with 3 x 11 MB: the larger frames were read (0 "too big"), but the HW decoder reports an error on them
  * (dec_mask != 0 => -100; 42 errors in one clip, smoothness 11.6 -> 9.1 fps) => 7.25 MB (skipping is cheaper than
@@ -2281,6 +2295,7 @@ static void pl_dec_loop(void)
         uint32_t k = pl_bk[pick], t0 = (uint32_t)get_ms_clock(), tus = 0;
         uint32_t tck = 0, tfl = 0, tok = 0; if (pl_tprobe) { tck = pl_clock_k(0); tfl = (uint32_t)pl_rt | (uint32_t)pl_pause << 1 | (uint32_t)pl_need1 << 2; tok = pr_ok; }   /* PB1 (sampler): state before decode */
         int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, pl_pitch, &tus);   /* slot pitch */
+        vs_note(r, pv_sz[k]);
         if (pl_tprobe) { struct lvplay_tframe f = { .src = pl_sb[pick], .src_sz = pv_sz[k], .k = k, .slot = (uint32_t)pick, .t0 = t0, .hw_us = tus, .ck = tck, .fl = tfl, .ok = tok,
                                                     .late = pl_late, .early = pl_early, .dcw = dc_wait, .t_start = pl_t_start }; pl_tp(LVPLAY_TP_DECODED, &f); }   /* PB4 + PB1 (sampler): the decoder still holds the source */
         pl_bst[pick] = 0;
@@ -2363,8 +2378,8 @@ static void pl_session(void)
     /* 1x3 / native session: sources of 7.25 MB first (as the 1x1 sessions) - a 14-bit 5.7K 2.46 frame of a detailed scene is 5.2-5.3 MB [M FX902 part 36:
      * "first frame does not fit (max 4 980 736)" => gallery]; when they do not fit (memory, FIRE pools) everything is freed once and allocated again with 4.75 MB
      * (the size used before). The PAMET line shows the size in use. */
-    int sb_big = !x5 && !og && !pl_af_ses;
-    if (sb_big) pl_sbsz = PL_SBSZ_X5;
+    int sb_big = og ? 0 : (x5 || pl_af_ses) ? 1 : 2;   /* VS1: fallback steps left (11 MiB -> 7.25 MB [-> 4.75 MB in 1x3 / native]) */
+    if (sb_big) pl_sbsz = PL_SBSZ_BIG;
 mem_again:
     if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* the big slot from SRM FIRST (the decoder can write to SRM, measured), then the sources from shoot */
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : og ? tmp_malloc(PL_SBSZ + 0x1000u) : malloc(PL_SBSZ + 0x1000u);
@@ -2391,13 +2406,13 @@ mem_again:
         if (sb_big) goto mem_small;
         PL_MSG("not enough memory - restart camera"); goto out; }
     if (0) {
-mem_small:   /* the 7.25 MB sources did not fit: free everything of this attempt (never og) and allocate again with 4.75 MB */
+mem_small:   /* the sources did not fit: free everything of this attempt (never og) and allocate again one size smaller (VS1) */
         for (uint32_t k = 0; k < nb; k++) { free(raw_bufs[k]); raw_bufs[k] = 0; }
         nb = 0;
         for (int b = 0; b < PL_NSB; b++) if (sbraw[b]) { free(sbraw[b]); sbraw[b] = 0; }
         if (hraw) { free(hraw); hraw = 0; }
         if (gt_raw) { free(gt_raw); gt_raw = 0; } gt_buf = 0;
-        sb_big = 0; pl_sbsz = PL_SBSZ_13;
+        pl_sbsz = pl_sbsz == PL_SBSZ_BIG ? PL_SBSZ_X5 : PL_SBSZ_13; sb_big--;
         goto mem_again;
     }
     PL_TW("mem");   /* timing mark (summary and PLWAIT log) */
@@ -2511,6 +2526,7 @@ mem_small:   /* the 7.25 MB sources did not fit: free everything of this attempt
     PL_TW("pre-stream"); if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* summary up to here (readers not running yet) - a hang later in the session still leaves P*SUM */
     /* stream */
     pr_stop = 0; pr_ok = pr_bad = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
+    vs_okb = vs_okmax = vs_badb = vs_bads = vs_lsz = 0; for (int q = 0; q < 4; q++) vs_c[q] = 0;
     pl_tp(LVPLAY_TP_SESS, 0);   /* lvtest sampler: session start (PB1 / PB2 / PB7) */
     rd_wait = dc_wait = 0; pl_skip = 0; pl_gen++; pl_play_ms = pl_play_shown = pl_play_gap = 0;
     if (pl_og_ses) pl_og_pack(pr_ring[0]);   /* 5.8K: 1st frame (decoded above) => compact buffer; RD never reads the decoder slot */
@@ -2551,7 +2567,8 @@ mem_small:   /* the 7.25 MB sources did not fit: free everything of this attempt
         SP(84,
            (int)(dt / 1000u), (int)pr_ok, (int)(pr_ok * 1000u / dt), (int)((pr_ok * 10000u / dt) % 10u), (int)pr_bad, (int)pr_last_err, (int)(pr_dsum / n), (int)pr_dmax,
            (int)pl_skip, (int)pl_late, (int)pr_loops, (int)ser_shown_n, (int)ser_show_new);
-        SP(85, (int)(pr_tsum / n), (int)pr_tmax, (int)(pr_dsum / n / 1000u));
+        SP(85, (int)(pr_tsum / n), (int)pr_tmax, (int)(pr_dsum / n / 1000u), (int)pl_sbsz, (int)vs_okb, (int)vs_okmax, (int)vs_badb, (int)vs_bads,
+           (int)vs_c[0], (int)vs_c[1], (int)vs_c[2], (int)vs_c[3], (int)vs_lsz);
         pb2_dump("session end");
         for (int q = 0; q < 2; q++) {
             SP(87,

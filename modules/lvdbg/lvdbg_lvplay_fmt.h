@@ -87,7 +87,7 @@ static const char *const pld_fmt[PLD_N] = {
     /*  82 pl_session */ "CL6 uloh pred startem prehravace %d/%d (ML %d) | RV1 task_create selhal %d (lvplay) %d (lvfix x5cp)\n",
     /*  83 pl_session */ "ULOHY: pl_rdA %x pl_rdB %x | dekoder v uloze sezeni (LP2) | loading %d\n",
     /*  84 pl_session */ "VERDIKT PL1: %d s | dekodovano %d (%d.%d sn/s), chyb %d (posl. %d) | dekod prum %d max %d us | preskoceno (realny cas) %d, pozde %d | smycek %d | displej %d sn., novych %d\n",
-    /*  85 pl_session */ "PB1 DEKODER (cele sezeni): volani dec_live prum %d max %d ms, HW prum %d ms\n",
+    /*  85 pl_session */ "PB1 DEKODER (cele sezeni): volani dec_live prum %d max %d ms, HW prum %d ms | VS1 zdroj %d B: OK nad 7,25 MB %d (max OK %d B), chyby nad / do 7,25 MB %d / %d, kody -100 %d -11 %d -13 %d jine %d (posl. velikost %d)\n",
     /*  86 pl_session — radek zrusen (telemetrie bez ctenare) */ "",
     /*  87 pl_session */ "CTENI %s: OK %d chyb %d, prum %d max %d ms | rezim %d%s | reopen %d | po rezimech (cele/1M/256k/64k) OK %d/%d/%d/%d chyb %d/%d/%d/%d navrat %d/%d/%d/%d\n",
     /*  88 pl_session */ "FX354 ISO push konec: %d EV | tick zapisu %d obnov %d | crop_rec engio C0F42744 videno %d nahrazeno %d | FX355 setparam zapisu %d opraveno %d | registr %x\n",
