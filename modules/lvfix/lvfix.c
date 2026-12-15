@@ -11551,14 +11551,18 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 /* LFE1: every register the engio path (engio_hook, engio_hook_b, engio_fast) can act on in the steady live 1x3; any other _EngDrvOut
  * there only goes through the gates and counters (~140 per STOP->START window) => exact prefilter, the values reaching HW do not change. */
-static inline int lfe_pass(uint32_t r)
+static const uint32_t lfe_reg[] = {   /* sorted: fixed engio registers (h3 h4 p84 e24 x4 SSLT latch x5 e9) + E14_REG + pset_reg + dset_reg */
+    0xC0F0713Cu, 0xC0F07150u, 0xC0F080B0u, 0xC0F08184u, 0xC0F08214u, 0xC0F08548u,
+    0xC0F08B64u, 0xC0F08B6Cu, 0xC0F08DB0u, 0xC0F26808u, 0xC0F26810u, 0xC0F2E02Cu,
+    0xC0F2E03Cu, 0xC0F37000u, 0xC0F37004u, 0xC0F37008u, 0xC0F37010u, 0xC0F3702Cu,
+    0xC0F37074u, 0xC0F37A70u, 0xC0F37AD0u, 0xC0F37B8Cu, 0xC0F38024u, 0xC0F38070u,
+    0xC0F38080u, 0xC0F38094u, 0xC0F380F0u, 0xC0F383D4u, 0xC0F383DCu, 0xC0F42000u,
+    0xC0F42014u, 0xC0F4204Cu };
+static inline int lfe_pass(uint32_t r)   /* binary search */
 {
-    switch (r) {
-    case 0xC0F42000u: case 0xC0F380F0u: case 0xC0F383D4u: case 0xC0F383DCu: case 0xC0F08214u: case 0xC0F08DB0u:
-    case 0xC0F07150u: case 0xC0F0713Cu: case 0xC0F08184u: case 0xC0F26808u: case 0xC0F26810u:
-    case 0xC0F08B64u: case 0xC0F37AD0u: case 0xC0F08B6Cu: case 0xC0F2E03Cu: return 1;
-    default: return E14_REG(r) || pset_idx(r) >= 0 || dset_idx(r) >= 0;
-    }
+    uint32_t lo = 0, hi = sizeof(lfe_reg) / sizeof(lfe_reg[0]);
+    while (lo < hi) { const uint32_t m = (lo + hi) >> 1, v = lfe_reg[m]; if (v == r) return 1; if (v < r) lo = m + 1u; else hi = m; }
+    return 0;
 }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
     if (lvfix_lfe && !RECORDING && !dh_engio && !hp1_own && lfp_now()) { if (!lfe_pass(regs[0])) { lvfix_lfe_c[0]++; return; } lvfix_lfe_c[1]++; }   /* LFE1 */
