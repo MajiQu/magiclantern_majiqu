@@ -35,10 +35,10 @@ volatile int __attribute__((used, section(".data"))) e80_abab_on = 1;   /* ABAB 
 volatile int __attribute__((used, section(".data"))) e80_bmask = 1;     /* paka v rameni B: 1 = H1 brana reallocu, 2 = H2 free bez UILOCK */
 
 #define E80_ERRA  0x00026798u   /* GUI 0x26700 + 0x98 = cislo Err [R ] */
-#define E80_RN    64u
+#define E80_RN    128u   /* MK1: 64 -> 128 (klavesy MS1 + pamet mlv_lite) */
 #define E80_QN    4u
-enum { EK_TYP = 1, EK_LV, EK_SEL, EK_ERR, EK_UIL };
-static const char *const e80_kn[6] = { "?", "T", "L", "S", "E", "U" };   /* typ snimani, LV_ACTION (0 start 1 stop), prepinac (2 video), Err, UILOCK */
+enum { EK_TYP = 1, EK_LV, EK_SEL, EK_ERR, EK_UIL, EK_KEY, EK_MEM };
+static const char *const e80_kn[8] = { "?", "T", "L", "S", "E", "U", "K", "M" };   /* MK1: K klavesa / oprava MS1 (lvtest), M pamet mlv_lite */   /* typ snimani, LV_ACTION (0 start 1 stop), prepinac (2 video), Err, UILOCK */
 
 static int (*e80_fio)(void) = 0; static const volatile uint32_t *e80_pwr = 0;
 void e80_bind(int (*fio_ok)(void), const volatile uint32_t *pwr) { e80_fio = fio_ok; e80_pwr = pwr; }
@@ -59,7 +59,7 @@ void e80_prop(int kind, uint32_t v)
     e->t = now; e->kv = ((uint32_t)kind << 24) | (v & 0xFFFFFFu);
     e80_rn++;
     if (kind == EK_ERR) { e80_errv = v; e80_errt = now; }
-    else if (kind != EK_UIL) e80_tq = now;   /* klid = zadna udalost typ / lv / prepinac */
+    else if (kind != EK_UIL && kind < EK_KEY) e80_tq = now;   /* klid = zadna udalost typ / lv / prepinac */
 }
 static uint32_t e80_lastt(int kind, uint32_t r0)   /* cas posledni udalosti druhu od indexu r0 (0 = zadna) */
 {
@@ -133,7 +133,7 @@ static int e80_pv1r(const e80_cyc_t *c, uint32_t *i, uint32_t r1)   /* kruh udal
     int n = snprintf(e80_l, sizeof(e80_l), "   PV1R #%d (druh hodnota @ms od odchodu; T typ L lv_action S prepinac E err U uilock)", (int)c->k);
     for (int j = 0; j < 16 && *i < r1 && n < (int)sizeof(e80_l) - 40; j++, (*i)++) {
         const e80_ev_t *e = &e80_r[*i % E80_RN];
-        n += snprintf(e80_l + n, sizeof(e80_l) - n, " %s%x@%d", e80_kn[(e->kv >> 24) < 6u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, c->tl));
+        n += snprintf(e80_l + n, sizeof(e80_l) - n, " %s%x@%d", e80_kn[(e->kv >> 24) < 8u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, c->tl));
     }
     if (n > (int)sizeof(e80_l) - 2) n = (int)sizeof(e80_l) - 2;
     e80_l[n++] = '\n'; e80_l[n] = 0;
@@ -203,12 +203,12 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
     for (uint32_t a = 0x26780u; a < 0x267C0u; a += 4u) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %x", (unsigned)e80_rd(a));
     b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n");
     b = e80_put(b);
-    b = snprintf(e80_l, sizeof(e80_l), "E80 PROP kruh (vsech %d; druh hodnota @ms od Err; T typ L lv_action S prepinac E err U uilock)", (int)e80_rn);
+    b = snprintf(e80_l, sizeof(e80_l), "E80 PROP kruh (vsech %d; druh hodnota @ms od Err; T typ L lv_action S prepinac E err U uilock K klavesa MS1 M pamet mlv_lite)", (int)e80_rn);
     {   const uint32_t r1 = e80_rn, r0 = r1 > E80_RN ? r1 - E80_RN : 0u;
         for (uint32_t i = r0; i < r1; i++) {
             if (b > (int)sizeof(e80_l) - 40) { e80_l[b++] = '\n'; b = e80_put(b); }
             const e80_ev_t *e = &e80_r[i % E80_RN];
-            b += snprintf(e80_l + b, sizeof(e80_l) - b, " %s%x@%d", e80_kn[(e->kv >> 24) < 6u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, now));
+            b += snprintf(e80_l + b, sizeof(e80_l) - b, " %s%x@%d", e80_kn[(e->kv >> 24) < 8u ? (e->kv >> 24) : 0u], (unsigned)(e->kv & 0xFFFFFFu), e80_rel(e->t, now));
         } }
     b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n");
     b = e80_put(b);
@@ -238,6 +238,18 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
     FIO_CloseFile(e80_f); e80_f = 0;
 }
 
+/* MK1 (15.12.): realokace / uvolneni pameti mlv_lite do kruhu s casem udalosti (mlvl_e80) a stavem pri zjisteni.
+ * kv: bity 0-1 udalost (1 realloc_buffers = drzi celou shoot, 2 free_buffers), 2 lv, 3 LV_PAUSED, 4-7 gui_state, 8-11 shooting_type,
+ * 12-23 ms od hrany movie LV (mlvl_e80[9]) / 10 (FFF = LV nebezi). FX1043 Err70: realloc 0,48 s po startu LV, LV restart o 7 s pozdeji bez free. */
+static void e80_mem(uint32_t ev, uint32_t t)
+{
+    const uint32_t e = E80(9), d = (e && (int32_t)(t - e) >= 0) ? ((t - e) / 10u > 0xFFEu ? 0xFFEu : (t - e) / 10u) : 0xFFFu;
+    e80_ev_t *x = &e80_r[e80_rn % E80_RN];
+    x->t = t | 1u;
+    x->kv = ((uint32_t)EK_MEM << 24) | ev | (lv ? 4u : 0u) | (LV_PAUSED ? 8u : 0u) | (((uint32_t)gui_state & 0xFu) << 4) | (((uint32_t)shooting_type & 0xFu) << 8) | (d << 12);
+    e80_rn++;
+}
+
 void e80_tick(uint32_t now)   /* rl_task 10×/s (po vypinaci se nevola; i tak kontrola) */
 {
     if (e80_off()) return;
@@ -250,6 +262,10 @@ void e80_tick(uint32_t now)   /* rl_task 10×/s (po vypinaci se nevola; i tak ko
     else e80_et0 = 0;
 
     if (!&mlvl_e80[0]) return;   /* bez mlv_lite jen detekce Err */
+    {   static uint32_t r1 = 0, f3 = 0;   /* MK1: konec realloc_buffers / free_buffers */
+        const uint32_t a = E80(1), f = E80(3);
+        if (a != r1) { r1 = a; e80_mem(1u, a); }
+        if (f != f3) { f3 = f; e80_mem(2u, f); } }
     const int mv = is_movie_mode() ? 1 : 0, quiet = (int32_t)(now - e80_tq) >= 1500;
     if (e80_st == 1 && mv && lv && !LV_PAUSED) { e80_s_fr = E80(11); e80_s_ra = E80(4); e80_s_h = E80(8); e80_s_rw = E80(14); e80_s_r0 = e80_rn; }
     switch (e80_st) {
