@@ -2471,14 +2471,17 @@ static uint32_t rc_val[32][6];
  * Always on (measured ON median 2555 / max 2729 / 0 bad vs OFF 2645 / 2890 / 4 + ASSERT); rq.on = 1 at clip start. */
 #define RQ_N 12u
 static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((aligned(32)));
-/* LFP1 (experiment lever, default 0): outside REC in a steady live 1x3 develop the same learned list fast path as during REC
- * (rq return at the start of rov_hook + learned positions). Outside REC rov costs ~240 us per STOP->START window (11 lists, full
- * scan each), the window margin is ~150 us. lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again). */
-volatile uint32_t lvfix_lfp = 0;
+/* LFP1 (constant since FX1036): outside REC in a steady live 1x3 develop on the LCD the same learned list fast path as during REC
+ * (rq return at the start of rov_hook + learned positions). Without it rov costs ~230 us per STOP->START window outside REC (11 lists,
+ * full scan each) and the live 1x3 window sat at ~3.0-3.15 ms, where the code layout of a build decided whether the LCD repeated
+ * frames (pyramid). Measured ABAB in the same boot (2 boots, 6 + 6 windows): rov 230-233 -> 33-36 us, window 3009-3035 -> 2740-2756 us,
+ * no image difference. lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again); lfp_now() checks the state
+ * again at use time and the ctl_task watchdog (lfp_tick) drops the key when the x1 STOP cadence breaks (LV pause, x5, Canon menu). */
 volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
 volatile uint32_t lvfix_lfp_m[2] = { 0, 0 };   /* failing steady conditions (bits, see lfp_step): OR since the kit cleared it / last frame */
-static volatile uint32_t lfp_k = 0;
+static volatile uint32_t lfp_k = 0, lfp_brk = 0;   /* key / x1 STOP cadence broken (set by lfp_tick, taken by lfp_step) */
 static void lfp_step(void);
+static uint32_t lfp_now(void);
 static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;   /* state captured before it is cleared (LVR log ~3 s after REC); torn frames over the whole clip */
 static uint8_t rc_rq[RC_N];
 static volatile uint32_t eng_rwin = 0;   /* EngDrvOut writes in the window during REC (engio_hook returns immediately) */
@@ -2523,7 +2526,7 @@ static void rov_fast_b(uint32_t *regs);
 static void rov_fast(uint32_t *regs)
 {
     uint32_t *b = (uint32_t *)regs[0];
-    const uint32_t rec = (RECORDING && lvfix_on) ? 1u : RECORDING ? 0u : lfp_k;   /* 1 = REC, >= 2 = LFP1 steady live 1x3 outside REC */
+    const uint32_t rec = (RECORDING && lvfix_on) ? 1u : RECORDING ? 0u : lfp_now();   /* 1 = REC, >= 2 = LFP1 steady live 1x3 outside REC */
     if (rec != rc_rec) { if (rec >= 2u) lvfix_lfp_c[1]++; rc_rec = rec; rc_used = 0; rq.n = 0; }      /* new REC / end of REC / new LFP1 key => forget; also the fast rq path */
     if (!rec || !b || ((uint32_t)b & 3)) { rov_fast_b(regs); return; }
     int ri = -1;
@@ -4581,10 +4584,14 @@ static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Ca
                                                      * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
 }
 #define LFP_STEADY 24u
+static uint32_t lfp_now(void)   /* LFP1 key valid at use time (rov_hook / rov_fast): no bounce, decode, zoom or external display right now */
+{
+    const uint32_t k = lfp_k;
+    return (k && lv_dispsize == 1 && !lvfix_ext && !dec_sup && !e2_arm && !e3_left && !e3_route) ? k : 0u;
+}
 static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outside REC without menu / player / mode change for >= 24 frames => key */
 {
     static uint32_t st = 0, g0 = 0;
-    if (!lvfix_lfp) { st = 0; lfp_k = 0; return; }
     if (fx_pwr_ev) { st = 0; lfp_k = 0; lvfix_lfp_m[1] = 1u << 12; return; }   /* after the power switch nothing more */
     uint32_t m = 0;   /* bit = failing condition */
     if (!lvfix_on) m |= 1u << 0;
@@ -4600,6 +4607,8 @@ static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outsid
     if (video_mode_resolution != 0) m |= 1u << 10;
     if (hp1_own) m |= 1u << 11;   /* HP1 owns te2 (Canon 720p HFR) - the state, not the product lever lvfix_hp1_on (always 1) */
     if (gui_menu_shown()) m |= 1u << 13;
+    if (lvfix_ext) m |= 1u << 17;   /* external display (HDMI / AV): measured on the LCD only */
+    if (lfp_brk) { lfp_brk = 0; m |= 1u << 18; }   /* x1 STOP cadence was broken (lfp_tick) => steady again from 0 */
     const uint32_t g = m ? 0u : (uint32_t)shamem_read(0xC0F06804u);
     if (!m && !IS13V(g)) m |= 1u << 14;
     if (!m && g != g0) m |= 1u << 15;
@@ -4608,6 +4617,14 @@ static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outsid
     if (m) { st = 0; g0 = g; lfp_k = 0; return; }
     if (st < LFP_STEADY) { st++; lfp_k = 0; return; }
     lfp_k = 2u | ((sw_n >> 7) << 2);   /* new key every 128 frames => learn again */
+}
+static void lfp_tick(void)   /* ctl_task (~20x/s): no x1 STOP for 2 loops (LV pause, Canon menu, x5, REC) => key off; RAM only */
+{
+    static uint32_t n0 = 0, idle = 0;
+    const uint32_t n = sw_n;
+    if (n != n0) { n0 = n; idle = 0; return; }
+    if (idle < 2u) idle++;
+    if (idle >= 2u) { lfp_k = 0; lfp_brk = 1; }
 }
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -7414,6 +7431,7 @@ static void ctl_task(void *unused)
         lm_sync();      /* refresh the current mode table (LM) */
         DIAG_EV(LVFIX_EV_LVG2, now);   /* LVG2 (kit): log-only liveness of the displayed buffer (after the fx_pwr_ev guard above => never called after the power switch) */
         ctl_loops++; lvfix_ctl_n = ctl_loops;   /* ++ BEFORE lvfix_off_tick => +2 = a whole loop with the new target */
+        lfp_tick();   /* LFP1: x1 STOP cadence watchdog */
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
             if (!since) since = now ? now : 1;
             if (!ctl_since_first) ctl_since_first = since;
@@ -11572,7 +11590,7 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
         else if (la == 0x0F95C360u) { og5rs_pend = 0; og5rs_c[2]++; } }
     if (og2pf_act && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
-    if (lfp_k && !RECORDING && lvfix_on && !dec_sup && !e2_arm && !e3_left && !e3_route) { const uint32_t b = regs[0], n = rq.n;   /* LFP1: the same outside REC (lever) */
+    if (!RECORDING && lvfix_on && lfp_now()) { const uint32_t b = regs[0], n = rq.n;   /* LFP1: the same outside REC in a steady live 1x3 */
         for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { lvfix_lfp_c[0]++; return; } }
     { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); const uint32_t a3l = regs[0]; rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs);
     if (og14_pend && ((a3l ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u) { og14_pend = 0u;   /* OG14PK: START list without PACK32 (already running) */

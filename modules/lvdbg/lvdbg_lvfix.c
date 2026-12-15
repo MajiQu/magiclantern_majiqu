@@ -978,12 +978,12 @@ static void rl_write(uint32_t t0)
                      (int)lp_n, lp_n ? (int)(lp_can / lp_n) : 0, (int)lp_max, lp_n ? (int)(lp_hk / lp_n) : 0, (int)lp_kw, (int)lp_nl);   /* 6 konverzi = 6 argumentu */
         rl_app(b, n);
         for (int j = 0; j < LP_N; j++) if (lp_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)lp_b[j], (int)(lp_t[j] / lp_c[j]), (int)(lp_d[j] / lp_c[j]), (int)lp_c[j]); rl_app(b, n); }
-        if (&lvfix_lfp && &lvfix_lfp_c[0]) {   /* LFP1: paka + citace lvfix od minuleho LVR */
+        if (&lvfix_lfp_c[0]) {   /* LFP1: citace lvfix od minuleho LVR (paka = 1 od FX1036 konstanta, starsi lvfix = jeji hodnota) */
             static uint32_t q0[4]; uint32_t q[4]; for (int j = 0; j < 4; j++) { q[j] = lvfix_lfp_c[j]; }
             const uint32_t mo = &lvfix_lfp_m[0] ? lvfix_lfp_m[0] : 0xFFFFFFFFu, ml = &lvfix_lfp_m[0] ? lvfix_lfp_m[1] : 0xFFFFFFFFu;
             if (&lvfix_lfp_m[0]) lvfix_lfp_m[0] = 0;   /* OR po LVR */
             n = snprintf(b, sizeof(b), "LFP1 paka %d | hned %d uceni %d poz %d rq %d | maska OR %x posl %x\n",
-                         (int)lvfix_lfp, (int)(q[0] - q0[0]), (int)(q[1] - q0[1]), (int)(q[3] - q0[3]), (int)q[2], (unsigned)mo, (unsigned)ml);   /* 7 konverzi = 7 argumentu */
+                         &lvfix_lfp ? (int)lvfix_lfp : 1, (int)(q[0] - q0[0]), (int)(q[1] - q0[1]), (int)(q[3] - q0[3]), (int)q[2], (unsigned)mo, (unsigned)ml);   /* 7 konverzi = 7 argumentu */
             rl_app(b, n); for (int j = 0; j < 4; j++) q0[j] = q[j]; }
         lp_n = lp_can = lp_max = lp_hk = lp_nl = lp_kw = 0; for (int j = 0; j < LP_N; j++) lp_t[j] = lp_d[j] = lp_c[j] = 0;   /* LVP1: profil = okno pred timto REC */
         for (int c = 0; c < 1; c++) {
