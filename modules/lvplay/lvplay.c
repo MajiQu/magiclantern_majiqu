@@ -573,6 +573,15 @@ static int pl_af_geo(ser_mlv_t *m, uint32_t H, int *top, int *r0)
  *  Not 2 large slots (RD pattern over the slot): a second SRM block in native during playback is unmeasured, and tearing was seen
  *  when only 1 slot was obtained. */
 static int pl_og_ses = 0;   /* session has the 5.8K slot / resources / pitch and the compact buffers */
+/* VS2: largest VIDF payload mlv_lite writes for the clip (mlv_lite max_frame_size: uncompressed 14-bit frame, 85 % above 10 MiB);
+ * 5.8K at ISO 25600 = 30.6 MB, the fixed 23 MiB refused the first frame [M FX1041]. 5.8K sources = that size (at least 23 MiB);
+ * if tmp_malloc has no room for them, the session falls back to 23 MiB. */
+static uint32_t pl_og_sbsz(const ser_mlv_t *m)
+{
+    uint32_t p = (64u + (uint32_t)m->xr * m->yr / 8u * 14u + 4u + 511u) & ~511u;
+    p = (p > 10u * 1024u * 1024u ? p / 100u * 85u : p) & ~4095u;
+    return p > (23552u * 1024u) ? p : (23552u * 1024u);
+}
 static int pl_og(ser_mlv_t *m) { return lf && !pl_tall(m) && pl_inf.v0sz && pl_inf.bpp == 14u && m->xr > 4096u && m->xr <= 6144u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && m->yr >= 1000u && m->yr <= 4096u; }   /* after pl_head(m) */
 #define PL_OG_R0 (-23)    /* = lvfix og2_r0 (measured Bayer phase): RAW row for IN-A row 0 - change only together with lvfix */
 #define PL_OG_C0 (-518)   /* = lvfix og2_c0: byte offset of the row start (-296 px) - change only together with lvfix */
@@ -1357,7 +1366,7 @@ static void gal_dma_abs(uint8_t *slot, uint32_t xb, int row, uint8_t *src, uint3
 static void gal_dma(uint8_t *slot, uint32_t xb, int y, uint8_t *src, uint32_t w, uint32_t h) { gal_dma_abs(slot, pr_xoff + xb, 61 + y, src, w, h); }   /* xb = bytes from the image start, y image row (may be < 0) */
 static void gal_blk_make(void)   /* black tile 1064 B x 1100 rows (once per session, CPU through the cached alias) */
 {
-    if (gal_blk_ok) return;
+    if (gal_blk_ok || !gal_blk) return;
     uint16_t *c = (uint16_t *)((uint32_t)gal_blk & ~0x40000000u); uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = GAL_BLACK;
     raw_pack8(c, v); for (uint32_t b = 1; b < GT_BPR / 14u; b++) memcpy(c + b * 7u, c, 14);
     for (uint32_t r = 1; r < GT_H; r++) memcpy((uint8_t *)c + r * GT_BPR, c, GT_BPR);
@@ -2354,7 +2363,7 @@ static void pl_session(void)
             if (pl_head(m) && (pl_inf.vcls & 0x20u)) {
                 if (pl_og(m)) {   /* 5.8K: slot = upper bound of pl_og_geo for H <= Hb (1 SRM block, decoder only), compact 2 x 3640 x (Hb + 62), sources 2 x PL_SBSZ_OG; pl_load checks exactly */
                     const uint32_t Hb = lf->nat_H() > 1290u ? lf->nat_H() : 1290u; uint32_t P = 0, h0 = 0, s0 = 0;
-                    RB = pl_og_geo(m, Hb, &P, &h0, &s0); NBW = 1u; pl_nring = 1u; pl_sbsz = PL_SBSZ_OG; pl_nsb = 2u; pl_pitch = P; pl_og_ses = 1; pl_ogc_rows = Hb + 62u;
+                    RB = pl_og_geo(m, Hb, &P, &h0, &s0); NBW = 1u; pl_nring = 1u; pl_sbsz = pl_og_sbsz(m); pl_nsb = 2u; pl_pitch = P; pl_og_ses = 1; pl_ogc_rows = Hb + 62u;
                     SP(62,
                        pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy, (int)pl_inf.v0sz, (int)(pl_ogc_rows * D_PITCH), (int)RB, (int)P, (int)h0, (int)s0, (int)pl_sbsz, (int)pl_nsb, (int)lf->nat_H());
                 } else if (pl_af(m)) {   /* slot = upper bound of pl_af_geo for H <= Hb: cy + 1 + 3*(Hb + 62) + 70 (pl_load checks exactly and restarts once if needed) */
@@ -2383,6 +2392,10 @@ static void pl_session(void)
 mem_again:
     if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* the big slot from SRM FIRST (the decoder can write to SRM, measured), then the sources from shoot */
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : og ? tmp_malloc(PL_SBSZ + 0x1000u) : malloc(PL_SBSZ + 0x1000u);
+    if (og && pl_sbsz > PL_SBSZ_OG && (!sbraw[0] || !sbraw[1])) {   /* VS2: clip-sized 5.8K sources do not fit => 23 MiB as before (larger frames are skipped) */
+        for (int b = 0; b < PL_NSB; b++) if (sbraw[b]) { free(sbraw[b]); sbraw[b] = 0; }
+        pl_sbsz = PL_SBSZ_OG; for (int b = 0; b < 2; b++) sbraw[b] = tmp_malloc(PL_SBSZ + 0x1000u);
+    }
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* uncached alias => direct reads from the card */
     csrc_raw = sbraw[0]; csrc_raw2 = sbraw[1];
     if (og) for (int c = 0; c < 2; c++) { ogc_raw[c] = malloc(pl_ogc_rows * D_PITCH + 64u); if (ogc_raw[c]) pl_ogc[c] = (uint8_t *)((((uint32_t)ogc_raw[c] + 63u) & ~63u) | 0x40000000u); }   /* 5.8K compact buffers (RD displays them) */
@@ -2440,7 +2453,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         }
         snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
-        if ((big || rr != 1) && x5) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* 1x1: no gallery */
+        if ((big || rr != 1) && (x5 || pl_og_ses)) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* 1x1 and 5.8K: no gallery (a 5.8K session has 2 sources and 1 slot: the gallery black tile pl_sb[2] and slots 1/2 are 0 => it wrote to address 0, ERR80 [M FX1041]) */
         if ((big || rr != 1) && lg == &lg_720) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* PL720: no gallery */
         if (big || rr != 1) {   /* broken clip => open the gallery (cursor on it, can be deleted) instead of quitting the player */
             pl_badclip = pl_cur_clip;
