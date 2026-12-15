@@ -492,6 +492,9 @@ static uint32_t canon_jpeg_reserve(void)
  * (0 = not running), [10] t of the last shooting_type change, [11] frees from the poll (RAW inactive), [12] icu_uilock before it, [16] shoot MB /
  * [17] SRM blocks after the last realloc_buffers; [7], [8], [13], [14], [15] belonged to the lever (stay 0). Times = ms | 1. */
 volatile uint32_t mlvl_e80[18] = { 0 };
+/* REC key blocked outside plain LiveView (raw_rec_keypress_cbr): [0] count, [1] state of the last one (bits 0-3 gui_state, 4 display on,
+ * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory), [2] its time (ms | 1). Passive, read by lvtest / lvdbg. */
+volatile uint32_t mlvl_qrec[3] = { 0 };
 static volatile uint32_t e80_lvt = 0, e80_stt = 0;   /* t of the movie LV edge / last shooting type change (poll, passive) */
 /* Passive recon of SRM blocks: 5.8K REC is long only with 78 MB of SRM
  * (2 blocks => 5th slot), otherwise 39 MB; after og1_tick ("SRM 3 -> 2") a block can get lost between reallocs. Ring of 6 events x 6 words: [0] count,
@@ -5524,7 +5527,22 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
 
     /* keys are only hooked in LiveView */
     if (!liveview_display_idle() && !RECORDING_RAW)
+    {
+        /* ... but REC must not reach Canon outside plain LiveView (Q menu, other dialog, display off): Canon would start H.264,
+         * whose 50 MB stream buffer (MovieRecorder MRRSC_Startup -> SRM, 12 MB blocks, 5 s timeout each) cannot be allocated
+         * while mlv_lite holds the memory => ASSERT RscMgr.c:904 in MovieRecorder => ERR70. Block the key (H.264 already
+         * running or H.264 proxy: unchanged). */
+        if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !RECORDING_H264 && !use_h264_proxy())
+        {
+            mlvl_qrec[0]++;
+            mlvl_qrec[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u) | (LV_PAUSED ? 0x20u : 0u)
+                         | (gui_menu_shown() ? 0x40u : 0u) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u);
+            mlvl_qrec[2] = (uint32_t)get_ms_clock() | 1u;
+            NotifyBox(2000, "Close the menu to record RAW");
+            return 0;
+        }
         return 1;
+    }
 
     /* if you somehow managed to start recording H.264, let it stop */
     if (RECORDING_H264 && !use_h264_proxy())

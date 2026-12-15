@@ -30,6 +30,7 @@
 #endif
 extern uint32_t shamem_read(uint32_t addr);
 extern volatile uint32_t mlvl_e80[18] __attribute__((weak));   /* mlv_lite (popis indexu u definice) */
+extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));   /* mlv_lite QREC1: REC blokovan mimo ciste LV ([0] pocet, [1] stav, [2] cas) */
 extern volatile int mlvl_e80_gate __attribute__((weak));
 extern volatile int mlvl_e80_tms __attribute__((weak));
 extern volatile uint32_t mlvl_mem[11] __attribute__((weak));
@@ -329,6 +330,7 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
     for (int i = 0; i < 18; i++) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %x", (unsigned)E80(i));
     b += snprintf(e80_l + b, sizeof(e80_l) - b, " | mem");
     for (int i = 0; i < 11; i++) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %d", &mlvl_mem[0] ? (int)mlvl_mem[i] : -1);
+    b += snprintf(e80_l + b, sizeof(e80_l) - b, " | QREC1 %d %x %d", &mlvl_qrec[0] ? (int)mlvl_qrec[0] : -1, &mlvl_qrec[0] ? (unsigned)mlvl_qrec[1] : 0u, &mlvl_qrec[0] ? (int)mlvl_qrec[2] : -1);
     {   const uint32_t vt = e80_rd(0x26430u), ok = vt > 0x1000u && vt < 0x20000000u && !(vt & 3u);   /* RSV1: VramStage this (ROM FF184AE8), +0x58 velikost JPEG, +0x34 posledni suite */
         b += snprintf(e80_l + b, sizeof(e80_l) - b, "\nE80 VRAM this %x JPEG %d B suite %x", (unsigned)vt, ok ? (int)e80_rd(vt + 0x58u) : -1, ok ? (unsigned)e80_rd(vt + 0x34u) : 0u); }
     b += snprintf(e80_l + b, sizeof(e80_l) - b, "\nE80 GUI 26780..267BC");

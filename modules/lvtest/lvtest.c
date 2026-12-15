@@ -2243,8 +2243,11 @@ extern volatile uint32_t __attribute__((weak)) mlvl_rsv[4];   /* RSV1: rezerva J
 extern volatile int __attribute__((weak)) mlvl_rsv_on;
 extern volatile uint32_t __attribute__((weak)) lvdbg_vq[5];   /* VQ1/VQ2 (lvdbg E80): [0] zaznamu DM (VQ3), [1] stav VramStage, [2] udalosti V, [3] instrukce na &DryosDebugMsg, [4] zmen haku */
 extern volatile uint32_t __attribute__((weak)) lvdbg_vq_dm;
+extern volatile uint32_t __attribute__((weak)) mlvl_qrec[3];   /* QREC1 (mlv_lite): REC blokovan mimo ciste LV ([0] pocet, [1] stav posledniho, [2] cas) */
 static void ms_sum(void)
 {
+    t0_log("   QREC1 REC mimo ciste LV blokovano %d (stav posledniho %x: gui 0-3, displej 10, pauza 20, ML menu 40, pamet 80; t %d)\n",
+           &mlvl_qrec[0] ? (int)mlvl_qrec[0] : -1, &mlvl_qrec[0] ? (unsigned)mlvl_qrec[1] : 0u, &mlvl_qrec[0] ? (int)mlvl_qrec[2] : -1);   /* 3 = 3 */
     t0_log("   VQ4 DM zaznamu %d (paka %d, instrukce %x, zmen %d) | stav VramStage %d | udalosti V %d\n", &lvdbg_vq[0] ? (int)lvdbg_vq[0] : -1, &lvdbg_vq_dm ? (int)lvdbg_vq_dm : -1,
            &lvdbg_vq[0] ? (unsigned)lvdbg_vq[3] : 0u, &lvdbg_vq[0] ? (int)lvdbg_vq[4] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[1] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[2] : -1);   /* 6 = 6 */
     t0_log("   MK1 odchod Canonu z LV (typ 0) %d (VRAM JPEG max %d B, vzorku se suite %d) | LV start / stop pri drzene pameti mlv_lite: %d / %d | realokaci mlv_lite v kroku %d | RSV1 paka %d, JPEG Canonu (this+0x58) %d B, rezerva %d B, ok %d / chyb %d\n",
