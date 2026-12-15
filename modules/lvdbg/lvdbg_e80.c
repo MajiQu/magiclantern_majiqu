@@ -171,10 +171,12 @@ static void e80_write_q(uint32_t now)   /* 1 hotovy cyklus za tik: PV1 + PV1R do
     NotifyBox(2000, "Photo/video test: %d switches logged", (int)e80_npv);
 }
 static FILE *e80_f = 0;
+static int e80_wstop = 0;   /* vypinac behem vypisu ⇒ uz zadny zapis ani zavreni souboru (pravidlo 2; vypis VQ3 ~0,5 MB trva sekundy) */
 static int e80_put(int n)   /* e80_l (n znaku) do otevreneho souboru bloku ERR; vraci 0 (novy zacatek bufferu) */
 {
     if (n > (int)sizeof(e80_l) - 1) n = (int)sizeof(e80_l) - 1;
-    if (e80_f && n > 0) FIO_WriteFile(e80_f, e80_l, (size_t)n);
+    if (e80_off()) e80_wstop = 1;
+    if (e80_f && n > 0 && !e80_wstop) FIO_WriteFile(e80_f, e80_l, (size_t)n);
     return 0;
 }
 /* VQ1 (15.12.): pasivni otisk VramStage pro Err70 hJpegMemSuite (VramStage.c:891) [R ROM 5D3 1.2.3]:
@@ -191,7 +193,7 @@ static int e80_put(int n)   /* e80_l (n znaku) do otevreneho souboru bloku ERR; 
  * na vq_dmh a sync_caches; vq_dmh zaznamena tridy 0x9B (SsDevelop „[LVDV]“ + VramStage) a 0xAB (LvJob: PostNextStage (ID, Pos), „LiveView CreateJob
  * BufferOver“): tik ms (0x24E20), us citac C0242014, trida, uroven, ukazatel formatu (ROM), 4 argumenty — bez formatovani (muze bezet v preruseni), a VZDY
  * zavola puvodni cil (hacked_DebugMsg cte jen tridu a uroven). Pri detekci Err zaznam hned stoji a instrukce se vrati (kruh zmrazen pred vypisem); bez paky
- * vrati. Kruh VQ_TRN (2048) x 32 B malloc pri 1. zapnuti (pak zustava — hak v behu nesmi sahnout do uvolnene pameti). Po vypinaci vq_dmh jen predava, tik nic. */
+ * vrati. Kruh VQ_TRN (4096) x 32 B malloc pri 1. zapnuti (pak zustava — hak v behu nesmi sahnout do uvolnene pameti). Po vypinaci vq_dmh jen predava, tik nic. */
 static uint32_t vq_ok = 0, vq_st = 0xFu;
 volatile uint32_t __attribute__((used)) lvdbg_vq[5] = { 0, 0, 0, 0, 0 };   /* lvtest (souhrn kroku): [0] zaznamu DM (VQ3), [1] posledni stav automatu, [2] udalosti V, [3] instrukce na &DryosDebugMsg (readback), [4] zmen haku */
 volatile uint32_t __attribute__((used)) lvdbg_vq_dm = 0;   /* paka VQ3 (runtime, vychozi 0): 1 = zaznamnik Canon DebugMsg tridy 0x9B + 0xAB (hak na &DryosDebugMsg) */
@@ -207,7 +209,7 @@ static void vq_ev(uint32_t now, uint32_t why, uint32_t st, uint32_t t)
     x->kv = ((uint32_t)EK_VQ << 24) | (why << 20) | ((vq_pool() & 7u) << 16) | ((c > 15u ? 15u : c) << 12) | ((st & 0xFu) << 8);
     e80_rn++; lvdbg_vq[2]++;
 }
-#define VQ_TRN 2048u   /* zaznamu v kruhu, mocnina 2 (maska — v haku zadne deleni); 64 kB malloc */
+#define VQ_TRN 4096u   /* zaznamu v kruhu, mocnina 2 (maska — v haku zadne deleni); 128 kB malloc. LV 3x3 ~1100–1250 zprav / s [M FX1049] ⇒ ~3,4 s pred Err */
 static uint32_t *vq_tr = 0;
 static volatile uint32_t vq_tri = 0, vq_tron = 0;   /* zaznamu celkem (index), zaznam bezi */
 static uint32_t vq_dmins = 0, vq_dmnew = 0, vq_dmn = 0, vq_dmfail = 0, vq_dmfz = 0, vq_dmft = 0;   /* puvodni / aktualni instrukce, zmen, selhani, index a t zmrazeni */
@@ -265,7 +267,7 @@ static void vq_dmdump(uint32_t now)   /* VQ3: zaznamy do okamziku zmrazeni, od n
                      (int)tot, (int)vq_dmfz, (int)nn, e80_rel(vq_dmft, now), (int)e80_rd(0x24E20u), (int)(uint32_t)get_ms_clock());   /* 13 konverzi = 13 argumentu */
     b = e80_put(b);
     if (!vq_tr || !nn) return;
-    for (uint32_t j = 0; j < nn; j++) {
+    for (uint32_t j = 0; j < nn && !e80_wstop; j++) {
         if (b > (int)sizeof(e80_l) - 170) b = e80_put(b);
         const uint32_t *e = vq_tr + ((end - nn + j) & (VQ_TRN - 1u)) * 8u, f = e[3];
         char tb[64]; uint32_t L = 0;
@@ -358,7 +360,8 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
         b = e80_put(b);
     }
     vq_dmdump(now);   /* VQ3 */
-    FIO_CloseFile(e80_f); e80_f = 0;
+    if (!e80_wstop) FIO_CloseFile(e80_f);
+    e80_f = 0;
 }
 
 /* MK1 (15.12.): realokace / uvolneni pameti mlv_lite do kruhu s casem udalosti (mlvl_e80) a stavem pri zjisteni.
