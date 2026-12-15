@@ -4541,7 +4541,7 @@ static void t0_tick(uint32_t now)
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
     if (st == ST_OFF || st == ST_DONE) { bl2_on = 0; return; }
     bl2_tick(now);   /* PR1: vzorek BL2, kdyz vsync stoji (LV stoji / pauza) */
-    if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
+    if (st != ST_ARM && st != ST_MENU && st != ST_MASH && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }   /* MS1 menu otevira samo a zavira opravou [M FX1042 krok 30] */
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
         if (lv || st == ST_ARM) nolv = 0;
         else if (!nolv) nolv = now | 1u;
@@ -4877,7 +4877,7 @@ static void t0_tick(uint32_t now)
         ag_clips++; ag_part += part; ag_dup += chk_dup + chk_cpart; ag_pskip += psk; if (cerr > 0) ag_cerr++; if (!chk_err && chk_n >= 5u && (few || gaps)) ag_miss++;
         t0_log("   KONTROLA+ %s: snimku mlv_lite %d, opakovanych %d, castecne %d (kandidatu vzorku %d), neuplnych (lvfix 1x1) %s%d, nahled za REC vynechal %d | dt sousednich %d..%d us (%d paru)\n", chk_clip.name, (int)mf, (int)chk_dup, (int)chk_cpart, (int)chk_cand, c11 ? "" : "N/A 1x3/3x3 ", (int)part, (int)psk, (int)chk_dtmin, (int)chk_dtmax, (int)chk_dtn);
         t0_log("   KONTROLA soubor A (CF .MLV): precteno %d MiB, bloku NULL %d, posledni blok %s%s\n", (int)(chk_off >> 20), (int)chk_nnull, chk_last[0] ? chk_last : "-",
-               chk_off > 0xFFFFFFFFull ? " | soubor > 4 GiB (jeden soubor)" : (chk_nnull && !strcmp(chk_last, "NULL")) ? " | konci NULL = deleni 4 GiB, pokracovani v dalsim chunku (.M01 na CF)" : "");   /* FX643 */
+               chk_off > 0xFFFFFFFFull ? " | soubor > 4 GiB (jeden soubor)" : (chk_nnull && !strcmp(chk_last, "NULL") && chk_off >= 0xF0000000ull) ? " | konci NULL = deleni 4 GiB, pokracovani v dalsim chunku (.M01 na CF)" : "");   /* FX643 */
         for (uint32_t q = 0; q < chk_cand && q < 2u; q++)   /* T2v22: kazdy kandidat s vysledkem 8 oken */
             t0_log("   KANDIDAT snimek %d (dt %d us k predchozimu): okna 8x64 B shodnych %d, neplochych %d ⇒ %s%s | cela data: Debug > LV autotest > Clip scan (CF)\n", (int)chk_dfn[q], (int)chk_ddt[q], (int)chk_dw8[q], (int)chk_dinf[q],
                    chk_dw8[q] < 0 ? "CHYBA CTENI (nehodnoceno)" : chk_dinf[q] >= 2 ? (chk_dw8[q] == 8 ? "OPAKOVANY" : "CASTECNE OPAKOVANY") : "vyvracen (jen plocha mista)", (q == 1u && chk_cand > 2u) ? " + dalsi" : "");

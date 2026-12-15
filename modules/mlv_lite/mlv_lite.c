@@ -459,6 +459,7 @@ volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* passive ex
  * [4..9] clip n/sum/min/max/over 41.7 ms/sum kB, [10] menu measurement skipped (lvfix a1 preview running = RD on read conn 1, same resource as TTL), [11] frames in clip,
  * [12] buffer_full at the end, [13] last size B, [14] compression errors during REC. Reset in PREPARING (except menu). */
 volatile uint32_t mlvl_tc[16] = { 0 };
+static volatile int cerr_stop = 0;   /* REC stopped after 3 compression errors in a row (message at the stop) */
 /* lvfix telemetry (without memory a REC gets no slots = empty clip + mlv_snd "fatal: no buffers"): [0] realloc_buffers, [1] of which out of memory,
  * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without memory,
  * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
@@ -1013,7 +1014,9 @@ void update_resolution_params()
         /* assume the compressed output will not exceed uncompressed frame size */
         /* max frame size for the lossless routine also has unusual alignment requirements */
 /* is this working with reduced gain presets in crop_rec.c for 100d and eosm? Let´s try it out */
-        if ((max_frame_size > 10*1024*1024) || (cam_eos_m || cam_100d))
+        /* 5D3: 85 % only above 16 MiB (5.8K). 3.3K 16:9 14-bit (10.5 MB) compresses over 85 % at ISO 12800: every frame
+         * overflowed its slot (error -3) and the clip held only empty frames [M FX1042] -- up to 16 MiB the slot is the full size. */
+        if ((max_frame_size > (cam_5d3_123 ? 16 : 10)*1024*1024) || (cam_eos_m || cam_100d))
         {
             /* at very high resolutions, restricting compressed frame size to 85%
              * (relative to uncompressed size) will help allocating more buffers */
@@ -3726,7 +3729,11 @@ static void compress_task()
                 /* lvfix: recoverable -- the frame shrinks to an empty header (shrink_slot below), REC goes on; counted in mlvl_tc[14].
                  * ASSERT(0) here would write ASSERTnn.LOG to the card during REC (FIO from the debug task) and show the console. */
                 printf("Compression error %d at frame %d\n", compressed_size, frame_count-1);
+                /* the frame is lost (empty header in the file); 3 in a row = frames do not fit the slot (-3: output overflow)
+                 * => stop REC with a message instead of recording a clip of empty frames. mlvl_tc[15] = errors in a row. */
+                if (++mlvl_tc[15] >= 3 && !buffer_full) { cerr_stop = 1; buffer_full = 1; }
             }
+            else if (compressed_size > 0) mlvl_tc[15] = 0;
 
             DeleteMemorySuite(outSuite);
 
@@ -4408,7 +4415,8 @@ void raw_video_rec_task(uint32_t thread)
         raw_recording_state = RAW_PREPARING;
         give_semaphore(settings_sem);
 
-        for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix: per-clip compression statistics */
+        for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;
+        cerr_stop = 0;   /* lvfix: per-clip compression statistics */
         for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* slot telemetry: per clip */
         for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
         mlvl_bst[2]++;   /* buffer telemetry (passive): clips since power-on */
@@ -4914,6 +4922,7 @@ abort_and_check_early_stop:
                            );
                 /* this is error beep, not audio sync beep */
                 beep_times(2);
+                if (cerr_stop) bmp_printf(FONT_MED, 30, 90, "Frames too large: lower Bit depth or ISO  ");
                 if(movie_restart){
                     should_restart_recording = 1;
                 }
