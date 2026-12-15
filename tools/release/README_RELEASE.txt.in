@@ -60,8 +60,9 @@ KNOWN LIMITATIONS
    at most about 1770 px wide; 720p presets look vertically stretched. Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
- - 3.3K 16:9 at 14 bit, ISO 12800 and above in dark, noisy scenes: a frame can be larger than the uncompressed frame
-   and does not fit its buffer; after 3 such frames recording stops with "Frames too large: lower Bit depth or ISO".
+ - 3.3K 16:9 at 14 bit, ISO 12800 and above in noisy scenes: lossless compression gains almost nothing, a frame can grow
+   to the size of an uncompressed one and no longer fits its buffer; after 3 such frames recording stops with
+   "Frames too large: lower Bit depth or ISO".
  - In-camera player: 5.8K clips at very high ISO (frames over about 23 MB) do not open; copy them to a computer.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
  - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes
