@@ -10444,10 +10444,13 @@ static void hm_key(unsigned int key)   /* from lvfix_keypress, only after the "S
     else { hm_kt = now ? now : 1u; hm_ks = 0; }     /* start (also opens the 6 s FIO guard window) */
     hm_sw0 = sw_n;
 }
+extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));   /* mlv_lite: REC key blocked outside plain LiveView ([2] = its time, ms | 1) */
 static void hm_step(uint32_t now)   /* end of the key guard window (hm_kt / hm_ks read by fio_ok); the HANG text and its log line are in the kit (hm_draw) */
 {
     DIAG_EV(LVFIX_EV_HM, now);
     if (RECORDING && hm_kt) hm_kt = 0;               /* start happened */
+    const uint32_t qt = &mlvl_qrec[0] ? mlvl_qrec[2] : 0u;
+    if (hm_kt && qt && qt - hm_kt + 100u < 600u) hm_kt = 0;   /* mlv_lite blocked this press (-100..+500 ms, either callback order): no start is coming */
     if (!RECORDING && hm_ks) hm_ks = 0;              /* stop happened */
 }
 /* Preview freeze monitor (D). In 1x3 LV could freeze on its own after a few good clips (mosaic + scattered halves); the REC

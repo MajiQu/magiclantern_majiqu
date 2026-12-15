@@ -5219,7 +5219,11 @@ static void t0_tick(uint32_t now)
             if (ms_np && now - ms_t < g) return;
             { const int kk = k >= 100u ? ms_mix[k - 100u][ms_np % 8u] : (int)k; module_send_keypress(kk); ms_ev((uint32_t)kk, s.on || s.req); }
             ms_np++; ms_t = ms_t0 = now; return; }
-        if (ms_c >> 24) { t0_log("   MS1 klavesa %d: %d stisku po %d ms, bez usazeni | REC %d\n", (int)k, (int)n, (int)g, RECORDING ? 1 : 0); ms_sum(); act_next(now); return; }
+        if (ms_c >> 24) { t0_log("   MS1 klavesa %d: %d stisku po %d ms, bez usazeni | REC %d\n", (int)k, (int)n, (int)g, RECORDING ? 1 : 0); ms_sum();
+            /* MS2 (FX1053 [M] Stress ISO krok 34): navazujici A_MASH hned, bez cekani na klidne LV — REC z 1. stisku bezi (start +0,8 s) a idle cekani
+             * („recording“) by „mix pri REC“ nikdy nespustilo (45 s, CHYBA); FX1043 prosel jen proto, ze 1. stisk spolkl zamek Saving */
+            act_i++; { const act_t *na = cur_act(); if (na && na->a == A_MASH) { act_run(now); return; } } act_i--;
+            act_next(now); return; }
         const char *why; const int rdy = t2_idle(&s, &why);
         if (!lv) { if (!ms_nolv) ms_nolv = now | 1u; } else ms_nolv = 0;
         if (rdy) { if (!ms_ok) ms_ok = now | 1u;
