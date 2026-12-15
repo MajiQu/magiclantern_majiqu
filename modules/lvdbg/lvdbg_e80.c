@@ -21,9 +21,6 @@
 #include <propvalues.h>
 #include <bmp.h>
 #include <mem.h>
-#include <arm-mcr.h>   /* VQ3: B_INSTR, cli / sei */
-#include <stdarg.h>
-#include <tasks.h>   /* VQ4: current_task, current_interrupt */
 
 #ifndef LVDBG_BUILD
 #define LVDBG_BUILD "dev"
@@ -173,7 +170,7 @@ static void e80_write_q(uint32_t now)   /* 1 hotovy cyklus za tik: PV1 + PV1R do
     NotifyBox(2000, "Photo/video test: %d switches logged", (int)e80_npv);
 }
 static FILE *e80_f = 0;
-static int e80_wstop = 0;   /* vypinac behem vypisu ⇒ uz zadny zapis ani zavreni souboru (pravidlo 2; vypis VQ3 ~0,5 MB trva sekundy) */
+static int e80_wstop = 0;   /* vypinac behem vypisu ⇒ uz zadny zapis ani zavreni souboru (pravidlo 2) */
 static int e80_put(int n)   /* e80_l (n znaku) do otevreneho souboru bloku ERR; vraci 0 (novy zacatek bufferu) */
 {
     if (n > (int)sizeof(e80_l) - 1) n = (int)sizeof(e80_l) - 1;
@@ -191,17 +188,9 @@ static int e80_put(int n)   /* e80_l (n znaku) do otevreneho souboru bloku ERR; 
  * Udalost V (kruh): kv bity 8-11 stav, 12-15 pocet ve fronte, 16-18 obsazenych jobu, 20-21 duvod (2 hrana stavu 0/4). Jen cteni, 10 Hz tik rl_task.
  * VQ2 (FX1048) ❌ [M]: store level 1 zapsan (readback 0x03030101, puvodni 3), zprav 0 — jadro ML na 5D3 (src/gui-common.c, CONFIG_LVAPP_HACK_DEBUGMSG)
  * prepsalo 1. instrukci DryosDebugMsg (RAM 0x5B90) skokem na hacked_DebugMsg, ktery Canon original NEVOLA ⇒ po startu ML se zadna Canon DebugMsg neulozi.
- * VQ3 (15.12. vecer): ZAZNAMNIK na haku. Paka lvdbg_vq_dm = 1 ⇒ tik (rl_task) overi instrukci na &DryosDebugMsg (ocekava B = hak jadra), presmeruje ji
- * na vq_dmh a sync_caches; vq_dmh zaznamena tridy 0x9B (SsDevelop „[LVDV]“ + VramStage) a 0xAB (LvJob: PostNextStage (ID, Pos), „LiveView CreateJob
- * BufferOver“): tik ms (0x24E20), us citac C0242014, trida, uroven, ukazatel formatu (ROM), 4 argumenty — bez formatovani (muze bezet v preruseni), a VZDY
- * zavola puvodni cil (hacked_DebugMsg cte jen tridu a uroven). Pri detekci Err zaznam hned stoji a instrukce se vrati (kruh zmrazen pred vypisem); bez paky
- * vrati. Kruh VQ_TRN (8192) x 32 B malloc pri 1. zapnuti (pak zustava — hak v behu nesmi sahnout do uvolnene pameti). Po vypinaci vq_dmh jen predava, tik nic.
- * VQ4 (FX1051): FX1050 [M] ukazal mechanismus — 2 zamrzy celeho systemu (tik 0x24E20 stoji, ani 60 Hz LCD) 551 / 434 ms, pak 1,6 s bez zalozeni jobu
- * a davka 39 CreateJob po ~2,7 ms (dohnani fronty) ⇒ BufferOver ⇒ assert. Paka 2 = VSECHNY tridy; zaznam navic nese ulohu (current_task) a cislo
- * preruseni (current_interrupt >> 2, 0 = uloha): 1. zprava z preruseni po zamrzu ma current_task = uloha, ktera system drzela. Za to 3 argumenty misto 4. */
+ * VQ3 / VQ4 (zaznamnik Canon DebugMsg na haku &DryosDebugMsg, paka lvdbg_vq_dm) odlozen po vyreseni Err70 (navrat: git show fx1053:modules/lvdbg/lvdbg_e80.c). */
 static uint32_t vq_ok = 0, vq_st = 0xFu;
-volatile uint32_t __attribute__((used)) lvdbg_vq[5] = { 0, 0, 0, 0, 0 };   /* lvtest (souhrn kroku): [0] zaznamu DM (VQ3), [1] posledni stav automatu, [2] udalosti V, [3] instrukce na &DryosDebugMsg (readback), [4] zmen haku */
-volatile uint32_t __attribute__((used)) lvdbg_vq_dm = 0;   /* paka VQ3 / VQ4 (runtime, vychozi 0): 1 = zaznamnik Canon DebugMsg tridy 0x9B + 0xAB, 2 = vsechny tridy (hak na &DryosDebugMsg) */
+volatile uint32_t __attribute__((used)) lvdbg_vq[2] = { 0, 0 };   /* lvtest (souhrn kroku): [0] posledni stav automatu VramStage, [1] udalosti V */
 static uint32_t vq_this(void) { const uint32_t t = e80_rd(0x26430u); return (t > 0x1000u && t < 0x20000000u && !(t & 3u)) ? t : 0u; }
 static uint32_t vq_state(uint32_t t) { const uint32_t so = t ? e80_rd(t + 8u) : 0u; return e80_okd(so) ? e80_rd(so + 0x1Cu) : 0xFu; }
 static uint32_t vq_q(uint32_t t, uint32_t i) { const uint32_t q = t ? e80_rd(t + 0x10u) : 0u; return e80_okd(q) ? e80_rd(q + 4u * i) : 0u; }
@@ -212,81 +201,14 @@ static void vq_ev(uint32_t now, uint32_t why, uint32_t st, uint32_t t)
     e80_ev_t *x = &e80_r[e80_rn % E80_RN];
     x->t = now | 1u;
     x->kv = ((uint32_t)EK_VQ << 24) | (why << 20) | ((vq_pool() & 7u) << 16) | ((c > 15u ? 15u : c) << 12) | ((st & 0xFu) << 8);
-    e80_rn++; lvdbg_vq[2]++;
-}
-#define VQ_TRN 8192u   /* zaznamu v kruhu, mocnina 2 (maska — v haku zadne deleni); 256 kB malloc. LV 3x3 9B + AB ~1100–1250 zprav / s [M FX1049]; vsechny tridy ? */
-static uint32_t *vq_tr = 0;
-static volatile uint32_t vq_tri = 0, vq_tron = 0;   /* zaznamu celkem (index), zaznam bezi */
-static uint32_t vq_dmins = 0, vq_dmnew = 0, vq_dmn = 0, vq_dmfail = 0, vq_dmfz = 0, vq_dmft = 0;   /* puvodni / aktualni instrukce, zmen, selhani, index a t zmrazeni */
-static void (*vq_dmorig)(int, int, const char *) = 0;
-static void vq_dmh(int cls, int lvl, const char *fmt, ...)   /* hak DryosDebugMsg: jen zapis 8 slov, zadne cekani ani formatovani */
-{
-    if (vq_tron && (lvdbg_vq_dm >= 2u || cls == 0x9B || cls == 0xAB) && !e80_off()) {
-        va_list ap; va_start(ap, fmt);
-        const uint32_t a1 = va_arg(ap, uint32_t), a2 = va_arg(ap, uint32_t), a3 = va_arg(ap, uint32_t);
-        va_end(ap);
-        const int o = cli(); const uint32_t i = vq_tri++; sei(o);
-        uint32_t *e = vq_tr + (i & (VQ_TRN - 1u)) * 8u;
-        e[0] = e80_rd(0x24E20u); e[1] = (e80_rd(0xC0242014u) & 0xFFFFFu) | (((current_interrupt >> 2) & 0xFFFu) << 20);
-        e[2] = ((uint32_t)cls << 8) | ((uint32_t)lvl & 0xFFu); e[3] = (uint32_t)fmt;
-        e[4] = a1; e[5] = a2; e[6] = a3; e[7] = (uint32_t)current_task;
-    }
-    vq_dmorig(cls, lvl, fmt);
-}
-static int vq_dmhook(int on)   /* rl_task: presmerovat / vratit 1. instrukci DryosDebugMsg; 1 = provedeno */
-{
-    volatile uint32_t *d = (volatile uint32_t *)(uint32_t)&DryosDebugMsg;
-    if (on) {
-        const uint32_t ins = *d;
-        if ((ins & 0xFF000000u) != 0xEA000000u) return 0;   /* ocekavam B na hak jadra */
-        const uint32_t tgt = (uint32_t)d + 8u + (uint32_t)(((int32_t)(ins << 8)) >> 6);
-        const int32_t off = (int32_t)((uint32_t)&vq_dmh - (uint32_t)d - 8u);
-        if (tgt == (uint32_t)&vq_dmh || tgt < 0x1000u || tgt >= 0x20000000u || off >= 0x2000000 || off < -0x2000000) return 0;
-        if (!vq_tr) vq_tr = malloc(VQ_TRN * 32u);
-        if (!vq_tr) return 0;
-        vq_dmins = ins; vq_dmorig = (void (*)(int, int, const char *))tgt; vq_tron = 1;
-        *d = B_INSTR((uint32_t)d, &vq_dmh); sync_caches();
-    } else {
-        vq_tron = 0;
-        if (vq_dmins && *d != vq_dmins) { *d = vq_dmins; sync_caches(); }
-    }
-    vq_dmnew = *d; vq_dmn++;
-    lvdbg_vq[3] = vq_dmnew; lvdbg_vq[4] = vq_dmn;
-    return 1;
+    e80_rn++; lvdbg_vq[1]++;
 }
 static void vq_tick(uint32_t now)
 {
-    if (vq_tron && e80_et0) { vq_dmfz = vq_tri; vq_dmft = now | 1u; vq_dmhook(0); }   /* Err: hned stop + instrukce zpet (zmrazit kruh pred vypisem); znovu uz ne */
-    else if (!vq_tron && lvdbg_vq_dm && !vq_dmft && !vq_dmfail) { if (!vq_dmhook(1)) vq_dmfail++; }
-    else if (vq_tron && !lvdbg_vq_dm) vq_dmhook(0);
-    lvdbg_vq[0] = vq_tri;
     const uint32_t t = vq_this(), st = vq_state(t);
     if (!vq_ok) { vq_ok = 1; vq_st = st; return; }
     if (st != vq_st && (st == 0u || st == 4u || st > 4u || vq_st == 0u || vq_st == 4u)) vq_ev(now, 2u, st, t);
-    vq_st = st; lvdbg_vq[1] = st;
-}
-static void vq_dmdump(uint32_t now)   /* VQ4: zaznamy do okamziku zmrazeni, od nejstarsiho („D tik us preruseni uloha jmeno trida|uroven fmt a1 a2 a3 | text formatu“) */
-{
-    const uint32_t tot = vq_tri, end = vq_dmfz ? vq_dmfz : tot, nn = end < VQ_TRN ? end : VQ_TRN;
-    int b = snprintf(e80_l, sizeof(e80_l), "E80 VQ4 DM hak paka %d bezi %d zmen %d selhani %d | instrukce puv %x ted %x cil %x | zaznamu %d (zmrazeno %d, vypis %d) @%d | tik ms %d get_ms %d\n",
-                     (int)lvdbg_vq_dm, (int)vq_tron, (int)vq_dmn, (int)vq_dmfail, (unsigned)vq_dmins, (unsigned)e80_rd((uint32_t)&DryosDebugMsg), (unsigned)(uint32_t)vq_dmorig,
-                     (int)tot, (int)vq_dmfz, (int)nn, e80_rel(vq_dmft, now), (int)e80_rd(0x24E20u), (int)(uint32_t)get_ms_clock());   /* 13 konverzi = 13 argumentu */
-    b = e80_put(b);
-    if (!vq_tr || !nn) return;
-    for (uint32_t j = 0; j < nn && !e80_wstop; j++) {
-        if (b > (int)sizeof(e80_l) - 200) b = e80_put(b);
-        const uint32_t *e = vq_tr + ((end - nn + j) & (VQ_TRN - 1u)) * 8u, f = e[3], tk = e[7];
-        char tb[64], tn[16]; uint32_t L = 0, M = 0;
-        if (f >= 0xFF000000u) for (; L < 63u && ((const char *)f)[L]; L++) { const char c = ((const char *)f)[L]; tb[L] = (c < 32 || c > 126) ? ' ' : c; }
-        tb[L] = 0;
-        const uint32_t np = e80_okd(tk) && tk < 0x20000000u ? e80_rd(tk + 0x24u) : 0u;   /* struct task: name +0x24 */
-        if (np >= 0xFF000000u || (np >= 0x1000u && np < 0x20000000u)) for (; M < 15u && ((const char *)np)[M]; M++) { const char c = ((const char *)np)[M]; tn[M] = (c <= 32 || c > 126) ? '_' : c; }
-        if (!M) tn[M++] = '?';
-        tn[M] = 0;
-        b += snprintf(e80_l + b, sizeof(e80_l) - b, "D %d %d %d %x %s %x %x %x %x %x | %s\n", (int)e[0], (int)(e[1] & 0xFFFFFu), (int)(e[1] >> 20), (unsigned)tk, tn,
-                      (unsigned)e[2], (unsigned)f, (unsigned)e[4], (unsigned)e[5], (unsigned)e[6], tb);   /* 11 konverzi = 11 argumentu */
-    }
-    e80_put(b);
+    vq_st = st; lvdbg_vq[0] = st;
 }
 static void vq_dump(uint32_t now __attribute__((unused)))   /* 2 radky, kazdy zvlast pres e80_put (e80_l 640 B; radek <= ~360 znaku) */
 {
@@ -370,7 +292,6 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
         }
         b = e80_put(b);
     }
-    vq_dmdump(now);   /* VQ3 */
     if (!e80_wstop) FIO_CloseFile(e80_f);
     e80_f = 0;
 }

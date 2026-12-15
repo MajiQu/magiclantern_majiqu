@@ -464,26 +464,8 @@ static volatile int cerr_stop = 0;   /* REC stopped after 3 compression errors i
  * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without memory,
  * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
 volatile uint32_t mlvl_mem[11] = { 0 };
-/* Err 70 (5D3 1.2.3): the LV display path (Canon VramStage, object pointer at 0x26430) allocates a JPEG suite of this->0x58 bytes with
- * AllocateMemoryResource when it encodes the LV image as Canon leaves LV (ROM FF1854E4..F4); with the whole shoot memory taken by
- * realloc_buffers the suite is 0 and VramStage.c:891 asserts (hLvJob->hJpegMemSuite) [M FX1043, FX1044: Canon left LV 0.1 s before the
- * poll released our buffers]. realloc_buffers keeps that much free: it takes a reserve first and returns it after taking everything.
- * Fallback when the field is not plausible: 4 MiB + margin (a JPEG of the largest VRAM output, HDMI 1920x1080 YUV422 = 4 147 200 B, is smaller).
- * mlvl_rsv: [0] this->0x58 read at the last realloc (B), [1] reserve taken (B), [2] reserves taken, [3] reserve allocation failed.
- * mlvl_rsv_on: runtime switch (1 = reserve; 0 = previous behaviour, test only). */
-volatile uint32_t mlvl_rsv[4] = { 0 };
-volatile int mlvl_rsv_on = 1;
-/* test lever (lvtest MK2): 1 = hold no buffers while RAW is idle (the poll releases them; REC start takes them again). Default 0. */
-volatile int mlvl_idle_nohold = 0;
-static uint32_t canon_jpeg_reserve(void)
-{
-    if (!cam_5d3_123) return 0;
-    const uint32_t t = MEM(0x26430);
-    const uint32_t sz = (t > 0x1000u && t < 0x20000000u && !(t & 3u)) ? MEM(t + 0x58u) : 0u;
-    mlvl_rsv[0] = sz;
-    const uint32_t r = (sz >= 0x10000u && sz <= 0x2000000u) ? sz : 4u * 1024u * 1024u;
-    return (r + 0x10000u + 4095u) & ~4095u;   /* + 64 KiB */
-}
+/* Err 70 (5D3 1.2.3): the reserve for Canon's LV JPEG suite (mlvl_rsv) and the test lever mlvl_idle_nohold were removed: Err 70 came with the
+ * reserve as well, and its cause is REC reaching Canon outside plain LiveView (see raw_rec_keypress_cbr; restore: git show fx1053:modules/mlv_lite/mlv_lite.c). */
 /* ── ERR80 (02.12.2026): photo -> movie changes Canon's shooting type while mlv_lite takes all
  * shoot + SRM memory (realloc_buffers). The test lever mlvl_e80_gate (H1 hold the realloc until Canon settles, H2 free without UILOCK; default 0) was
  * archived on 05.12.2026 (Err80 is solved by the photo-mode fix, lvfix FX898; restore: git show archiv-pred-uklid-fx904:modules/mlv_lite/mlv_lite.c).
@@ -1956,16 +1938,8 @@ void realloc_buffers()
     /* allocate the entire memory, but only use large chunks */
     /* yes, this may be a bit wasteful, but at least it works */
     /* note: full memory allocation is very slow (1-2 seconds) */
-    struct memSuite * rsv = 0;
-    if (mlvl_rsv_on)
-    {
-        const uint32_t r = canon_jpeg_reserve();
-        mlvl_rsv[1] = r;
-        if (r) { rsv = shoot_malloc_suite(r); if (rsv) mlvl_rsv[2]++; else mlvl_rsv[3]++; }
-    }
     shoot_mem_suite = shoot_malloc_suite(0);
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
-    if (rsv) shoot_free_suite(rsv);   /* left free for Canon's LV JPEG */
     info_led_off();
     mlvl_mem[0]++; if (!shoot_mem_suite && !srm_mem_suite) mlvl_mem[1]++; mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
     srm1_rec(1);
@@ -2573,7 +2547,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 
     /* caveat: we may get out of LiveView before recording fully stops
      * don't free the resources if the raw video task is still active */
-    if ((!raw_video_active || mlvl_idle_nohold) && RAW_IS_IDLE)
+    if (!raw_video_active && RAW_IS_IDLE)
     {
         /* raw video turned off? free any resources we might have got */
         if (shoot_mem_suite || srm_mem_suite)
