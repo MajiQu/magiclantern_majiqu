@@ -1193,13 +1193,13 @@ static const tstep_t t2p_st[] = {
 #define MK3 { "MK1 3x3 1080p (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }
 #define MKX MS("mix 24x po 120 ms", 100, 24, 12)
 static const tstep_t t2p_mk[] = {   /* MK1 (FX1044 / FX1045 / FX1047 / FX1048 Err70 4/4); VQ3 (FX1049): + zaznamnik Canon DebugMsg (paka lvdbg_vq_dm jen v teto casti) */
-    { "MK1: 14 b + VQ3 DM zaznam", { { A_BITS, 0 }, { A_VQDM, 1 } } }, MK3, MKX, MKX, MKX, MKX, MKX, MKX, MKX, MKX,
+    { "MK1: 14 b + VQ4 DM vse", { { A_BITS, 0 }, { A_VQDM, 2 } } }, MK3, MKX, MKX, MKX, MKX, MKX, MKX, MKX, MKX,
     MS("MENU 7x po 150 ms", MODULE_KEY_MENU, 7, 15), MS("PLAY 5x po 200 ms", MODULE_KEY_PLAY, 5, 20), MS("Q 7x po 150 ms", MODULE_KEY_Q, 7, 15),
     MS("REC 6x po 250 ms", MODULE_KEY_LV, 6, 25), MS("INFO 10x po 100 ms", MODULE_KEY_INFO, 10, 10), MS("lupa 12x po 120 ms", MODULE_KEY_PRESS_ZOOMIN, 12, 12),
     MKX, MKX, MKX, MKX,
     { "MK1 1x3 5.7K 2.46 (Crop mood jako menu)", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG } } }, MKX, MKX, MKX,
     { "1x1 3.3K 16:9: MK1 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG } } }, MKX, MKX, MKX,
-    MK3, MKX, MKX, MKX, MKX, { "VQ3: DM zaznam vyp", { { A_VQDM, 0 } } }, T2_BACK };
+    MK3, MKX, MKX, MKX, MKX, { "VQ4: DM zaznam vyp", { { A_VQDM, 0 } } }, T2_BACK };
 /* MK2 (15.12.2026): rozhodnuti, zda Err70 (FX1044 / FX1045 deterministicky v kroku 15 „INFO 10x“ po 3x3 + 8 mixu + MENU / PLAY / Q / REC) zavisi na pameti
  * drzene mlv_lite: rameno A = paka mlvl_idle_nohold 1 (v klidu zadna pamet), cela sekvence; rameno B = paka 0 (vychozi), tataz sekvence. Rezerva RSV1 v obou.
  * Predikce H-A (pamet): A projde i s odchodem Canonu z LV (typ 0 >= 1), B Err70 v INFO. H-B (jina pricina): Err70 uz v A. T2P30.TXT, ~10 min. */
@@ -1400,7 +1400,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) },   /* K-H1x */
     { "ZBS0 zoom bounce sonda (rameno A: 100x 3x3 39 + 50x 1x3 24p + 20x Crop mood, ~12 min)", t2p_zb0, (int)COUNT(t2p_zb0) },   /* ZBS beh 0 */
     { "Stress ISO (ST1: ISO 100 - H2, 3.3K 16:9 / 1x3 RAM / 5.8K / 3x3 14 b, REC 120 s pres 4 GiB, REC + kontrola + prehrani; ~25 min)", t2p_st, (int)COUNT(t2p_st) },   /* ST1 (misto ZBS ABAB, archiv_kodu) */
-    { "Stress keys 3x3 (VQ3: sekvence MK1 + zaznam Canon DebugMsg SsDevelop / VramStage / LvJob v E80; ~15 min)", t2p_mk, (int)COUNT(t2p_mk) },   /* VQ3 = MK1 sekvence (FX1044 / FX1045 / FX1047 / FX1048); MK2 tabulka t2p_mk2 zustava */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
+    { "Stress keys 3x3 (VQ4: sekvence MK1 + zaznam VSECH Canon DebugMsg s ulohou / prerusenim v E80; ~15 min)", t2p_mk, (int)COUNT(t2p_mk) },   /* VQ3 = MK1 sekvence (FX1044 / FX1045 / FX1047 / FX1048); MK2 tabulka t2p_mk2 zustava */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "HDMI full (HDF: 5.8K / 5.7K 1.53 nahled z RAM ABAB + REC + PLAY, 1x3 7 pomeru, 3x3, 1x1 sady Full / Half; jen s HDMI)", t2p_hdf, (int)COUNT(t2p_hdf) },   /* HDF */
     { "HDMI 1x1 sirka (X5HF: 7 sad Full + 2 X0, REC ABAB X5HZ / X5HF; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* X5HF */
@@ -2245,7 +2245,7 @@ extern volatile uint32_t __attribute__((weak)) lvdbg_vq[5];   /* VQ1/VQ2 (lvdbg 
 extern volatile uint32_t __attribute__((weak)) lvdbg_vq_dm;
 static void ms_sum(void)
 {
-    t0_log("   VQ3 DM zaznamu %d (paka %d, instrukce %x, zmen %d) | stav VramStage %d | udalosti V %d\n", &lvdbg_vq[0] ? (int)lvdbg_vq[0] : -1, &lvdbg_vq_dm ? (int)lvdbg_vq_dm : -1,
+    t0_log("   VQ4 DM zaznamu %d (paka %d, instrukce %x, zmen %d) | stav VramStage %d | udalosti V %d\n", &lvdbg_vq[0] ? (int)lvdbg_vq[0] : -1, &lvdbg_vq_dm ? (int)lvdbg_vq_dm : -1,
            &lvdbg_vq[0] ? (unsigned)lvdbg_vq[3] : 0u, &lvdbg_vq[0] ? (int)lvdbg_vq[4] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[1] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[2] : -1);   /* 6 = 6 */
     t0_log("   MK1 odchod Canonu z LV (typ 0) %d (VRAM JPEG max %d B, vzorku se suite %d) | LV start / stop pri drzene pameti mlv_lite: %d / %d | realokaci mlv_lite v kroku %d | RSV1 paka %d, JPEG Canonu (this+0x58) %d B, rezerva %d B, ok %d / chyb %d\n",
            (int)ms_t0n, (int)ms_jmax, (int)ms_jsu, (int)ms_lvs, (int)ms_lvh, &mlvl_mem[0] ? (int)(mlvl_mem[0] - ms_m0) : -1, &mlvl_rsv_on ? mlvl_rsv_on : -1,
@@ -3865,10 +3865,10 @@ static void act_run(uint32_t now)
         if (g1 != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
-    if (a->a == A_VQDM) {   /* VQ3 (15.12.): paka lvdbg_vq_dm — 1 = zaznamnik Canon DebugMsg tridy 0x9B + 0xAB (lvdbg presmeruje hak na 10 Hz tiku; pri Err sam vrati) */
+    if (a->a == A_VQDM) {   /* VQ3 / VQ4 (15.12.): paka lvdbg_vq_dm — 1 = zaznamnik Canon DebugMsg tridy 0x9B + 0xAB, 2 = vsechny tridy + uloha (lvdbg presmeruje hak na 10 Hz tiku; pri Err sam vrati) */
         const int g0 = &lvdbg_vq_dm ? (int)lvdbg_vq_dm : -1;
         if (&lvdbg_vq_dm) lvdbg_vq_dm = (uint32_t)a->c;
-        t0_log("   VQ3 paka lvdbg_vq_dm %d -> %d (readback %d)\n", g0, (int)a->c, &lvdbg_vq_dm ? (int)lvdbg_vq_dm : -1);   /* 3 = 3 */
+        t0_log("   VQ4 paka lvdbg_vq_dm %d -> %d (readback %d)\n", g0, (int)a->c, &lvdbg_vq_dm ? (int)lvdbg_vq_dm : -1);   /* 3 = 3 */
         act_next(now); return; }
     if (a->a == A_NOHOLD) {   /* MK2 (15.12.): paka mlv_lite mlvl_idle_nohold — 1 = v klidu zadna pamet (poll uvolni), 0 = vychozi (drzi celou shoot) */
         extern volatile int __attribute__((weak)) mlvl_idle_nohold;
