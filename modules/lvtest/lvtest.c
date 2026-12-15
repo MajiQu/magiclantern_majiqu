@@ -2168,7 +2168,6 @@ static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobraz
 }
 static uint32_t rs_y0 = 0, rs_y1 = 0, rs_t = 0, rs_t1 = 0;   /* T2E2 (26.11., INFO): jas LCD po 250 ms mezi stiskem REC a RECORDING (All fx745 krok 260: REC bezi za 2270 ms, scena ztmavla mezitim) */
 extern volatile uint32_t __attribute__((weak)) lvdbg_rd[6];   /* RECF2 (FX816): raw detect mlv_lite pri startu REC (lvdbg, RAM) */
-extern volatile uint32_t __attribute__((weak)) lvdbg_lvp;   /* OW3 (LVP1): pocet oken STOP->START mimo REC k profilu (lvdbg) */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815): mlv_lite pamet ([0] realokaci [1] bez pameti [3] uvolneno po REC [5] obnova v klidu [6] REC bez bufferu [7] odmitnuto) */
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC ([0] startu, [1] OK, [2] pokusu, [3] ms; duvody = kit) */
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
@@ -3609,7 +3608,6 @@ static void act_run(uint32_t now)
         go(ST_MODE, now); return;
     }
     if (a->a == A_LVMEAS) {   /* T2: okno mereni LV ze sekundoveho zaznamu lvfix + 2 snimky LCD */
-        if (t2_run == T2P_PY && &lvdbg_lvp) lvdbg_lvp = 400u;   /* OW3 (LVP1): profil okna mimo REC ve vsech kolech (obe ramena LFP1 se stejnou cenou sondy) */
         if (!LF || !LSEC) { step_bad |= F_LVOFF; t0_log("   LV mereni: lvfix API %d chybi\n", LVFIX_API_VER); act_next(now); return; }
         {   int sec = (int)a->c;   /* T2v20 (FX549 [M]: A_LVMEAS 4 s ⇒ „0 s hodnoceno“ ⇒ n < 3 ⇒ 4 falesne CHYBY „LV neni / pauza“) */
             /* T2v24 (FX559 [M]: A_LVMEAS 6 s ⇒ „2 s hodnoceno“ ⇒ 24 falesnych CHYB; 8 s ⇒ 4 s) — hodnoti se sec − MEAS_GRACE − 1 (posledni neuplna) ⇒ min. MEAS_GRACE + 4 */
