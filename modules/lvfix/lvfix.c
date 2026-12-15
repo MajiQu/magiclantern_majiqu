@@ -4598,7 +4598,7 @@ static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outsid
     if (e3_route) m |= 1u << 8;
     if (hw_nat) m |= 1u << 9;
     if (video_mode_resolution != 0) m |= 1u << 10;
-    if (lvfix_hp1_on) m |= 1u << 11;
+    if (hp1_own) m |= 1u << 11;   /* HP1 owns te2 (Canon 720p HFR) - the state, not the product lever lvfix_hp1_on (always 1) */
     if (gui_menu_shown()) m |= 1u << 13;
     const uint32_t g = m ? 0u : (uint32_t)shamem_read(0xC0F06804u);
     if (!m && !IS13V(g)) m |= 1u << 14;
