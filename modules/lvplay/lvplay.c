@@ -3051,11 +3051,19 @@ static volatile uint32_t pe1_t = 0, pe1_n = 0;
  * + "PLAY = cancel"; PLAY cancels; after 12 s cancel and show the reason in live LV after uncovering (like pe1_cancel).
  * Uncovering = xs_stop safety net (picture predicate / 4 s). */
 static volatile int pw_cov = 0, pw_msg = 0; static volatile uint32_t pw_n = 0; static char pw_txt[64] = "";
-static const char *pe1_txt = PE1_TEXT;
+static const char * volatile pe1_txt = PE1_TEXT;
 static void pe1_cancel(uint32_t now)   /* cancel the request (nothing started yet) + message in LV */
 {
     pl_req = 0; pl_req_key = 0; pl_xm_checked = 0; pl_gal_start = 0; pe1_t = now | 1u; pe1_n++; pe1_txt = PE1_TEXT;
     PW(4, (int)pe1_n);
+}
+/* Product notice for the other modules (weak symbol kib_notice): the same yellow centred line as "No clips on the card", 3 s in live LV.
+ * 0 = cannot be shown now (player, cover, ML menu, no LV) - the caller falls back to NotifyBox. Flags only, so it can be called from key hooks. */
+int kib_notice(const char *txt)
+{
+    if (!txt || pl_on || xs_on || gui_menu_shown() || !lv) return 0;
+    pe1_txt = txt; pe1_t = (uint32_t)get_ms_clock() | 1u;
+    return 1;
 }
 static void pl_step(uint32_t now)
 {
@@ -3438,7 +3446,7 @@ static void pl_draw(uint32_t now)
     if (pw_msg && !xs_on && !pl_on && lv && !gui_menu_shown()) { pw_msg = 0; pe1_t = now | 1u; pe1_txt = pw_txt; }   /* show the reason of a cancelled wait only in live LV */
     if (pe1_t) {   /* message (empty card / cancel reason) in live LV for 3 s, then clear the area */
         const int busy = pl_on || xs_on || gui_menu_shown() || !lv;
-        if (busy || now - pe1_t > 3000u) { if (!busy) bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 36, 720, 44); pe1_t = 0; }
+        if (busy || now - pe1_t > 3000u) { if (!busy) { if (gui_state != GUISTATE_IDLE) redraw(); else bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 36, 720, 44); } pe1_t = 0; }   /* over a Canon dialog (Q menu) let Canon redraw it */
         else { const int f = FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK); bmp_printf(f, 360 - bmp_string_width(f, pe1_txt) / 2, 40, "%s", pe1_txt); return; }
     }
     if (!pl_on || gui_menu_shown() || !lv) return;

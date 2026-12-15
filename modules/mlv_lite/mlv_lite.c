@@ -495,6 +495,8 @@ volatile uint32_t mlvl_e80[18] = { 0 };
 /* REC key blocked outside plain LiveView (raw_rec_keypress_cbr): [0] count, [1] state of the last one (bits 0-3 gui_state, 4 display on,
  * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory), [2] its time (ms | 1). Passive, read by lvtest / lvdbg. */
 volatile uint32_t mlvl_qrec[3] = { 0 };
+extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
+static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
 static volatile uint32_t e80_lvt = 0, e80_stt = 0;   /* t of the movie LV edge / last shooting type change (poll, passive) */
 /* Passive recon of SRM blocks: 5.8K REC is long only with 78 MB of SRM
  * (2 blocks => 5th slot), otherwise 39 MB; after og1_tick ("SRM 3 -> 2") a block can get lost between reallocs. Ring of 6 events x 6 words: [0] count,
@@ -3851,7 +3853,7 @@ void process_frame(int next_fullsize_buffer_pos)
     if (edmac_active)
     {
         /* EDMAC too slow */
-        NotifyBox(2000, "EDMAC timeout.");
+        prod_note(2000, "EDMAC timeout.");
         buffer_full = 1;
         return;
     }
@@ -4523,7 +4525,7 @@ void raw_video_rec_task(uint32_t thread)
         }
         if (!rd_ok)
         {
-            NotifyBox(5000, "Raw detect error");
+            prod_note(5000, "Raw detect error");
             goto cleanup;
         }
 
@@ -4545,7 +4547,7 @@ void raw_video_rec_task(uint32_t thread)
         if (!buf_ok)
         {
             mlvl_mem[7]++;
-            NotifyBox(5000, "Not enough memory for recording");
+            prod_note(5000, "Not enough memory for recording");
             goto cleanup;
         }
 
@@ -4554,7 +4556,7 @@ void raw_video_rec_task(uint32_t thread)
             char * name = get_next_raw_movie_file_name();
             if (!name)   /* never overwrite an existing clip; raw_movie_filename keeps the previous clip */
             {
-                NotifyBox(5000, "No free clip name in this hour");
+                prod_note(5000, "No free clip name in this hour");
                 goto cleanup;
             }
             raw_movie_filename = name;
@@ -4563,7 +4565,7 @@ void raw_video_rec_task(uint32_t thread)
         f = FIO_CreateFile(raw_movie_filename);
         if (!f)
         {
-            NotifyBox(5000, "File create error");
+            prod_note(5000, "File create error");
             goto cleanup;
         }
 
@@ -4579,7 +4581,7 @@ void raw_video_rec_task(uint32_t thread)
         written_total[thread] = written_chunk[thread] = write_mlv_chunk_headers(f, mlv_chunk, thread);
         if (!written_chunk[thread])
         {
-            NotifyBox(5000, "Card Full");
+            prod_note(5000, "Card Full");
             goto cleanup;
         }
 
@@ -4651,7 +4653,7 @@ void raw_video_rec_task(uint32_t thread)
             mlvl_sdw[3]++;   /* lvfix: SD writer telemetry */
             sd_ready = -1;
             printf("SD chunk create error: %s\n", chunk_filename[thread]);
-            if (!req) NotifyBox(5000, "File create error");
+            if (!req) prod_note(5000, "File create error");
             goto cleanup;
         }
 
@@ -4699,7 +4701,7 @@ void raw_video_rec_task(uint32_t thread)
             {
                 /* emergency stop - free all resources ASAP to prevent crash */
                 /* the video will be incomplete */
-                NotifyBox(5000, "Emergency Stop");
+                prod_note(5000, "Emergency Stop");
                 raw_recording_state = RAW_FINISHING;
                 wait_lv_frames(2);
                 if (card_spanning) take_semaphore(queue_sem, 0);
@@ -5076,7 +5078,7 @@ abort_and_check_early_stop:
             if (indicator_display == INDICATOR_RAW_BUFFER) show_buffer_status();
             if (!write_frames(&f, slots[slot_index].ptr, slots[slot_index].size, slots[slot_index].is_meta ? 0 : 1, thread))
             {
-                NotifyBox(5000, (thread == 0) ? "Card Full" : "SD Card Full");
+                prod_note(5000, (thread == 0) ? "Card Full" : "SD Card Full");
                 beep();
                 break;
             }
@@ -5538,7 +5540,7 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
             mlvl_qrec[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u) | (LV_PAUSED ? 0x20u : 0u)
                          | (gui_menu_shown() ? 0x40u : 0u) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u);
             mlvl_qrec[2] = (uint32_t)get_ms_clock() | 1u;
-            NotifyBox(2000, "Close the menu to record RAW");
+            prod_note(2000, "Close the menu to record RAW");
             return 0;
         }
         return 1;

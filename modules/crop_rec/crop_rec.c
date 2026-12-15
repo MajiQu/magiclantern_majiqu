@@ -674,6 +674,8 @@ static inline uint32_t ad0_tgt(void)   /* 37AD0 target, 0 = native */
     if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw_ina) { const czw_t *c = czw_cur(); if (c) return (0x563u << 16) | c->ina; }   /* czw_cur: variants 1-3 only (3.5K = 0) */
     return 0;
 }
+extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
+static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
 static void ad0_apply(uint32_t *buf)   /* engio_write_hook, once per Canon list */
 {
     const uint32_t t = ad0_tgt();
@@ -884,7 +886,7 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         /* check if masc selected isoauto in canon menu ;) */
         if (lens_info.raw_iso == 0x0)
         {
-            NotifyBox(3000, "Turn off autoiso if using iso climb");
+            prod_note(3000, "Turn off autoiso if using iso climb");
         }
         
         isopatch = 1;
@@ -5335,7 +5337,7 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
             if (key == MODULE_KEY_PRESS_UP) isoclimb = 0x2;
             if (key == MODULE_KEY_PRESS_DOWN)
             {
-                NotifyBox(1000, "iso 100 reached!");
+                prod_note(1000, "iso 100 reached!");
                 return 0;
             }
         }
@@ -5368,7 +5370,7 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
         {
             if (key == MODULE_KEY_PRESS_UP)
             {
-                NotifyBox(1000, "iso 6400 reached!");
+                prod_note(1000, "iso 6400 reached!");
                 return 0;
             }
             if (key == MODULE_KEY_PRESS_DOWN) isoclimb = 0x6;
@@ -6254,7 +6256,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (cm_legacy && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())   /* belongs to the old Bitdepth menu (Crop mood OFF = native, bit depth 0 without resetting the user's choice) */
     {
         bitdepth_cfg = 0; cm_sync();
-        NotifyBox(3000, "Movie tab bitdepth reset when crop rec OFF");
+        prod_note(3000, "Movie tab bitdepth reset when crop rec OFF");
     }
     
     
@@ -6313,7 +6315,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (once1 && (zoomaid == 0x1 || zoomaid == 0x2) && !is_movie_mode())
     {
         once1 = 0;
-        NotifyBox(4000, "Crop mode x10 halfshutter focus aid active");
+        prod_note(4000, "Crop mode x10 halfshutter focus aid active");
     }
     /* reset this notification once back in movie mode */
     if (is_movie_mode())

@@ -10349,6 +10349,8 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
  * hide = flash). The limit is a safeguard, never permanent. Released by REC_READY below (state based, not a fixed minimum;
  * measured cover 1x3 2.0 s, 3x3 3.6 s, 1x1 2.3-3.1 s instead of 5.9 s). */
 #define RR_TEXT "Saving..."   /* TODO: replace with an icon */
+extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
+static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
 /* REC_READY is derived from state, not from a fixed time. A fixed 6 s wait was empirical; everything that must finish after
  * a clip now has its own signal:
  *   MLV  mlv_lite finished the clip end = cbr STOPPED for the last PREPARING (slot flush, SD writer, free_buffers, bits, UI,
@@ -10564,15 +10566,15 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);
                                      * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* Canon focus box hidden under our overlay (see lvfix_hs_blk) */
-    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { lvfix_rrs[RRS_NEAT]++; NotifyBox(1200, RR_TEXT); return 0; }   /* "Saving" lock; counter (lvtest) */
+    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { lvfix_rrs[RRS_NEAT]++; prod_note(1200, RR_TEXT); return 0; }   /* "Saving" lock; counter (lvtest) */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* stopping a clip is never blocked (1x1 and elsewhere) */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* 10x + magnifier key => straight to the whole frame */
         zc_req(3u); return 0;   /* flags only (no blocking in the key hook); under the black cover crop_rec does 10x -> 5x in its polling (ZC1) */
     }
-    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; NotifyBox(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* 5x/10x */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; prod_note(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* 5x/10x */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* 1x1; test REC only with Fast/Half + 3.5K Centre, CF only */
         const char *no = r0_rec_no();
-        if (no) { a1a_nrec++; r0_nno++; NotifyBox(3000, "%s", no); return 0; }
+        if (no) { a1a_nrec++; r0_nno++; prod_note(3000, no); return 0; }
         r0_nok++; hm_key(key); return 1;   /* mlv_lite starts the clip; a1 goes down in PREPARING (r0_rec_cbr) */
     }
     if (og2_on && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }   /* the STOP hook finishes the frame (flags only, no blocking in the key hook) */
