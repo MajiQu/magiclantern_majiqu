@@ -1158,7 +1158,7 @@ static const uint8_t ms_mix[2][8] = {
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_LV, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_MENU, MODULE_KEY_LV, MODULE_KEY_PLAY },
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
-static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0;   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
+static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* + ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
 #define ST_RP(NM, S) { NM ": REC " #S " s + kontrola + prehrani", { { A_REC, S }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } }
 #define ST_ISO(NM, R, S) { NM ": ISO raw " #R " + REC " #S " s + kontrola + prehrani", { { A_HUF, HUF_ISO(R) }, { A_REC, S }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } }
@@ -2228,10 +2228,13 @@ static void ms_ev(uint32_t k, int pl)
              | (is_play_mode() ? 0x8000u : 0u) | (gui_menu_shown() ? 0x10000u : 0u) | (((uint32_t)shooting_type & 0xFu) << 17) | (pl ? 0x200000u : 0u)
              | (ms_memh() ? 0x400000u : 0u));
 }
+extern volatile uint32_t __attribute__((weak)) mlvl_rsv[4];   /* RSV1: rezerva JPEG Canonu v mlv_lite ([0] precteno this+0x58, [1] rezerva B, [2] ok, [3] selhala) */
+extern volatile int __attribute__((weak)) mlvl_rsv_on;
 static void ms_sum(void)
 {
-    t0_log("   MK1 LV start / stop pri drzene pameti mlv_lite: %d / %d | realokaci mlv_lite v kroku %d\n", (int)ms_lvs, (int)ms_lvh,
-           &mlvl_mem[0] ? (int)(mlvl_mem[0] - ms_m0) : -1);
+    t0_log("   MK1 odchod Canonu z LV (typ 0) %d | LV start / stop pri drzene pameti mlv_lite: %d / %d | realokaci mlv_lite v kroku %d | RSV1 paka %d, JPEG Canonu (this+0x58) %d B, rezerva %d B, ok %d / chyb %d\n",
+           (int)ms_t0n, (int)ms_lvs, (int)ms_lvh, &mlvl_mem[0] ? (int)(mlvl_mem[0] - ms_m0) : -1, &mlvl_rsv_on ? mlvl_rsv_on : -1,
+           &mlvl_rsv[0] ? (int)mlvl_rsv[0] : -1, &mlvl_rsv[0] ? (int)mlvl_rsv[1] : -1, &mlvl_rsv[0] ? (int)mlvl_rsv[2] : -1, &mlvl_rsv[0] ? (int)mlvl_rsv[3] : -1);   /* 9 konverzi = 9 argumentu */
 }
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC ([0] startu, [1] OK, [2] pokusu, [3] ms; duvody = kit) */
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
@@ -3739,7 +3742,7 @@ static void act_run(uint32_t now)
         const uint32_t k = (uint32_t)a->c & 0xFFu;
         if (sd_abort && (k == MODULE_KEY_LV || k == 100u)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
         ms_c = (uint32_t)a->c; ms_np = ms_ok = ms_fix = ms_recn = ms_nolv = 0; ms_rec0 = RECORDING; ms_t = ms_t0 = now;
-        ms_lvs = ms_lvh = 0; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
+        ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
         kw_key = a->a == A_KEY ? (int)(a->c & 0xFF) : 0; kw_ms = (a->a == A_KEY ? (((uint32_t)a->c >> 8) & 0xFFu) : (uint32_t)a->c) * 1000u; kw_ph = 0; kw_t = now;
         kw_n = a->a == A_KEY ? (int)(((uint32_t)a->c >> 16) & 0xFFu) : 0; if (kw_key && kw_n < 1) kw_n = 1; kw_np = 0; kw_ds0 = lv_dispsize;
@@ -5208,6 +5211,7 @@ static void t0_tick(uint32_t now)
         const uint32_t k = ms_c & 0xFFu, n = (ms_c >> 8) & 0xFFu, g = ((ms_c >> 16) & 0xFFu) * 10u;
         if (RECORDING != ms_rec0) { if (RECORDING) ms_recn++; ms_rec0 = RECORDING; }
         { const uint32_t l = lv ? 1u : 0u; if (l != ms_lv0) { if (ms_memh()) { if (l) ms_lvs++; else ms_lvh++; } ms_lv0 = l; } }
+        if (shooting_type != ms_st0) { if (!shooting_type) ms_t0n++; ms_st0 = shooting_type; }
         if (ms_np < n) {
             if (ms_np && now - ms_t < g) return;
             { const int kk = k >= 100u ? ms_mix[k - 100u][ms_np % 8u] : (int)k; module_send_keypress(kk); ms_ev((uint32_t)kk, s.on || s.req); }
