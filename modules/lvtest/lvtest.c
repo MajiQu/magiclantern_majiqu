@@ -1146,7 +1146,8 @@ static const tstep_t t2p_zb0[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1, T2_ZB1(1, 0, "A"),
 /* ST1 (15.12.2026): zatez nastavenim usera — ISO 100 az H2 v rezimech s nejvetsimi snimky (velikost snimku LJ92 roste se sumem a detailem):
  * 1x1 3.3K 16:9 14 b (zdroje prehravace, FX1040 ISO 12800 = 7,8 MB), 1x3 5.7K 2.46 14 b z RAM (cas komprese => deadline RD / sev), 5.8K 3:2 14 b
  * (zdroj 23 MiB), 3x3 1080p 14 b; dlouhy REC 120 s pres 4 GiB na CF (.M01); H1 / H2 na konec (vetsi nez 85 % nekomprimovaneho = mlv_lite zastavi REC
- * => CHYBA REC by vypnula dalsi REC). Kazdy krok REC + KONTROLA + prehrani noveho klipu. ISO usera se vraci na konci (HUF_ISO(0)). */
+ * => CHYBA REC by vypnula dalsi REC). Kazdy krok REC + KONTROLA + prehrani noveho klipu. ISO usera se vraci na konci (HUF_ISO(0)).
+ * Rezimy jako z menu Crop mood (A_CMS + W_CFG): prepnuti A_MODE (jako prehravac) prehravac po konci vrati na rezim z menu [M FX1041: 3.3K => 1x3]. */
 /* MS1 (15.12.2026): zbesile klikani - A_MASH c = MW(klavesa modulu, stisku, rozestup x 10 ms, ns): stisky BEZ cekani na zamky / overlay (jako user),
  * pak usazeni: do 45 s klidne LV (t2_idle 2 s v kuse), jinak CHYBA (F_MODE). Oprava jako user nejvys 1x / 4 s: REC stop, prehravac quit, ML menu zavrit,
  * Canon PLAY, Canon MENU (az po 6 s bez LV), lupa x1. ns 1 = bez usazeni (REC start pred mixem pri REC). Mix 100 = lupa / INFO / REC / Q / MENU / PLAY,
@@ -1162,26 +1163,27 @@ static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; stati
 #define ST_ISO(NM, R, S) { NM ": ISO raw " #R " + REC " #S " s + kontrola + prehrani", { { A_HUF, HUF_ISO(R) }, { A_REC, S }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } }
 static const tstep_t t2p_st[] = {
     { "ST1: 1x3 + Preview Half + 14 b", { { A_MODE, 1 }, { A_PREV, 2 }, { A_BITS, 0 } } },
-    { "1x1 3.3K 16:9: ST1 rezim + LV 8 s", { { A_MODE, W11(0) }, { A_LVMEAS, 8 } } },
+    { "1x1 3.3K 16:9: ST1 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
     ST_ISO("1x1 3.3K 16:9: ST1 ISO 100", 72, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO 1600", 104, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO 6400", 120, 8),
     ST_ISO("1x1 3.3K 16:9: ST1 ISO 12800", 128, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO 25600", 136, 8),
-    { "ST1 1x3 5.7K 2.46 14 b Preview Full (RAM) + LV 8 s", { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
+    { "ST1 1x3 5.7K 2.46 14 b Preview Full (RAM) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
     ST_ISO("ST1 1x3 2.46 ISO 1600", 104, 8), ST_ISO("ST1 1x3 2.46 ISO 12800", 128, 8), ST_ISO("ST1 1x3 2.46 ISO 25600", 136, 8),
     { "1x1 5.8K 3:2 5 fps Full: ST1 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } },
     ST_ISO("ST1 5.8K ISO 3200", 112, 6), ST_ISO("ST1 5.8K ISO 25600", 136, 6),
-    { "ST1 3x3 1080p 14 b + LV 8 s", { { A_MODE, 2 }, { A_LVMEAS, 8 } } }, ST_ISO("ST1 3x3 1080p ISO 25600", 136, 8),
-    { "ST1 1x3 5.7K 2.46 12 b + LV 8 s", { { A_MODE, 1 }, { A_BITS, 4 }, { A_LVMEAS, 8 } } }, ST_ISO("ST1 1x3 2.46 12 b dlouhy pres 4 GiB ISO 1600", 104, 120),
+    MS("5.8K PLAY 5x po 200 ms", MODULE_KEY_PLAY, 5, 20), MS("5.8K mix 16x po 150 ms", 100, 16, 15),
+    { "ST1 3x3 1080p 14 b + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, ST_ISO("ST1 3x3 1080p ISO 25600", 136, 8),
+    { "ST1 1x3 5.7K 2.46 12 b + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG }, { A_BITS, 4 }, { A_LVMEAS, 8 } } }, ST_ISO("ST1 1x3 2.46 12 b dlouhy pres 4 GiB ISO 1600", 104, 120),
     { "ST1 14 b zpet", { { A_BITS, 0 } } },
     { "ST1: ISO usera zpet", { { A_HUF, HUF_ISO(0) } } },
-    { "MS1 1x3 2.46 Preview Full + 14 b + LV 8 s", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 0 }, { A_LVMEAS, 8 } } },
+    { "MS1 1x3 2.46 Preview Full + 14 b", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG }, { A_PREV, 3 }, { A_BITS, 0 } } },
     MS("lupa 12x po 120 ms", MODULE_KEY_PRESS_ZOOMIN, 12, 12), MS("INFO 10x po 100 ms", MODULE_KEY_INFO, 10, 10), MS("Q 7x po 150 ms", MODULE_KEY_Q, 7, 15),
     MS("MENU 7x po 150 ms", MODULE_KEY_MENU, 7, 15), MS("PLAY 5x po 200 ms", MODULE_KEY_PLAY, 5, 20), MS("PLAY 4x po 700 ms (nacitani)", MODULE_KEY_PLAY, 4, 70),
     MS("ML menu 5x po 150 ms", MODULE_KEY_TRASH, 5, 15), MS("REC 6x po 250 ms", MODULE_KEY_LV, 6, 25), MS("REC 5x po 700 ms (zamek po REC)", MODULE_KEY_LV, 5, 70),
     MS("mix 24x po 120 ms", 100, 24, 12),
     { "MS1 REC + mix pri REC 16x + REC stop + prehrani", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_MASH, MW(MS_MIXREC, 16, 15, 1) }, { A_MASH, MW(MODULE_KEY_LV, 1, 0, 0) }, { A_PLAYNEW, 0 } } },
-    { "1x1 3.3K 16:9: MS1 rezim + LV 8 s + mix 24x po 120 ms", { { A_MODE, W11(0) }, { A_LVMEAS, 8 }, { A_MASH, MW(100, 24, 12, 0) } } },
-    { "MS1 3x3 1080p + LV 8 s + mix 24x po 120 ms", { { A_MODE, 2 }, { A_LVMEAS, 8 }, { A_MASH, MW(100, 24, 12, 0) } } },
-    { "1x1 3.3K 16:9: ST1 14 b rezim (H1 / H2) + LV 8 s", { { A_MODE, W11(0) }, { A_LVMEAS, 8 } } },
+    { "1x1 3.3K 16:9: MS1 rezim (Crop mood jako menu) + LV 8 s + mix 24x po 120 ms", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 }, { A_MASH, MW(100, 24, 12, 0) } } },
+    { "MS1 3x3 1080p + mix 24x po 120 ms", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_MASH, MW(100, 24, 12, 0) } } },
+    { "1x1 3.3K 16:9: ST1 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
     ST_ISO("1x1 3.3K 16:9: ST1 ISO H1 51200", 144, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO H2 102400", 152, 8),
     { "ST1: ISO usera zpet (konec)", { { A_HUF, HUF_ISO(0) } } }, T2_BACK };
 static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok Dual ISO samostatne (T2P31.TXT, ~4 min) — doplneni pokryti, kdyz ho All prosel naprazdno */
