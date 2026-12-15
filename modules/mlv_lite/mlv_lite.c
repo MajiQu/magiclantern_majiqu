@@ -473,6 +473,8 @@ volatile uint32_t mlvl_mem[11] = { 0 };
  * mlvl_rsv_on: runtime switch (1 = reserve; 0 = previous behaviour, test only). */
 volatile uint32_t mlvl_rsv[4] = { 0 };
 volatile int mlvl_rsv_on = 1;
+/* test lever (lvtest MK2): 1 = hold no buffers while RAW is idle (the poll releases them; REC start takes them again). Default 0. */
+volatile int mlvl_idle_nohold = 0;
 static uint32_t canon_jpeg_reserve(void)
 {
     if (!cam_5d3_123) return 0;
@@ -2566,7 +2568,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 
     /* caveat: we may get out of LiveView before recording fully stops
      * don't free the resources if the raw video task is still active */
-    if (!raw_video_active && RAW_IS_IDLE)
+    if ((!raw_video_active || mlvl_idle_nohold) && RAW_IS_IDLE)
     {
         /* raw video turned off? free any resources we might have got */
         if (shoot_mem_suite || srm_mem_suite)
