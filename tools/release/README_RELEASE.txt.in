@@ -27,6 +27,8 @@ MODES (Movie -> Crop mood)
  - Clip names count up within the clock hour (M<day>-<hour><00..99>.MLV); when the numbered names of the hour are used up,
    two letters follow (for example M15-19AA.MLV). An existing clip is never overwritten.
  For longer clips turn on Movie -> RAW video -> Card Spanning and Movie -> SD Overclock 160MHz (both OFF by default).
+ - RAW recording starts from plain live view only: with the Q menu, a Canon menu or a Canon dialog open, REC shows
+   "Close the menu to record RAW" and does not record (Canon would otherwise try to start H.264 without memory: Err 70).
 
 CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
  CM1 5.7K 2.46, CM2 5.4K 2.39, CM3 4.1K 16:9 (1x3) - CM4 3.3K 16:9, CM5 4K 2.71, CM6 5.8K 3:2 5 fps (1x1)
@@ -58,6 +60,9 @@ KNOWN LIMITATIONS
    at most about 1770 px wide; 720p presets look vertically stretched. Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
+ - 3.3K 16:9 at 14 bit, ISO 12800 and above in dark, noisy scenes: a frame can be larger than the uncompressed frame
+   and does not fit its buffer; after 3 such frames recording stops with "Frames too large: lower Bit depth or ISO".
+ - In-camera player: 5.8K clips at very high ISO (frames over about 23 MB) do not open; copy them to a computer.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
  - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes
    while Canon switches to movie mode, then the "Loading live view" cover follows;
@@ -72,6 +77,7 @@ KNOWN LIMITATIONS
 
 SOURCE AND LICENSE
  Magic Lantern is free software under the GNU General Public License v2 (ML/doc/COPYING).
+ What was tested before this release, how, and what was not: ML/doc/TESTING.txt.
  The complete source of this build, the list of changes against upstream Magic Lantern and the credits
  are in the public repository of this fork (ML/doc/NOTICE).
  All code changes of this fork were written by Claude (Anthropic), mainly Claude Opus, directed by MajiQu

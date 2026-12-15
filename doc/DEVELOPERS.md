@@ -177,6 +177,9 @@ Before a release also run `tools/release/notice_check.sh` (every file changed ag
 
 ## 6. Testing
 
+The user-facing description of the release gate (method, criteria, parts, what is not covered, results) is
+`doc/TESTING.txt`; it ships as `ML/doc/TESTING.txt`.
+
 * Every change is tested on the camera with a prediction written down before the run (which number changes and to
   what). One variable per variant; an experimental lever is a runtime variable in `.data`, default off, with a
   counter in the log that proves it was used.

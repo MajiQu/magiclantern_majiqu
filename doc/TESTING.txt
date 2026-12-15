@@ -1,0 +1,80 @@
+THE KING IS BACK - how a release is tested (Canon 5D Mark III, firmware 1.2.3)
+===============================================================================
+
+This file describes what was checked before a build was called a release, how it was checked, and
+what was not checked. The results of the release you have are at the end.
+
+1. METHOD
+---------
+ - The tests run inside the camera, in an autotest module of the development kit (lvtest). The kit is
+   not part of the release package. The autotest changes settings the way the ML menu does, presses keys
+   the way a user does, records clips, reads every clip back from the card, plays it in the in-camera
+   player and measures live view. It writes one log per test part to the card; scripts on a computer
+   turn the logs into a verdict.
+ - The first line of every log carries the build id. Logs are matched to a build by the checksums of the
+   modules on the card, not by file dates (the camera clock is not trusted).
+ - Before each run the expected numbers are written down (which value must come out, and what result
+   would disprove the expectation). A build that fails a part is fixed and the affected parts run again.
+ - Hardware: one Canon 5D Mark III body, firmware 1.2.3; clips are recorded to a CF card, Magic Lantern
+   runs from the SD card; the camera screen and one HDMI monitor with a 1080 input.
+ - Scene: a moving video on a monitor in front of the camera, the same for all parts. Recording tests use
+   high ISO on purpose (ISO 8000 and above): noisy frames are large, so buffers fill and card limits show
+   up quickly.
+
+2. WHAT EVERY STEP CHECKS
+-------------------------
+ Live view (in every mode, after every mode change; the first 3 s of a window are not judged)
+ - sensor frames and screen updates at least 20 per second in at least 90 % of the seconds;
+ - the image on the screen does not stand still for 1 s or longer (a fingerprint of the shown buffer
+   every 100 ms), also while recording;
+ - two screen snapshots differ; screen colour statistics against the first window of the same mode;
+ - no mosaic: 10 or more magenta 8x8 blocks together with a seam of at least 35 % of the width, or
+   3 or more magenta rows, is an error (snapshots are saved and every reported case is looked at);
+ - the ML overlay layer: no leftover overlay over the image, no dimming outside the image;
+ - 3x3 high frame rates: preview frames at least 90 % of the target rate in at least 90 % of the seconds.
+ Recording (every clip is read back from the card, without playback)
+ - at least 5 frames; at least 80 % of the frames expected for the clip length; frame numbers without
+   gaps; no repeated frames (size and the first 64 bytes of data compared); frame sizes vary;
+ - black level in the file 2047 +- 50 (14-bit scale); no compression errors; resolution and bit depth in
+   the file match the setting; a clip over 4 GiB stays one readable file;
+ - when the card cannot keep up and the buffer fills, the clip must still be complete up to the stop.
+ Playback (in-camera player)
+ - at least 30 frames decoded per segment without errors; the picture is not empty or black;
+   live view is back within 30 s after leaving the player.
+ Always
+ - no Err 70 / Err 80, no Canon assert or crash log, no emergency cleanup;
+ - the user's settings that a test changes (bit depth, ISO, resolution, Dual ISO, HDMI preview, More hacks)
+   are restored at the end and read back.
+
+3. TEST PARTS OF THE RELEASE GATE
+---------------------------------
+ A  All (STABLE), Canon 1920x1080 23.976, camera screen, about 4-4.5 h, 420 steps: every Crop mood preset
+    (1x3 all ratios, 1x1 all presets with each preview choice, 3x3 1080p 23.976 / 25 / 39 fps, 5.8K 3:2,
+    UHD, 4K, 2K), bit depths 14 / 12 / 10 / 9 / 8, Preview Full / Full LL, Dual ISO, menus; about 300 live
+    view measurements, about 225 recordings with the clip check and about 50 playbacks.
+ A' 3x3 720p high frame rate (Canon 1280x720 50 / 60): 45 / 48 / 50 / 59.94 fps preview, recording,
+    playback.
+ S  Stress ISO: ISO 100 to 102400 in 3.3K, 5.7K 2.46, 5.8K and 3x3; a 120 s clip over 4 GiB; recording
+    while keys are pressed. Stress keys: fast presses of MENU, PLAY, Q, REC, INFO and zoom in 3x3, 1x3
+    and 3.3K (also REC inside Canon menus, which must not start a recording).
+ H  HDMI monitor (1080 input): preview from RAM and Canon preview, recording and playback in all modes;
+    1x1 preview width and recording; the 3x3 720p high frame rates on HDMI.
+ P  Photo <-> movie mode: switches with a photo taken, power-on in photo mode, recording after the return.
+ C  The release package alone on a clean card (no development kit, fresh settings): first start,
+    defaults, recording, playback, power switch during playback, no new files in ML/LOGS.
+ M  By hand: five power-ons without a crash; power-off with the card LED going off before the card is
+    removed.
+
+4. WHAT IS NOT COVERED
+----------------------
+ - One camera body, one CF card and one SD card model; other cards may be slower or behave differently.
+ - One HDMI monitor; other monitors, 480p / mirroring / AV out are only partly tried.
+ - One kind of scene; very bright, very dark or very detailed scenes change frame sizes and with them
+   the recording length.
+ - Temperature extremes, battery grip, external audio; firmware 1.1.3 (not supported by this build).
+ - Recording longer than the test clips (the longest test clip is 120 s).
+ Anything not listed in sections 2 and 3 was not checked automatically.
+
+5. RESULTS OF THIS RELEASE
+--------------------------
+ (filled in from the logs of the release gate)

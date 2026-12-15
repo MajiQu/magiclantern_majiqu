@@ -37,6 +37,8 @@ New modules (not in upstream)
   modules/ui/         live view UI module (Q menu, Canon bars handling, button assignments)
   modules/rbench/     REC benchmark for A/B comparisons between builds (records until the buffer is full and
                       logs frames, length and write rate per clip; not part of the release package)
+  modules/bootrec/    boot recorder: samples what the screen shows in the first seconds after power-on and
+                      writes one log block (development tool; not part of the release package)
 
 Modified upstream modules
   modules/crop_rec/crop_rec.c      Crop mood menu and presets (1x3 5.7K / 4.1K, 1x1 3.3K and others,
@@ -91,6 +93,7 @@ Build system and tools
   tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers
   tools/ml_logo_src.png                 source image of the boot screen logo (src/boot_logo.h, scale 0.92)
   doc/DEVELOPERS.md                     developer notes (architecture, interfaces, safety rules, build)
+  doc/TESTING.txt                       how a release is tested: method, criteria, test parts, results
 
 Image data
   modules/lvfix/lvfix_tab.bin           a photo by MajiQu that the intro can show as its second page. The Makefile appends

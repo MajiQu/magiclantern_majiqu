@@ -101,6 +101,7 @@ cp "$TOP"/data/cropmks/*.bmp "$STAGE/ML/cropmks/"
     mkdir -p "$STAGE/ML/scripts/$(dirname "$f")"; cp "$f" "$STAGE/ML/scripts/$f"; done )
 cp "$TOP/doc/README.user" "$STAGE/ML/README"
 cp "$TOP/COPYING" "$STAGE/ML/doc/COPYING"
+cp "$TOP/doc/TESTING.txt" "$STAGE/ML/doc/TESTING.txt"   # how the release was tested (method, criteria, results)
 cp "$TOP/NOTICE" "$STAGE/ML/doc/NOTICE"            # GPL v2 2(a): changed files, period, credits
 touch "$STAGE/ML/SETTINGS/.keep" "$STAGE/ML/LOGS/.keep"
 # default config presets (Movie > Custom modes): data only, generated + checked against the source by presets_gen.py;
