@@ -3508,6 +3508,13 @@ static int rf_stopped(void)
     if (!r) return 1;
     return r[RRS_T0] && r[RRS_STOP] && (int32_t)(r[RRS_STOP] - r[RRS_T0]) >= 0 && (int32_t)(r[RRS_T0] - (rec_dt - 5000u)) >= 0;
 }
+/* MX2 / BF2: REC zastaveny pri buffer full => delka pro KONTROLU = snimky mlv_lite pri fps rezimu, ne cas do konce REC
+ * (ten obsahuje dopis bufferu po zastaveni zaznamu: FX1040 krok 70 4800 ms pro 90 snimku = falesne „malo snimku“). */
+static void rec_len_frames(int fr)
+{
+    const int f1 = fps_get_current_x1000(); const uint32_t fk = f1 > 1000 ? (uint32_t)f1 : 23976u;
+    rec_len = (uint32_t)fr * 100000u / (fk / 10u);
+}
 static void rf_post(uint32_t now)
 {
     const int have = &mlvl_tc[0] != 0, bf = have ? (int)mlvl_tc[12] : -1, fr = have ? (int)mlvl_tc[11] : -1;
@@ -3515,7 +3522,7 @@ static void rf_post(uint32_t now)
     const uint32_t ck = &mlvl_wr[0] ? mlvl_wr[0] : 0u, cm = &mlvl_wr[0] ? mlvl_wr[1] : 0u, sk = &mlvl_wr[0] ? mlvl_wr[4] : 0u, sm = &mlvl_wr[0] ? mlvl_wr[5] : 0u;
     const int c10 = mib10(ck, cm), s10 = mib10(sk, sm), bad = rf_self && bf != 1; const uint32_t ms = rec_len;
     if (bad) step_bad |= F_REC;
-    if (rf_self && fr > 0) { const int f1 = fps_get_current_x1000(); const uint32_t fk = f1 > 1000 ? (uint32_t)f1 : 23976u; rec_len = (uint32_t)fr * 100000u / (fk / 10u); }   /* MX2: delka podle fps rezimu */
+    if (rf_self && fr > 0) rec_len_frames(fr);   /* MX2 */
     t0_log("   REC+ vysledek: klip #%d od zapnuti, t od bootu %d ms | %s po %d ms (strop %d s), buffer_full %d, snimku mlv_lite %d%s | fronta pri konci %d sn. / %d KiB | %s, vystup %s ⇒ %s\n",
            nb, (int)now, rf_self ? "ZASTAVIL SE SAM" : "zastaven testem", (int)ms, (int)(rec_ms / 1000u), bf, fr, rf_self ? " (delka pro KONTROLU = snimky mlv_lite)" : "",
            qn, qk, mode_name(cur_w), hdmi_code >= 5 ? "HDMI" : "LCD", bad ? "CHYBA: zastavil se sam BEZ buffer full" : "OK");
@@ -5220,7 +5227,8 @@ static void t0_tick(uint32_t now)
                           * => INFO bez ochrany karty (ta by v All vynechala vsechny dalsi REC). Bez buffer full = CHYBA jako driv. */
             const int bf = &mlvl_tc[0] ? (int)mlvl_tc[12] : -1, sp = rf_stopped();
             rec_sbf = 0;
-            if (bf == 1) { step_warn |= W_BFULL; t0_log("   REC se zastavil sam pri buffer full (STOPPED %d) ⇒ INFO (CF nestiha datovy tok), ne CHYBA, ochrana karty NE\n", sp); }
+            if (bf == 1) { const int fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : 0; if (fr > 0) rec_len_frames(fr);   /* BF2: KONTROLA podle snimku mlv_lite (jako MX2) */
+                step_warn |= W_BFULL; t0_log("   REC se zastavil sam pri buffer full (STOPPED %d, snimku mlv_lite %d = delka %d ms pro KONTROLU) ⇒ INFO (CF nestiha datovy tok), ne CHYBA, ochrana karty NE\n", sp, fr, (int)rec_len); }
             else { step_bad |= F_REC; t0_log("   REC se zastavil sam BEZ buffer full (buffer_full %d, STOPPED %d) ⇒ CHYBA\n", bf, sp); } }
         act_next(now); return;
     }
