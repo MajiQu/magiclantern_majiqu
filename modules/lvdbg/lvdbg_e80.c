@@ -177,15 +177,20 @@ static int e80_put(int n)   /* e80_l (n znaku) do otevreneho souboru bloku ERR; 
 }
 /* VQ1 (15.12.): pasivni otisk VramStage pro Err70 hJpegMemSuite (VramStage.c:891) [R ROM 5D3 1.2.3]:
  * this = MEM(0x26430) (malloc 0x8C jen v initu FF1848E8), +8 state object (stav = +0x1C, GetState 0x17A74), +0x10 fronta jobu
- * (q[1] pole, q[2] kapacita, q[3] pocet, q[4] index zapisu; celo = pole[(q4 + q2 - q3) % q2], FF485764 pri prazdne fronte vrati 0).
- * vramPathComplete FF1858E0 bere celo fronty BEZ kontroly poctu: job NULL => cte MEM(0x38) jako priznak JPEG a MEM(0x7C) jako suite (assert);
- * vrmProcessJob FF185548 / vramCancelMemory FF185848 s NULL zapisou MEM(0x60/0x64/0x7C), vramPathComplete MEM(0x58/0x5C), PostNextStage MEM(0x08).
- * Otisk: slova nizke pameti proti baseline pri startu kitu (pocet zmen + cas posledni), stav automatu (0 init 1 volno 2 pamet 3 cesta 4 ruseni),
- * fronta, LvJob pool 0x463D4 (5 x 0x8C: [0] volny, [1] ID, [2] pozice, +0x14 param, +0x38 priznak JPEG, +0x7c suite). Jen cteni, 10 Hz tik rl_task.
- * Udalost V (kruh): kv bity 0-7 slova zmenena, 8-11 stav, 12-15 pocet ve fronte, 16-18 obsazenych jobu, 20-21 duvod (1 zmena slova, 2 hrana stavu 0/4). */
-static const uint16_t vq_a[8] = { 0x08u, 0x0Cu, 0x38u, 0x58u, 0x5Cu, 0x60u, 0x64u, 0x7Cu };
-static uint32_t vq_b[8], vq_v[8], vq_n[8], vq_t[8], vq_ok = 0, vq_m = 0, vq_st = 0xFu;
-volatile uint32_t __attribute__((used)) lvdbg_vq[3] = { 0, 0, 0 };   /* VQ1 pro lvtest (souhrn kroku): [0] maska zmenenych slov, [1] posledni stav automatu, [2] udalosti V */
+ * (q[1] pole, q[2] kapacita, q[3] pocet, q[4] index zapisu; celo = pole[(q4 + q2 - q3) % q2]); stav automatu 0 init 1 volno 2 pamet 3 cesta 4 ruseni;
+ * LvJob pool 0x463D4 (5 x 0x8C: [0] 1 volny / 0 obsazen, [1] slot, [2] pozice = index stage + 1 po PostNextStage, +0x14 param, +0x38 priznak JPEG, +0x7c suite).
+ * FX1047 [M]: H-NULL ❌ (nizka pamet beze zmeny, MEM(0x7C) = 0x6603F792 ≠ 0 ⇒ NULL job assert nevyvola; otisk nizke pameti odstranen ve FX1048);
+ * pri Err vsech 5 slotu obsazeno, POZICE 1 (= predan SsDevelop, ne Vram: job ve fronte VramStage ma pozici 2), +0x38 = 1 (cerstvy job pred VramStage:
+ * EvfState FF16B83C CreateJob → FF3466C8 nastavi +0x38 = 1, vramPostJob ho pak maze) ⇒ fronta VramStage drzi ZASTARALE ukazatele na recyklovane sloty.
+ * Udalost V (kruh): kv bity 8-11 stav, 12-15 pocet ve fronte, 16-18 obsazenych jobu, 20-21 duvod (2 hrana stavu 0/4). Jen cteni, 10 Hz tik rl_task.
+ * VQ2 (15.12. vecer): KDY a CIM se slot recykluje = Canon DM trace. DryosDebugMsg (RAM 0x5B90 = ROM FF9F6350) skonci, kdyz store level tridy
+ * byte[dm + 0x14 + 3 * trida] > (uroven & 0xF); vychozi 8 u vsech trid [M RAM4 FX332], tridy 0x9B (SsDevelop [LVDV] + VramStage) a 0xAB (LvJob:
+ * „PostNextStage (ID, Pos)“ ur. 1, „LiveView CreateJob BufferOver“ ur. 6) jsou v oddilu 1 kruhu KUWA (3120 slotu). Paka lvdbg_vq_dm = 1 (lvtest cast 30)
+ * ⇒ tik zapise store level 1 obema tridam (readback, puvodni hodnoty), pri detekci Err je hned vrati (kruh se zmrazi pred vypisem), bez paky vrati;
+ * blok ERR vypise az VQ_DMN poslednich zprav oddilu 1 do okamziku zmrazeni. Post level (6) beze zmeny ⇒ nic navic na UART. Po vypinaci nic (e80_off). */
+static uint32_t vq_ok = 0, vq_st = 0xFu;
+volatile uint32_t __attribute__((used)) lvdbg_vq[5] = { 0, 0, 0, 0, 0 };   /* lvtest (souhrn kroku): [0] DM zprav oddilu 1 od zapnuti VQ2, [1] posledni stav automatu, [2] udalosti V, [3] readback store 9B | AB << 8 | puvodni 9B << 16 | AB << 24, [4] zapisu urovne */
+volatile uint32_t __attribute__((used)) lvdbg_vq_dm = 0;   /* paka VQ2 (runtime, vychozi 0): 1 = Canon DM trace tridy 0x9B + 0xAB (store level 1) */
 static uint32_t vq_this(void) { const uint32_t t = e80_rd(0x26430u); return (t > 0x1000u && t < 0x20000000u && !(t & 3u)) ? t : 0u; }
 static uint32_t vq_state(uint32_t t) { const uint32_t so = t ? e80_rd(t + 8u) : 0u; return e80_okd(so) ? e80_rd(so + 0x1Cu) : 0xFu; }
 static uint32_t vq_q(uint32_t t, uint32_t i) { const uint32_t q = t ? e80_rd(t + 0x10u) : 0u; return e80_okd(q) ? e80_rd(q + 4u * i) : 0u; }
@@ -195,20 +200,62 @@ static void vq_ev(uint32_t now, uint32_t why, uint32_t st, uint32_t t)
     const uint32_t c = vq_q(t, 3u);
     e80_ev_t *x = &e80_r[e80_rn % E80_RN];
     x->t = now | 1u;
-    x->kv = ((uint32_t)EK_VQ << 24) | (why << 20) | ((vq_pool() & 7u) << 16) | ((c > 15u ? 15u : c) << 12) | ((st & 0xFu) << 8) | (vq_m & 0xFFu);
+    x->kv = ((uint32_t)EK_VQ << 24) | (why << 20) | ((vq_pool() & 7u) << 16) | ((c > 15u ? 15u : c) << 12) | ((st & 0xFu) << 8);
     e80_rn++; lvdbg_vq[2]++;
+}
+#define VQ_DMN 1600u   /* radku DM ve vypisu (oddil 1 = 3120 slotu; ~400 zprav/s v LV) */
+static const uint8_t vq_dmc[2] = { 0x9Bu, 0xABu };
+static uint8_t vq_dmo[2] = { 0, 0 };
+static uint32_t vq_dmon = 0, vq_dmn = 0, vq_dmc0 = 0, vq_dmfz = 0, vq_dmft = 0;   /* zapnuto, zapisu, citac oddilu 1 pri zapnuti / pri zmrazeni, t zmrazeni */
+static uint32_t vq_dmcnt(void) { const uint32_t k = e80_ring(); return k ? e80_rd(k + 60u + 24u) : 0u; }   /* kruh[6 + 15] = citac oddilu 1 */
+static volatile uint8_t *vq_lvl(uint32_t c) { const uint32_t dm = e80_rd(0x24A70u); return e80_okd(dm) ? (volatile uint8_t *)(dm + 0x14u + 3u * c) : 0; }
+static void vq_dmset(int on)   /* jen 2 bajty konfigurace DM v RAM; readback tehoz bajtu */
+{
+    if (!vq_lvl(vq_dmc[0]) || !vq_lvl(vq_dmc[1])) return;
+    uint32_t rb = 0;
+    for (int i = 0; i < 2; i++) { volatile uint8_t *pl = vq_lvl(vq_dmc[i]);
+        if (on) { vq_dmo[i] = *pl; *pl = 1u; } else *pl = vq_dmo[i];
+        rb |= (uint32_t)*pl << (8 * i); }
+    vq_dmon = on ? 1u : 0u; vq_dmn++;
+    if (on) vq_dmc0 = vq_dmcnt();
+    lvdbg_vq[3] = rb | ((uint32_t)vq_dmo[0] << 16) | ((uint32_t)vq_dmo[1] << 24); lvdbg_vq[4] = vq_dmn;
 }
 static void vq_tick(uint32_t now)
 {
+    if (vq_dmon && e80_et0) { vq_dmfz = vq_dmcnt(); vq_dmft = now | 1u; vq_dmset(0); }   /* Err: hned zpet (zmrazit kruh pred vypisem); znovu uz ne */
+    else if (!vq_dmon && lvdbg_vq_dm && !vq_dmft && e80_ring()) vq_dmset(1);
+    else if (vq_dmon && !lvdbg_vq_dm) vq_dmset(0);
+    if (vq_dmon) lvdbg_vq[0] = vq_dmcnt() - vq_dmc0;
     const uint32_t t = vq_this(), st = vq_state(t);
-    if (!vq_ok) { for (int i = 0; i < 8; i++) vq_b[i] = vq_v[i] = e80_rd(vq_a[i]); vq_ok = 1; vq_st = st; return; }
-    int ev = 0;
-    for (int i = 0; i < 8; i++) { const uint32_t v = e80_rd(vq_a[i]); if (v != vq_v[i]) { vq_v[i] = v; vq_n[i]++; vq_t[i] = now | 1u; vq_m |= 1u << i; if (vq_n[i] <= 3u) ev = 1; } }
-    if (ev) vq_ev(now, 1u, st, t);
+    if (!vq_ok) { vq_ok = 1; vq_st = st; return; }
     if (st != vq_st && (st == 0u || st == 4u || st > 4u || vq_st == 0u || vq_st == 4u)) vq_ev(now, 2u, st, t);
-    vq_st = st; lvdbg_vq[0] = vq_m; lvdbg_vq[1] = st;
+    vq_st = st; lvdbg_vq[1] = st;
 }
-static void vq_dump(uint32_t now)   /* 3 radky, kazdy zvlast pres e80_put (e80_l 640 B; radek <= ~360 znaku) */
+static void vq_dmdump(uint32_t now)   /* VQ2: zpravy oddilu 1 do okamziku zmrazeni („D seq ms16 us16 text“; cas slotu = tik ms << 16 | C0242014 & 0xFFFF) */
+{
+    const uint32_t k = e80_ring(), dm = e80_rd(0x24A70u);
+    if (!k || !e80_okd(dm)) return;
+    const volatile uint32_t *q = (const volatile uint32_t *)(k + 60u);
+    const volatile uint8_t *l9 = vq_lvl(0x9Bu), *la = vq_lvl(0xABu);
+    const uint32_t cnt = q[4], c6 = q[6], end = vq_dmfz ? vq_dmfz : c6, d = end - vq_dmc0;
+    int b = snprintf(e80_l, sizeof(e80_l), "E80 VQ2 DM paka %d zap %d zapisu %d | 9B store %d (puv %d) oddil %d | AB store %d (puv %d) oddil %d | oddil 1 platny %d n %d citac zap %d zmraz %d ted %d | zmrazeno @%d | tik ms %d get_ms %d\n",
+                     (int)lvdbg_vq_dm, (int)vq_dmon, (int)vq_dmn, (int)l9[0], (int)vq_dmo[0], (int)l9[2], (int)la[0], (int)vq_dmo[1], (int)la[2],
+                     (int)q[3], (int)cnt, (int)vq_dmc0, (int)vq_dmfz, (int)c6, e80_rel(vq_dmft, now), (int)e80_rd(0x24E18u + 8u), (int)(uint32_t)get_ms_clock());   /* 17 konverzi = 17 argumentu */
+    b = e80_put(b);
+    if (!vq_dmn || !q[3] || cnt < 16u || cnt > 65536u || q[2] >= 0x1000000u || d == 0u || d > 0x100000u) return;
+    const uint32_t nn = d < VQ_DMN ? d : VQ_DMN;
+    for (uint32_t j = 0; j < nn; j++) {
+        if (b > (int)sizeof(e80_l) - 110) b = e80_put(b);
+        const uint8_t *o = (const uint8_t *)(k + q[2] + ((end - nn + j + q[5]) % cnt) * 0x54u);
+        char tb[0x4C]; uint32_t L = 0;
+        for (; L < 0x4Bu && o[8u + L]; L++) tb[L] = (o[8u + L] < 32u || o[8u + L] > 126u) ? ' ' : (char)o[8u + L];
+        tb[L] = 0;
+        const uint32_t tm = ((const uint32_t *)o)[1];
+        b += snprintf(e80_l + b, sizeof(e80_l) - b, "D %d %d %d %s\n", (int)((const uint32_t *)o)[0], (int)(tm >> 16), (int)(tm & 0xFFFFu), tb);   /* 4 = 4 */
+    }
+    e80_put(b);
+}
+static void vq_dump(uint32_t now __attribute__((unused)))   /* 2 radky, kazdy zvlast pres e80_put (e80_l 640 B; radek <= ~360 znaku) */
 {
     const uint32_t t = vq_this(), q = t ? e80_rd(t + 0x10u) : 0u, qa = vq_q(t, 1u), cap = vq_q(t, 2u), cnt = vq_q(t, 3u), wi = vq_q(t, 4u);
     const uint32_t ok = e80_okd(qa) && cap > 0u && cap <= 8u && cnt <= cap && wi < cap, head = ok ? e80_rd(qa + 4u * ((wi + cap - cnt) % cap)) : 0u;
@@ -218,9 +265,6 @@ static void vq_dump(uint32_t now)   /* 3 radky, kazdy zvlast pres e80_put (e80_l
     if (t) b += snprintf(e80_l + b, sizeof(e80_l) - b, " | this 18 %x 24 %x 28 %x 34 %x 40 %x 58 %x 70 %x 78 %x",
                          (unsigned)e80_rd(t + 0x18u), (unsigned)e80_rd(t + 0x24u), (unsigned)e80_rd(t + 0x28u), (unsigned)e80_rd(t + 0x34u),
                          (unsigned)e80_rd(t + 0x40u), (unsigned)e80_rd(t + 0x58u), (unsigned)e80_rd(t + 0x70u), (unsigned)e80_rd(t + 0x78u));   /* 8 = 8 */
-    b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n"); e80_put(b);
-    b = snprintf(e80_l, sizeof(e80_l), "E80 VQ1 low (adr ted/baseline/zmen/posledni @ms od Err)");
-    for (int i = 0; i < 8; i++) b += snprintf(e80_l + b, sizeof(e80_l) - b, " %x %x/%x/%d/@%d", (unsigned)vq_a[i], (unsigned)e80_rd(vq_a[i]), (unsigned)vq_b[i], (int)vq_n[i], e80_rel(vq_t[i], now));   /* 5 = 5 */
     b += snprintf(e80_l + b, sizeof(e80_l) - b, "\n"); e80_put(b);
     b = snprintf(e80_l, sizeof(e80_l), "E80 VQ1 LvJob (j adr [0] id poz param 38 7c)");
     for (uint32_t i = 0; i < 5u; i++) { const uint32_t j = 0x463D4u + 0x8Cu * i;
@@ -279,7 +323,7 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
         const uint32_t cnt = q[4], c6 = q[6], d = c6 - e80_dmb[p];
         b = snprintf(e80_l, sizeof(e80_l), "E80 DM oddil %d platny %d off %x n %d base %d citac %d -> %d (novych %d)\n",
                      (int)p, (int)q[3], (unsigned)q[2], (int)cnt, (int)q[5], (int)e80_dmb[p], (int)c6, (int)d);   /* 8 konverzi = 8 argumentu */
-        if (!q[3] || cnt < 16u || cnt > 65536u || q[2] >= 0x1000000u || d == 0u || d > 0x100000u) { b = e80_put(b); continue; }
+        if (!q[3] || cnt < 16u || cnt > 65536u || q[2] >= 0x1000000u || d == 0u || d > 0x100000u || (p == 1u && vq_dmn)) { b = e80_put(b); continue; }   /* VQ2: oddil 1 vypise vq_dmdump */
         const uint32_t nn = d < 40u ? d : 40u;
         for (uint32_t j = 0; j < nn; j++) {
             if (b > (int)sizeof(e80_l) - 110) b = e80_put(b);
@@ -292,6 +336,7 @@ static void e80_dump(uint32_t now, uint32_t m)   /* Err != 0 >= 1 s: JEDNOU za z
         }
         b = e80_put(b);
     }
+    vq_dmdump(now);   /* VQ2 */
     FIO_CloseFile(e80_f); e80_f = 0;
 }
 
