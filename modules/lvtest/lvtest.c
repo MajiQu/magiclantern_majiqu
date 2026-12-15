@@ -1143,16 +1143,26 @@ static const tstep_t t2p_x0h[] = {
 #define T2_ZB3S { "Crop mood ZBS S3: volby 3x3 16:9 39 (bez prepnuti)", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) } } }
 static const tstep_t t2p_zb0[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1, T2_ZB1(1, 0, "A"), T2_ZB1(2, 0, "A"), T2_ZBM1, T2_ZB2(3, 0, "A"), T2_ZB3S,
     { "Crop mood ZBS S3: blok 4 rameno A - 20 prepnuti 3x3 39 / 1x3", { { A_ZBG, ZBC(0, 0, 3, 4) } } }, T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_ZB3P(4, 0), T2_BACK };
-static const tstep_t t2p_zbs[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1,
-    T2_ZB1AB(1, 2), T2_ZB1AB(3, 4), T2_ZB1AB(5, 6), T2_ZB1AB(7, 8), T2_ZB1AB(9, 10), T2_ZB1AB(11, 12),
-    T2_ZB1AB(13, 14), T2_ZB1AB(15, 16), T2_ZB1AB(17, 18), T2_ZB1AB(19, 20), T2_ZB1AB(21, 22), T2_ZB1AB(23, 24),
-    T2_ZBM1, T2_ZB2AB(25, 26), T2_ZB2AB(27, 28), T2_ZB2AB(29, 30), T2_ZB2AB(31, 32), T2_ZB2AB(33, 34), T2_ZB2AB(35, 36),
-    T2_ZB3S, T2_ZB3B(37, 0, "A"), T2_ZB3B(38, 1, "B"), T2_ZB3B(39, 0, "A"), T2_ZB3B(40, 1, "B"), T2_ZB3B(41, 0, "A"), T2_ZB3B(42, 1, "B"),
-    T2_ZB3B(43, 0, "A"), T2_ZB3B(44, 1, "B"), T2_BACK };
-static const tstep_t t2p_zbk[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1,   /* ZBK1: S1 vynechano (rozhodnuto fx741), cisla bloku jako v casti 29 */
-    T2_ZBM1, T2_ZB2AB(25, 26), T2_ZB2AB(27, 28), T2_ZB2AB(29, 30),
-    T2_ZB3S, T2_ZB3B(37, 0, "A"), T2_ZB3B(38, 1, "B"), T2_ZB3B(39, 0, "A"), T2_ZB3B(40, 1, "B"), T2_ZB3B(41, 0, "A"), T2_ZB3B(42, 1, "B"),
-    T2_ZB3B(43, 0, "A"), T2_ZB3B(44, 1, "B"), T2_BACK };
+/* ST1 (15.12.2026): zatez nastavenim usera — ISO 100 az H2 v rezimech s nejvetsimi snimky (velikost snimku LJ92 roste se sumem a detailem):
+ * 1x1 3.3K 16:9 14 b (zdroje prehravace, FX1040 ISO 12800 = 7,8 MB), 1x3 5.7K 2.46 14 b z RAM (cas komprese => deadline RD / sev), 5.8K 3:2 14 b
+ * (zdroj 23 MiB), 3x3 1080p 14 b; dlouhy REC 120 s pres 4 GiB na CF (.M01); H1 / H2 na konec (vetsi nez 85 % nekomprimovaneho = mlv_lite zastavi REC
+ * => CHYBA REC by vypnula dalsi REC). Kazdy krok REC + KONTROLA + prehrani noveho klipu. ISO usera se vraci na konci (HUF_ISO(0)). */
+#define ST_RP(NM, S) { NM ": REC " #S " s + kontrola + prehrani", { { A_REC, S }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } }
+#define ST_ISO(NM, R, S) { NM ": ISO raw " #R " + REC " #S " s + kontrola + prehrani", { { A_HUF, HUF_ISO(R) }, { A_REC, S }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } }
+static const tstep_t t2p_st[] = {
+    { "ST1: 1x3 + Preview Half + 14 b", { { A_MODE, 1 }, { A_PREV, 2 }, { A_BITS, 0 } } },
+    { "1x1 3.3K 16:9: ST1 rezim + LV 8 s", { { A_MODE, W11(0) }, { A_LVMEAS, 8 } } },
+    ST_ISO("1x1 3.3K 16:9: ST1 ISO 100", 72, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO 1600", 104, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO 6400", 120, 8),
+    ST_ISO("1x1 3.3K 16:9: ST1 ISO 12800", 128, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO 25600", 136, 8),
+    { "ST1 1x3 5.7K 2.46 14 b Preview Full (RAM) + LV 8 s", { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
+    ST_ISO("ST1 1x3 2.46 ISO 1600", 104, 8), ST_ISO("ST1 1x3 2.46 ISO 12800", 128, 8), ST_ISO("ST1 1x3 2.46 ISO 25600", 136, 8),
+    { "1x1 5.8K 3:2 5 fps Full: ST1 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } },
+    ST_ISO("ST1 5.8K ISO 3200", 112, 6), ST_ISO("ST1 5.8K ISO 25600", 136, 6),
+    { "ST1 3x3 1080p 14 b + LV 8 s", { { A_MODE, 2 }, { A_LVMEAS, 8 } } }, ST_ISO("ST1 3x3 1080p ISO 25600", 136, 8),
+    { "ST1 1x3 5.7K 2.46 12 b + LV 8 s", { { A_MODE, 1 }, { A_BITS, 4 }, { A_LVMEAS, 8 } } }, ST_ISO("ST1 1x3 2.46 12 b dlouhy pres 4 GiB ISO 1600", 104, 120),
+    { "1x1 3.3K 16:9: ST1 14 b rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(0) }, { A_LVMEAS, 8 } } },
+    ST_ISO("1x1 3.3K 16:9: ST1 ISO H1 51200", 144, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO H2 102400", 152, 8),
+    { "ST1: ISO usera zpet", { { A_HUF, HUF_ISO(0) } } }, T2_BACK };
 static const tstep_t t2p_diso[] = { T2_DISO, T2_BACK };   /* DIS4 (26.11.): blok Dual ISO samostatne (T2P31.TXT, ~4 min) — doplneni pokryti, kdyz ho All prosel naprazdno */
 /* HDF (02.12.2026): „HDMI full“ = cely zaznamenavany zaber na HDMI 1080 ve vsech
  * rezimech mimo Canon 720p (ten = cast 24 / agent hd720). Jen s HDMI (A_BLK BLK_HDMI, jinak VYNECHANO), HDMI preview Fill width (usera vraci hd_restore).
@@ -1341,8 +1351,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "40p stres HE1 (E40 + F-E + LVF1 konst, sonda HeadError v kitu; 3:2 + 16:9, 80 REC 14/12/10 b)", t2p_e40, (int)COUNT(t2p_e40) },   /* HE1 (FX711; FX709 40p stres E40) */
     { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) },   /* K-H1x */
     { "ZBS0 zoom bounce sonda (rameno A: 100x 3x3 39 + 50x 1x3 24p + 20x Crop mood, ~12 min)", t2p_zb0, (int)COUNT(t2p_zb0) },   /* ZBS beh 0 */
-    { "ZBS zoom bounce ABAB (S1 3x3 39 24x50, S2 1x3 24p 12x50, S3 Crop mood 8x26; ~3 h 25 min)", t2p_zbs, (int)COUNT(t2p_zbs) },   /* ZBS ABAB (ZB3 brana A 0 / B 1) */
-    { "ZBS zoom bounce ABAB kratka (S2 1x3 24p 6x50, S3 Crop mood 8x26; ~55 min)", t2p_zbk, (int)COUNT(t2p_zbk) },   /* ZBK1: bez S1 */
+    { "Stress ISO (ST1: ISO 100 - H2, 3.3K 16:9 / 1x3 RAM / 5.8K / 3x3 14 b, REC 120 s pres 4 GiB, REC + kontrola + prehrani; ~25 min)", t2p_st, (int)COUNT(t2p_st) },   /* ST1 (misto ZBS ABAB, archiv_kodu) */
+    { "Stress ISO (ST1, kopie)", t2p_st, (int)COUNT(t2p_st) },   /* misto ZBK1 (cislovani casti beze zmeny) */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "HDMI full (HDF: 5.8K / 5.7K 1.53 nahled z RAM ABAB + REC + PLAY, 1x3 7 pomeru, 3x3, 1x1 sady Full / Half; jen s HDMI)", t2p_hdf, (int)COUNT(t2p_hdf) },   /* HDF */
     { "HDMI 1x1 sirka (X5HF: 7 sad Full + 2 X0, REC ABAB X5HZ / X5HF; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* X5HF */
