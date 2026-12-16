@@ -89,6 +89,64 @@ static uint64_t cs_rdbase = 0;   /* UK16: zaklad pro cs_win8 (32 b okna relativn
 static int cs_rd_cb(void *f, uint32_t off, void *dst, uint32_t n) { return cs_rd(f, cs_rdbase + off, dst, n); }
 
 /* jeden klip (soubor uz otevreny); deep = vsechny sousedni pary cele; vraci 0 = cely, 1 = zastaveno (cs_ok), 2 = vadny blok, 3 = pojistka retezu */
+/* CS3 (FX1060, 16.12.2026): spodni radky NEKOMPRIMOVANEHO klipu (Data format 14-bit; velikost dat = W × H × bpp / 8). FX1059 [M]: v 5.7K konci proud RAW
+ * ~10 r. pred koncem ch4 (HEAD3 0x94A < 6804 0x962) ⇒ jsou spodni radky v ZAZNAMU stary obsah? Za snimek otisk (FNV) kazdeho z CS3_R spodnich radku
+ * a CS3_R kontrolnich (r. H-64..H-49, vzdy zapsane) ⇒ shoda se STEJNYM radkem nekterého z CS3_K predchozich snimku = radek v tomto snimku nezapsan
+ * (sum ISO meni kazdy zapsany radek). Souvisle od posledniho radku, odstup (cislo snimku) nejnovejsi shody posledniho radku. Kontrolni radky se shodovat
+ * nesmeji (jinak scena / metoda). Ploche radky (prvnich 64 slov stejnych: cerna / saturace) se nehodnoti. Komprimovany klip (LJ92) ⇒ jen poznamka. */
+#define CS3_R 16u
+#define CS3_K 40u
+#define CS3_H(k) ((uint32_t *)cs_b + (k) * (2u * CS3_R + 1u))   /* ring otisku v cs_b (5 kB; cs_b pouziva jen cs_cmp az PO pruchodu klipem); [2·CS3_R] = cislo snimku */
+static uint32_t cs3_n, cs3_fr, cs3_hit, cs3_ssum, cs3_smin, cs3_smax, cs3_ctl, cs3_flat, cs3_err, cs3_cmp, cs3_lag[CS3_K + 1u];
+static void cs3_reset(void) { cs3_n = cs3_fr = cs3_hit = cs3_ssum = cs3_smin = cs3_smax = cs3_ctl = cs3_flat = cs3_err = cs3_cmp = 0; memset(cs3_lag, 0, sizeof(cs3_lag)); }
+static int cs3_unc(uint32_t sz, uint32_t W, uint32_t H, uint32_t bpp)   /* nekomprimovany = data presne W × H × bpp / 8 (+ zarovnani < 64 kB) */
+{
+    const uint64_t n = (uint64_t)W * H * bpp / 8u;
+    return W && H && bpp && (uint64_t)sz >= n && (uint64_t)sz < n + 65536u;
+}
+static void cs3_frame(void *f, const cs_fr_t *c, uint32_t W, uint32_t H, uint32_t bpp)
+{
+    const uint32_t P = W * bpp / 8u, nw = P / 4u;
+    uint32_t h[2u * CS3_R];
+    if (!P || (P & 3u) || H < 64u || CS3_R * P > CS_BUF || !cs_b) { cs3_err++; return; }
+    for (uint32_t part = 0; part < 2u; part++) {   /* 0 = spodek r. H-16..H-1, 1 = kontrola r. H-64..H-49 */
+        const uint32_t r0 = part ? H - 64u : H - CS3_R;
+        if (!cs_rd(f, c->off + (uint64_t)r0 * P, cs_a, CS3_R * P)) { cs3_err++; return; }
+        for (uint32_t j = 0; j < CS3_R; j++) {
+            const uint32_t *w = (const uint32_t *)(cs_a + j * P);
+            uint32_t fl = 1u;
+            for (uint32_t i = 1; i < nw && i < 64u; i++) if (w[i] != w[0]) { fl = 0; break; }
+            h[part * CS3_R + j] = fl ? 0u : (cs_fnv(w, (int)nw) | 1u);   /* 0 = plochy (nehodnotit) */
+            if (fl) cs3_flat++;
+        }
+    }
+    const uint32_t nk = cs3_n < CS3_K ? cs3_n : CS3_K;
+    uint32_t sn = 0, lag = 0;
+    for (int j = (int)CS3_R - 1; j >= 0; j--) {   /* souvisle od posledniho radku */
+        uint32_t m = 0, best = 0;
+        if (h[j]) for (uint32_t k = 0; k < nk; k++) if (CS3_H(k)[j] == h[j]) { if (!m || CS3_H(k)[2u * CS3_R] > best) best = CS3_H(k)[2u * CS3_R]; m = 1u; }
+        if (!m) break;
+        if (j == (int)CS3_R - 1) { const uint32_t d = c->fn - best; lag = d < CS3_K ? d : CS3_K; }
+        sn++;
+    }
+    for (uint32_t j = CS3_R; j < 2u * CS3_R; j++) if (h[j]) for (uint32_t k = 0; k < nk; k++) if (CS3_H(k)[j] == h[j]) { cs3_ctl++; break; }
+    if (sn) { cs3_hit++; cs3_lag[lag]++; }
+    if (!cs3_fr || sn < cs3_smin) cs3_smin = sn;
+    if (sn > cs3_smax) cs3_smax = sn;
+    cs3_fr++; cs3_ssum += sn;
+    const uint32_t sl = cs3_n % CS3_K;
+    memcpy(CS3_H(sl), h, sizeof(h)); CS3_H(sl)[2u * CS3_R] = c->fn; cs3_n++;
+}
+static void cs3_log(void)
+{
+    if (!cs3_fr && !cs3_err) { if (cs3_cmp) cs_app("   CS3 spodek: klip komprimovany (lossless, %d sn.) - spodek jen u Data format 14-bit\n", (int)cs3_cmp); return; }
+    uint32_t lb = 0;
+    for (uint32_t k = 1; k <= CS3_K; k++) if (cs3_lag[k] > cs3_lag[lb]) lb = k;
+    cs_app("   CS3 spodek (nekomprimovany, posl. %d r. vs tytez r. az %d sn. zpet): snimku %d | posl. r. stary %d (souvisle od konce r. min %d, prum %d, max %d) | odstup nejcastejsi %d (%d x) | kontrolni r. H-64..H-49 shod %d | plochych r. %d, chyb %d ⇒ %s\n",
+           (int)CS3_R, (int)CS3_K, (int)cs3_fr, (int)cs3_hit, (int)cs3_smin, cs3_fr ? (int)(cs3_ssum / cs3_fr) : 0, (int)cs3_smax, (int)lb, (int)cs3_lag[lb],
+           (int)cs3_ctl, (int)cs3_flat, (int)cs3_err,
+           !cs3_fr ? "nic nehodnoceno" : cs3_ctl ? "NEPLATNE (shoda i v kontrolnich r. = scena / metoda)" : cs3_hit * 2u > cs3_fr ? "SPODEK SE NEZAPISUJE (stary obsah)" : cs3_hit ? "obcas stary spodek" : "spodek cerstvy");   /* 13 konverzi = 13 argumentu */
+}
 static int cs_clip(void *f, const char *name, int deep)
 {
     uint64_t off = 0;   /* UK16: 64 b — uint32 pretekl na 4 GiB (stejna vada jako T2 KONTROLA pred FX643: „vadny blok“ presne na 2^32) */
@@ -99,6 +157,7 @@ static int cs_clip(void *f, const char *name, int deep)
     static cs_cand_t cand[CS_CAND];
     memset(&p1, 0, sizeof(p1)); memset(&p2, 0, sizeof(p2));
     memset(cs_dth, 0, sizeof(cs_dth));
+    cs3_reset();   /* CS3 */
     for (;;) {
         if (!cs_rd(f, off, cs_a, 32)) break;   /* konec souboru / stop */
         const uint32_t bs = *(const uint32_t *)(cs_a + 4);
@@ -117,6 +176,7 @@ static int cs_clip(void *f, const char *name, int deep)
             c.sz = bs >= 32u + fs ? bs - 32u - fs : 0u; c.off = off + 32u + fs;
             uint32_t hm = 0;
             if (c.sz >= 4096u && cs_rd(f, c.off + ((c.sz / 2u) & ~63u), cs_a, 64)) hm = cs_fnv((const uint32_t *)cs_a, 16);
+            if (cs3_unc(c.sz, W, H, bpp)) cs3_frame(f, &c, W, H, bpp); else if (W) cs3_cmp++;   /* CS3 (cte do cs_a az po hm) */
             const int32_t ic = nv < CS_FMAX ? (int32_t)nv : -1;
             if (ic >= 0) cs_fr[ic] = c;
             if (!nv || c.sz < szmin) szmin = c.sz;
@@ -161,6 +221,7 @@ static int cs_clip(void *f, const char *name, int deep)
            (int)med, (int)dtmin, (int)dtmax, (int)dtn, (int)nout, (int)nd1, (int)nd2, (int)(off >> 20), (int)nnull, off > 0xFFFFFFFFull ? " (> 4 GiB)" : "",
            err == 1 ? " | ZASTAVENO" : err == 2 ? " | VADNY BLOK" : err == 3 ? " | POJISTKA RETEZU" : "");
     for (uint32_t k = 0; k < nout && k < 3u; k++) cs_app("   dt mimo: snimek %d dt %d us\n", (int)ofn[k], (int)odt[k]);
+    cs3_log();   /* CS3 */
     for (uint32_t k = 0; k < nc && cs_ok(); k++) {
         const cs_cand_t *q = &cand[k];
         const int32_t ib = q->ia >= 0 ? q->ia + (int32_t)q->d : -1;
