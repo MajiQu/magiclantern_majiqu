@@ -1114,6 +1114,7 @@ static int pl_load(int c)
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(14, m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
     if (!pl_fmt_ok(m)) { if (lg == &lg_720) { lvplay_pl7[2]++; PL_MSG("%s: needs Movie rec. size 1920x1080", pl_base(m->path)); }   /* PL720: 1x3 / 1x1 / 5.7K / 5.8K clips */
+        else if (!(pl_inf.vcls & 0x20u)) PL_MSG("%s: uncompressed clip - player needs lossless", pl_base(m->path));   /* Data format 14-bit (no LJ92) */
         else if (pl_af(m)) PL_MSG("%s: 5.7K 1.53 clip - plays in 1080p LiveView only", pl_base(m->path));   /* only reached when switching to native mode is not possible */
         else if (pl_fullres(m)) PL_MSG("%s: %dx%d - playback not supported yet", pl_base(m->path), m->xr, m->yr);   /* 5.7K 1.53 plays (native mode), only 5.8K gets here */
         else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
@@ -3142,6 +3143,10 @@ static void pl_step(uint32_t now)
                        if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* clip the player cannot show (5.8K / 5.7K 1.53) from 5.8K / 5.7K LV => 3x3 (proven switch path) and a message at the clip, not a 60 s "Waiting" */
                        pl_hbuf = ob; free(raw); }
         }
+        if (want == LVM_NONE && pl_ram13() && lv_mode_of(r6) == LVM_NONE) { want = LVM_13; wgeo = pl_geo_now(); if (pl_p5_ok()) wt = pl_tgt13(wgeo); }   /* 1x3 Full from RAM
+         * (FIRE off): a clip without its own target (uncompressed, unreadable header, no clip) => live 1x3 in the same geometry,
+         * the proven path of a 2.46 clip; the player opens and shows the reason. Before: no switch => waiting for FIRE, which does
+         * not run from RAM => 12 s "Please wait" and back to LV with "1x3 LV fix is OFF". */
         int need = want != LVM_NONE && (lv_mode_of(r6) != want || (want == LVM_13 && (pl_geo_now() != wgeo || pl_p25x())));   /* also the geometry class; from 1x3 25p always */
         int wm = want == LVM_13 ? pl_tgt13(wgeo) : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3; 1 | g << 16 = 1x3 crop (2.39 / 2.35 / 2.20 / 2:1 / UHD) */
         if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* target vs running mode (also 1x1 preset / from 1x1) */
