@@ -246,7 +246,12 @@ extern int __attribute__((weak)) crop_menu_close_relv(void);   /* crop_rec: clos
 #define OG2_A3_IMG  780u    /* image IN-A rows of the centred shape (T .. T + 779 = RAW R0 + 3k) */
 #define OG2_A3_LAST 3262u   /* = R0 + 3 * (1350 - T - 1); 11.88 MB < 13.52 MB Canon default RAW buffer (both shapes read <= this) */
 #define lvfix_og2c 1u   /* decided (constant) */   /* 1 = centred RD shape (measured centred 46..192 of 240, RD time unchanged, 0 lost frames) */
-static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail3 filled RAW 2400..OG2_A3_LAST with black in this session */
+/* 5.7K 1.53 (og2 mode 2, frame 2080 x 3820) in the same centred shape: 1253 image rows of the 1288 active ones => 18 black rows above and 17
+ * below (6.7 / 6.3 LCD lines); with the plain step 3 from og2_r0 the image sat at the top edge and all the black (13 LCD lines) was below.
+ * Black rows 3821..3956 above, 3820..3970 below = inside the tail filled by og2_clear_tail and by mlv_lite (both to row 4024). */
+#define OG2_A2_T    46u     /* 1st image IN-A row = 28 + 18; even = Bayer phase of RAW 61 */
+#define OG2_A2_Z    3821u   /* black top band: RAW Z + 3j, j < T */
+static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail / og2_clear_tail3 filled the RAW rows past the frame with black in this session */
 static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
 /* OG5SV (passive): seam of the preview from RAM during REC (2.46 centred shape). The RD reads IN-A T .. T + 779 = RAW R0 + 3k, then the
  * black tail; the RD pointer at its cancel (deadline before the compression) gives k => 780 - k bottom image rows stay from an older frame. */
@@ -9113,15 +9118,16 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             else if (og2_k == 1u) {   /* 259 tiles of 14 B with a 28 B skip + last 14 B = 3640 B (2080 px) per row; next by 3 RAW rows: off3 = 3*10388 - (259*42 + 14) = 20 272 */
                 inf.xa = 14u; inf.xn = 259u; inf.off2a = 28u; inf.off2b = 28u; inf.xb = 14u; inf.ya = 0u; inf.yb = 0u;
                 inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; inf.off3 = 3u * p - (259u * 42u + 14u);
-            } else if (og2_k == 3u && lvfix_og2c && og2_t3ok && !og2c_off && rows == 1350u) {   /* centred (OG2_A3_T): group 0 = A0 black tail step 3,
+            } else if ((og2_k == 2u || (og2_k == 3u && !og2c_off)) && lvfix_og2c && og2_t3ok && rows == 1350u) {   /* centred (OG2_A3_T / OG2_A2_T): group 0 = A0 black tail step 3,
                                      * off2a back to RAW R0, B0 image; group 1 = A1 + B1 image step 3 continuing into the black tail */
                 const uint32_t b0 = (uint32_t)((int32_t)s2 - og2_r0 * (int32_t)p);   /* RAW row 0 of this frame's buffer */
-                src = b0 + OG2_A3_Z * p; e2_src = src;
-                inf.xa = p; inf.xb = p; inf.xn = 1u; inf.yn = 1u; inf.ya = OG2_A3_T - 1u; inf.yb = rows / 2u - OG2_A3_T - 1u;
+                const uint32_t T = og2_k == 3u ? OG2_A3_T : OG2_A2_T, Z = og2_k == 3u ? OG2_A3_Z : OG2_A2_Z;
+                src = b0 + Z * p; e2_src = src;
+                inf.xa = p; inf.xb = p; inf.xn = 1u; inf.yn = 1u; inf.ya = T - 1u; inf.yb = rows / 2u - T - 1u;
                 inf.off1a = 2u * p; inf.off1b = 2u * p; inf.off2b = 2u * p; inf.off3 = 2u * p;
-                inf.off2a = (uint32_t)((int32_t)(OG2_A3_R0 * p) - (int32_t)((OG2_A3_Z + 3u * (OG2_A3_T - 1u) + 1u) * p));   /* -11 589 760 = 0xFF4F2780 */
-                og2c_cur = 1u;
-                if (og2_rec && RECORDING) { og5_pp = p; og5_i0 = (b0 + OG2_A3_R0 * p) & 0x1FFFFFFFu; }   /* OG5SV */
+                inf.off2a = (uint32_t)((int32_t)(OG2_A3_R0 * p) - (int32_t)((Z + 3u * (T - 1u) + 1u) * p));   /* 2.46: -11 589 760 = 0xFF4F2780, 1.53: -14 181 440 = 0xFF279BC0 */
+                og2c_cur = og2_k == 3u;   /* guard and seam counters: 2.46 only */
+                if (og2c_cur && og2_rec && RECORDING) { og5_pp = p; og5_i0 = (b0 + OG2_A3_R0 * p) & 0x1FFFFFFFu; }   /* OG5SV */
             } else if (og2_k == 3u) {   /* 5.7K 2.46 (OG2_A3_YN, lvfix_og.inc): yn iterations of row a + off2a 2p, row b + off3 2p = image rows step 3, then the final
                                      * block 2 x (yb + 1) contiguous rows of the black tail (off1a = off1b = off2b = 0) => last RAW row 2958, inside the 13.5 MB
                                      * Canon default RAW buffer (a plain step 3 over H + 62 rows would read up to row 4024 = 14.65 MB) */

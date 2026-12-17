@@ -81,12 +81,13 @@ static void og_fill_black(uint8_t *p, uint32_t n)   /* n bytes from a RAW row st
 }
 static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the frame end (up to 4024) read by RD for the bottom window rows => black 2047 */
 {
+    og2_t3ok = 0;
     const uint32_t b = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
     if (!b || (b - 0x0D31A000u) < 0x00CE6000u) return;   /* only our own SRM allocation from raw.c (0x2727000 B), never Canon's default buffer */
     og_fill_black((uint8_t *)(0x40000000u | (b + 3820u * 3640u)), (4025u - 3820u) * 3640u);   /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819).
                                      * Black 2047, not 0: 0 is below black and the develop drew the bottom LCD rows (~470..479) sometimes black, sometimes
                                      * pink / grey (FX919 T2 263M: 5 snapshot rows Y 77 V +21; 05.12. / 07.12.); same class as lvplay PH4 / .THM staging */
-    og2_clr++;
+    og2_clr++; og2_t3ok = 1u;   /* the centred shape reads its top band from here */
 }
 static void og2_clear_tail3(void)   /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAST (read by the RD tail / the centred top band) => black 2047; only inside the
                                      * Canon default RAW buffer 0x0D31A000 + 13.5 MB (= raw.c DEFAULT_RAW_BUFFER_SIZE, the whole area belongs to the ML LV RAW buffer) */
