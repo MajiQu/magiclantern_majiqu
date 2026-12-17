@@ -1148,15 +1148,19 @@ static const tstep_t t2p_zb0[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1, T2_ZB1(1, 0, "A"),
 #define MS_RECPLAY 102   /* KP1: REC + za 120 ms PLAY (FX1046–FX1061: 0 snimku, 19 s zamek) */
 #define MS_RECMENU 103
 #define MS_ZMENU 104     /* KC1: lupa, pak ML menu otevrit a zavrit v 5x */
-static const uint8_t ms_mix[5][8] = {
+#define MS_Z10REC 105    /* RZ1: lupa 5x, 10x, REC (5.8K: odmitnout), lupa zpet */
+static const uint8_t ms_mix[6][8] = {
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_LV, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_MENU, MODULE_KEY_LV, MODULE_KEY_PLAY },
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO },
-    { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU }, { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_TRASH, MODULE_KEY_TRASH } };
+    { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU }, { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_TRASH, MODULE_KEY_TRASH },
+    { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_LV, MODULE_KEY_PRESS_ZOOMIN } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
 extern volatile int __attribute__((weak)) crop_zm;   /* crop_rec: nativni lupa z 1x1 */
 static int ms_info = 0, ms_dm0 = 0, ms_inf = 0;   /* OZ1: klikani macklo INFO (do navratu displeje), lv_disp_mode pred nim, navratovych stisku */
 extern volatile uint32_t __attribute__((weak)) crop_lz_n;   /* crop_rec: seznam x1 prepsany, kdyz lv_dispsize jeste hlasil lupu (OZ1) */
 static uint32_t ms_kp0;   /* KC1: lvfix_kp1[0] na zacatku kroku */
+static uint32_t ms_qr0, ms_hl0, ms_ds10;   /* RZ1: mlvl_qrec[0] a mlvl_mem[5] na zacatku kroku, videno 10x */
+extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];   /* mlv_lite og1_tick: [0] pokusu o velky RAW buffer, [1] ok, [6] cas posledniho */
 static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
 #define ST_RP(NM, S) { NM ": REC " #S " s + kontrola + prehrani", { { A_REC, S }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } }
@@ -1357,7 +1361,8 @@ static const tstep_t t2p_c8[] = {
 #define T2P_RP 42   /* RP1 (16.12.): cast 42 „Repro 16.12. fails“ (T2P42.TXT) */
 #define T2P_PV 43   /* PV1 (17.12.): cast 43 „Preview brightness“ (T2P43.TXT); FX1057–FX1061 tu byly DQ1–DQ3: git show fx1061:modules/lvtest/lvtest.c */
 #define T2P_KC 44   /* KC1 (17.12.): cast 44 „Keys check“ (T2P44.TXT) */
-#define T2P_N 45   /* DQ1 (16.12.): + 43 Dual ISO 5.7K loop (T2P43.TXT); RP1 (16.12.): + 42 Repro 16.12. (T2P42.TXT); PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_K8 45   /* RZ1 (17.12.): cast 45 „5.8K zoom + REC“ (T2P45.TXT) */
+#define T2P_N 46   /* DQ1 (16.12.): + 43 Dual ISO 5.7K loop (T2P43.TXT); RP1 (16.12.): + 42 Repro 16.12. (T2P42.TXT); PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 /* PY1 / PY2 (14.12.2026): pyramida (opakovany vystup developu) ve Full LL 2.46 po prepnuti [M FX1022 krok 21, FX1023 krok 25; fx991 0].
  * A = z Full z RAM do Full LL, B = Full LL 2.39 -> 2.46 (restart LV bez nahledu z RAM); 1x ABAB, opakovat volbou Rounds; radek PY1 po sekundach.
  * OW1: po kazdem okne REC 1 s => radek FX250 v LVR = okno STOP->START 16 s pred REC (rezerva zivego 1x3). */
@@ -1421,6 +1426,14 @@ static const tstep_t t2p_pv[] = {
     { "1x3 5.7K 2.46: 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     PV_R("1x3 5.7K 2.46", "14 b", 0), PV_R("1x3 5.7K 2.46", "12 b", 4), PV_R("1x3 5.7K 2.46", "10 b", 3), PV_R("1x3 5.7K 2.46", "9 b", 2), PV_R("1x3 5.7K 2.46", "8 b", 1),
     T2_BACK };
+/* RZ1 (17.12.2026, FX1070): jen misto, kde Keys check FX1069 selhal (krok 17): 5.8K, lupa 10x + REC ⇒ „Raw detect error“, pamet uvolnena, 9 s cerna. ~3 min. */
+static const tstep_t t2p_k8[] = {
+    { "podminky, 14b lossless, Preview Full", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 }, { A_PREV, 3 } } },
+    { "1x1 5.8K 3:2 5 fps Full: KC rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } },
+    MS("5.8K lupa 5x, 10x, REC, lupa zpet po 2 s", MS_Z10REC, 4, 200), MS("5.8K mix 16x po 200 ms", 100, 16, 20), MS("5.8K mix 16x po 200 ms", 100, 16, 20),
+    MS("5.8K mix 16x po 250 ms", 100, 16, 25), MS("5.8K lupa 5x, 10x, REC, lupa zpet po 2 s", MS_Z10REC, 4, 200),
+    { "5.8K 3:2: REC 3 s + kontrola", { { A_RECFULL, 3 }, { A_CHECK, 0 } } },
+    T2_BACK };
 /* KC1 (17.12.2026, FX1067): kratka kontrola klaves. FX1066 [M]: jeden stisk lupy ve 2.46 / UHD z RAM = 9,2 s cerna (kryt cekal na nahled v 1x, LV bylo v 5x), v Full LL 4,1 s;
  * kroky REC + PLAY nic nedokazovaly (klid preskocen, dalsi krok klip zastavil). CHYBA = kryt skoncil pojistkou, REC + PLAY / MENU bez klipu, LV se nevratilo. ~6 min. */
 static const tstep_t t2p_kc[] = {
@@ -1477,7 +1490,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Full LL ABAB (PY2)", t2p_py, (int)COUNT(t2p_py) },
     { "Repro 16.12. (RP1, 3 kola ISO 12800 / 8000 / 3200)", t2p_rp, (int)COUNT(t2p_rp) },   /* HUF */
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
-    { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) } };
+    { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
+    { "5.8K zoom + REC (RZ1: lupa 10x + REC, klikani po 200 / 250 ms, REC 3 s; ~3 min)", t2p_k8, (int)COUNT(t2p_k8) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -3361,7 +3375,7 @@ static void step_finish(int end_bad)
 {
     if (&lvfix_bl1[0]) {   /* KC1: kryt, ktery skoncil az pojistkou (4 / 9 s cerna) nebo hned po priblizeni lupou; v casti Keys check je pojistka CHYBA */
         static uint32_t c0 = 0, z0 = 0; const uint32_t dc = lvfix_bl1[8] - c0, dz = lvfix_bl1[9] - z0; c0 = lvfix_bl1[8]; z0 = lvfix_bl1[9];
-        const int kb = dc && sc == 2 && t2_run == T2P_KC; if (kb) step_bad |= F_MODE;
+        const int kb = dc && sc == 2 && (t2_run == T2P_KC || t2_run == T2P_K8); if (kb) step_bad |= F_MODE;
         if (dc || dz) t0_log("   KC1 krytu ukoncenych pojistkou %d, priblizenim %d%s\n", (int)dc, (int)dz, kb ? " ⇒ CHYBA" : ""); }   /* 3 = 3 */
     int any = end_bad | step_bad;
     for (int k = 0; k < seg_n; k++) {
@@ -3972,7 +3986,7 @@ static void act_run(uint32_t now)
         const uint32_t k = (uint32_t)a->c & 0xFFu;
         if (sd_abort && (k == MODULE_KEY_LV || k == 100u || k == MS_RECPLAY || k == MS_RECMENU)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
         ms_c = (uint32_t)a->c; ms_np = ms_ok = ms_fix = ms_recn = ms_nolv = 0; ms_rec0 = RECORDING; ms_t = ms_t0 = now;
-        ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
+        ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; ms_hl0 = &mlvl_mem[0] ? mlvl_mem[5] : 0u; ms_ds10 = 0; ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
         kw_key = a->a == A_KEY ? (int)(a->c & 0xFF) : 0; kw_ms = (a->a == A_KEY ? (((uint32_t)a->c >> 8) & 0xFFu) : (uint32_t)a->c) * 1000u; kw_ph = 0; kw_t = now;
         kw_n = a->a == A_KEY ? (int)(((uint32_t)a->c >> 16) & 0xFFu) : 0; if (kw_key && kw_n < 1) kw_n = 1; kw_np = 0; kw_ds0 = lv_dispsize;
@@ -5446,6 +5460,7 @@ static void t0_tick(uint32_t now)
     case ST_MASH: {   /* MS1: stisky, pak usazeni + oprava jako user */
         const uint32_t k = ms_c & 0xFFu, n = (ms_c >> 8) & 0xFFu, g = ((ms_c >> 16) & 0xFFu) * 10u;
         if (RECORDING != ms_rec0) { if (RECORDING) ms_recn++; ms_rec0 = RECORDING; }
+        if (lv_dispsize == 10) ms_ds10 = 1;
         { const uint32_t l = lv ? 1u : 0u; if (l != ms_lv0) { if (ms_memh()) { if (l) ms_lvs++; else ms_lvh++; } ms_lv0 = l; } }
         if (shooting_type != ms_st0) { if (!shooting_type) ms_t0n++; ms_st0 = shooting_type; }
         if (ms_np < n) {
@@ -5469,6 +5484,12 @@ static void t0_tick(uint32_t now)
               if (og && r4 != 0x0F5C02FEu) step_bad |= F_MODE;
               t0_log("   OZ1 geometrie po klikani: 6804 %x | seznamu x1 pri zpozdene lupe (od zapnuti) %d%s\n", (unsigned)r4, &crop_lz_n ? (int)crop_lz_n : -1, og && r4 != 0x0F5C02FEu ? " ⇒ CHYBA: 5.8K ma mit f5c02fe" : ""); }   /* 3 = 3 */
             t0_log("   MS1 klavesa %d: %d stisku po %d ms | REC startu %d | klidne LV za %d ms, oprav %d ⇒ OK\n", (int)k, (int)n, (int)g, (int)ms_recn, (int)(ms_ok - ms_t0), (int)ms_fix);
+            if (&crop_preset_index && crop_preset_index == 12) {   /* RZ1: start REC v 10x nemohl uspet, uvolnil pamet a nahled prisel az po pojistce krytu [M FX1069 krok 17] */
+                const int nq = &mlvl_qrec[0] ? (int)(mlvl_qrec[0] - ms_qr0) : -1, nh = &mlvl_mem[0] ? (int)(mlvl_mem[5] - ms_hl0) : -1, bad = nh > 0 || (k == MS_Z10REC && (ms_recn || nq != 1 || !ms_ds10));
+                if (bad) step_bad |= F_MODE;
+                t0_log("   RZ1 5.8K: 10x videno %d, REC odmitnuto %d, obnova pameti po nezdarenem REC %d (ceka 0) | raw detect startu %d, posl. ok %d za %d ms | RAW buffer pokusu %d ok %d, posl. t %d (konec klikani t %d) ⇒ %s\n",
+                       (int)ms_ds10, nq, nh, &mlvl_rd2[0] ? (int)mlvl_rd2[0] : -1, &mlvl_rd2[0] ? (int)mlvl_rd2[1] : -1, &mlvl_rd2[0] ? (int)mlvl_rd2[3] : -1,
+                       &mlvl_og1[0] ? (int)mlvl_og1[0] : -1, &mlvl_og1[0] ? (int)mlvl_og1[1] : -1, &mlvl_og1[0] ? (int)mlvl_og1[6] : -1, (int)ms_t0, bad ? "CHYBA" : "OK"); }   /* 11 = 11 */
             if (k == MS_RECPLAY || k == MS_RECMENU) {   /* KC1: klip se ma nahrat a PLAY / MENU pri rozjezdu spolknout */
                 const int nb = &lvfix_kp1[0] ? (int)(lvfix_kp1[0] - ms_kp0) : -1, fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, ok = ms_recn == 1 && nb >= 1 && fr > 0;
                 if (!ok) step_bad |= F_MODE;
@@ -6135,7 +6156,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width", "Crop mood presets", "HDMI 1x1 REC", "Smaller files ABAB", "Centre 8b rows", "RAM 2.46", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 fails", "Preview brightness", "Keys check"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width", "Crop mood presets", "HDMI 1x1 REC", "Smaller files ABAB", "Centre 8b rows", "RAM 2.46", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 fails", "Preview brightness", "Keys check", "5.8K zoom + REC"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

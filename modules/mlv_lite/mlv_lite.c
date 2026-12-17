@@ -475,8 +475,8 @@ volatile uint32_t mlvl_mem[11] = { 0 };
  * (0 = not running), [10] t of the last shooting_type change, [11] frees from the poll (RAW inactive), [12] icu_uilock before it, [16] shoot MB /
  * [17] SRM blocks after the last realloc_buffers; [7], [8], [13], [14], [15] belonged to the lever (stay 0). Times = ms | 1. */
 volatile uint32_t mlvl_e80[18] = { 0 };
-/* REC key blocked outside plain LiveView (raw_rec_keypress_cbr): [0] count, [1] state of the last one (bits 0-3 gui_state, 4 display on,
- * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory), [2] its time (ms | 1). Passive, read by lvtest / lvdbg. */
+/* REC key blocked outside plain LiveView or in 10x (raw_rec_keypress_cbr): [0] count, [1] state of the last one (bits 0-3 gui_state, 4 display on,
+ * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory, 8 10x in a mode with its own RAW buffer), [2] its time (ms | 1). Read by lvfix / lvtest / lvdbg. */
 volatile uint32_t mlvl_qrec[3] = { 0 };
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
 static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
@@ -5540,6 +5540,18 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
     /* ... or SET on 5D2/50D */
     if (cam_50d || cam_5d2) rec_key_pressed = (key == MODULE_KEY_PRESS_SET);
     
+    /* 5.8K 3:2 / 5.7K 1.53 in 10x: REC start leaves the zoom first (raw_video_rec_task), but the RAW buffer these modes need is
+     * allocated only by og1_tick while RAW is idle => the start waited for a buffer that could not come, ended with "Raw detect error",
+     * released the memory and the preview came back only ~8 s later [measured]. Same rule as in the 3.3K zoom view: leave the zoom first. */
+    if (rec_key_pressed && RAW_IS_IDLE && lv_dispsize == 10 && (crop_preset_index == 12 || crop_preset_index == 13))
+    {
+        mlvl_qrec[0]++;
+        mlvl_qrec[1] = 0x110u | ((uint32_t)gui_state & 0xFu) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u);
+        mlvl_qrec[2] = (uint32_t)get_ms_clock() | 1u;
+        prod_note(2000, "Exit the zoom to record");
+        return 0;
+    }
+
     if (rec_key_pressed)
     {
         printf("REC key pressed.\n");
