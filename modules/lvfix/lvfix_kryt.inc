@@ -374,6 +374,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
                                      * photo return: not before the full LV re-init has run (pg_rs_req cleared) */
     if (own && !ky_tok) { ky_tok = now | 1u; if ((int32_t)(ky_tok - ky_tp) > 0) ky_tp = ky_tok; }
     if (own && rdy) { ky_end("LV", now, 0); return; }
+    if (own && ky_ke == KE_REC && canon_left_lv()) { lvfix_kp1[2]++; ky_end("CANON", now, 0); return; }   /* playback / Canon menu: no live view to wait for */
     if (ky_photo && ((own && pg_rs_t && (int32_t)(now - pg_rs_t) > 6000) || (int32_t)(now - ky_t0) > 12000)) { ky_end("CAP", now, 1); return; }   /* photo return: at most 6 s of black after the (last) re-init; 12 s orphan guard */
     const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 9000 : 4000;   /* OG 9 s (see KT_OG above) */
     if (own && (int32_t)(now - ky_tp) > cap) { ky_end("CAP", now, 1); return; }

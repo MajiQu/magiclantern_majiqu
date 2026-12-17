@@ -407,6 +407,7 @@ static GUARDED_BY(GuiMainTask)  int frame_offset_delta_y = 0;
 #define RAW_PRE_RECORDING 4
 
 static volatile int raw_recording_state = RAW_IDLE;
+static volatile uint32_t rec_start_t = 0;   /* time of a REC start (ms | 1) until it records or ends, 0 = none; see mlvl_rec_state bit 0x80 */
 
 /* 5D3 fix: card spanning end of recording. The SD writer (thread 1) used to run the
  * main thread's finishing code too: when it finished AFTER thread 0 had already cleaned up, it
@@ -497,11 +498,13 @@ static void srm1_rec(uint32_t why)
 }
 /* State for the lvfix REC lock after a clip (REC_READY), READ ONLY - mlv_lite behaviour unchanged.
  * Bits: 0-2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD writer (spanning) running (after the 30 s end-of-clip timeout
- * also after STOPPED), 16 Movie Restart pending, 32 memory realloc pending (polling in ShootTask - REC earlier = realloc at start + 2nd realloc in PREPARING), 64 memory held (shoot | SRM). */
+ * also after STOPPED), 16 Movie Restart pending, 32 memory realloc pending (polling in ShootTask - REC earlier = realloc at start + 2nd realloc in PREPARING), 64 memory held (shoot | SRM),
+ * 0x80 REC key accepted, the recording task has not reached RECORDING yet (at most 5 s: a task that was never created must not hold it). */
 static volatile int mlvl_rlc = 0;   /* copy of `realloc` from raw_rec_polling_cbr (export only) */
 int mlvl_rec_state(void)
 {
-    return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0);
+    return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0)
+         | (rec_start_t && (uint32_t)get_ms_clock() - rec_start_t < 5000u ? 0x80 : 0);
 }
 /* og1_tick (RAW buffer for modes larger than the default buffer): [0] attempts, [1] of which RAW buffer obtained,
  * [2] raw_info.buffer after the attempt, [3] RAW request B (w*h*14/8 from shadow 6800/6804), [4] mlv_lite SRM buffers before, [5] after, [6] ms of the last attempt (cumulative since power-on) */
@@ -4604,6 +4607,7 @@ void raw_video_rec_task(uint32_t thread)
 
         /* this will enable the vsync CBR and the other task(s) */
         raw_recording_state = pre_record ? RAW_PRE_RECORDING : RAW_RECORDING;
+        rec_start_t = 0;
     }
     else if (thread == 1)
     {
@@ -5126,6 +5130,7 @@ cleanup:
         ResumeLiveView();
         redraw();
         raw_recording_state = RAW_IDLE;
+        rec_start_t = 0;
         
         if(should_restart_recording){
             printf("Restart raw recording...\n");
@@ -5151,6 +5156,7 @@ void raw_start_stop()
     {
         printf("Starting raw recording...\n");
         sd_go = 0; sd_ready = 0; sd_writer_failed = 0;   /* reset the SD writer state */   /* before thread 0 is created (it waits on sd_ready) */
+        rec_start_t = (uint32_t)get_ms_clock() | 1u;   /* from the key press, not from the first run of the task */
         /* raw_rec_task will change state to RAW_PREPARING */
         gui_stop_menu();
         task_create("raw_rec_task", 0x19, 0x1000, raw_video_rec_task, (void*)0);

@@ -10244,7 +10244,7 @@ static volatile uint32_t dec_dst, dec_wrch_used, dec_wrp0, dec_tl_n, dec_tl_us;
  * before Setup and after Cleanup of each decode - does the decode leave the counter different? Session summary to BOOTFIX
  * (written only after ser_flush). */
 static uint32_t rc72_pre[16], rc72_post[16]; static volatile uint32_t rc72_dec = 0, rc72_leak = 0;
-void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
+void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void); int is_menu_mode(void);
 /* own = own lock + RD2B/WR21 (otherwise exactly as ML mlv_play: Canon lock + RD0A/WR2, but locked with TryLock => cannot get stuck);
  * pitch = 0 => pitch from Setup (W*14/8), otherwise SetEDmac(WR) with off1b = pitch - xb */
 static uint32_t dec_rdch = 0x2Bu, dec_wrch = 0x21u;   /* channels for own = 1 */
@@ -10392,7 +10392,12 @@ static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(
 #define RR_CAP_MS     15000u   /* cap (safety limit) */
 #define RR_CAP_FIN_MS 35000u   /* cap while mlv_lite has not finished the clip end (SD writer up to 30 s); mlv_lite would not start REC anyway (key only from RAW_IDLE) */
 #define RR_FIRE_N     12u      /* full develop frames in a row (12 / 23.976 fps = 0.5 s) instead of the 1 s window of pr_state (2.2 s) */
-extern int mlvl_rec_state(void) __attribute__((weak));   /* mlv_lite: bits 0-2 RAW state, 8 SD writer, 16 Movie Restart pending, 32 reallocation pending, 64 memory held */
+extern int mlvl_rec_state(void) __attribute__((weak));   /* mlv_lite: bits 0-2 RAW state, 8 SD writer, 16 Movie Restart pending, 32 reallocation pending, 64 memory held, 0x80 REC start in progress */
+volatile uint32_t lvfix_kp1[3] = { 0 };   /* [0] keys blocked while REC starts [1] last one [2] REC lock / cover released because Canon left LV (playback / menu) */
+/* PLAY / MENU / Q right after REC must not reach Canon before the clip runs: Canon would leave LV under the start, the clip ends with 0 frames and
+ * the "Saving" lock then waits up to 15 s for a live view that only the swallowed keys could bring back. */
+static int rec_starting(void) { const int st = &mlvl_rec_state ? mlvl_rec_state() : 0; return (st & 0x80) || (st & 7) == 1; }
+static int canon_left_lv(void) { return !lv && !RECORDING && (is_play_mode() || is_menu_mode()); }
 static int rr_fire_fast(void)   /* = fire_healthy without the 1 s window: armed, live, n full in a row, frame < 100 ms and >= FIRE_FULL_MIN fps since epoch start (e2f, STOP hook) */
 {
     if (!lvfix_fire_run_ok((int)RR_FIRE_N)) return 0;
@@ -10409,6 +10414,7 @@ static uint32_t rr_why(uint32_t now)   /* REC_READY: 0 = ready, otherwise RRW_* 
             else if ((&mlvl_mem[0] && !mlvl_mem[10] && mlvl_mem[0] == rr_m0) || (st >= 0 && (st & 0x20))) w |= RRW_MEM;   /* reallocation after REC not done yet / pending */
         }
         if (!lv || LV_PAUSED || lb_ph) w |= RRW_LV;
+        if (canon_left_lv()) w &= ~(uint32_t)(RRW_MEM | RRW_LV);   /* both come back only with LV, and the user needs the keys to return there (checked again in LV) */
     }
     if (pr_state && lv && !LV_PAUSED && !(pr_state == 1u && rr_fire_fast())) w |= RRW_FIRE;   /* pr_state: FIRE recovery after LV start */
     return w;
@@ -10591,6 +10597,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? kryt_keylock() : 0;   /* key lock: KRYT2 cover + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);
                                      * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */
+    if ((key == MODULE_KEY_PLAY || key == MODULE_KEY_MENU || key == MODULE_KEY_Q) && !gui_menu_shown() && rec_starting()) { lvfix_kp1[0]++; lvfix_kp1[1] = key; return 0; }
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* Canon focus box hidden under our overlay (see lvfix_hs_blk) */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { lvfix_rrs[RRS_NEAT]++; prod_note(1200, RR_TEXT); return 0; }   /* "Saving" lock; counter (lvtest) */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* stopping a clip is never blocked (1x1 and elsewhere) */

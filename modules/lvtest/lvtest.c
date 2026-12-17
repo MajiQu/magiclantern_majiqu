@@ -1145,9 +1145,12 @@ static const tstep_t t2p_zb0[] = { T2_ZBP0, T2_ZBM3, T2_ZBP1, T2_ZB1(1, 0, "A"),
  * 101 = lupa / INFO / Q (pri REC). Bez SET a kolecka (nemeni nastaveni). Klavesy s REC vynechany pri ochrane karty (sd_abort). */
 #define MW(k, n, g, ns) ((k) | ((n) << 8) | ((g) << 16) | ((ns) << 24))
 #define MS_MIXREC 101
-static const uint8_t ms_mix[2][8] = {
+#define MS_RECPLAY 102   /* KP1: REC + za 120 ms PLAY (FX1046–FX1061: 0 snimku, 19 s zamek) */
+#define MS_RECMENU 103
+static const uint8_t ms_mix[4][8] = {
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_LV, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_MENU, MODULE_KEY_LV, MODULE_KEY_PLAY },
-    { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO } };
+    { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO },
+    { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
 static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
@@ -1174,6 +1177,7 @@ static const tstep_t t2p_st[] = {
     MS("mix 24x po 120 ms", 100, 24, 12),
     { "MS1 REC + mix pri REC 16x + REC stop + prehrani", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_MASH, MW(MS_MIXREC, 16, 15, 1) }, { A_MASH, MW(MODULE_KEY_LV, 1, 0, 0) }, { A_PLAYNEW, 0 } } },
     { "1x1 3.3K 16:9: MS1 rezim (Crop mood jako menu) + LV 8 s + mix 24x po 120 ms", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 }, { A_MASH, MW(100, 24, 12, 0) } } },
+    MS("REC + PLAY po 120 ms", MS_RECPLAY, 2, 12), MS("REC + MENU po 120 ms", MS_RECMENU, 2, 12), MS("REC + PLAY po 120 ms", MS_RECPLAY, 2, 12), MS("REC + MENU po 120 ms", MS_RECMENU, 2, 12),
     { "MS1 3x3 1080p + mix 24x po 120 ms", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_MASH, MW(100, 24, 12, 0) } } },
     { "1x1 3.3K 16:9: ST1 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
     ST_ISO("1x1 3.3K 16:9: ST1 ISO H1 51200", 144, 8), ST_ISO("1x1 3.3K 16:9: ST1 ISO H2 102400", 152, 8),
@@ -2286,6 +2290,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];   /* RECF2 (FX815):
  * E3 ML menu zavrit, E4 Canon PLAY, E5 Canon MENU, E6 lupa x1, F0 zacatek kroku), 8 lv, 9 LV_PAUSED, 10-13 gui_state, 14 REC, 15 PLAY Canonu, 16 ML menu,
  * 17-20 shooting_type, 21 prehravac, 22 mlv_lite drzi pamet. */
 extern void e80_prop(int kind, uint32_t v) __attribute__((weak));
+extern volatile uint32_t __attribute__((weak)) lvfix_kp1[3];   /* KP1 (lvfix) */
 static int ms_memh(void) { return (&mlvl_mem[0] && mlvl_mem[10]) ? 1 : 0; }
 static void ms_ev(uint32_t k, int pl)
 {
@@ -2298,6 +2303,7 @@ extern volatile uint32_t __attribute__((weak)) lvdbg_vq[2];   /* VQ1 (lvdbg E80)
 extern volatile uint32_t __attribute__((weak)) mlvl_qrec[3];   /* QREC1 (mlv_lite): REC blokovan mimo ciste LV ([0] pocet, [1] stav posledniho, [2] cas) */
 static void ms_sum(void)
 {
+    if (&lvfix_kp1[0]) t0_log("   KP1 klaves blokovano pri rozjezdu REC %d (posledni %d), zamek uvolnen mimo LV %d\n", (int)lvfix_kp1[0], (int)lvfix_kp1[1], (int)lvfix_kp1[2]);   /* 3 = 3 */
     t0_log("   QREC1 REC mimo ciste LV blokovano %d (stav posledniho %x: gui 0-3, displej 10, pauza 20, ML menu 40, pamet 80; t %d)\n",
            &mlvl_qrec[0] ? (int)mlvl_qrec[0] : -1, &mlvl_qrec[0] ? (unsigned)mlvl_qrec[1] : 0u, &mlvl_qrec[0] ? (int)mlvl_qrec[2] : -1);   /* 3 = 3 */
     t0_log("   VQ1 stav VramStage %d | udalosti V %d\n", &lvdbg_vq[0] ? (int)lvdbg_vq[0] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[1] : -1);   /* 2 = 2 */
@@ -3950,7 +3956,7 @@ static void act_run(uint32_t now)
         t0_log("   Canon 720p %d fps: OK\n", video_mode_fps); act_next(now); return; }
     if (a->a == A_MASH) {   /* MS1 */
         const uint32_t k = (uint32_t)a->c & 0xFFu;
-        if (sd_abort && (k == MODULE_KEY_LV || k == 100u)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
+        if (sd_abort && (k == MODULE_KEY_LV || k == 100u || k == MS_RECPLAY || k == MS_RECMENU)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
         ms_c = (uint32_t)a->c; ms_np = ms_ok = ms_fix = ms_recn = ms_nolv = 0; ms_rec0 = RECORDING; ms_t = ms_t0 = now;
         ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
