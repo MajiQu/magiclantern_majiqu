@@ -501,10 +501,19 @@ static void srm1_rec(uint32_t why)
  * also after STOPPED), 16 Movie Restart pending, 32 memory realloc pending (polling in ShootTask - REC earlier = realloc at start + 2nd realloc in PREPARING), 64 memory held (shoot | SRM),
  * 0x80 REC key accepted, the recording task has not reached RECORDING yet (at most 5 s: a task that was never created must not hold it). */
 static volatile int mlvl_rlc = 0;   /* copy of `realloc` from raw_rec_polling_cbr (export only) */
+/* REC key accepted, but raw_rec_task is not in RAW_PREPARING yet: it waits for settings_sem, which the 4x/s standby refresh can hold while
+ * LiveView restarts. raw_recording_state still says IDLE then (it must: the refresh relies on it), so the keys have to check this too. */
+static int rec_pending(void)
+{
+    const uint32_t t = rec_start_t;
+    return t && (int32_t)((uint32_t)get_ms_clock() - t) < 5000;   /* signed: t = ms | 1 may be 1 ms ahead */
+}
+/* [0] ms from the REC key to RAW_PREPARING (last start), [1] max, [2] REC presses / [3] zoom presses dropped in that gap (read by lvtest) */
+volatile uint32_t mlvl_rsg[4] = { 0 };
 int mlvl_rec_state(void)
 {
     return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0)
-         | (rec_start_t && (uint32_t)get_ms_clock() - rec_start_t < 5000u ? 0x80 : 0);
+         | (rec_pending() ? 0x80 : 0);
 }
 /* og1_tick (RAW buffer for modes larger than the default buffer): [0] attempts, [1] of which RAW buffer obtained,
  * [2] raw_info.buffer after the attempt, [3] RAW request B (w*h*14/8 from shadow 6800/6804), [4] mlv_lite SRM buffers before, [5] after, [6] ms of the last attempt (cumulative since power-on) */
@@ -4424,6 +4433,7 @@ void raw_video_rec_task(uint32_t thread)
         take_semaphore(settings_sem, 0);
         raw_recording_state = RAW_PREPARING;
         give_semaphore(settings_sem);
+        if (rec_start_t) { const int32_t g = (int32_t)((uint32_t)get_ms_clock() - rec_start_t); mlvl_rsg[0] = g > 0 ? g : 0; mlvl_rsg[1] = MAX(mlvl_rsg[1], mlvl_rsg[0]); }
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;
         cerr_stop = 0;   /* lvfix: per-clip compression statistics */
@@ -4446,7 +4456,8 @@ void raw_video_rec_task(uint32_t thread)
         mlv_chunk = 0;
         buffer_full = 0;
 
-        if (lv_dispsize == 10)
+        /* not in 5.8K 3:2 / 5.7K 1.53: their RAW buffer cannot be allocated during a start (see raw_rec_keypress_cbr) */
+        if (lv_dispsize == 10 && crop_preset_index != 12 && crop_preset_index != 13)
         {
             /* assume x10 is for focusing */
             /* todo: detect x5 preset in crop_rec? */
@@ -5531,8 +5542,12 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
         return 1;
     
     /* block the zoom key while recording */
-    if (!RAW_IS_IDLE && key == MODULE_KEY_PRESS_ZOOMIN)
+    const int pending = RAW_IS_IDLE && rec_pending();   /* a start that has not reached RAW_PREPARING yet */
+    if ((!RAW_IS_IDLE || pending) && key == MODULE_KEY_PRESS_ZOOMIN)
+    {
+        if (pending) mlvl_rsg[3]++;
         return 0;
+    }
 
     /* start/stop recording with the LiveView key */
     int rec_key_pressed = (key == MODULE_KEY_LV || key == MODULE_KEY_REC);
@@ -5540,9 +5555,16 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
     /* ... or SET on 5D2/50D */
     if (cam_50d || cam_5d2) rec_key_pressed = (key == MODULE_KEY_PRESS_SET);
     
-    /* 5.8K 3:2 / 5.7K 1.53 in 10x: REC start leaves the zoom first (raw_video_rec_task), but the RAW buffer these modes need is
-     * allocated only by og1_tick while RAW is idle => the start waited for a buffer that could not come, ended with "Raw detect error",
-     * released the memory and the preview came back only ~8 s later [measured]. Same rule as in the 3.3K zoom view: leave the zoom first. */
+    /* REC again while the previous press is still pending: it must not create a second set of recording tasks */
+    if (rec_key_pressed && pending)
+    {
+        mlvl_rsg[2]++;
+        return 0;
+    }
+
+    /* 5.8K 3:2 / 5.7K 1.53 in 10x: a start cannot leave the zoom as in the other modes, because the RAW buffer these modes need at 1x is
+     * allocated only by og1_tick while RAW is idle (it ended with "Raw detect error", released the memory and the preview came back
+     * only after ~9 s [measured]). Same rule as in the 3.3K zoom view: leave the zoom first. */
     if (rec_key_pressed && RAW_IS_IDLE && lv_dispsize == 10 && (crop_preset_index == 12 || crop_preset_index == 13))
     {
         mlvl_qrec[0]++;

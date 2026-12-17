@@ -1160,6 +1160,8 @@ static int ms_info = 0, ms_dm0 = 0, ms_inf = 0;   /* OZ1: klikani macklo INFO (d
 extern volatile uint32_t __attribute__((weak)) crop_lz_n;   /* crop_rec: seznam x1 prepsany, kdyz lv_dispsize jeste hlasil lupu (OZ1) */
 static uint32_t ms_kp0;   /* KC1: lvfix_kp1[0] na zacatku kroku */
 static uint32_t ms_qr0, ms_hl0, ms_ds10;   /* RZ1: mlvl_qrec[0] a mlvl_mem[5] na zacatku kroku, videno 10x */
+static uint32_t ms_rg2, ms_rg3;   /* RG1: mlvl_rsg[2], [3] na zacatku kroku */
+extern volatile uint32_t __attribute__((weak)) mlvl_rsg[4];   /* mlv_lite RG1: mezera REC -> PREPARING [0] posledni ms, [1] max; spolknuto v mezere [2] REC, [3] lupa */
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];   /* mlv_lite og1_tick: [0] pokusu o velky RAW buffer, [1] ok, [6] cas posledniho */
 static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
@@ -1427,11 +1429,12 @@ static const tstep_t t2p_pv[] = {
     PV_R("1x3 5.7K 2.46", "14 b", 0), PV_R("1x3 5.7K 2.46", "12 b", 4), PV_R("1x3 5.7K 2.46", "10 b", 3), PV_R("1x3 5.7K 2.46", "9 b", 2), PV_R("1x3 5.7K 2.46", "8 b", 1),
     T2_BACK };
 /* RZ1 (17.12.2026, FX1070): jen misto, kde Keys check FX1069 selhal (krok 17): 5.8K, lupa 10x + REC ⇒ „Raw detect error“, pamet uvolnena, 9 s cerna. ~3 min. */
+#define RG7 MS("5.8K mix 7x po 200 ms", 100, 7, 20)
 static const tstep_t t2p_k8[] = {
     { "podminky, 14b lossless, Preview Full", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 }, { A_PREV, 3 } } },
     { "1x1 5.8K 3:2 5 fps Full: KC rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } },
-    MS("5.8K lupa 5x, 10x, REC, lupa zpet po 2 s", MS_Z10REC, 4, 200), MS("5.8K mix 16x po 200 ms", 100, 16, 20), MS("5.8K mix 16x po 200 ms", 100, 16, 20),
-    MS("5.8K mix 16x po 250 ms", 100, 16, 25), MS("5.8K lupa 5x, 10x, REC, lupa zpet po 2 s", MS_Z10REC, 4, 200),
+    MS("5.8K lupa 5x, 10x, REC, lupa zpet po 2 s", MS_Z10REC, 4, 200),   /* RG1: 7 klaves = lupa, INFO, REC, Q, lupa, MENU, REC (FX1069 krok 17: 2. lupa a 2. REC prosly v mezere startu) */
+    RG7, RG7, RG7, RG7, RG7, RG7, RG7, RG7, MS("5.8K mix 16x po 200 ms", 100, 16, 20), MS("5.8K mix 16x po 200 ms", 100, 16, 20),
     { "5.8K 3:2: REC 3 s + kontrola", { { A_RECFULL, 3 }, { A_CHECK, 0 } } },
     T2_BACK };
 /* KC1 (17.12.2026, FX1067): kratka kontrola klaves. FX1066 [M]: jeden stisk lupy ve 2.46 / UHD z RAM = 9,2 s cerna (kryt cekal na nahled v 1x, LV bylo v 5x), v Full LL 4,1 s;
@@ -1491,7 +1494,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Repro 16.12. (RP1, 3 kola ISO 12800 / 8000 / 3200)", t2p_rp, (int)COUNT(t2p_rp) },   /* HUF */
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
-    { "5.8K zoom + REC (RZ1: lupa 10x + REC, klikani po 200 / 250 ms, REC 3 s; ~3 min)", t2p_k8, (int)COUNT(t2p_k8) } };
+    { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -3986,7 +3989,7 @@ static void act_run(uint32_t now)
         const uint32_t k = (uint32_t)a->c & 0xFFu;
         if (sd_abort && (k == MODULE_KEY_LV || k == 100u || k == MS_RECPLAY || k == MS_RECMENU)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
         ms_c = (uint32_t)a->c; ms_np = ms_ok = ms_fix = ms_recn = ms_nolv = 0; ms_rec0 = RECORDING; ms_t = ms_t0 = now;
-        ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; ms_hl0 = &mlvl_mem[0] ? mlvl_mem[5] : 0u; ms_ds10 = 0; ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
+        ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; ms_hl0 = &mlvl_mem[0] ? mlvl_mem[5] : 0u; ms_ds10 = 0; if (&mlvl_rsg[0]) { ms_rg2 = mlvl_rsg[2]; ms_rg3 = mlvl_rsg[3]; } ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
         kw_key = a->a == A_KEY ? (int)(a->c & 0xFF) : 0; kw_ms = (a->a == A_KEY ? (((uint32_t)a->c >> 8) & 0xFFu) : (uint32_t)a->c) * 1000u; kw_ph = 0; kw_t = now;
         kw_n = a->a == A_KEY ? (int)(((uint32_t)a->c >> 16) & 0xFFu) : 0; if (kw_key && kw_n < 1) kw_n = 1; kw_np = 0; kw_ds0 = lv_dispsize;
@@ -5489,7 +5492,9 @@ static void t0_tick(uint32_t now)
                 if (bad) step_bad |= F_MODE;
                 t0_log("   RZ1 5.8K: 10x videno %d, REC odmitnuto %d, obnova pameti po nezdarenem REC %d (ceka 0) | raw detect startu %d, posl. ok %d za %d ms | RAW buffer pokusu %d ok %d, posl. t %d (konec klikani t %d) ⇒ %s\n",
                        (int)ms_ds10, nq, nh, &mlvl_rd2[0] ? (int)mlvl_rd2[0] : -1, &mlvl_rd2[0] ? (int)mlvl_rd2[1] : -1, &mlvl_rd2[0] ? (int)mlvl_rd2[3] : -1,
-                       &mlvl_og1[0] ? (int)mlvl_og1[0] : -1, &mlvl_og1[0] ? (int)mlvl_og1[1] : -1, &mlvl_og1[0] ? (int)mlvl_og1[6] : -1, (int)ms_t0, bad ? "CHYBA" : "OK"); }   /* 11 = 11 */
+                       &mlvl_og1[0] ? (int)mlvl_og1[0] : -1, &mlvl_og1[0] ? (int)mlvl_og1[1] : -1, &mlvl_og1[0] ? (int)mlvl_og1[6] : -1, (int)ms_t0, bad ? "CHYBA" : "OK");   /* 11 = 11 */
+                if (&mlvl_rsg[0]) t0_log("   RG1 mezera REC -> PREPARING: posledni %d ms, max od zapnuti %d ms | spolknuto v mezere v kroku: lupa %d, druhy REC %d\n",
+                       (int)mlvl_rsg[0], (int)mlvl_rsg[1], (int)(mlvl_rsg[3] - ms_rg3), (int)(mlvl_rsg[2] - ms_rg2)); }   /* 4 = 4 */
             if (k == MS_RECPLAY || k == MS_RECMENU) {   /* KC1: klip se ma nahrat a PLAY / MENU pri rozjezdu spolknout */
                 const int nb = &lvfix_kp1[0] ? (int)(lvfix_kp1[0] - ms_kp0) : -1, fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, ok = ms_recn == 1 && nb >= 1 && fr > 0;
                 if (!ok) step_bad |= F_MODE;
