@@ -199,6 +199,7 @@ static int ky_mode_ok(int t, uint32_t r6)
 int kryt_a1_tgt(void) { return ky_target() == KT_C11A; }   /* export (lvplay weak): target 1x1 with a1 (Full / Half ...); in 1x1 Centre a1 does not run (measured) */
 int kryt_og(void) { return is_movie_mode() ? og2_kryt() : 0; }   /* export (lvplay weak): 0 = no preview from RAM, 1 = there will be one and the first frame is not done yet, 2 = done / FAULT
                                                                      * (player -> 5.8K: otherwise it lifted ~3.5 s before OG2) */
+int kryt_og_hold(void) { return is_movie_mode() ? og2_boot_hold() : 0; }   /* export (lvplay weak): 1 = keep the cover, the first frames from RAM can be mosaic */
 static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* displayed buffer (as LVG2) */
 static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness and liveness times (only reads RAM / shamem) */
 {
@@ -218,7 +219,7 @@ static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness an
     uint32_t h = 2166136261u; for (uint32_t i = 0; i < 64u; i++) h = (h ^ q[i * 977u]) * 16777619u;
     if (ky_la && (a != ky_la || h != ky_lh) && ky_ziv < 1000u) { ky_ziv++; if (ky_ziv == 3u) ky_ziv_t = now | 1u; }
     ky_la = a; ky_lh = h;
-    return ky_ziv >= 3u;
+    return ky_ziv >= 3u && !(ky_tgt == KT_OG && og2_boot_hold());   /* preview from RAM: its first frames can be mosaic */
 }
 static int ky_foreign(void)   /* another cover / screen owner (they cover by themselves) */
 {
