@@ -1765,30 +1765,43 @@ static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_
  *   pv_tap - 1x1 Full / Half: outside REC the preview reads raw behind Canon's digital gain, during REC in front of it (the same raw goes
  *            to the file); lvfix reports the missing gain for every frame (crop_pv_set, synchronously in its engio / STOP hooks),
  *   pv_bit - analog bit depths: remainder of the whole-stop push above (measured), only during RECORDING like the push.
- * Canon (AeWb) writes the gains every frame until it is suspended => the value in its list is replaced too. The native value is always kept
- * aside, so the gains never multiply twice even if Canon reuses the list. */
-volatile uint32_t crop_pv_bits_on = 0;       /* lever: 1 = pv_bit applied (lvtest) */
-volatile uint32_t crop_pv_n[8] = { 0 };      /* [0] pairs seen in Canon lists [1] replaced [2] direct writes [3] restores [4] native 4273C [5] last written 4273C [6] last gain Q10 [7] limited */
-static uint32_t pv_nat[2] = { 0 }, pv_sc[2] = { 0 }, pv_tap = 0, pv_bit = 0, pv_cur = 0;
+ * The block takes the registers over when it starts (a value written between its start and the next STOP has no effect, measured), so lvfix
+ * sets the gain at the STOP before the frame. A channel field has 11 bits (above 0x7FF it wraps: blue, natively ~0x7A4, almost disappeared,
+ * measured) => what does not fit goes into whole stops of the push C0F42744 (pv_ex) and the gains are halved for each of them. The extra push
+ * obeys the rule of the push above: only during RECORDING.
+ * Canon (AeWb) writes both every frame until it is suspended => the values in its lists are replaced too. The native values are always kept
+ * aside, so nothing multiplies twice even if Canon reuses a list. */
+volatile uint32_t crop_pv_bits_on = 0;       /* test levers: 1 = pv_bit, 2 = black C0F08560 2 lower (1x3 / 3x3 analog bits), 4 = extra push also before RECORDING */
+volatile uint32_t crop_pv_n[8] = { 0 };      /* [0] pairs seen in Canon lists [1] replaced [2] direct writes [3] last extra push (EV) [4] native 4273C [5] last written 4273C [6] last gain Q10 [7] limited */
+static uint32_t pv_nat[2] = { 0 }, pv_sc[2] = { 0 }, pv_tap = 0, pv_bit = 0, pv_cur = 0, pv_ex = 0, pv_pw = 0;   /* pv_ex: extra push (register format); pv_pw: our push in a Canon list */
+static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
+static uint32_t pv_push(void) { return (psh_on ? push_dec(crop_push_bits()) : psh_nat) + pv_ex; }
 static uint32_t pv_mul(uint32_t v, uint32_t g) { return ((((v >> 16) * g) >> 10) << 16) | (((v & 0xFFFFu) * g) >> 10); }
 static void pv_write(void)   /* called from tasks and from the STOP interrupt => both registers in one piece */
 {
     if (!pv_nat[0] || !pv_nat[1]) return;    /* Canon's list not seen yet */
-    const int irq = cli(); const uint32_t was = pv_cur; uint32_t g = (pv_tap ? pv_tap : 1024u) * (pv_bit ? pv_bit : 1024u) / 1024u, m = 1u;
+    const int irq = cli(); const uint32_t was = pv_cur | pv_ex, b = psh_on ? (uint32_t)crop_push_bits() : psh_nat & 7u;
+    uint32_t g = (pv_tap ? pv_tap : 1024u) * (pv_bit ? pv_bit : 1024u) / 1024u, m = 1u, e = 0u; const uint32_t g0 = g;
     for (int k = 0; k < 2; k++) { if ((pv_nat[k] & 0xFFFFu) > m) m = pv_nat[k] & 0xFFFFu; if ((pv_nat[k] >> 16) > m) m = pv_nat[k] >> 16; }
-    if (g > 0xFFFu * 1024u / m) { g = 0xFFFu * 1024u / m; crop_pv_n[7]++; }   /* one limit for all channels (12 bits) => the white balance stays */
-    pv_cur = (g == 1024u) ? 0u : g;
-    if (!pv_cur && !was) { sei(irq); return; }
-    crop_pv_n[pv_cur ? 2 : 3]++; crop_pv_n[4] = pv_nat[0]; if (pv_cur) { crop_pv_n[5] = pv_mul(pv_nat[0], pv_cur); crop_pv_n[6] = pv_cur; }
+    if (g > 1024u)
+    {
+        const uint32_t lim = 0x7FFu * 1024u / m;   /* one limit for all channels => the white balance stays */
+        while (g > lim && b + e < 7u && (RECORDING || (crop_pv_bits_on & 4u))) { g >>= 1; e++; }
+        if (g > lim) { g = lim; crop_pv_n[7]++; }
+    }
+    pv_cur = (g == 1024u) ? 0u : g; pv_ex = push_dec((int)e);
+    if (!(pv_cur | pv_ex) && !was) { sei(irq); return; }
+    if ((pv_cur | pv_ex) && (RECORDING || e)) { crop_pv_n[2]++; crop_pv_n[3] = e; crop_pv_n[6] = g0; crop_pv_n[4] = pv_nat[0]; crop_pv_n[5] = pv_cur ? pv_mul(pv_nat[0], pv_cur) : pv_nat[0]; }
     for (int k = 0; k < 2; k++) *(volatile uint32_t*)(0xC0F4273Cu + 4u * k) = pv_cur ? pv_mul(pv_nat[k], pv_cur) : pv_nat[k];
+    *(volatile uint32_t*)0xC0F42744 = pv_push();
     sei(irq);
 }
 void crop_pv_set(uint32_t g) { if (g || pv_tap) { pv_tap = g; pv_write(); } }   /* lvfix: gain of the frame about to be developed, Q10; 0 = native */
-static void pv_bits(int push)   /* Q10 factor per push (12 / 10 / 9 / 8 bit), from the measured Y ratio against 14 bit */
+static void pv_bits(int push)   /* Q10 factor per push (12 / 10 / 9 / 8 bit), from the measured Y ratio against 14 bit; 8 bit has no push left */
 {
-    static const uint16_t k[8] = { 0, 0, 1147, 0, 1229, 1249, 0, 850 };
-    const uint32_t b = crop_pv_bits_on ? k[push & 7] : 0u;
-    if (b || pv_bit) { pv_bit = b; pv_write(); }
+    static const uint16_t k[8] = { 0, 0, 1147, 0, 1229, 1249, 0, 0 };
+    pv_bit = (crop_pv_bits_on & 1u) ? k[push & 7] : 0u;
+    pv_write();   /* also without pv_bit: the extra push depends on the push */
 }
 static void pv_list(uint32_t *b)   /* b = the 4273C pair of a Canon list, the next pair is 42740 */
 {
@@ -1803,30 +1816,35 @@ static void pv_list(uint32_t *b)   /* b = the 4273C pair of a Canon list, the ne
         else { if (ours) b[1] = pv_nat[k]; pv_sc[k] = 0; }
     }
 }
-static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
+static void pv_plist(uint32_t *b)   /* b = C0F42744 in a Canon list */
+{
+    const int ours = pv_pw && b[1] == pv_pw;
+    if (!ours && !RECORDING) psh_nat = b[1];   /* Canon's native value (taken from the list, no MMIO read) */
+    if ((uint32_t)b >= 0x80000000u) return;    /* list in ROM */
+    if (pv_ex) b[1] = pv_pw = pv_push(); else if (ours) b[1] = psh_nat; else pv_pw = 0;
+}
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
     /* only apply bit reducing while recording, not while idle */
     const int rec = RECORDING;
-    if (reg == 0xC0F42744 && !rec) psh_nat = old_val;   /* Canon's native value (taken from the list, no MMIO read) */
     if (rec && is_5D3 && bitdepth)
     {
         /* Upstream wrote 0x7F6 here ("black level issues with analog gain") => red veil in the 1x3 preview during REC (black
          * offset x push C0F42744); the native 0x800 (ROM engio tables FF963454/FF963EDC/FF9657EC) = no veil (measured).
          * 1x1 presets (33K/CENTER_Z) never write the register. Read nothing in this hook (runs for every register, ~12 000x/s during REC). */
-        if (CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) *(volatile uint32_t*)0xC0F08560 = 0x800;
+        if (CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) *(volatile uint32_t*)0xC0F08560 = (crop_pv_bits_on & 2u) ? 0x7FE : 0x800;
 
         /* correct liveview brightness: 8 b +7 EV, 9 b +5, 10 b +4, 12 b +2 */
         const int b = crop_push_bits();
         if (b)
         {
             if (!psh_on) { psh_on = 1; crop_push_n++; pv_bits(b); }
-            *(volatile uint32_t*)0xC0F42744 = push_dec(b);   /* AeWb is disconnected during REC (More hacks 2) => write it ourselves, synchronously */
-            if (reg == 0xC0F42744) return push_dec(b);
+            *(volatile uint32_t*)0xC0F42744 = pv_push();   /* AeWb is disconnected during REC (More hacks 2) => write it ourselves, synchronously */
+            if (reg == 0xC0F42744) return pv_pw = pv_push();
         }
     }
-    else if (psh_on) { psh_on = 0; *(volatile uint32_t*)0xC0F42744 = psh_nat; pv_bits(0); }   /* end of REC => Canon's native value */
+    else if (psh_on) { psh_on = 0; pv_bits(0); *(volatile uint32_t*)0xC0F42744 = pv_push(); }   /* end of REC => Canon's native value */
     
     
     /* white level C0F0815C for raw.c / lens.c: written once per engio_write_hook call (crop_0815c), not per pair */
@@ -2940,6 +2958,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         uint32_t old = *(buf+1);
         
         if (reg == 0xC0F4273C) pv_list(buf);   /* preview gains */
+        if (reg == 0xC0F42744) pv_plist(buf);   /* preview push */
         int new = reg_override_func(reg, old);
         if (new && reg == 0xC0F06014 && crop_diso_tb && crop_diso_seen && !crop_cm_norec && is_5D3)   /* dual ISO: Timer B 3 mod 4 (only where the preset writes it itself) */
         {

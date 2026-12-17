@@ -1749,14 +1749,14 @@ extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* crop_
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
 /* Preview brightness of 1x1 Full / Half / 2K during REC. Outside REC a1 reads raw from tap 0x12 (behind Canon's digital gain C0F08030 x C0F37AE4),
  * in REC mode (r5_rm) from tap 0x10 (in front of it, the recording needs it) => the preview lost that gain (measured Y 0.75 at gain 1.44,
- * 0.87 at 1.11, 1.00 at 0.90). crop_rec multiplies the channel gains of the preview by it (crop_pv_set): set per frame in e2_hook_in when the
- * frame about to be read was captured with tap 0x10 (pvg_ccd: noted at the slurp, taken over at the STOP => exact to the frame),
- * native again at the next STOP (a frame without a1 comes from the live path, gain included).
+ * 0.87 at 1.11, 1.00 at 0.90). crop_rec multiplies the preview by it (crop_pv_set): decided at every STOP for the frame that just finished
+ * (pvg_sl = it was captured with tap 0x10, noted at the slurp) and that a1 develops next; the block takes the gains over when it starts, a write
+ * in e2_hook_in came too late (measured). A frame without a1 comes from the live path, gain included => native.
  * Lever lvfix_pvg_on: 0 off, 1 = the register gain, 2 = x 1.116 (remainder of the fit of the three measured gains). */
 extern void __attribute__((weak)) crop_pv_set(uint32_t g);
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_pvg_on = 0;
 volatile uint32_t lvfix_pvg_n = 0;   /* frames with the gain applied */
-static uint32_t pvg_cur = 0, pvg_sl = 0, pvg_ccd = 0;   /* tap 0x10: frame being captured / finished frame */
+static uint32_t pvg_cur = 0, pvg_sl = 0;   /* gain applied; the frame being captured uses tap 0x10 */
 static uint32_t pvg_q10(void)   /* shadow reads only */
 {
     uint32_t g = ((uint32_t)shamem_read(0xC0F08030u) & 0x3FFFu) >> 2; const uint32_t a = (uint32_t)shamem_read(0xC0F37AE4u) & 0xFFFFu;
@@ -4101,7 +4101,7 @@ static void sw_stop_wait(uint32_t *b)
             else { v1_ts = (uint32_t)get_us_clock(); g1_v1n++; }   /* during REC only the STOP time (latch latency in e2_hookA); ch4 statistics at STOP are in R0 */
             if (e2_state == 2u) e2_rollback();
             else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
-            pvg_put(0u); pvg_ccd = pvg_sl;   /* preview gains native between frames; tap of the frame just finished */
+            pvg_put((lvfix_pvg_on && pvg_sl && !ps.on && e3_left > 1u && !r5_skipn) ? pvg_q10() : 0u);   /* preview gain of the frame just finished */
             if (r5_rm) { r5_done = r5_slr; if (!a1p_on && !a1h_on) r5_rmstops++; }   /* frame N is in the target of the last slurp; RAW REC mode confirmed (P/H restored) */
             if (a1s_req) { if (&crop_x5_a1win) crop_x5_a1win = 1; a1s_req = 0; a1s_tarm = (uint32_t)get_us_clock(); e2_arm = 1; }   /* a1 window + start in the SAME hook (registers read live by HW are written only synchronously from the hook) */
             if (O4L_SET(x5a1_wt) && &crop_x5_8024) { const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u && !r5_skipn) ? (int)o4l_w(x5a1_wt) : 0; if (crop_x5_8024 != v) { crop_x5_8024 = v; o4l_sw++; } }   /* O4L: IN-A W from the next frame (crop_rec writes it in the STOP->START window, like the a1 window) */
@@ -9035,7 +9035,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         else if ((x5_o4(x5_wm) || X5_HALF(x5_wm)) && r5_rm) { if (r5_done) { src = 0x40000000u | r5_done; r5_srcn++; } else r5_srcno++; }   /* REC mode: frame N in the target of the last slurp (mlv_lite) */
         else if (x5_o4(x5_wm) && r2_act && r2_done == 1u && (r2_ok & 2u)) { src = 0x40000000u | r2_fs; r2_rd[1]++; }   /* RAW2: finished frame N is in RAW2 */
         else if (x5_o4(x5_wm)) r2_rd[0]++;
-        pvg_put((lvfix_pvg_on && pvg_ccd && !ps.on) ? pvg_q10() : 0u);   /* this frame was captured in front of the digital gain */
         uint32_t s2 = (uint32_t)((int32_t)src + x5a1_r0 * (int32_t)xb) - ks, span = ((rows - 1u) * st + 1u) * xb, g8 = (a1_g8 && (xb == 5992u || xb == 6552u)) ? 1u : 0u;   /* + 3.5K (RAW 3744 px) */
         if (g8) span += xb / 2u;   /* g8: the last row reads padding = first xb/2 B of the next row (3.3K 2996) */
         if (x5_wm == 1636u && a1t_en && !g8) {   /* a1T: flat RD (no g8), source +B0 (L, RAW 142..1773) / +B0 + 2856 B (R = +1632 px, 1774..3405); CFA phase unchanged */
