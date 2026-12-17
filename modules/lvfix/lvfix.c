@@ -11312,6 +11312,7 @@ volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_rs = 1;
 static volatile uint32_t pg_rs_lv0 = 0, pg_rs_n = 0, pg_rs_bad = 0, pg_rs_skip = 0, pg_rs_ms = 0, pg_rs_t = 0, pg_rs_t0 = 0;
 static volatile uint32_t pg_rs_rdy = 0, pg_rs_why = 0, pg_rs_try = 0, pg_rs_chk = 0, pg_rs_ok = 0, pg_rs_rows = 0;   /* ready time, reasons waited (1 realloc running, 2 no realloc seen), attempts, health check after the re-init, time healthy, rows */
 extern int crop_preset_index __attribute__((weak));   /* crop_rec: effective preset (0 = OFF) */
+extern volatile int crop_ph_nat __attribute__((weak));   /* crop_rec: 1 = the menu choice is not effective yet after photo mode */
 extern volatile uint32_t mlvl_e80[18] __attribute__((weak));   /* mlv_lite: [0] start, [1] end of the last realloc_buffers (ms | 1) */
 static void pg_rs_step(uint32_t now)
 {
@@ -11325,17 +11326,19 @@ static void pg_rs_step(uint32_t now)
         }
     }
     if (!pg_rs_req) return;
-    const int ours = lvfix_on || x5_act() || (&crop_preset_index && crop_preset_index > 0) || og2_req();   /* PH3: + the Crop mood 5.8K / 5.7K 1.53 choice:
-                                     * right after the return crop_rec may not have re-applied its preset yet (5.8K FX927 #9 [M]: request dropped at once - "skip 5 try 0
-                                     * ready 0" 9 s after the open - LV stayed native 528011b => "Full-res preview: unexpected RAW size"; 5.7K 1.53 #8 won the race) */
-    if (!lvfix_photo_rs || !ours) { pg_rs_req = 0; pg_rs_skip++; return; }
-    if (RECORDING || !lv || LV_PAUSED || (lv_dispsize != 1 && lv_dispsize != 5) || gui_menu_shown() || bs_active || lb_ph || ps.on) {
-        pg_rs_lv0 = 0;
-        if (now - pg_rs_req > 20000u) { pg_rs_req = 0; pg_rs_skip++; pg_log = 1; }
-        return; }
+    const int nat = &crop_ph_nat && crop_ph_nat;   /* PH4: crop_rec (shoot_task, can be blocked ~1 s after the return) has not applied the menu choice yet => do not decide
+                                     * from its preset. Before: dropped at once and the cover (it waits for pg_rs_req) ended on the native 3x3 image before 1x1 came [measured 0.8 s];
+                                     * 5.8K lost the same race in FX927. The request waits for it; 20 s guard below */
+    const int x11 = &crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5);   /* 1x1: the x5 entry of crop_rec is the re-init (no second one here) */
+    const int ours = !x11 && (lvfix_on || (&crop_preset_index && crop_preset_index > 0) || og2_req());
+    if (!lvfix_photo_rs || (!nat && !ours)) { pg_rs_req = 0; pg_rs_skip++; return; }
+    const int off = RECORDING || !lv || LV_PAUSED || (lv_dispsize != 1 && lv_dispsize != 5) || gui_menu_shown() || bs_active || lb_ph || ps.on;
+    if ((off || nat) && now - pg_rs_req > 20000u) { pg_rs_req = 0; pg_rs_lv0 = 0; pg_rs_skip++; pg_log = 1; return; }
+    if (off) { pg_rs_lv0 = 0; return; }
     if (!pg_rs_lv0) { pg_rs_lv0 = now | 1u; return; }
     const uint32_t run = now - pg_rs_lv0;
     if (run < 1000u) return;   /* never earlier than 1.0 s of movie LV (FX896: +450 ms => LV stuck) */
+    if (nat) { pg_rs_why |= 4u; return; }
     const int ml = &mlvl_e80[0] != 0;
     const uint32_t r0 = ml ? mlvl_e80[0] : 0u, r1 = ml ? mlvl_e80[1] : 0u;
     const int busy = ml && r0 && (int32_t)(r1 - r0) < 0;                     /* mlv_lite realloc_buffers running now */
@@ -11359,7 +11362,7 @@ static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line 
     int n = snprintf(b, sizeof(b), "t=%d PH1 foto hradlo: zavreno #%d t %d, otevreno #%d t %d (FOTO %d ms) | preskoceno rl %d ctl %d | pr_state pri zavreni %d | reinit LV ok %d spatne %d vynech %d pokus %d pripraveno t %d cekal %d start t %d posl %d ms konec t %d | zdravy t %d radku %d | kryt cerny #%d %d ms konec t %d | konec LV vypnul nahled %d (movie %d)\n",
                      (int)now, (int)photo_close_n, (int)pg_t_close, (int)photo_open_n, (int)pg_t_open, (int)(pg_t_open - pg_t_close), (int)photo_skip_rl, (int)photo_skip_ctl, (int)pg_pr_was,
                      (int)pg_rs_n, (int)pg_rs_bad, (int)pg_rs_skip, (int)pg_rs_try, (int)pg_rs_rdy, (int)pg_rs_why, (int)pg_rs_t0, (int)pg_rs_ms, (int)pg_rs_t, (int)pg_rs_ok, (int)pg_rs_rows,
-                     (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end, (int)dg_estop, (int)dg_emm);   /* 25 conversions = 25 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc) */
+                     (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end, (int)dg_estop, (int)dg_emm);   /* 25 conversions = 25 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc, 4 crop_rec jeste nativ po FOTO) */
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n);
     {   uint32_t t[8], e[8]; const uint32_t c = ph2_n; for (uint32_t k = 0; k < 8u; k++) { const uint32_t i = (c + k) & 7u; t[k] = ph2_t[i]; e[k] = ph2_e[i]; }   /* oldest first */

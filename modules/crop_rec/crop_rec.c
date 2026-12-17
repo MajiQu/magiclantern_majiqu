@@ -2789,6 +2789,7 @@ int crop_rec_top_n(void)
 extern int __attribute__((weak)) kryt_take(void);   /* lvfix: the LV transition cover takes the screen over from "Applying" while the image of the new mode is not composed */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: first power-switch event */
 extern volatile int __attribute__((weak)) lvfix_ph_hold;   /* lvfix: return from photo mode, cover not up yet => cm_sync keeps 1x1 native */
+volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held native for photo mode (cm_ph_nat), 0 = the choice is effective again (written after cm_sync) */
 /* Hypothesis (not verified): the vertical stripes at 10/12 bit appear only in the live preview and stay when dimming (additive
  * error before the push). Black subtraction per colour C0F37AE0/AEC/AF8/B04 = 0x7800 in all 5 LV mode lists (ROM); the mode lists
  * do not pass through the hook during REC => direct EngDrvOutLV write (as crop_0815c), only during REC with analog bit depth
@@ -4026,6 +4027,7 @@ static void cm_legacy_sync(void)   /* visibility of the old menu + reset of its 
     if (cm_legacy) return;
     zoomaid = 0; x3crop = 0; isoclimb = 0; isoauto = 0; isoaverage = 0; framestop = 0; frameburst = 0;
 }
+static int cm_ph_nat(void) { return !is_movie_mode() || (cm_mode == 3 && &lvfix_ph_hold && lvfix_ph_hold); }   /* photo mode, + 1x1 right after the return until the lvfix cover is up */
 static void cm_sync(void)
 {
     cm_norm();
@@ -4063,7 +4065,7 @@ static void cm_sync(void)
         const cm_fr_t * r = &cm_frt[(unsigned)cm_play_h7 < (unsigned)CM_FR_N ? cm_play_h7 : CM_FR_H0 + 2];
         crop_preset_index = cm_fr_720(r) ? r->cp7 : 0; ratios = 0; set_25fps = 0; bitdepth = 0; return;
     }
-    if (!is_movie_mode() || (cm_mode == 3 && &lvfix_ph_hold && lvfix_ph_hold)) {   /* photo mode (+ 1x1 right after the return until the lvfix cover is up): Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
+    if (cm_ph_nat()) {   /* Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
                                * stayed effective => lvfix x5_act() and the engio hooks kept substituting x5 values into the PHOTO LV (noise,
                                * flicker [M FX910 06.12. ]); before FX910 the x5 entry even put the photo LV into x5 => Err 70 [M FX909].
                                * Back in movie mode cm_sync restores the choice (the return from photo does a full LV re-init in lvfix). */
@@ -6300,7 +6302,11 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * (lvfix), ml_shutdown_requested = SHUT_REQ. */
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     cm_d3x3_menu_add();   /* once, RAM only */
-    cm_sync();   /* effective values (Crop mood takes precedence) */
+    {   const int nat = cm_ph_nat(); cm_sync(); crop_ph_nat = nat; }   /* effective values (Crop mood takes precedence); nat read before, written after => 0 only once the choice is applied */
+    if (&lvfix_ph_hold && !is_movie_mode()) lv_dirty = 0;   /* PH4: the power-on refresh (lv_dirty 1) is for an LV that starts in movie mode. After power-on in PHOTO mode it
+                               * stayed pending and ran at the 1st movie LV: 1x1 went to x5 by set_lv_zoom(5) without cm_x5_commit (read-out native, te2 of the set
+                               * => noise until the next LV restart [measured: crop_x5_w 0, te2 1643]); the other modes got a zoom bounce on top of the lvfix
+                               * re-init. The return from photo mode applies the choice itself: 1x1 by the x5 entry below (commit + te2 wait), the rest by the lvfix re-init */
     {   static int og_rec = 0; const int r = RECORDING ? 1 : 0;   /* the RAM preview runs only outside REC; during REC the Canon preview continues (never black) */
         /* by design no message at REC start in 5.8K / 5.7K 1.53; the behaviour is described in the Crop mood help */
         og_rec = r; }
