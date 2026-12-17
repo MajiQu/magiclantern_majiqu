@@ -162,11 +162,13 @@ static int og2_kryt(void)
  * (LCD, 5.7K 2.46, 3 starts): with the end at the 4th frame (+164..+170 ms after the 1st frame) the LCD showed the previous image and then
  * 1-3 magenta frames until +248..+297 ms after the 1st frame. 12 frames (~0.5 s at 23 fps) end the cover on the clean preview.
  * The return from the player uncovered +147..+166 ms after the 1st frame (3 of 3 measured) and showed the same mosaic. */
-#define OG2_BOOT_N 12u
+/* 5.8K (5 - 7.4 fps): 6 frames (0.8 - 1.2 s; 12 would keep the cover up to 2.4 s); the late capture protection does not exist there.
+ * 2.20 / 2:1 / UHD: also until the LCD crop of the set is applied (c169_pend) - otherwise the uncropped 2.46 image shows first. */
+#define OG2_BOOT_N (og2_k == 1u ? 6u : 12u)
 static int og2_boot_hold(void)
 {
     if (!og2_kryt() || og2_st == OG2_FAULT) return 0;
-    return (og2_on && e3_done >= OG2_BOOT_N) ? 0 : 1;
+    return (og2_on && e3_done >= OG2_BOOT_N && !c169_pend()) ? 0 : 1;
 }
 static uint32_t og2_ng_t = 0, og2_ng_done = 0, og2_ng_sig = 0, og2_ng_tr = 0;
 #define og2_log_nelze(now, cpi, raw) DIAG_LOG(LVFIX_LOG_OG2 | (1 << 8), (now), (uint32_t)(cpi), (uint32_t)(raw))

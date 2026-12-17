@@ -35,9 +35,9 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #define KY_W 0x1C   /* white cover text (index unused by Canon) */
 #define KY_G 0x1D   /* grey subtitle */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_ZRAM, KE_N };   /* KE_ZOOM (ZC1): zoom transition in 1x1 - "Loading 5x / 10x zoom" / "Loading live view";
-                                     * KE_ZRAM (ZR1): back to x1 from a Canon zoom with the preview from RAM - "Loading live view" until its first frame */
-enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
+enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_ZRAM, KE_APPLY, KE_N };   /* KE_ZOOM (ZC1): zoom transition in 1x1 - "Loading 5x / 10x zoom" / "Loading live view";
+                                     * KE_ZRAM (ZR1): back to x1 from a Canon zoom with the preview from RAM - "Loading live view" until its first frame;
+                                     * KE_APPLY (AP1): takes over from "Applying settings" outside the ML menu */
 extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: session / Loading / mode switch by the player */
 static struct semaphore *ky_sem = 0;   /* palette: tick (rl_task) vs kryt_yield (lvplay task) */
 static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_fb = 0, ky_drawn = 0, ky_tgt = 0;
@@ -154,7 +154,7 @@ static int ky_bad(void)   /* flip (the other buffer without text is on screen) o
 }
 static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle, 0 = dots only; directly into the displayed BMP */
 {
-    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
+    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK);
     const char *t = ky_ke != KE_ZOOM ? tx[ky_ke < KE_N ? ky_ke : 0] : zc_kind == 1u ? "Loading 5x zoom" : zc_kind == 2u ? "Loading 10x zoom" : tx[KE_ZOOM];   /* zoom: 28.11. (10x -> full frame = live view) */
     if (full) {   /* by design: smaller grey text in the middle saying what happens; loading icon at the bottom centre */
@@ -177,6 +177,10 @@ static int ky_target(void)   /* target = applied Crop mood mode (lvfix_tgt13 / x
     if (og2_kryt()) return KT_OG;   /* 5.8K / 5.7K 1.53 / 1x3 Full with preview from RAM => lift only with the OG2 image */
     return KT_C33;
 }
+static int c169_pend(void)   /* 2.20 / 2:1 / UHD from RAM: 1 = the LCD crop of the set is not applied yet (off on HDMI / after the ladder or 2 lost inits => nothing to wait for) */
+{
+    return c169_kind() >= 4 && lvfix_c169_ok && !(c169_own && c169_app && (int)c169_k == c169_kind()) && c169_nb < 2u;
+}
 static int ky_mode_ok(int t, uint32_t r6)
 {
     switch (t) {
@@ -188,7 +192,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && (RAM13 ? IS13V(r6) : !IS13V(r6)) && og2_kryt() == 2   /* readout of the target (1x3 Full from RAM: 1x3); first OG2 frame done (FAULT => do not block until the cap) */
-                             && (c169_kind() < 4 || !lvfix_c169_ok || (c169_own && c169_app && (int)c169_k == c169_kind()) || c169_nb >= 2u)   /* C169 off (HDMI, LAD) => no crop to wait for */   /* 2.20 / 2:1 / UHD from RAM: also the LCD crop of the set applied
+                             && !c169_pend()   /* 2.20 / 2:1 / UHD from RAM: also the LCD crop of the set applied
                              * (otherwise the cover lifted on the uncropped 2.46 image and the crop followed later - seen when switching by RATE) */
                              && (!ky_photo || (og2_on && e3_done >= (og2_k == 2u ? 30u : 10u)));   /* photo return: ~2 s of a running OG2 session - after the
                              * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [M FX914 06.12.]; FAULT => photo cap 6 s */
@@ -199,7 +203,15 @@ static int ky_mode_ok(int t, uint32_t r6)
 int kryt_a1_tgt(void) { return ky_target() == KT_C11A; }   /* export (lvplay weak): target 1x1 with a1 (Full / Half ...); in 1x1 Centre a1 does not run (measured) */
 int kryt_og(void) { return is_movie_mode() ? og2_kryt() : 0; }   /* export (lvplay weak): 0 = no preview from RAM, 1 = there will be one and the first frame is not done yet, 2 = done / FAULT
                                                                      * (player -> 5.8K: otherwise it lifted ~3.5 s before OG2) */
-int kryt_og_hold(void) { return is_movie_mode() ? og2_boot_hold() : 0; }   /* export (lvplay weak): 1 = keep the cover, the first frames from RAM can be mosaic */
+/* The one condition for the END of every cover (intro, this cover, black 1x1 cover a1c, return from the player, Applying): 1 = the preview of
+ * target t will run, but its first frames are not done yet (they can be incomplete) => keep the cover. Preview from RAM: og2_boot_hold.
+ * 1x1 (a1): A1_BOOT_N frames (0.5 s), the same margin (3 frames before: the LCD shows a frame a few frames after its capture). */
+#define A1_BOOT_N 12u
+static int ky_hold(int t)
+{
+    return t == KT_OG ? og2_boot_hold() : t == KT_C11A ? !(a1a_st == A1A_FAULT || (a1a_st == A1A_ON && e3_done >= A1_BOOT_N)) : 0;
+}
+int kryt_hold(void) { return is_movie_mode() ? ky_hold(ky_target()) : 0; }   /* export (lvplay weak) */
 static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* displayed buffer (as LVG2) */
 static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness and liveness times (only reads RAM / shamem) */
 {
@@ -219,11 +231,16 @@ static int ky_ready(uint32_t now)   /* LV_COMPOSED; also tracks the readiness an
     uint32_t h = 2166136261u; for (uint32_t i = 0; i < 64u; i++) h = (h ^ q[i * 977u]) * 16777619u;
     if (ky_la && (a != ky_la || h != ky_lh) && ky_ziv < 1000u) { ky_ziv++; if (ky_ziv == 3u) ky_ziv_t = now | 1u; }
     ky_la = a; ky_lh = h;
-    return ky_ziv >= 3u && !(ky_tgt == KT_OG && og2_boot_hold());   /* preview from RAM: its first frames can be mosaic */
+    return ky_ziv >= 3u && !ky_hold(ky_tgt);
 }
+/* AP1: "Applying settings" (crop_rec) ending outside the ML menu (quick menu) removed its black at once and this cover started at the next tick =>
+ * 0-100 ms of raw LV between the two. Now crop_rec asks first (kryt_take): the tick starts this cover while Applying is still on the screen (the
+ * isolated palette is black at once) or answers that the image is composed. ky_ap: 1 asked, 2 in work, 3 taken, 4 not needed; ky_ovr 1 = the patched
+ * clrscr still belongs to the Applying under this cover (not another owner). */
+static volatile uint32_t ky_ap = 0, ky_ovr = 0;
 static int ky_foreign(void)   /* another cover / screen owner (they cover by themselves) */
 {
-    return bs_active || lvfix_hb2_quiet || ps.on || ps.ui_lock || (&lvplay_busy && lvplay_busy()) || MEM((uint32_t)&clrscr) == 0xE12FFF1Eu || FATAL_UP;   /* lvfix_hb2_quiet: boot restart at the intro end (HB2) is covered by the blanked display */   /* clrscr = bx lr: Applying crop_rec / Loading lvplay;
+    return bs_active || lvfix_hb2_quiet || ps.on || ps.ui_lock || (&lvplay_busy && lvplay_busy()) || (!ky_ovr && MEM((uint32_t)&clrscr) == 0xE12FFF1Eu) || FATAL_UP;   /* lvfix_hb2_quiet: boot restart at the intro end (HB2) is covered by the blanked display */   /* clrscr = bx lr: Applying crop_rec / Loading lvplay;
                                      * lv_bounce (fb_by_bounce, lb_ph) is not: it only closes the gate; post-REC restore runs under the cover */
 }
      /* the line of the last episode waits to be written from the tick (the yield runs in the lvplay task) */
@@ -255,7 +272,7 @@ static void ky_begin(int ke, uint32_t now)
 static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = handover to another owner: do not touch BMP, gate or redraw (the new owner draws) */
 {
     if (!ky_st || !ky_sem) return;
-    ky_mc = 0;   /* MC1 */
+    ky_mc = 0; ky_ovr = 0;   /* MC1, AP1 */
     const int yield = why[0] == 'U';
     if (!yield && !gui_menu_shown()) { BMP_LOCK( bmp_draw_to_idle(0); bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY); ) }   /* first remove our text (a1c in 1x1 keeps the black) */
     if (take_semaphore(ky_sem, 200) != 0) return;   /* (does not happen: only ky_keep / ky_end hold it, briefly) */
@@ -285,6 +302,18 @@ void kryt_yield(void)
     
     ky_end("USURP", (uint32_t)get_ms_clock(), 0);   /* Canon palette under ky_sem => the caller saves the CORRECT originals right after */
 }
+/* export (crop_rec weak, AP1): called by Applying before it uncovers outside the ML menu (LCD). 1 = this cover has the screen (it ends with the
+ * composed image and redraws itself), 0 = the image is composed / no answer within 300 ms => the caller uncovers as before. Blocks: task context only. */
+int kryt_take(void)
+{
+    if (fx_pwr_ev || ml_shutdown_requested || ky_st || !ky_sem) return 0;
+    const uint32_t t0 = (uint32_t)get_ms_clock();
+    ky_ap = 1u;
+    while (ky_ap < 3u && (uint32_t)get_ms_clock() - t0 < (ky_ap == 1u ? 300u : 1000u)) msleep(10);
+    const int o = cli(); const uint32_t r = ky_ap; ky_ap = 0; sei(o);
+    return r == 2u || r == 3u;
+}
+static int ky_ap_asked(void) { const int o = cli(); const int q = ky_ap == 1u; if (q) ky_ap = 2u; sei(o); return q; }
 #define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)
 static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10x/s) */
 {
@@ -314,7 +343,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         const int t = ky_target(), dsok = (t == KT_C11A || t == KT_C11N) ? lv_dispsize == 5 : (t == KT_ZM) ? 0 : lv_dispsize == 1;   /* the user's zoom (magnifier, focus) is not a blink */
         const int vis = !ky_st && is_movie_mode() && lv && !LV_PAUSED && display_is_on() && !gui_menu_shown() && !RECORDING && !fg && !lvfix_a1cover && !lb_ph && !zc_pend && dsok && !r0_blk_on;   /* r0: black "No preview while recording" (PREPARING..STOPPED) covers */
         const int mok = ky_mode_ok(t, r6n);
-        ky_bl2c = (mok ? 1u : 0u) | (dsok ? 16u : 0u) | ((uint32_t)t << 8);   /* BL2 (lvtest): predicate part, read per frame */
+        ky_bl2c = (mok && !ky_hold(t) ? 1u : 0u) | (dsok ? 16u : 0u) | ((uint32_t)t << 8);   /* BL2 (lvtest): predicate part, read per frame */
         if (vis && !mok) {   /* raw LV on screen */
             bl_auto = bl_t && (int32_t)(now - bl_t) < (int32_t)BL_AUTO_MS;
             lvfix_bl1[0]++;
@@ -342,7 +371,13 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
         else { zc_kind = zc_pend; ky_begin(KE_ZOOM, now); zc_go(now, ky_drawn ? 1u : 0u); }   /* ky_begin isolates + draws synchronously (text by zc_kind) */
         if (!ky_st) return;
     }
+    if (ky_ovr && MEM((uint32_t)&clrscr) != 0xE12FFF1Eu) ky_ovr = 0;   /* AP1: Applying is gone */
     if (!ky_st) {
+        if (ky_ap_asked()) {   /* AP1 */
+            const int t = ky_target();
+            if (lv && is_movie_mode() && !RECORDING && !gui_menu_shown() && (!ky_mode_ok(t, (uint32_t)shamem_read(0xC0F06804u)) || ky_hold(t))) { ky_ovr = 1u; ky_begin(KE_APPLY, now); ky_ap = 3u; return; }
+            ky_ap = 4u;
+        }
         if (!is_movie_mode() || RECORDING || gui_menu_shown() || ky_foreign()) return;
         if (e_rec) ky_begin(KE_REC, now);
         else if (e_lv) { ky_photo = ph; ky_begin(KE_LV, now); if (ph) lvfix_ph_hold = 0; }   /* photo return: the cover is up => crop_rec may apply 1x1 now */

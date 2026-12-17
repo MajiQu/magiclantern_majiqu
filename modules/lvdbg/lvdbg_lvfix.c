@@ -111,7 +111,7 @@ static uint32_t a1a_nflog = 0, a1a_nlog = 0;   /* UK8: z rozdelene deklarace lvf
 static void a1a_put(const char *b);   /* radek do BOOTFIX (definice nize, presunuto z lvfix) */
 static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pri zbrojeni, doba, verdikt pred nulovanim citacu) */
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
-static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM", "ZRAM" };   /* ZR1 ZRAM: navrat ze zoomu na x1 s nahledem z RAM (do 1. snimku z RAM) */   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
+static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM", "ZRAM", "APPLY" };   /* ZR1 ZRAM: navrat ze zoomu na x1 s nahledem z RAM (do 1. snimku z RAM) */   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
 static char ky_lb[560];   /* + HDMI band probe segment */
 static volatile int ky_ln = 0;

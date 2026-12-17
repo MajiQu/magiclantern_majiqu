@@ -2786,6 +2786,7 @@ int crop_rec_top_n(void)
     if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw) return crop_x0_top_ap;
     return 0;
 }
+extern int __attribute__((weak)) kryt_take(void);   /* lvfix: the LV transition cover takes the screen over from "Applying" while the image of the new mode is not composed */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: first power-switch event */
 extern volatile int __attribute__((weak)) lvfix_ph_hold;   /* lvfix: return from photo mode, cover not up yet => cm_sync keeps 1x1 native */
 /* Hypothesis (not verified): the vertical stripes at 10/12 bit appear only in the live preview and stay when dimming (additive
@@ -5714,12 +5715,15 @@ static void cm_ov_stop(void)
      * 3) only then restore clrscr / Canon fb enable / NotifyBox (until then nobody clears the black and Canon does not draw) */
     cm_ov_draw_on = 0;
     for (int i = 0; i < 20 && cm_ov_run; i++) msleep(10);
+    /* Outside the ML menu (quick menu): first the lvfix cover over our black, then our cleanup => no raw LV between them. Taken => it removes the black,
+     * opens the Canon gate and redraws by itself once the image is composed. HDMI: as before (its cover is drawn, not a palette). */
+    const int taken = !gui_menu_shown() && !cm_ov_hdmi() && &kryt_take && kryt_take();
     canon_gui_disable_front_buffer(0);
     menu_redraw_blocked = 0;
     if (gui_menu_shown()) { menu_redraw(); msleep(120); }
     for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
     if (gui_menu_shown() && cm_ov_hdmi()) cm_idle_dirty = 1;   /* clear the idle buffer (black from the overlay) only when the menu closes: the open menu uses idle */
-    if (!gui_menu_shown()) {
+    if (!gui_menu_shown() && !taken) {
         if (cm_ov_hdmi()) {   /* on HDMI the idle buffer too (cm_ov_draw drew black + bmp_zoom_hdmi_fit into it): otherwise idle stayed black 21-83 s
                                * after start (measured), the HDMI image appeared only after the ML menu closed (the menu
                                * cleans idle) and the displayed buffer was transparent */

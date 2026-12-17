@@ -831,7 +831,7 @@ static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso
 extern void kryt_yield(void) __attribute__((weak));   /* lvfix cover service: restores the Canon palette and steps aside */
 extern int kryt_keylock(void) __attribute__((weak));   /* lvfix cover is active and swallows keys (cover / boot screen / a1c) */
 extern int kryt_a1_tgt(void) __attribute__((weak));   /* lvfix cover: target is 1x1 with a1 (not Centre) */
-extern int kryt_og_hold(void) __attribute__((weak));   /* lvfix: 1 = the first frames of the preview from RAM (can be mosaic) => keep the cover */
+extern int kryt_hold(void) __attribute__((weak));   /* lvfix: 1 = the first frames of the preview (from RAM / 1x1) are not done => keep the cover */
 extern int kryt_og(void) __attribute__((weak));   /* lvfix: 5.8K / 5.7K 1.53 with preview from RAM - 1 = pending (first frame not yet), 0 = none, 2 = done / FAULT */
 static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* let the lvfix cover step aside BEFORE saving the originals (otherwise black "originals") */
 static void cov_keep(void)   /* called from the Loading watcher (10 ms), pl_gui(1) and pl_tick (10x/s); only reads the register shadow and re-isolates if needed */
@@ -1005,7 +1005,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 
     xs_keep = 0;
     if (!xs_hold) pl_fb_enable(0);   /* with held patches enable would be bx lr; pl_gui(1) closes the gate */
     if (reveal_lv) {   /* end of the cover: first the BMP (our text gone), then the Canon palette */
-        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown() && !(lf && lf->x5_geo(0, 0)) && !(&kryt_a1_tgt && !kryt_a1_tgt())) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
+        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown() && &kryt_hold && kryt_hold()) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
         else { if (cov_iso) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
     }
 }
@@ -3106,7 +3106,7 @@ static void pl_step(uint32_t now)
     {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* safety net = uncovering after the return */
         if (!idle) idle_t = 0; else if (!idle_t) idle_t = now | 1u;
         const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* 3x3 at least 300 ms under the cover (otherwise a white bar flashes at the bottom) */
-        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready() && !(lv_dispsize == 1 && &kryt_og_hold && kryt_og_hold()), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&kryt_og && kryt_og()) ? 9000 : 4000);   /* picture ready / 4 s safety net
+        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready() && !(&kryt_hold && kryt_hold()), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&kryt_og && kryt_og()) ? 9000 : 4000);   /* picture ready / 4 s safety net
                                      * (1x1 3.5 s: a1 comes up 1.65-2.68 s after the end of the return, measured; without Preview Full a1 does not start => black lvfix a1c / 800 ms) */
         if (xs_on && !pl_on && (ready || cap || (int32_t)(now - xs_t0) > 20000)) {
             PW(5,

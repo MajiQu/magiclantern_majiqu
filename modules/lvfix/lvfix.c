@@ -282,6 +282,8 @@ static volatile uint32_t og5_tmo = 0, og5_tme = 0, og2_dlok = 0;   /* clip: comp
 static volatile uint32_t og5_htc[16], og5_hts[16];   /* clip (og2_rclip): T_c of finished compressions in 1 ms bins from 18 ms (0 = below 19, 15 = from 33);
                                                       * compression start after the STOP of its frame in 1 ms bins (0 = below 1 ms, 15 = from 15 ms) */
 static int og2_ttl_wait(void);
+enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* targets of the covers (lvfix_kryt.inc); KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
+static int ky_hold(int t);   /* 1 = keep every cover: the first frames of the preview of target t are not done (lvfix_kryt.inc) */
 static int og2_boot_hold(void);   /* boot screen holds until the preview from RAM (5.8K) has an image (lvfix_og.inc) */
 static int og2_kryt(void);   /* cover: 0 = no preview from RAM, 1 = it will come and the 1st frame is not there yet, 2 = 1st frame done / FAULT (lvfix_og.inc) */
 static void og2_nstop(void);
@@ -10166,7 +10168,7 @@ static void a1a_tick(uint32_t now)
     a1a_begin(now);
 }
 /* Black cover over the BMP from the live LV phase (x1 after a restart, x5 before a1 - the live O4 phase draws only the left half)
- * until the 3rd a1 frame (it also hides the start flash). Without it 1x1 visibly configures twice: first only the left half, then
+ * until the first A1_BOOT_N a1 frames are done (kryt_hold; it also hides the start flash). Without it 1x1 visibly configures twice: first only the left half, then
  * a flash, then the whole image. A black start in DEV memory is not possible (the LCD reads ch 0x15 up to the end of the O4 output
  * => >= 4.9 MB, ~3.4 MB free). Only in a1 mode (Full), not in REC / PREPARING, player (ps.on - lvplay draws), tester, FAULT;
  * the ML menu and boot screen are not covered (they cover themselves); nothing after the power switch; at most 5 s per episode
@@ -10186,7 +10188,7 @@ static void a1c_tick(uint32_t now)
     if (fx_pwr_ev) { lvfix_a1cover = 0; return; }   /* nothing after the power switch, not even drawing */
     if (gui_menu_shown()) { a1c_t0 = 0; lvfix_a1cover = 0; return; }   /* the menu covers itself; the episode (and its limit) restarts after closing */
     const int lvrun = lv && !LV_PAUSED ? 1 : 0;
-    const int a1live = (a1a_st == A1A_ON && e3_done >= 3u) ? 1 : 0;
+    const int a1live = (a1a_st == A1A_ON && !ky_hold(KT_C11A)) ? 1 : 0;
     if (!lvrun || a1live) a1c_cap = 0;
     const int want = a1c_on && is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
                      && !ps.on && !ps.ui_lock && a1a_st != A1A_FAULT && !a1live && !a1c_cap;   /* ui_lock = the black Loading screen of the player (xs) covers itself */
