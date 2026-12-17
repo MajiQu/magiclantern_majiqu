@@ -327,13 +327,9 @@ static int movcount = 0;
 //static int preset3 = 1;
 
 /* helper to allow indexing various properties of Canon's video modes */
-static inline int get_video_mode_index()
+/* x1 modes only, whatever lv_dispsize says */
+static inline int get_x1_mode_index()
 {
-    if (lv_dispsize > 1)
-    {
-        return 5;
-    }
-    
     if (!is_movie_mode())
     {
         /* FIXME: some cameras may use 50p or 60p */
@@ -359,6 +355,20 @@ static inline int get_video_mode_index()
     (video_mode_fps == 50) ?  3 :
     /* (video_mode_fps == 60) */ 4 ;
 }
+
+static inline int get_video_mode_index()
+{
+    return (lv_dispsize > 1) ? 5 : get_x1_mode_index();
+}
+
+/* Mode index of the engio list being patched. The x1 presets are applied only to a 1080p / 720p list (engio_vidmode_ok), but
+ * lv_dispsize may still say x5 when Canon sends it (LiveView restarted while magnified): the x5 column then gave 5.8K the
+ * height of the x5 mode (1320 instead of 3870 rows) and LiveView stayed in that mixed mode [measured]. */
+static int __attribute__((noinline)) get_list_mode_index()
+{
+    return (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K) ? get_video_mode_index() : get_x1_mode_index();
+}
+volatile uint32_t crop_lz_n = 0;   /* x1 mode lists patched while lv_dispsize still said x5 / x10 (read by lvtest) */
 
 /* optical black area sizes */
 /* not sure how to adjust them from registers, so... hardcode them here */
@@ -507,7 +517,7 @@ static int max_resolutions[NUM_CROP_PRESETS][6] = {
 static inline int FAST calc_yres_delta()
 {
     int desired_yres = (target_yres) ? target_yres
-    : max_resolutions[crop_preset][get_video_mode_index()];
+    : max_resolutions[crop_preset][get_list_mode_index()];
     
     if (desired_yres)
     {
@@ -1934,7 +1944,7 @@ static inline uint32_t reg_override_fps(uint32_t reg, uint32_t timerA, uint32_t 
         case 0xC0F06830:
         case 0xC0F06010:
         {
-            uint32_t expected = default_timerA[get_video_mode_index()] - 1;
+            uint32_t expected = default_timerA[get_list_mode_index()] - 1;
             
             if (old_val == expected || old_val == expected + 1)
             {
@@ -1947,7 +1957,7 @@ static inline uint32_t reg_override_fps(uint32_t reg, uint32_t timerA, uint32_t 
         case 0xC0F06008:
         case 0xC0F0600C:
         {
-            uint32_t expected = default_timerA[get_video_mode_index()] - 1;
+            uint32_t expected = default_timerA[get_list_mode_index()] - 1;
             expected |= (expected << 16);
             
             if (old_val == expected || old_val == expected + 0x00010001)
@@ -1960,7 +1970,7 @@ static inline uint32_t reg_override_fps(uint32_t reg, uint32_t timerA, uint32_t 
             
         case 0xC0F06014:
         {
-            uint32_t expected = default_timerB[get_video_mode_index()] - 1;
+            uint32_t expected = default_timerB[get_list_mode_index()] - 1;
             
             if (old_val == expected || old_val == expected + 1)
             {
@@ -2937,6 +2947,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
                 ? (old == 0x56601EB)                        /* x5 zoom */
                 : (old == 0x528011B || old == 0x2B6011B);   /* 1080p or 720p */
+                if (engio_vidmode_ok && old != 0x56601EB && lv_dispsize > 1) crop_lz_n++;
             }
             
         }

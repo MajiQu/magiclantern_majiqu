@@ -1154,7 +1154,8 @@ static const uint8_t ms_mix[5][8] = {
     { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU }, { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_TRASH, MODULE_KEY_TRASH } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
 extern volatile int __attribute__((weak)) crop_zm;   /* crop_rec: nativni lupa z 1x1 */
-static int ms_info = 0;   /* KC2: klikani macklo INFO (do vypnuti) — Canon pak muze ukazovat AF ramecek */
+static int ms_info = 0, ms_dm0 = 0, ms_inf = 0;   /* OZ1: klikani macklo INFO (do navratu displeje), lv_disp_mode pred nim, navratovych stisku */
+extern volatile uint32_t __attribute__((weak)) crop_lz_n;   /* crop_rec: seznam x1 prepsany, kdyz lv_dispsize jeste hlasil lupu (OZ1) */
 static uint32_t ms_kp0;   /* KC1: lvfix_kp1[0] na zacatku kroku */
 static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
@@ -1431,7 +1432,7 @@ static const tstep_t t2p_kc[] = {
     MS("lupa 12x po 120 ms", MODULE_KEY_PRESS_ZOOMIN, 12, 12), MS("lupa + ML menu tam a zpet po 800 ms", MS_ZMENU, 3, 80),
     MS("REC 6x po 250 ms", MODULE_KEY_LV, 6, 25), MS("REC 5x po 700 ms (zamek po REC)", MODULE_KEY_LV, 5, 70),
     { "1x1 5.8K 3:2 5 fps Full: KC rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } },
-    MS("5.8K mix 16x po 150 ms", 100, 16, 15),
+    MS("5.8K mix 16x po 150 ms", 100, 16, 15), MS("5.8K mix 16x po 150 ms", 100, 16, 15), MS("5.8K mix 16x po 120 ms", 100, 16, 12), MS("5.8K mix 16x po 200 ms", 100, 16, 20),   /* OZ1: zpozdena lupa 1 ze 14 behu */
     { "1x1 3.3K 16:9: KC rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
     MS("REC + PLAY po 120 ms", MS_RECPLAY, 2, 12), MS("REC + MENU po 120 ms", MS_RECMENU, 2, 12), MS("REC + PLAY po 120 ms", MS_RECPLAY, 2, 12), MS("REC + MENU po 120 ms", MS_RECMENU, 2, 12),
     { "MS1 3x3 1080p + mix 24x po 120 ms", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_MASH, MW(100, 24, 12, 0) } } },
@@ -1868,6 +1869,9 @@ static void t0_rmparts(void)   /* MX2: dily logu minuleho behu teze casti pryc (
 {
     if (LF && !LF->fio_ok()) return;
     static char fn[32];
+    if (sc == 2 && t2_run) {   /* OZ1: log minuleho behu teze casti nechat jako T2Pnn.OLD (FX1068: novy beh prepsal jediny zaznam chyby) */
+        static char fo[32]; snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d.TXT", t2_run); snprintf(fo, sizeof(fo), "ML/LOGS/T2P%02d.OLD", t2_run);
+        uint32_t sz = 0; if (FIO_GetFileSize(fn, &sz) == 0 && sz) { FIO_RemoveFile(fo); FIO_RenameFile(fn, fo); } }
     for (int k = 2; k <= 16; k++) {   /* T2F: brana s BMP1 ~0,9–1 MB ⇒ az ~12 dilu po 90 kB; mazat do 16 */
         if (sc == 2 && t2_run) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, k); else if (sc == 2 && t2_rng) snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG_%d.TXT", k); else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, k);
         FIO_RemoveFile(fn); }
@@ -2881,8 +2885,8 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
 static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri CHYBE; navrat 1 = CHYBA (volajici F_BMP) */
 {
     static const char *const sn[3] = { "ZADNY", "lvfix", "cropmarks" };
-    /* KC2: AF ramecek Canonu (maly obdelnik uprostred, <= 40 bodu vzorku) po klikani na INFO = INFO [M FX1066 k45, FX1067 k21: snimky BM8 shodne] */
-    const int af = ms_info && bm_in_bad && !bm_dim_bad && bm_in_max <= 40u && bm_bx1 - bm_bx0 <= 160 && bm_by1 - bm_by0 <= 140;
+    /* OZ1: po klikani na INFO, kdyz Canon sam hlasi zapnuty displej (lv_disp_mode 1), je overlay jeho: AF ramecek [M FX1066 k45, FX1067 k21], vodovaha [M FX1068 k21] = INFO */
+    const int af = ms_info && lv_disp_mode && bm_in_bad && !bm_dim_bad;
     const int ext = hdmi_code >= 5, bad = (bm_in_bad && !af) || bm_dim_bad;
     ag_bmw++; if (bm_ne) ag_bmev++; if (bm_in_bad && !af) ag_bmin++; if (bm_dim_bad) ag_bmdim++;
     {   const uint32_t pm = bm_in_emax * 1000u / bm_in_egmax; if (bm_ne && pm >= ag_bmpm) { ag_bmpm = pm; ag_bmpms = (uint32_t)step_no(); } }
@@ -2900,7 +2904,7 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
            bm_cok ? "ano" : "ne", bm_cx1, bm_cx2, bm_cy1, bm_cy2, (unsigned)kib_cropmarks_cfg(), get_global_draw() ? "ON" : "OFF", bm_top, bm_bot,
            ext ? "HDMI" : "LCD", hdmi_code, os.x0, os.y0, os.x_ex, os.y_ex);
     const char *v = !bm_ne ? (bm_nnr ? "NEHODNOCENO (bez obdelniku zaznamu)" : "NEHODNOCENO (bez vzorku po rozjezdu)")
-                  : af ? "INFO: AF ramecek Canonu (po klikani na INFO)"
+                  : af ? "INFO: displej Canonu (po klikani na INFO)"
                   : (bm_in_bad && bm_dim_bad) ? "CHYBA: overlay pres obraz + Dim mimo obraz" : bm_in_bad ? "CHYBA: overlay pres obraz" : bm_dim_bad ? "CHYBA: Dim mimo obraz"
                   : (bm_in_max || bm_dim_max) ? "OK (v rozjezdu INFO)" : "OK";
     t0_log("   BMP1 vysledek: uvnitr 02+03 max %d z %d (%d promile) v +%d ms, po rozjezdu max %d promile, posledni %d z %d, vzorku nad 5 promile %d, bbox %d,%d..%d,%d | mimo Dim 03 max %d v +%d ms, posledni %d z %d, vzorku nad 0 %d | mimo cerna 02 posledni %d (pres svetly YUV %d, max %d) ⇒ %s\n",
@@ -5446,7 +5450,7 @@ static void t0_tick(uint32_t now)
         if (shooting_type != ms_st0) { if (!shooting_type) ms_t0n++; ms_st0 = shooting_type; }
         if (ms_np < n) {
             if (ms_np && now - ms_t < g) return;
-            { const int kk = k >= 100u ? ms_mix[k - 100u][ms_np % 8u] : (int)k; module_send_keypress(kk); ms_ev((uint32_t)kk, s.on || s.req); if (kk == MODULE_KEY_INFO) ms_info = 1; }
+            { const int kk = k >= 100u ? ms_mix[k - 100u][ms_np % 8u] : (int)k; module_send_keypress(kk); if (kk == MODULE_KEY_INFO) { if (!ms_info) { ms_dm0 = lv_disp_mode; ms_inf = 0; } ms_info = 1; } ms_ev((uint32_t)kk, s.on || s.req); }
             ms_np++; ms_t = ms_t0 = now; return; }
         if (ms_c >> 24) { t0_log("   MS1 klavesa %d: %d stisku po %d ms, bez usazeni | REC %d\n", (int)k, (int)n, (int)g, RECORDING ? 1 : 0); ms_sum();
             /* MS2 (FX1053 [M] Stress ISO krok 34): navazujici A_MASH hned, bez cekani na klidne LV — REC z 1. stisku bezi (start +0,8 s) a idle cekani
@@ -5459,6 +5463,11 @@ static void t0_tick(uint32_t now)
         if (!lv) { if (!ms_nolv) ms_nolv = now | 1u; } else ms_nolv = 0;
         if (rdy) { if (!ms_ok) ms_ok = now | 1u;
             if ((int32_t)(now - ms_ok) < 2000) return;   /* KC1: se znamenkem — now | 1 muze byt now + 1 ⇒ bez nej byl klid pri sudem now preskocen [M FX1066: 10 z 12 kroku] */
+            if (ms_info && lv_disp_mode != ms_dm0 && ms_inf < 4) { module_send_keypress(MODULE_KEY_INFO); ms_inf++; ms_ok = 0; return; }   /* OZ1: displej Canonu zpet jako pred klikanim (vodovaha / AF ramecek) */
+            if (ms_info) { t0_log("   OZ1 INFO displej Canonu: pred klikanim %d, ted %d, navratovych stisku %d\n", ms_dm0, lv_disp_mode, ms_inf); if (lv_disp_mode == ms_dm0 && !ms_dm0) ms_info = 0; }   /* 3 = 3 */
+            { const uint32_t r4 = shamem_read(0xC0F06804u); const int og = &crop_preset_index && crop_preset_index == 12;
+              if (og && r4 != 0x0F5C02FEu) step_bad |= F_MODE;
+              t0_log("   OZ1 geometrie po klikani: 6804 %x | seznamu x1 pri zpozdene lupe (od zapnuti) %d%s\n", (unsigned)r4, &crop_lz_n ? (int)crop_lz_n : -1, og && r4 != 0x0F5C02FEu ? " ⇒ CHYBA: 5.8K ma mit f5c02fe" : ""); }   /* 3 = 3 */
             t0_log("   MS1 klavesa %d: %d stisku po %d ms | REC startu %d | klidne LV za %d ms, oprav %d ⇒ OK\n", (int)k, (int)n, (int)g, (int)ms_recn, (int)(ms_ok - ms_t0), (int)ms_fix);
             if (k == MS_RECPLAY || k == MS_RECMENU) {   /* KC1: klip se ma nahrat a PLAY / MENU pri rozjezdu spolknout */
                 const int nb = &lvfix_kp1[0] ? (int)(lvfix_kp1[0] - ms_kp0) : -1, fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, ok = ms_recn == 1 && nb >= 1 && fr > 0;
