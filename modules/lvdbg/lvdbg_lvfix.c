@@ -2509,6 +2509,54 @@ static void zc1_log_k(uint32_t now)   /* ZC1 (FX784): 1 radek na prechod zoomu v
     hz1_put(b);
 }
 #undef b
+/* RLS1 (17.12.2026): rl_task (ticky lvfix + prehravac + test, overlaye) neudelal pruchod 6 s => 1 zaznam z ctl_task: kde stoji (faze, uloha, navratove adresy ze
+ * zasobniku) a stav vsech uloh cekajicich na semafor / mutex. Duvod: zamrz pod overlayem po menu nenechal v logu nic, protoze vsechny logy pise prave rl_task.
+ * Jen cteni RAM + fio_append (fio_ok, DBG_LOG); po vypinaci a ve FOTO se nevola (ctl_task spi); max 3 za zapnuti. */
+extern volatile uint32_t lvfix_rl_ph[] __attribute__((weak));
+extern int kryt_active(void) __attribute__((weak));
+static struct task *rst_tsk = 0;   /* rl_task (HDLOG = jeho uloha) */
+static char rst_b[700];
+static int rst_bt(char *o, int n)   /* navratove adresy rl_task od ulozeneho kontextu nahoru */
+{
+    const uint32_t *t = (const uint32_t *)rst_tsk; if (!t) return 0;
+    const uint32_t lo = rst_tsk->stackStartAddr, hi = lo + rst_tsk->stackSize; uint32_t sp = 0;
+    if (lo < 0x1000u || hi > 0x20000000u || hi <= lo) return snprintf(o, n, " zasobnik ? %x %x", (unsigned)lo, (unsigned)hi);
+    for (int k = 16; k < 24 && !sp; k++) if (t[k] > lo && t[k] < hi && !(t[k] & 3u)) sp = t[k];   /* task->context (kolem +0x50) */
+    int m = snprintf(o, n, " zasobnik %x..%x ctx %x:", (unsigned)lo, (unsigned)hi, (unsigned)sp), c = 0;
+    for (uint32_t a = sp ? sp : lo; a < hi && c < 28 && m < n - 12; a += 4u) {
+        const uint32_t v = MEM(a);
+        if ((v & 3u) || !((v >= 0x1000u && v < 0x01000000u) || v >= 0xFF0C0000u)) continue;
+        const uint32_t i = MEM(v - 4u);
+        if ((i & 0xFF000000u) != 0xEB000000u && (i & 0xFFFFFFF0u) != 0xE12FFF30u) continue;   /* pred navratovou adresou je BL / BLX */
+        m += snprintf(o + m, n - m, " %x", (unsigned)v); c++;
+    }
+    return m;
+}
+static void rst_step(uint32_t now)   /* ctl_task, 20x/s */
+{
+    static uint32_t v0 = 0, t0 = 0, tc = 0, n = 0; static int done = 0;
+    if (!lvfix_dbgkit || !&lvfix_rl_ph[0]) return;
+    const uint32_t v = lvfix_rl_ph[1];
+    if (v != v0 || !t0 || now - tc > 1000u || RECORDING) { v0 = v; t0 = now | 1u; done = 0; }
+    tc = now;
+    if (done || n >= 3u || (int32_t)(now - t0) < 6000) return;
+    done = 1; n++;
+    FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    int m = snprintf(rst_b, sizeof(rst_b), "t=%d RLS1 %s rl_task stoji %d ms (faze %d) | lv %d pauza %d ds %d displej %d menu %d GUI %d | overlay %d druh %d od %d ms | OG2 st %d snimku %d | ceka obj %x duvod %d |",
+                     (int)now, LVFIX_BUILD, (int)(now - t0), (int)lvfix_rl_ph[0], lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, display_is_on() ? 1 : 0, gui_menu_shown() ? 1 : 0, (int)MEM(0x26574u),
+                     &kryt_active ? kryt_active() : -1, (int)ky_ke, (int)(now - ky_t0), (int)og2_st, (int)e3_done, rst_tsk ? (unsigned)rst_tsk->waitObjId : 0u, rst_tsk ? (int)rst_tsk->sleepReason : -1);   /* 17 konverzi = 17 argumentu */
+    if (m > (int)sizeof(rst_b) - 1) m = (int)sizeof(rst_b) - 1;
+    m += rst_bt(rst_b + m, (int)sizeof(rst_b) - 2 - m);
+    if (m > (int)sizeof(rst_b) - 2) m = (int)sizeof(rst_b) - 2;
+    rst_b[m++] = '\n'; FIO_WriteFile(f, rst_b, (size_t)m);
+    m = snprintf(rst_b, sizeof(rst_b), "RLS1 ulohy na semaforu / mutexu (jmeno:stav/ceka):");
+    for (int id = 1; id <= (int)task_max; id++) {
+        tattr_t a; if (is_taskid_valid(1, id, &a) != 0 || (a.wait_id != 1 && a.wait_id != 5)) continue;
+        if (m > (int)sizeof(rst_b) - 48) { FIO_WriteFile(f, rst_b, (size_t)m); m = 0; }
+        m += snprintf(rst_b + m, sizeof(rst_b) - m, " %s:%d/%d", a.name ? a.name : "?", (int)a.state, (int)a.wait_id);
+    }
+    rst_b[m++] = '\n'; FIO_WriteFile(f, rst_b, (size_t)m); FIO_CloseFile(f);
+}
 static void dbgk_ev(int ev, uint32_t now)
 {
     switch (ev & 0xFF) {
@@ -2521,7 +2569,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_E2W:     e2_write(); break;
     case LVFIX_EV_DG1:     dg1_log(now); break;
     case LVFIX_EV_DGSNAP:  dgs_snap(); break;   /* RC70: uloha RscMgr, jen cteni */
-    case LVFIX_EV_HDLOG:   hd_log_step(now); break;
+    case LVFIX_EV_HDLOG:   rst_tsk = current_task; hd_log_step(now); break;
     case LVFIX_EV_P25:     p25_tick(now); break;
     case LVFIX_EV_C13X:    c13x_tick(now); break;
     case LVFIX_EV_TSR:     tsr_tick(now); break;
@@ -2534,7 +2582,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_APO:     apo_tick(now); break;
     case LVFIX_EV_HEAPW:   heapwatch_step(now); break;
     case LVFIX_EV_HM:      hm_draw(now); break;
-    case LVFIX_EV_LVG2:    lvg2_tick(now); break;          /* ctl_task (po fx_pwr_ev guardu) */
+    case LVFIX_EV_LVG2:    rst_step(now); lvg2_tick(now); break;          /* ctl_task (po fx_pwr_ev guardu) */
     case LVFIX_EV_X5D:     x5d_file(); break;
     case LVFIX_EV_X5R:     x5r_tick(now); break;
     case LVFIX_EV_CZ0:     cz0_tick(now); break;

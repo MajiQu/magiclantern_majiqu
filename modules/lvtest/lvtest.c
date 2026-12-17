@@ -4835,7 +4835,7 @@ static void t0_tick(uint32_t now)
     switch (st) {
     case ST_ARM:   /* po zavreni menu 3 s klid */
         if (gui_menu_shown()) { st_t = now; return; }
-        if (now - st_t < 3000u) return;
+        if ((int32_t)(now - st_t) < 3000) return;   /* se znamenkem: st_t pise t_start z ulohy menu, tik s casem vzatym pred nim by 3 s klidu preskocil (podteceni) [M FX1074: krok 1 po 439 ms, jinak >= 3249 ms] */
         scan_n = T->clips(); scan_i = 0;
         for (int c = 0; c < NCAT; c++) cat_name_clip[c][0] = 0;
         go(ST_SCAN, now); return;

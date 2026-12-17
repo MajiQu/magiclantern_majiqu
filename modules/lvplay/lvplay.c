@@ -3154,10 +3154,11 @@ static void pl_step(uint32_t now)
                        if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
                                                              c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
                                                              to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]); }
-                       if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* clip the player cannot show (5.8K / 5.7K 1.53) from 5.8K / 5.7K LV => 3x3 (proven switch path) and a message at the clip, not a 60 s "Waiting" */
+                       if (want == LVM_NONE && !wt && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* clip the player cannot show (5.8K / 5.7K 1.53) from 5.8K / 5.7K LV => 3x3 (proven switch path) and a message at the clip, not a 60 s "Waiting" */
                        pl_hbuf = ob; free(raw); }
         }
-        if (want == LVM_NONE && pl_ram13() && lv_mode_of(r6) == LVM_NONE) { want = LVM_13; wgeo = pl_geo_now(); if (pl_p5_ok()) wt = pl_tgt13(wgeo); }   /* 1x3 Full from RAM
+        if (want == LVM_NONE && !wt && pl_ram13() && lv_mode_of(r6) == LVM_NONE) { want = LVM_13; wgeo = pl_geo_now(); if (pl_p5_ok()) wt = pl_tgt13(wgeo); }   /* wt set = a 1x1 clip: it has
+         * no LV mode of its own here but a Crop mood 1x1 target, which must stay (1x3 would refuse the clip). 1x3 Full from RAM
          * (FIRE off): a clip without its own target (uncompressed, unreadable header, no clip) => live 1x3 in the same geometry,
          * the proven path of a 2.46 clip; the player opens and shows the reason. Before: no switch => waiting for FIRE, which does
          * not run from RAM => 12 s "Please wait" and back to LV with "1x3 LV fix is OFF". */
