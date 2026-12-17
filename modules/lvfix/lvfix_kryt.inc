@@ -96,7 +96,7 @@ volatile uint32_t lvfix_mc1[4] = { 0 };
  * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 6 another cover ended, 7 preview from RAM restarts, 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
  * episode in ticks [3] cause of the last episode [4] episodes by cause bits (1 << cause) OR [5] tick number of the last episode start. */
 #define BL_AUTO_MS 6000u   /* AUTO cover only this long after a transition edge (never in the middle of shooting) */
-volatile uint32_t lvfix_bl1[8] = { 0 };   /* + [6] AUTO covers started by BL1 [7] MC1 covers forced by the target OG */
+volatile uint32_t lvfix_bl1[10] = { 0 };   /* + [6] AUTO covers started by BL1 [7] MC1 covers forced by the target OG [8] covers ended by their cap [9] covers ended because the user zoomed in */
 static int ky_zr_key(unsigned int k) { return ky_st && ky_ke == KE_ZRAM && k == MODULE_KEY_PRESS_ZOOMIN; }   /* ZR1: the magnifier passes under the zoom-return cover
                                      * (focus check again right away); the cover ends as soon as the zoom is on (kryt_tick) */
 
@@ -268,6 +268,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = ha
     const uint32_t d = now - ky_t0;
     if (d > ky_tmax[ky_ke]) ky_tmax[ky_ke] = d;
     if (ky_tgt == KT_OG) { ky_ogn++; if (cap) ky_ogcap++; }
+    if (cap) lvfix_bl1[8]++;
     if (ky_ke == KE_REC) { volatile uint32_t *r = lvfix_rrs;   /* REC cover result for lvtest (RAM only) */
         r[RRS_KT0] = ky_t0; r[RRS_KMS] = d ? d : 1u; r[RRS_KZIV] = ky_ziv_t ? ky_ziv_t - ky_t0 : 0u; r[RRS_KTOK] = ky_tok ? ky_tok - ky_t0 : 0u;
         r[RRS_KEND] = (uint32_t)(uint8_t)why[0]; r[RRS_KKEYS] = ky_keys; }
@@ -298,6 +299,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     lv_prev = lvn; pz_prev = pzn;
     static int ds_prev = 1; const int dsn = lv_dispsize;   /* ZR1: edge = back to x1 from a zoom (half-shutter zoom, magnifier key, test) in running LV */
     const int e_zr = lvn && !pzn && ds_prev != 1 && dsn == 1; ds_prev = (lvn && !pzn) ? dsn : 1;
+    if (dsn == 1 && zm2_k && (int32_t)(now - zm2_k) > 700) zm2_k = 0;   /* magnifier left (700 ms = Canon has not switched yet) */
     static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* edge: ML menu closed */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
     static uint32_t bl_cause = 0, bl_r6 = 0, bl_run = 0, bl_tick = 0, bl_t = 0; static int bl_fg = 0;   /* BL1 */
@@ -374,6 +376,10 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
                                      * photo return: not before the full LV re-init has run (pg_rs_req cleared) */
     if (own && !ky_tok) { ky_tok = now | 1u; if ((int32_t)(ky_tok - ky_tp) > 0) ky_tp = ky_tok; }
     if (own && rdy) { ky_end("LV", now, 0); return; }
+    if (own && zm2_k && lv_dispsize != 1 && ky_tgt != KT_C11A && ky_tgt != KT_C11N && ky_tgt != KT_ZM) {   /* the user zoomed in: the x1 image this cover waits for cannot come. The magnifier key stops the
+                                     * preview (RAM / FIRE) before Canon switches to 5x, so AUTO (BL1) started a cover in between and it stayed until the cap: 9.2 s of black with locked keys after
+                                     * one press (4.1 s with the live preview) [measured]. Targets with a normal zoom of 5x (1x1) are not concerned */
+        lvfix_bl1[9]++; ky_end("ZOOM", now, 0); return; }
     if (own && ky_ke == KE_REC && canon_left_lv()) { lvfix_kp1[2]++; ky_end("CANON", now, 0); return; }   /* playback / Canon menu: no live view to wait for */
     if (ky_photo && ((own && pg_rs_t && (int32_t)(now - pg_rs_t) > 6000) || (int32_t)(now - ky_t0) > 12000)) { ky_end("CAP", now, 1); return; }   /* photo return: at most 6 s of black after the (last) re-init; 12 s orphan guard */
     const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 9000 : 4000;   /* OG 9 s (see KT_OG above) */

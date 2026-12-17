@@ -9832,6 +9832,7 @@ extern void __attribute__((weak)) lvinfo_zoom_clear(void);     /* core: clear th
  * the bars, meter and Dim letterbox (outside the recorded rectangle) is done by rl_task on the next tick (<= 100 ms);
  * zm2_t keeps them hidden until Canon zoom really switches (cap 700 ms). */
 static volatile uint32_t zm2_t = 0, zm2_clr = 0; static volatile int zm2_y1 = 0, zm2_y2 = 480;
+static volatile uint32_t zm2_k = 0;   /* time the user entered the magnifier from x1; kept until LV is back at x1 (kryt_tick), so a cover can tell it from the short x5 bounces of crop_rec */
 int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);   /* core (cropmarks.c); prototype also in lvfix_m0.inc */
 static int gd1_lupa(void)
 {
@@ -10580,7 +10581,7 @@ static unsigned int lvfix_keypress_raw(unsigned int raw)
 static void zm2_enter(void)   /* entering the user magnifier from x1 (zoom key or half-shutter zoom): hide the ML bars at once (flags only) */
 {
     int x1 = 0, x2 = 720, y1 = 0, y2 = 480; get_movie_cropmarks_rect(&x1, &x2, &y1, &y2);
-    zm2_y1 = y1; zm2_y2 = y2; lvinfo_zoom_hide = 1; zm2_t = (uint32_t)get_ms_clock() | 1u; zm2_clr = 1;
+    zm2_y1 = y1; zm2_y2 = y2; lvinfo_zoom_hide = 1; zm2_t = zm2_k = (uint32_t)get_ms_clock() | 1u; zm2_clr = 1;
 }
 static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC hang monitor; player keys are handled by lvplay (runs after lvfix) */
 {
