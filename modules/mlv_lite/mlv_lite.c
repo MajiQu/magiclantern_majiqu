@@ -508,8 +508,9 @@ static int rec_pending(void)
     const uint32_t t = rec_start_t;
     return t && (int32_t)((uint32_t)get_ms_clock() - t) < 5000;   /* signed: t = ms | 1 may be 1 ms ahead */
 }
-/* [0] ms from the REC key to RAW_PREPARING (last start), [1] max, [2] REC presses / [3] zoom presses dropped in that gap (read by lvtest) */
-volatile uint32_t mlvl_rsg[4] = { 0 };
+/* [0] ms from the REC key to RAW_PREPARING (last start), [1] max, [2] REC presses / [3] zoom presses dropped in that gap,
+ * [4] reallocs put off until the end of a REC start (read by lvtest) */
+volatile uint32_t mlvl_rsg[5] = { 0 };
 int mlvl_rec_state(void)
 {
     return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0)
@@ -2588,15 +2589,25 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     static uint32_t e80_pend = 0;
     if (!realloc) e80_pend = 0; else if (!e80_pend) e80_pend = e80_now | 1u;
 
+    /* Not during a REC start (RAW_PREPARING is only for the H.264 proxy, which waits for new buffers there): the start has already set up
+     * its slots, and the realloc took them away => a clip with 0 frames (REC within ~1 s after zooming in 5.8K, 6 of 6 [measured]).
+     * The request stays pending until the clip ends; a start without memory allocates it itself. */
+    static int put_off = 0;
+    const int starting = (rec_pending() || RAW_IS_PREPARING) && !use_h264_proxy();
+    if (!realloc || !starting) put_off = 0; else if (!put_off) { put_off = 1; mlvl_rsg[4]++; }
+
     /* reallocate buffers if needed (only if not recording) */
-    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
+    if (realloc && !starting && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
     {
         mlvl_e80[4]++; mlvl_e80[5] = (int32_t)(e80_now - e80_pend) > 0 ? e80_now - e80_pend : 0u; mlvl_e80[6] = (uint32_t)icu_uilock;
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);
-        realloc_buffers();
-        if (shoot_mem_suite || srm_mem_suite) heal_fail = 0; else if (realloc == 2) heal_fail = 1;
-        realloc = 0;
+        if (RAW_IS_IDLE || use_h264_proxy())   /* a REC start may have got the semaphore first */
+        {
+            realloc_buffers();
+            if (shoot_mem_suite || srm_mem_suite) heal_fail = 0; else if (realloc == 2) heal_fail = 1;
+            realloc = 0;
+        }
         give_semaphore(settings_sem);
         gui_uilock(UILOCK_NONE);
     }

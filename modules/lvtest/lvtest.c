@@ -1160,8 +1160,9 @@ static int ms_info = 0, ms_dm0 = 0, ms_inf = 0;   /* OZ1: klikani macklo INFO (d
 extern volatile uint32_t __attribute__((weak)) crop_lz_n;   /* crop_rec: seznam x1 prepsany, kdyz lv_dispsize jeste hlasil lupu (OZ1) */
 static uint32_t ms_kp0;   /* KC1: lvfix_kp1[0] na zacatku kroku */
 static uint32_t ms_qr0, ms_hl0, ms_ds10;   /* RZ1: mlvl_qrec[0] a mlvl_mem[5] na zacatku kroku, videno 10x */
-static uint32_t ms_rg2, ms_rg3;   /* RG1: mlvl_rsg[2], [3] na zacatku kroku */
-extern volatile uint32_t __attribute__((weak)) mlvl_rsg[4];   /* mlv_lite RG1: mezera REC -> PREPARING [0] posledni ms, [1] max; spolknuto v mezere [2] REC, [3] lupa */
+static uint32_t ms_rg2, ms_rg3, ms_rg4, ms_rd0;   /* RG1 / RL1: mlvl_rsg[2], [3], [4], mlvl_rd2[0] na zacatku kroku */
+extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];
+extern volatile uint32_t __attribute__((weak)) mlvl_rsg[5];   /* mlv_lite RG1: mezera REC -> PREPARING [0] posledni ms, [1] max; spolknuto v mezere [2] REC, [3] lupa; RL1 [4] prealokaci odlozeno za start REC */
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];   /* mlv_lite og1_tick: [0] pokusu o velky RAW buffer, [1] ok, [6] cas posledniho */
 static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
@@ -3989,7 +3990,7 @@ static void act_run(uint32_t now)
         const uint32_t k = (uint32_t)a->c & 0xFFu;
         if (sd_abort && (k == MODULE_KEY_LV || k == 100u || k == MS_RECPLAY || k == MS_RECMENU)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
         ms_c = (uint32_t)a->c; ms_np = ms_ok = ms_fix = ms_recn = ms_nolv = 0; ms_rec0 = RECORDING; ms_t = ms_t0 = now;
-        ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; ms_hl0 = &mlvl_mem[0] ? mlvl_mem[5] : 0u; ms_ds10 = 0; if (&mlvl_rsg[0]) { ms_rg2 = mlvl_rsg[2]; ms_rg3 = mlvl_rsg[3]; } ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
+        ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; ms_hl0 = &mlvl_mem[0] ? mlvl_mem[5] : 0u; ms_ds10 = 0; if (&mlvl_rsg[0]) { ms_rg2 = mlvl_rsg[2]; ms_rg3 = mlvl_rsg[3]; ms_rg4 = mlvl_rsg[4]; } ms_rd0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
         kw_key = a->a == A_KEY ? (int)(a->c & 0xFF) : 0; kw_ms = (a->a == A_KEY ? (((uint32_t)a->c >> 8) & 0xFFu) : (uint32_t)a->c) * 1000u; kw_ph = 0; kw_t = now;
         kw_n = a->a == A_KEY ? (int)(((uint32_t)a->c >> 16) & 0xFFu) : 0; if (kw_key && kw_n < 1) kw_n = 1; kw_np = 0; kw_ds0 = lv_dispsize;
@@ -5488,11 +5489,15 @@ static void t0_tick(uint32_t now)
               t0_log("   OZ1 geometrie po klikani: 6804 %x | seznamu x1 pri zpozdene lupe (od zapnuti) %d%s\n", (unsigned)r4, &crop_lz_n ? (int)crop_lz_n : -1, og && r4 != 0x0F5C02FEu ? " ⇒ CHYBA: 5.8K ma mit f5c02fe" : ""); }   /* 3 = 3 */
             t0_log("   MS1 klavesa %d: %d stisku po %d ms | REC startu %d | klidne LV za %d ms, oprav %d ⇒ OK\n", (int)k, (int)n, (int)g, (int)ms_recn, (int)(ms_ok - ms_t0), (int)ms_fix);
             if (&crop_preset_index && crop_preset_index == 12) {   /* RZ1: start REC v 10x nemohl uspet, uvolnil pamet a nahled prisel az po pojistce krytu [M FX1069 krok 17] */
-                const int nq = &mlvl_qrec[0] ? (int)(mlvl_qrec[0] - ms_qr0) : -1, nh = &mlvl_mem[0] ? (int)(mlvl_mem[5] - ms_hl0) : -1, bad = nh > 0 || (k == MS_Z10REC && (ms_recn || nq != 1 || !ms_ds10));
+                const int nq = &mlvl_qrec[0] ? (int)(mlvl_qrec[0] - ms_qr0) : -1, nh = &mlvl_mem[0] ? (int)(mlvl_mem[5] - ms_hl0) : -1, ns = &mlvl_rd2[0] ? (int)(mlvl_rd2[0] - ms_rd0) : 0,
+                    fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, bf = &mlvl_tc[0] ? (int)mlvl_tc[12] : -1, empty = ns > 0 && mlvl_rd2[1] && bf == 1 && fr >= 0 && fr <= 2,   /* RL1: start bez slotu */
+                    bad = (ns > 0 && !mlvl_rd2[1]) || empty || (k == MS_Z10REC && (ms_recn || nq != 1 || !ms_ds10));
                 if (bad) step_bad |= F_MODE;
-                t0_log("   RZ1 5.8K: 10x videno %d, REC odmitnuto %d, obnova pameti po nezdarenem REC %d (ceka 0) | raw detect startu %d, posl. ok %d za %d ms | RAW buffer pokusu %d ok %d, posl. t %d (konec klikani t %d) ⇒ %s\n",
+                t0_log("   RZ1 5.8K: 10x videno %d, REC odmitnuto %d, obnova pameti v klidu %d (INFO) | raw detect startu %d, posl. ok %d za %d ms | RAW buffer pokusu %d ok %d, posl. t %d (konec klikani t %d) ⇒ %s\n",
                        (int)ms_ds10, nq, nh, &mlvl_rd2[0] ? (int)mlvl_rd2[0] : -1, &mlvl_rd2[0] ? (int)mlvl_rd2[1] : -1, &mlvl_rd2[0] ? (int)mlvl_rd2[3] : -1,
                        &mlvl_og1[0] ? (int)mlvl_og1[0] : -1, &mlvl_og1[0] ? (int)mlvl_og1[1] : -1, &mlvl_og1[0] ? (int)mlvl_og1[6] : -1, (int)ms_t0, bad ? "CHYBA" : "OK");   /* 11 = 11 */
+                if (ns > 0) t0_log("   RL1 klip: startu %d, snimku posledniho %d, buffer full %d | prealokaci odlozeno za start REC v kroku %d%s\n", ns, fr, bf,
+                       &mlvl_rsg[0] ? (int)(mlvl_rsg[4] - ms_rg4) : -1, empty ? " ⇒ CHYBA: prazdny klip" : "");   /* 5 = 5 */
                 if (&mlvl_rsg[0]) t0_log("   RG1 mezera REC -> PREPARING: posledni %d ms, max od zapnuti %d ms | spolknuto v mezere v kroku: lupa %d, druhy REC %d\n",
                        (int)mlvl_rsg[0], (int)mlvl_rsg[1], (int)(mlvl_rsg[3] - ms_rg3), (int)(mlvl_rsg[2] - ms_rg2)); }   /* 4 = 4 */
             if (k == MS_RECPLAY || k == MS_RECMENU) {   /* KC1: klip se ma nahrat a PLAY / MENU pri rozjezdu spolknout */
