@@ -1153,6 +1153,8 @@ static const uint8_t ms_mix[5][8] = {
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO },
     { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU }, { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_TRASH, MODULE_KEY_TRASH } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
+extern volatile int __attribute__((weak)) crop_zm;   /* crop_rec: nativni lupa z 1x1 */
+static int ms_info = 0;   /* KC2: klikani macklo INFO (do vypnuti) — Canon pak muze ukazovat AF ramecek */
 static uint32_t ms_kp0;   /* KC1: lvfix_kp1[0] na zacatku kroku */
 static uint32_t ms_lvs, ms_lvh, ms_lv0, ms_m0, ms_t0n; static int ms_st0;   /* ms_t0n: odchodu Canonu z LV (shooting_type -> 0) v kroku */   /* MK1: LV start / stop pri drzene pameti mlv_lite v kroku, hrana lv, realokace mlv_lite na zacatku kroku */
 #define MS(NM, K, N, G) { "MS1 " NM, { { A_MASH, MW(K, N, G, 0) } } }
@@ -2879,8 +2881,10 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
 static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri CHYBE; navrat 1 = CHYBA (volajici F_BMP) */
 {
     static const char *const sn[3] = { "ZADNY", "lvfix", "cropmarks" };
-    const int ext = hdmi_code >= 5, bad = bm_in_bad || bm_dim_bad;
-    ag_bmw++; if (bm_ne) ag_bmev++; if (bm_in_bad) ag_bmin++; if (bm_dim_bad) ag_bmdim++;
+    /* KC2: AF ramecek Canonu (maly obdelnik uprostred, <= 40 bodu vzorku) po klikani na INFO = INFO [M FX1066 k45, FX1067 k21: snimky BM8 shodne] */
+    const int af = ms_info && bm_in_bad && !bm_dim_bad && bm_in_max <= 40u && bm_bx1 - bm_bx0 <= 160 && bm_by1 - bm_by0 <= 140;
+    const int ext = hdmi_code >= 5, bad = (bm_in_bad && !af) || bm_dim_bad;
+    ag_bmw++; if (bm_ne) ag_bmev++; if (bm_in_bad && !af) ag_bmin++; if (bm_dim_bad) ag_bmdim++;
     {   const uint32_t pm = bm_in_emax * 1000u / bm_in_egmax; if (bm_ne && pm >= ag_bmpm) { ag_bmpm = pm; ag_bmpms = (uint32_t)step_no(); } }
     if (sc == 2 && t2_run == T2P_V720 && hfr_id >= 3 && hfr_id <= 6 && !hfr_rect[hfr_id - 3][0] && bm_src) {   /* T2F HFR: obdelnik nahledu radku (pozorovani) */
         int16_t *q = hfr_rect[hfr_id - 3]; q[0] = (int16_t)bm_src; q[1] = (int16_t)bm_rx; q[2] = (int16_t)bm_ry; q[3] = (int16_t)bm_rw; q[4] = (int16_t)bm_rh; }
@@ -2896,6 +2900,7 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
            bm_cok ? "ano" : "ne", bm_cx1, bm_cx2, bm_cy1, bm_cy2, (unsigned)kib_cropmarks_cfg(), get_global_draw() ? "ON" : "OFF", bm_top, bm_bot,
            ext ? "HDMI" : "LCD", hdmi_code, os.x0, os.y0, os.x_ex, os.y_ex);
     const char *v = !bm_ne ? (bm_nnr ? "NEHODNOCENO (bez obdelniku zaznamu)" : "NEHODNOCENO (bez vzorku po rozjezdu)")
+                  : af ? "INFO: AF ramecek Canonu (po klikani na INFO)"
                   : (bm_in_bad && bm_dim_bad) ? "CHYBA: overlay pres obraz + Dim mimo obraz" : bm_in_bad ? "CHYBA: overlay pres obraz" : bm_dim_bad ? "CHYBA: Dim mimo obraz"
                   : (bm_in_max || bm_dim_max) ? "OK (v rozjezdu INFO)" : "OK";
     t0_log("   BMP1 vysledek: uvnitr 02+03 max %d z %d (%d promile) v +%d ms, po rozjezdu max %d promile, posledni %d z %d, vzorku nad 5 promile %d, bbox %d,%d..%d,%d | mimo Dim 03 max %d v +%d ms, posledni %d z %d, vzorku nad 0 %d | mimo cerna 02 posledni %d (pres svetly YUV %d, max %d) ⇒ %s\n",
@@ -5441,14 +5446,16 @@ static void t0_tick(uint32_t now)
         if (shooting_type != ms_st0) { if (!shooting_type) ms_t0n++; ms_st0 = shooting_type; }
         if (ms_np < n) {
             if (ms_np && now - ms_t < g) return;
-            { const int kk = k >= 100u ? ms_mix[k - 100u][ms_np % 8u] : (int)k; module_send_keypress(kk); ms_ev((uint32_t)kk, s.on || s.req); }
+            { const int kk = k >= 100u ? ms_mix[k - 100u][ms_np % 8u] : (int)k; module_send_keypress(kk); ms_ev((uint32_t)kk, s.on || s.req); if (kk == MODULE_KEY_INFO) ms_info = 1; }
             ms_np++; ms_t = ms_t0 = now; return; }
         if (ms_c >> 24) { t0_log("   MS1 klavesa %d: %d stisku po %d ms, bez usazeni | REC %d\n", (int)k, (int)n, (int)g, RECORDING ? 1 : 0); ms_sum();
             /* MS2 (FX1053 [M] Stress ISO krok 34): navazujici A_MASH hned, bez cekani na klidne LV — REC z 1. stisku bezi (start +0,8 s) a idle cekani
              * („recording“) by „mix pri REC“ nikdy nespustilo (45 s, CHYBA); FX1043 prosel jen proto, ze 1. stisk spolkl zamek Saving */
             act_i++; { const act_t *na = cur_act(); if (na && na->a == A_MASH) { act_run(now); return; } } act_i--;
             act_next(now); return; }
-        const char *why; const int rdy = t2_idle(&s, &why);
+        const char *why; int rdy = t2_idle(&s, &why);
+        const int zn = (&kryt_bl2 ? (kryt_bl2() >> 4) & 1 : lv_dispsize == 1) && !(&crop_zm && crop_zm);   /* KC2: vychozi zoom rezimu (1x1 = 5x, jinak 1x); bez toho dalsi kroky jely v 5x [M FX1067: REC 3744x1380 misto 2.46] */
+        if (rdy && !zn) { rdy = 0; why = "zoom"; }
         if (!lv) { if (!ms_nolv) ms_nolv = now | 1u; } else ms_nolv = 0;
         if (rdy) { if (!ms_ok) ms_ok = now | 1u;
             if ((int32_t)(now - ms_ok) < 2000) return;   /* KC1: se znamenkem — now | 1 muze byt now + 1 ⇒ bez nej byl klid pri sudem now preskocen [M FX1066: 10 z 12 kroku] */
@@ -5469,7 +5476,7 @@ static void t0_tick(uint32_t now)
         else if (gui_menu_shown()) { gui_stop_menu(); f = "ML menu zavrit"; fc = 3; }
         else if (is_play_mode()) { module_send_keypress(MODULE_KEY_PLAY); f = "Canon PLAY"; fc = 4; }
         else if (!lv && ms_nolv && now - ms_nolv > 6000u) { module_send_keypress(MODULE_KEY_MENU); f = "Canon MENU"; fc = 5; }
-        else if (lv && lv_dispsize != 1) { set_lv_zoom(1); f = "lupa x1"; fc = 6; }
+        else if (lv && lv_dispsize != 1 && !zn) { set_lv_zoom(1); f = "lupa x1"; fc = 6; }
         if (f) { ms_ev(0xE0u | fc, s.on || s.req); ms_fix++; ms_t = now; t0_log("   MS1 oprava %d: %s (%s)\n", (int)ms_fix, f, why); }
         return; }
     case ST_KEYW: {   /* PR1 / PR2: A_KEY = pockat na volnou klavesnici (zamek overlaye, max 8 s), stisk, cekat; dalsi stisk, dokud lupa neni zpet na vychozim
