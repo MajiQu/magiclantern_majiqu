@@ -1400,27 +1400,20 @@ static const tstep_t t2p_rp[] = {
     RP_MXR("3x3 1080p 3:2 23.976", "14 b", 0), RP_MXR("3x3 1080p 3:2 23.976", "10 b", 3), RP_MXL("3x3 1080p 3:2 23.976", "8 b", 1),
     RP_MZ,
     T2_BACK };
-/* PV2 (17.12.2026, FX1065): nahled za REC ma mit stejny jas jako pred REC. FX1063 [M]: zisk zapsany v e2_hook_in = 0 ucinku (14 b paky 0 / 1 / 2 = 666 / 650 / 649),
- * drzeny zisk ucinkuje, ale nad 0x7FF pretece modra (dU -10 az -16) ⇒ zapis pri STOP + push navic. Paky: 0 vse vyp, 1 zisk z registru, 2 zisk × 1,116, 3 = 2 + korekce
- * podle bitu, 4 = 2 + push navic uz pred RECORDING (az na konci kola; 19.11. Err70 s pushem 10 b pred REC), 5 = 2 + cerna 08560 o 2 niz (1x3 analog. bity).
- * Kazdy krok = 1 REC; souhrn pv_sum podle skupina x push x paka x ISO. Scena se nesmi hybat, v zaberu neco preexponovaneho (bod „nejsvetlejsi“). */
-#define HUF_PV(k) (0x500 | (k))   /* paka jasu nahledu za REC (lvfix_pvg_on + crop_pv_bits_on) */
-#define PV_R(NM, B, CFG, K) { NM ": PV " B " paka " #K " REC 4 s + kontrola", { { A_HUF, HUF_PV(K) }, { A_BITS, CFG }, { A_REC, 4 }, { A_CHECK, 0 } } }
-#define PV_11 "1x1 3.3K 16:9"
-#define PV_13 "1x3 5.7K 2.46"
+/* PV3 (17.12.2026, FX1066): nahled za REC ma mit stejny jas jako pred REC. FX1065 [M, 44 REC]: 1x1 14 b bez opravy 712, s opravou 1000 promile, propad pred startem REC pryc;
+ * 12 / 10 / 9 b 909–946 ⇒ tabulka zvysena. Kratka kontrola konstant: nehybna scena; mimo 900–1100 promile nebo |dU|, |dV| > 5 = CHYBA (8 b jen INFO: push je na maximu). */
+#define PV_R(NM, B, CFG) { NM ": PV " B " REC 4 s + kontrola", { { A_BITS, CFG }, { A_REC, 4 }, { A_CHECK, 0 } } }
 static const tstep_t t2p_pv[] = {
     { "PV kolo: Smaller files ON + ISO 8000", { { A_HUF, 1 }, { A_HUF, HUF_ISO(123) } } },
     { "1x1 3.3K 16:9: matice 1x3 + Preview Full + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 0 }, { A_MODE, W11(0) } } },
     { "1x1 3.3K 16:9: LV 8 s", { { A_LVMEAS, 8 } } },
-    PV_R(PV_11, "10 b", 3, 3), PV_R(PV_11, "14 b", 0, 0), PV_R(PV_11, "14 b", 0, 1), PV_R(PV_11, "14 b", 0, 2), PV_R(PV_11, "14 b", 0, 1), PV_R(PV_11, "14 b", 0, 2), PV_R(PV_11, "14 b", 0, 0),
-    PV_R(PV_11, "12 b", 4, 3), PV_R(PV_11, "9 b", 2, 3), PV_R(PV_11, "8 b", 1, 2),
-    { "PV ISO 12800", { { A_BITS, 0 }, { A_HUF, HUF_ISO(128) } } },
-    PV_R(PV_11, "14 b", 0, 1), PV_R(PV_11, "14 b", 0, 2),
-    { "1x3 5.7K 2.46: ISO 8000 + 14 b + rezim + LV 8 s", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } },
-    PV_R(PV_13, "14 b", 0, 2), PV_R(PV_13, "12 b", 4, 3), PV_R(PV_13, "10 b", 3, 3), PV_R(PV_13, "9 b", 2, 3), PV_R(PV_13, "9 b", 2, 2), PV_R(PV_13, "9 b", 2, 5),
-    PV_R(PV_13, "8 b", 1, 2), PV_R(PV_13, "8 b", 1, 5),
-    { "1x1 UHD 2.50: 1x3 + 14 b + rezim", { { A_BITS, 0 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } },
-    PV_R("1x1 UHD 2.50", "14 b", 0, 2), PV_R("1x1 UHD 2.50", "14 b", 0, 4), PV_R("1x1 UHD 2.50", "14 b", 0, 4),
+    PV_R("1x1 3.3K 16:9", "14 b", 0), PV_R("1x1 3.3K 16:9", "12 b", 4), PV_R("1x1 3.3K 16:9", "10 b", 3), PV_R("1x1 3.3K 16:9", "9 b", 2), PV_R("1x1 3.3K 16:9", "8 b", 1), PV_R("1x1 3.3K 16:9", "14 b", 0),
+    { "1x1 3.3K 16:9: 1x3 + Preview Half + 14 b + rezim", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 2 }, { A_MODE, W11(0) } } },
+    PV_R("1x1 3.3K 16:9 Half", "10 b", 3), PV_R("1x1 3.3K 16:9 Half", "14 b", 0),
+    { "1x1 UHD 2.50: 1x3 + Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } },
+    PV_R("1x1 UHD 2.50", "14 b", 0),
+    { "1x3 5.7K 2.46: 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } },
+    PV_R("1x3 5.7K 2.46", "14 b", 0), PV_R("1x3 5.7K 2.46", "12 b", 4), PV_R("1x3 5.7K 2.46", "10 b", 3), PV_R("1x3 5.7K 2.46", "9 b", 2), PV_R("1x3 5.7K 2.46", "8 b", 1),
     T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
@@ -1461,7 +1454,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Prechody (PR1 / BL2: 8 typu nahledu x rezim, ML menu, lupa, REC, prehravac, Canon MENU, restart LV; ~14 min)", t2p_pr, (int)COUNT(t2p_pr) },
     { "Full LL ABAB (PY2)", t2p_py, (int)COUNT(t2p_py) },
     { "Repro 16.12. (RP1, 3 kola ISO 12800 / 8000 / 3200)", t2p_rp, (int)COUNT(t2p_rp) },   /* HUF */
-    { "Preview brightness (PV2: jas nahledu za REC, paky 0–5, 1x1 3.3K + UHD, 1x3 5.7K, bity, ISO 8000 / 12800; 2 kola, ~25 min)", t2p_pv, (int)COUNT(t2p_pv) } };
+    { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2352,9 +2345,10 @@ static void c8_tick(uint32_t now, const volatile uint32_t *p)
     }
     c8_n++;
 }
-extern volatile uint32_t __attribute__((weak)) lvfix_pvg_on, lvfix_pvg_n, crop_pv_bits_on, crop_pv_n[8];   /* PV1: paky a telemetrie jasu nahledu za REC */
-static uint32_t pv_s0[4];   /* PV1: citace pred REC */
-static void rec_pre(void) { c8_rec_pre(); if (&crop_pv_n[0] && &lvfix_pvg_n) { pv_s0[0] = lvfix_pvg_n; for (int k = 1; k < 4; k++) pv_s0[k] = crop_pv_n[k]; crop_pv_n[3] = crop_pv_n[5] = crop_pv_n[6] = 0; } rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_yuv(&rec_pre_us, &rec_pre_vs); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
+extern volatile uint32_t __attribute__((weak)) crop_pv_n[4];   /* PV3: telemetrie jasu nahledu za REC */
+static uint32_t pv_s0[2];   /* PV3: citace [2] [3] pred REC */
+static int pv_bad = 0;      /* PV3: REC casti 43 s jinym jasem / barvou nez pred REC */
+static void rec_pre(void) { c8_rec_pre(); if (&crop_pv_n[0]) { pv_s0[0] = crop_pv_n[2]; pv_s0[1] = crop_pv_n[3]; crop_pv_n[0] = crop_pv_n[1] = 0; } rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_yuv(&rec_pre_us, &rec_pre_vs); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static int32_t lw_usum = 0, lw_vsum = 0;   /* BARVA1: soucty U / V (192 bodu x vzorek) hodnocenych vzorku okna */
@@ -2441,9 +2435,6 @@ static int bv_n = 0, bv_drop = 0, bv_fail = 0, bv_cn = 0, bv_fiso[4], rp_n[4], r
 static int iso_bad = 0, iso_last = 0;   /* ISO1: kroky mimo ISO 8000 (raw 123) — podminka brany; FX1054 bezel na 12800 a den brany neplatil */
 static const uint8_t rp_iso[3] = { 128, 123, 112 };   /* RP1: ISO kola 1 / 2 / 3 = 12800 (kontrola reprodukce) / 8000 (podminka brany) / 3200 (reference barvy) */
 static const char *const bv_gn[BV_G] = { "1x3", "3x3", "OFF", "1x1 Centre", "1x1 Full half", "1x1 Half", "1x1 Full", "1x1 5.8K" };
-static int bv_lev = -1;   /* PV1: bv_q jen zaznamy teto paky (-1 = vsechny) */
-static void pv_lever(int k) { lvfix_pvg_on = k >= 2 ? 2u : (uint32_t)k; crop_pv_bits_on = k == 3 ? 1u : k == 4 ? 4u : k == 5 ? 2u : 0u; }
-static int pv_levr(void) { return !&lvfix_pvg_on || !&crop_pv_bits_on ? 0 : crop_pv_bits_on == 1u ? 3 : crop_pv_bits_on == 4u ? 4 : crop_pv_bits_on ? 5 : (int)lvfix_pvg_on; }
 static int bv_grp(const char *nm)   /* skupina podle jmena kroku (1x1: Preview ze jmena, MX2 1x1 = Full) */
 {
     if (!strncmp(nm, "1x3", 3)) return 0;
@@ -2463,7 +2454,7 @@ static int bv_q(int iso, int grp, int push, int norm, int q)   /* median velicin
     int n = 0;
     for (int i = 0; i < bv_n; i++) {
         const bv_t *r = &bv_r[i]; const int g = r->grp;
-        if (r->iso != iso || (bv_lev >= 0 && r->rsv != bv_lev) || (grp >= 0 && g != grp) || (push >= 0 ? r->push != push : !r->push)) continue;
+        if (r->iso != iso || (grp >= 0 && g != grp) || (push >= 0 ? r->push != push : !r->push)) continue;
         bv_tm[n++] = (int16_t)(q == 0 ? (norm ? bv_clamp(r->yr * 1000 / (bv_ry[g] > 0 ? bv_ry[g] : 1), 0, 30000) : r->yr)
                                : q == 1 ? r->du - (norm ? bv_ru[g] : 0) : r->dv - (norm ? bv_rv[g] : 0));
     }
@@ -2526,24 +2517,9 @@ static void rp_sum(void)   /* RP1: kroky podle ISO (ISO 12800 = kontrola reprodu
            rp_n[0], rp_f[0], rp_n[1], rp_f[1], rp_n[2], rp_f[2], rp_n[3], rp_f[3], bv_fiso[0], bv_fiso[1], bv_fiso[2],
            dirty ? "CHYBA pri ISO <= 8000" : (rp_f[2] || bv_fiso[2]) ? "ISO <= 8000 CISTE, 12800 reprodukovano" : "ISO <= 8000 CISTE, 12800 NEREPRODUKOVANO");   /* 12 konverzi = 12 argumentu */
 }
-static void rp_restore(void) { if (rp_r0) { t0_rounds = rp_r0; rp_r0 = 0; } if (&lvfix_pvg_on && &crop_pv_bits_on && t2_run == T2P_PV) pv_lever(0); }   /* RP1: kola usera zpet (konec i preruseni) */
-#define PV_LO 900   /* 14 b 1x1 s pakou 2: median Y za / pred 900–1100 promile = OK */
+static void rp_restore(void) { if (rp_r0) { t0_rounds = rp_r0; rp_r0 = 0; } }   /* RP1: kola usera zpet (konec i preruseni) */
+#define PV_LO 900   /* PV3: cast 43, Y za / pred REC v promile, 9–14 b */
 #define PV_HI 1100
-static int pv_sum(void)   /* PV1: median Y za / pred (promile), dU, dV podle ISO x skupina x push x paka; vraci pocet CHYB */
-{
-    static const uint8_t is[2] = { 123, 128 }, gs[2] = { 6, 0 }, ps[5] = { 0, 2, 4, 5, 7 };
-    int bad = 0, off = -1, on = -1, on1 = -1;
-    for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) for (int c = 0; c < 5; c++) for (bv_lev = 0; bv_lev < 6; bv_lev++) {
-        const int y = bv_q(is[a], gs[b], ps[c], 0, 0), n = bv_cn;
-        if (!n) continue;
-        const int u = bv_q(is[a], gs[b], ps[c], 0, 1), v = bv_q(is[a], gs[b], ps[c], 0, 2);
-        if (is[a] == 123 && gs[b] == 6 && !ps[c]) { if (!bv_lev) off = y; if (bv_lev == 1) on1 = y; if (bv_lev == 2) { on = y; if (y < PV_LO || y > PV_HI) bad++; } }
-        t0_log("   PV1 ISO %d %s push %d paka %d: n %d Y %d promile dU %d dV %d\n", is[a], bv_gn[gs[b]], ps[c], bv_lev, n, y, u, v);   /* 8 konverzi = 8 argumentu */
-    }
-    bv_lev = -1;
-    t0_log("   PV1 VERDIKT: 1x1 Full 14 b ISO 8000 paka 0 Y %d, paka 1 Y %d, paka 2 Y %d promile (OK %d–%d) ⇒ %s\n", off, on1, on, PV_LO, PV_HI, on < 0 ? "NEHODNOCENO" : bad ? "CHYBA" : "OK");   /* 6 konverzi = 6 argumentu */
-    return bad;
-}
 static uint32_t lz_gap(void) { return ms_fps > 1000 ? 1500u * LW_NB * 1000u / (uint32_t)ms_fps : 0u; }   /* LZ1: 1,5 periody prepisu bufferu displeje (ms): 45p 133, 59.94 100 */
 /* PIPE1 (FX813, 30.11.): stav LV pipeline v okne LV po 100 ms — pasivne, jen cteni RAM (ROM 30.11.):
  *  SsDevelopStage = MEM(MEM(MEM(0x26408 + 4) + 8) + 0x1C): 0 init, 1 volno, 2 ceka na pamet (MEMNAVI), 3 cesta EEKO bezi, 4 zruseno (matice 0xFF8055BC);
@@ -3566,7 +3542,7 @@ static void t0_final(uint32_t now)
     hfr_tab_log();   /* T2F HFR */
     if (sc == 2 && t2_run == T2P_PR) { bl2_on = 0; bl2_sum(); }   /* PR1 */
     if (sc == 2 && T2P_IS_ZBS(t2_run)) zbs_verdict();   /* ZBS */
-    const int bvf = sc != 2 ? 0 : t2_run == T2P_PV ? pv_sum() : bv_verdict();   /* BARVA1: CHYBA behu (ne krok) — do VYSLEDKU, STABLE VERDIKTU i OSD */
+    const int bvf = sc != 2 ? 0 : bv_verdict() + pv_bad;   /* BARVA1: CHYBA behu (ne krok) — do VYSLEDKU, STABLE VERDIKTU i OSD */
     const int sgap = sc == 2 && (snap_mf || !snap[1] || !snap[2] || !bv_r);
     if (sgap) t0_log("   MEZERA pokryti: snimek LCD neporizen %d x (L %s, M %s), BARVA1 buffer %s ⇒ obraz LCD / MZ1 snimky nehodnoceny%s\n",
                      (int)snap_mf, snap[1] ? "ano" : "NE", snap[2] ? "ano" : "NE", bv_r ? "ano" : "NE", t2_run ? "" : " ⇒ brana NEUPLNY");   /* 5 konverzi = 5 argumentu */
@@ -4045,12 +4021,6 @@ static void act_run(uint32_t now)
             }
             t0_log("HUFS celkem: paru %d, mensi (<= 950 promile) %d, VETSI nez Canon (> 1005) %d | Smaller files usera zpet %d\n", npar, nzisk, nvetsi, hf_have ? hf_user : -1);
             hf_restore();
-            act_next(now); return;
-        }
-        if ((c & 0xF00) == 0x500) {   /* HUF_PV(k) */
-            const int k = c & 0xFF, ok = &lvfix_pvg_on && &crop_pv_bits_on;
-            if (ok) pv_lever(k); else step_bad |= F_MODE;
-            t0_log("   PV paka := %d (readback %d / %d)%s\n", k, ok ? (int)lvfix_pvg_on : -1, ok ? (int)crop_pv_bits_on : -1, ok ? "" : " ⇒ lvfix / crop_rec bez paky (krok CHYBA)");   /* 3 konverze + %s = 4 argumenty */
             act_next(now); return;
         }
         t0_log("   A_HUF: neznamy kod %d\n", c); step_bad |= F_MODE; act_next(now); return;
@@ -5540,15 +5510,16 @@ static void t0_tick(uint32_t now)
                 const int zy = (int)(lw_ysum / lw_yn), zu = bv_rdiv(lw_usum, 192 * (int32_t)lw_yn), zv = bv_rdiv(lw_vsum, 192 * (int32_t)lw_yn);
                 const int pb = CT ? CT->push_bits() : -1, iso = (int)lens_info.raw_iso, g = bv_grp(SC[sc].st[step_i].name);
                 const int yr = pyv > 0 ? zy * 1000 / pyv : 0, use = pyv >= BV_YLIT && pb >= 0 && lw_yn >= 5u && !strstr(SC[sc].st[step_i].name, "Dual ISO");   /* Dual ISO = jiny nahled za REC, ne reference */
-                if (use && bv_r && bv_n < BV_N) { bv_t *r = &bv_r[bv_n++]; r->iso = (uint8_t)iso; r->push = (uint8_t)pb; r->grp = (uint8_t)g; r->rsv = (uint8_t)pv_levr();
+                if (use && bv_r && bv_n < BV_N) { bv_t *r = &bv_r[bv_n++]; r->iso = (uint8_t)iso; r->push = (uint8_t)pb; r->grp = (uint8_t)g; r->rsv = 0;
                     r->yr = (int16_t)bv_clamp(yr, 0, 30000); r->du = (int8_t)bv_clamp(zu - pu, -127, 127); r->dv = (int8_t)bv_clamp(zv - pvv, -127, 127); }
                 else if (use) bv_drop++;
                 t0_log("   BARVA1 za REC: pred Y %d U %d V %d | za Y %d U %d V %d (n %d) | Y %d promile dU %d dV %d | push %d ISO %d %s%s\n",
                        pyv, pu, pvv, zy, zu, zv, (int)lw_yn, yr, zu - pu, zv - pvv, pb, iso, bv_gn[g], use ? "" : " (nezapocteno)");   /* 14 konverzi = 14 argumentu */
+                if (sc == 2 && t2_run == T2P_PV && use && pb != 7 && (yr < PV_LO || yr > PV_HI || zu - pu > BV_UV || pu - zu > BV_UV || zv - pvv > BV_UV || pvv - zv > BV_UV)) {
+                    pv_bad++; t0_log("   PV3: jas / barva za REC jina nez pred REC (%d promile, OK %d–%d) ⇒ CHYBA\n", yr, PV_LO, PV_HI); }   /* 3 konverze = 3 argumenty */
             }
-            if (&crop_pv_n[0] && &lvfix_pvg_n) t0_log("   PV1: paka %d | zisk %d promile, snimku %d | 4273C nativ %x zapsano %x | seznam Canonu videno %d nahrazeno %d, primych zapisu %d, push navic %d EV, omezeno celkem %d | nejsvetlejsi bod pred Y %d U %d V %d za Y %d U %d V %d\n",
-                   pv_levr(), (int)(crop_pv_n[6] * 1000u / 1024u), (int)(lvfix_pvg_n - pv_s0[0]), (unsigned)crop_pv_n[4], (unsigned)crop_pv_n[5], (int)crop_pv_n[0], (int)(crop_pv_n[1] - pv_s0[1]),
-                   (int)(crop_pv_n[2] - pv_s0[2]), (int)crop_pv_n[3], (int)crop_pv_n[7], PVH(pv_hw[0]), PVH(pv_hw[1]));   /* 16 konverzi = 16 argumentu */
+            if (&crop_pv_n[0]) t0_log("   PV3: zisk %d promile, push navic %d EV, zapisu %d, omezeno %d | nejsvetlejsi bod pred Y %d U %d V %d za Y %d U %d V %d\n", (int)(crop_pv_n[0] * 1000u / 1024u), (int)crop_pv_n[1],
+                   (int)(crop_pv_n[2] - pv_s0[0]), (int)(crop_pv_n[3] - pv_s0[1]), PVH(pv_hw[0]), PVH(pv_hw[1]));   /* 10 konverzi = 10 argumentu */
             if (sc == 2 && (t2_run == T2P_V720 || t2_run == T2P_RA || t2_run == T2P_RM) && !np && lw_seen)   /* LZ1 / MZ1 za REC: jen INFO z existujicich 192 bodu (za REC zadny snimek — 172 kB cteni VRAM by soutezilo s EDMAC v casovani -3) */
                 t0_log("   nahled za REC zivost 720p (LZ1, INFO): navratu na buffer beze zmeny %d z %d | radek mrizky bez zmeny max %d ms (r %d) | vzorku s magentou %d z %d (max bodu %d)\n",
                        (int)lw_rs, (int)lw_rv, (int)lw_rmax, (int)lw_rmr, (int)lw_mg, (int)lw_mgn, (int)lw_mgmax);   /* 7 konverzi = 7 argumentu */
@@ -6055,7 +6026,6 @@ static void t_start(int which)
         const int p = t2_chain ? T2P_EXT : t2_part; SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p;
         if (p == T2P_PY && t0_rounds < 6) t0_rounds = 6;   /* PY3: part 41 = at least 6 rounds (12 Full LL windows) without the menu */
         if (p == T2P_RP && t0_rounds < 3) { rp_r0 = t0_rounds; t0_rounds = 3; }   /* RP1: 3 kola = ISO 12800 / 8000 / 3200; kola usera vrati rp_restore */
-        if (p == T2P_PV && t0_rounds < 2) { rp_r0 = t0_rounds; t0_rounds = 2; }   /* PV1: 2 kola; kola usera vrati rp_restore */
         hd7_prog = p == T2P_V720 && hdmi_code >= 5;   /* HD7: cast 24 s HDMI 1080 = HDMI program (cely, bez rozsahu kroku) */
         if (hd7_prog) { SC[2].st = t2p_v720h; SC[2].n = (int)COUNT(t2p_v720h); t2_rng = 0; } }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);

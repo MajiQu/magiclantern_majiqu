@@ -1752,10 +1752,8 @@ extern volatile int __attribute__((weak)) crop_x5_a1rec;
  * 0.87 at 1.11, 1.00 at 0.90). crop_rec multiplies the preview by it (crop_pv_set): decided at every STOP for the frame that just finished
  * (pvg_sl = it was captured with tap 0x10, noted at the slurp) and that a1 develops next; the block takes the gains over when it starts, a write
  * in e2_hook_in came too late (measured). A frame without a1 comes from the live path, gain included => native.
- * Lever lvfix_pvg_on: 0 off, 1 = the register gain, 2 = x 1.116 (remainder of the fit of the three measured gains). */
+ * Gain = registers x 1.116 (measured: registers alone 0.92-0.94, with the factor 1.00 at gains 1.11 and 1.44). */
 extern void __attribute__((weak)) crop_pv_set(uint32_t g);
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_pvg_on = 0;
-volatile uint32_t lvfix_pvg_n = 0;   /* frames with the gain applied */
 static uint32_t pvg_cur = 0, pvg_sl = 0;   /* gain applied; the frame being captured uses tap 0x10 */
 static uint32_t pvg_q10(void)   /* shadow reads only */
 {
@@ -1763,10 +1761,10 @@ static uint32_t pvg_q10(void)   /* shadow reads only */
     if (!g) return 0u;
     if ((uint32_t)shamem_read(0xC0F08024u) & 0x100u) g <<= 1;
     if (a >= 0x100u && a <= 0x800u) g = (g * a) >> 9;
-    if (lvfix_pvg_on >= 2u) g = (g * 1143u) >> 10;
+    g = (g * 1143u) >> 10;
     return g < 512u ? 512u : g > 4096u ? 4096u : g;
 }
-static inline void pvg_put(uint32_t g) { if ((g || pvg_cur) && &crop_pv_set && !fx_pwr_ev) { crop_pv_set(g); pvg_cur = g; if (g) lvfix_pvg_n++; } }
+static inline void pvg_put(uint32_t g) { if ((g || pvg_cur) && &crop_pv_set && !fx_pwr_ev) { crop_pv_set(g); pvg_cur = g; } }
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_a1win;   /* lever B, test y1 of the window (crop_rec) */   /* window writes once per engio_write hook (crop_rec) */
 extern int GetBatteryLevel(void);
 extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;   /* zoom mode, menu without bounce (crop_rec) */   /* hiding of the Canon zoom indicator in 1x1 (crop_rec) */   /* window X5C1 in x10, counter of hooks with the set suppressed (crop_rec) */
@@ -4101,7 +4099,7 @@ static void sw_stop_wait(uint32_t *b)
             else { v1_ts = (uint32_t)get_us_clock(); g1_v1n++; }   /* during REC only the STOP time (latch latency in e2_hookA); ch4 statistics at STOP are in R0 */
             if (e2_state == 2u) e2_rollback();
             else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
-            pvg_put((lvfix_pvg_on && pvg_sl && !ps.on && e3_left > 1u && !r5_skipn) ? pvg_q10() : 0u);   /* preview gain of the frame just finished */
+            pvg_put((r5_keep && pvg_sl && !ps.on && e3_left > 1u && !r5_skipn) ? pvg_q10() : 0u);   /* preview gain of the frame just finished */
             if (r5_rm) { r5_done = r5_slr; if (!a1p_on && !a1h_on) r5_rmstops++; }   /* frame N is in the target of the last slurp; RAW REC mode confirmed (P/H restored) */
             if (a1s_req) { if (&crop_x5_a1win) crop_x5_a1win = 1; a1s_req = 0; a1s_tarm = (uint32_t)get_us_clock(); e2_arm = 1; }   /* a1 window + start in the SAME hook (registers read live by HW are written only synchronously from the hook) */
             if (O4L_SET(x5a1_wt) && &crop_x5_8024) { const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u && !r5_skipn) ? (int)o4l_w(x5a1_wt) : 0; if (crop_x5_8024 != v) { crop_x5_8024 = v; o4l_sw++; } }   /* O4L: IN-A W from the next frame (crop_rec writes it in the STOP->START window, like the a1 window) */
