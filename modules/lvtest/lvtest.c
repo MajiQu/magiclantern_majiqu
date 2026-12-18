@@ -1838,9 +1838,12 @@ static void t0_log(const char *fmt, ...)
 /* T2v10: na kartu jen na zacatku a konci kroku a na konci / pri preruseni (drive po KAZDEM radku ⇒ 600+ prepisu 16 kB na SD za T2 — pravidlo 3);
  * pri zamrznuti je v souboru posledni „KROK n“ = kde se zaseklo (jako drive) */
 static int tlog_part = 0;   /* HZ1: dil logu dlouhe casti (0 = T2Pnn.TXT, 1 = T2Pnn_2.TXT, …) — viz t0_rotate */
+static int tlog_pend = 0;   /* AB1 (FX1083): zapis odmitnut fio_ok (za REC / r0_hold po REC 1x1) => dopsat po konci testu (t0_tick), pred novym behem (t_start);
+                             * FX1082 [M]: preruseni hned po REC 1x1 = t0_abort flush odmitnut, novy beh log v RAM smazal => duvod nikde */
 static int t0_flush(void)
 {
-    if (!tlog || (LF && !LF->fio_ok())) return 0;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
+    if (!tlog) return 0;
+    if (LF && !LF->fio_ok()) { tlog_pend = 1; return 0; }   /* T2e (FX77): nic na kartu po vypinaci / za REC */
     char fn[32];   /* FX594: cast T2 = vlastni soubor T2Pnn.TXT (nn = poradi v menu „T2 part“), T2SUM.TXT jen „All (STABLE)“ — brana stable_check beze zmeny */
     if (sc == 2 && t2_run) { if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, tlog_part + 1); else snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d.TXT", t2_run); }
     else if (sc == 2 && t2_rng) { if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG_%d.TXT", tlog_part + 1); else snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG.TXT"); }   /* RNG1: brana s rozsahem — T2SUM nechat */
@@ -1849,6 +1852,7 @@ static int t0_flush(void)
     FILE *f = FIO_CreateFile(fn); if (!f) return 0;   /* T2g: cely soubor znovu (zadne pripojovani) */
     FIO_WriteFile(f, tlog, tlog_n); FIO_CloseFile(f);
     fl_boot++;   /* XT1: zapisy na kartu logu pred 1. REC od zapnuti (radek REC+ pred) */
+    tlog_pend = 0;
     return 1;
 }
 static void t0_log_reset(void) { tlog_n = 0; tlog_full = 0; tlog_fin = 0; tlog_part = 0; }
@@ -2539,7 +2543,7 @@ static void rp_restore(void) { if (rp_r0) { t0_rounds = rp_r0; rp_r0 = 0; } }   
 #define PV_HI 1100
 /* CC1: cast 46 — vyhodnoceni klipu a verdikt (pravidla u tabulky t2p_cc) */
 #define CC_YL 40    /* pred REC Y mimo 40..200 = scena na nadech necitliva (tma / preexponovano) */
-#define CC_YH 200
+#define CC_YH 225   /* FX1083: 200 -> 225 — FX1082 [M]: tyz obrazek 3.3K Centre Y 190, 3.5K Centre Y 211 => preruseni CC1 v 3.5K */
 #define CC_DY 8     /* pohyb sceny: rozpeti pred REC v jednom rezimu, Y v procentech */
 #define CC_DC 3     /* totez U, V */
 static const char *cc_nm = 0;   /* rezim, pro ktery plati rozpeti cc_lo / cc_hi */
@@ -4836,7 +4840,9 @@ static void t0_tick(uint32_t now)
 {
     lt_tick_ms = (uint32_t)get_ms_clock() | 1u;   /* RLY1 (FX873): vstup ticku (rl_task) — mezeru meri pls_shown v uloze sezeni */
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
-    if (st == ST_OFF || st == ST_DONE) { bl2_on = 0; return; }
+    if (st == ST_OFF || st == ST_DONE) { bl2_on = 0;
+        if (tlog_pend && LF && LF->fio_ok()) { t0_log("AB1: log ulozen odlozene t=%d (konec / preruseni testu za REC nebo hned po REC 1x1)\n", (int)now); t0_flush(); }   /* 1 konverze = 1 argument */
+        return; }
     bl2_tick(now);   /* PR1: vzorek BL2, kdyz vsync stoji (LV stoji / pauza) */
     if (st != ST_ARM && st != ST_MENU && st != ST_MASH && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }   /* MS1 menu otevira samo a zavira opravou [M FX1042 krok 30] */
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
@@ -6116,6 +6122,7 @@ static void t_start(int which)
 {
     if (!t0_attach()) { snprintf(t0_stat, sizeof(t0_stat), "needs lvplay (tapi v%d)", LVPLAY_TAPI_VER); return; }
     if (st != ST_OFF && st != ST_DONE) { t0_abort("zastaveno z menu", (uint32_t)get_ms_clock()); return; }
+    if (tlog_pend && !t0_flush()) { snprintf(t0_stat, sizeof(t0_stat), "saving the previous log - try again in a few s"); return; }   /* AB1: minuly log nejdriv na kartu */
     if (cs_run) { snprintf(t0_stat, sizeof(t0_stat), "clip scan running"); return; }   /* CS1: CF cte Clip scan */
     if (which == 2 && !LF) { snprintf(t0_stat, sizeof(t0_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     if (which == 2) { if (t2_part < 0 || t2_part >= T2P_N) t2_part = 0;   /* T2v15: cast T2; FX594 jmeno logu */
