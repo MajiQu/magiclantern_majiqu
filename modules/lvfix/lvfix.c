@@ -4325,6 +4325,25 @@ static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
     }
 }
 static volatile uint32_t dec_sup = 0;
+/* DS1 (18.12.): probe of slow HW decodes (FX1061 / FX1075 / FX1098 [M]: 2nd playback of the 720p 50 clip with slow motion, HW 196-198 ms
+ * in 3 of 8 sessions, otherwise ~19 ms). A decode over 40 ms is sampled every 20 ms by the waiting task (time, WR / RD EDMAC address,
+ * read callbacks, Canon lists, PACK32 shadow); Canon lists during the decode are noted by rov_hook_b (time 0.1 ms, address). One record
+ * (malloc at the 1st live decode, outside the module blob) holds the last decode >= 100 ms until lvtest prints it and clears [2].
+ * Layout (the same in lvtest_ext.c / tools/ds1_decode.py): header 16 (seq, t_ms, hw_us, ns, nl, rd_n, rd_t_us, wr_end, dst, src, sz,
+ * pl7 subst), samples 16 x 5 (t_us, WR, RD, rd_n << 16 | lists, 8090 shadow), lists 64. Behaviour unchanged: the same 500 ms limit. */
+#define DS1_NS 16
+#define DS1_NL 64
+#define DS1_H  16
+#define DS1_SZ (DS1_H + DS1_NS * 5 + DS1_NL)   /* 160 words */
+volatile uint32_t lvfix_ds1[4];          /* [0] decodes > 40 ms [1] >= 100 ms [2] 1 = record waiting for lvtest (it prints and clears) [3] max hw us */
+volatile uint32_t *lvfix_ds1_rec = 0;
+static volatile uint32_t ds_on = 0, ds_t0 = 0;
+static void __attribute__((noinline)) ds_note(uint32_t a)   /* Canon list during a recorded decode: time from START in 0.1 ms << 16 | address bits 15:2 */
+{
+    volatile uint32_t *const w = lvfix_ds1_rec;
+    const uint32_t n = w[4]++;
+    if (n < DS1_NL) w[DS1_H + DS1_NS * 5 + n] = ((uint32_t)get_us_clock() - ds_t0) / 100u << 16 | (a & 0xFFFCu);
+}
 static uint32_t dec_sup_stop[64], dec_sup_start[64];
 /* === HP1 (28.11.2026): preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
  * Canon 720p develops only 642 rows (slot 2 +0x164 720 x 107/120) and the LCD
@@ -4700,6 +4719,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
     if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
+    if (ds_on) ds_note(regs[0]);   /* DS1: original list address (before the dec_sup substitution) */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
     else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
@@ -10288,7 +10308,8 @@ static int dec_samp = 0;
 static uint32_t smp_reg(int i) { return i < 64 ? 0xC0F37000u + 4u * (uint32_t)i : i < 96 ? 0xC0F08080u + 4u * (uint32_t)(i - 64) : 0xC0F05000u + 4u * (uint32_t)(i - 96); }
 static uint32_t smp_f[SMP_N], smp_mn[SMP_N], smp_mx[SMP_N], smp_ch[SMP_N], smp_pass = 0;
 static void dec_done_cbr(int *c) { dec_done_t = (uint32_t)get_us_clock(); dec_done_n++; give_semaphore(dec_sem); }
-static void dec_read_cbr(int *c) { dec_rd_n++; }
+static volatile uint32_t dec_rd_t = 0;
+static void dec_read_cbr(int *c) { dec_rd_n++; dec_rd_t = (uint32_t)get_us_clock(); }
 static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
 /* Where the decoder really wrote (the RAW of the displayed slot was 0/0/0 and the LCD black although the decoder reported OK after
  * a full 48 ms): target, WR channel, WR pointer after SetEDmac (before START) and after completion, WR state; + TryLock attempts /
@@ -10365,6 +10386,9 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     p0_take(1);
     dec_wrp0 = MEM(wb + 8u);   /* WR pointer just before START */
     uint32_t t0 = (uint32_t)get_us_clock();
+    const uint32_t ds_sub0 = lvfix_pl7[PL7_DSUP];
+    volatile uint32_t *const dw = lvfix_ds1[2] ? 0 : lvfix_ds1_rec;   /* DS1: record only when the previous one was printed */
+    if (dw) { dw[3] = dw[4] = 0; dec_rd_t = t0; ds_t0 = t0; ds_on = 1u; }
     DEC_START(su);
     int r;
     if (dec_samp) {
@@ -10376,7 +10400,15 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
             smp_pass++;
         }
         r = take_semaphore(dec_sem, 200);
-    } else r = take_semaphore(dec_sem, 500);
+    } else {   /* DS1: the same limit ~500 ms; a decode over 40 ms is sampled every 20 ms (a normal ~19 ms decode = one take as before) */
+        r = take_semaphore(dec_sem, 40);
+        while (r != 0 && (uint32_t)get_us_clock() - t0 < 480000u) {
+            if (dw && dw[3] < DS1_NS) { volatile uint32_t *q = &dw[DS1_H + 5u * dw[3]++];
+                q[0] = (uint32_t)get_us_clock() - t0; q[1] = MEM(wb + 8u); q[2] = MEM(rb + 8u); q[3] = dec_rd_n << 16 | (dw[4] & 0xFFFFu); q[4] = (uint32_t)shamem_read(0xC0F08090u); }
+            r = take_semaphore(dec_sem, 20);
+        }
+    }
+    ds_on = 0;
     uint32_t t1 = (uint32_t)get_us_clock();
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
@@ -10388,6 +10420,10 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     *lk_out = ((uint32_t *)lock)[1];                              /* 2 = locked, 3 = free */
     DeleteMemorySuite(su);
     *t_us = r == 0 ? dec_done_t - t0 : t1 - t0; *err_out = err;
+    if (*t_us > 40000u) { lvfix_ds1[0]++; if (*t_us > lvfix_ds1[3]) lvfix_ds1[3] = *t_us;
+        if (*t_us >= 100000u) { lvfix_ds1[1]++;
+            if (dw) { dw[0] = lvfix_ds1[1]; dw[1] = (uint32_t)get_ms_clock() - (t1 - t0) / 1000u; dw[2] = *t_us; dw[5] = dec_rd_n; dw[6] = dec_rd_t - t0;
+                dw[7] = dec_wrp; dw[8] = (uint32_t)dst_unc; dw[9] = (uint32_t)src_unc; dw[10] = src_sz; dw[11] = lvfix_pl7[PL7_DSUP] - ds_sub0; lvfix_ds1[2] = 1u; } } }
     return r;
 }
 
@@ -10410,6 +10446,7 @@ static void dec_sup_build(uint32_t *d, uint32_t rom)
 static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)   /* decode in live LV, 1 = OK */
 {
     static int built = 0; if (!built) { dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u); built = 1; }
+    if (!lvfix_ds1_rec) { uint32_t *m = malloc(DS1_SZ * 4u); if (m) { memset(m, 0, DS1_SZ * 4u); lvfix_ds1_rec = m; } }   /* DS1: once, 640 B, kept until power off */
     uint32_t sv[8]; for (int q = 0; q < 8; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
     uint32_t bf0 = (uint32_t)shamem_read(0xC0F08BF0u);
     dec_ap_r[0] = 0xC0F08BF0u; dec_ap_v[0] = 0u; dec_ap_n = 1;
