@@ -240,7 +240,7 @@ static void pb7_frame(const struct lvplay_tframe *f)   /* FRAME: novy dekodovany
 }
 /* DS1 (18.12.): zaznam posledniho HW dekodu >= 100 ms z lvfix — syrove (8 slov / radek, rozklad tools/ds1_decode.py); po vypisu [2] = 0 */
 #define DS1_SZ 568   /* DS3 (FX1101): + stopa dispecera 152 slov */
-extern volatile uint32_t __attribute__((weak)) lvfix_ds1[4];
+extern volatile uint32_t __attribute__((weak)) lvfix_ds1[10];
 extern volatile uint32_t *volatile lvfix_ds1_rec __attribute__((weak));
 static uint32_t ds1_ts = 0;   /* start proudu (z LVPLAY_TP_DECODED; CLIP_END t_start nenese) */
 static void ds1_print(const struct lvplay_tframe *f)
@@ -248,6 +248,7 @@ static void ds1_print(const struct lvplay_tframe *f)
     if (!lvfix_ds1 || !&lvfix_ds1_rec) return;
     volatile uint32_t *const R = lvfix_ds1_rec;
     PB_SP("DS1 pomale HW dekody (od bootu): nad 40 ms %d, od 100 ms %d, max %d us | zaznam %d | ts %d\n", (int)lvfix_ds1[0], (int)lvfix_ds1[1], (int)lvfix_ds1[3], (int)lvfix_ds1[2], (int)ds1_ts);
+    PB_SP("DS4 DEC_START (od bootu): pod 1 ms %d, 1-20 ms %d, 20-40 ms %d, od 40 ms %d, max %d us\n", (int)lvfix_ds1[5], (int)lvfix_ds1[6], (int)lvfix_ds1[7], (int)lvfix_ds1[8], (int)lvfix_ds1[4]);
     if (!lvfix_ds1[2] || !R) return;
     for (int i = 0; i < DS1_SZ; i += 8) PB_SP("DS1 %d: %x %x %x %x %x %x %x %x\n", i, (int)R[i], (int)R[i + 1], (int)R[i + 2], (int)R[i + 3], (int)R[i + 4], (int)R[i + 5], (int)R[i + 6], (int)R[i + 7]);
     lvfix_ds1[2] = 0;

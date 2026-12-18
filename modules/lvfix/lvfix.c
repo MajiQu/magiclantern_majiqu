@@ -4348,7 +4348,10 @@ static volatile uint32_t dec_sup = 0;
 #define DS1_TR (DS1_H + DS1_NS * 5 + DS1_NL * DS1_LW)   /* 416 */
 #define DS1_SZ (DS1_TR + 4 + 16 * 3 + 48 * 2 + 4)   /* 568 words */
 volatile uint32_t *volatile lvfix_ds_trp = 0;
-volatile uint32_t lvfix_ds1[4];          /* [0] decodes > 40 ms [1] >= 100 ms [2] 1 = record waiting for lvtest (it prints and clears) [3] max hw us */
+/* lvfix_ds1: [0] decodes > 40 ms [1] >= 100 ms [2] 1 = record waiting for lvtest (it prints and clears) [3] max hw us,
+ * DS4 (FX1102: FX1101 [M] the outliers shrank to 90-99 ms => no record): DEC_START time of every decode [4] max us,
+ * [5] < 1 ms [6] 1-20 ms [7] 20-40 ms [8] >= 40 ms; the record is kept for hw >= 100 ms OR DEC_START >= 40 ms. */
+volatile uint32_t lvfix_ds1[10];
 volatile uint32_t *lvfix_ds1_rec = 0;
 static volatile uint32_t ds_on = 0, ds_t0 = 0, ds_phase = 0;
 static struct task *ds_task = 0;   /* our decoding task (DS2) */
@@ -10415,6 +10418,9 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
         const int o = cli(); tr[1] = tr[2] = MEM(0xC0242014u) & 0xFFFFFu; tr[3] = ds_task ? ds_task->taskId : 0u; lvfix_ds_trp = tr; sei(o);
     }
     DEC_START(su);
+    const uint32_t ds_us = (uint32_t)get_us_clock() - t0;
+    if (ds_us > lvfix_ds1[4]) lvfix_ds1[4] = ds_us;
+    lvfix_ds1[ds_us < 1000u ? 5 : ds_us < 20000u ? 6 : ds_us < 40000u ? 7 : 8]++;
     if (dw) { const int o = cli(); lvfix_ds_trp = 0; dw[DS1_TR + 4u + 16u * 3u + 48u * 2u] = MEM(0xC0242014u) & 0xFFFFFu; sei(o); dw[12] = (uint32_t)get_us_clock() - t0; ds_phase = 2u; }
     int r;
     if (dec_samp) {
@@ -10446,11 +10452,12 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     *lk_out = ((uint32_t *)lock)[1];                              /* 2 = locked, 3 = free */
     DeleteMemorySuite(su);
     *t_us = r == 0 ? dec_done_t - t0 : t1 - t0; *err_out = err;
-    if (*t_us > 40000u) { lvfix_ds1[0]++; if (*t_us > lvfix_ds1[3]) lvfix_ds1[3] = *t_us;
-        if (*t_us >= 100000u) { lvfix_ds1[1]++;
-            if (dw) { dw[0] = lvfix_ds1[1]; dw[1] = (uint32_t)get_ms_clock() - (t1 - t0) / 1000u; dw[2] = *t_us; dw[5] = dec_rd_n; dw[6] = dec_rd_t - t0;
+    if (*t_us > 40000u) { lvfix_ds1[0]++; if (*t_us > lvfix_ds1[3]) lvfix_ds1[3] = *t_us; }
+    if (*t_us >= 100000u) lvfix_ds1[1]++;
+    if (*t_us >= 100000u || ds_us >= 40000u) {
+            if (dw) { dw[0] = lvfix_ds1[1] | lvfix_ds1[8] << 16; dw[1] = (uint32_t)get_ms_clock() - (t1 - t0) / 1000u; dw[2] = *t_us; dw[5] = dec_rd_n; dw[6] = dec_rd_t - t0;
                 dw[7] = dec_wrp; dw[8] = (uint32_t)dst_unc; dw[9] = (uint32_t)src_unc; dw[10] = src_sz; dw[11] = lvfix_pl7[PL7_DSUP] - ds_sub0;
-                dw[13] = ds_task ? ds_task->taskId : 0u; dw[14] = (uint32_t)dec_sem; dw[15] = dec_sem ? MEM((uint32_t)dec_sem) : 0u; lvfix_ds1[2] = 1u; } } }
+                dw[13] = ds_task ? ds_task->taskId : 0u; dw[14] = (uint32_t)dec_sem; dw[15] = dec_sem ? MEM((uint32_t)dec_sem) : 0u; lvfix_ds1[2] = 1u; } }
     return r;
 }
 
