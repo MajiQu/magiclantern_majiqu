@@ -4329,20 +4329,32 @@ static volatile uint32_t dec_sup = 0;
  * in 3 of 8 sessions, otherwise ~19 ms). A decode over 40 ms is sampled every 20 ms by the waiting task (time, WR / RD EDMAC address,
  * read callbacks, Canon lists, PACK32 shadow); Canon lists during the decode are noted by rov_hook_b (time 0.1 ms, address). One record
  * (malloc at the 1st live decode, outside the module blob) holds the last decode >= 100 ms until lvtest prints it and clears [2].
+ * DS2 (FX1100): FX1099 [M] 3x ~158 ms with 0 samples = the HW started ~139 ms late (callbacks at the end, Canon lists every 20 ms)
+ * => each list entry also holds the running task, the interrupt, the phase of our task (1 in DEC_START, 2 returned, 3 after the wait)
+ * and raw state words of our task (waitObjId 0x14, word 0x48).
  * Layout (the same in lvtest_ext.c / tools/ds1_decode.py): header 16 (seq, t_ms, hw_us, ns, nl, rd_n, rd_t_us, wr_end, dst, src, sz,
- * pl7 subst), samples 16 x 5 (t_us, WR, RD, rd_n << 16 | lists, 8090 shadow), lists 64. Behaviour unchanged: the same 500 ms limit. */
+ * pl7 subst, DEC_START return us, our taskId, dec_sem, *dec_sem), samples 16 x 5 (t_us, WR, RD, rd_n << 16 | lists, 8090 shadow),
+ * lists 64 x 5 (t 0.1 ms << 16 | address bits 15:2 | phase, running taskId, current_interrupt, our waitObjId, our word 0x48).
+ * Behaviour unchanged: the same 500 ms limit. */
 #define DS1_NS 16
 #define DS1_NL 64
+#define DS1_LW 5
 #define DS1_H  16
-#define DS1_SZ (DS1_H + DS1_NS * 5 + DS1_NL)   /* 160 words */
+#define DS1_SZ (DS1_H + DS1_NS * 5 + DS1_NL * DS1_LW)   /* 416 words */
 volatile uint32_t lvfix_ds1[4];          /* [0] decodes > 40 ms [1] >= 100 ms [2] 1 = record waiting for lvtest (it prints and clears) [3] max hw us */
 volatile uint32_t *lvfix_ds1_rec = 0;
-static volatile uint32_t ds_on = 0, ds_t0 = 0;
-static void __attribute__((noinline)) ds_note(uint32_t a)   /* Canon list during a recorded decode: time from START in 0.1 ms << 16 | address bits 15:2 */
+static volatile uint32_t ds_on = 0, ds_t0 = 0, ds_phase = 0;
+static struct task *ds_task = 0;   /* our decoding task (DS2) */
+static void __attribute__((noinline)) ds_note(uint32_t a)   /* Canon list during a recorded decode (layout above) */
 {
     volatile uint32_t *const w = lvfix_ds1_rec;
     const uint32_t n = w[4]++;
-    if (n < DS1_NL) w[DS1_H + DS1_NS * 5 + n] = ((uint32_t)get_us_clock() - ds_t0) / 100u << 16 | (a & 0xFFFCu);
+    if (n >= DS1_NL) return;
+    volatile uint32_t *const e = &w[DS1_H + DS1_NS * 5 + DS1_LW * n];
+    const struct task *const ct = current_task;
+    e[0] = ((uint32_t)get_us_clock() - ds_t0) / 100u << 16 | (a & 0xFFFCu) | (ds_phase & 3u);
+    e[1] = ct ? ct->taskId : 0xFFFFFFFFu; e[2] = current_interrupt;
+    e[3] = ds_task ? MEM((uint32_t)ds_task + 0x14u) : 0u; e[4] = ds_task ? MEM((uint32_t)ds_task + 0x48u) : 0u;
 }
 static uint32_t dec_sup_stop[64], dec_sup_start[64];
 /* === HP1 (28.11.2026): preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
@@ -10389,8 +10401,9 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     uint32_t t0 = (uint32_t)get_us_clock();
     const uint32_t ds_sub0 = lvfix_pl7[PL7_DSUP];
     volatile uint32_t *const dw = lvfix_ds1[2] ? 0 : lvfix_ds1_rec;   /* DS1: record only when the previous one was printed */
-    if (dw) { dw[3] = dw[4] = 0; dec_rd_t = t0; ds_t0 = t0; ds_on = 1u; }
+    if (dw) { dw[3] = dw[4] = 0; dec_rd_t = t0; ds_t0 = t0; ds_task = current_task; ds_phase = 1u; ds_on = 1u; }
     DEC_START(su);
+    if (dw) { dw[12] = (uint32_t)get_us_clock() - t0; ds_phase = 2u; }
     int r;
     if (dec_samp) {
         uint32_t n0 = dec_done_n; smp_pass = 0;
@@ -10409,7 +10422,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
             r = take_semaphore(dec_sem, 20);
         }
     }
-    ds_on = 0;
+    ds_phase = 3u; ds_on = 0;
     uint32_t t1 = (uint32_t)get_us_clock();
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
@@ -10424,7 +10437,8 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     if (*t_us > 40000u) { lvfix_ds1[0]++; if (*t_us > lvfix_ds1[3]) lvfix_ds1[3] = *t_us;
         if (*t_us >= 100000u) { lvfix_ds1[1]++;
             if (dw) { dw[0] = lvfix_ds1[1]; dw[1] = (uint32_t)get_ms_clock() - (t1 - t0) / 1000u; dw[2] = *t_us; dw[5] = dec_rd_n; dw[6] = dec_rd_t - t0;
-                dw[7] = dec_wrp; dw[8] = (uint32_t)dst_unc; dw[9] = (uint32_t)src_unc; dw[10] = src_sz; dw[11] = lvfix_pl7[PL7_DSUP] - ds_sub0; lvfix_ds1[2] = 1u; } } }
+                dw[7] = dec_wrp; dw[8] = (uint32_t)dst_unc; dw[9] = (uint32_t)src_unc; dw[10] = src_sz; dw[11] = lvfix_pl7[PL7_DSUP] - ds_sub0;
+                dw[13] = ds_task ? ds_task->taskId : 0u; dw[14] = (uint32_t)dec_sem; dw[15] = dec_sem ? MEM((uint32_t)dec_sem) : 0u; lvfix_ds1[2] = 1u; } } }
     return r;
 }
 
