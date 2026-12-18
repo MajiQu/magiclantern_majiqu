@@ -4340,7 +4340,14 @@ static volatile uint32_t dec_sup = 0;
 #define DS1_NL 64
 #define DS1_LW 5
 #define DS1_H  16
-#define DS1_SZ (DS1_H + DS1_NS * 5 + DS1_NL * DS1_LW)   /* 416 words */
+/* DS3 (FX1101): FX1100 [M] 2x: DEC_START returned after 123 / 120 ms (= hw - 19 ms) and our task had currentState 0 (not waiting, 1 = waiting
+ * on dec_sem) for the whole time => our task was ready but did not get the CPU; the lists run in Evf / AeWb context, so they do not show
+ * who had it. While our task is inside DEC_START the lvdbg TK2 dispatch hook (only with TK2 on, i.e. during T2) writes to lvfix_ds_trp:
+ * trace [0] switches, [1] timer at the start (C0242014 20 bit), [2] timer of the last switch, [3] taskId running since then,
+ * slots 16 x 3 (taskId, name 4 chars, us on the CPU), switches 48 x 2 (us from the start << 12 | taskId 11:0, name 4 chars). */
+#define DS1_TR (DS1_H + DS1_NS * 5 + DS1_NL * DS1_LW)   /* 416 */
+#define DS1_SZ (DS1_TR + 4 + 16 * 3 + 48 * 2 + 4)   /* 568 words */
+volatile uint32_t *volatile lvfix_ds_trp = 0;
 volatile uint32_t lvfix_ds1[4];          /* [0] decodes > 40 ms [1] >= 100 ms [2] 1 = record waiting for lvtest (it prints and clears) [3] max hw us */
 volatile uint32_t *lvfix_ds1_rec = 0;
 static volatile uint32_t ds_on = 0, ds_t0 = 0, ds_phase = 0;
@@ -10401,9 +10408,14 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     uint32_t t0 = (uint32_t)get_us_clock();
     const uint32_t ds_sub0 = lvfix_pl7[PL7_DSUP];
     volatile uint32_t *const dw = lvfix_ds1[2] ? 0 : lvfix_ds1_rec;   /* DS1: record only when the previous one was printed */
-    if (dw) { dw[3] = dw[4] = 0; dec_rd_t = t0; ds_t0 = t0; ds_task = current_task; ds_phase = 1u; ds_on = 1u; }
+    if (dw) {
+        dw[3] = dw[4] = 0; dec_rd_t = t0; ds_t0 = t0; ds_task = current_task; ds_phase = 1u; ds_on = 1u;
+        volatile uint32_t *const tr = &dw[DS1_TR];
+        for (uint32_t i = 0; i < 4u + 16u * 3u + 48u * 2u; i++) tr[i] = 0;
+        const int o = cli(); tr[1] = tr[2] = MEM(0xC0242014u) & 0xFFFFFu; tr[3] = ds_task ? ds_task->taskId : 0u; lvfix_ds_trp = tr; sei(o);
+    }
     DEC_START(su);
-    if (dw) { dw[12] = (uint32_t)get_us_clock() - t0; ds_phase = 2u; }
+    if (dw) { const int o = cli(); lvfix_ds_trp = 0; dw[DS1_TR + 4u + 16u * 3u + 48u * 2u] = MEM(0xC0242014u) & 0xFFFFFu; sei(o); dw[12] = (uint32_t)get_us_clock() - t0; ds_phase = 2u; }
     int r;
     if (dec_samp) {
         uint32_t n0 = dec_done_n; smp_pass = 0;
@@ -10461,7 +10473,7 @@ static void dec_sup_build(uint32_t *d, uint32_t rom)
 static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)   /* decode in live LV, 1 = OK */
 {
     static int built = 0; if (!built) { dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u); built = 1; }
-    if (!lvfix_ds1_rec) { uint32_t *m = malloc(DS1_SZ * 4u); if (m) { memset(m, 0, DS1_SZ * 4u); lvfix_ds1_rec = m; } }   /* DS1: once, 640 B, kept until power off */
+    if (!lvfix_ds1_rec) { uint32_t *m = malloc(DS1_SZ * 4u); if (m) { memset(m, 0, DS1_SZ * 4u); lvfix_ds1_rec = m; } }   /* DS1-DS3: once, 2 272 B, kept until power off */
     uint32_t sv[8]; for (int q = 0; q < 8; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
     uint32_t bf0 = (uint32_t)shamem_read(0xC0F08BF0u);
     dec_ap_r[0] = 0xC0F08BF0u; dec_ap_v[0] = 0u; dec_ap_n = 1;

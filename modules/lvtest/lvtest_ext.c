@@ -239,7 +239,7 @@ static void pb7_frame(const struct lvplay_tframe *f)   /* FRAME: novy dekodovany
     pb7_n++; pb7_h = h; pb7_k = f->k;
 }
 /* DS1 (18.12.): zaznam posledniho HW dekodu >= 100 ms z lvfix — syrove (8 slov / radek, rozklad tools/ds1_decode.py); po vypisu [2] = 0 */
-#define DS1_SZ 416   /* DS2 (FX1100): seznamy 64 x 5 slov */
+#define DS1_SZ 568   /* DS3 (FX1101): + stopa dispecera 152 slov */
 extern volatile uint32_t __attribute__((weak)) lvfix_ds1[4];
 extern volatile uint32_t *volatile lvfix_ds1_rec __attribute__((weak));
 static uint32_t ds1_ts = 0;   /* start proudu (z LVPLAY_TP_DECODED; CLIP_END t_start nenese) */

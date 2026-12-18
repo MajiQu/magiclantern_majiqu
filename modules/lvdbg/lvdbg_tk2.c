@@ -30,6 +30,33 @@ static void (*tk2_prev)() = 0;
 static volatile uint32_t tk2_inst = 0, tk2_on = 0, tk2_t = 0, tk2_id = TK2_N - 1u, tk2_sw = 0, tk2_acc[TK2_N], tk2_wk[TK2_N];   /* tk2_wk = probuzeni (prepnuti NA ulohu) */
 static const volatile uint32_t *tk2_pwr = 0;
 
+/* DS3 (FX1101): while lvfix decodes inside DEC_START (lvfix_ds_trp != 0, layout in lvfix.c DS1_TR): who gets the CPU.
+ * Dispatcher context (IRQ off): RAM writes into the lvfix record only, 2 searches over 16 slots. */
+extern volatile uint32_t *volatile lvfix_ds_trp __attribute__((weak));
+static uint32_t ds3_nm(const struct task *n)
+{
+    uint32_t v = 0;
+    if (n && n->name) for (int i = 0; i < 4 && n->name[i]; i++) v |= (uint32_t)(uint8_t)n->name[i] << (8 * i);
+    return v;
+}
+static volatile uint32_t *ds3_slot(volatile uint32_t *p, uint32_t id)
+{
+    for (int i = 0; i < 16; i++) { volatile uint32_t *s = &p[4 + 3 * i]; if (s[0] == id) return s; if (!s[0]) { s[0] = id; return s; } }
+    return 0;
+}
+static void ds3_rec(const struct task *n, uint32_t t)
+{
+    volatile uint32_t *const p = lvfix_ds_trp;
+    if (!p) return;
+    const uint32_t id = n ? n->taskId : 0xFFFFFFFFu, nm = ds3_nm(n);
+    volatile uint32_t *s = ds3_slot(p, p[3]);
+    if (s) s[2] += (t - p[2]) & 0xFFFFFu;
+    s = ds3_slot(p, id);
+    if (s) s[1] = nm;
+    const uint32_t k = p[0]++;
+    if (k < 48u) { p[4 + 48 + 2 * k] = ((t - p[1]) & 0xFFFFFu) << 12 | (id & 0xFFFu); p[4 + 48 + 2 * k + 1] = nm; }
+    p[2] = t; p[3] = id;
+}
 static void tk2_disp(void *a, void *b, void *c)   /* dispecer DryOS (IRQ vypnute): jen registry + 1 cteni casovace */
 {
     if (tk2_prev) ((void (*)(void *, void *, void *))tk2_prev)(a, b, c);   /* jadro (tskmon) / jiny hak */
@@ -38,6 +65,7 @@ static void tk2_disp(void *a, void *b, void *c)   /* dispecer DryOS (IRQ vypnute
     tk2_acc[tk2_id] += (t - tk2_t) & 0xFFFFFu; tk2_t = t;
     const struct task *n = current_task;   /* FX643: 5D3 = stary DryOS ⇒ 1. arg haku je context**, dalsi uloha v HIJACK_TASK_ADDR = current_task (boot-hack.c:225, FX54 ts_hook) */
     tk2_id = n ? (n->taskId & (TK2_N - 1u)) : (TK2_N - 1u); tk2_sw++; tk2_wk[tk2_id]++;
+    if (&lvfix_ds_trp) ds3_rec(n, t);
     (void)a;
 }
 
