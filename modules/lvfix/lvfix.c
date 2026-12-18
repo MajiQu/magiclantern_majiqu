@@ -2505,6 +2505,11 @@ static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((align
  * again at use time and the ctl_task watchdog (lfp_tick) drops the key when the x1 STOP cadence breaks (LV pause, x5, Canon menu). */
 volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
 volatile uint32_t lvfix_lfe_c[2] = { 0, 0 };   /* LFE1: [0] _EngDrvOut returned at once, [1] passed on */
+/* LFX (test lever, 0 = production; set only by lvtest): LFP1 / LFE1 also with an external display. On HDMI with the 1x3 preview
+ * (HDMI preview Fill width / Same as LCD: lvfix_on 1) every 1x3 Full LL window repeated 4-12 frames/s with the adtg cache on (FX1086, crop_aclive 1
+ * in both arms); the rov / engio paths have no HDMI-specific action (HDMI lines are prepared in RAM by ctl_task), LFP1 / LFE1 were measured on the LCD only. */
+volatile int lvfix_lfx = 0;
+volatile uint32_t lvfix_owa[4] = { 0, 0, 0, 0 };   /* STOP->START window outside REC per second (wd_step): [0] sum of max/s, [1] seconds, [2] sum of mean/s, [3] max (reset by lvtest) */
 volatile uint32_t lvfix_lfp_m[2] = { 0, 0 };   /* failing steady conditions (bits, see lfp_step): OR since the kit cleared it / last frame */
 static volatile uint32_t lfp_k = 0, lfp_brk = 0;   /* key / x1 STOP cadence broken (set by lfp_tick, taken by lfp_step) */
 static void lfp_step(void);
@@ -4616,7 +4621,7 @@ static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Ca
 static uint32_t lfp_now(void)   /* LFP1 key valid at use time (rov_hook / rov_fast): no bounce, decode, zoom or external display right now */
 {
     const uint32_t k = lfp_k;
-    return (k && lv_dispsize == 1 && !lvfix_ext && !dec_sup && !e2_arm && !e3_left && !e3_route) ? k : 0u;
+    return (k && lv_dispsize == 1 && (!lvfix_ext || lvfix_lfx) && !dec_sup && !e2_arm && !e3_left && !e3_route) ? k : 0u;
 }
 static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outside REC without menu / player / mode change for >= 24 frames => key */
 {
@@ -4636,7 +4641,7 @@ static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outsid
     if (video_mode_resolution != 0) m |= 1u << 10;
     if (hp1_own) m |= 1u << 11;   /* HP1 owns te2 (Canon 720p HFR) - the state, not the product lever lvfix_hp1_on (always 1) */
     if (gui_menu_shown()) m |= 1u << 13;
-    if (lvfix_ext) m |= 1u << 17;   /* external display (HDMI / AV): measured on the LCD only */
+    if (lvfix_ext && !lvfix_lfx) m |= 1u << 17;   /* external display (HDMI / AV): measured on the LCD only (LFX: test on HDMI) */
     if (lfp_brk) { lfp_brk = 0; m |= 1u << 18; }   /* x1 STOP cadence was broken (lfp_tick) => steady again from 0 */
     const uint32_t g = m ? 0u : (uint32_t)shamem_read(0xC0F06804u);
     if (!m && !IS13V(g)) m |= 1u << 14;
@@ -8078,16 +8083,11 @@ static void fx8_step(uint32_t now)
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 FALLBACK: ch5 %x stuck 2 s ⇒ patch off, te2 back, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     lvg_bounce(LVG_LAD, 2, 0);
 }
-/* ACH (test lever, 0 = production; set only by lvtest): the crop_rec adtg cache (crop_aclive) also in the live 1x3 preview on HDMI.
- * There lvfix_on is 0 (lvfix_ext13), so the cache stayed off and the hook costs ~340-446 us in the STOP->START window. Measured on HDMI
- * (FX1085, HDMI full): all seven 1x3 Full LL windows repeated 6-12 frames/s (FX1019: 0); window before REC 3171-3408 us vs 3009-3251 us. */
-volatile int lvfix_ach = 0;
-static inline int ach13(void) { return lvfix_ach && lvfix_cfg && lvfix_ext13 && lvfix_tgt13() && !og2_on && lv_dispsize == 1 && !ps.on && !dec_sup; }
 static volatile int bs_active; static int rr_busy(uint32_t now);   /* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
 static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statistics 1x/s */
 {
     const int ac720 = hfr720() && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && !fx_pwr_ev && lv_dispsize == 1 && !ps.on;   /* AC720 */
-    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && !ach13() && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before (ACH: 1x3 on HDMI) */
+    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before */
     r1_tick(now, sec);   /* uncached te2 copy (r1_set) */
     if (sec) DIAG_EV(LVFIX_EV_APO, now);   /* kit event, once per second */
     fx8_step(now);    /* LCD stall detector (LAD / LAD-OFF) */
@@ -8099,10 +8099,11 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
         {   const uint32_t k = ow_i & 15u, om = ow_max;   /* window outside REC per second; 16 s snapshot at REC start (for the LVR line) */
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_mean_last = ow_n ? ow_sum / ow_n : 0u; ow_sum = 0; ow_n = 0;
+            lvfix_owa[0] += om; lvfix_owa[1]++; lvfix_owa[2] += ow_mean_last; if (om > lvfix_owa[3]) lvfix_owa[3] = om;   /* LFX telemetry (lvtest part 47) */
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit && !ac720) {   /* crop_rec live counters, outside REC in 1x3 (AC720: the 720p arm above owns crop_aclive) */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
-                if ((!lvfix_on && !ach13()) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
+                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
                 else {
                     if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = 1;
                                  for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i); }
