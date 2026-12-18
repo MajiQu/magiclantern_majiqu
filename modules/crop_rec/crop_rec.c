@@ -2797,14 +2797,14 @@ volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held na
  * and then every 8th, nothing is read; nothing after the power switch. The RAW recording is unchanged (the tap C0F37014 = 0x10
  * is before this stage). */
 /* Preview at 10/12 bit during REC closest to the 14-bit reference (measured): Hivshd H tables Flat (lvfix via
- * crop_mood_hflat 2; the x5 tables of the 1x1 33K presets Smooth, decided in lvfix) + uniform black lift +8 in all channels. Fixed constants (no menu, no config). */
+ * crop_mood_hflat 2; the x5 tables Flat too, decided in lvfix) + uniform black lift +8 in all channels. Fixed constants (no menu, no config). */
 #define PBLK_G 8   /* black lift above 0x7800 (register units) */
 int crop_mood_hflat(void) { return 2; }   /* exported (weak) for lvfix: 2 = Flat */
 static volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* writes during REC / restores of 0x7800 (debug kit log) */
 static volatile int pblk_on = 0;
 /* Centre preview of a 1x1 x5 preset at 8 bit during REC: one more lift step. Measured FX1082 (ISO 8000, 2 pictures, 2 rounds each): colour shift dU
- * by lift step -1 / 0 / +1 / +2: 3.3K -15 / -10 / -1 / +7 and -8 / -5 / +1 / +8, 3.5K -20 / -17 / -6 / +5; +1 brings the brightness back to the
- * level before REC (Y 977-1021 permille instead of 942-1000). Set by cm_sync (33K Preview Centre, 3.5K Preview Centre; not X0, not the player). */
+ * by lift step -1 / 0 / +1 / +2: 3.3K (Smooth x5 table then) -15 / -10 / -1 / +7 and -8 / -5 / +1 / +8, 3.5K (Flat) -20 / -17 / -6 / +5; +1 brings the brightness back to the
+ * level before REC (Y 977-1021 permille instead of 942-1000). Set by cm_sync (33K Preview Centre, 3.5K Preview Centre; not X0). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
 volatile int crop_pblk_dx = 0;   /* x5 black lift test lever (RAM, set only by lvtest, 0 after boot): added to PBLK_G during REC in the x5 presets (index 3 / 5) */
@@ -4042,7 +4042,7 @@ static void cm_sync(void)
     zi_apply();
     crop_p25_req = cm_play_ovr ? 0 : p25_code(cm_mode, cm_p11e());   /* applied only with LV start / zoom (crop_p25); player / T2 always 23.976 */
     crop_cm_norec = CM_11 ? 1 : 0;   /* also the 1x1 override */
-    crop_pblk_x5c = (!cm_play_ovr && CM_11 && ((CM_P11.cp == 3 && CM_P11.x5w == 1635 && cm_fr == 4) || (CM_P11.cp == 5 && !CM_P11.czw && CM_P11.x5w == 1795 && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: measured Centre previews only (33K x5w 1635: 2K has its own Preview cm_2kp) */
+    crop_pblk_x5c = (CM_11 && ((CM_P11.cp == 3 && CM_P11.x5w == 1635 && cm_fr == 4) || (CM_P11.cp == 5 && !CM_P11.czw && CM_P11.x5w == 1795 && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: measured Centre previews only (33K x5w 1635: 2K has its own Preview cm_2kp); CM_11 includes the 1x1 override (lvtest / player: no REC there) */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* bitdepth_cfg 0 14 bit, 1 8, 2 9, 3 10, 4 12 */
         crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }   /* also the 3x3 override as config */
     {   int pw = CM_P11.x5w;   /* preset preview set (CM_P11.x5w) */
