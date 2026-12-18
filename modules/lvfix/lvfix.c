@@ -2497,19 +2497,18 @@ static uint32_t rc_val[32][6];
  * Always on (measured ON median 2555 / max 2729 / 0 bad vs OFF 2645 / 2890 / 4 + ASSERT); rq.on = 1 at clip start. */
 #define RQ_N 12u
 static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((aligned(32)));
-/* LFP1 (constant since FX1036): outside REC in a steady live 1x3 develop on the LCD the same learned list fast path as during REC
+/* LFP1 (constant since FX1036): outside REC in a steady live 1x3 develop on the LCD and on HDMI the same learned list fast path as during REC
  * (rq return at the start of rov_hook + learned positions). Without it rov costs ~230 us per STOP->START window outside REC (11 lists,
  * full scan each) and the live 1x3 window sat at ~3.0-3.15 ms, where the code layout of a build decided whether the LCD repeated
  * frames (pyramid). Measured ABAB in the same boot (2 boots, 6 + 6 windows): rov 230-233 -> 33-36 us, window 3009-3035 -> 2740-2756 us,
- * no image difference. lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again); lfp_now() checks the state
+ * no image difference. HDMI (since FX1088; the 1x3 preview runs through lvfix there with HDMI preview Fill width / Same as LCD, otherwise
+ * lvfix_on 0 keeps it off): without LFP1 / LFE1 every 1x3 Full LL window on HDMI repeated 10-13 frames/s at a window max/s of 3446-3558 us;
+ * with both on 0 frames/s at 2782-2911 us, same HDMI canvas (ABAB in one live view, 2.46 / 2.20 / UHD, 2 rounds each).
+ * lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again); lfp_now() checks the state
  * again at use time and the ctl_task watchdog (lfp_tick) drops the key when the x1 STOP cadence breaks (LV pause, x5, Canon menu). */
 volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
 volatile uint32_t lvfix_lfe_c[2] = { 0, 0 };   /* LFE1: [0] _EngDrvOut returned at once, [1] passed on */
-/* LFX (test lever, 0 = production; set only by lvtest): LFP1 / LFE1 also with an external display. On HDMI with the 1x3 preview
- * (HDMI preview Fill width / Same as LCD: lvfix_on 1) every 1x3 Full LL window repeated 4-12 frames/s with the adtg cache on (FX1086, crop_aclive 1
- * in both arms); the rov / engio paths have no HDMI-specific action (HDMI lines are prepared in RAM by ctl_task), LFP1 / LFE1 were measured on the LCD only. */
-volatile int lvfix_lfx = 0;
-volatile uint32_t lvfix_owa[4] = { 0, 0, 0, 0 };   /* STOP->START window outside REC per second (wd_step): [0] sum of max/s, [1] seconds, [2] sum of mean/s, [3] max (reset by lvtest) */
+volatile uint32_t lvfix_owa[4] = { 0, 0, 0, 0 };   /* STOP->START window outside REC per second (wd_step): [0] sum of max/s, [1] seconds, [2] sum of mean/s, [3] max (lvtest per step) */
 volatile uint32_t lvfix_lfp_m[2] = { 0, 0 };   /* failing steady conditions (bits, see lfp_step): OR since the kit cleared it / last frame */
 static volatile uint32_t lfp_k = 0, lfp_brk = 0;   /* key / x1 STOP cadence broken (set by lfp_tick, taken by lfp_step) */
 static void lfp_step(void);
@@ -4618,16 +4617,16 @@ static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Ca
                                                      * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
 }
 #define LFP_STEADY 24u
-static uint32_t lfp_now(void)   /* LFP1 key valid at use time (rov_hook / rov_fast): no bounce, decode, zoom or external display right now */
+static uint32_t lfp_now(void)   /* LFP1 key valid at use time (rov_hook / rov_fast): no bounce, decode or zoom right now */
 {
     const uint32_t k = lfp_k;
-    return (k && lv_dispsize == 1 && (!lvfix_ext || lvfix_lfx) && !dec_sup && !e2_arm && !e3_left && !e3_route) ? k : 0u;
+    return (k && lv_dispsize == 1 && !dec_sup && !e2_arm && !e3_left && !e3_route) ? k : 0u;
 }
 static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outside REC without menu / player / mode change for >= 24 frames => key */
 {
     static uint32_t st = 0, g0 = 0;
     if (fx_pwr_ev) { st = 0; lfp_k = 0; lvfix_lfp_m[1] = 1u << 12; return; }   /* after the power switch nothing more */
-    uint32_t m = 0;   /* bit = failing condition */
+    uint32_t m = 0;   /* bit = failing condition (bit 17 unused since FX1088, was: external display) */
     if (!lvfix_on) m |= 1u << 0;
     if (!lv) m |= 1u << 1;
     if (RECORDING) m |= 1u << 2;
@@ -4641,7 +4640,6 @@ static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outsid
     if (video_mode_resolution != 0) m |= 1u << 10;
     if (hp1_own) m |= 1u << 11;   /* HP1 owns te2 (Canon 720p HFR) - the state, not the product lever lvfix_hp1_on (always 1) */
     if (gui_menu_shown()) m |= 1u << 13;
-    if (lvfix_ext && !lvfix_lfx) m |= 1u << 17;   /* external display (HDMI / AV): measured on the LCD only (LFX: test on HDMI) */
     if (lfp_brk) { lfp_brk = 0; m |= 1u << 18; }   /* x1 STOP cadence was broken (lfp_tick) => steady again from 0 */
     const uint32_t g = m ? 0u : (uint32_t)shamem_read(0xC0F06804u);
     if (!m && !IS13V(g)) m |= 1u << 14;
@@ -8099,7 +8097,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
         {   const uint32_t k = ow_i & 15u, om = ow_max;   /* window outside REC per second; 16 s snapshot at REC start (for the LVR line) */
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_mean_last = ow_n ? ow_sum / ow_n : 0u; ow_sum = 0; ow_n = 0;
-            lvfix_owa[0] += om; lvfix_owa[1]++; lvfix_owa[2] += ow_mean_last; if (om > lvfix_owa[3]) lvfix_owa[3] = om;   /* LFX telemetry (lvtest part 47) */
+            lvfix_owa[0] += om; lvfix_owa[1]++; lvfix_owa[2] += ow_mean_last; if (om > lvfix_owa[3]) lvfix_owa[3] = om;   /* window telemetry (lvtest part 32 HDMI full, per step) */
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit && !ac720) {   /* crop_rec live counters, outside REC in 1x3 (AC720: the 720p arm above owns crop_aclive) */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
@@ -11601,7 +11599,7 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 /* LFE1 (constant since FX1040): engio prefilter in the steady live 1x3 outside REC (LFP1 key valid, no kit tap, no HP1 te2).
  * lfe_reg = every register the engio path (engio_hook, engio_hook_b, engio_fast) can act on there; any other _EngDrvOut only went
- * through the gates and counters (~140 per STOP->START window) => exact prefilter, the values reaching HW do not change.
+ * through the gates and counters (~140 per STOP->START window) => exact prefilter, the values reaching HW do not change (LCD and HDMI).
  * Measured ABAB (3 + 3 rounds, one boot): window max/s 2989-2998 -> 2480-2530 us, substitutions and LCD frames unchanged. */
 static const uint32_t lfe_reg[] = {   /* sorted: fixed engio registers (h3 h4 p84 e24 x4 SSLT latch x5 e9) + E14_REG + pset_reg + dset_reg */
     0xC0F0713Cu, 0xC0F07150u, 0xC0F080B0u, 0xC0F08184u, 0xC0F08214u, 0xC0F08548u,
