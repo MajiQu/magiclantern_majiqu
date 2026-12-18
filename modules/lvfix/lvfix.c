@@ -4325,47 +4325,6 @@ static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
     }
 }
 static volatile uint32_t dec_sup = 0;
-/* DS1 (18.12.): probe of slow HW decodes (FX1061 / FX1075 / FX1098 [M]: 2nd playback of the 720p 50 clip with slow motion, HW 196-198 ms
- * in 3 of 8 sessions, otherwise ~19 ms). A decode over 40 ms is sampled every 20 ms by the waiting task (time, WR / RD EDMAC address,
- * read callbacks, Canon lists, PACK32 shadow); Canon lists during the decode are noted by rov_hook_b (time 0.1 ms, address). One record
- * (malloc at the 1st live decode, outside the module blob) holds the last decode >= 100 ms until lvtest prints it and clears [2].
- * DS2 (FX1100): FX1099 [M] 3x ~158 ms with 0 samples = the HW started ~139 ms late (callbacks at the end, Canon lists every 20 ms)
- * => each list entry also holds the running task, the interrupt, the phase of our task (1 in DEC_START, 2 returned, 3 after the wait)
- * and raw state words of our task (waitObjId 0x14, word 0x48).
- * Layout (the same in lvtest_ext.c / tools/ds1_decode.py): header 16 (seq, t_ms, hw_us, ns, nl, rd_n, rd_t_us, wr_end, dst, src, sz,
- * pl7 subst, DEC_START return us, our taskId, dec_sem, *dec_sem), samples 16 x 5 (t_us, WR, RD, rd_n << 16 | lists, 8090 shadow),
- * lists 64 x 5 (t 0.1 ms << 16 | address bits 15:2 | phase, running taskId, current_interrupt, our waitObjId, our word 0x48).
- * Behaviour unchanged: the same 500 ms limit. */
-#define DS1_NS 16
-#define DS1_NL 64
-#define DS1_LW 5
-#define DS1_H  16
-/* DS3 (FX1101): FX1100 [M] 2x: DEC_START returned after 123 / 120 ms (= hw - 19 ms) and our task had currentState 0 (not waiting, 1 = waiting
- * on dec_sem) for the whole time => our task was ready but did not get the CPU; the lists run in Evf / AeWb context, so they do not show
- * who had it. While our task is inside DEC_START the lvdbg TK2 dispatch hook (only with TK2 on, i.e. during T2) writes to lvfix_ds_trp:
- * trace [0] switches, [1] timer at the start (C0242014 20 bit), [2] timer of the last switch, [3] taskId running since then,
- * slots 16 x 3 (taskId, name 4 chars, us on the CPU), switches 48 x 2 (us from the start << 12 | taskId 11:0, name 4 chars). */
-#define DS1_TR (DS1_H + DS1_NS * 5 + DS1_NL * DS1_LW)   /* 416 */
-#define DS1_SZ (DS1_TR + 4 + 16 * 3 + 48 * 2 + 4)   /* 568 words */
-volatile uint32_t *volatile lvfix_ds_trp = 0;
-/* lvfix_ds1: [0] decodes > 40 ms [1] >= 100 ms [2] 1 = record waiting for lvtest (it prints and clears) [3] max hw us,
- * DS4 (FX1102: FX1101 [M] the outliers shrank to 90-99 ms => no record): DEC_START time of every decode [4] max us,
- * [5] < 1 ms [6] 1-20 ms [7] 20-40 ms [8] >= 40 ms; the record is kept for hw >= 100 ms OR DEC_START >= 40 ms. */
-volatile uint32_t lvfix_ds1[10];
-volatile uint32_t *lvfix_ds1_rec = 0;
-static volatile uint32_t ds_on = 0, ds_t0 = 0, ds_phase = 0;
-static struct task *ds_task = 0;   /* our decoding task (DS2) */
-static void __attribute__((noinline)) ds_note(uint32_t a)   /* Canon list during a recorded decode (layout above) */
-{
-    volatile uint32_t *const w = lvfix_ds1_rec;
-    const uint32_t n = w[4]++;
-    if (n >= DS1_NL) return;
-    volatile uint32_t *const e = &w[DS1_H + DS1_NS * 5 + DS1_LW * n];
-    const struct task *const ct = current_task;
-    e[0] = ((uint32_t)get_us_clock() - ds_t0) / 100u << 16 | (a & 0xFFFCu) | (ds_phase & 3u);
-    e[1] = ct ? ct->taskId : 0xFFFFFFFFu; e[2] = current_interrupt;
-    e[3] = ds_task ? MEM((uint32_t)ds_task + 0x14u) : 0u; e[4] = ds_task ? MEM((uint32_t)ds_task + 0x48u) : 0u;
-}
 static uint32_t dec_sup_stop[64], dec_sup_start[64];
 /* === HP1 (28.11.2026): preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
  * Canon 720p develops only 642 rows (slot 2 +0x164 720 x 107/120) and the LCD
@@ -4741,7 +4700,6 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
     if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
-    if (ds_on) ds_note(regs[0]);   /* DS1: original list address (before the dec_sup substitution) */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
     else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
@@ -7312,11 +7270,10 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
  * outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside REC).
  * Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC, never
  * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
- * Lever lvfix_hd7_on (.data, not saved): 0 = Canon, 1 = aspect fix of Canon's develop (FX1094-FX1096: the 720p player on HDMI needs >= 1),
- * 2 = + HP1 B also on HDMI (with lvfix_hp1_on) = default since FX1097: B passed all it ran [M FX1096 part 24: player B 45 / 50, REC B 45 / 50,
- * LV 59.94 restart 2/2 (FX1095 + FX1096)], A1 had the stopped display path after the 59.94 restart (canvas 324 = the lowest, 1 of 2 runs after
- * HB1) and the stuck ch4 at the player's RAW off. Only HDMI differs from 1: hd7_hp1ok() needs lvfix_ext HDMI, LCD keeps HP1 B as before. */
-volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 2;
+ * Always on (former lever lvfix_hd7_on, constant 2 since the cleanup FX1103): aspect fix of Canon's develop + HP1 B also on HDMI 1080 (not AV)
+ * [M FX1096 part 24: player B 45 / 50, REC B 45 / 50, LV 59.94 restart 2/2; FX1097 HDMI 49/4/0 (errors only in the Canon arm A0) and LCD 78/2/0].
+ * Arms 0 (Canon) / 1 (aspect only) were dropped: A1 stopped the display path after the 59.94 restart and had the stuck ch4 at the player's RAW off;
+ * their code: git show fx1102:modules/lvfix/lvfix.c (lvfix_hd7_on). */
 volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
 volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
 static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */
@@ -7329,7 +7286,7 @@ static inline uint32_t hd7_rw(void) { return (TE2R_BASE + 2u * 0x488u) | 0x40000
 static inline uint32_t hd7_h(uint32_t vin) { return vin * HD7_VN / HD7_VD; }
 static inline uint32_t hd7_tok(uint32_t b, uint32_t vin) { return 0x07000000u | (b << 20) | vin; }
 static inline int hd7_live(void) { return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == 2u && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u; }   /* EEKO runs row (2,0) */
-static inline int hd7_hp1ok(void) { return lvfix_hd7_on == 2 && (lvfix_ext & 0x15u) && !(lvfix_ext & 0x22u); }   /* HP1 B allowed on HDMI 1080 (not AV) */
+static inline int hd7_hp1ok(void) { return (lvfix_ext & 0x15u) && !(lvfix_ext & 0x22u); }   /* HP1 B allowed on HDMI 1080 (not AV) */
 static int hd7_canvas(uint32_t *w, uint32_t *h)   /* running HDMI canvas from the gate while (2,0) is live; 0 = not live (no constraint) */
 {
     if (!hd7_live()) { *w = 0; *h = 0; return 0; }
@@ -7407,9 +7364,9 @@ static void __attribute__((noinline)) hd7_tick(uint32_t now)   /* ctl_task 20x/s
     {   const volatile uint32_t *st = (const volatile uint32_t *)(0x01E8053Cu | 0x40000000u);
         lvfix_hd7[HD7_MI] = (st[0x10u / 4u] << 16) | (st[0x14u / 4u] & 0xFFFFu); lvfix_hd7[HD7_P5] = st[0x90u / 4u]; }   /* passive: EEKO row + p5 (log) */
     if (RECORDING) return;   /* the clip's geometry stays; no init during REC */
-    const int tgt = lvfix_hd7_on && lvfix_cfg && !lvfix_blocked && hfr720();
+    const int tgt = lvfix_cfg && !lvfix_blocked && hfr720();
     static int tgt0 = 0;
-    if (tgt != tgt0) { tgt0 = tgt; hd7_dis = 0; }   /* lever / mode change => retry after a disable */
+    if (tgt != tgt0) { tgt0 = tgt; hd7_dis = 0; }   /* mode change => retry after a disable */
     const uint32_t b = (tgt && hd7_hp1ok() && hp1_own && hp1_cur) ? 1u : 0u, vin = b ? hp1_c() : 720u;
     lvfix_hd7_want = (tgt && !hd7_dis) ? hd7_tok(b, vin) : 0u;
     if (!lvfix_hd7_want) {
@@ -7467,7 +7424,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     static const hp1_set_t *ws0 = 0;
     if (!ws || ws != ws0) hp1_dis = 0;   /* mode / preset / lever change => retry after a disable */
     ws0 = ws;
-    const int ok0 = lvfix_cfg && (!lvfix_ext || hd7_hp1ok()) && !lvfix_blocked && !hp1_dis, ok = ok0 && hp1_kseen == 3u;   /* HD7: on HDMI 1080 only with lever lvfix_hd7_on 2 */
+    const int ok0 = lvfix_cfg && (!lvfix_ext || hd7_hp1ok()) && !lvfix_blocked && !hp1_dis, ok = ok0 && hp1_kseen == 3u;   /* HD7: on HDMI 1080, not AV */
     lvfix_hp1_want = (ws && ok) ? hp1_tok(ws) : 0u;
     /* HB1 (02.12.2026, after power-on in Canon 720p HFR the stretched Canon preview needed "2x trash" twice [M FX858: rect 0x0 until a restart]):
      * the LV starts before lvfix => its init is not seen (hp1_kseen 0); after the keys are seen the set applies only from the NEXT init, and at boot
@@ -10330,8 +10287,7 @@ static int dec_samp = 0;
 static uint32_t smp_reg(int i) { return i < 64 ? 0xC0F37000u + 4u * (uint32_t)i : i < 96 ? 0xC0F08080u + 4u * (uint32_t)(i - 64) : 0xC0F05000u + 4u * (uint32_t)(i - 96); }
 static uint32_t smp_f[SMP_N], smp_mn[SMP_N], smp_mx[SMP_N], smp_ch[SMP_N], smp_pass = 0;
 static void dec_done_cbr(int *c) { dec_done_t = (uint32_t)get_us_clock(); dec_done_n++; give_semaphore(dec_sem); }
-static volatile uint32_t dec_rd_t = 0;
-static void dec_read_cbr(int *c) { dec_rd_n++; dec_rd_t = (uint32_t)get_us_clock(); }
+static void dec_read_cbr(int *c) { dec_rd_n++; }
 static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
 /* Where the decoder really wrote (the RAW of the displayed slot was 0/0/0 and the LCD black although the decoder reported OK after
  * a full 48 ms): target, WR channel, WR pointer after SetEDmac (before START) and after completion, WR state; + TryLock attempts /
@@ -10409,19 +10365,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     p0_take(1);
     dec_wrp0 = MEM(wb + 8u);   /* WR pointer just before START */
     uint32_t t0 = (uint32_t)get_us_clock();
-    const uint32_t ds_sub0 = lvfix_pl7[PL7_DSUP];
-    volatile uint32_t *const dw = lvfix_ds1[2] ? 0 : lvfix_ds1_rec;   /* DS1: record only when the previous one was printed */
-    if (dw) {
-        dw[3] = dw[4] = 0; dec_rd_t = t0; ds_t0 = t0; ds_task = current_task; ds_phase = 1u; ds_on = 1u;
-        volatile uint32_t *const tr = &dw[DS1_TR];
-        for (uint32_t i = 0; i < 4u + 16u * 3u + 48u * 2u; i++) tr[i] = 0;
-        const int o = cli(); tr[1] = tr[2] = MEM(0xC0242014u) & 0xFFFFFu; tr[3] = ds_task ? ds_task->taskId : 0u; lvfix_ds_trp = tr; sei(o);
-    }
     DEC_START(su);
-    const uint32_t ds_us = (uint32_t)get_us_clock() - t0;
-    if (ds_us > lvfix_ds1[4]) lvfix_ds1[4] = ds_us;
-    lvfix_ds1[ds_us < 1000u ? 5 : ds_us < 20000u ? 6 : ds_us < 40000u ? 7 : 8]++;
-    if (dw) { const int o = cli(); lvfix_ds_trp = 0; dw[DS1_TR + 4u + 16u * 3u + 48u * 2u] = MEM(0xC0242014u) & 0xFFFFFu; sei(o); dw[12] = (uint32_t)get_us_clock() - t0; ds_phase = 2u; }
     int r;
     if (dec_samp) {
         uint32_t n0 = dec_done_n; smp_pass = 0;
@@ -10432,15 +10376,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
             smp_pass++;
         }
         r = take_semaphore(dec_sem, 200);
-    } else {   /* DS1: the same limit ~500 ms; a decode over 40 ms is sampled every 20 ms (a normal ~19 ms decode = one take as before) */
-        r = take_semaphore(dec_sem, 40);
-        while (r != 0 && (uint32_t)get_us_clock() - t0 < 480000u) {
-            if (dw && dw[3] < DS1_NS) { volatile uint32_t *q = &dw[DS1_H + 5u * dw[3]++];
-                q[0] = (uint32_t)get_us_clock() - t0; q[1] = MEM(wb + 8u); q[2] = MEM(rb + 8u); q[3] = dec_rd_n << 16 | (dw[4] & 0xFFFFu); q[4] = (uint32_t)shamem_read(0xC0F08090u); }
-            r = take_semaphore(dec_sem, 20);
-        }
-    }
-    ds_phase = 3u; ds_on = 0;
+    } else r = take_semaphore(dec_sem, 500);
     uint32_t t1 = (uint32_t)get_us_clock();
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
@@ -10452,12 +10388,6 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     *lk_out = ((uint32_t *)lock)[1];                              /* 2 = locked, 3 = free */
     DeleteMemorySuite(su);
     *t_us = r == 0 ? dec_done_t - t0 : t1 - t0; *err_out = err;
-    if (*t_us > 40000u) { lvfix_ds1[0]++; if (*t_us > lvfix_ds1[3]) lvfix_ds1[3] = *t_us; }
-    if (*t_us >= 100000u) lvfix_ds1[1]++;
-    if (*t_us >= 100000u || ds_us >= 40000u) {
-            if (dw) { dw[0] = lvfix_ds1[1] | lvfix_ds1[8] << 16; dw[1] = (uint32_t)get_ms_clock() - (t1 - t0) / 1000u; dw[2] = *t_us; dw[5] = dec_rd_n; dw[6] = dec_rd_t - t0;
-                dw[7] = dec_wrp; dw[8] = (uint32_t)dst_unc; dw[9] = (uint32_t)src_unc; dw[10] = src_sz; dw[11] = lvfix_pl7[PL7_DSUP] - ds_sub0;
-                dw[13] = ds_task ? ds_task->taskId : 0u; dw[14] = (uint32_t)dec_sem; dw[15] = dec_sem ? MEM((uint32_t)dec_sem) : 0u; lvfix_ds1[2] = 1u; } }
     return r;
 }
 
@@ -10480,7 +10410,6 @@ static void dec_sup_build(uint32_t *d, uint32_t rom)
 static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)   /* decode in live LV, 1 = OK */
 {
     static int built = 0; if (!built) { dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u); built = 1; }
-    if (!lvfix_ds1_rec) { uint32_t *m = malloc(DS1_SZ * 4u); if (m) { memset(m, 0, DS1_SZ * 4u); lvfix_ds1_rec = m; } }   /* DS1-DS3: once, 2 272 B, kept until power off */
     uint32_t sv[8]; for (int q = 0; q < 8; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
     uint32_t bf0 = (uint32_t)shamem_read(0xC0F08BF0u);
     dec_ap_r[0] = 0xC0F08BF0u; dec_ap_v[0] = 0u; dec_ap_n = 1;

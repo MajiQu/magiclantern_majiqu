@@ -238,21 +238,6 @@ static void pb7_frame(const struct lvplay_tframe *f)   /* FRAME: novy dekodovany
     else pb7_run = 0;
     pb7_n++; pb7_h = h; pb7_k = f->k;
 }
-/* DS1 (18.12.): zaznam posledniho HW dekodu >= 100 ms z lvfix — syrove (8 slov / radek, rozklad tools/ds1_decode.py); po vypisu [2] = 0 */
-#define DS1_SZ 568   /* DS3 (FX1101): + stopa dispecera 152 slov */
-extern volatile uint32_t __attribute__((weak)) lvfix_ds1[10];
-extern volatile uint32_t *volatile lvfix_ds1_rec __attribute__((weak));
-static uint32_t ds1_ts = 0;   /* start proudu (z LVPLAY_TP_DECODED; CLIP_END t_start nenese) */
-static void ds1_print(const struct lvplay_tframe *f)
-{
-    if (!lvfix_ds1 || !&lvfix_ds1_rec) return;
-    volatile uint32_t *const R = lvfix_ds1_rec;
-    PB_SP("DS1 pomale HW dekody (od bootu): nad 40 ms %d, od 100 ms %d, max %d us | zaznam %d | ts %d\n", (int)lvfix_ds1[0], (int)lvfix_ds1[1], (int)lvfix_ds1[3], (int)lvfix_ds1[2], (int)ds1_ts);
-    PB_SP("DS4 DEC_START (od bootu): pod 1 ms %d, 1-20 ms %d, 20-40 ms %d, od 40 ms %d, max %d us\n", (int)lvfix_ds1[5], (int)lvfix_ds1[6], (int)lvfix_ds1[7], (int)lvfix_ds1[8], (int)lvfix_ds1[4]);
-    if (!lvfix_ds1[2] || !R) return;
-    for (int i = 0; i < DS1_SZ; i += 8) PB_SP("DS1 %d: %x %x %x %x %x %x %x %x\n", i, (int)R[i], (int)R[i + 1], (int)R[i + 2], (int)R[i + 3], (int)R[i + 4], (int)R[i + 5], (int)R[i + 6], (int)R[i + 7]);
-    lvfix_ds1[2] = 0;
-}
 static void pb1_sess(void) { tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = 0; pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = pb7_maxt = pb7_h = pb7_runk = pb7_runt = 0; pb7_k = 0xFFFFFFFFu; }
 static void pb1_clip_end(const struct lvplay_tframe *f)   /* driv lvplay pb1_dump: radky PB1 pred PB2 + nulovani */
 {
@@ -263,13 +248,12 @@ static void pb1_clip_end(const struct lvplay_tframe *f)   /* driv lvplay pb1_dum
         for (uint32_t q = 0; q < tl_n; q++) PB_SP(" %d k%d ck%d w%d tt%d hw%d age%d l%d e%d n%d lk%d/%d\n", (int)tl_t[q], tl_k[q], tl_ck[q], tl_w[q], tl_tt[q], tl_hw[q], tl_age[q], tl_fl[q] & 0xF, (tl_fl[q] >> 4) & 0xF, tl_fl[q] >> 8, tl_lk[q], tl_lkm[q]); }
     if (tr_n) { PB_SP("PB1 TL cteni (t ms | karta | k snimek, ck hodiny pri dokonceni | dt ms):\n");
         for (uint32_t q = 0; q < tr_n; q++) PB_SP(" %d %s k%d ck%d dt%d\n", (int)tr_t[q], tr_fi[q] ? "B" : "A", tr_k[q], tr_ck[q], tr_dt[q]); }
-    ds1_print(f);
     tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = f->ok;
 }
 static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni prehravace (READ: uloha ctecky) — nic neblokovat */
 {
     switch (ev) {
-        case LVPLAY_TP_DECODED:  ds1_ts = f->t_start; pb4_probe(f->src, f->src_sz); if (EXT_DBGKIT) pb1_dec(f); return 0;
+        case LVPLAY_TP_DECODED:  pb4_probe(f->src, f->src_sz); if (EXT_DBGKIT) pb1_dec(f); return 0;
         case LVPLAY_TP_SHOWN:    pls_shown(f); pb2_step(f); return 0;   /* FX872: rychlost PL720 v uloze sezeni */
         case LVPLAY_TP_CLIP_N:   return (int)(pb2_n + tl_cnt + tr_n);
         case LVPLAY_TP_CLIP_END: pb1_clip_end(f); pb2_clip_end(f);

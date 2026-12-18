@@ -322,9 +322,8 @@ static CONFIG_INT("lvplay.hdmi", pl_hdmi, 1);   /* default ON: 1x3, 3x3 and the 
 static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* external output (lvfix) */
 static int pl_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !pl_ext(); }   /* 1x3 Full from RAM runs (LCD only: lvfix RAM13 - external output => live develop) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* player allowed on the external output: HDMI 1080 only, not AV */
-extern volatile int __attribute__((weak)) lvfix_hd7_on;   /* lvfix HD7: HDMI 1080 in Canon 720p HFR in the right aspect (0 Canon, 1 aspect, 2 + HP1 B on HDMI) */
 static int pl7_bit(uint32_t r);   /* below (PL720 enable mask) */
-static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && &lvfix_hd7_on && lvfix_hd7_on >= 1 && (pl7_bit((uint32_t)shamem_read(0xC0F06804u)) & ~LVPLAY_PL7_NAT) != 0; }
+static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && (pl7_bit((uint32_t)shamem_read(0xC0F06804u)) & ~LVPLAY_PL7_NAT) != 0; }   /* lvfix HD7 (always on since FX1103) keeps HDMI 1080 in 720p HFR in the right aspect */
 /* PL720 on HDMI 1080 only with the HD7 geometry (te2 (2,0)), i.e. in a running 3x3 HFR LV mode (6804, like pl7_on); native 720p on HDMI never played =>
  * Canon viewer. (crop_mood_hfr(0) is 0 there: FX1094 / FX1095 refused every 720p session on HDMI [M].) */
 static int ph_img = 0;   /* 1 = drawing anchored to the native 3x3 image (only inside pl_gal_badges / pl_dec_bars) */
@@ -394,6 +393,8 @@ static char pl_msg[64] = ""; static volatile uint32_t pl_msg_t = 0;
 static int pl_msg_mute = 0;   /* 1 = messages only to the log (the player itself looks for a playable clip) */
 #define PL_MSG(...) do { snprintf(pl_msg, sizeof(pl_msg), __VA_ARGS__); pl_msg_t = pl_msg_mute ? 0u : (uint32_t)get_ms_clock() | 1u; SP(4, pl_msg); } while (0)
 #define PE1_TEXT "No clips on the card"   /* empty card (see pl_step) */
+#define PL_FAIL_TEXT "playback failed - try again"   /* FX1103: internal failure of the start (decoder, placement, RAW video off) - no technical text for the user
+                                                      * (feedback 17.12.); the reason is in the log (SP 76 / 78 / 79 / 106). A new PLAY usually works [M FX1099 P16, FX1100 P12]. */
 typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls, diso, rh, rw, rp, ay1; int32_t disov; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
 static pl_info_t pl_inf;
 static uint32_t pl_x5g[5];   /* x5_geo at the start of a 1x1 session: pitch, RAW height, RAW width, rows above row 0, rows from row 0 (functions near lg_x5) */
@@ -2524,7 +2525,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         int r0 = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);   /* slot pitch */
         SP(76, r0, (int)tus, r0 == 1 ? "no calib" : "CALIBRATE");
         if (r0 == 1) pl_warm = 1;
-        else if (!lg->calib) { PL_MSG("decoder failed (%d)", r0); goto out; }   /* calibration (paused LV + 1x3 placement) only in 1x3 */
+        else if (!lg->calib) { PL_MSG(PL_FAIL_TEXT); goto out; }   /* calibration (paused LV + 1x3 placement) only in 1x3 */
     }
     if (!pl_warm && !nowarm) {   /* reference decode in paused LV (pitch 3360) + check of the direct write at the position */
         snprintf(pl_ph, sizeof(pl_ph), "decoder calibration...");
@@ -2549,7 +2550,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
             SP(78, (int)xo[q], r, (int)tus, (int)bad, (int)H);
             if (r == 1 && bad == 0u) placed = q;
         }
-        if (placed < 0) { PL_MSG("decoder placement failed"); goto out; }
+        if (placed < 0) { PL_MSG(PL_FAIL_TEXT); goto out; }
         pr_xoff = xo[placed] - cxb + 266u; pl_warm = 1;   /* pr_xoff relative to the clip @152 */
         if (placed != 0) { memset(pr_ring[0], 0, RB); lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, D_PITCH, &tus); }
         memset(pr_ring[2], 0, RB);
@@ -2557,7 +2558,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
     } else if (!nowarm) {
         int r = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);
         SP(79, r, (int)tus);
-        if (r != 1) { PL_MSG("decoder failed (%d)", r); goto out; }
+        if (r != 1) { PL_MSG(PL_FAIL_TEXT); goto out; }
     }
     if (!pl_gal_start && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { gal_thumb_save_from(pr_ring[0], pr_ring[2], pr_m, 1); gal_play_n++; }
     {   uint32_t kk = pl_kelvin(); const int same = (uint32_t)lens_info.wb_mode == 9u && (uint32_t)lens_info.kelvin == kk;
@@ -2847,7 +2848,7 @@ static void pl_task(void *unused)
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* restore data in case of a power-off during playback */
     if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) pl_raw_ok = 1; PL_TW("raw off");
     if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* 2nd attempt */
-    if (was_raw && !pl_raw_ok) PL_MSG("cannot stop RAW video - try again");
+    if (was_raw && !pl_raw_ok) PL_MSG(PL_FAIL_TEXT);
     else if (!pl_quit) pl_session();
     if (pl_shut) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* power-off: nothing more (no FIO / GUI / prop) */
     pl_gui(0);   /* safety net */
