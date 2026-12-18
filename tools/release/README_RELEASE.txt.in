@@ -57,7 +57,7 @@ KNOWN LIMITATIONS
    More hacks OFF make the cards write slower.
  - More hacks (default lvface + aewb): exposure and white balance are locked while recording.
  - HDMI: 1x3 runs the Full LL preview (Full from RAM is for the camera screen only). 1x3 crop presets are shown
-   at most about 1770 px wide; 720p presets look vertically stretched. Connect the HDMI cable while the camera is off.
+   at most about 1770 px wide. Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
  - 3.3K 16:9 at 14 bit, ISO 12800 and above in noisy scenes: lossless compression gains almost nothing, a frame can grow
