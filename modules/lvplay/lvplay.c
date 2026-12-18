@@ -2741,8 +2741,11 @@ static int pl_cleanup_data(void)
     for (int i = 0; i < ndel; i++) { char p[40]; snprintf(p, sizeof(p), "ML/DATA/%s", del[i]); if (FIO_RemoveFile(p) == 0) rm++; }
     return rm;
 }
-/* Frame index (PV_N x 13 B = 208 kB) and session summary (48 kB) are allocated at the first playback, not in .bss from
- * camera start (only ~212 kB are free at boot), and then kept until power-off (rl_task reads them too - freeing would race).
+/* Frame index (PV_N x 13 B = 208 kB) and session summary (48 kB) are allocated 5 s after the first LiveView (PVA2, pl_mem_early),
+ * not in .bss from camera start (only ~212 kB are free at boot), and then kept until power-off (rl_task reads them too - freeing would race).
+ * PVA2 (18.12.2026): before, the first playback allocated them. After an hour of recording without playback the free AllocateMemory
+ * was 715 kB; ML keeps 512 kB of it for Canon, so the 208 kB index no longer fitted and every session ended with "not enough memory"
+ * until restart (measured 7/7 sessions). pl_task still calls pl_mem_once, so a failed early attempt is retried at the first playback.
  * The index = 4 separate blocks (3 x 64 kB + 16 kB) instead of one 208 kB block: pl_mem_once runs at the start of pl_task
  * still with RAW ON (mlv_lite holds shoot + SRM) => AllocateMemory only; in ~11 % of boots its largest block after module
  * load is 334 128 B and after further allocations < 208 kB (measured) => every session failed with "not enough memory"
@@ -2758,6 +2761,19 @@ static int pl_mem_once(void)
     if (!au_off) { uint8_t *b = malloc(AU_N * 5u); if (b) { au_off = (uint32_t *)b; au_fi = (uint8_t *)(au_off + AU_N); au_idx_reset(); } }   /* audio index: 20 kB */
     if (!pl_log && lvplay_dl) { pl_log = lvplay_dl->alloc(PL_LOG_SZ, &ser_sn); pl_client.log = pl_log; }   /* summary only with the debug kit (the kit allocates it); without it SP (and lvfix SP via client.log) does nothing */
     return pv_off != 0;
+}
+/* PVA2 state for the test log: [0] 0 not yet, 1 index allocated early, 2 early attempt failed (retried at the first playback),
+ * [1] ms of the attempt, [2] free AllocateMemory before, [3] after. */
+volatile uint32_t lvplay_pva2[4];
+static void pl_mem_early(uint32_t now)   /* rl_task (pl_step), never during a session: pl_on is set before pl_task is created */
+{
+    static uint32_t t0 = 0;
+    if (lvplay_pva2[0] || pl_on || pl_req || !lv || RECORDING) return;
+    if (!t0) { t0 = now | 1u; return; }
+    if (now - t0 < 5000u) return;   /* LiveView settled after start */
+    lvplay_pva2[1] = now; lvplay_pva2[2] = (uint32_t)GetFreeMemForAllocateMemory();
+    const int ok = pl_mem_once();
+    lvplay_pva2[3] = (uint32_t)GetFreeMemForAllocateMemory(); lvplay_pva2[0] = ok ? 1u : 2u;
 }
 static void pl_task(void *unused)
 {
@@ -3083,6 +3099,7 @@ static int pl_newest(void)
 static void pl_step(uint32_t now)
 {
     pl_rest_boot();
+    pl_mem_early(now);
     if (pl_on && !pl_shut && (sensor_cleaning || ml_shutdown_requested)) {   /* GUI mode only logged (address "not sure") */   /* safety net: do NOT change the GUI any more, only end playback */
         pl_gui_grab = 0; pl_shutdown_now(); }
     pl_ctl_tick(now);
