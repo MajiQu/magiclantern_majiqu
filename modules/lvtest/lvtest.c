@@ -1732,7 +1732,7 @@ extern volatile int __attribute__((weak)) crop_aclive;
 extern volatile uint32_t __attribute__((weak)) crop_ac_lhit, crop_ac_lmiss, crop_ac_mism, crop_ac_mnew, crop_ac_mfull, crop_ac_mchg, crop_ac_mlong, crop_ac_fl;
 extern volatile uint32_t __attribute__((weak)) crop_ac_evict;   /* LRU (konstanta FX877): vyrazenych slotu */
 extern volatile uint32_t __attribute__((weak)) lvplay_ps7[10];   /* PS7 (konstanta FX884): vyznam u definice (lvplay.c) */
-extern volatile uint32_t __attribute__((weak)) lvplay_slow3[3];   /* SLOW3 (FX884): [0] prepnuti na zpomaleni [1] z nacteneho snimku [2] preskoceno snimku */
+extern volatile uint32_t __attribute__((weak)) lvplay_slow3[4];   /* SLOW3 (FX884): [0] prepnuti na zpomaleni [1] z nacteneho snimku [2] preskoceno snimku [3] SLOW4 (FX1098) z cteneho snimku */
 static uint32_t ps7_0[10], ps7_r6a = 0;   /* citace pred sezenim; 6804 pred sezenim (59.94 na LCD ⇒ ocekavane prepnuti PS7) */
 static int ac7_b = 0; static uint32_t ac7_0[9];   /* ac7_b = zaklad citacu nastaven (1. krok casti) */
 static uint32_t pl7_f0[10], pl7_p0[4], pl9_0; static int pl7_used = 0, pl7_g0 = 0;   /* pl7_g0 = maska pred krokem (FX871: stav „odmitnuto: LV stoji“ pryc spolu s branou lvfix) */
@@ -3348,7 +3348,7 @@ static void reasons(int bad, char *o, int n)
 {
     static const char *const nm[F_N] = { "nespustilo se", "malo dekodu", "chyby dekodu", "RAW prazdny", "LCD cerne", "zadny vzorek PB2",
                                          "NOUZOVY UKLID", "LV se nevratilo", "vsechny snimky stejne velke (prazdny klip)", "novy klip nevznikl", "REC selhal",
-                                         "soubor klipu nejde precist", "rezim LV se neprepnul / zmenil", "LV vynechava snimky (sw/full/lcd < 20/s)",
+                                         "soubor klipu nejde precist", "rezim LV se neprepnul / zmenil, nebo PL720 lista / rychlost (radek s CHYBA)", "LV vynechava snimky (sw/full/lcd < 20/s)",
                                          "LV opakuje snimky (pyramida)", "LV zamrzle", "LV neni / pauza", "LCD obraz stoji",
                                          "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo", "SD cast klipu (.M00) chybi nebo je prazdna (spanning)",
                                          "chyby komprese za REC (rozbite snimky)", "LCD stal >= 1 s (zivost po 100 ms)", "zasek LCD nevyresen (pojistka lvfix)",
@@ -3854,7 +3854,7 @@ static int pl7_eval2(void)
     t0_log("   PL720 LCD za prehravani (PB2D, zobrazovany buffer disp_addr jako LZ1, INFO): vzorku %d po 500 ms, zmen obrazu %d z %d intervalu, nejdelsi bez zmeny %d ms (od +%d ms), zmen adresy bufferu %d, displej vyp %d ⇒ %s\n",
            (int)pb2d_n, (int)pb2d_chg, (int)pb2d_iv, (int)pb2d_max, (int)pb2d_maxt, (int)pb2d_ach, (int)pb2d_off,
            !pb2d_iv ? "BEZ DAT" : pb2d_max >= 1000u ? "OBRAZ STAL (INFO)" : "OBRAZ ZIVY");   /* 8 konverzi = 8 argumentu */
-    if (&lvplay_slow3[0]) t0_log("   PL720 SLOW3 (INFO, od zapnuti): prepnuti na zpomaleni %d, z nacteneho snimku %d, posledni skok o %d sn.\n", (int)lvplay_slow3[0], (int)lvplay_slow3[1], (int)lvplay_slow3[2]);   /* 3 konverze = 3 argumenty */
+    if (&lvplay_slow3[0]) t0_log("   PL720 SLOW3 (INFO, od zapnuti): prepnuti na zpomaleni %d, z nacteneho snimku %d, z cteneho (SLOW4) %d, posledni skok o %d sn.\n", (int)lvplay_slow3[0], (int)lvplay_slow3[1], (int)lvplay_slow3[3], (int)lvplay_slow3[2]);   /* 4 konverze = 4 argumenty */
     if (T->menu && T->menu->gallery && T->menu->state && video_mode_resolution == 1) {   /* galerie z menu prehravace (jako Movie > 1x3 MLV player > Gallery) */
         const uint32_t g0 = lvplay_pl7[3]; T->menu->gallery(); const char *st = T->menu->state();
         const int ok_g = lvplay_pl7[3] == g0 + 1u && st && !strcmp(st, "gallery: needs Movie rec. size 1920x1080");

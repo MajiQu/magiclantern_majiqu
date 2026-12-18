@@ -377,8 +377,12 @@ static volatile int pl_slow_req = 0;
  * restarted the clock at the SHOWN frame => the nearest buffered frame was 6-15 frames ahead = 0.26-0.62 s without a new frame at 24 fps [M FX883:
  * 259 / 317 / 622 ms; 622 = 15 frames = the 250 ms cap at 59.94]. Slow motion now continues from the NEWEST frame already read ahead (a forward jump of
  * <= 0.25 s of clip at the toggle; real time skips ~6 frames per shown frame anyway) and releases the older buffers for the readers.
- * lvplay_slow3[3]: [0] toggles to slow motion [1] of them continued from a buffered frame [2] frames skipped at the last one. */
-volatile uint32_t lvplay_slow3[3];
+ * SLOW4 (18.12.2026): with NO ready frame ahead the clock still restarted at the shown frame, while a reader was already fetching a frame
+ * rd_avg + 70 ms ahead of the real-time clock (~10 frames) => 0.4-0.46 s without a new frame [M: every toggle above 250 ms had "from a buffered frame 0":
+ * FX922 459, FX1061 260 / 379, FX1097 398 / 460 ms; with a buffered frame max 220 ms in ~27 toggles]. The reader now publishes the frame it fetches
+ * (pl_bk / pl_bg when it claims the buffer, state 1); without a ready frame ahead slow motion continues from the oldest frame being read.
+ * lvplay_slow3[4]: [0] toggles to slow motion [1] of them continued from a buffered frame [2] frames skipped at the last one [3] from a frame being read. */
+volatile uint32_t lvplay_slow3[4];
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0;
 static volatile int32_t pl_seek_k = -1;
 static volatile uint32_t pl_gen = 1, pl_t_base = 0, pl_fr_base = 0, pl_cur_k = 0, pl_cur_fr = 0, pl_eof = 0, pl_skip = 0, pl_t_start = 0, pl_key_t = 0, pl_clear = 0;
@@ -1310,7 +1314,7 @@ static void pl_reader_task(void *arg)
         }
         /* free buffer (max 2 per card) */
         int b = -1;
-        if (pl_card_cnt(fi) < 2) { uint32_t st = cli(); for (int q = 0; q < (int)pl_nsb; q++) if (pl_bst[q] == 0u) { b = q; pl_bst[q] = 1u; pl_bfi[q] = fi; break; } sei(st); }
+        if (pl_card_cnt(fi) < 2) { uint32_t st = cli(); for (int q = 0; q < (int)pl_nsb; q++) if (pl_bst[q] == 0u) { b = q; pl_bk[q] = (uint32_t)base; pl_bg[q] = g; pl_bst[q] = 1u; pl_bfi[q] = fi; break; } sei(st); }   /* SLOW4: frame being read */
         if (b < 0) { rd_idle[fi] = 1; rd_wait++; msleep(3); continue; }
         rd_idle[fi] = 0;
         if (pv_sz[base] > PL_SBSZ) { pl_toobig++; pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }
@@ -2287,7 +2291,10 @@ static void pl_dec_loop(void)
                     int nb = -1; const uint32_t g = pl_gen; lvplay_slow3[0]++;
                     for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bg[b] == g && pl_bk[b] > pl_cur_k && pl_bk[b] < pv_n && (nb < 0 || pl_bk[b] > pl_bk[nb])) nb = b;
                     if (nb >= 0) { const uint32_t kb = pl_bk[nb]; pl_fr_base = pv_fr[kb]; lvplay_slow3[1]++; lvplay_slow3[2] = kb - pl_cur_k;
-                        for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bk[b] < kb) pl_bst[b] = 0; } } } }
+                        for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bk[b] < kb) pl_bst[b] = 0; }
+                    else {   /* SLOW4: no ready frame ahead => the oldest frame being read (shown as soon as its read ends) */
+                        for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 1u && pl_bg[b] == g && pl_bk[b] > pl_cur_k && pl_bk[b] < pv_n && (nb < 0 || pl_bk[b] < pl_bk[nb])) nb = b;
+                        if (nb >= 0) { const uint32_t kb = pl_bk[nb]; pl_fr_base = pv_fr[kb]; lvplay_slow3[3]++; lvplay_slow3[2] = kb - pl_cur_k; } } } } }
         if (pl_seek_k >= 0) { pl_want_k = pl_seek_k; pl_seek_k = -1; pl_fr_base = pv_fr[pl_want_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_need1 = 1; pl_gen++; }
         if (!pv_n || pl_loading) { msleep(20); continue; }
         if (pl_clk_wait) {   /* start: wait until the LV path shows the 1st frame, then run the clock from it (otherwise a ~0.5 s jump) */
