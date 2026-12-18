@@ -1942,7 +1942,7 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* from sed_hook
 }
 volatile uint32_t lvfix_hf5[6];   /* x5 Hivshd H: [0] tables seen [1] replaced (lvtest REC line, rule 14) [2..3] Canon median even / odd
                                   * [4] mode of the last build (1 Smooth, 2 Flat) [5] builds */
-/* x5 table test lever (RAM, set only by lvtest, 0 after boot): 0 = production (Smooth), 1 = Flat from the whole-table median
+/* x5 table test lever (RAM, set only by lvtest, 0 after boot): 0 = production (1x1 33K presets Smooth, 3.5K Flat), 1 = Flat everywhere
  * (production up to FX1080, for comparison only). */
 volatile int lvfix_hf5m = 0;
 extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];
@@ -11743,9 +11743,10 @@ static void hflat_sed(uint32_t *regs)
     const uint32_t sa = regs[1] & ~0x40000000u;
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
     const uint32_t sig = s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
-    /* x5 (1x1 Centre, 3.5K): Smooth. Measured FX1080 (Centre 3.3K, ISO 8000, 2 rounds, 8 bit): Flat dU -8 Y 892 permille, Smooth dU -3 / -2
-     * Y 944, column stripes Smooth 340 / Flat 368; Flat from the middle third -11, Canon table dU -9 dV +6. x1 (1x3): Flat (Smooth measured worse there). */
-    const uint32_t mode = kind == 5u ? (lvfix_hf5m == 1 ? 2u : 1u) : &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* x1: Off (0) and Smooth (1) build Smooth (passive dump), 2 = Flat */
+    /* x5 in the 1x1 33K presets (index 3: 3.3K / 3K / 2.8K / 2.5K Centre): Smooth. Measured on 3.3K 2.35 Centre, ISO 8000, 8 bit, FX1080 + FX1081
+     * (2 pictures, 4 rounds): Smooth dU -2..-4, Flat -7..-8, column stripes Smooth 0.87-0.92 x Flat. 3.5K (index 5): Flat - Smooth measured worse there
+     * (FX1081, 8 bit: dU -16 vs -10, one round). x1 (1x3): Flat (Smooth measured worse there). */
+    const uint32_t mode = kind == 5u ? (pi == 3 && lvfix_hf5m != 1 ? 1u : 2u) : &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* x1: Off (0) and Smooth (1) build Smooth (passive dump), 2 = Flat */
     uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
     if (k == hf_nsl && hf_nsl >= nsl && kind == 5u && !RECORDING) { hf_nsl = 0; k = 0; hf5_reset++; }   /* x5 has only 2 slots => new content outside REC rebuilds the slots */
     if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, mode, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* new table (content) => own slot */

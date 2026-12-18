@@ -2797,25 +2797,27 @@ volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held na
  * and then every 8th, nothing is read; nothing after the power switch. The RAW recording is unchanged (the tap C0F37014 = 0x10
  * is before this stage). */
 /* Preview at 10/12 bit during REC closest to the 14-bit reference (measured): Hivshd H tables Flat (lvfix via
- * crop_mood_hflat 2; the x5 tables Smooth, decided in lvfix) + uniform black lift +8 in all channels. Fixed constants (no menu, no config). */
+ * crop_mood_hflat 2; the x5 tables of the 1x1 33K presets Smooth, decided in lvfix) + uniform black lift +8 in all channels. Fixed constants (no menu, no config). */
 #define PBLK_G 8   /* black lift above 0x7800 (register units) */
 int crop_mood_hflat(void) { return 2; }   /* exported (weak) for lvfix: 2 = Flat */
 static volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* writes during REC / restores of 0x7800 (debug kit log) */
 static volatile int pblk_on = 0;
+volatile int crop_pblk_dx = 0;   /* x5 black lift test lever (RAM, set only by lvtest, 0 after boot): added to PBLK_G during REC in the x5 presets (index 3 / 5) */
+volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* nothing after the power switch */
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? PBLK_G : 0;
+    const int s = act ? PBLK_G + ((crop_preset_index == 3 || crop_preset_index == 5) ? crop_pblk_dx : 0) : 0;
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + s * rsc / 100);
     lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v);   /* lazy writes: only when the shadow value differs */
-    if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }
+    if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
 {
