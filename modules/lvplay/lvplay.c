@@ -323,8 +323,10 @@ static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* external o
 static int pl_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !pl_ext(); }   /* 1x3 Full from RAM runs (LCD only: lvfix RAM13 - external output => live develop) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* player allowed on the external output: HDMI 1080 only, not AV */
 extern volatile int __attribute__((weak)) lvfix_hd7_on;   /* lvfix HD7: HDMI 1080 in Canon 720p HFR in the right aspect (0 Canon, 1 aspect, 2 + HP1 B on HDMI) */
-extern int __attribute__((weak)) crop_mood_hfr(int cfg);   /* crop_rec: fps x 1000 of the 3x3 HFR preset in use, 0 = native 720p */
-static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && &lvfix_hd7_on && lvfix_hd7_on >= 1 && &crop_mood_hfr && crop_mood_hfr(0); }   /* PL720 on HDMI 1080 only with the HD7 geometry (te2 (2,0)), i.e. in a 3x3 HFR preset; native 720p on HDMI never played => Canon viewer */
+static int pl7_bit(uint32_t r);   /* below (PL720 enable mask) */
+static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && &lvfix_hd7_on && lvfix_hd7_on >= 1 && (pl7_bit((uint32_t)shamem_read(0xC0F06804u)) & ~LVPLAY_PL7_NAT) != 0; }
+/* PL720 on HDMI 1080 only with the HD7 geometry (te2 (2,0)), i.e. in a running 3x3 HFR LV mode (6804, like pl7_on); native 720p on HDMI never played =>
+ * Canon viewer. (crop_mood_hfr(0) is 0 there: FX1094 / FX1095 refused every 720p session on HDMI [M].) */
 static int ph_img = 0;   /* 1 = drawing anchored to the native 3x3 image (only inside pl_gal_badges / pl_dec_bars) */
 /* On HDMI 1080 in native 3x3 16:9 (crop_mood_c169: Crop mood 3x3 16:9 / player override 2 | 0x2000) lvfix rewrites set (1,0)
  * => the 1920x1080 canvas = the recorded RAW band 133..1212 over the WHOLE screen (variant T3: rows 136.5..1211).
