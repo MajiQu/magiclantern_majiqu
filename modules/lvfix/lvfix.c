@@ -1941,8 +1941,7 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* from sed_hook
     regs[1] = a1h_tab | 0x40000000u; regs[2] = (uint32_t)&a1h_desc[0]; a1h_vsub++; a1h_curad = a1h_tab;
 }
 volatile uint32_t lvfix_hf5[6];   /* x5 Hivshd H: [0] tables seen [1] replaced (lvtest REC line, rule 14) [2..3] Canon median even / odd
-                                  * [4] mode of the last build (1 Smooth, 2 Flat) [5] builds */
-volatile int lvfix_hf5m = 0;   /* former x5 table test lever (set by lvtest); no effect since FX1084 (x5 = Flat everywhere), removed with the test levers before STABLE */
+                                  * [4] 2 (Flat, the only build; kept for the log layout) [5] builds */
 extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];
 /* G8: the develop limit (~2037 px) is the core input and there is no HW scaler before it => horizontal selection in our reading
  * EDMAC: of every 16 RAW px keep 8 (8 px = 14 B = smallest even unit of the 14-bit packing => Bayer phase unchanged), pad each
@@ -11684,8 +11683,7 @@ static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, 
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
-static uint8_t hf_bm[HF_SL];   /* mode the slot was built for (1 Smooth, 2 Flat) */
-static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* n = table length (x1 2080, x5 3744) */
+static void hf_build(uint32_t k, uint32_t sa, uint32_t n)   /* n = table length (x1 2080, x5 3744); Flat: one value per Bayer phase (median) */
 {
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
     volatile uint16_t *w = (volatile uint16_t *)((uint32_t)hf_slot(k) | 0x40000000u);
@@ -11697,31 +11695,8 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* n 
         hf_med[k][ph] = hf_tmp[n / 4u];
         if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < n / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
     }
-    if (mode == 2u) for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat: green tint over the whole image (measured) - loss of the slow colour gradient */
-    else {   /* Smooth: a running MEDIAN tints green where the stripes were strongest. Canon expresses a fractional gain by alternating 1 step
-         * between neighbouring columns (= the stripes; step 1/512 x pedestal ~2047 ~ 4 LSB); a median drops the fraction => the pedestal
-         * shifts per phase (tint). Instead: blocks of 32 samples of one phase keep the EXACT block mean (integer: r samples 1 higher in
-         * a contiguous run, the rest base; the run alternates start/end per block); zeros (OB columns) stay 0 and are not averaged =>
-         * the fine alternation is gone, at most one step per block, the local mean gain (colour, brightness) is unchanged. */
-        for (uint32_t ph = 0; ph < 2u; ph++) {
-            for (uint32_t i = 0; i < n / 2u; i++) hf_tmp[i] = s[2u * i + ph];
-            for (uint32_t b0 = 0, bi = 0; b0 < n / 2u; b0 += 32u, bi++) {
-                const uint32_t b1 = b0 + 32u < n / 2u ? b0 + 32u : n / 2u;
-                uint32_t sum = 0, n = 0;
-                for (uint32_t i = b0; i < b1; i++) if (hf_tmp[i]) { sum += hf_tmp[i]; n++; }
-                if (!n) { for (uint32_t i = b0; i < b1; i++) w[2u * i + ph] = 0; continue; }
-                const uint32_t base = sum / n, r = sum - base * n;   /* r samples get base + 1 */
-                uint32_t seen = 0;
-                for (uint32_t i = b0; i < b1; i++) {
-                    if (!hf_tmp[i]) { w[2u * i + ph] = 0; continue; }
-                    const uint32_t hi = (bi & 1u) ? (seen >= n - r) : (seen < r);   /* even block: +1 at the start, odd block: at the end */
-                    w[2u * i + ph] = (uint16_t)(base + (hi ? 1u : 0u)); seen++;
-                }
-            }
-        }
-    }
-    hf_bm[k] = (uint8_t)mode;
-    if (n == HF_N5) { lvfix_hf5[2] = hf_med[k][0]; lvfix_hf5[3] = hf_med[k][1]; lvfix_hf5[4] = mode; lvfix_hf5[5]++; }
+    for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat; the colour shift during REC at 8 bit is corrected by the crop_rec black lift */
+    if (n == HF_N5) { lvfix_hf5[2] = hf_med[k][0]; lvfix_hf5[3] = hf_med[k][1]; lvfix_hf5[4] = 2u; lvfix_hf5[5]++; }
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
 }
@@ -11745,12 +11720,10 @@ static void hflat_sed(uint32_t *regs)
      * x5 table the horizontal LCD row stripes at 8 bit are 3-4x those with Flat (row metric 360-494 vs 92-126, 14 bit reference 48-99), also at
      * 9 / 10 bit (1.4-2.3x); 3.5K shows no difference. Hypothesis (not verified): the 33K read-out width 3424 differs from the x5 table length 3744,
      * so a table with structure lands shifted on every row; Flat (one value per Bayer phase, shift 320 = even) does not. The colour shift is
-     * handled by the black lift in crop_rec, not by the table. x1 (1x3): Flat (Smooth measured worse there). */
-    const uint32_t mode = kind == 5u ? 2u : &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* x1: Off (0) and Smooth (1) build Smooth (passive dump), 2 = Flat */
+     * handled by the black lift in crop_rec, not by the table. x1 (1x3): Flat too (Smooth measured worse there). */
     uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
     if (k == hf_nsl && hf_nsl >= nsl && kind == 5u && !RECORDING) { hf_nsl = 0; k = 0; hf5_reset++; }   /* x5 has only 2 slots => new content outside REC rebuilds the slots */
-    if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, mode, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* new table (content) => own slot */
-    else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode, n); hf_chg++; }   /* mode changed in the menu (outside REC) => rebuild */
+    if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* new table (content) => own slot */
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
         && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
     if (!act) return;

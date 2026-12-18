@@ -2802,12 +2802,12 @@ volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held na
 int crop_mood_hflat(void) { return 2; }   /* exported (weak) for lvfix: 2 = Flat */
 static volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* writes during REC / restores of 0x7800 (debug kit log) */
 static volatile int pblk_on = 0;
-/* Centre preview of a 1x1 x5 preset at 8 bit during REC: one more lift step. Measured FX1082 (ISO 8000, 2 pictures, 2 rounds each): colour shift dU
- * by lift step -1 / 0 / +1 / +2: 3.3K (Smooth x5 table then) -15 / -10 / -1 / +7 and -8 / -5 / +1 / +8, 3.5K (Flat) -20 / -17 / -6 / +5; +1 brings the brightness back to the
- * level before REC (Y 977-1021 permille instead of 942-1000). Set by cm_sync (33K Preview Centre, 3.5K Preview Centre; not X0). */
+/* Centre preview of a 1x1 x5 preset at 8 bit during REC: one more lift step. Measured with the Flat x5 table (FX1084, ISO 8000, 2 rounds each),
+ * colour shift dU by lift 0 / +1 / +2: colour picture 3.3K -15 / -4.5 / +11.5, 3.5K -17.5 / -3.5 / +11.5; grey gradient 3.3K -2 / +2 / +4,
+ * 3.5K -1 / +4 / +6 => +1 keeps |dU| <= 5 on both (FX1082, 2 more pictures: +1 gave -6..+1); the brightness returns to the level before REC.
+ * Set by cm_sync (33K Preview Centre, 3.5K Preview Centre; not X0). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
-volatile int crop_pblk_dx = 0;   /* x5 black lift test lever (RAM, set only by lvtest, 0 after boot): added to PBLK_G during REC in the x5 presets (index 3 / 5) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 static void FAST crop_pblk(void)
 {
@@ -2815,7 +2815,7 @@ static void FAST crop_pblk(void)
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) + ((crop_preset_index == 3 || crop_preset_index == 5) ? crop_pblk_dx : 0) : 0;
+    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) : 0;
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */

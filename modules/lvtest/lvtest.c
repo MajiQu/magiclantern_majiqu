@@ -93,7 +93,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_HF5, A_PBX };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -1402,23 +1402,23 @@ static const tstep_t t2p_kc[] = {
     MS("REC + PLAY po 120 ms", MS_RECPLAY, 2, 12), MS("REC + MENU po 120 ms", MS_RECMENU, 2, 12), MS("REC + PLAY po 120 ms", MS_RECPLAY, 2, 12), MS("REC + MENU po 120 ms", MS_RECMENU, 2, 12),
     { "MS1 3x3 1080p + mix 24x po 120 ms", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_MASH, MW(100, 24, 12, 0) } } },
     { "volby usera zpet + LV 10 s", { { A_DFMT, -1 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
-/* X5L (18.12.2026, FX1084): x5 Centre 8 bit black lift with the Flat x5 table (production again since FX1084: Smooth / Canon gave 3-4x horizontal
- * row stripes in 33K Centre [M FX1080-FX1083]). Lift = 1 + lever (crop_rec PBLK_X5C +1 is production): lever -1 / 0 / +1 = lift 0 / +1 / +2,
- * order ABCCBA in 3.3K 2.35 and 3.5K 2.39 Centre at 8 bit + 14 bit reference = 16 REC, ~6 min. Measures only; the PC applies the rule (x5l_eval). */
-#define HB_R(D, NM) { "1x1 3.3K 2.35: Centre 8 b lift " NM " REC 3 s", { { A_PBX, D }, { A_BITS, 1 }, { A_REC, 3 } } }   /* jmeno pred dvojteckou = rezim crop_rec; 8 b */
-#define HB35(D, NM) { "1x1 3.5K 2.39: Centre 8 b lift " NM " REC 3 s", { { A_PBX, D }, { A_BITS, 1 }, { A_REC, 3 } } }
-static const tstep_t t2p_cc[] = {   /* PBX 0 = vyroba (zdvih +1 v Centre 8 b); zdvih = 1 + PBX */
+/* X5C (18.12.2026, FX1085): production check of the Centre preview colour during REC at 8 bit in the x5 presets (Flat x5 table + black lift +1,
+ * decided by FX1080-FX1084 [M, 5 pictures]). 3.3K 2.35 and 3.5K 2.39 Centre: 14 bit reference, 8 bit twice, 14 bit reference = 8 REC, ~4 min.
+ * LV 8 s after the mode switch (6 s left only 2 s evaluated = false "no LV" [M FX1084]). Measures only; the PC applies the limits (x5c_eval). */
+static const tstep_t t2p_cc[] = {
     { "CC: 14 b + ISO 8000 + 1x3 + Preview Centre", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 4 } } },
-    { "1x1 3.3K 2.35: Centre LV 6 s", { { A_HF5, 0 }, { A_PBX, 0 }, { A_MODE, W11(2) }, { A_LVMEAS, 6 } } },
-    { "1x1 3.3K 2.35: Centre 14 b ref REC 3 s", { { A_PBX, 0 }, { A_BITS, 0 }, { A_REC, 3 } } },
-    HB_R(-1, "0"), HB_R(0, "+1"), HB_R(1, "+2"), HB_R(1, "+2"), HB_R(0, "+1"), HB_R(-1, "0"),
-    { "1x1 3.3K 2.35: Centre 14 b ref REC 3 s", { { A_PBX, 0 }, { A_BITS, 0 }, { A_REC, 3 } } },
+    { "1x1 3.3K 2.35: Centre LV 8 s", { { A_MODE, W11(2) }, { A_LVMEAS, 8 } } },
+    { "1x1 3.3K 2.35: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    { "1x1 3.3K 2.35: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },   /* jmeno pred dvojteckou = rezim crop_rec */
+    { "1x1 3.3K 2.35: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },
+    { "1x1 3.3K 2.35: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
     { "1x1 3.5K 2.39: 1x3 + Preview Centre + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_BITS, 0 }, { A_MODE, W11(3) } } },   /* vzor matice 3.5K */
-    { "1x1 3.5K 2.39: Centre LV 6 s", { { A_PBX, 0 }, { A_LVMEAS, 6 } } },
-    { "1x1 3.5K 2.39: Centre 14 b ref REC 3 s", { { A_PBX, 0 }, { A_BITS, 0 }, { A_REC, 3 } } },
-    HB35(-1, "0"), HB35(0, "+1"), HB35(1, "+2"), HB35(1, "+2"), HB35(0, "+1"), HB35(-1, "0"),
-    { "1x1 3.5K 2.39: Centre 14 b ref REC 3 s", { { A_PBX, 0 }, { A_BITS, 0 }, { A_REC, 3 } } },
-    { "X5L: lift production (lever 0)", { { A_PBX, 0 }, { A_HF5, 0 } } }, T2_BACK };
+    { "1x1 3.5K 2.39: Centre LV 8 s", { { A_LVMEAS, 8 } } },
+    { "1x1 3.5K 2.39: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -1461,7 +1461,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Centre x5 lift (X5L, nehybny obrazek, ~6 min)", t2p_cc, (int)COUNT(t2p_cc) } };
+    { "Centre x5 colour (X5C, nehybny obrazek, ~4 min)", t2p_cc, (int)COUNT(t2p_cc) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1587,9 +1587,7 @@ static int t2_prev = -1;   /* T2v19: posledni A_PREV, kontrola sady v ST_MODE */
 extern int __attribute__((weak)) crop_mood_bitget(void);
 extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];   /* AD0 (FX938): crop_rec 37AD0 = IN-A (lists / replaced / direct) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hf5[6];     /* x5 Hivshd H: seen / replaced / Canon medians even + odd / mode of the last build / builds (lvfix) */
-extern volatile int __attribute__((weak)) lvfix_hf5m;   /* x5 table during REC: 0 production (33K Smooth, 3.5K Flat), 1 Flat (comparison) */
-extern volatile int __attribute__((weak)) crop_pblk_dx;   /* X5B: x5 black lift shift during REC (crop_rec, 0 production) */
-extern volatile uint32_t __attribute__((weak)) crop_pblk_gv, crop_pblk_rv;   /* X5B: last G / R black value written during REC */
+extern volatile uint32_t __attribute__((weak)) crop_pblk_gv, crop_pblk_rv;   /* last G / R black value written by crop_rec during REC (readback) */
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
@@ -2567,8 +2565,6 @@ static void cc_note(const char *nm, int use, int pb, int py, int pu, int pv, int
 static int cc_verdict(int bad, int want)   /* bad = kroky CHYBA, want = REC v casti; 0 zmereno, 2 NEROZHODNUTO (jas hodnoti PC) */
 {
     const int r = cc_mv || cc_lit || cc_n != want || iso_bad || bad ? 2 : 0;
-    if (&lvfix_hf5m) lvfix_hf5m = 0;   /* HF5 */
-    if (&crop_pblk_dx) crop_pblk_dx = 0;   /* X5B */
     t0_log("=== CC2 VERDIKT: REC %d z %d, mimo meze (INFO) %d | max |dU| %d |dV| %d, Y %d..%d promile | scena se hnula %d, svetlo %d, ISO %d, kroku CHYBA %d ⇒ %s ===\n",
            cc_n, want, cc_out, cc_mx[0], cc_mx[1], cc_mx[2], cc_mx[3], cc_mv, cc_lit, iso_bad, bad, r ? "NEROZHODNUTO" : "ZMERENO");   /* 12 konverzi = 12 argumentu */
     return r;
@@ -3553,8 +3549,6 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } if (bv_r) { free(bv_r); bv_r = 0; bv_tm = 0; } }   /* BARVA1: + zaznamy */   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)
 {
-    if (&lvfix_hf5m) lvfix_hf5m = 0;   /* HF5: test lever never outlives the test */
-    if (&crop_pblk_dx) crop_pblk_dx = 0;   /* X5B: the same */
     if (st == ST_OFF || st == ST_DONE) return;
     if (T) T->quit();
     if (RECORDING) schedule_movie_end();
@@ -3660,7 +3654,7 @@ static void t0_final(uint32_t now)
     if (sc == 2 && t2_run == T2P_V720) snprintf(osd_msg, sizeof(osd_msg), "HFR done: %d OK, %d FAIL - set Canon 1080p 23.976", n_ok, n_fail);
     else if (sc == 2 && t2_run == T2P_RP) snprintf(osd_msg, sizeof(osd_msg), "RP DONE: ISO<=8000 %d FAIL, 12800 %d FAIL (control) - power off, card to PC",
                                                    rp_f[0] + rp_f[1] + rp_f[3] + bv_fiso[0] + bv_fiso[1] + bv_fiso[3], rp_f[2] + bv_fiso[2]);   /* RP1 */
-    else if (ccr >= 0) snprintf(osd_msg, sizeof(osd_msg), "CENTRE LIFT %s (%d/%d) - power off, card to PC",
+    else if (ccr >= 0) snprintf(osd_msg, sizeof(osd_msg), "CENTRE COLOUR %s (%d/%d) - power off, card to PC",
                                 ccr ? "NOT DECIDED, REPEAT" : "MEASURED", cc_n, rec_tot);   /* CC2 */
     else if (sc == 2) snprintf(osd_msg, sizeof(osd_msg), "T2 DONE: %s (%d OK, %d FAIL, %d notes) - power off, card to PC", vo, n_ok, n_fail + bvf, n_warn);
     else snprintf(osd_msg, sizeof(osd_msg), "%s DONE: %d OK, %d FAIL, %d skipped - power off, card to PC", SC[sc].tag, n_ok, n_fail, n_skip);
@@ -3965,12 +3959,6 @@ static void act_run(uint32_t now)
     if (a->a == A_GATE) {   /* HFR60: brana pred dalsim radkem — jakakoli CHYBA v teto casti ⇒ STOP (rychlejsi radek se nespusti) */
         if (n_fail_lr) { t0_abort("HFR: CHYBA LV/REC v predchozim kroku - dalsi radek nespusten", now); return; }
         t0_log("   brana HFR: LV/REC bez chyb (OK %d, CHYBA prehravani %d)\n", n_ok, n_fail); act_next(now); return; }
-    if (a->a == A_HF5) {   /* HF5: x5 table variant during REC (RAM lever lvfix, 0 production) */
-        if (!&lvfix_hf5m) { step_bad |= F_MODE; t0_log("   A_HF5: lvfix bez lvfix_hf5m\n"); act_next(now); return; }
-        lvfix_hf5m = (int)a->c; t0_log("   HF5 x5 tabulka := %d (0 Smooth vyroba, 1 Flat drivejsi vyroba), readback %d\n", (int)a->c, lvfix_hf5m); act_next(now); return; }
-    if (a->a == A_PBX) {   /* X5B: x5 black lift shift during REC (RAM lever crop_rec, 0 production) */
-        if (!&crop_pblk_dx) { step_bad |= F_MODE; t0_log("   A_PBX: crop_rec bez crop_pblk_dx\n"); act_next(now); return; }
-        crop_pblk_dx = (int)a->c; t0_log("   PBX zdvih cerne x5 posun := %d (zdvih Centre 8 b = 1 + posun, 0 = vyroba), readback %d\n", (int)a->c, crop_pblk_dx); act_next(now); return; }
     if (a->a == A_PREV) {   /* T2v19: Preview jako menu; plati od dalsiho A_MODE (restart LV do sady Half / Full) */
         t2_prev = (int)a->c;
         if (!CT) { step_bad |= F_MODE; t0_log("   A_PREV: crop_rec bez crop_mood_prevset\n"); act_next(now); return; }
@@ -5614,10 +5602,10 @@ static void t0_tick(uint32_t now)
                 t0_log("   BARVA1 za REC: pred Y %d U %d V %d | za Y %d U %d V %d (n %d) | Y %d promile dU %d dV %d | push %d ISO %d %s%s\n",
                        pyv, pu, pvv, zy, zu, zv, (int)lw_yn, yr, zu - pu, zv - pvv, pb, iso, bv_gn[g], use ? "" : " (nezapocteno)");   /* 14 konverzi = 14 argumentu */
                 if (sc == 2 && t2_run == T2P_CC && &lvfix_hf5[0])   /* HF5 */
-                    t0_log("   HF5: varianta %d (posl. stavba %d, staveb %d) | Canon x5 H median sude / liche %d / %d\n", &lvfix_hf5m ? lvfix_hf5m : -1,
-                           (int)lvfix_hf5[4], (int)lvfix_hf5[5], (int)lvfix_hf5[2], (int)lvfix_hf5[3]);   /* 5 konverzi = 5 argumentu */
-                if (sc == 2 && t2_run == T2P_CC && &crop_pblk_gv)   /* X5B: readback zdvihu zapsaneho za REC (pravidlo 14) */
-                    t0_log("   PBX: posun %d | za REC zapsano G %x R %x\n", &crop_pblk_dx ? crop_pblk_dx : -99, (int)crop_pblk_gv, (int)crop_pblk_rv);   /* 3 konverze = 3 argumenty */
+                    t0_log("   HF5: x5 tabulka posl. stavba %d (2 Flat), staveb %d | Canon x5 H median sude / liche %d / %d\n",
+                           (int)lvfix_hf5[4], (int)lvfix_hf5[5], (int)lvfix_hf5[2], (int)lvfix_hf5[3]);   /* 4 konverze = 4 argumenty */
+                if (sc == 2 && t2_run == T2P_CC && &crop_pblk_gv)   /* readback zdvihu zapsaneho za REC (pravidlo 14; Centre 8 b vyroba = G 7809) */
+                    t0_log("   ZDVIH: za REC zapsano G %x R %x\n", (int)crop_pblk_gv, (int)crop_pblk_rv);   /* 2 konverze = 2 argumenty */
                 if (sc == 2 && t2_run == T2P_CC) { cc_note(SC[sc].st[step_i].name, use, pb, pyv, pu, pvv, yr, zu - pu, zv - pvv);   /* CC1 */
                     if (cc_lit || (cc_mv && cc_n <= 4)) { t0_abort(cc_lit ? "Picture dark / bright (monitor asleep?) - fix, run again" : "Scene moves - use a still picture", now); return; } }
                 if (sc == 2 && t2_run == T2P_PV && use && pb != 7 && (yr < PV_LO || yr > PV_HI || zu - pu > BV_UV || pu - zu > BV_UV || zv - pvv > BV_UV || pvv - zv > BV_UV)) {
@@ -6194,7 +6182,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width", "Crop mood presets", "HDMI 1x1 REC", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Centre x5 lift"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width", "Crop mood presets", "HDMI 1x1 REC", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Centre x5 colour"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
