@@ -2797,7 +2797,7 @@ volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held na
  * and then every 8th, nothing is read; nothing after the power switch. The RAW recording is unchanged (the tap C0F37014 = 0x10
  * is before this stage). */
 /* Preview at 10/12 bit during REC closest to the 14-bit reference (measured): Hivshd H tables Flat (lvfix via
- * crop_mood_hflat 2) + uniform black lift +8 in all channels. Fixed constants (no menu, no config). */
+ * crop_mood_hflat 2; the x5 tables Smooth, decided in lvfix) + uniform black lift +8 in all channels. Fixed constants (no menu, no config). */
 #define PBLK_G 8   /* black lift above 0x7800 (register units) */
 int crop_mood_hflat(void) { return 2; }   /* exported (weak) for lvfix: 2 = Flat */
 static volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* writes during REC / restores of 0x7800 (debug kit log) */

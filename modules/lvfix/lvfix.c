@@ -1940,11 +1940,10 @@ static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* from sed_hook
     if (!a1h_tab || (uint32_t)shamem_read(0xC0F08184u) != a1h_n - 1u) { a1h_curad = sa; return; }      /* coherence 08184 == yb, otherwise Canon */
     regs[1] = a1h_tab | 0x40000000u; regs[2] = (uint32_t)&a1h_desc[0]; a1h_vsub++; a1h_curad = a1h_tab;
 }
-volatile uint32_t lvfix_hf5[8];   /* x5 Hivshd H: [0] tables seen [1] replaced (lvtest REC line, rule 14) [2..3] Canon median even / odd, whole table
-                                  * [4..5] the same, middle third [6] variant of the last build [7] builds */
-/* HF5 test lever (RAM, set only by lvtest, 0 after boot): x5 table during REC at 12-8 bit. 0 = Flat from the whole-table median (production),
- * 1 = Canon table (no substitution), 2 = Smooth, 3 = Flat from the median of the middle third. The Centre preview shows only the middle
- * of the x5 line, so a whole-table median can differ from the gain Canon applies there (hypothesis, measured colour shift x push). */
+volatile uint32_t lvfix_hf5[6];   /* x5 Hivshd H: [0] tables seen [1] replaced (lvtest REC line, rule 14) [2..3] Canon median even / odd
+                                  * [4] mode of the last build (1 Smooth, 2 Flat) [5] builds */
+/* x5 table test lever (RAM, set only by lvtest, 0 after boot): 0 = production (Smooth), 1 = Flat from the whole-table median
+ * (production up to FX1080, for comparison only). */
 volatile int lvfix_hf5m = 0;
 extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];
 /* G8: the develop limit (~2037 px) is the core input and there is no HW scaler before it => horizontal selection in our reading
@@ -11684,7 +11683,7 @@ static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
 static inline uint16_t *hf_slot(uint32_t k) { return hf_buf + k * (hf_kind == 5u ? HF_N5 : HF_N); }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
 static uint16_t hf_tmp[HF_N5 / 2u];
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
-static uint32_t hf_mid[HF_SL][2], hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
+static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
 static uint8_t hf_bm[HF_SL];   /* mode the slot was built for (1 Smooth, 2 Flat) */
@@ -11698,13 +11697,9 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* n 
         for (uint32_t i = 0; i < n / 2u; i++) hf_tmp[i] = s[2u * i + ph];
         hf_sort(hf_tmp, n / 2u);
         hf_med[k][ph] = hf_tmp[n / 4u];
-        for (uint32_t i = 0; i < n / 6u; i++) hf_tmp[i] = s[2u * (n / 6u + i) + ph];   /* HF5: middle third of this phase */
-        hf_sort(hf_tmp, n / 6u);
-        hf_mid[k][ph] = hf_tmp[n / 12u];
         if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < n / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
     }
-    if (mode == 3u) for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_mid[k][i & 1u];   /* HF5 variant 3 */
-    else if (mode == 2u) for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat: green tint over the whole image (measured) - loss of the slow colour gradient */
+    if (mode == 2u) for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat: green tint over the whole image (measured) - loss of the slow colour gradient */
     else {   /* Smooth: a running MEDIAN tints green where the stripes were strongest. Canon expresses a fractional gain by alternating 1 step
          * between neighbouring columns (= the stripes; step 1/512 x pedestal ~2047 ~ 4 LSB); a median drops the fraction => the pedestal
          * shifts per phase (tint). Instead: blocks of 32 samples of one phase keep the EXACT block mean (integer: r samples 1 higher in
@@ -11728,7 +11723,7 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* n 
         }
     }
     hf_bm[k] = (uint8_t)mode;
-    if (n == HF_N5) { lvfix_hf5[2] = hf_med[k][0]; lvfix_hf5[3] = hf_med[k][1]; lvfix_hf5[4] = hf_mid[k][0]; lvfix_hf5[5] = hf_mid[k][1]; lvfix_hf5[6] = mode; lvfix_hf5[7]++; }
+    if (n == HF_N5) { lvfix_hf5[2] = hf_med[k][0]; lvfix_hf5[3] = hf_med[k][1]; lvfix_hf5[4] = mode; lvfix_hf5[5]++; }
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
 }
@@ -11748,14 +11743,15 @@ static void hflat_sed(uint32_t *regs)
     const uint32_t sa = regs[1] & ~0x40000000u;
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
     const uint32_t sig = s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
-    const int v5 = kind == 5u ? lvfix_hf5m : 0;   /* HF5 test lever (x5 only) */
-    const uint32_t mode = v5 == 2 ? 1u : v5 == 3 ? 3u : &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* Off (0) and Smooth (1) build Smooth (passive dump), 2 = Flat */
+    /* x5 (1x1 Centre, 3.5K): Smooth. Measured FX1080 (Centre 3.3K, ISO 8000, 2 rounds, 8 bit): Flat dU -8 Y 892 permille, Smooth dU -3 / -2
+     * Y 944, column stripes Smooth 340 / Flat 368; Flat from the middle third -11, Canon table dU -9 dV +6. x1 (1x3): Flat (Smooth measured worse there). */
+    const uint32_t mode = kind == 5u ? (lvfix_hf5m == 1 ? 2u : 1u) : &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* x1: Off (0) and Smooth (1) build Smooth (passive dump), 2 = Flat */
     uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
     if (k == hf_nsl && hf_nsl >= nsl && kind == 5u && !RECORDING) { hf_nsl = 0; k = 0; hf5_reset++; }   /* x5 has only 2 slots => new content outside REC rebuilds the slots */
     if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, mode, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* new table (content) => own slot */
     else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode, n); hf_chg++; }   /* mode changed in the menu (outside REC) => rebuild */
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
-        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k] && v5 != 1;   /* preset already checked above; HF5 1 = Canon table */
+        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_hf5[1] = hf5_sub; } else hf_sub++;
 }
