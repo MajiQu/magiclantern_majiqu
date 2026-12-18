@@ -4042,7 +4042,7 @@ static void cm_sync(void)
     zi_apply();
     crop_p25_req = cm_play_ovr ? 0 : p25_code(cm_mode, cm_p11e());   /* applied only with LV start / zoom (crop_p25); player / T2 always 23.976 */
     crop_cm_norec = CM_11 ? 1 : 0;   /* also the 1x1 override */
-    crop_pblk_x5c = (!cm_play_ovr && CM_11 && ((CM_P11.cp == 3 && cm_fr == 4) || (CM_P11.cp == 5 && !CM_P11.czw && CM_P11.x5w == 1795 && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: measured Centre previews only */
+    crop_pblk_x5c = (!cm_play_ovr && CM_11 && ((CM_P11.cp == 3 && CM_P11.x5w == 1635 && cm_fr == 4) || (CM_P11.cp == 5 && !CM_P11.czw && CM_P11.x5w == 1795 && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: measured Centre previews only (33K x5w 1635: 2K has its own Preview cm_2kp) */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* bitdepth_cfg 0 14 bit, 1 8, 2 9, 3 10, 4 12 */
         crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }   /* also the 3x3 override as config */
     {   int pw = CM_P11.x5w;   /* preset preview set (CM_P11.x5w) */
