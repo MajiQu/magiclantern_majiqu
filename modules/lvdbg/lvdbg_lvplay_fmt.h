@@ -108,7 +108,7 @@ static const char *const pld_fmt[PLD_N] = {
     /* 103 pl_session */ "WB fotaku = puvodni (mode %d kelvin %d) ⇒ obnova vynechana (FX291)\n",
     /* 104 pl_session */ "ulohy stale bezi ⇒ pamet nevracim\n",
     /* 105 pl_raw */ "RAW video := 1 (navrat %d, bez cekani) | PH3 vyjimka RAW zrusena, REC/LV pohlceno %d\n",
-    /* 106 pl_raw */ "RAW video := 0 (navrat %d) ch4 %s po %d ms\n",
+    /* 106 pl_raw */ "RAW video := 0 (navrat %d) ch4 %s po %d ms | K4P zaseknuty ch4: sekvence %d x, posledni %d (2 stal, 3 bezi, 4 limit 2 s, -1 nebylo)\n",
     /* 107 pl_task */ "PL34 prehravac MLV (lvplay %s, lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 SD OC eff %d | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d x5h %d p5 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d | konec bez P/R %d x\n",
     /* 108 pl_task */ "PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n",
     /* 109 pl_task */ "FX291 RAW: predano %d, menu %d, ch4 %d/%d ⇒ %s\n",

@@ -2727,16 +2727,27 @@ static void pl_rest_boot(void)   /* rl_task: once after start in LV - restore RA
 static int pl_raw_ok = 1;
 static uint32_t ph_rec_eat = 0;   /* REC/LV keys swallowed during the RAW exception */
 static volatile int pl_raw_off = 0;   /* RAW video switched off by pl_raw(0), until pl_raw(1) */
+extern int lvfix_k4_player(void) __attribute__((weak));   /* lvfix K4P: K4 sequence on a stuck ch4 (2 stopped, 3 still running, 4 2 s limit, 0 not allowed, 1 idle) */
 static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 stops (not a fixed 4 s + 1 s); on => no waiting */
 {
     if (!on) { ph_hold(1); pl_raw_off = 1; }   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
     int r = menu_set_value_from_script("Movie", "RAW video", on);
     if (on) pl_raw_off = 0;
     if (on) { ph_hold(0); SP(105, r, (int)ph_rec_eat); return; }
-    uint32_t t = (uint32_t)get_ms_clock(), quiet = 0;
+    uint32_t t = (uint32_t)get_ms_clock(), quiet = 0, p0 = 0, still = 0;
+    int k4n = 0, k4r = -1;
     msleep(200);
-    while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u) { if (MEM(0xC0F04400u) & 1u) quiet = 0; else quiet++; msleep(10); }
-    SP(106, r, quiet >= 15u ? "idle" : "RUNNING", (int)((uint32_t)get_ms_clock() - t));
+    /* K4P (FX1097): with RAW off nobody re-arms ch4 and a healthy transfer ends within one frame => ch4 running 30 samples (>= 300 ms) with the
+     * same pointer = stuck (FX1096 k17: 2 x 4 s RUNNING, 0 B) => lvfix stops it with the K4 sequence (max 2 x per call) instead of failing the session */
+    while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u) {
+        if (MEM(0xC0F04400u) & 1u) {
+            const uint32_t p = MEM(0xC0F04408u);
+            quiet = 0; still = p == p0 ? still + 1u : 0u; p0 = p;
+            if (still >= 30u && k4n < 2 && lvfix_k4_player) { k4n++; k4r = lvfix_k4_player(); still = 0; }
+        } else { quiet++; still = 0; }
+        msleep(10);
+    }
+    SP(106, r, quiet >= 15u ? "idle" : "RUNNING", (int)((uint32_t)get_ms_clock() - t), k4n, k4r);
     pl_raw_ok = quiet >= 15u;
 }
 /* export (crop_rec weak): RAW video is OFF only for playback and comes back after the return (session / mode return / carry to the next

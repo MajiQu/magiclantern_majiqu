@@ -2828,10 +2828,11 @@ static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* pyr_bad_s = consecut
  * The root cause of the onset (branch 0x12 in 40p) is not addressed here. State in RAM only (lvtest, KONFIG):
  * lvfix_k4 [0] hits, [1] ok (bit0 0 within 200 us), [2] fail, [3] a, [4] b, [5] ms of the last, [6] pre bit0 | 0x34<<8 |
  * state<<16, [7] post, [8] pre pointer - address, [9] us until bit0 0, [10] c, [11] runs >= 40 STOPs (K4 did not help);
- * lvfix_k4h: natural ends of ch4 runs outside FIRE of length 1-3 / 4-7 / 8-11 / (12+ = K4 a). */
+ * lvfix_k4h: natural ends of ch4 runs outside FIRE of length 1-3 / 4-7 / 8-11 / (12+ = K4 a).
+ * [12] p = player (lvfix_k4_player): ch4 stuck while lvplay switches RAW video off (K4P below). */
 #define K4_N 12u
 #define K4_Z 2u
-static volatile uint32_t lvfix_k4[12] = { 0 }, lvfix_k4h[4] = { 0 };
+static volatile uint32_t lvfix_k4[13] = { 0 }, lvfix_k4h[4] = { 0 };
 /* K4R: a dead ch4 during REC = the same HW state as K4 type 1 in LV (ch4 armed, 0 B, pointer = address), created on the
  * LV->REC transition; K4 (a/b/c) is gated by !RECORDING => it survives the whole clip (measured 2 of 1 769 clips: rows 0
  * from STOP 0, E40 ISR 0, stale content into the compression). Detector (i) x1 STOP during REC in an E40 clip: ch4 running,
@@ -2846,17 +2847,31 @@ static volatile uint32_t lvfix_k4r[16] = { 0 };   /* per clip: [0] 1 = active (c
 static volatile uint32_t k4r_i = 0, k4r_n = 0, k4r_last = 0, k4r_clip = 0;
 static volatile uint32_t rs_n;   /* forward declaration (defined below) - clip frame counter for the budget */
 static inline uint32_t k4_st(void) { return (MEM(0xC0F04400u) & 1u) | (((uint32_t)shamem_read(0xC0F04434u) & 0xFFu) << 8) | ((MEM(0x4EE20u) & 0xFFu) << 16); }
-static void k4_stop(int why)   /* why: 0 = a, 1 = b, 2 = c */
+static void k4_stop(int why)   /* why: 0 = a, 1 = b, 2 = c, 3 = p (player) */
 {
     const uint32_t now = (uint32_t)get_ms_clock();
     if (lvfix_k4[5] && now - lvfix_k4[5] < 2000u) return;
-    lvfix_k4[0]++; lvfix_k4[why == 2 ? 10 : why ? 4 : 3]++; lvfix_k4[5] = now;
+    lvfix_k4[0]++; lvfix_k4[why == 3 ? 12 : why == 2 ? 10 : why ? 4 : 3]++; lvfix_k4[5] = now;
     lvfix_k4[6] = k4_st(); lvfix_k4[8] = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
     const int o = cli(); EngDrvOut(0xC0F04404u, 0u); EngDrvOut(0xC0F04434u, 0u); EngDrvOut(0xC0F04400u, 4u); MEM(0x4EE20u) = 0u; sei(o);
     const uint32_t t0 = (uint32_t)get_us_clock(); uint32_t d = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < 200u) { }
     lvfix_k4[9] = (uint32_t)get_us_clock() - t0; lvfix_k4[7] = k4_st();
     if (MEM(0xC0F04400u) & 1u) lvfix_k4[2]++; else lvfix_k4[1]++;
+}
+/* K4P (FX1097): a stuck ch4 while lvplay switches RAW video off. K4 (c) acts only in the ML slurp and not in a player session (!ps.on);
+ * after RAW video := 0 ML no longer slurps => nobody stops the channel and pl_raw(0) gave up after 2 x 4 s with "cannot stop RAW video"
+ * [M FX1096 k17, 720p 50 HDMI: K4 pre bit0 1, 0x34 0, pointer - address 0; K4 c 85 ms after the session end stopped it within 1 us;
+ * archive 9 of 1 469 sessions with RAW off]. lvplay calls this only after ch4 ran 300 ms without moving its pointer with RAW off (no ML
+ * slurp re-arms it, a healthy transfer ends within one frame). Same K4 sequence (final sequence of Canon's write ISR) and 2 s limit.
+ * Return: 0 = not allowed (REC / power switch), 1 = ch4 already idle, 2 = stopped, 3 = still running, 4 = 2 s limit. */
+int lvfix_k4_player(void)
+{
+    if (fx_pwr_ev || RECORDING) return 0;
+    if (!(MEM(0xC0F04400u) & 1u)) return 1;
+    const uint32_t n0 = lvfix_k4[0];
+    k4_stop(3);
+    return lvfix_k4[0] == n0 ? 4 : (MEM(0xC0F04400u) & 1u) ? 3 : 2;
 }
 static uint32_t k4_seq(uint32_t *dt)   /* K4 sequence on a running ch4 (EDMAC is not a locked block); 1 = stopped within 200 us */
 {
@@ -7255,9 +7270,11 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
  * outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside REC).
  * Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC, never
  * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
- * Lever lvfix_hd7_on (.data, not saved): 0 = Canon, 1 = aspect fix of Canon's develop (default since FX1094: HDMI LV live 8/8 and the 720p player 3/3
- * with the histogram hook [M FX1092]; the 720p player on HDMI needs it), 2 = + HP1 B also on HDMI (with lvfix_hp1_on). */
-volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 1;
+ * Lever lvfix_hd7_on (.data, not saved): 0 = Canon, 1 = aspect fix of Canon's develop (FX1094-FX1096: the 720p player on HDMI needs >= 1),
+ * 2 = + HP1 B also on HDMI (with lvfix_hp1_on) = default since FX1097: B passed all it ran [M FX1096 part 24: player B 45 / 50, REC B 45 / 50,
+ * LV 59.94 restart 2/2 (FX1095 + FX1096)], A1 had the stopped display path after the 59.94 restart (canvas 324 = the lowest, 1 of 2 runs after
+ * HB1) and the stuck ch4 at the player's RAW off. Only HDMI differs from 1: hd7_hp1ok() needs lvfix_ext HDMI, LCD keeps HP1 B as before. */
+volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 2;
 volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
 volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
 static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */

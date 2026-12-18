@@ -2336,6 +2336,7 @@ static void ms_sum(void)
 }
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC ([0] startu, [1] OK, [2] pokusu, [3] ms; duvody = kit) */
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */
+static uint32_t rf_qr0 = 0; static int rf_dsp = -1, rf_ldi = -1, rf_gs = -1;   /* RECF4 (FX1097): pri stisku REC displej / liveview_display_idle / gui_state + mlvl_qrec[0] (k27 FX1096) */
 static uint32_t rf_uil = 0, rf_mem[11];   /* RECF2: icu_uilock a mlvl_mem PRI stisku REC (FX814 K14: klavesa k mlv_lite nedosla; konzole UILock + No memory suites) */
 /* C8 (FX930, INFO): row / column stripe metric of the displayed LCD buffer during REC (every 300 ms from 1 s into REC): per row the sum
  * of 24 samples (Y: 48), d2 = |2 m(y-1) - m(y-2) - m(y)| over rows 60..419, mean per measurement; horizontal rows => high row d2 (U/V =
@@ -2378,7 +2379,7 @@ static void c8_tick(uint32_t now, const volatile uint32_t *p)
 extern volatile uint32_t __attribute__((weak)) crop_pv_n[4];   /* PV3: telemetrie jasu nahledu za REC */
 static uint32_t pv_s0[2];   /* PV3: citace [2] [3] pred REC */
 static int pv_bad = 0;      /* PV3: REC casti 43 s jinym jasem / barvou nez pred REC */
-static void rec_pre(void) { c8_rec_pre(); if (&crop_pv_n[0]) { pv_s0[0] = crop_pv_n[2]; pv_s0[1] = crop_pv_n[3]; crop_pv_n[0] = crop_pv_n[1] = 0; } rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_yuv(&rec_pre_us, &rec_pre_vs); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
+static void rec_pre(void) { rf_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; rf_dsp = display_is_on(); rf_ldi = liveview_display_idle(); rf_gs = (int)gui_state; c8_rec_pre(); if (&crop_pv_n[0]) { pv_s0[0] = crop_pv_n[2]; pv_s0[1] = crop_pv_n[3]; crop_pv_n[0] = crop_pv_n[1] = 0; } rd2_s0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; rd2_fail_step = 0; rf_uil = (uint32_t)icu_uilock; for (int k = 0; k < 11; k++) rf_mem[k] = &mlvl_mem[0] ? mlvl_mem[k] : 0xFFFFFFFFu; rec_pre_ys = lcd_yuv(&rec_pre_us, &rec_pre_vs); rec_push0 = CT ? *CT->push_n : 0u; rs_y0 = rs_y1 = rs_t = rs_t1 = 0u;   /* PSH2: tesne pred stiskem REC */
     diso_n1r = &crop_diso_n1 ? crop_diso_n1 : 0; diso_ndr = &crop_diso_nd ? crop_diso_nd : 0; }   /* T2F S4: citace Dual ISO pri startu REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static int32_t lw_usum = 0, lw_vsum = 0;   /* BARVA1: soucty U / V (192 bodu x vzorek) hodnocenych vzorku okna */
@@ -2597,7 +2598,13 @@ static uint32_t pp_dsp[5], pp_dspl = 0, pp_r4 = 0, pp_r7 = 0, pp_eq = 0, pp_ek =
  * Predikce H-Shrek: okna se stanim LCD podil vzorku s oba = 1 < 0,02, cista okna 0,1–0,5. */
 static uint32_t pp_sh[4], pp_shab = 0, pp_shl = 0;   /* vzorku: [0] zadny [1] jen 0x13 [2] jen 0x14 [3] oba; OR 0x2D330; posledni (13 | 14 << 1 | 330 << 8) */
 static int pp_okp(uint32_t p) { return p >= 0x1000u && p < 0x40000000u && !(p & 3u); }
-static void pp_reset(void) { pe_reset(); pp_t = 0; pp_n = 0; for (int k = 0; k < 6; k++) pp_ssd[k] = 0; for (int k = 0; k < 5; k++) pp_dsp[k] = 0; pp_ssdz = 0; pp_jfmin = 9; pp_eq = 0; pp_ekm = 0;
+/* OSA1 (FX1097): casova osa PIPE1 v okne LV — k26 FX1096 (A1 59.94 po restartu: joby volne 0, DisplayState 0, displej HDMI 3 zmeny / 8 s,
+ * BOOTFIX HPD monitoru 0 -> 1 2x): co prislo prvni — stani developu (joby 0), displej (DisplayState), radek EEKO (mi; (2,0) HDMI, (2,4) LCD),
+ * ML ext_monitor_hdmi, nebo oprava okna histogramu HB1 (lvfix_hd7 HBF) a hak bez jobu (HBJ stoji)? Udalost = zmena klice nebo nova oprava HB1;
+ * kruh POSLEDNICH OSA_N udalosti s absolutnim t (srovnani s BOOTFIX HP1 / HDMI1) + pocet; tiskne se jen pri > 1 udalosti (prvni = stav na zacatku). */
+#define OSA_N 8u
+static uint32_t osa_t[OSA_N], osa_v[OSA_N], osa_w[OSA_N], osa_n = 0, osa_k = 0, osa_hb = 0;
+static void pp_reset(void) { osa_n = 0; osa_k = 0xFFFFFFFFu; osa_hb = &lvfix_hd7[0] ? lvfix_hd7[HD7_HBF] : 0u; pe_reset(); pp_t = 0; pp_n = 0; for (int k = 0; k < 6; k++) pp_ssd[k] = 0; for (int k = 0; k < 5; k++) pp_dsp[k] = 0; pp_ssdz = 0; pp_jfmin = 9; pp_eq = 0; pp_ekm = 0;
     for (int k = 0; k < 4; k++) { pp_sh[k] = 0; } pp_shab = 0; pp_shl = 0; }   /* SH1 */
 static void pp_tick(uint32_t now)
 {
@@ -2615,6 +2622,11 @@ static void pp_tick(uint32_t now)
     uint32_t d = 4u; const uint32_t ds = MEM(0x24734u);
     if (pp_okp(ds)) { const uint32_t v = MEM(ds + 0x1Cu); d = v < 4u ? v : 4u; }
     pp_dsp[d]++; pp_dspl = d;
+    {   /* OSA1: klic = DisplayState | joby volne 0 << 3 | ext_monitor_hdmi << 4 | radek EEKO mi1 << 8 | mi2 << 12 (necache alias, jen cteni) */
+        const uint32_t i1 = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) & 0xFu, j1 = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) & 0xFu;
+        const uint32_t hb = &lvfix_hd7[0] ? lvfix_hd7[HD7_HBF] : 0u, hj = &lvfix_hd7[0] ? lvfix_hd7[HD7_HBJ] : 0u;
+        const uint32_t k = d | (fr ? 0u : 8u) | (ext_monitor_hdmi ? 16u : 0u) | (i1 << 8) | (j1 << 12);
+        if (k != osa_k || hb != osa_hb) { const uint32_t i = osa_n % OSA_N; osa_t[i] = now; osa_v[i] = k | (((hb - osa_hb) & 0xFFu) << 16) | (fr << 24); osa_w[i] = hj; osa_n++; osa_k = k; osa_hb = hb; } }
     pp_r4 = MEM(0x26518u + 0xCu); pp_r7 = MEM(0x4795Cu + 0x48u);
     if ((pp_r4 < 13u ? pp_map[pp_r4] : 0u) == pp_r7) pp_eq++;
     pp_ek = *(volatile uint32_t *)(0x41E806F0u + 0x38u); pp_ekm |= pp_ek;
@@ -2676,6 +2688,12 @@ static void pp_log(void)
     t0_log("   PIPE1 (INFO, %d vz. po 100 ms): ssdev 0:%d 1:%d 2:%d 3:%d 4:%d ?:%d prvni %d posl %d zmen %d | joby volne prvni %d min %d posl %d (maska %x poz %x) | DisplayState 0:%d 1:%d 2:%d 3:%d ?:%d posl %d\n",
            (int)pp_n, (int)pp_ssd[0], (int)pp_ssd[1], (int)pp_ssd[2], (int)pp_ssd[3], (int)pp_ssd[4], (int)pp_ssd[5], (int)pp_ssd0, (int)pp_ssdl, (int)pp_ssdz,
            (int)pp_jf0, (int)pp_jfmin, (int)pp_jfl, (unsigned)pp_jm, (unsigned)pp_jpos, (int)pp_dsp[0], (int)pp_dsp[1], (int)pp_dsp[2], (int)pp_dsp[3], (int)pp_dsp[4], (int)pp_dspl);   /* 21 konverzi = 21 argumentu */
+    if (osa_n > 1u) {   /* OSA1 (FX1097): poslednich <= OSA_N udalosti, nejstarsi prvni; radek na udalost (bez bufferu: blob rezerva) */
+        t0_log("   PIPE1 OSA1: udalosti %d (t ms od bootu ds/joby volne/ext_monitor_hdmi/radek EEKO +oprav HB1 hak jobu)\n", (int)osa_n);
+        for (uint32_t q = osa_n > OSA_N ? osa_n - OSA_N : 0u; q < osa_n; q++) {
+            const uint32_t v = osa_v[q % OSA_N];
+            t0_log("    OSA1 %d %d/%d/%d/%d.%d +%d %d\n", (int)osa_t[q % OSA_N], (int)(v & 7u), (int)(v >> 24), (int)((v >> 4) & 1u), (int)((v >> 8) & 0xFu), (int)((v >> 12) & 0xFu), (int)((v >> 16) & 0xFFu), (int)osa_w[q % OSA_N]);   /* 8 konverzi = 8 argumentu */
+        } }
     t0_log("   PIPE1 TurnOn: map(%d) = %d vs %d, shoda %d z %d vz. | EEKO develop posl %x OR %x | stages pole %x n %d\n",
            (int)pp_r4, pp_r4 < 13u ? (int)pp_map[pp_r4] : 0, (int)pp_r7, (int)pp_eq, (int)pp_n, (unsigned)pp_ek, (unsigned)pp_ekm, (unsigned)pp_arr, (int)pp_cnt);   /* 9 konverzi = 9 argumentu */
     t0_log("   PIPE1 Shrek (SH1, %d vz.): dokonceno 0x13+0x14 %d, jen 0x13 %d, jen 0x14 %d, zadny %d (podil oba %d promile) | abort 2D330 OR %x | posl 13 %d 14 %d 330 %x\n",
@@ -3455,13 +3473,13 @@ static void step_finish(int end_bad)
     if (t40_arm >= 0) { t40_n++; if (any || any2) t40_bad++; if (any & (F_LVLAG | F_START)) t40_lag++;
         if (step_pyr10 >= 50u || (any & F_START)) t40_hv++; }   /* tezky zasek: prumer pyramidy >= 5/s nebo prehravac nespustil */
     if (&lvfix_k4[0]) {   /* K4: zasahy strazce ch4 v kroku (radek v casti 40p vzdy, jinde jen pri zasahu / rade >= 40) */
-        static uint32_t k0[12], h0[4]; uint32_t dk[12], dh[4];
-        for (int j = 0; j < 12; j++) { dk[j] = lvfix_k4[j] - k0[j]; k0[j] = lvfix_k4[j]; }
+        static uint32_t k0[13], h0[4]; uint32_t dk[13], dh[4];   /* [12] p = prehravac pri RAW off (K4P, FX1097) */
+        for (int j = 0; j < 13; j++) { dk[j] = lvfix_k4[j] - k0[j]; k0[j] = lvfix_k4[j]; }
         for (int j = 0; j < 4; j++) { dh[j] = lvfix_k4h[j] - h0[j]; h0[j] = lvfix_k4h[j]; }
         if (t40_arm >= 0) t40_c4 += (int)dk[11];
         if (t40_arm >= 0 || dk[0] || dk[11])
-            t0_log("   K4 (strazce ch4): zasahu %d (a %d, b %d, c %d), ok %d, fail %d, rad >= 40 %d | rady ch4 mimo FIRE 1-3 %d, 4-7 %d, 8-11 %d\n",
-                   (int)dk[0], (int)dk[3], (int)dk[4], (int)dk[10], (int)dk[1], (int)dk[2], (int)dk[11], (int)dh[0], (int)dh[1], (int)dh[2]);
+            t0_log("   K4 (strazce ch4): zasahu %d (a %d, b %d, c %d, p prehravac %d), ok %d, fail %d, rad >= 40 %d | rady ch4 mimo FIRE 1-3 %d, 4-7 %d, 8-11 %d\n",
+                   (int)dk[0], (int)dk[3], (int)dk[4], (int)dk[10], (int)dk[12], (int)dk[1], (int)dk[2], (int)dk[11], (int)dh[0], (int)dh[1], (int)dh[2]);   /* 11 konverzi = 11 argumentu */
         if (dk[0]) t0_log("   K4 ZASAH: t %d | pre bit0 %d 0x34 %x stav %x ptr-adr %d | post bit0 %d 0x34 %x stav %x | bit0 0 za %d us\n", (int)lvfix_k4[5], (int)(lvfix_k4[6] & 1u),
                           (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
     if (&lvfix_bl1[0] && &lvfix_mc1[0]) {   /* BL1 / MC1 (12.12.): nekryte nesložene LV a zavirani ML menu za krok (INFO) */
@@ -5134,6 +5152,8 @@ static void t0_tick(uint32_t now)
                 t0_log("   RECF3 (INFO): raw detect mlv_lite (opakovani pri startu REC) volani %d FAIL %d | posledni ok %d pokusu %d za %d ms v t=%d (ted %d)\n",
                        &lvdbg_rd[0] ? (int)lvdbg_rd[0] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[1] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[2] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[3] : -1,
                        &lvdbg_rd[0] ? (int)lvdbg_rd[4] : -1, &lvdbg_rd[0] ? (int)lvdbg_rd[5] : -1, (int)now);   /* 7 konverzi = 7 argumentu */
+                t0_log("   RECF4 (INFO): stisk displej %d ciste LV %d gui %d | mlv_lite blokoval REC %d x (stav %x: 10 displej, 20 pauza, 40 menu) | ted displej %d ciste LV %d\n",
+                       rf_dsp, rf_ldi, rf_gs, &mlvl_qrec[0] ? (int)(mlvl_qrec[0] - rf_qr0) : -1, &mlvl_qrec[0] ? (unsigned)mlvl_qrec[1] : 0u, display_is_on(), liveview_display_idle());   /* 7 konverzi = 7 argumentu */
                 rd2_log("REC selhal"); obv_log("REC selhal");
                 if (&mlvl_rd2[0] && mlvl_rd2[0] != rd2_s0 && !mlvl_rd2[1]) { rd2_fail_step = 1; rd2_nfail++; } }
             act_next(now); }
