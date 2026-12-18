@@ -8078,11 +8078,16 @@ static void fx8_step(uint32_t now)
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 FALLBACK: ch5 %x stuck 2 s ⇒ patch off, te2 back, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     lvg_bounce(LVG_LAD, 2, 0);
 }
+/* ACH (test lever, 0 = production; set only by lvtest): the crop_rec adtg cache (crop_aclive) also in the live 1x3 preview on HDMI.
+ * There lvfix_on is 0 (lvfix_ext13), so the cache stayed off and the hook costs ~340-446 us in the STOP->START window. Measured on HDMI
+ * (FX1085, HDMI full): all seven 1x3 Full LL windows repeated 6-12 frames/s (FX1019: 0); window before REC 3171-3408 us vs 3009-3251 us. */
+volatile int lvfix_ach = 0;
+static inline int ach13(void) { return lvfix_ach && lvfix_cfg && lvfix_ext13 && lvfix_tgt13() && !og2_on && lv_dispsize == 1 && !ps.on && !dec_sup; }
 static volatile int bs_active; static int rr_busy(uint32_t now);   /* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
 static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statistics 1x/s */
 {
     const int ac720 = hfr720() && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && !fx_pwr_ev && lv_dispsize == 1 && !ps.on;   /* AC720 */
-    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before */
+    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && !ach13() && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before (ACH: 1x3 on HDMI) */
     r1_tick(now, sec);   /* uncached te2 copy (r1_set) */
     if (sec) DIAG_EV(LVFIX_EV_APO, now);   /* kit event, once per second */
     fx8_step(now);    /* LCD stall detector (LAD / LAD-OFF) */
@@ -8097,7 +8102,7 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit && !ac720) {   /* crop_rec live counters, outside REC in 1x3 (AC720: the 720p arm above owns crop_aclive) */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
-                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
+                if ((!lvfix_on && !ach13()) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
                 else {
                     if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = 1;
                                  for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i); }
