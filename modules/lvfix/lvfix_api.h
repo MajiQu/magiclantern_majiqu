@@ -288,6 +288,7 @@ enum { HD7_SEEN = 0, HD7_ON, HD7_KEYMISS, HD7_OFF, HD7_GEO, HD7_XW, HD7_YW, HD7_
        HD7_BN, HD7_BVER, HD7_BFILL, HD7_BDIRTY, HD7_BCLEAN, HD7_EDCH, HD7_TK, HD7_LGATE, HD7_MI, HD7_P5,   /* 10..19: bases learned (now), verified (now), band fills, fills with image in the
                                                                                                    * band before / black, EDMAC0 end changes / rl ticks while (2,0) is live, last gate, mi1 << 16 | mi2, p5 (last) */
        HD7_BASE0, HD7_DISP, HD7_HREST, HD7_TOK,   /* 20..23: first verified base, last displayed buffer, LCD window restore skipped on HDMI (hp1_off), last token prepared */
+       HD7_HBJ, HD7_HBF, HD7_HBP,   /* 24..26: develop jobs seen by the histogram window hook with row (2,0) armed, windows corrected there, Canon's window before (w << 16 | h) */
        HD7_N };
 
 /* X5HF: 1x1 Full / X0 Full canvas on HDMI up to 1920 px - verified rows by default, test switch lvfix_x5hf_on (bit 0 all 1x1 Full, bit 1 X0, bit 2 none) + export lvfix_x5hf_n[X5F_N]
