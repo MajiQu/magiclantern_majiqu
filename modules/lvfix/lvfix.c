@@ -10333,7 +10333,8 @@ static int dec_full = 0; static uint32_t dec_w37074 = 0;
 #define SN_N 704
 static uint32_t sn_reg(int i) { return i < 256 ? 0xC0F37000u + 4u * (uint32_t)i : i < 640 ? 0xC0F08000u + 4u * (uint32_t)(i - 256) : 0xC0F13000u + 4u * (uint32_t)(i - 640); }
 static uint32_t *dec_snap = 0; 
-static uint32_t dec_ap_r[SN_N], dec_ap_v[SN_N]; static int dec_ap_n = 0;   /* own lock = Canon list including WCon0 (0x20000) and 9:0 (0x90000, block 2) */
+#define DEC_AP_N 4   /* only [0] is used (C0F08BF0 in ser_dec_live); the SN_N (704) capacity of the old list experiments: git log -S dec_ap_n */
+static uint32_t dec_ap_r[DEC_AP_N], dec_ap_v[DEC_AP_N]; static int dec_ap_n = 0;   /* {reg,val} applied right after Setup */
 static uint32_t p0v[3][4];   /* P0: shadow of 5008/5010/521C + MEM(0x4F328) before / after Setup / after Cleanup */
 static void p0_take(int k) { p0v[k][0] = (uint32_t)shamem_read(0xC0F05008u); p0v[k][1] = (uint32_t)shamem_read(0xC0F05010u); p0v[k][2] = (uint32_t)shamem_read(0xC0F0521Cu); p0v[k][3] = MEM(0x4F328u); }
 static void *dec_lk[4]; static uint32_t dec_lk_key[4];
