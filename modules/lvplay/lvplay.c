@@ -127,17 +127,28 @@ static const struct lv_geo * volatile lg = &lg_13;
 #define pl_nat (lg->kind == LVM_NAT)
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
-/* -- clip list on CF (dynamic, capacity doubles, ~330 B per clip) -- */
-typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; uint8_t inf_sy; } ser_mlv_t;   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */   /* inf_sy = vertical sampling of the readout from RAWC (binning_y + skipping_y: 3 = 3x3, 5 = Canon 720p 3x5, 1 = 1x1 / 1x3; 0 = unknown) */
+/* -- clip list on CF (dynamic, capacity doubles, 88 B per clip) --
+ * CLM1 (18.12.2026): the entry carried 260 B of fields nothing used (first-frame offsets / sizes, frame count, video class), 352 B per
+ * clip, and every doubling left the old block allocated. With 571 clips that held 698 kB of AllocateMemory (5 blocks, measured),
+ * and crossing 512 clips during recording took another 360 kB at once; together with the frame index this starved the player
+ * ("not enough memory"). Now 88 B per clip, and a replaced block is freed at the next rescan outside a session (the GUI task may
+ * still be reading the block that was current a moment ago, never one replaced a whole rescan earlier). */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; uint8_t inf_sy; } ser_mlv_t;   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */   /* inf_sy = vertical sampling of the readout from RAWC (binning_y + skipping_y: 3 = 3x3, 5 = Canon 720p 3x5, 1 = 1x1 / 1x3; 0 = unknown) */
 #define SER_MLV_N 4096   /* safety limit only */
 static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = all .MLV files on the card */
+static void *ser_mlv_old[8]; static int ser_mlv_nold = 0;   /* blocks replaced by ser_mlv_grow, freed by ser_mlv_free_old (64 .. 4096 = at most 6) */
 static int ser_mlv_grow(void)   /* capacity x2 (from 64); out of memory => 0 and the list keeps the newest clips */
 {
     if (ser_mlv_cap >= SER_MLV_N) return 0;
     int nc = ser_mlv_cap ? ser_mlv_cap * 2 : 64; ser_mlv_t *n = malloc((size_t)nc * sizeof(ser_mlv_t));
     if (!n) return 0;
-    if (ser_mlv) memcpy(n, ser_mlv, (size_t)ser_nmlv * sizeof(ser_mlv_t));   /* do NOT free the old block: the menu (GUI task) may be reading it => leaks at most ~1x the list; capacity lasts the session */
+    if (ser_mlv) memcpy(n, ser_mlv, (size_t)ser_nmlv * sizeof(ser_mlv_t));
+    if (ser_mlv && ser_mlv_nold < (int)COUNT(ser_mlv_old)) ser_mlv_old[ser_mlv_nold++] = ser_mlv;   /* not freed now: the menu (GUI task) may be reading it */
     ser_mlv = n; ser_mlv_cap = nc; return 1;
+}
+static void ser_mlv_free_old(void)   /* rl_task, before a rescan outside a session: the blocks were replaced at least one rescan ago */
+{
+    while (ser_mlv_nold > 0) { ser_mlv_nold--; free(ser_mlv_old[ser_mlv_nold]); ser_mlv_old[ser_mlv_nold] = 0; }
 }
 static void ser_mlv_scan(void)
 {
@@ -503,7 +514,6 @@ static int pl_head(ser_mlv_t *m)
         if (f2) FIO_CloseFile(f2);
         SP(8, m->path, pl_inf.v0sz ? "found" : "NOT FOUND", n, (unsigned)fo, pl_inf.cx, pl_inf.cy);
     }
-    m->vcls = pl_inf.vcls;
     m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)(pl_inf.bpp == 14u ? 14u - pl_push_of(pl_inf.black, pl_inf.white) : pl_inf.bpp);   /* gallery info; real bit depth (crop_rec Bit depth / lossless 12-8 bit = RAWI 14 + lower white: 8 bit 2250 => 14 - 6) */
     m->inf_y = pl_inf.y; m->inf_mo = (uint8_t)pl_inf.mo; m->inf_d = (uint8_t)pl_inf.d; m->inf_h = (uint8_t)pl_inf.h; m->inf_mi = (uint8_t)pl_inf.mi; m->inf_ok = 1;
     /* DI1 (27.11.): Dual ISO = DISO block with dualMode != 0 (dual_iso.mo queues it in PREPARING, mlv_lite writes it with the header blocks [M P00SUM fx765 "DISO 1 6"]),
@@ -2964,6 +2974,10 @@ static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl
 /* -- rl_task: clip list when the menu opens + launcher -- */
 static void pl_rescan(void)
 {
+    if (!pl_on && ser_mlv_nold) {   /* CLM1: blocks replaced by an earlier rescan; pr_m (last session's clip) must not point into them */
+        const uintptr_t a = (uintptr_t)pr_m, b = (uintptr_t)ser_mlv;
+        if (pr_m && (a < b || a >= b + (uintptr_t)ser_mlv_cap * sizeof(ser_mlv_t))) pr_m = 0;
+        ser_mlv_free_old(); }
     ser_nmlv = 0; ser_mlv_scan(); pl_mk_clear();   /* indices get reordered => marks are no longer valid */
     for (int i = 0; i < ser_nmlv; i++) { int b = i; for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[b].ts) b = j; if (b != i) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[b]; ser_mlv[b] = t; } }   /* newest first; at most n swaps (hundreds of clips) */
     /* NO access to the SD card (B:) outside a session: a stat of .M00 here ran at the 160 MHz overclock and after 1 transfer

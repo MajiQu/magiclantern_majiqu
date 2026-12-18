@@ -93,7 +93,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_MSQ };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -584,7 +584,7 @@ static const tstep_t t1_steps[] = {
 #define T2_RSW(NM) { "3x3 720p " NM ": restart LV + LV 8 s (po flush cache)", { { A_LVRS, 0 }, { A_LVMEAS, 8 } } }
 #define T2_RS2(NM) T2_RSW(NM), T2_HCL(NM), T2_RSW(NM), T2_HCL(NM)
 /* PS7 (konstanta od FX884, [M FX883 B 2/2]): PLAY v LV 59.94 (LCD) ⇒ sezeni v 50p (RS7 tam i zpet); 2 sezeni
- * + REC 14 b v 59.94 po bloku (REC po prehravaci). Na HDMI se PS7 nepouziva (Canon prohlizec) ⇒ program HDMI 59.94 bez prehrani (T2_H7U bez T2_H7M). PX59 odlozen (archiv_kodu/2026_12_04_fx883). */
+ * + REC 14 b v 59.94 po bloku (REC po prehravaci). Na HDMI se PS7 nepouziva (Canon prohlizec) ⇒ program HDMI bez prehrani (s HD7 0 je PLAY v 720p na HDMI Canon prohlizec). PX59 odlozen (archiv_kodu/2026_12_04_fx883). */
 #define T2_PSBLK T2_V7PL("59.94", 804), T2_V7PL("59.94", 804), T2_V7R1("59.94")
 #define T2_V7END(NM) \
     { "3x3 720p " NM ": ML menu otevrit / zavrit + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
@@ -850,21 +850,20 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_PSM(25, 38), T2_PSM(34, 38),
 /* HD7 (02.12.2026): cast 24 spustena s HDMI 1080 (hdmi_code >= 5 pri startu) = HDMI PROGRAM misto LCD (HP1 B na LCD chce HDMI odpojene).
  * PARK3 (18.12.2026): ramena A1 (paka lvfix_hd7_on 1, pomer stran) a B (HD7 2 + HP1 B) odlozena — [M] FX1088 den 2: A1 / B nepremazane okraje bufferu HDMI
  * (blikani spodku / leve casti), LCD stoji po REC 50 / 59.94, HP1 B na HDMI = Err70 (ASSERT Rec_720p.c:481) ⇒ HD7 0 zustava; puvodni kroky (50):
- * git show fx1088:modules/lvtest/lvtest.c (t2p_v720h). Ted jen A0 (= co v1.0 vydava, nahled Canon): na radek (45, 50, 59.94, 48) rezim + stav HD7 (snimek H7)
- * + REC 14 b + PL720 pri volne AllocateMemory stlacene na 715 kB (MSQ1 = 1. prehrani po dlouhem behu) + uvolneni a ML menu. 59.94 bez PL720 (prehravac
- * na HDMI = Canon prohlizec, PS7 jen LCD). */
+ * git show fx1088:modules/lvtest/lvtest.c (t2p_v720h). Ted jen A0 (= co v1.0 vydava, nahled Canon): na radek (45, 50, 59.94, 48) rezim + stav HD7
+ * + REC 14 b + ML menu. Bez PL720: s HD7 0 je PLAY v 720p na HDMI Canon prohlizec (lvplay pl7_hdmi chce HD7 >= 1) — [M] FX1089 3/3 „720p player is LCD only“;
+ * prehrani pri stlacene AllocateMemory (MSQ1, FX1089) odlozeno s nim: git show fx1089:modules/lvtest/lvtest.c. */
 #define T2_H7S(NM, T) { "720p " NM " HDMI " T ": stav", { { A_HD7, HD7_ST }, { A_HP1S, 0 } } }
 #define T2_H70(NM, ID) \
     { "720p " NM " HDMI A0: rezim + LV 8 s", { { A_CMS, CMS(4, (ID) - 3) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, T2_H7S(NM, "A0"), \
     { "720p " NM " HDMI A0: REC 14 b 5 s + LV 8 s", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
-#define T2_H7M(NM) { "720p " NM " HDMI A0: AllocateMemory 715 kB + PL720 prehrani", { { A_MSQ, 715 }, { A_PL7, 1 }, { A_PLAYNEW, 0 }, { A_PL7, 2 } } }
-#define T2_H7U(NM) { "720p " NM " HDMI A0: uvolneni + ML menu + LV 8 s", { { A_MSQ, 0 }, { A_MENU, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }
+#define T2_H7U(NM) { "720p " NM " HDMI A0: ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 }, { A_HD7, HD7_ST } } }
 static const tstep_t t2p_v720h[] = {
     { "720p HDMI: brana Canon 1280x720 + HDMI 1080", { { A_V720, 0 }, { A_BLK, BLK_HDMI | 1 } } },
-    T2_H70("45", 3), T2_H7M("45"), T2_H7U("45"),
-    T2_H70("50", 5), T2_H7M("50"), T2_H7U("50"),
+    T2_H70("45", 3), T2_H7U("45"),
+    T2_H70("50", 5), T2_H7U("50"),
     T2_H70("59.94", 6), T2_H7U("59.94"),
-    T2_H70("48", 4), T2_H7M("48"), T2_H7U("48"),
+    T2_H70("48", 4), T2_H7U("48"),
     { "720p HDMI: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* 40p stres 8 b (FX691–FX693): cilena cast pro strazce ch4 K4 (lvfix) — jen 8 b, jedno rameno; cyklus =
  * 1x3 FIRE (obnova LV) → 3:2 40 → 2× REC + LV po REC → prehrani → 16:9 40 → 2× REC + LV po REC → prehrani; REC jen po OK kroku (A_IFOK). T2P25.TXT. */
@@ -3553,23 +3552,6 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
     s7_part_log();   /* FX835: SLW720 ABAB + verdikt (i pri preruseni) */
     /* FX800: citace + posl 11590 + MMIO i pri preruseni (FX799 X5 HYBRID: bez nich) */
 }
-/* MSQ1 (FX1089): simulace dlouheho behu — volna AllocateMemory stlacena na c kB (bloky 64 kB pres ML malloc) pred prehranim; uvolni c 0 a t0_free.
- * [M] FX1088 den 2: 1. prehrani v bootu az po ~1 h pri volnu 715 kB ⇒ index prehravace (208 kB, rezerva jadra 512 kB) se nevesel, 7/7 „not enough memory“.
- * ML malloc vybira alokator sam (halda malloc Canonu ~196 kB je pod minimem 256 kB ⇒ dnes AllocateMemory); blok, po kterem volno AllocateMemory
- * neklesne aspon o 60 kB (dostal ho jiny alokator), se hned vrati a stlaceni konci. */
-#define MSQ_N 40
-static void *msq_p[MSQ_N]; static int msq_n = 0;
-static void msq_free(void) { while (msq_n > 0) { msq_n--; free(msq_p[msq_n]); msq_p[msq_n] = 0; } }
-static void msq_set(int kb)
-{
-    msq_free(); const int f0 = GetFreeMemForAllocateMemory();
-    while (kb > 0 && msq_n < MSQ_N && GetFreeMemForAllocateMemory() - 65536 >= kb * 1024) {
-        const int fa = GetFreeMemForAllocateMemory();
-        void *p = malloc(65536 - 64); if (!p) break;
-        if (fa - GetFreeMemForAllocateMemory() < 61440) { free(p); break; }   /* ne z AllocateMemory */
-        msq_p[msq_n++] = p; }
-    t0_log("   MSQ1 AllocateMemory %d -> %d B (cil %d kB, bloku %d x 64 kB)\n", f0, GetFreeMemForAllocateMemory(), kb, msq_n);   /* 4 konverze = 4 argumenty */
-}
 /* MC1 (FX1089): zive alokace ML z tabulky memcheck jadra (memcheck_entries[256]: ptr, soubor, failed | radek << 16, uloha; hlavicka bloku: alokator | flags << 16,
  * delka; alokator 0 malloc, 1 AllocateMemory, 2 shoot, 3 SRM) — kdo drzi AllocateMemory mezi castmi ([M] FX1088 den 2: 2125 kB po startu → 1164 kB pred B5;
  * v kodu modulu trvala alokace takove velikosti neni). Adresy z magiclantern.elf jadra FX944_V10 (= autoexec karty); jine jadro (jina adresa __mem_malloc) ⇒ vynechano. Jen cteni RAM. */
@@ -3600,7 +3582,7 @@ static void mc_dump(const char *tag)
         t0_log("   MC1 %s %s:%d %s n %d %d B\n", tag, f && (f & ~0x40000000u) < 0x20000000u ? (const char *)f : "?", (int)(gl[b] & 0xFFFFu), (gl[b] >> 16) ? "AM" : "ml", (int)gn[b], (int)gb[b]);   /* 6 konverzi = 6 argumentu */
         gb[b] = 0; }
 }
-static void t0_free(void) { msq_free(); for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } if (bv_r) { free(bv_r); bv_r = 0; bv_tm = 0; } }   /* BARVA1: + zaznamy */   /* T2F S2: + snimek BMP */
+static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } if (bv_r) { free(bv_r); bv_r = 0; bv_tm = 0; } }   /* BARVA1: + zaznamy */   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)
 {
     if (st == ST_OFF || st == ST_DONE) return;
@@ -4179,7 +4161,6 @@ static void act_run(uint32_t now)
         if (lvfix_x5hf_on != L) step_bad |= F_MODE;
         act_next(now); return;
     }
-    if (a->a == A_MSQ) { msq_set((int)a->c); act_next(now); return; }   /* MSQ1 */
     if (a->a == A_PL7) {   /* PL720: c & 0xFF 1 = maska lvplay_pl720 VSE (readback) + snimek citacu + udaje noveho klipu (c >> 8 = ocekavana vyska 3x3 HFR, 720 = nativ Canon 720p,
                             * 0 = jen log) + GM1; 2 = vyhodnoceni sezeni (po navratu LV) + lista / rychlost / galerie / GM1 + maska zpet */
         if (!&lvplay_pl720 || !&lvfix_pl7[0] || !&lvplay_pl7[0]) { t0_log("   PL720 export chybi (%s %s %s)\n", &lvplay_pl720 ? "ano" : "NE", &lvfix_pl7[0] ? "ano" : "NE", &lvplay_pl7[0] ? "ano" : "NE"); step_bad |= F_MODE; act_next(now); return; }   /* 3 konverze = 3 argumenty */
@@ -4957,7 +4938,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   HFRC (FX848): HP1F a RS7 konstanty (citace lvfix_hp1f %s, crop_rs7 %s), diag lvfix_r59_on %d (%s) | cast 24 = overeni bez ABAB, diag zapne sama\n",
                      &lvfix_hp1f[0] ? "export" : "export NE", &crop_rs7[0] ? "export" : "export NE", &lvfix_r59_on ? lvfix_r59_on : -1, &lvfix_r59_on ? "export" : "export NE");   /* pravidlo 13: 4 konverze = 4 argumenty */
         if (sc == 2) t0_log("   HD7 lvfix: paka lvfix_hd7_on %d (%s) | cast 24 %s\n", &lvfix_hd7_on ? lvfix_hd7_on : -1, &lvfix_hd7_on ? "export" : "export NE",
-                     hd7_prog ? "HDMI program A0 (HD7 0: REC + PL720 pri AllocateMemory 715 kB; A1 / B PARK3)" : "LCD program");   /* pravidlo 13: 3 konverze = 3 argumenty */
+                     hd7_prog ? "HDMI program A0 (HD7 0: rezim, REC, ML menu; A1 / B PARK3)" : "LCD program");   /* pravidlo 13: 3 konverze = 3 argumenty */
         if (sc == 2) t0_log("   CERNA (FX822): cerna v MLV (RAWI) mimo 2047 +- 50 ve 14 b (skalovano na bpp klipu) = CHYBA spatna cerna v MLV (vsechny casti, krok s kontrolou klipu)\n");
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
