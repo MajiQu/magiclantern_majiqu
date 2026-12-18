@@ -7248,7 +7248,8 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
  * Histogram window (on HDMI on the canvas; Canon writes 0,0,1080,456 in ssdevInit at every init [M FX507]): EEKO finishes a frame only after the histogram's
  * CompleteReadOperation, so a window below a lower canvas (324 / 432 rows) stops the display path for good [M FX1091 HDG1: canvas 456 rows (H 32/32 only)
  * 4/4 live, 324 / 273 rows 9/12 stopped, all at 59.94: 5 LvJobs held in VramStage, DisplayState 0; same race as X5H FX510 -> FX512]. The tick (hd7_hist)
- * comes too late after an init => corrected synchronously in the develop job hook (hd7_hb_job, like x5hb_job): 0,0,1080,min(running, next) - 1.
+ * comes too late after an init => corrected synchronously in the develop job hook (hd7_hb_job, like x5hb_job): 0,0,1080,min(running, next) - 1
+ * [M FX1092 ABAB: hook 4/4 live at 59.94 / 50, tick alone 4/4 stopped].
  * Never saved / restored. Bands: the HDMI buffers rotate and Canon writes only the canvas, so everything outside the current canvas keeps an older image
  * (different in each buffer = flicker [M H2 FX485, user FX1091: left / top / bottom after every canvas change]) => once one of our canvases ran, the area
  * outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside REC).
@@ -7256,7 +7257,6 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
  * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
  * Lever lvfix_hd7_on (.data, not saved): 0 = Canon (default), 1 = aspect fix of Canon's develop, 2 = + HP1 B also on HDMI (with lvfix_hp1_on). */
 volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 0;
-volatile int __attribute__((used, section(".data"))) lvfix_hd7_hb = 1;   /* HB1 (18.12.2026, test lever): 0 = histogram window only from the tick (as before, A/B control) */
 volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
 volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
 static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */
@@ -7365,7 +7365,7 @@ static void __attribute__((noinline)) hd7_tick(uint32_t now)   /* ctl_task 20x/s
     } else if (b != hd7_b || vin != hd7_vin) hd7_geo(b, vin);   /* HP1 set latched / released on HDMI */
     if (!hd7_rb()) { lvfix_hd7[HD7_RB]++; hd7_dis = 1; hd7_off(); hd7_place(); return; }   /* foreign write to (2,0) */
     hd7_place();
-    hd7_hb_h = lvfix_hd7_hb ? hd7_hrows() : 0u;   /* armed before the re-init (crop_rec waits for the token): every init then gets our window in the job hook */
+    hd7_hb_h = hd7_hrows();   /* armed before the re-init (crop_rec waits for the token): every init then gets our window in the job hook */
     const int win = !hd7_live() || hd7_hist(1);
     lvfix_hd7_te2 = win ? lvfix_hd7_want : 0u;
     if (lvfix_hd7_te2) lvfix_hd7[HD7_TOK] = lvfix_hd7_te2;
