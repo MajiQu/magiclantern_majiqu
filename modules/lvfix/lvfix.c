@@ -7255,8 +7255,9 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
  * outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside REC).
  * Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC, never
  * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
- * Lever lvfix_hd7_on (.data, not saved): 0 = Canon (default), 1 = aspect fix of Canon's develop, 2 = + HP1 B also on HDMI (with lvfix_hp1_on). */
-volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 0;
+ * Lever lvfix_hd7_on (.data, not saved): 0 = Canon, 1 = aspect fix of Canon's develop (default since FX1094: HDMI LV live 8/8 and the 720p player 3/3
+ * with the histogram hook [M FX1092]; the 720p player on HDMI needs it), 2 = + HP1 B also on HDMI (with lvfix_hp1_on). */
+volatile int __attribute__((used, section(".data"))) lvfix_hd7_on = 1;
 volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
 volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
 static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */

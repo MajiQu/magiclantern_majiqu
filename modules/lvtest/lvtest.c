@@ -1768,6 +1768,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_hp1[48], lvfix_hp1_want, lv
  * platno 1280 x 324, 2 + HP1 B i na HDMI = platno 1280 x C·9/20); citace lvfix_hd7[HD7_N] (indexy HD7_* v lvfix_api.h); cil / pripraveno pro handshake crop_rec */
 extern volatile int __attribute__((weak)) lvfix_hd7_on;
 extern volatile uint32_t __attribute__((weak)) lvfix_hd7[HD7_N], lvfix_hd7_want, lvfix_hd7_te2;
+static int hd7_def = -1;   /* FX1094: hodnota paky pred 1. zmenou v casti (vychozi lvfix 1 od FX1094) */
 static int hd7_used = 0, hd7_prog = 0; static uint32_t hd7_e0 = 0, hd7_k0 = 0, hd7_f0 = 0;   /* hd7_prog = cast 24 bezi HDMI program (HDMI pri startu) */
 static const char *hd7_gnm(uint32_t g) { return g == 0x01C70870u ? "nativ" : (g & 0xFFFFu) == 0x0A00u ? "HD7" : "jina"; }
 static int hd7_geo1 = 0;   /* GEO1: stav nasel platno Canonu v HFR na HDMI ⇒ CHYBA kroku (F2_GEO v akci A_HD7) */
@@ -4149,7 +4150,7 @@ static void act_run(uint32_t now)
                             * — pred restartem cekat na te2 (2,0) (lvfix_hd7_want == lvfix_hd7_te2; >= 150 ms, strop 1,5 s); c HD7_ST = jen stav */
         if (a->c == HD7_ST) { hd7_stav(); hd7_snap(); if (hd7_geo1) { step_bad2 |= F2_GEO; hd7_geo1 = 0; } act_next(now); return; }
         static uint32_t t1 = 0; static int g0 = -1;
-        if (!t1) { g0 = &lvfix_hd7_on ? lvfix_hd7_on : -1; if (&lvfix_hd7_on) { lvfix_hd7_on = (int)a->c; hd7_used = 1; } t1 = now | 1u; return; }
+        if (!t1) { g0 = &lvfix_hd7_on ? lvfix_hd7_on : -1; if (&lvfix_hd7_on) { if (!hd7_used) hd7_def = lvfix_hd7_on; lvfix_hd7_on = (int)a->c; hd7_used = 1; } t1 = now | 1u; return; }
         const int rdy = &lvfix_hd7_want && &lvfix_hd7_te2 && lvfix_hd7_want == lvfix_hd7_te2;
         const int32_t dt = (int32_t)(now - t1);
         if (!(rdy && dt >= 150) && dt < 1500) return;
@@ -4703,13 +4704,14 @@ static void hfrc_restore(void)   /* HFRC: konec / preruseni casti ⇒ diag R59 n
     if (&lvfix_r59_on) lvfix_r59_on = 0;
     t0_log("   HFRC diag zpet: lvfix_r59_on %d\n", &lvfix_r59_on ? lvfix_r59_on : -1);
 }
-static void hd7_restore(void)   /* HD7: konec / preruseni casti => paka lvfix_hd7_on na vychozi 0 (geometrie plati do dalsiho initu LV; T2_BACK restartuje) */
+static void hd7_restore(void)   /* HD7: konec / preruseni casti => paka lvfix_hd7_on zpet na hodnotu pred casti (geometrie plati do dalsiho initu LV; T2_BACK restartuje) */
 {
     if (!hd7_used) return;
     hd7_used = 0;
     const int g0 = &lvfix_hd7_on ? lvfix_hd7_on : -1;
-    if (&lvfix_hd7_on) lvfix_hd7_on = 0;
-    t0_log("   HD7 paka zpet: lvfix_hd7_on %d -> %d (vychozi 0)\n", g0, &lvfix_hd7_on ? lvfix_hd7_on : -1);
+    if (&lvfix_hd7_on && hd7_def >= 0) lvfix_hd7_on = hd7_def;
+    t0_log("   HD7 paka zpet: lvfix_hd7_on %d -> %d (pred casti %d)\n", g0, &lvfix_hd7_on ? lvfix_hd7_on : -1, hd7_def);
+    hd7_def = -1;
 }
 
 static void zbs_restore(void)   /* konec / preruseni: paky na vychozi produktu; preruseno v pauze obnovy ⇒ LV zpet (ne po vypinaci) */
