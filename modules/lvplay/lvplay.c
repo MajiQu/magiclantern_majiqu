@@ -877,6 +877,14 @@ static int xs_bad(void)
     if ((uint32_t)bmp_vram_real() != xs_real) return 1;   /* after a flip the other buffer, without our text, is shown => redraw everything */
     static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
+    if (PH_HD()) {   /* HDMI: the band CENTRES too, in BMP coordinates (no ph_*), as lvfix bs_band_bad / crop_rec cm_ov_task. The mapped points above reach
+                      * only the band corners; a clear of the image area (x -45..765) left the top / bottom band centre transparent for the whole cover
+                      * (Opening player / Loading live view in 1080p: 254 / 265 and 309 / 356 samples, damage 0 [M FX1093 band probe, user 18.12.]) */
+        static const short bp[8][2] = { { BMP_W_MINUS + 4, BMP_H_MINUS + 4 }, { 360, BMP_H_MINUS + 4 }, { BMP_W_PLUS - 5, BMP_H_MINUS + 4 },
+                                        { BMP_W_MINUS + 4, BMP_H_PLUS - 5 }, { 360, BMP_H_PLUS - 5 }, { BMP_W_PLUS - 5, BMP_H_PLUS - 5 },
+                                        { BMP_W_MINUS + 4, 240 }, { BMP_W_PLUS - 5, 240 } };
+        for (int k = 0; k < 8; k++) if ((bmp_getpixel)(bp[k][0], bp[k][1]) != COLOR_BLACK) return 1;
+    }
     return 0;
 }
 static void del_menu_line(int fnt, int y)   /* "Press [MENU] to stop deleting" - the button is drawn like SET in the fatal error message (debug.c fatal_set_line) */
