@@ -2873,22 +2873,22 @@ int lvfix_k4_player(void)
     k4_stop(3);
     return lvfix_k4[0] == n0 ? 4 : (MEM(0xC0F04400u) & 1u) ? 3 : 2;
 }
-/* RH (FX1104, raw hold): the player switches RAW video off only after ch4 has gone idle with no new arming.
+/* RH (FX1104, always on since FX1105, raw hold): the player switches RAW video off only after ch4 has gone idle with no new arming.
  * Cause [ROM + archive, research_2026_12_19_K4P_PACK32]: RAW off (mlv_lite raw_video_disable in ShootTask) is asynchronous to the ML slurp
  * (es_gate, ML vsync) and to our LV armings (a3_arm, es2l_stop_arm); a ch4 armed around RAW off gets no data (RAW type C0F37014 is written
  * only by raw_lv_vsync) and stays RUNNING (12 of 1 572 sessions) => K4P => the 1st decode of the session stands (2/2).
  * Hold = outside REC no new ch4 arming while RAW is still on (the RAW type is still written, the running transfer completes), then RAW off.
  * No slr_hook under the hold: its K4 (c) without a following transfer is exactly the state that stalls the decoder.
- * Runtime lever lvfix_rh_on (0 = nothing, lvplay still samples ch4 at RAW off). Released by lvfix_rh_hold(0) before RAW on; a hold
- * forgotten with RAW on is released by es_gate 2 s after it was set (counter [5]). Nothing during REC or after the power switch. */
-volatile int __attribute__((used, section(".data"))) lvfix_rh_on = 0;
+ * [M FX1104 ABAB part 24]: ch4 running at the moment of RAW off without RH 9/10 sessions, with RH 0/8; hold 11-27 ms, not idle 0, guard 0.
+ * Released by lvfix_rh_hold(0) before RAW on; a hold forgotten with RAW on is released by es_gate 2 s after it was set (counter [5]).
+ * Nothing during REC or after the power switch. */
 volatile uint32_t lvfix_rh[6] = { 0 };   /* [0] holds, [1] ML slurps skipped, [2] our LV armings skipped (a3 / es2l), [3] ms to idle (last), [4] not idle within 200 ms, [5] released by the 2 s guard */
 static volatile uint32_t rh_on = 0, rh_t = 0, rh_vs = 0;
 static inline int rh_hold(void) { return rh_on && !RECORDING; }
-int lvfix_rh_hold(int on)   /* lvplay pl_raw: 1 before RAW off => ms until ch4 idle (-1 = lever 0 / REC / power switch / not idle within 200 ms); 0 before RAW on */
+int lvfix_rh_hold(int on)   /* lvplay pl_raw: 1 before RAW off => ms until ch4 idle (-1 = REC / power switch / not idle within 200 ms); 0 before RAW on */
 {
     if (!on) { rh_on = 0; return 0; }
-    if (!lvfix_rh_on || fx_pwr_ev || RECORDING) return -1;
+    if (fx_pwr_ev || RECORDING) return -1;
     rh_vs = 0; rh_t = (uint32_t)get_ms_clock(); rh_on = 1; lvfix_rh[0]++;
     for (;;) {
         const uint32_t d = (uint32_t)get_ms_clock() - rh_t;

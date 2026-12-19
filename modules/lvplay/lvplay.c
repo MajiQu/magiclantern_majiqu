@@ -678,15 +678,17 @@ static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in L
  * (the test arms LVPLAY_PL7_ALL and restores the value). */
 volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86); FX881: + 48p ([M] plays 5/5 FX873-FX877, decode 9.6-10.7/s) */
 volatile uint32_t lvplay_pl7[4];
-/* PH1 (FX1104): in a 720p HFR player session (lg_720, incl. PS7 and HDMI) stop Canon's AEWB + lvface the Canon way (mlv_lite mlvl_lv_quiet = the
- * More hacks post of REC). Why: the hitches of 720p HFR playback are bursts of 100 % CPU of Canon's LV tasks, AeWb ~29 % of them [M FX1102];
- * the LV restart at the end of the session restores both (pl7_restart 116/116). Runtime lever, 0 = off (lvtest part 24 alternates it).
- * Counters: [0] seen (PL720 stream with the lever), [1] AEWB posted, [2] LVFACE posted, [3] guard, [4] post error, [5] AEWB before (last),
+/* PH1 (FX1104, always on since FX1105): in a 720p player session (lg_720, incl. PS7 and HDMI) stop Canon's AEWB + lvface the Canon way
+ * (mlv_lite mlvl_lv_quiet = the More hacks post of REC). Why: the hitches of 720p HFR playback are bursts of 100 % CPU of Canon's LV tasks,
+ * AeWb ~29 % of them [M FX1102]; the LV restart at the end of the session restores both (pl7_restart 116/116, FX1104 9/9).
+ * [M FX1104 ABAB part 24, 9 + 9 sessions]: decode max >= 50 ms PH1 0/9 vs 9/9, decode max 27-36 vs 55-79 ms, slow motion switch freeze
+ * <= 99 vs 103-341 ms, slow motion shows every frame (46-53 vs 24-30 frames in 2 s), AEWB back after every session.
+ * A stopped AEWB does not recompute the WB => a clip with another Kelvin ends the session and starts it again (pl_load, loop guard pl_kv_rlc).
+ * Counters: [0] seen (PL720 stream), [1] AEWB posted, [2] LVFACE posted, [3] guard, [4] post error, [5] AEWB before (last),
  * [6] AEWB after (last, 9 expected), [7] AEWB after the session (last, != 9 expected), [8] stuck (9 after the session),
- * [9] clip with another Kelvin while PH1 is active (FX1104 only counts it: WB of a stopped AEWB is not recomputed). */
-volatile int __attribute__((used, section(".data"))) lvplay_ph1_on = 0;
+ * [9] session restarted for a clip with another Kelvin. */
 volatile uint32_t lvplay_ph1[10];
-static int ph1_act = 0; static uint32_t ph1_k = 0;
+static int ph1_act = 0, pl_kv_rlc = -1; static uint32_t ph1_k = 0;
 extern int mlvl_lv_quiet(uint32_t *st) __attribute__((weak));
 extern int mlvl_aewb_state(void) __attribute__((weak));
 static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
@@ -1132,7 +1134,10 @@ static int pl_load(int c)
     ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_cur_clip = c; pl_menu_sel = c;
     uint32_t t0 = (uint32_t)get_ms_clock();
     if (!pl_head(m)) { PL_MSG("%s: cannot read header", pl_base(m->path)); pl_loading = 0; return 0; }
-    if (ph1_act && pl_streaming && pl_kelvin() != ph1_k) { lvplay_ph1[9]++; SP(131, (int)pl_kelvin(), (int)ph1_k); }   /* PH1: Kelvin of the new clip with AEWB stopped (counted only) */
+    if (ph1_act && pl_streaming && pl_kelvin() != ph1_k) {   /* PH1: AEWB stopped => another Kelvin would keep the WB of the 1st clip => end the session, start it again
+                                                                * with this clip (LV restart = AEWB back, start = WB of the clip + PH1); generic text */
+        SP(131, (int)pl_kelvin(), (int)ph1_k, pl_kv_rlc != c ? "RESTART session" : "IDLE (loop guard)");
+        if (pl_kv_rlc != c) { pl_kv_rlc = c; lvplay_ph1[9]++; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; } }
     if (pl_streaming && pl_p5_ok()) {   /* 1x1 clip of another preset / 1x1 clip in 1x3 / 3x3 / 1x3 or 3x3 clip in a 1x1 session => end the session, switch, start again */
         const int t = pl_tgt_of(m), nt = pl_tgt_now((uint32_t)shamem_read(0xC0F06804u));
         if (t && t != nt && ((t & 0xFF) == 4 || lg->kind == LVM_X5) && pl_xm_can(t) && !pl_p5_again(t)) {
@@ -2220,11 +2225,11 @@ static volatile uint32_t pr_dh[4];   /* DEK1 (FX1104): decode times of the sessi
 static void ph1_start(void)   /* PH1: after a successful stream_begin of a PL720 session (the error paths before it need no restore) */
 {
     ph1_act = 0;
-    if (lg != &lg_720 || !lvplay_ph1_on || pl_shut || pl_pwr_ev || !mlvl_lv_quiet) return;
+    if (lg != &lg_720 || pl_shut || pl_pwr_ev || !mlvl_lv_quiet) return;
     lvplay_ph1[0]++;
     uint32_t st[4]; const int r = mlvl_lv_quiet(st);
     if (r == -1) lvplay_ph1[3]++; else if (r < 0) lvplay_ph1[4]++;
-    else { lvplay_ph1[1]++; if (r & 2) lvplay_ph1[2]++; ph1_act = 1; ph1_k = pl_kelvin(); }
+    else { lvplay_ph1[1]++; if (r & 2) lvplay_ph1[2]++; ph1_act = 1; ph1_k = pl_kelvin(); pl_kv_rlc = -1; }   /* session runs with the WB of this clip */
     lvplay_ph1[5] = st[1]; lvplay_ph1[6] = st[2];
     SP(129, r, (int)st[0], (int)st[1], (int)st[2], (int)st[3]);
 }
@@ -2644,7 +2649,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
            (int)pl_skip, (int)pl_late, (int)pr_loops, (int)ser_shown_n, (int)ser_show_new);
         SP(85, (int)(pr_tsum / n), (int)pr_tmax, (int)(pr_dsum / n / 1000u), (int)pl_sbsz, (int)vs_okb, (int)vs_okmax, (int)vs_badb, (int)vs_bads,
            (int)vs_c[0], (int)vs_c[1], (int)vs_c[2], (int)vs_c[3], (int)vs_lsz);
-        SP(132, (int)pr_dh[0], (int)pr_dh[1], (int)pr_dh[2], (int)pr_dh[3], (int)pr_dmax, lvplay_ph1_on, ph1_act);
+        SP(132, (int)pr_dh[0], (int)pr_dh[1], (int)pr_dh[2], (int)pr_dh[3], (int)pr_dmax, ph1_act);
         pb2_dump("session end");
         for (int q = 0; q < 2; q++) {
             SP(87,

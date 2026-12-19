@@ -1738,41 +1738,36 @@ static int pl7_h_vin(void)   /* HDMI (FX1093): H = S + 7 podle BEZICI sady (VIN 
     const uint32_t v = ((uint32_t)shamem_read(0xC0F11590u) >> 16) + 1u;
     return v == 1080u ? 999 : v == 960u ? 903 : v == 720u ? 663 : -1;
 }
-/* PH1 + RH (FX1104): ABAB dvou pak v sezenich PL720 (A_PL7 1 zbroji, A_PL7 2 vyhodnoti, pl7_restore vzdy obe 0). Sezeni i od zapnuti:
- * PH1 (lvplay: AEWB + lvface stop v sezeni 720p) = ABBA ((i ^ (i >> 1)) & 1) == 0; RH (lvfix: zadrz ch4 pred RAW off) = (i >> 1) & 1
- * ⇒ ortogonalne, kazda 4 sezeni vsechny 4 kombinace. Predikce v README FX1104. */
-extern volatile int __attribute__((weak)) lvplay_ph1_on, lvfix_rh_on;
+/* PH1 + RH (konstanty od FX1105; ABAB FX1104 v README): kontrola za kazde sezeni PL720 (A_PL7 1 snimek citacu, A_PL7 2 delty).
+ * PH1 (lvplay: AEWB + lvface stop v sezeni 720p): seen >= 1, sub = seen, stuck 0, AEWB po sezeni != 9; RH (lvfix: zadrz ch4 pred RAW off): uvolneno strazi 0
+ * (zadrz zapomenuta s RAW on = chyba). Nedobehl (ch4 neni idle do 200 ms ⇒ prehravac jede jako pred RH) a jiny Kelvin (restart sezeni) jen INFO. */
 extern volatile uint32_t __attribute__((weak)) lvplay_ph1[10], lvfix_rh[6];
 extern int __attribute__((weak)) mlvl_aewb_state(void);
-static uint32_t ph1_si = 0, ph1_c0[10], rh_c0[6]; static int ph1_arm = -1, rh_arm = -1;
+static uint32_t ph1_c0[10], rh_c0[6]; static int ph1_snap = 0;
 static void ph1_rh_arm(void)
 {
-    const uint32_t i = ph1_si++;
-    ph1_arm = ((i ^ (i >> 1)) & 1u) == 0u; rh_arm = (int)((i >> 1) & 1u);
-    if (&lvplay_ph1_on) lvplay_ph1_on = ph1_arm;
-    if (&lvfix_rh_on) lvfix_rh_on = rh_arm;
     for (int k = 0; k < 10; k++) ph1_c0[k] = &lvplay_ph1[0] ? lvplay_ph1[k] : 0u;
     for (int k = 0; k < 6; k++) rh_c0[k] = &lvfix_rh[0] ? lvfix_rh[k] : 0u;
-    t0_log("   PH1 / RH sezeni %d: PH1 %s, RH %s | AEWB ted %d | export %d %d\n", (int)i, ph1_arm ? "A (zap)" : "B (vyp)", rh_arm ? "A (zap)" : "B (vyp)",
-           mlvl_aewb_state ? mlvl_aewb_state() : -2, &lvplay_ph1_on ? 1 : 0, &lvfix_rh_on ? 1 : 0);   /* 6 konverzi = 6 argumentu */
+    ph1_snap = 1;
 }
-static void ph1_rh_eval(void)   /* A_PL7 2 (LV po sezeni zpet): delty citacu za sezeni + AEWB ted (INFO; verdikt ABAB z logu) */
+static int ph1_rh_eval(void)   /* A_PL7 2 (LV po sezeni zpet): delty citacu za sezeni + AEWB ted; vraci 1 = CHYBA */
 {
-    if (ph1_arm < 0) return;
+    if (!ph1_snap) return 0;
+    ph1_snap = 0;
     uint32_t p[10], r[6];
     for (int k = 0; k < 10; k++) p[k] = (&lvplay_ph1[0] ? lvplay_ph1[k] : 0u) - ph1_c0[k];
     for (int k = 0; k < 6; k++) r[k] = (&lvfix_rh[0] ? lvfix_rh[k] : 0u) - rh_c0[k];
-    t0_log("   PH1 vysledek (%s): seen %d sub %d face %d straz %d err %d | AEWB pred %d po %d po sezeni %d, stuck %d, jiny Kelvin %d | AEWB ted %d\n",
-           ph1_arm ? "A" : "B", (int)p[0], (int)p[1], (int)p[2], (int)p[3], (int)p[4], &lvplay_ph1[0] ? (int)lvplay_ph1[5] : -2, &lvplay_ph1[0] ? (int)lvplay_ph1[6] : -2,
-           &lvplay_ph1[0] ? (int)lvplay_ph1[7] : -2, (int)p[8], (int)p[9], mlvl_aewb_state ? mlvl_aewb_state() : -2);   /* 12 konverzi = 12 argumentu */
-    t0_log("   RH vysledek (%s): zadrzi %d, ML slurpu preskoceno %d, nasich armovani preskoceno %d, ms do idle %d (posl.), nedobehl %d, uvolneno strazi %d\n",
-           rh_arm ? "A" : "B", (int)r[0], (int)r[1], (int)r[2], &lvfix_rh[0] ? (int)lvfix_rh[3] : -2, (int)r[4], (int)r[5]);   /* 7 konverzi = 7 argumentu */
+    const int aw = mlvl_aewb_state ? mlvl_aewb_state() : -2, ok_p = p[0] >= 1u && p[1] == p[0] && !p[8] && aw != 9, ok_r = !r[5];   /* sezeni PL720 = vzdy lg_720 ⇒ PH1 musi probehnout */
+    t0_log("   PL720 PH1 (AEWB + lvface stop): seen %d sub %d face %d straz %d err %d | AEWB pred %d po %d po sezeni %d, stuck %d, restart pro Kelvin %d | AEWB ted %d ⇒ %s\n",
+           (int)p[0], (int)p[1], (int)p[2], (int)p[3], (int)p[4], &lvplay_ph1[0] ? (int)lvplay_ph1[5] : -2, &lvplay_ph1[0] ? (int)lvplay_ph1[6] : -2,
+           &lvplay_ph1[0] ? (int)lvplay_ph1[7] : -2, (int)p[8], (int)p[9], aw, ok_p ? "OK" : "CHYBA");   /* 12 konverzi = 12 argumentu */
+    t0_log("   PL720 RH (zadrz ch4 pred RAW off): zadrzi %d, ML slurpu preskoceno %d, nasich armovani preskoceno %d, ms do idle %d (posl.), nedobehl %d (INFO), uvolneno strazi %d ⇒ %s\n",
+           (int)r[0], (int)r[1], (int)r[2], &lvfix_rh[0] ? (int)lvfix_rh[3] : -2, (int)r[4], (int)r[5], ok_r ? "OK" : "CHYBA");   /* 7 konverzi = 7 argumentu */
+    return !(ok_p && ok_r);
 }
 static void pl7_restore(void)   /* konec / preruseni casti ⇒ maska lvplay na hodnotu pred krokem */
 {
-    if (&lvplay_ph1_on) lvplay_ph1_on = 0;   /* PH1 / RH: vzdy zpet na 0 (vychozi produktu FX1104) */
-    if (&lvfix_rh_on) lvfix_rh_on = 0;
-    ph1_arm = rh_arm = -1;
+    ph1_snap = 0;
     if (!pl7_used) return;
     pl7_used = 0; pls_ph = -1; gm_arm(0);
     const int g0 = &lvplay_pl720 ? lvplay_pl720 : -1;
@@ -4216,7 +4211,7 @@ static void act_run(uint32_t now)
             for (int k = 0; k < 4; k++) pl7_p0[k] = lvplay_pl7[k];
             pls_ph = -1; pl7_bar_ok = 0; pl7_bar[0] = 0; pl7_txt_bad = 0; pl7_fps1k = 0; pl7_hx = (int)(a->c >> 8);
             tk2w_act(1, "PL720 TK2 sezeni");   /* FX874: CPU po ulohach za cele sezeni (59.94 hladovi) */
-            ph1_rh_arm();   /* FX1104: PH1 / RH rameno tohoto sezeni */
+            ph1_rh_arm();   /* PH1 / RH: citace pred sezenim */
             if (&lvplay_ps7[0]) for (int k = 0; k < 10; k++) ps7_0[k] = lvplay_ps7[k];   /* PS7: citace za sezeni */
             ps7_r6a = (uint32_t)shamem_read(0xC0F06804u);
             t0_log("   PL720 maska %x -> %x (vse) | video %d 6804 %x ds %d\n", (unsigned)g0, (unsigned)lvplay_pl720, video_mode_resolution, (unsigned)shamem_read(0xC0F06804u), lv_dispsize);   /* 5 konverzi = 5 argumentu */
@@ -4254,7 +4249,7 @@ static void act_run(uint32_t now)
                    (int)r[0], (int)r[1], (int)r[2], (int)(r[3] >> 4), (int)(r[3] & 15u), (int)r[6], (int)pls_tgap); }   /* 7 konverzi = 7 argumentu */
         if (pl7_eval2()) step_bad |= F_MODE;   /* FX871: lista prehravace, rychlost / zpomaleni, galerie v 720p */
         gm_log();   /* GM1 (INFO, recon) */
-        ph1_rh_eval();   /* FX1104 */
+        if (ph1_rh_eval()) step_bad |= F_MODE;   /* PH1 / RH (konstanty FX1105) */
         pl7_restore();
         act_next(now); return;
     }
