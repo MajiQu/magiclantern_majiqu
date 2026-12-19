@@ -64,6 +64,9 @@ KNOWN LIMITATIONS
    to the size of an uncompressed one and no longer fits its buffer; after 3 such frames recording stops with
    "Frames too large: lower Bit depth or ISO".
  - In-camera player: 5.8K clips at very high ISO (frames over about 23 MB) do not open; copy them to a computer.
+ - In-camera player, 3x3 720p high frame rate clips: playback can hitch briefly and switching slow motion can take up to
+   about half a second.
+ - In-camera player: rarely the playback does not start ("playback failed - try again"); press PLAY again.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
  - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes
    while Canon switches to movie mode, then the "Loading live view" cover follows;
