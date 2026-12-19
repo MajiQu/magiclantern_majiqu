@@ -2805,9 +2805,11 @@ static volatile int pblk_on = 0;
 /* Centre preview of a 1x1 x5 preset at 8 bit during REC: one more lift step. Measured with the Flat x5 table (FX1084, ISO 8000, 2 rounds each),
  * colour shift dU by lift 0 / +1 / +2: colour picture 3.3K -15 / -4.5 / +11.5, 3.5K -17.5 / -3.5 / +11.5; grey gradient 3.3K -2 / +2 / +4,
  * 3.5K -1 / +4 / +6 => +1 keeps |dU| <= 5 on both (FX1082, 2 more pictures: +1 gave -6..+1); the brightness returns to the level before REC.
- * Set by cm_sync (33K Preview Centre, 3.5K Preview Centre; not X0). */
+ * Set by cm_sync (33K Preview Centre, CENTER_Z Preview Centre: 3.5K and since FX1107 X0 = 4K 2.71 / UHD 2.50 / 3K 1.60 -- UHD 2.50 Centre 8 bit
+ * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [M T2 All step 193, FX1061 / FX1075 / FX1106]). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
+volatile int crop_pblk_dx = 0;   /* FX1107 test lever (RAM, set only by lvtest part 46, 0 after boot = production): added to the lift during REC in the x5 presets (index 3 / 5) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 static void FAST crop_pblk(void)
 {
@@ -2815,7 +2817,7 @@ static void FAST crop_pblk(void)
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) : 0;
+    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) + ((crop_preset_index == 3 || crop_preset_index == 5) ? crop_pblk_dx : 0) : 0;
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
@@ -4042,7 +4044,7 @@ static void cm_sync(void)
     zi_apply();
     crop_p25_req = cm_play_ovr ? 0 : p25_code(cm_mode, cm_p11e());   /* applied only with LV start / zoom (crop_p25); player / T2 always 23.976 */
     crop_cm_norec = CM_11 ? 1 : 0;   /* also the 1x1 override */
-    crop_pblk_x5c = (CM_11 && ((CM_P11.cp == 3 && CM_P11.x5w == 1635 && cm_fr == 4) || (CM_P11.cp == 5 && !CM_P11.czw && CM_P11.x5w == 1795 && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: measured Centre previews only (33K x5w 1635: 2K has its own Preview cm_2kp); CM_11 includes the 1x1 override (lvtest / player: no REC there) */
+    crop_pblk_x5c = (CM_11 && ((CM_P11.cp == 3 && CM_P11.x5w == 1635 && cm_fr == 4) || (CM_P11.cp == 5 && cm_czf(CM_P11.x5w) && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: Centre previews of the x5 presets (33K x5w 1635: 2K has its own Preview cm_2kp; CENTER_Z cm_czf: 3.5K + X0); CM_11 includes the 1x1 override (lvtest / player: no REC there) */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* bitdepth_cfg 0 14 bit, 1 8, 2 9, 3 10, 4 12 */
         crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }   /* also the 3x3 override as config */
     {   int pw = CM_P11.x5w;   /* preset preview set (CM_P11.x5w) */
