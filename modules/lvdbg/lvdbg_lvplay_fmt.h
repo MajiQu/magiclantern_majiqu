@@ -1,6 +1,6 @@
 /* GENEROVANO d5_lvplay_gen.py (FW1 24.11.2026) z lvplay.c — formaty radku souhrnu PnnSUM (SP) a PLWAIT (PW) DOSLOVA.
  * Index = id ve volani SP(id, …) / PW(id, …) v lvplay.c (poradi vyskytu). Zmena radku = zmenit format tady a argumenty v lvplay.c. */
-#define PLD_N 129
+#define PLD_N 133
 static const char *const pld_fmt[PLD_N] = {
     /*   0 ser_mlv_scan */ "C: A:/DCIM nelze cist\n",
     /*   1 ser_wb_restore */ "WB fotaku obnoveno: mode %d kelvin %d (chteno %d / %d)\n",
@@ -108,7 +108,7 @@ static const char *const pld_fmt[PLD_N] = {
     /* 103 pl_session */ "WB fotaku = puvodni (mode %d kelvin %d) ⇒ obnova vynechana (FX291)\n",
     /* 104 pl_session */ "ulohy stale bezi ⇒ pamet nevracim\n",
     /* 105 pl_raw */ "RAW video := 1 (navrat %d, bez cekani) | PH3 vyjimka RAW zrusena, REC/LV pohlceno %d\n",
-    /* 106 pl_raw */ "RAW video := 0 (navrat %d) ch4 %s po %d ms | K4P zaseknuty ch4: sekvence %d x, posledni %d (2 stal, 3 bezi, 4 limit 2 s, -1 nebylo)\n",
+    /* 106 pl_raw */ "RAW video := 0 (navrat %d) ch4 %s po %d ms | K4P zaseknuty ch4: sekvence %d x, posledni %d (2 stal, 3 bezi, 4 limit 2 s, -1 nebylo) | RH zadrz %d ms (-1 paka 0 / nedobehl, -2 bez lvfix), ch4 pri RAW off %d\n",
     /* 107 pl_task */ "PL34 prehravac MLV (lvplay %s, lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 SD OC eff %d | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d x5h %d p5 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d | konec bez P/R %d x\n",
     /* 108 pl_task */ "PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n",
     /* 109 pl_task */ "FX291 RAW: predano %d, menu %d, ch4 %d/%d ⇒ %s\n",
@@ -131,6 +131,10 @@ static const char *const pld_fmt[PLD_N] = {
     /* 126 pl_tasks_dump */ "\nULOHY celkem %d, z toho ML %d\n",
     /* 127 pl_stall_check */ "PL STALL %d ms (t=%d): dek %d klip %d k %d/%d want %d need1 %d hold %d gen %d sw %d clk %d shown %d rt %d | ctecky idle %d/%d dead %d/%d pos %d/%d pgen %d/%d mode %d/%d B %s | buf st %d/%d/%d k %d/%d/%d g %d/%d/%d | dec_busy %d run %d rdrun %d\n",
     /* 128 pl_keypress */ "GALERIE vyber %s\n",
+    /* 129 ph1_start */ "PH1 AEWB + lvface stop (Canon cesta): navrat %d (bit0 AEWB, bit1 LVFACE, -1 straz, -2 chyba postu) | Gmt %d, AEWB %d -> %d, LVFACE po %d\n",
+    /* 130 ph1_end */ "PH1 po sezeni: AEWB stav %d => %s\n",
+    /* 131 pl_load */ "PH1 klip s jinym Kelvinem %d (sezeni %d) - WB se pri zastavenem AEWB neprepocita (FX1104 jen pocita)\n",
+    /* 132 pl_session */ "DEK1 doba dekodu: < 30 ms %d, 30-50 %d, 50-80 %d, >= 80 %d | max %d us | PH1 paka %d, aktivni %d\n",
 };
 #define PWD_N 13
 static const struct { int sz; const char *fmt; } pwd_fmt[PWD_N] = {   /* sz = buffer t[] v lvplay (stejne oriznuti) */

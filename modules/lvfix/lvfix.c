@@ -2873,6 +2873,30 @@ int lvfix_k4_player(void)
     k4_stop(3);
     return lvfix_k4[0] == n0 ? 4 : (MEM(0xC0F04400u) & 1u) ? 3 : 2;
 }
+/* RH (FX1104, raw hold): the player switches RAW video off only after ch4 has gone idle with no new arming.
+ * Cause [ROM + archive, research_2026_12_19_K4P_PACK32]: RAW off (mlv_lite raw_video_disable in ShootTask) is asynchronous to the ML slurp
+ * (es_gate, ML vsync) and to our LV armings (a3_arm, es2l_stop_arm); a ch4 armed around RAW off gets no data (RAW type C0F37014 is written
+ * only by raw_lv_vsync) and stays RUNNING (12 of 1 572 sessions) => K4P => the 1st decode of the session stands (2/2).
+ * Hold = outside REC no new ch4 arming while RAW is still on (the RAW type is still written, the running transfer completes), then RAW off.
+ * No slr_hook under the hold: its K4 (c) without a following transfer is exactly the state that stalls the decoder.
+ * Runtime lever lvfix_rh_on (0 = nothing, lvplay still samples ch4 at RAW off). Released by lvfix_rh_hold(0) before RAW on; a hold
+ * forgotten with RAW on is released by es_gate 2 s after it was set (counter [5]). Nothing during REC or after the power switch. */
+volatile int __attribute__((used, section(".data"))) lvfix_rh_on = 0;
+volatile uint32_t lvfix_rh[6] = { 0 };   /* [0] holds, [1] ML slurps skipped, [2] our LV armings skipped (a3 / es2l), [3] ms to idle (last), [4] not idle within 200 ms, [5] released by the 2 s guard */
+static volatile uint32_t rh_on = 0, rh_t = 0, rh_vs = 0;
+static inline int rh_hold(void) { return rh_on && !RECORDING; }
+int lvfix_rh_hold(int on)   /* lvplay pl_raw: 1 before RAW off => ms until ch4 idle (-1 = lever 0 / REC / power switch / not idle within 200 ms); 0 before RAW on */
+{
+    if (!on) { rh_on = 0; return 0; }
+    if (!lvfix_rh_on || fx_pwr_ev || RECORDING) return -1;
+    rh_vs = 0; rh_t = (uint32_t)get_ms_clock(); rh_on = 1; lvfix_rh[0]++;
+    for (;;) {
+        const uint32_t d = (uint32_t)get_ms_clock() - rh_t;
+        if (rh_vs && !(MEM(0xC0F04400u) & 1u)) { lvfix_rh[3] = d; return (int)d; }   /* a vsync has passed under the hold (no arming in flight) and ch4 is idle */
+        if (d >= 200u || fx_pwr_ev) { rh_on = 0; lvfix_rh[4]++; return -1; }   /* not idle: release, the player continues as before RH (K4P) */
+        msleep(5);
+    }
+}
 static uint32_t k4_seq(uint32_t *dt)   /* K4 sequence on a running ch4 (EDMAC is not a locked block); 1 = stopped within 200 us */
 {
     const int o = cli(); EngDrvOut(0xC0F04404u, 0u); EngDrvOut(0xC0F04434u, 0u); EngDrvOut(0xC0F04400u, 4u); MEM(0x4EE20u) = 0u; sei(o);
@@ -3337,6 +3361,7 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
 {
     og2_dbd = og2_dbl; og2_dbl = a3_dst & 0x1FFFFFFFu;   /* D2: the frame completed at this STOP is in the target armed at the previous one; next = LV buffer unless armed below */
     if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
+    if (rh_hold()) { lvfix_rh[2]++; return; }   /* RH: raw hold before / during RAW off - no arming (lvfix_rh_hold) */
     if (run) {   /* still capturing at the STOP = started inside the stream (the next stream would complete it skewed) => abort; nothing flows now */
         AbortEDmac(4u);
         const uint32_t ta = (uint32_t)get_us_clock();
@@ -3662,6 +3687,7 @@ static inline uint32_t es2l_why(void) { return (x5a1_on ? 0u : 1u) | (x5a1_wt ==
 static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hook (common to all modes) stays small; sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
 {
     if (fx_pwr_ev) return;
+    if (rh_hold()) { es2l_dst = 0; lvfix_rh[2]++; return; }   /* RH: raw hold before / during RAW off - no arming (lvfix_rh_hold) */
     lvfix_es2l[0]++;
     { const uint32_t w = es2l_why(); if (w || !es_w || !es_h) { es2l_dst = 0; if (x5a1_on) { lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u); lvfix_es2l[8] = x5a1_wt; lvfix_es2l[9]++; } return; } }
     const uint32_t nd = es2l_dst;
@@ -3687,6 +3713,10 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     e40_vsn = e40_sn;   /* E40: the same for the x1 STOP */
     es720_vsn = es720_sn;   /* ES720: the same for the 720p STOP */
     es246_vsn = es246_sn;   /* ES246: the same for the x1 STOP in the 2.46 mode */
+    if (rh_hold()) {   /* RH: raw hold before RAW off - no new ch4 arming, no slr_hook (see lvfix_rh_hold) */
+        if ((uint32_t)get_ms_clock() - rh_t > 2000u) { rh_on = 0; lvfix_rh[5]++; }   /* forgotten hold with RAW on => release, slurp as usual */
+        else { rh_vs = 1; lvfix_rh[1]++; return; }
+    }
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;

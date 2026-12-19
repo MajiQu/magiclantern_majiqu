@@ -2821,6 +2821,27 @@ static int aewb_suspend_canon(void)   /* 1 = AEWB suspended the Canon way, 0 = t
     const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;   /* AeWb task (0x13) is above raw_rec_task (0x19) => usually processed immediately */
     return 1;
 }
+/* PH1 (FX1104, lvplay 720p HFR player session): stop AEWB and lvface the Canon way exactly as More hacks does at REC start (COM_ACT 0xC,
+ * Canon's multicast order AEWB -> LVFACE), but without the REC counters and without the upstream direct aewbSuspend fallback (wrong ctx).
+ * Why: the hitches of the 720p HFR player are bursts of 100 % CPU of Canon's LV tasks, AeWb ~29 % of them [M FX1102 DS3].
+ * Restore = the LV restart at the end of the session (Canon calls aewbInit / aewbStart* + lvfaceStart at LV start), as after REC.
+ * st: [0] Gmt state, [1] AEWB before, [2] AEWB after (9 = suspended), [3] LVFACE after (1 = stopped). Return: bit0 AEWB posted, bit1 LVFACE
+ * posted; -1 guard (Gmt != st6 / AEWB not in st4/5 / object) = nothing done, -2 AEWB post error (queue full) = nothing done. */
+int mlvl_lv_quiet(uint32_t *st)
+{
+    int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;   /* as the AEWB / LVFACE member cbs, only without their assert */
+    const uint32_t a = MEM(0x24354u), b = MEM(0x240F4u);
+    const int sg = sm_state(MEM(0x26280u)), sa = sm_state(a);
+    st[0] = (uint32_t)sg; st[1] = (uint32_t)sa; st[2] = 0xFFFFFFFFu; st[3] = 0xFFFFFFFFu;
+    if (sg != 6 || (sa != 4 && sa != 5) || MEM(a + 4u) == 0u) return -1;
+    if (TryPostEvent(MEM(a + 4u), a, 14, 0, 0xC) & 1) return -2;
+    int r = 1;
+    st[2] = (uint32_t)sm_state(a);   /* AeWb task (0x13) is above the lvplay task (0x1e) => processed right after the post */
+    if (sm_state(b) >= 0 && MEM(b + 4u) != 0u && !(TryPostEvent(MEM(b + 4u), b, 14, 0, 0xC) & 1)) r |= 2;   /* same object check as lvface_end_canon */
+    st[3] = (uint32_t)sm_state(b);
+    return r;
+}
+int mlvl_aewb_state(void) { return sm_state(MEM(0x24354u)); }   /* PH1 readback after the session (9 = still suspended), -1 invalid object */
 
 static REQUIRES(LiveViewTask) FAST
 void hack_liveview_more()

@@ -678,6 +678,17 @@ static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in L
  * (the test arms LVPLAY_PL7_ALL and restores the value). */
 volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86); FX881: + 48p ([M] plays 5/5 FX873-FX877, decode 9.6-10.7/s) */
 volatile uint32_t lvplay_pl7[4];
+/* PH1 (FX1104): in a 720p HFR player session (lg_720, incl. PS7 and HDMI) stop Canon's AEWB + lvface the Canon way (mlv_lite mlvl_lv_quiet = the
+ * More hacks post of REC). Why: the hitches of 720p HFR playback are bursts of 100 % CPU of Canon's LV tasks, AeWb ~29 % of them [M FX1102];
+ * the LV restart at the end of the session restores both (pl7_restart 116/116). Runtime lever, 0 = off (lvtest part 24 alternates it).
+ * Counters: [0] seen (PL720 stream with the lever), [1] AEWB posted, [2] LVFACE posted, [3] guard, [4] post error, [5] AEWB before (last),
+ * [6] AEWB after (last, 9 expected), [7] AEWB after the session (last, != 9 expected), [8] stuck (9 after the session),
+ * [9] clip with another Kelvin while PH1 is active (FX1104 only counts it: WB of a stopped AEWB is not recomputed). */
+volatile int __attribute__((used, section(".data"))) lvplay_ph1_on = 0;
+volatile uint32_t lvplay_ph1[10];
+static int ph1_act = 0; static uint32_t ph1_k = 0;
+extern int mlvl_lv_quiet(uint32_t *st) __attribute__((weak));
+extern int mlvl_aewb_state(void) __attribute__((weak));
 static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
 static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p movie mode (any LV state) */
 static int pl7_on(void) { return pl7_720() && (lvplay_pl720 & pl7_bit((uint32_t)shamem_read(0xC0F06804u))) != 0; }   /* the player plays inside this 720p LV mode */
@@ -1121,6 +1132,7 @@ static int pl_load(int c)
     ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_cur_clip = c; pl_menu_sel = c;
     uint32_t t0 = (uint32_t)get_ms_clock();
     if (!pl_head(m)) { PL_MSG("%s: cannot read header", pl_base(m->path)); pl_loading = 0; return 0; }
+    if (ph1_act && pl_streaming && pl_kelvin() != ph1_k) { lvplay_ph1[9]++; SP(131, (int)pl_kelvin(), (int)ph1_k); }   /* PH1: Kelvin of the new clip with AEWB stopped (counted only) */
     if (pl_streaming && pl_p5_ok()) {   /* 1x1 clip of another preset / 1x1 clip in 1x3 / 3x3 / 1x3 or 3x3 clip in a 1x1 session => end the session, switch, start again */
         const int t = pl_tgt_of(m), nt = pl_tgt_now((uint32_t)shamem_read(0xC0F06804u));
         if (t && t != nt && ((t & 0xFF) == 4 || lg->kind == LVM_X5) && pl_xm_can(t) && !pl_p5_again(t)) {
@@ -2204,6 +2216,26 @@ static void __attribute__((noinline)) pl9_tick(uint32_t tn)
  * player uses 3 tasks (lvplay + 2 readers). The HW path stream (lvfix stream_poll) is polled here at the start of every
  * round (every >= 20 ms, immediately on pr_stop) - end of stream = end of the loop. The stall watch runs from rl_task
  * (pl_step). */
+static volatile uint32_t pr_dh[4];   /* DEK1 (FX1104): decode times of the session < 30 / 30-50 / 50-80 / >= 80 ms (instead of the removed DS1 / DS4 probes) */
+static void ph1_start(void)   /* PH1: after a successful stream_begin of a PL720 session (the error paths before it need no restore) */
+{
+    ph1_act = 0;
+    if (lg != &lg_720 || !lvplay_ph1_on || pl_shut || pl_pwr_ev || !mlvl_lv_quiet) return;
+    lvplay_ph1[0]++;
+    uint32_t st[4]; const int r = mlvl_lv_quiet(st);
+    if (r == -1) lvplay_ph1[3]++; else if (r < 0) lvplay_ph1[4]++;
+    else { lvplay_ph1[1]++; if (r & 2) lvplay_ph1[2]++; ph1_act = 1; ph1_k = pl_kelvin(); }
+    lvplay_ph1[5] = st[1]; lvplay_ph1[6] = st[2];
+    SP(129, r, (int)st[0], (int)st[1], (int)st[2], (int)st[3]);
+}
+static void ph1_end(void)   /* PH1: after the session (stream_end = LV restart => Canon restarts AEWB + lvface); 9 = still suspended */
+{
+    if (!ph1_act) return;
+    ph1_act = 0;
+    const int s = mlvl_aewb_state ? mlvl_aewb_state() : -2;
+    lvplay_ph1[7] = (uint32_t)s; if (s == 9) lvplay_ph1[8]++;
+    SP(130, s, s == 9 ? "STUCK (AEWB suspended until the next LV restart)" : "back");
+}
 static void pl_dec_loop(void)
 {
     pr_run = 1;
@@ -2348,7 +2380,7 @@ static void pl_dec_loop(void)
             pl_cur_k = k; pl_cur_fr = pv_fr[k]; pr_ok++; slot = (slot + 1u) % pl_nring; pl_need1 = 0; pl_switching = 0;   /* 1x1 = 2 slots */
         }
         else if (r != 1) { pr_bad++; pr_last_err = (uint32_t)r; msleep(20); if (pl_need1) { pl_cur_k = k; pl_need1 = 0; } }
-        pr_dsum += tus; if (tus > pr_dmax) pr_dmax = tus; pr_tsum += tt; if (tt > pr_tmax) pr_tmax = tt;
+        pr_dsum += tus; if (tus > pr_dmax) pr_dmax = tus; pr_dh[tus < 30000u ? 0 : tus < 50000u ? 1 : tus < 80000u ? 2 : 3]++; pr_tsum += tt; if (tt > pr_tmax) pr_tmax = tt;
     }
     pr_run = 0;
 }
@@ -2567,7 +2599,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         if (!same) msleep(300); }
     PL_TW("pre-stream"); if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* summary up to here (readers not running yet) - a hang later in the session still leaves P*SUM */
     /* stream */
-    pr_stop = 0; pr_ok = pr_bad = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
+    pr_stop = 0; pr_ok = pr_bad = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0; for (int k = 0; k < 4; k++) pr_dh[k] = 0;
     vs_okb = vs_okmax = vs_badb = vs_bads = vs_lsz = 0; for (int q = 0; q < 4; q++) vs_c[q] = 0;
     pl_tp(LVPLAY_TP_SESS, 0);   /* lvtest sampler: session start (PB1 / PB2 / PB7) */
     rd_wait = dc_wait = 0; pl_skip = 0; pl_gen++; pl_play_ms = pl_play_shown = pl_play_gap = 0;
@@ -2591,6 +2623,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         for (int k = 0; k < 7; k++) lvplay_rly[k] = 0;   /* RLY1: per stream */
         pl_ph[0] = 0; PL_T("stream on"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* PB7/PZ7 counters per session */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* black overlay until the stream runs */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (rd_ok && (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u))) {   /* without the readers no stream (nothing to show); HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
+            ph1_start();
             pl_dec_loop();
             PL_TW("stream done");   /* timing mark (summary and PLWAIT log) */
             if (pl_pwr_ev) return;   /* power switch during playback => NO cleanup: pl_fast_stop already turned off the HW routing; stream_end
@@ -2611,6 +2644,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
            (int)pl_skip, (int)pl_late, (int)pr_loops, (int)ser_shown_n, (int)ser_show_new);
         SP(85, (int)(pr_tsum / n), (int)pr_tmax, (int)(pr_dsum / n / 1000u), (int)pl_sbsz, (int)vs_okb, (int)vs_okmax, (int)vs_badb, (int)vs_bads,
            (int)vs_c[0], (int)vs_c[1], (int)vs_c[2], (int)vs_c[3], (int)vs_lsz);
+        SP(132, (int)pr_dh[0], (int)pr_dh[1], (int)pr_dh[2], (int)pr_dh[3], (int)pr_dmax, lvplay_ph1_on, ph1_act);
         pb2_dump("session end");
         for (int q = 0; q < 2; q++) {
             SP(87,
@@ -2639,6 +2673,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         PL_TA("flush");   /* timing mark */
         SP(102, (int)rd_wait, (int)dc_wait, rd_wait > dc_wait ? "DEC" : "READ", (pr_run || rd_runn) ? "NO" : "yes");
     }
+    ph1_end();
     ser_show = 0;
 out:
     if (pl_shut) { pl_streaming = 0; return; }
@@ -2736,9 +2771,14 @@ static int pl_raw_ok = 1;
 static uint32_t ph_rec_eat = 0;   /* REC/LV keys swallowed during the RAW exception */
 static volatile int pl_raw_off = 0;   /* RAW video switched off by pl_raw(0), until pl_raw(1) */
 extern int lvfix_k4_player(void) __attribute__((weak));   /* lvfix K4P: K4 sequence on a stuck ch4 (2 stopped, 3 still running, 4 2 s limit, 0 not allowed, 1 idle) */
+extern int lvfix_rh_hold(int on) __attribute__((weak));   /* lvfix RH (FX1104): no new ch4 arming before RAW off, wait until ch4 is idle */
 static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 stops (not a fixed 4 s + 1 s); on => no waiting */
 {
-    if (!on) { ph_hold(1); pl_raw_off = 1; }   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
+    int rh = -2, c4 = -1;   /* RH: ms until ch4 idle under the hold (-1 lever 0 / not idle within 200 ms, -2 no lvfix); ch4 running at the moment of RAW off (1 = the stuck-ch4 precondition) */
+    if (!on) { ph_hold(1); pl_raw_off = 1;   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
+               if (lvfix_rh_hold) rh = lvfix_rh_hold(1);
+               c4 = (int)(MEM(0xC0F04400u) & 1u); }
+    else if (lvfix_rh_hold) lvfix_rh_hold(0);   /* before RAW on: ML slurps again */
     int r = menu_set_value_from_script("Movie", "RAW video", on);
     if (on) pl_raw_off = 0;
     if (on) { ph_hold(0); SP(105, r, (int)ph_rec_eat); return; }
@@ -2755,7 +2795,7 @@ static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 sto
         } else { quiet++; still = 0; }
         msleep(10);
     }
-    SP(106, r, quiet >= 15u ? "idle" : "RUNNING", (int)((uint32_t)get_ms_clock() - t), k4n, k4r);
+    SP(106, r, quiet >= 15u ? "idle" : "RUNNING", (int)((uint32_t)get_ms_clock() - t), k4n, k4r, rh, c4);
     pl_raw_ok = quiet >= 15u;
 }
 /* export (crop_rec weak): RAW video is OFF only for playback and comes back after the return (session / mode return / carry to the next
