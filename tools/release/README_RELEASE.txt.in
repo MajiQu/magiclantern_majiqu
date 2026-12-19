@@ -60,7 +60,7 @@ KNOWN LIMITATIONS
    at most about 1770 px wide. Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 / 9 bit: the preview can show a colour tint while recording.
- - 14 bit at very high ISO (25600 and above) in bright, detailed scenes: lossless compression can make a frame larger
+ - 14 bit at the highest ISO (12800) in bright, detailed scenes: lossless compression can make a frame larger
    than an uncompressed one; 14-bit modes have 15 % room above that (5.8K / 5.7K 1.53: 85 % of uncompressed),
    and if 3 frames still do not fit, recording stops with "Frames too large: lower Bit depth or ISO"
    (those 3 frames stay empty in the clip).

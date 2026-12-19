@@ -723,7 +723,7 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
 #define HUF_SUM 0x200
 #define HUF_ISO_RND (0x300 | 0xFF)   /* RP1: ISO podle kola (rp_iso: 1. 12800, 2. 8000, 3. 3200) */
 #define HUF_ISO(r) (0x300 | (r))   /* HUF: raw ISO pro dalsi klip (lens_set_rawiso; 88 ISO 400, 112 3200, 120 6400, 128 12800, 136 25600), 0 = ISO usera zpet */
-#define HUF_SHUT(d) (0x400 | (d))   /* HUF (FX901): cas o d raw jednotek kratsi (8 = 1 EV; lens_set_rawshutter), 0 = cas usera zpet */
+#define HUF_SHUT(d) (0x400 | ((d) & 0xFF))   /* HUF (FX901): cas o d raw jednotek kratsi (8 = 1 EV; lens_set_rawshutter), 0 = cas usera zpet; FM2: d < 0 = delsi cas (svetlejsi), int8 */
 #define HUF_NA 2    /* HUF: ramena na konfiguraci A OFF, B ON (srovnavaci ramena nase pevna / Crop Mor3 FX903–FX904 v archivu: archiv-pred-uklid-fx904) */
 #define HUF_NS 20
 #define RF_STR 0x10000   /* XT1: A_RECFULL c | RF_STR = metrika pruhu LCD pred REC a za REC (X0) */
@@ -1412,21 +1412,24 @@ static const tstep_t t2p_cc[] = {
     CCM("3.3K 16:9", "Full", 3, 0),   /* X0C: Full 8 b na nehybnem obrazku (brana FX1106: BARVA1 Full 8 b dV -5 = sum sceny [M FX1107: -1 / -1]) */
     T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
- * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“. Kazdy klip:
- * REC 10 s + KONTROLA (chyb komprese = mlvl_tc[14]) + HUF slot (max snimek v promile slotu BEZ rezervy = RAW: > 1000 = snimek vetsi nez RAW, drive chyba -3)
- * + prehrani. 12 b = kontrola (slot beze zmeny). Scena: svetla a detailni (obloha + vetve / textura), ne krytka. */
-#define FM_REC(NM, R, K) { NM ": ISO raw " #R " + REC 10 s + kontrola + HUF slot " #K, { { A_HUF, HUF_ISO(R) }, { A_REC, 10 }, { A_CHECK, 0 }, { A_HUF, HUF_SLOT(K) } } }, \
-                         { NM ": prehrani noveho klipu", { { A_PLAYNEW, 0 } } }
+ * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
+ * FM2 (FX1110): FM1 [M FX1109] overil slot (readback 7 106 560 / 12 058 624 B, 12 b bez rezervy 10 485 760 B = predikce), ale snimky jen 671-749 promile RAW
+ * (scena LCD Y 113-143) a po 1. prehrani se rezim vratil na 3.3K z menu (A_MODE W11 = docasny jako prehravac) => rezimy pres Crop mood (A_CMS),
+ * ISO 12800 (raw 136 = 25600 Canon v movie neprijme: readback 128 i ve vsech behach Stress ISO) a jas pres cas: usera, +1/3, +2/3, +1 EV (HUF_SHUT zaporny).
+ * Kazdy klip: REC 10 s + KONTROLA (chyb komprese = mlvl_tc[14]) + HUF slot (max snimek v promile slotu BEZ rezervy = RAW: > 1000 = snimek vetsi nez RAW,
+ * drive chyba -3). 2.8K + prehrani; 3.3K bez prehrani (klip ~2,5 s do buffer full = kriterium „malo dekodu“, FX1053 / FX1054 / FX1109 stejne). */
+#define FM_REC(NM, S, K) { NM ": cas " #S " + REC 10 s + kontrola + HUF slot " #K, { { A_HUF, HUF_SHUT(S) }, { A_REC, 10 }, { A_CHECK, 0 }, { A_HUF, HUF_SLOT(K) } } }
+#define FM_PLAY(NM) { NM ": prehrani noveho klipu", { { A_PLAYNEW, 0 } } }
 static const tstep_t t2p_fm[] = {
-    { "FM1: 1x3 + Preview Centre + 14 b", { { A_MODE, 1 }, { A_PREV, 4 }, { A_BITS, 0 } } },
-    { "1x1 2.8K 2.35: FM1 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(10) }, { A_LVMEAS, 8 } } },
-    FM_REC("1x1 2.8K 2.35: FM1 14 b ISO 8000", 123, 0), FM_REC("1x1 2.8K 2.35: FM1 14 b ISO 12800", 128, 1), FM_REC("1x1 2.8K 2.35: FM1 14 b ISO 25600", 136, 2),
-    { "1x1 2.8K 2.35: FM1 12 b (kontrola: slot beze zmeny)", { { A_BITS, 4 } } },
-    FM_REC("1x1 2.8K 2.35: FM1 12 b ISO 12800", 128, 3),
-    { "FM1: 14 b zpet", { { A_BITS, 0 } } },
-    { "1x1 3.3K 16:9: FM1 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
-    FM_REC("1x1 3.3K 16:9: FM1 14 b ISO 12800", 128, 4), FM_REC("1x1 3.3K 16:9: FM1 14 b ISO 25600", 136, 5),
-    { "FM1: ISO usera zpet", { { A_HUF, HUF_ISO(0) } } },
+    { "FM2: 1x3 + Preview Centre + 14 b + ISO 12800", { { A_MODE, 1 }, { A_PREV, 4 }, { A_BITS, 0 }, { A_HUF, HUF_ISO(128) } } },
+    { "1x1 2.8K 2.35: FM2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 10) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
+    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 cas usera", 0, 0), FM_PLAY("1x1 2.8K 2.35: FM2 cas usera"),
+    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 +1/3 EV", -3, 1), FM_PLAY("1x1 2.8K 2.35: FM2 +1/3 EV"),
+    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 +2/3 EV", -5, 2), FM_PLAY("1x1 2.8K 2.35: FM2 +2/3 EV"),
+    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 +1 EV", -8, 3), FM_PLAY("1x1 2.8K 2.35: FM2 +1 EV"),
+    { "1x1 3.3K 16:9: FM2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
+    FM_REC("1x1 3.3K 16:9: FM2 14 b ISO 12800 cas usera", 0, 4), FM_REC("1x1 3.3K 16:9: FM2 14 b ISO 12800 +1 EV", -8, 5),
+    { "FM2: cas a ISO usera zpet", { { A_HUF, HUF_SHUT(0) }, { A_HUF, HUF_ISO(0) } } },
     T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
@@ -1472,7 +1475,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
     { "Centre x5 colour (X5C + X0C, nehybny obrazek, ~8 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
-    { "Frame margin (FM1 / K163: 14 b ISO 8000 - 25600 v 2.8K 2.35 Centre + 3.3K 16:9, 12 b kontrola, REC + kontrola + prehrani; svetla scena, ~6 min)", t2p_fm, (int)COUNT(t2p_fm) } };
+    { "Frame margin (FM2 / K163: 14 b ISO 12800, cas usera az +1 EV, 2.8K 2.35 Centre + prehrani, 3.3K 16:9; svetla scena s detailem, ~6 min)", t2p_fm, (int)COUNT(t2p_fm) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -4191,7 +4194,7 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if ((c & 0xF00) == 0x400) {   /* HUF_SHUT(d) (FX901): cas o d raw jednotek kratsi (tmava scena); 0 = cas usera zpet */
-            const int dd = c & 0xFF, pre = (int)lens_info.raw_shutter;
+            const int dd = (int)(int8_t)(c & 0xFF), pre = (int)lens_info.raw_shutter;   /* FM2: se znamenkem (zaporny = delsi cas) */
             if (dd && !hf_sh_have) { hf_sh_user = pre; hf_sh_have = 1; }
             const int want = dd ? hf_sh_user + dd : hf_sh_user, r = (dd || hf_sh_have) ? lens_set_rawshutter(want) : -1;
             t0_log("   cas raw := %d (%s), predtim %d, vysledek %d, readback %d | usera %d%s\n", want, dd ? "test" : "usera zpet", pre, r, (int)lens_info.raw_shutter, hf_sh_user,
