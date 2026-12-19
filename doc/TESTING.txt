@@ -77,4 +77,30 @@ what was not checked. The results of the release you have are at the end.
 
 5. RESULTS OF THIS RELEASE
 --------------------------
- (filled in from the logs of the release gate)
+ Release v1.0 (build fx1112). Gate run 16-19 December 2026 on the camera screen (day 1) and on the
+ HDMI monitor (day 2). Steps are counted as OK / all steps of the part.
+
+ Day 1, camera screen, build fx1106
+ - A  All (STABLE): 419 / 420. The one error: a 14-bit clip at ISO 8000 in 2.8K 2.35 stopped with
+      "Frames too large" after the scene got brighter (lossless frames grew to the uncompressed size).
+      Fixed in fx1109 (see "Frame margin" below).
+      By eye: 8-bit recording in X0 Centre presets looked green. Fixed in fx1107 / fx1108 (black level
+      lift), checked by the part "Centre colour": 37 / 37.
+ - S  Stress keys 3x3: 34 / 34, no Err 70 (REC inside Canon menus was blocked with a message).
+ - A' 3x3 720p high frame rate (Canon 1280x720 50): 80 / 80.
+ - P, M by hand: six power-ons, one of them in photo mode; no crash or assert log.
+
+ Day 2, HDMI monitor, build fx1108
+ - H  HDMI full 47 / 47, HDMI 1x1 REC 60 / 60, HDMI 1x1 width 38 / 38, X0 on HDMI 32 / 32,
+      3x3 720p high frame rate on HDMI 29 / 29.
+
+ Frame margin, builds fx1109-fx1111 (checks the fix of the day 1 error)
+ - 14 bit, ISO 12800, 2.8K 2.35 and 3.3K 16:9, shutter from -1 to +1 EV around the user's exposure,
+   three runs, 21 clips: 0 compression errors, 0 decoder errors in playback. The largest frame reached
+   99.1 % of the uncompressed size and fitted (14-bit slots now have 15 % room). A frame larger than the
+   uncompressed size did not occur in these runs; that case is covered by the code, not by a measurement.
+
+ Not repeated on the final build
+ - The day 1 part A ran on fx1106. The changes after it (8-bit Centre colour lift, 14-bit slot margin,
+   build id) were checked by the targeted parts above, not by a second full run.
+ - In every part: no Err 70 / Err 80, no Canon assert, no crash log.
