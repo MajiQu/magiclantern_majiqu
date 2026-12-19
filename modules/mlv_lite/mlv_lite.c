@@ -366,6 +366,13 @@ static int raw_digital_gain_ok()
     return 1;
 }
 
+/* K163: the clip stores real 14-bit data - no digital gain (BPP_D) and no crop_rec analog bit reduction during REC
+ * (the same test as raw_digital_gain_ok above). Depends on settings only (not on ISO), so the idle slot layout matches the REC start. */
+static int slot_true14(void)
+{
+    return BPP_D == 14 && !(bitdepth && crop_preset_index);
+}
+
 /* Recording Status Indicator Options */
 #define INDICATOR_OFF        0
 #define INDICATOR_IN_LVINFO  1
@@ -388,6 +395,7 @@ static GUARDED_BY(settings_sem) int max_res_x = 0;
 static GUARDED_BY(settings_sem) int max_res_y = 0;
 static GUARDED_BY(settings_sem) float squeeze_factor = 0;
 static GUARDED_BY(settings_sem) int max_frame_size = 0;
+static GUARDED_BY(settings_sem) int max_frame_size_base = 0;   /* K163: slot without the real 14-bit margin - Smaller files thresholds (mlvl_huf[6]) stay as calibrated */
 static GUARDED_BY(settings_sem) int frame_size_uncompressed = 0;
 static GUARDED_BY(settings_sem) int configured_max_frame_size = 0;
 static GUARDED_BY(settings_sem) int configured_fullres_buf_size = 0;
@@ -1028,10 +1036,10 @@ void update_resolution_params()
     ASSERT(frame_size_uncompressed % 4 == 0);
     
     max_frame_size = frame_size_padded;
+    max_frame_size_base = max_frame_size;
 
     if (OUTPUT_COMPRESSION)
     {
-        /* assume the compressed output will not exceed uncompressed frame size */
         /* max frame size for the lossless routine also has unusual alignment requirements */
 /* is this working with reduced gain presets in crop_rec.c for 100d and eosm? Let´s try it out */
         /* 5D3: 85 % only above 16 MiB (5.8K). 3.3K 16:9 14-bit (10.5 MB) compresses over 85 % at ISO 12800: every frame
@@ -1041,10 +1049,26 @@ void update_resolution_params()
             /* at very high resolutions, restricting compressed frame size to 85%
              * (relative to uncompressed size) will help allocating more buffers */
             max_frame_size = (max_frame_size / 100 * 85) & ~4095;
+            max_frame_size_base = max_frame_size;
         }
         else
         {
             max_frame_size &= ~4095;
+            max_frame_size_base = max_frame_size;
+
+            /* K163 (19.12.2026): real 14-bit data compresses ABOVE its uncompressed size in bright noisy areas. Canon's LJ92
+             * table (T5) codes a pixel whose difference is 512..1023 in 15 bits and 1024..2047 in 19 bits, so at ISO 8000-12800
+             * a bright frame goes over 14 bit/px: [M] FX1054 3.3K 16:9 ISO 12800 max 0.999 x RAW + 3 x error -3,
+             * FX1106 2.8K 2.35 Centre ISO 8000 3 x error -3 => REC stopped ("Frames too large"). Lower bit depths keep the
+             * 14-bit container slot (>= 14/12 of their data), so only real 14-bit gets a 15 % margin (T5 model of flat noise:
+             * <= 1.10 x RAW up to ISO 25600 near white, + ~5 % scene detail). Slots shrink to the compressed size (shrink_slot)
+             * and BUF1 reuses chunk tails, so the margin costs only the memory chunks smaller than the new slot
+             * (7.16 MiB chunks: RAW 6.2-6.9 MiB modes keep ~194 instead of ~215 MiB of buffer; 20 % would also hit 1552x2328 / 2560x1440). */
+            if (cam_5d3_123 && slot_true14())
+            {
+                max_frame_size = MIN((max_frame_size / 100 * 115 + 4095) & ~4095, 16*1024*1024);
+                if (max_frame_size < max_frame_size_base) max_frame_size = max_frame_size_base;
+            }
         }
     }
 
@@ -3473,7 +3497,7 @@ static void huf_rec_start(void)
     if (output_format < OUTPUT_14BIT_LOSSLESS) why |= 4;
     if (!why && memcmp(ram, rom, 96)) why |= 1;
     if (!why && ljh_lengths_of(rom, rom + 16, Lc)) why |= 64;
-    if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));   /* slot in bit/px x100 (log) */
+    if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size_base * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));   /* slot without the K163 margin in bit/px x100 (log; table thresholds below) */
     if (why) { mlvl_huf[2] = why; mlvl_huf[8] = (uint32_t)get_us_clock() - t0; return; }
 
     const ljh_table_t *best = (path && depth >= 8 && depth <= 12) ? ljh_fixed_for(path, depth) : 0;
@@ -3632,7 +3656,7 @@ static void huf_rec_adapt(const void *buf, int size)
     if (!huf_ad) return;
     if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { huf_ad = 0; return; }   /* nothing after the power switch */
     const uint32_t t0 = (uint32_t)get_us_clock();
-    if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size * 7u)
+    if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size_base * 7u)   /* K163: base slot (the 14-bit margin does not move the threshold) */
     {
         if (huf_put(0)) { huf_kind = 0; memcpy(huf_Lcur, huf_Lc, LJH_NSYM); mlvl_huf[23] = 0; }
         mlvl_huf[19]++;
@@ -3790,14 +3814,9 @@ static void compress_task()
 
             if (1)
             {
-                if (compressed_size >= frame_size_uncompressed)
-                {
-                    printf("\nCompressed size higher than uncompressed - corrupted frame?\n");
-                    printf("Please reboot, then decrease vertical resolution in crop_rec menu.\n\n");
-                    buffer_full = 1;
-                    ASSERT(0);
-                }
-                else if (compressed_size > max_frame_size - VIDF_HDR_SIZE - 4)
+                /* K163: a real 14-bit frame larger than uncompressed is valid (bright noise, Canon table T5) and its slot has the margin
+                 * for it - the former check "compressed >= uncompressed => corrupted frame, ASSERT" is gone; the slot limit stays. */
+                if (compressed_size > max_frame_size - VIDF_HDR_SIZE - 4)
                 {
                     printf("Compressed size too high - too much detail or noise?\n");
                     printf("Consider using uncompressed 10/12-bit.");
