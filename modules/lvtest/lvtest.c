@@ -1417,18 +1417,23 @@ static const tstep_t t2p_cc[] = {
  * (scena LCD Y 113-143) a po 1. prehrani se rezim vratil na 3.3K z menu (A_MODE W11 = docasny jako prehravac) => rezimy pres Crop mood (A_CMS),
  * ISO 12800 (raw 136 = 25600 Canon v movie neprijme: readback 128 i ve vsech behach Stress ISO) a jas pres cas: usera, +1/3, +2/3, +1 EV (HUF_SHUT zaporny).
  * Kazdy klip: REC 10 s + KONTROLA (chyb komprese = mlvl_tc[14]) + HUF slot (max snimek v promile slotu BEZ rezervy = RAW: > 1000 = snimek vetsi nez RAW,
- * drive chyba -3). 2.8K + prehrani; 3.3K bez prehrani (klip ~2,5 s do buffer full = kriterium „malo dekodu“, FX1053 / FX1054 / FX1109 stejne). */
+ * drive chyba -3). 2.8K + prehrani; 3.3K bez prehrani (klip ~2,5 s do buffer full = kriterium „malo dekodu“, FX1053 / FX1054 / FX1109 stejne).
+ * FM3 (FX1111): FM2 [M FX1110] 758 -> 804 promile pri casu usera -> +1 EV (~50 promile / EV), scena LCD Y 129-176 = tmava => user sviti vic; aby prepal
+ * nezmensil snimky (bila plocha = levna), rada casu obousmerne: -1 / -2/3 / -1/3 EV (kratsi), cas usera, +1/3 / +2/3 / +1 EV => vrchol najde test sam. */
 #define FM_REC(NM, S, K) { NM ": cas " #S " + REC 10 s + kontrola + HUF slot " #K, { { A_HUF, HUF_SHUT(S) }, { A_REC, 10 }, { A_CHECK, 0 }, { A_HUF, HUF_SLOT(K) } } }
 #define FM_PLAY(NM) { NM ": prehrani noveho klipu", { { A_PLAYNEW, 0 } } }
 static const tstep_t t2p_fm[] = {
     { "FM2: 1x3 + Preview Centre + 14 b + ISO 12800", { { A_MODE, 1 }, { A_PREV, 4 }, { A_BITS, 0 }, { A_HUF, HUF_ISO(128) } } },
     { "1x1 2.8K 2.35: FM2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 10) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
-    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 cas usera", 0, 0), FM_PLAY("1x1 2.8K 2.35: FM2 cas usera"),
-    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 +1/3 EV", -3, 1), FM_PLAY("1x1 2.8K 2.35: FM2 +1/3 EV"),
-    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 +2/3 EV", -5, 2), FM_PLAY("1x1 2.8K 2.35: FM2 +2/3 EV"),
-    FM_REC("1x1 2.8K 2.35: FM2 14 b ISO 12800 +1 EV", -8, 3), FM_PLAY("1x1 2.8K 2.35: FM2 +1 EV"),
-    { "1x1 3.3K 16:9: FM2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
-    FM_REC("1x1 3.3K 16:9: FM2 14 b ISO 12800 cas usera", 0, 4), FM_REC("1x1 3.3K 16:9: FM2 14 b ISO 12800 +1 EV", -8, 5),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 -1 EV", 8, 0), FM_PLAY("1x1 2.8K 2.35: FM3 -1 EV"),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 -2/3 EV", 5, 1), FM_PLAY("1x1 2.8K 2.35: FM3 -2/3 EV"),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 -1/3 EV", 3, 2), FM_PLAY("1x1 2.8K 2.35: FM3 -1/3 EV"),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 cas usera", 0, 3), FM_PLAY("1x1 2.8K 2.35: FM3 cas usera"),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 +1/3 EV", -3, 4), FM_PLAY("1x1 2.8K 2.35: FM3 +1/3 EV"),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 +2/3 EV", -5, 5), FM_PLAY("1x1 2.8K 2.35: FM3 +2/3 EV"),
+    FM_REC("1x1 2.8K 2.35: FM3 14 b ISO 12800 +1 EV", -8, 6), FM_PLAY("1x1 2.8K 2.35: FM3 +1 EV"),
+    { "1x1 3.3K 16:9: FM3 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
+    FM_REC("1x1 3.3K 16:9: FM3 14 b ISO 12800 cas usera", 0, 7), FM_REC("1x1 3.3K 16:9: FM3 14 b ISO 12800 +1 EV", -8, 8),
     { "FM2: cas a ISO usera zpet", { { A_HUF, HUF_SHUT(0) }, { A_HUF, HUF_ISO(0) } } },
     T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
@@ -1475,7 +1480,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
     { "Centre x5 colour (X5C + X0C, nehybny obrazek, ~8 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
-    { "Frame margin (FM2 / K163: 14 b ISO 12800, cas usera az +1 EV, 2.8K 2.35 Centre + prehrani, 3.3K 16:9; svetla scena s detailem, ~6 min)", t2p_fm, (int)COUNT(t2p_fm) } };
+    { "Frame margin (FM3 / K163: 14 b ISO 12800, cas -1 az +1 EV, 2.8K 2.35 Centre + prehrani, 3.3K 16:9; svetla scena s detailem, ~8 min)", t2p_fm, (int)COUNT(t2p_fm) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
