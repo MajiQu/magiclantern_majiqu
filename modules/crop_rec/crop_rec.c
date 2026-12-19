@@ -2806,10 +2806,10 @@ static volatile int pblk_on = 0;
  * colour shift dU by lift 0 / +1 / +2: colour picture 3.3K -15 / -4.5 / +11.5, 3.5K -17.5 / -3.5 / +11.5; grey gradient 3.3K -2 / +2 / +4,
  * 3.5K -1 / +4 / +6 => +1 keeps |dU| <= 5 on both (FX1082, 2 more pictures: +1 gave -6..+1); the brightness returns to the level before REC.
  * Set by cm_sync (33K Preview Centre, CENTER_Z Preview Centre: 3.5K and since FX1107 X0 = 4K 2.71 / UHD 2.50 / 3K 1.60 -- UHD 2.50 Centre 8 bit
- * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [M T2 All step 193, FX1061 / FX1075 / FX1106]). */
+ * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [M T2 All step 193, FX1061 / FX1075 / FX1106]; X0 on the grey gradient
+ * [M FX1107, 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
-volatile int crop_pblk_dx = 0;   /* FX1107 test lever (RAM, set only by lvtest part 46, 0 after boot = production): added to the lift during REC in the x5 presets (index 3 / 5) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 static void FAST crop_pblk(void)
 {
@@ -2817,7 +2817,7 @@ static void FAST crop_pblk(void)
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) + ((crop_preset_index == 3 || crop_preset_index == 5) ? crop_pblk_dx : 0) : 0;
+    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) : 0;
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
