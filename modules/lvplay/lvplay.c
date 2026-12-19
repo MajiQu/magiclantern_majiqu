@@ -1134,10 +1134,6 @@ static int pl_load(int c)
     ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_cur_clip = c; pl_menu_sel = c;
     uint32_t t0 = (uint32_t)get_ms_clock();
     if (!pl_head(m)) { PL_MSG("%s: cannot read header", pl_base(m->path)); pl_loading = 0; return 0; }
-    if (ph1_act && pl_streaming && pl_kelvin() != ph1_k) {   /* PH1: AEWB stopped => another Kelvin would keep the WB of the 1st clip => end the session, start it again
-                                                                * with this clip (LV restart = AEWB back, start = WB of the clip + PH1); generic text */
-        SP(131, (int)pl_kelvin(), (int)ph1_k, pl_kv_rlc != c ? "RESTART session" : "IDLE (loop guard)");
-        if (pl_kv_rlc != c) { pl_kv_rlc = c; lvplay_ph1[9]++; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; } }
     if (pl_streaming && pl_p5_ok()) {   /* 1x1 clip of another preset / 1x1 clip in 1x3 / 3x3 / 1x3 or 3x3 clip in a 1x1 session => end the session, switch, start again */
         const int t = pl_tgt_of(m), nt = pl_tgt_now((uint32_t)shamem_read(0xC0F06804u));
         if (t && t != nt && ((t & 0xFF) == 4 || lg->kind == LVM_X5) && pl_xm_can(t) && !pl_p5_again(t)) {
@@ -1170,6 +1166,11 @@ static int pl_load(int c)
         SP(16, pl_base(m->path), (int)m->xr, (int)m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
            (int)pl_inf.bpp, pl_kind_of(m), pl_geo_of(m), pl_tall(m), pl_fullres(m), (int)lg->kind, (int)pl_nat, (int)hdmi_code);
         pl_loading = 0; return 0; }
+    if (ph1_act && pl_streaming && pl_kelvin() != ph1_k) {   /* PH1: AEWB stopped => another Kelvin would keep the WB of the 1st clip => end the session, start it again
+                                                                * with this clip (LV restart = AEWB back, start = WB of the clip + PH1); generic text. Only for a clip this
+                                                                * session plays (after the mode relaunches and the refusals: FX1105 restarted for a refused 1x3 clip) */
+        SP(131, (int)pl_kelvin(), (int)ph1_k, pl_kv_rlc != c ? "RESTART session" : "IDLE (loop guard)");
+        if (pl_kv_rlc != c) { pl_kv_rlc = c; lvplay_ph1[9]++; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; } }
     const int og = pl_nat && pl_og(m); uint32_t og_h0 = 0, og_s0 = 0;   /* 5.8K in native mode */
     if (pl_nat && og != pl_og_ses) {   /* a 5.8K session has slot pitch 10 122 B, 2 sources of 23 MiB and a compact buffer; another clip in it (or 5.8K in another session) => restart the session */
         SP(17, pl_base(m->path), m->xr, m->yr, og, pl_og_ses, pl_streaming && pl_af_rlc != c ? "RESTART session" : "IDLE");
