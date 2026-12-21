@@ -13,8 +13,10 @@ static char __module_string_e_value[] MODULE_STRINGS_SECTION =
     "capture of a frame still running at the next frame start = one pink /\n"
     "mosaic preview frame) with the frame timeline from lvfix, the exposure\n"
     "of the frame, the sensor temperature and magenta points on the LCD.\n"
-    "Read only while sampling; every 10 minutes one block is appended to\n"
-    "ML/LOGS/LOSSREC.TXT (6 blocks at most). Nothing is written during REC\n"
+    "Read only while sampling; blocks are appended to ML/LOGS/LOSSREC.TXT:\n"
+    "a summary 2 minutes after the start and then every 5 minutes, and a\n"
+    "loss block a few seconds after each loss (60 blocks at most), so the\n"
+    "camera can be switched off at any time. Nothing is written during REC\n"
     "or after a power-switch event.\n"
     "\n"
 ;

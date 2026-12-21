@@ -10,9 +10,10 @@
  *   - every 40 ms the exposure of the LV frame (5D3 1.2.3: MEM(0x25F00) +0 shutter timer, +0xC ISO, +0xD aperture), the sensor
  *     temperature (efic_temp) and the magenta points of the displayed LCD buffer (the 12 x 16 grid of bootrec / the debug kit),
  *   - the cumulative lvfix counters (A3, OG14 PACK32, OG12 START list histograms, D2) once per block.
- * No hook, no MMIO, no patch, no write to HW. Every 10 minutes one block is appended to ML/LOGS/LOSSREC.TXT through the lvfix
- * card-write gate (not during REC, nothing after a power-switch event), 6 blocks at most, and a short note is drawn for 5 s.
- * A power-switch event stops everything at once.
+ * No hook, no MMIO, no patch, no write to HW. Blocks are appended to ML/LOGS/LOSSREC.TXT through the lvfix card-write gate (not
+ * during REC, nothing after a power-switch event): a summary 2 min after the start and then every 5 min (short green note for 5 s),
+ * and a loss block 2 s after a detected loss (at most one per 20 s, no note), so the camera can be switched off at any time and
+ * the data up to the last loss are on the card. 60 blocks at most. A power-switch event stops everything at once.
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <module.h>
@@ -44,8 +45,11 @@ extern int display_is_on();
 #define LR_LOG    "ML/LOGS/LOSSREC.TXT"
 #define LR_TICK   40u         /* ms: LCD + exposure sample */
 #define LR_RING   12u         /* ticks: ring read every 480 ms (< 64 frames = 2.67 s) */
-#define LR_BLOCK  600000u     /* ms per block */
-#define LR_NB     6           /* blocks */
+#define LR_FIRST  120000u     /* ms: 1st summary block after the start */
+#define LR_PERIOD 300000u     /* ms: summary block period */
+#define LR_LDELAY 2000u       /* ms: loss block this long after the last detected loss (magenta context in it) */
+#define LR_LGAP   20000u      /* ms: at most one loss block per this time */
+#define LR_NB     60          /* blocks */
 #define LR_NL     64          /* loss events kept per block */
 #define LR_NM     160         /* magenta episodes kept per block */
 #define LR_NX     160         /* exposure changes kept per block */
@@ -75,9 +79,9 @@ static struct lr_min lr_mn[LR_NMIN], lr_cur;
 static int lr_nl = 0, lr_nm = 0, lr_nx = 0, lr_nmn = 0, lr_nl_drop = 0, lr_nm_all = 0, lr_nx_all = 0;
 static uint32_t lr_hin[LR_HB], lr_hinl[LR_HB];
 static uint32_t lr_t0 = 0, lr_tb0 = 0, lr_tm0 = 0, lr_tram1 = 0, lr_tex = 0, lr_pa = 0, lr_tnote = 0, lr_mep = 0;   /* lr_mep: 1 + index of the open magenta episode (0 = none) */
-static uint32_t lr_bfr = 0, lr_blost = 0, lr_tot_fr = 0, lr_tot_lost = 0;
+static uint32_t lr_bfr = 0, lr_blost = 0, lr_tot_fr = 0, lr_tot_lost = 0, lr_tloss = 0, lr_twr = 0, lr_tsum = 0;   /* last loss detected / last block written / last summary block (abs ms) */
 static uint16_t lr_psht = 0; static uint8_t lr_piso = 0, lr_pap = 0; static int lr_pv = 0;
-static int lr_blk = 0, lr_hello = 0;
+static int lr_blk = 0, lr_hello = 0, lr_nsum = 0;
 static volatile int lr_stop = 0;
 static const struct lvfix_api *lr_lf = 0;
 static uint32_t lr_a3[20], lr_q14[10], lr_q12[78];
@@ -151,7 +155,7 @@ static void lr_ring(uint32_t now)   /* every 480 ms: judge the frames of the A3 
             if (tin >= 2700u) lr_cur.n27++;
         }
         if (!lost) continue;
-        lr_cur.lost++; lr_blost++; lr_tot_lost++;
+        lr_cur.lost++; lr_blost++; lr_tot_lost++; lr_tloss = now;
         if (lr_nl >= LR_NL) { lr_nl_drop++; continue; }
         struct lr_loss *l = &lr_l[lr_nl++];
         const uint32_t age = n - 1u - j, tf = now - lr_t0, ag = (age * LR_FR_US) / 1000u;   /* frame n - 1 is the running one */
@@ -194,7 +198,7 @@ static void lr_words(const char *name, const uint32_t *v, int n)   /* one line: 
     lr_line(l);
 }
 
-static int lr_write(uint32_t now)   /* 1 = block written */
+static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss block); 1 = block written */
 {
     if (lr_pwr() || !lr_lf || !lr_lf->fio_ok()) return 0;
     lr_ocap = 6144 + lr_nmn * 160 + lr_nl * 420 + lr_nm * 48 + lr_nx * 40; lr_ol = 0;
@@ -210,9 +214,9 @@ static int lr_write(uint32_t now)   /* 1 = block written */
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v1 | block %d of %d | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
-             lr_blk + 1, LR_NB, tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
-             (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 14 conversions = 14 arguments */
+    snprintf(l, sizeof(l), "=== LOSSREC v2 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+             lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
+             (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
     snprintf(l, sizeof(l), "MODE %s\n", mode);   /* Crop mood | Resolution | Aspect ratio | Frame rate | Preview */
     lr_line(l);
@@ -270,7 +274,7 @@ static void lr_note(const char *s)   /* green note top left for 5 s (only in LV 
 
 static void lr_task(void *unused)
 {
-    lr_t0 = lr_tb0 = lr_tm0 = (uint32_t)get_ms_clock();
+    lr_t0 = lr_tb0 = lr_tm0 = lr_tsum = (uint32_t)get_ms_clock();
     lr_lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     uint32_t tk = 0;
     while (!lr_stop) {
@@ -281,19 +285,24 @@ static void lr_task(void *unused)
         if (now - lr_tm0 >= 60000u) lr_minute(now);
         if (!lr_hello && lr_tram1 && now - lr_t0 >= lr_tram1 + 3000u) { lr_hello = 1; lr_note("LOSSREC on - leave LiveView running"); }
         if (lr_tnote && now - lr_tnote >= 5000u) { lr_tnote = 0; if (!lr_pwr() && lv && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 10, 60, 700, 32); }
-        if (now - lr_tb0 >= LR_BLOCK && !RECORDING) {
+        const int sum = now - lr_tsum >= (lr_nsum ? LR_PERIOD : LR_FIRST);
+        const int los = lr_nl > 0 && lr_tloss && now - lr_tloss >= LR_LDELAY && (!lr_twr || now - lr_twr >= LR_LGAP);
+        if ((sum || los) && !RECORDING && now - lr_twr >= 1000u) {
             lr_minute(now);
-            if (lr_write(now)) {
-                char s[120]; const uint32_t bl = lr_blost;
-                lr_blk++;
+            if (lr_write(now, sum)) {
+                char s[120];
+                lr_blk++; lr_twr = now;
                 lr_nl = lr_nm = lr_nx = lr_nmn = lr_nl_drop = lr_nm_all = lr_nx_all = 0; lr_bfr = lr_blost = 0; lr_mep = 0;
                 memset(lr_hin, 0, sizeof(lr_hin)); memset(lr_hinl, 0, sizeof(lr_hinl));
                 lr_tb0 = now;
-                if (lr_blk >= LR_NB) snprintf(s, sizeof(s), "LOSSREC done (%d blocks) - switch off", lr_blk);   /* 1 = 1 */
-                else snprintf(s, sizeof(s), "LOSSREC %d/%d saved, lost %d", lr_blk, LR_NB, (int)bl);   /* 3 = 3 */
-                lr_note(s);
+                if (sum) {
+                    lr_tsum = now; lr_nsum++;
+                    if (lr_blk >= LR_NB) snprintf(s, sizeof(s), "LOSSREC done (%d blocks) - switch off", lr_blk);   /* 1 = 1 */
+                    else snprintf(s, sizeof(s), "LOSSREC saved, lost %d in %d min", (int)lr_tot_lost, (int)((now - lr_t0) / 60000u));   /* 2 = 2 */
+                    lr_note(s);
+                }
                 if (lr_blk >= LR_NB) break;
-            }
+            } else lr_twr = now;   /* refused (fio_ok / REC): retry in 1 s, loss blocks only after LR_LGAP */
         }
         msleep(LR_TICK);
     }
