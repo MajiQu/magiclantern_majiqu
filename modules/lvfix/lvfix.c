@@ -3357,21 +3357,18 @@ static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
     if (e) e->fl |= A3F_SLWAB;
 }
 static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl);
-/* A3T (21.12.2026): a capture still running at the x1 STOP with >= h - A3_TAIL rows is an ALIGNED capture whose last rows are late
- * (A3_TAIL: counted as aligned). [M LR2 + LR3 21.12.: a magenta frame follows such an abort (LR2 49.0 s, LR3 2 of 4), 0 lost captures,
- * START hook on time; the frame before it had a late ML slurp in 4/4 (archive T2 739/760, base 16 %) = CPU / bus contention episode.]
- * REFUTED: the old tail flows into the new arming (LR3: rows at the next ML slurp 0 in 4/4; archive: <= normal, n ~700).
- * Open: H-MIDROW (an abort with rows still in flight damages the next frame below one row) vs H-DROP (rows lost in frame j itself).
- * So: the late capture finishes, ch4 is armed in our START hook (C0F42000=1, before PACK32 starts there); lvfix_a3t[1] vs [2] splits
- * the two. A capture still running at the START hook is no tail (it would never complete) => abort + arm as before.
- * Lost captures (< h - A3_TAIL rows) keep the abort at the STOP. */
-volatile uint32_t lvfix_a3tdef = 1u;   /* A3T gate (runtime, .data): 1 = tail capture finishes, ch4 armed in our START hook; 0 = abort at the STOP (FX1112) */
-volatile uint32_t lvfix_a3t[6];   /* A3T: [0] deferred at the STOP [1] armed in the START hook, tail completed [2] still running at the START => abort + arm
-                                   * [3] cancelled (ML slurp first / REC / power / preview off / no START before the next STOP) [4] arming not possible [5] max us STOP -> arm */
-static volatile a3e_t *a3t_e = 0;
-static volatile uint32_t a3t_pend = 0, a3t_ts = 0, a3t_sn = 0;
-static void a3_arm_ch4(volatile a3e_t *e)   /* arm ch4 for the next frame (a3_arm at the x1 STOP or a3t_start in our START hook) */
+static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the preview from RAM and lvfix_a3_arm: arm ch4 for the next frame now */
 {
+    og2_dbd = og2_dbl; og2_dbl = a3_dst & 0x1FFFFFFFu;   /* D2: the frame completed at this STOP is in the target armed at the previous one; next = LV buffer unless armed below */
+    if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
+    if (rh_hold()) { lvfix_rh[2]++; return; }   /* RH: raw hold before / during RAW off - no arming (lvfix_rh_hold) */
+    if (run) {   /* still capturing at the STOP = started inside the stream (the next stream would complete it skewed) => abort; nothing flows now */
+        AbortEDmac(4u);
+        const uint32_t ta = (uint32_t)get_us_clock();
+        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        if (MEM(0xC0F04400u) & 1u) { a3_c[18]++; return; }
+        a3_c[17]++; e->fl |= A3F_ABST;
+    }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its empty CBR) */
     uint32_t t = a3_dst;   /* D2: frame completed in the LV buffer => the next one into fs0 (re-checked against mlv_lite here: freed / reallocated => LV buffer) */
     if (lvfix_og2db && og2_dbf && og2_dbd != og2_dbf && !r5_rm && &mlvl_fs0 && (mlvl_fs0 & 0x1FFFFFFFu) == og2_dbf && mlvl_fs0_gen == og2_dbg) { t = (a3_dst & 0xE0000000u) | og2_dbf; lvfix_og2dbc[0]++; }
@@ -3383,38 +3380,6 @@ static void a3_arm_ch4(volatile a3e_t *e)   /* arm ch4 for the next frame (a3_ar
     es_dst = t & 0x1FFFFFFFu; sw_dst4 = t; og2_dbl = t & 0x1FFFFFFFu; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
     og14_arm = (lvfix_og14pk && !RECORDING) ? 1u : 0u;   /* OG14PK: PACK32 may start in this frame's START hook */
 }
-static void a3_arm(volatile a3e_t *e, uint32_t run, uint32_t r)   /* x1 STOP with the preview from RAM and lvfix_a3_arm: arm ch4 for the next frame now (r = ch4 rows) */
-{
-    og2_dbd = og2_dbl; og2_dbl = a3_dst & 0x1FFFFFFFu;   /* D2: the frame completed at this STOP is in the target armed at the previous one; next = LV buffer unless armed below */
-    if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
-    if (rh_hold()) { lvfix_rh[2]++; return; }   /* RH: raw hold before / during RAW off - no arming (lvfix_rh_hold) */
-    if (run) {
-        const uint32_t h = (uint32_t)raw_info.height;
-        if (lvfix_a3tdef && h && r < h && r + A3_TAIL >= h) {   /* A3T: aligned capture, tail still flowing => let it finish, arm in our START hook */
-            a3t_e = e; a3t_sn = es246_sn; a3t_ts = (uint32_t)get_us_clock() | 1u; a3t_pend = 1u; lvfix_a3t[0]++; return; }
-        AbortEDmac(4u);   /* fewer rows = started inside the stream (it would never complete aligned) => abort; nothing of it flows any more */
-        const uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-        if (MEM(0xC0F04400u) & 1u) { a3_c[18]++; return; }
-        a3_c[17]++; e->fl |= A3F_ABST;
-    }
-    a3_arm_ch4(e);
-}
-static void a3t_start(void)   /* A3T: our START hook (C0F42000=1) after a deferred arming, before og14_go (PACK32 start) */
-{
-    volatile a3e_t *e = a3t_e; a3t_pend = 0u; a3t_e = 0;
-    if (!e || RECORDING || fx_pwr_ev || !og2_on || es246_vsn == es246_sn || a3t_sn != es246_sn) { lvfix_a3t[3]++; return; }   /* the ML slurp of this frame already ran (es_gate) / REC / power */
-    if (MEM(0xC0F04400u) & 1u) {   /* not finished by the START = no tail => as before: abort, then arm */
-        AbortEDmac(4u);
-        const uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-        if (MEM(0xC0F04400u) & 1u) { a3_c[18]++; lvfix_a3t[4]++; return; }
-        a3_c[17]++; e->fl |= A3F_ABST; lvfix_a3t[2]++;
-    } else lvfix_a3t[1]++;
-    if (!es_ok || !a3_dst || !es_w || !es_h || rh_hold()) { a3_c[18]++; lvfix_a3t[4]++; return; }
-    const uint32_t d = (uint32_t)get_us_clock() - a3t_ts; if (d < 40000u && d > lvfix_a3t[5]) lvfix_a3t[5] = d;
-    a3_arm_ch4(e);
-}
 static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ arming: outside REC lvfix_a3_arm, during REC ES246); 1 = ES246 armed ch4 during REC */
 {
     const uint32_t now = (uint32_t)get_us_clock(), run0 = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
@@ -3422,7 +3387,6 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t run = run0, r = c4r;
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     if (og14_pend) { og14_pend = 0u; og14_c[7]++; }   /* OG14PK: PACK32 started, but no START list in that frame */
-    if (a3t_pend) { a3t_pend = 0u; a3t_e = 0; lvfix_a3t[3]++; }   /* A3T: no START hook since the deferral (LV stopped) */
     og14_arm = 0u;
     if (og12_slv) { og12_slv = 0u; if (!rec) { const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u; og12_hs[k]++; if (run) og12_hsl[k]++; } }   /* START list of the previous frame vs its capture */
     if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t lt = og12_d >= OG12_DL ? 2u : 0u; og12_l[lt]++; if (run) og12_l[lt + 1u]++; } }   /* OG12DL: capture of the previous frame vs its RD decision */
@@ -3450,7 +3414,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
         if (!(lvfix_es246 && og2_on && og2_rec)) return 0u;
         a3x_note(0xA8u); const uint32_t ar = es246_arm(e, run0, now, vs); a3x_note(0xA9u); return ar;   /* A3X: cost of the arming */
     }
-    if (lvfix_a3_arm && og2_on) a3_arm(e, run, r);
+    if (lvfix_a3_arm && og2_on) a3_arm(e, run);
     return 0u;
 }
 static void e40_prep(void)   /* MLV PREPARING (task): E40 clip policy, every 3x3 39 fps clip (row id 1 = A 397 / B 1551, x1, no FIRE) */
@@ -5668,7 +5632,6 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
             if (regs[0] == 0xC0F42000u) { if (!e->st) { e->st = t; g1_hnote(tn, e); if (rb_on) rb_stn(tn, t); } } else if (!e->la) e->la = t; } }   /* H = ISR ch4 -> START (whole clip) */
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) { a3x_note(0xA1u); e2_hookA(); a3x_note(0xA2u); }   /* before the latch; A3X marks */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* native start */
-    if (a3t_pend && regs[0] == 0xC0F42000u && regs[1] == 1u) a3t_start();   /* A3T: deferred ch4 arming (tail capture finished) before PACK32 */
     if (og14_arm && regs[0] == 0xC0F42000u && regs[1] == 1u) og14_go();   /* OG14PK: PACK32 before our START hook body */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); if (rb_tst) rb_ehn(); a3x_note(0xA3u); }   /* A3X: end of our START hook */   /* A3X: end of our START hook */
     if (!lvfix_on) return;   /* native (hw_nat): no FIRE substitutions */
