@@ -484,8 +484,12 @@ volatile uint32_t mlvl_mem[11] = { 0 };
  * [17] SRM blocks after the last realloc_buffers; [7], [8], [13], [14], [15] belonged to the lever (stay 0). Times = ms | 1. */
 volatile uint32_t mlvl_e80[18] = { 0 };
 /* REC key blocked outside plain LiveView or in 10x (raw_rec_keypress_cbr): [0] count, [1] state of the last one (bits 0-3 gui_state, 4 display on,
- * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory, 8 10x in a mode with its own RAW buffer), [2] its time (ms | 1). Read by lvfix / lvtest / lvdbg. */
+ * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory, 8 10x in a mode with its own RAW buffer, 9 LiveView off), [2] its time (ms | 1). Read by lvfix / lvtest / lvdbg / lossrec. */
 volatile uint32_t mlvl_qrec[3] = { 0 };
+/* QLV1: START/STOP passed to Canon while its LiveView is off (Canon ends LV after 30 min without operation, START/STOP starts it again):
+ * [0] count, [1] state (bits 0-3 gui_state, 4 display on), [2] time (ms | 1). Read by lossrec. */
+volatile uint32_t mlvl_qlv[3] = { 0 };
+static volatile uint32_t qlv_off = 0;   /* ms | 1 since Canon's LiveView is off (poll), 0 = LV on */
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
 static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
 static volatile uint32_t e80_lvt = 0, e80_stt = 0;   /* t of the movie LV edge / last shooting type change (poll, passive) */
@@ -2526,6 +2530,8 @@ static REQUIRES(ShootTask) EXCLUDES(settings_sem)
 unsigned int raw_rec_polling_cbr(unsigned int unused)
 {
     if (!compress_mq) return 0;
+
+    {   const uint32_t now = (uint32_t)get_ms_clock(); if (lv) qlv_off = 0; else if (!qlv_off) qlv_off = now | 1u; }   /* QLV1: LiveView off since */
 
     /* After a zoom / mode change the core drew Dim cropmarks with the OLD rectangle for ~0.4-0.5 s until the resolution was recomputed:
      * when idle, recompute the recording rectangle (refresh_cropmarks: lvfix rectangle / RAW geometry) at least every 50 ms; the core (cropmark_step)
@@ -5578,9 +5584,17 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
          * running or H.264 proxy: unchanged). */
         if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !RECORDING_H264 && !use_h264_proxy())
         {
+            /* QLV1: Canon's LiveView off for >= 2 s with no dialog (Canon ends LV after 30 min without operation) => START/STOP only starts
+             * LiveView again, Canon has no H.264 without it => pass it. Blocked here since FX1052, LiveView could not be resumed (user 21.12.). */
+            const uint32_t qo = qlv_off, qn = (uint32_t)get_ms_clock();
+            if (!lv && !LV_PAUSED && gui_state == GUISTATE_IDLE && !gui_menu_shown() && qo && qn - qo >= 2000u)
+            {
+                mlvl_qlv[0]++; mlvl_qlv[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u); mlvl_qlv[2] = qn | 1u;
+                return 1;
+            }
             mlvl_qrec[0]++;
             mlvl_qrec[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u) | (LV_PAUSED ? 0x20u : 0u)
-                         | (gui_menu_shown() ? 0x40u : 0u) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u);
+                         | (gui_menu_shown() ? 0x40u : 0u) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u) | (lv ? 0u : 0x200u);
             mlvl_qrec[2] = (uint32_t)get_ms_clock() | 1u;
             prod_note(2000, "Close the menu to record RAW");
             return 0;

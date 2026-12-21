@@ -14,6 +14,14 @@
  * into a 4096-entry ring; at the first TAIL / lost frame outside the start (and once 2 min after the start, baseline) the ring is frozen
  * and its last 250 ms go into the next block (LR4: the frame before a TAIL has a late ML slurp = CPU / bus contention; who runs?).
  * The hook only reads (timer, current_task, one EDMAC register) and passes through after the first power-switch event (it unhooks itself).
+ * LR6 (21.12.2026, TSW + ISR): LR5 measured that in every TAIL frame (4/4) the Evf task (HEAD3 -> evfReadOutDone -> STOP list) got the
+ * CPU 213-241 us later than in all 401 normal frames (G - 3483 +- 10 us, G = sensor stream start on the frame grid), so Canon's START
+ * came late and the first 11-17 rows of the next frame were lost (k = lateness / 16.04 us +- 1 row in 4/4). Before Evf another task ran
+ * (GuiMainTask, audio_common_task, tweak_task) although Evf (0x0F) has the top priority => an interrupt or a section with IRQs off held
+ * it. LR6 also records every interrupt (DryOS pre_isr_hook / post_isr_hook, MEM 0x23D08 / 0x23D0C as lvfix A3I FX978: interrupt id,
+ * entry and exit) into the same ring, ring 8192 entries, last 140 ms dumped. Both hooks pass through and unhook themselves at the first
+ * power-switch event. Also logged per block: mlv_lite QREC1 (REC key blocked outside plain LV) and QLV1 (START/STOP passed to Canon
+ * with its LiveView off, FX1112 + LR6).
  * No other hook, no patch, no write to HW. Blocks are appended to ML/LOGS/LOSSREC.TXT through the lvfix card-write gate (not
  * during REC, nothing after a power-switch event): a summary 2 min after the start and then every 5 min (short green note for 5 s),
  * and a loss block 2 s after a detected loss (at most one per 20 s, no note), so the camera can be switched off at any time and
@@ -40,8 +48,8 @@ extern uint32_t lvfix_a3_ring(uint16_t *o) __attribute__((weak));   /* lvfix: A3
 extern void lvfix_og14_stat(uint32_t *o) __attribute__((weak));     /* lvfix: PACK32 in our START hook, 10 words */
 extern void lvfix_og12_stat(uint32_t *o) __attribute__((weak));     /* lvfix: START list times x loss, 78 words */
 extern volatile uint32_t lvfix_og2dbc[12] __attribute__((weak));    /* lvfix: D2 double buffer counters */
-extern volatile uint32_t lvfix_a3t[6] __attribute__((weak));        /* lvfix FX1113: A3T tail capture finishes, ch4 armed in our START hook */
-extern volatile uint32_t lvfix_a3tdef __attribute__((weak));        /* lvfix FX1113: A3T gate */
+extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));        /* mlv_lite QREC1: REC blocked outside plain LV ([0] count [1] state [2] ms) */
+extern volatile uint32_t mlvl_qlv[3] __attribute__((weak));         /* mlv_lite QLV1: START/STOP passed with Canon's LV off ([0] count [1] state [2] ms) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;        /* lvfix: first power-switch event seen */
 extern volatile int __attribute__((weak)) crop_ram13_lv;            /* crop_rec: applied 1x3 Full from RAM */
@@ -66,8 +74,11 @@ extern void (*task_dispatch_hook)();
 #define LR_MV     30
 #define LR_MG     8u          /* magenta sample: >= 8 of 192 points */
 #define LR_FR_US  41708u      /* frame period 23.976 */
-#define TSW_N     4096u       /* task switch ring (power of 2) */
-#define TSW_WIN   250000u     /* us dumped back from the freeze */
+#define TSW_N     8192u       /* task switch + interrupt ring (power of 2), 64 kB */
+#define TSW_WIN   140000u     /* us dumped back from the freeze (LR5: the TAIL frame's HEAD3 ~100 ms before the freeze) */
+#define TSW_DMAX  4400u       /* entries dumped at most (lr_write buffer) */
+#define ISR_PRE   (*(volatile uint32_t *)0x00023D08u)   /* DryOS pre_isr_hook (r0 = interrupt id), 5D3 1.2.3 (lvfix A3I FX978) */
+#define ISR_POST  (*(volatile uint32_t *)0x00023D0Cu)   /* DryOS post_isr_hook */
 #define TSW_ND    5           /* dumps per power-on (1 baseline + 4 events) */
 #define TSW_TMR   (*(volatile uint32_t *)0xC0242014u)   /* DIGIC 20-bit us timer (the tskmon / TK2 source) */
 /* A3 ring flags (lvfix.c a3e_t) */
@@ -97,27 +108,61 @@ static int lr_blk = 0, lr_hello = 0, lr_nsum = 0;
 static volatile int lr_stop = 0;
 static const struct lvfix_api *lr_lf = 0;
 static uint32_t lr_a3[20], lr_q14[10], lr_q12[78];
-/* TSW: entry = t (20-bit us) | (task id & 0x7F, as lvdbg TK2) << 20 ; ch4 address */
+/* TSW: entry = t (20-bit us) | (task id & 0x7F, as lvdbg TK2) << 20 ; ch4 address
+ * ISR:  entry = t | (interrupt id & 0x1FF) << 20 | 0x80000000 (entry) or 0xC0000000 (exit) ; ch4 address */
 static uint32_t *tsw = 0;
 static void (*tsw_prev)() = 0;
 static volatile uint32_t tsw_i = 0, tsw_on = 0, tsw_inst = 0;
 static uint32_t tsw_nd = 0, tsw_fz = 0, tsw_fi = 0, tsw_fj = 0, tsw_fk = 0, tsw_base = 0, tsw_tfz = 0;   /* dumps done; frozen (1 = dump pending); ring index / a3 index / kind (0 baseline 1 tail 2 lost) at the freeze; baseline done; abs ms of the freeze */
+static void isr_unhook(void);   /* LR6 interrupt hooks (below) */
 static void tsw_disp(void *a, void *b, void *c)   /* DryOS dispatcher (IRQ off): timer + current_task + 1 EDMAC register read, nothing else */
 {
     if (tsw_prev) ((void (*)(void *, void *, void *))tsw_prev)(a, b, c);   /* core hook (tskmon) first */
     if (!tsw_on) return;
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* power switch: unhook at once (rule 1), pass through until then */
-        tsw_on = 0; if (task_dispatch_hook == (void (*)())tsw_disp) { task_dispatch_hook = tsw_prev; tsw_inst = 0; } return; }
+        tsw_on = 0; if (task_dispatch_hook == (void (*)())tsw_disp) { task_dispatch_hook = tsw_prev; tsw_inst = 0; } isr_unhook(); return; }
     const struct task *n = current_task;   /* 5D3 old DryOS: next task = current_task (boot-hack.c, FX643) */
     uint32_t *e = &tsw[2u * (tsw_i & (TSW_N - 1u))];
     e[0] = (TSW_TMR & 0xFFFFFu) | ((n ? (n->taskId & 0x7Fu) : 0x7Fu) << 20); e[1] = MEM(0xC0F04408u);
     tsw_i++;
 }
-static void tsw_hook(int on)   /* install / remove under cli (lr_task only) */
+static uint32_t isr_pre_o = 0, isr_post_o = 0;
+static volatile uint32_t isr_inst = 0;
+static void isr_pre(uint32_t id);
+static void isr_post(uint32_t id);
+static void isr_unhook(void)   /* IRQ off (from the hooks or under cli) */
+{
+    if (isr_inst && ISR_PRE == (uint32_t)&isr_pre) { ISR_PRE = isr_pre_o; ISR_POST = isr_post_o; }
+    isr_inst = 0;
+}
+static void isr_rec(uint32_t id, uint32_t f)   /* IRQ mode (IRQ off, like the dispatcher): timer + 1 EDMAC register read */
+{
+    if (!tsw_on) return;
+    uint32_t *e = &tsw[2u * (tsw_i & (TSW_N - 1u))];
+    e[0] = (TSW_TMR & 0xFFFFFu) | ((id & 0x1FFu) << 20) | f; e[1] = MEM(0xC0F04408u);
+    tsw_i++;
+}
+static void isr_pre(uint32_t id)
+{
+    const uint32_t o = isr_pre_o;
+    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { tsw_on = 0; isr_unhook(); }   /* power switch: unhook at once (rule 1) */
+    else isr_rec(id, 0x80000000u);
+    if (o) ((void (*)(uint32_t))o)(id);
+}
+static void isr_post(uint32_t id)
+{
+    const uint32_t o = isr_post_o;
+    isr_rec(id, 0xC0000000u);
+    if (o) ((void (*)(uint32_t))o)(id);
+}
+static void tsw_hook(int on)   /* install / remove under cli (lr_task only): dispatcher + interrupt hooks together */
 {
     const int o = cli();
-    if (on && !tsw_inst && tsw) { tsw_prev = task_dispatch_hook; if (tsw_prev != (void (*)())tsw_disp) { task_dispatch_hook = (void (*)())tsw_disp; tsw_inst = 1; } }
-    else if (!on && tsw_inst) { tsw_on = 0; if (task_dispatch_hook == (void (*)())tsw_disp) task_dispatch_hook = tsw_prev; tsw_inst = 0; }
+    if (on && !tsw_inst && tsw) {
+        tsw_prev = task_dispatch_hook; if (tsw_prev != (void (*)())tsw_disp) { task_dispatch_hook = (void (*)())tsw_disp; tsw_inst = 1; }
+        if (!isr_inst && ISR_PRE != (uint32_t)&isr_pre) { isr_pre_o = ISR_PRE; isr_post_o = ISR_POST; ISR_POST = (uint32_t)&isr_post; ISR_PRE = (uint32_t)&isr_pre; isr_inst = 1; }
+    }
+    else if (!on && (tsw_inst || isr_inst)) { tsw_on = 0; if (task_dispatch_hook == (void (*)())tsw_disp) task_dispatch_hook = tsw_prev; tsw_inst = 0; isr_unhook(); }
     sei(o);
 }
 static void tsw_freeze(uint32_t now, uint32_t j, uint32_t kind)   /* stop recording; the next block dumps the last TSW_WIN us */
@@ -247,7 +292,7 @@ static void lr_words(const char *name, const uint32_t *v, int n)   /* one line: 
 static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss block); 1 = block written */
 {
     if (lr_pwr() || !lr_lf || !lr_lf->fio_ok()) return 0;
-    lr_ocap = 6144 + lr_nmn * 160 + lr_nl * 420 + lr_nm * 48 + lr_nx * 40 + (tsw_fz ? 72000 : 0); lr_ol = 0;
+    lr_ocap = 6144 + lr_nmn * 160 + lr_nl * 420 + lr_nm * 48 + lr_nx * 40 + (tsw_fz ? 72000 : 0) + 600; lr_ol = 0;
     lr_out = fio_malloc(lr_ocap);
     if (!lr_out) return 0;
     char l[420];
@@ -260,15 +305,15 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v5 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v6 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
     snprintf(l, sizeof(l), "MODE %s\n", mode);   /* Crop mood | Resolution | Aspect ratio | Frame rate | Preview */
     lr_line(l);
     uint16_t sht = 0; uint8_t iso = 0, ap = 0; lr_exp(&sht, &iso, &ap);
-    snprintf(l, sizeof(l), "SETTINGS a3tdef %d preset %d ram13 %d | props iso %d shutter %d aperture %d (iso 0 = Auto) | frame shutter timer %d iso %d aperture %d | efic %d | hdmi %d fps %d h %d\n",
-             &lvfix_a3tdef ? (int)lvfix_a3tdef : -1, &crop_preset_index ? crop_preset_index : -1, &crop_ram13_lv ? crop_ram13_lv : -1, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture,
+    snprintf(l, sizeof(l), "SETTINGS qlv %d preset %d ram13 %d | props iso %d shutter %d aperture %d (iso 0 = Auto) | frame shutter timer %d iso %d aperture %d | efic %d | hdmi %d fps %d h %d\n",
+             &mlvl_qlv[0] ? (int)mlvl_qlv[0] : -1, &crop_preset_index ? crop_preset_index : -1, &crop_ram13_lv ? crop_ram13_lv : -1, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture,
              (int)sht, (int)iso, (int)ap, efic_temp, hdmi_code, video_mode_fps, (int)raw_info.height);   /* 13 conversions = 13 arguments */
     lr_line(l);
     snprintf(l, sizeof(l), "SUMMARY block frames %d lost %d tail %d | all blocks frames %d lost %d tail %d | loss events kept %d dropped %d | magenta episodes %d kept %d | exposure changes %d kept %d | ring resets %d\n",
@@ -310,14 +355,16 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
         const uint32_t ni = tsw_fi < TSW_N ? tsw_fi : TSW_N, t1 = tsw[2u * ((tsw_fi - 1u) & (TSW_N - 1u))] & 0xFFFFFu;
         uint32_t k0 = tsw_fi - ni;
         while (k0 < tsw_fi && ((t1 - (tsw[2u * (k0 & (TSW_N - 1u))] & 0xFFFFFu)) & 0xFFFFFu) > TSW_WIN) k0++;
+        if (tsw_fi - k0 > TSW_DMAX) k0 = tsw_fi - TSW_DMAX;   /* buffer: the newest TSW_DMAX entries */
         const uint32_t m = tsw_fi - k0, tfz = (uint32_t)get_ms_clock();
-        snprintf(l, sizeof(l), "TSW kind %d (0 baseline 1 tail 2 lost) | a3 j %d | switches recorded %d, dumped %d | t0 %d (20-bit us) | span %d us | dump %d ms after the freeze\n",
+        snprintf(l, sizeof(l), "TSW kind %d (0 baseline 1 tail 2 lost) | a3 j %d | entries recorded %d, dumped %d | t0 %d (20-bit us) | span %d us | dump %d ms after the freeze | id: task < 128, 512 + irq entry, 1024 + irq exit\n",
                  (int)tsw_fk, (int)tsw_fj, (int)tsw_fi, (int)m, m ? (int)(tsw[2u * (k0 & (TSW_N - 1u))] & 0xFFFFFu) : 0, m ? (int)((t1 - (tsw[2u * (k0 & (TSW_N - 1u))] & 0xFFFFFu)) & 0xFFFFFu) : 0, (int)(tfz - tsw_tfz));   /* 7 = 7 */
         lr_line(l);
         uint32_t seen[4] = { 0 }; int k = 0; uint32_t tp = m ? (tsw[2u * (k0 & (TSW_N - 1u))] & 0xFFFFFu) : 0;
         for (uint32_t i = k0; i < tsw_fi; i++) {
-            const uint32_t *e = &tsw[2u * (i & (TSW_N - 1u))], t = e[0] & 0xFFFFFu, id = (e[0] >> 20) & 0x7Fu;
-            seen[id >> 5] |= 1u << (id & 31u);
+            const uint32_t *e = &tsw[2u * (i & (TSW_N - 1u))], t = e[0] & 0xFFFFFu;
+            const uint32_t id = (e[0] & 0x80000000u) ? ((e[0] & 0x40000000u) ? 1024u : 512u) + ((e[0] >> 20) & 0x1FFu) : (e[0] >> 20) & 0x7Fu;
+            if (id < 128u) seen[id >> 5] |= 1u << (id & 31u);
             if (!k) k = snprintf(l, sizeof(l), "TS");
             const int r = snprintf(l + k, sizeof(l) - k, " %d.%d.%d", (int)((t - tp) & 0xFFFFFu), (int)id, (int)((e[1] & 0x0FFFFFFFu) / 3640u));   /* 3 = 3 */
             if (r > 0 && r < (int)sizeof(l) - k) k += r;
@@ -335,7 +382,9 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
         }
         if (k > 3) { l[k++] = '\n'; l[k] = 0; lr_line(l); }
     }
-    if (&lvfix_a3t[0]) { uint32_t d[7]; for (int i = 0; i < 6; i++) d[i] = lvfix_a3t[i]; d[6] = &lvfix_a3tdef ? lvfix_a3tdef : 0xFFu; lr_words("LVFIX a3t", d, 7); }   /* [0] deferred [1] tail done [2] abort at START [3] cancelled [4] not possible [5] max us [6] gate */
+    if (&mlvl_qrec[0]) { uint32_t d[3]; for (int i = 0; i < 3; i++) d[i] = mlvl_qrec[i]; lr_words("MLVL qrec", d, 3); }   /* REC blocked: count, state (bits 0-3 gui_state 4 display 5 LV paused 6 ML menu 7 memory 8 10x 9 LV off), ms */
+    if (&mlvl_qlv[0]) { uint32_t d[3]; for (int i = 0; i < 3; i++) d[i] = mlvl_qlv[i]; lr_words("MLVL qlv", d, 3); }   /* START/STOP passed with Canon's LV off: count, state (bits 0-3 gui_state 4 display), ms */
+    { uint32_t d[3] = { isr_inst, isr_pre_o, isr_post_o }; lr_words("ISR hook", d, 3); }   /* installed now, original pre / post hooks (chained) */
     int ok = 0;
     if (!lr_pwr() && lr_lf->fio_ok()) {
         FILE *f = FIO_CreateFileOrAppend(LR_LOG);
@@ -365,6 +414,8 @@ static void lr_task(void *unused)
         else if (tsw_inst && (!lv || tsw_nd >= TSW_ND)) tsw_hook(0);
         if (!tsw_base && tsw_on && lr_tram1 && now - lr_t0 >= lr_tram1 + 100000u && tsw_i >= TSW_N) { tsw_base = 1; tsw_freeze(now, lr_ri, 0u); }   /* TSW baseline ~100 s after the 1st RAM frame (in the next block) */
         lr_tick(now);
+        {   static uint32_t qlv_seen = 0; const uint32_t q = &mlvl_qlv[0] ? mlvl_qlv[0] : 0u;
+            if (q != qlv_seen) { qlv_seen = q; if (lr_nsum) lr_tsum = now - LR_PERIOD + 30000u; } }   /* QLV1: summary ~30 s after START/STOP restarted LV */
         if (++tk % LR_RING == 0u) lr_ring(now);
         if (now - lr_tm0 >= 60000u) lr_minute(now);
         if (!lr_hello && lr_tram1 && now - lr_t0 >= lr_tram1 + 3000u) { lr_hello = 1; lr_note("LOSSREC on - leave LiveView running"); }
@@ -397,7 +448,7 @@ static void lr_task(void *unused)
 static unsigned int lr_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) return 0;   /* display struct and LV parameter addresses are for 5D3 1.2.3 */
-    tsw = malloc(TSW_N * 8u);   /* TSW ring 32 kB at load (not in the hook) */
+    tsw = malloc(TSW_N * 8u);   /* TSW ring 64 kB at load (not in the hook) */
     task_create("lossrec", 0x1e, 0x1000, lr_task, 0);
     return 0;
 }
