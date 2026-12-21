@@ -27,6 +27,8 @@
  * 64-entry ring: button code, ML fake press (core Force LiveView), lv / LV paused / ML menu / display / REC / movie, gui_state, Canon GUI
  * mode (MEM 0x26574), lvfix key lock, mlv_lite QREC / QLV counters. The hook only stores (no wait, no FIO) and passes every key. A KEYS
  * block is appended 3 s after the last entry (at most 10 per power-on), also with LiveView off.
+ * LR8 (21.12.2026): core SSC1 (tskmon stack scan max 128 words per dispatch); TSW baseline dumps also every 5 min without an event,
+ * so the IRQ-off gaps before livev_loprio_task / livev_hiprio_task can be counted without TAIL.
  * No other hook, no patch, no write to HW. Blocks are appended to ML/LOGS/LOSSREC.TXT through the lvfix card-write gate (not
  * during REC, nothing after a power-switch event): a summary 2 min after the start and then every 5 min (short green note for 5 s),
  * and a loss block 2 s after a detected loss (at most one per 20 s, no note), so the camera can be switched off at any time and
@@ -315,7 +317,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v7 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v8 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
@@ -456,7 +458,7 @@ static int lk_write(uint32_t now)   /* KEYS block: the entries since the last on
     char l[200];
     const uint32_t n = lk_i, d = n - lk_d > LK_N ? n - LK_N : lk_d;
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v7 KEYS | block %d of %d | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d ms | entries %d..%d, lost %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v8 KEYS | block %d of %d | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d ms | entries %d..%d, lost %d ===\n",
              (int)lk_nd + 1, LK_DMAX, tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(now - lr_t0), (int)d, (int)n, (int)(d - lk_d));   /* 12 conversions = 12 arguments */
     lr_line(l);
@@ -497,7 +499,7 @@ static void lr_task(void *unused)
         const uint32_t now = (uint32_t)get_ms_clock();
         if (tsw && lv && lr_tram1 && tsw_nd < TSW_ND && !tsw_inst) { tsw_i = 0; tsw_hook(1); if (tsw_inst && !tsw_fz) tsw_on = 1; }   /* TSW: preview from RAM running */
         else if (tsw_inst && (!lv || tsw_nd >= TSW_ND)) tsw_hook(0);
-        if (!tsw_base && tsw_on && lr_tram1 && now - lr_t0 >= lr_tram1 + 100000u && tsw_i >= TSW_N) { tsw_base = 1; tsw_freeze(now, lr_ri, 0u); }   /* TSW baseline ~100 s after the 1st RAM frame (in the next block) */
+        if (tsw_on && lr_tram1 && tsw_i >= TSW_N && (!tsw_base ? now - lr_t0 >= lr_tram1 + 100000u : now - tsw_tfz >= 300000u)) { tsw_base++; tsw_freeze(now, lr_ri, 0u); }   /* LR8: then every 5 min after the last dump (SSC1 check needs scans outside TAIL) */   /* TSW baseline ~100 s after the 1st RAM frame (in the next block) */
         lr_tick(now);
         lk_tick();
         if (lk_i != lk_d && lk_nd < (uint32_t)LK_DMAX && lk_tl && now - lk_tl >= LK_QUIET && !RECORDING) { if (!lk_write(now)) lk_tl = now | 1u; }   /* LR7: refused => again in 3 s */
