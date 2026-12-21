@@ -22,6 +22,11 @@
  * entry and exit) into the same ring, ring 8192 entries, last 140 ms dumped. Both hooks pass through and unhook themselves at the first
  * power-switch event. Also logged per block: mlv_lite QREC1 (REC key blocked outside plain LV) and QLV1 (START/STOP passed to Canon
  * with its LiveView off, FX1112 + LR6).
+ * LR7 (21.12.2026, KEYS): with LR6 START/STOP still did not resume LiveView after Canon ended it (30 min). A raw key hook (this module
+ * loads before lvfix / lvplay / mlv_lite, so it sees every button event that reaches the modules) and a 40 ms state sample record into a
+ * 64-entry ring: button code, ML fake press (core Force LiveView), lv / LV paused / ML menu / display / REC / movie, gui_state, Canon GUI
+ * mode (MEM 0x26574), lvfix key lock, mlv_lite QREC / QLV counters. The hook only stores (no wait, no FIO) and passes every key. A KEYS
+ * block is appended 3 s after the last entry (at most 10 per power-on), also with LiveView off.
  * No other hook, no patch, no write to HW. Blocks are appended to ML/LOGS/LOSSREC.TXT through the lvfix card-write gate (not
  * during REC, nothing after a power-switch event): a summary 2 min after the start and then every 5 min (short green note for 5 s),
  * and a loss block 2 s after a detected loss (at most one per 20 s, no note), so the camera can be switched off at any time and
@@ -55,6 +60,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;        /* lvfix: fi
 extern volatile int __attribute__((weak)) crop_ram13_lv;            /* crop_rec: applied 1x3 Full from RAM */
 extern int __attribute__((weak)) crop_preset_index;                 /* crop_rec: effective preset */
 extern int display_is_on();
+extern int kryt_keylock(void) __attribute__((weak));                /* lvfix: 0 = keys free, 1-3 = a cover / the intro screen / a1c swallows them */
 extern void (*task_dispatch_hook)();
 
 #define LR_LOG    "ML/LOGS/LOSSREC.TXT"
@@ -82,6 +88,10 @@ extern void (*task_dispatch_hook)();
 #define TSW_ND    5           /* dumps per power-on (1 baseline + 4 events) */
 #define TSW_TMR   (*(volatile uint32_t *)0xC0242014u)   /* DIGIC 20-bit us timer (the tskmon / TK2 source) */
 /* A3 ring flags (lvfix.c a3e_t) */
+#define LK_N      64u         /* LR7 key + GUI state ring (power of 2) */
+#define LK_DMAX   10          /* KEYS blocks per power-on */
+#define LK_QUIET  3000u       /* ms after the last entry before a KEYS block */
+#define LK_GM     (*(volatile uint32_t *)0x00026574u)   /* Canon CURRENT_GUI_MODE (5D3 1.2.3 consts.h; 0x25 = movie "press START/STOP to resume LV") */
 #define A3F_RUN0  1u          /* ch4 running at the STOP */
 #define A3F_ABST  64u         /* lvfix aborted the running capture and armed the next one */
 #define A3F_OG2   8u          /* preview from RAM running */
@@ -305,7 +315,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v6 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v7 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
@@ -395,6 +405,81 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     return ok;
 }
 
+/* LR7 KEYS: entry = ms, a (button code | 0x10000 ML fake press | 0x20000 state sample), state (see lk_state), w3 (mlv_lite QREC count
+ * bits 0-9 | QLV count 10-19 | lvfix key lock 20-23 | repeats of the same entry within 2 s 24-31). */
+static uint32_t lk_r[LK_N][4];
+static volatile uint32_t lk_i = 0, lk_tl = 0;   /* entries written; ms of the last entry */
+static uint32_t lk_d = 0, lk_nd = 0;            /* entries already dumped; KEYS blocks written */
+static uint32_t lk_state(void)   /* bit 0 lv 1 LV paused 2 ML menu 3 display 4 REC 5 movie mode, 8-15 gui_state, 16-23 Canon GUI mode */
+{
+    return (lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | (gui_menu_shown() ? 4u : 0u) | (display_is_on() ? 8u : 0u) | (RECORDING ? 16u : 0u)
+         | (is_movie_mode() ? 32u : 0u) | (((uint32_t)gui_state & 0xFFu) << 8) | ((LK_GM & 0xFFu) << 16);
+}
+static uint32_t lk_cnt(void)
+{
+    const uint32_t qr = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u, ql = &mlvl_qlv[0] ? mlvl_qlv[0] : 0u, kl = &kryt_keylock ? (uint32_t)kryt_keylock() : 0u;
+    return (qr & 0x3FFu) | ((ql & 0x3FFu) << 10) | ((kl & 0xFu) << 20);
+}
+static void lk_put(uint32_t a, uint32_t st, uint32_t c)   /* GUI task (key hook) and lr_task: a few stores under cli, nothing else */
+{
+    const uint32_t now = (uint32_t)get_ms_clock();
+    const int o = cli();
+    const uint32_t *p = lk_i ? lk_r[(lk_i - 1u) & (LK_N - 1u)] : 0;
+    if (p && p[1] == a && p[2] == st && (p[3] & 0xFFFFFFu) == c && now - p[0] < 2000u && lk_i != lk_d) {
+        uint32_t *q = lk_r[(lk_i - 1u) & (LK_N - 1u)]; if ((q[3] >> 24) < 255u) q[3] += 1u << 24;   /* same entry again (wheel / auto repeat) */
+    } else {
+        uint32_t *q = lk_r[lk_i & (LK_N - 1u)]; q[0] = now; q[1] = a; q[2] = st; q[3] = c; lk_i++;
+    }
+    lk_tl = now | 1u;
+    sei(o);
+}
+static unsigned int lr_keyraw(unsigned int raw)   /* CBR_KEYPRESS_RAW: record and pass (never swallows) */
+{
+    const struct event *e = (const struct event *)raw;
+    if (!e || lr_pwr() || e->type != 0 || e->param < 0 || e->param == 0x67) return 1;   /* buttons only (0x67 = OLC, internal; < 0 = ML events) */
+    const uint32_t fk = (e->arg == FAKE_BTN || (int)e->obj == FAKE_BTN) ? 0x10000u : 0u;   /* fake_simple_button: GUI_Control(code, 0, FAKE_BTN, 0) */
+    lk_put(((uint32_t)e->param & 0xFFFFu) | fk, lk_state(), lk_cnt());
+    return 1;
+}
+static void lk_tick(void)   /* lr_task, 40 ms: a state entry when the state or a key counter changed */
+{
+    static uint32_t ps = 0xFFFFFFFFu, pc = 0xFFFFFFFFu;
+    const uint32_t st = lk_state(), c = lk_cnt();
+    if (st != ps || c != pc) { ps = st; pc = c; lk_put(0x20000u, st, c); }
+}
+static int lk_write(uint32_t now)   /* KEYS block: the entries since the last one (at most the ring), through the lvfix card-write gate */
+{
+    if (lr_pwr() || !lr_lf || !lr_lf->fio_ok()) return 0;
+    lr_ocap = 1400 + (int)LK_N * 64; lr_ol = 0;
+    lr_out = fio_malloc(lr_ocap);
+    if (!lr_out) return 0;
+    char l[200];
+    const uint32_t n = lk_i, d = n - lk_d > LK_N ? n - LK_N : lk_d;
+    struct tm tm; LoadCalendarFromRTC(&tm);
+    snprintf(l, sizeof(l), "=== LOSSREC v7 KEYS | block %d of %d | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d ms | entries %d..%d, lost %d ===\n",
+             (int)lk_nd + 1, LK_DMAX, tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
+             (int)(now - lr_t0), (int)d, (int)n, (int)(d - lk_d));   /* 12 conversions = 12 arguments */
+    lr_line(l);
+    lr_line("KEY t_ms a state w3 | a: code | 0x10000 ML fake | 0x20000 state sample; state: 1 lv 2 LVpaused 4 MLmenu 8 display 16 REC 32 movie, gui_state << 8, Canon GUI mode << 16; w3: qrec 0-9 qlv 10-19 keylock 20-23 repeats 24-31\n");
+    for (uint32_t i = d; i != n; i++) {
+        const uint32_t *q = lk_r[i & (LK_N - 1u)];
+        snprintf(l, sizeof(l), "KEY %d 0x%x 0x%x 0x%x\n", (int)(q[0] - lr_t0), (unsigned)q[1], (unsigned)q[2], (unsigned)q[3]);   /* 4 = 4 */
+        lr_line(l);
+    }
+    snprintf(l, sizeof(l), "KEYS now state 0x%x w3 0x%x\n", (unsigned)lk_state(), (unsigned)lk_cnt());   /* 2 = 2 */
+    lr_line(l);
+    if (&mlvl_qrec[0]) { uint32_t v[3]; for (int i = 0; i < 3; i++) v[i] = mlvl_qrec[i]; lr_words("MLVL qrec", v, 3); }   /* state bits 16-23 = Canon GUI mode (QLV2) */
+    if (&mlvl_qlv[0]) { uint32_t v[3]; for (int i = 0; i < 3; i++) v[i] = mlvl_qlv[i]; lr_words("MLVL qlv", v, 3); }      /* state bits 8-15 = Canon GUI mode (QLV2) */
+    int ok = 0;
+    if (!lr_pwr() && lr_lf->fio_ok()) {
+        FILE *f = FIO_CreateFileOrAppend(LR_LOG);
+        if (f) { ok = FIO_WriteFile(f, lr_out, lr_ol) == lr_ol; FIO_CloseFile(f); }
+    }
+    fio_free(lr_out); lr_out = 0;
+    if (ok) { lk_d = n; lk_nd++; }
+    return ok;
+}
+
 static void lr_note(const char *s)   /* green note top left for 5 s (only in LV outside the menu) */
 {
     if (lr_pwr() || !lv || gui_menu_shown()) return;
@@ -414,6 +499,8 @@ static void lr_task(void *unused)
         else if (tsw_inst && (!lv || tsw_nd >= TSW_ND)) tsw_hook(0);
         if (!tsw_base && tsw_on && lr_tram1 && now - lr_t0 >= lr_tram1 + 100000u && tsw_i >= TSW_N) { tsw_base = 1; tsw_freeze(now, lr_ri, 0u); }   /* TSW baseline ~100 s after the 1st RAM frame (in the next block) */
         lr_tick(now);
+        lk_tick();
+        if (lk_i != lk_d && lk_nd < (uint32_t)LK_DMAX && lk_tl && now - lk_tl >= LK_QUIET && !RECORDING) { if (!lk_write(now)) lk_tl = now | 1u; }   /* LR7: refused => again in 3 s */
         {   static uint32_t qlv_seen = 0; const uint32_t q = &mlvl_qlv[0] ? mlvl_qlv[0] : 0u;
             if (q != qlv_seen) { qlv_seen = q; if (lr_nsum) lr_tsum = now - LR_PERIOD + 30000u; } }   /* QLV1: summary ~30 s after START/STOP restarted LV */
         if (++tk % LR_RING == 0u) lr_ring(now);
@@ -458,3 +545,7 @@ MODULE_INFO_START()
     MODULE_INIT(lr_init)
     MODULE_DEINIT(lr_deinit)
 MODULE_INFO_END()
+
+MODULE_CBRS_START()
+    MODULE_CBR(CBR_KEYPRESS_RAW, lr_keyraw, 0)   /* LR7: records, always passes */
+MODULE_CBRS_END()

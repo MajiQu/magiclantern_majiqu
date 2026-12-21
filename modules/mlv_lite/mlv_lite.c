@@ -5585,16 +5585,19 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
         if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !RECORDING_H264 && !use_h264_proxy())
         {
             /* QLV1: Canon's LiveView off for >= 2 s with no dialog (Canon ends LV after 30 min without operation) => START/STOP only starts
-             * LiveView again, Canon has no H.264 without it => pass it. Blocked here since FX1052, LiveView could not be resumed (user 21.12.). */
-            const uint32_t qo = qlv_off, qn = (uint32_t)get_ms_clock();
-            if (!lv && !LV_PAUSED && gui_state == GUISTATE_IDLE && !gui_menu_shown() && qo && qn - qo >= 2000u)
+             * LiveView again, Canon has no H.264 without it => pass it. Blocked here since FX1052, LiveView could not be resumed (user 21.12.).
+             * QLV2 (LR6: still not resumed): also Canon's GUI mode 0x25 "press START/STOP to resume LV" (consts.h GUIMODE_MOVIE_PRESS_LV_TO_RESUME,
+             * the state in which core Force LiveView presses this key itself) whatever gui_state is; Canon MENU / PLAY / Q (FX1053 gui 1 / 9) stay blocked. */
+            const uint32_t qo = qlv_off, qn = (uint32_t)get_ms_clock(), gm = MEM(0x26574u);   /* CURRENT_GUI_MODE (5D3 1.2.3 consts.h; lvfix CR86_GM) */
+            if (!lv && !LV_PAUSED && (gui_state == GUISTATE_IDLE || gm == 0x25u) && !gui_menu_shown() && qo && qn - qo >= 2000u)
             {
-                mlvl_qlv[0]++; mlvl_qlv[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u); mlvl_qlv[2] = qn | 1u;
+                mlvl_qlv[0]++; mlvl_qlv[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u) | ((gm & 0xFFu) << 8); mlvl_qlv[2] = qn | 1u;
                 return 1;
             }
             mlvl_qrec[0]++;
             mlvl_qrec[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u) | (LV_PAUSED ? 0x20u : 0u)
-                         | (gui_menu_shown() ? 0x40u : 0u) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u) | (lv ? 0u : 0x200u);
+                         | (gui_menu_shown() ? 0x40u : 0u) | ((shoot_mem_suite || srm_mem_suite) ? 0x80u : 0u) | (lv ? 0u : 0x200u)
+                         | ((MEM(0x26574u) & 0xFFu) << 16);   /* QLV2: Canon GUI mode at the block */
             mlvl_qrec[2] = (uint32_t)get_ms_clock() | 1u;
             prod_note(2000, "Close the menu to record RAW");
             return 0;
