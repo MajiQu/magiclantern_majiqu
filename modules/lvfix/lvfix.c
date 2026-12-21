@@ -3357,14 +3357,14 @@ static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
     if (e) e->fl |= A3F_SLWAB;
 }
 static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl);
-/* A3T (21.12.2026): a capture still running at the x1 STOP with >= h - A3_TAIL rows is an ALIGNED capture whose tail still flows
- * (A3_TAIL: such a capture is counted as aligned). Aborting it at the STOP and arming ch4 at once let the rest of that tail flow into
- * the new arming (our STOP hook runs before the STOP list; PACK32 still runs) => the next frame shifted by those rows => pink when odd.
- * [M LR2 21.12.: the flash the user saw at 49.0 s = the only such abort in its block, 0 lost captures, START hook on time;
- *  archive T2: after such an abort with k rows missing the next capture completes only ~+125 us late although the stream is late
- *  by ~k x 16 us (k 10..17) = rows of the old tail at its start]. So: the tail capture finishes, ch4 is armed in our START hook
- * (C0F42000=1, before PACK32 starts there; the old stream has ended long before). A capture still running at the START hook is no
- * tail (it would never complete) => abort + arm as before. Lost captures (< h - A3_TAIL rows) keep the abort at the STOP. */
+/* A3T (21.12.2026): a capture still running at the x1 STOP with >= h - A3_TAIL rows is an ALIGNED capture whose last rows are late
+ * (A3_TAIL: counted as aligned). [M LR2 + LR3 21.12.: a magenta frame follows such an abort (LR2 49.0 s, LR3 2 of 4), 0 lost captures,
+ * START hook on time; the frame before it had a late ML slurp in 4/4 (archive T2 739/760, base 16 %) = CPU / bus contention episode.]
+ * REFUTED: the old tail flows into the new arming (LR3: rows at the next ML slurp 0 in 4/4; archive: <= normal, n ~700).
+ * Open: H-MIDROW (an abort with rows still in flight damages the next frame below one row) vs H-DROP (rows lost in frame j itself).
+ * So: the late capture finishes, ch4 is armed in our START hook (C0F42000=1, before PACK32 starts there); lvfix_a3t[1] vs [2] splits
+ * the two. A capture still running at the START hook is no tail (it would never complete) => abort + arm as before.
+ * Lost captures (< h - A3_TAIL rows) keep the abort at the STOP. */
 volatile uint32_t lvfix_a3tdef = 1u;   /* A3T gate (runtime, .data): 1 = tail capture finishes, ch4 armed in our START hook; 0 = abort at the STOP (FX1112) */
 volatile uint32_t lvfix_a3t[6];   /* A3T: [0] deferred at the STOP [1] armed in the START hook, tail completed [2] still running at the START => abort + arm
                                    * [3] cancelled (ML slurp first / REC / power / preview off / no START before the next STOP) [4] arming not possible [5] max us STOP -> arm */
