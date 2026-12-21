@@ -36,6 +36,8 @@ extern uint32_t lvfix_a3_ring(uint16_t *o) __attribute__((weak));   /* lvfix: A3
 extern void lvfix_og14_stat(uint32_t *o) __attribute__((weak));     /* lvfix: PACK32 in our START hook, 10 words */
 extern void lvfix_og12_stat(uint32_t *o) __attribute__((weak));     /* lvfix: START list times x loss, 78 words */
 extern volatile uint32_t lvfix_og2dbc[12] __attribute__((weak));    /* lvfix: D2 double buffer counters */
+extern volatile uint32_t lvfix_a3t[6] __attribute__((weak));        /* lvfix FX1113: A3T tail capture finishes, ch4 armed in our START hook */
+extern volatile uint32_t lvfix_a3tdef __attribute__((weak));        /* lvfix FX1113: A3T gate */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;        /* lvfix: first power-switch event seen */
 extern volatile int __attribute__((weak)) crop_ram13_lv;            /* crop_rec: applied 1x3 Full from RAM */
@@ -220,16 +222,16 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v3 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v4 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
     snprintf(l, sizeof(l), "MODE %s\n", mode);   /* Crop mood | Resolution | Aspect ratio | Frame rate | Preview */
     lr_line(l);
     uint16_t sht = 0; uint8_t iso = 0, ap = 0; lr_exp(&sht, &iso, &ap);
-    snprintf(l, sizeof(l), "SETTINGS preset %d ram13 %d | props iso %d shutter %d aperture %d (iso 0 = Auto) | frame shutter timer %d iso %d aperture %d | efic %d | hdmi %d fps %d h %d\n",
-             &crop_preset_index ? crop_preset_index : -1, &crop_ram13_lv ? crop_ram13_lv : -1, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture,
-             (int)sht, (int)iso, (int)ap, efic_temp, hdmi_code, video_mode_fps, (int)raw_info.height);   /* 12 conversions = 12 arguments */
+    snprintf(l, sizeof(l), "SETTINGS a3tdef %d preset %d ram13 %d | props iso %d shutter %d aperture %d (iso 0 = Auto) | frame shutter timer %d iso %d aperture %d | efic %d | hdmi %d fps %d h %d\n",
+             &lvfix_a3tdef ? (int)lvfix_a3tdef : -1, &crop_preset_index ? crop_preset_index : -1, &crop_ram13_lv ? crop_ram13_lv : -1, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture,
+             (int)sht, (int)iso, (int)ap, efic_temp, hdmi_code, video_mode_fps, (int)raw_info.height);   /* 13 conversions = 13 arguments */
     lr_line(l);
     snprintf(l, sizeof(l), "SUMMARY block frames %d lost %d tail %d | all blocks frames %d lost %d tail %d | loss events kept %d dropped %d | magenta episodes %d kept %d | exposure changes %d kept %d | ring resets %d\n",
              (int)lr_bfr, (int)lr_blost, (int)lr_btail, (int)lr_tot_fr, (int)lr_tot_lost, (int)lr_tot_tail, lr_nl, lr_nl_drop, lr_nm_all, lr_nm, lr_nx_all, lr_nx, (int)lr_rset);   /* 13 conversions = 13 arguments */
@@ -266,6 +268,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     if (&lvfix_og14_stat) { lvfix_og14_stat(lr_q14); lr_words("LVFIX og14", lr_q14, 10); }
     if (&lvfix_og12_stat) { lvfix_og12_stat(lr_q12); lr_words("LVFIX og12_l", lr_q12 + 8, 4); lr_words("LVFIX og12_hs", lr_q12 + 45, 16); lr_words("LVFIX og12_hsl", lr_q12 + 61, 16); }
     if (&lvfix_og2dbc[0]) { uint32_t d[12]; for (int i = 0; i < 12; i++) d[i] = lvfix_og2dbc[i]; lr_words("LVFIX og2dbc", d, 12); }
+    if (&lvfix_a3t[0]) { uint32_t d[7]; for (int i = 0; i < 6; i++) d[i] = lvfix_a3t[i]; d[6] = &lvfix_a3tdef ? lvfix_a3tdef : 0xFFu; lr_words("LVFIX a3t", d, 7); }   /* [0] deferred [1] tail done [2] abort at START [3] cancelled [4] not possible [5] max us [6] gate */
     int ok = 0;
     if (!lr_pwr() && lr_lf->fio_ok()) {
         FILE *f = FIO_CreateFileOrAppend(LR_LOG);
