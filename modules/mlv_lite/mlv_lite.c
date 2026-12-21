@@ -5587,9 +5587,11 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
             /* QLV1: Canon's LiveView off for >= 2 s with no dialog (Canon ends LV after 30 min without operation) => START/STOP only starts
              * LiveView again, Canon has no H.264 without it => pass it. Blocked here since FX1052, LiveView could not be resumed (user 21.12.).
              * QLV2 (LR6: still not resumed): also Canon's GUI mode 0x25 "press START/STOP to resume LV" (consts.h GUIMODE_MOVIE_PRESS_LV_TO_RESUME,
-             * the state in which core Force LiveView presses this key itself) whatever gui_state is; Canon MENU / PLAY / Q (FX1053 gui 1 / 9) stay blocked. */
+             * the state in which core Force LiveView presses this key itself) whatever gui_state is; Canon MENU / PLAY / Q (FX1053 gui 1 / 9) stay blocked.
+             * QLV3 (LR7 [M]: LV off -> mode 0x25 with gui_state 2; the 1st Force LiveView press came 1.35 s after LV off and was blocked by the
+             * 2 s wait = one "Close the menu" flash, the 2nd passed and LV came back 4.4 s after it ended): mode 0x25 needs no wait. */
             const uint32_t qo = qlv_off, qn = (uint32_t)get_ms_clock(), gm = MEM(0x26574u);   /* CURRENT_GUI_MODE (5D3 1.2.3 consts.h; lvfix CR86_GM) */
-            if (!lv && !LV_PAUSED && (gui_state == GUISTATE_IDLE || gm == 0x25u) && !gui_menu_shown() && qo && qn - qo >= 2000u)
+            if (!lv && !LV_PAUSED && !gui_menu_shown() && (gm == 0x25u || (gui_state == GUISTATE_IDLE && qo && qn - qo >= 2000u)))
             {
                 mlvl_qlv[0]++; mlvl_qlv[1] = ((uint32_t)gui_state & 0xFu) | (display_is_on() ? 0x10u : 0u) | ((gm & 0xFFu) << 8); mlvl_qlv[2] = qn | 1u;
                 return 1;
