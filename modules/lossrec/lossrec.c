@@ -44,7 +44,7 @@ extern int display_is_on();
 
 #define LR_LOG    "ML/LOGS/LOSSREC.TXT"
 #define LR_TICK   40u         /* ms: LCD + exposure sample */
-#define LR_RING   12u         /* ticks: ring read every 480 ms (< 64 frames = 2.67 s) */
+#define LR_RING   1u          /* ticks: ring read every 40 ms (LR3: event time to +-40 ms for the pairing with the LCD magenta) */
 #define LR_FIRST  120000u     /* ms: 1st summary block after the start */
 #define LR_PERIOD 300000u     /* ms: summary block period */
 #define LR_LDELAY 2000u       /* ms: loss block this long after the last detected loss (magenta context in it) */
@@ -61,14 +61,15 @@ extern int display_is_on();
 #define LR_FR_US  41708u      /* frame period 23.976 */
 /* A3 ring flags (lvfix.c a3e_t) */
 #define A3F_RUN0  1u          /* ch4 running at the STOP */
+#define A3F_ABST  64u         /* lvfix aborted the running capture and armed the next one */
 #define A3F_OG2   8u          /* preview from RAM running */
 #define A3F_ARM   32u         /* ch4 armed by lvfix at this STOP */
 #define A3F_REC   128u        /* x1 STOP during REC */
 
-struct lr_loss { uint32_t t, j; uint16_t e[4][8]; uint16_t sht; uint8_t iso, ap; int32_t dx; int32_t temp; uint32_t fl; };   /* t = estimated frame time (ms from init), e = ring entries j-2 .. j+1 (lost frame = j), dx = ms from the last exposure change to the frame (-1 = none), fl: [0] menu [1] display off */
-struct lr_mg { uint32_t t, a; uint8_t mg, y, n, pad; };   /* magenta episode (consecutive samples >= LR_MG): start time, displayed buffer, max points, luma at the max, samples */
+struct lr_loss { uint32_t t, j; uint16_t e[5][8]; uint16_t sht; uint8_t iso, ap; int32_t dx; int32_t temp; uint32_t fl; };   /* t = estimated frame time (ms from init), e = ring entries j-2 .. j+2 (frame j: rows at the STOP of j+1 = e[3][0]), dx = ms from the last exposure change to the frame (-1 = none), fl: [0] menu [1] display off [2] TAIL (ch4 running at the STOP with >= h - 32 rows; lost = fewer) */
+struct lr_mg { uint32_t t, a, bm[6]; uint8_t mg, y, n, pad; };   /* magenta episode (consecutive samples >= LR_MG): start time, displayed buffer, grid bitmask (12 rows x 16, at the max), max points, luma at the max, samples */
 struct lr_ex { uint32_t t; uint16_t sht; uint8_t iso, ap; };   /* exposure change */
-struct lr_min { uint32_t t, fr, lost, mx, n25, n27, noin, noarm, ex, mgs, men, doff, rec, ovr; int32_t temp; };
+struct lr_min { uint32_t t, fr, lost, tail, mx, n25, n27, noin, noarm, ex, mgs, men, doff, rec, ovr; int32_t temp; };
 
 static uint16_t lr_rg[64 * 8];
 static uint32_t lr_ri = 0, lr_rset = 0, lr_rinit = 0;
@@ -79,7 +80,7 @@ static struct lr_min lr_mn[LR_NMIN], lr_cur;
 static int lr_nl = 0, lr_nm = 0, lr_nx = 0, lr_nmn = 0, lr_nl_drop = 0, lr_nm_all = 0, lr_nx_all = 0;
 static uint32_t lr_hin[LR_HB], lr_hinl[LR_HB];
 static uint32_t lr_t0 = 0, lr_tb0 = 0, lr_tm0 = 0, lr_tram1 = 0, lr_tex = 0, lr_pa = 0, lr_tnote = 0, lr_mep = 0;   /* lr_mep: 1 + index of the open magenta episode (0 = none) */
-static uint32_t lr_bfr = 0, lr_blost = 0, lr_tot_fr = 0, lr_tot_lost = 0, lr_tloss = 0, lr_twr = 0, lr_tsum = 0;   /* last loss detected / last block written / last summary block (abs ms) */
+static uint32_t lr_btail = 0, lr_tot_tail = 0, lr_bfr = 0, lr_blost = 0, lr_tot_fr = 0, lr_tot_lost = 0, lr_tloss = 0, lr_twr = 0, lr_tsum = 0;   /* last loss detected / last block written / last summary block (abs ms) */
 static uint16_t lr_psht = 0; static uint8_t lr_piso = 0, lr_pap = 0; static int lr_pv = 0;
 static int lr_blk = 0, lr_hello = 0, lr_nsum = 0;
 static volatile int lr_stop = 0;
@@ -114,17 +115,17 @@ static void lr_tick(uint32_t now)   /* every 40 ms: exposure, LCD magenta, scree
     const uint32_t a = lr_disp();
     if (!lv || !a || !don || menu || hdmi_code >= 5) { lr_pa = a; lr_mep = 0; return; }   /* grid is for the 720 px LCD buffer */
     const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u);
-    uint32_t mg = 0, ys = 0;
+    uint32_t mg = 0, ys = 0, bm[6] = { 0 };
     for (uint32_t y = 0; y < 12u; y++)
         for (uint32_t x = 0; x < 16u; x++) {
             const uint32_t w = p[(20u + 40u * y) * 360u + 11u + 22u * x];   /* UYVY word: U | Y0 << 8 | V << 16 | Y1 << 24 */
             ys += ((w >> 8) & 0xFFu) + (w >> 24);
-            if ((int8_t)(w & 0xFFu) >= LR_MU && (int8_t)((w >> 16) & 0xFFu) >= LR_MV) mg++;
+            if ((int8_t)(w & 0xFFu) >= LR_MU && (int8_t)((w >> 16) & 0xFFu) >= LR_MV) { const uint32_t b = y * 16u + x; bm[b >> 5] |= 1u << (b & 31u); mg++; }
         }
     if (mg >= LR_MG) {
         lr_cur.mgs++;
         if (!lr_mep) { lr_nm_all++; if (lr_nm < LR_NM) { struct lr_mg *m = &lr_m[lr_nm++]; m->t = now - lr_t0; m->a = a; m->mg = 0; m->n = 0; lr_mep = (uint32_t)lr_nm; } else lr_mep = 0xFFFFu; }
-        if (lr_mep && lr_mep <= (uint32_t)LR_NM) { struct lr_mg *m = &lr_m[lr_mep - 1u]; if (mg > m->mg) { m->mg = (uint8_t)mg; m->y = (uint8_t)(ys / 384u); } if (m->n < 255u) m->n++; }
+        if (lr_mep && lr_mep <= (uint32_t)LR_NM) { struct lr_mg *m = &lr_m[lr_mep - 1u]; if (mg > m->mg) { m->mg = (uint8_t)mg; m->y = (uint8_t)(ys / 384u); memcpy(m->bm, bm, sizeof(bm)); } if (m->n < 255u) m->n++; }
     } else lr_mep = 0;
     lr_pa = a;
 }
@@ -136,14 +137,15 @@ static void lr_ring(uint32_t now)   /* every 480 ms: judge the frames of the A3 
     if (!lr_rinit) { lr_rinit = 1; lr_ri = n ? n - 1u : 0u; return; }   /* 1st read: from the running frame on (frames before the module are not judged) */
     if (n < lr_ri) { lr_ri = n ? n - 1u : 0u; lr_rset++; return; }   /* ring reset (not expected without the debug kit) */
     uint32_t from = lr_ri;
-    if (n > from + 62u) { lr_cur.ovr += n - from - 62u; from = n - 62u; }
+    if (n > from + 60u) { lr_cur.ovr += n - from - 60u; from = n - 60u; }   /* context j - 2 .. j + 2 must still be in the 64-entry ring */
     const uint32_t h0 = (uint32_t)raw_info.height, h = (h0 >= 1000u && h0 < 4000u) ? h0 : 2400u;
-    for (uint32_t j = from; j + 1u < n; j++) {   /* frame j is judged at the STOP of frame j + 1 (rows of ch4 there) */
+    uint32_t j = from;
+    for (; j + 2u < n; j++) {   /* frame j is judged at the STOP of frame j + 1 (rows of ch4 there); kept with j + 2 (capture armed after it) */
         const uint16_t *e = &lr_rg[(j % 64u) * 8u], *x = &lr_rg[((j + 1u) % 64u) * 8u];
         const uint32_t fl = e[7] & 0xFFu, fx = x[7] & 0xFFu, tin = e[2];
         if (!(fl & A3F_OG2) || (fl & A3F_REC) || (fx & A3F_REC)) continue;   /* preview from RAM outside REC only */
         if (!lr_tram1) lr_tram1 = now - lr_t0;
-        const int lost = (fx & A3F_RUN0) && x[0] != 0xFFFFu && (uint32_t)x[0] + 32u < h;
+        const int run = (fx & A3F_RUN0) && x[0] != 0xFFFFu && (uint32_t)x[0] < h, lost = run && (uint32_t)x[0] + 32u < h, tail = run && !lost;   /* tail: counted as aligned by lvfix (A3_TAIL) */
         lr_cur.fr++; lr_bfr++; lr_tot_fr++;
         if (!(fl & A3F_ARM)) lr_cur.noarm++;
         if (tin == 0xFFFFu) lr_cur.noin++;
@@ -154,22 +156,23 @@ static void lr_ring(uint32_t now)   /* every 480 ms: judge the frames of the A3 
             if (tin >= 2500u) lr_cur.n25++;
             if (tin >= 2700u) lr_cur.n27++;
         }
-        if (!lost) continue;
-        lr_cur.lost++; lr_blost++; lr_tot_lost++; lr_tloss = now;
+        if (!run) continue;
+        if (lost) { lr_cur.lost++; lr_blost++; lr_tot_lost++; } else { lr_cur.tail++; lr_btail++; lr_tot_tail++; }
+        lr_tloss = now;
         if (lr_nl >= LR_NL) { lr_nl_drop++; continue; }
         struct lr_loss *l = &lr_l[lr_nl++];
         const uint32_t age = n - 1u - j, tf = now - lr_t0, ag = (age * LR_FR_US) / 1000u;   /* frame n - 1 is the running one */
         l->t = tf > ag ? tf - ag : 0u; l->j = j;
-        for (uint32_t k = 0; k < 4u; k++) {
+        for (uint32_t k = 0; k < 5u; k++) {
             if (j + k < 2u) { for (int q = 0; q < 8; q++) l->e[k][q] = 0xFFFFu; continue; }
             memcpy(l->e[k], &lr_rg[((j + k - 2u) % 64u) * 8u], 16);
         }
         uint16_t sht = 0; uint8_t iso = 0, ap = 0; lr_exp(&sht, &iso, &ap);
         l->sht = sht; l->iso = iso; l->ap = ap;
         l->dx = lr_tex ? (int32_t)(l->t + lr_t0) - (int32_t)lr_tex : -1;
-        l->temp = efic_temp; l->fl = (gui_menu_shown() ? 1u : 0u) | (display_is_on() ? 0u : 2u);
+        l->temp = efic_temp; l->fl = (gui_menu_shown() ? 1u : 0u) | (display_is_on() ? 0u : 2u) | (tail ? 4u : 0u);
     }
-    lr_ri = n ? n - 1u : 0u;
+    lr_ri = j;
 }
 
 static void lr_minute(uint32_t now)   /* close the running minute record */
@@ -178,7 +181,7 @@ static void lr_minute(uint32_t now)   /* close the running minute record */
     if (lr_nmn < LR_NMIN) lr_mn[lr_nmn++] = lr_cur;
     else {   /* slack exhausted (write postponed): merge into the last record */
         struct lr_min *m = &lr_mn[LR_NMIN - 1];
-        m->t = lr_cur.t; m->fr += lr_cur.fr; m->lost += lr_cur.lost; if (lr_cur.mx > m->mx) m->mx = lr_cur.mx; m->n25 += lr_cur.n25; m->n27 += lr_cur.n27;
+        m->t = lr_cur.t; m->fr += lr_cur.fr; m->lost += lr_cur.lost; m->tail += lr_cur.tail; if (lr_cur.mx > m->mx) m->mx = lr_cur.mx; m->n25 += lr_cur.n25; m->n27 += lr_cur.n27;
         m->noin += lr_cur.noin; m->noarm += lr_cur.noarm; m->ex += lr_cur.ex; m->mgs += lr_cur.mgs; m->men += lr_cur.men; m->doff += lr_cur.doff;
         m->rec += lr_cur.rec; m->ovr += lr_cur.ovr; m->temp = lr_cur.temp;
     }
@@ -193,7 +196,10 @@ static void lr_line(const char *l) { const int n = strlen(l); if (lr_out && lr_o
 static void lr_words(const char *name, const uint32_t *v, int n)   /* one line: name and n numbers */
 {
     char l[520]; int k = snprintf(l, sizeof(l), "%s", name);
-    for (int i = 0; i < n && k < (int)sizeof(l) - 16; i++) k += snprintf(l + k, sizeof(l) - k, " %d", (int)v[i]);
+    for (int i = 0; i < n && k < (int)sizeof(l) - 16; i++) {   /* >= 2^31 as hex: DryOS %d of a negative value broke the line (og14 21.12.) */
+        const int r = v[i] < 0x80000000u ? snprintf(l + k, sizeof(l) - k, " %d", (int)v[i]) : snprintf(l + k, sizeof(l) - k, " x%x", (unsigned)v[i]);
+        if (r <= 0 || r >= (int)sizeof(l) - k) break;
+        k += r; }
     if (k < (int)sizeof(l) - 2) { l[k++] = '\n'; l[k] = 0; }
     lr_line(l);
 }
@@ -214,7 +220,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v2 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v3 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
@@ -225,31 +231,35 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
              &crop_preset_index ? crop_preset_index : -1, &crop_ram13_lv ? crop_ram13_lv : -1, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture,
              (int)sht, (int)iso, (int)ap, efic_temp, hdmi_code, video_mode_fps, (int)raw_info.height);   /* 12 conversions = 12 arguments */
     lr_line(l);
-    snprintf(l, sizeof(l), "SUMMARY block frames %d lost %d | all blocks frames %d lost %d | loss events kept %d dropped %d | magenta episodes %d kept %d | exposure changes %d kept %d | ring resets %d\n",
-             (int)lr_bfr, (int)lr_blost, (int)lr_tot_fr, (int)lr_tot_lost, lr_nl, lr_nl_drop, lr_nm_all, lr_nm, lr_nx_all, lr_nx, (int)lr_rset);   /* 11 conversions = 11 arguments */
+    snprintf(l, sizeof(l), "SUMMARY block frames %d lost %d tail %d | all blocks frames %d lost %d tail %d | loss events kept %d dropped %d | magenta episodes %d kept %d | exposure changes %d kept %d | ring resets %d\n",
+             (int)lr_bfr, (int)lr_blost, (int)lr_btail, (int)lr_tot_fr, (int)lr_tot_lost, (int)lr_tot_tail, lr_nl, lr_nl_drop, lr_nm_all, lr_nm, lr_nx_all, lr_nx, (int)lr_rset);   /* 13 conversions = 13 arguments */
     lr_line(l);
-    lr_line("MIN t_ms frames lost tin_max n_ge2500 n_ge2700 no_in no_arm exp_changes magenta_samples menu_ticks display_off_ticks rec_ticks ring_overrun efic\n");
+    lr_line("MIN t_ms frames lost tin_max n_ge2500 n_ge2700 no_in no_arm exp_changes magenta_samples menu_ticks display_off_ticks rec_ticks ring_overrun efic tail\n");
     for (int i = 0; i < lr_nmn; i++) {
         const struct lr_min *m = &lr_mn[i];
-        snprintf(l, sizeof(l), "MIN %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", (int)m->t, (int)m->fr, (int)m->lost, (int)m->mx, (int)m->n25, (int)m->n27,
-                 (int)m->noin, (int)m->noarm, (int)m->ex, (int)m->mgs, (int)m->men, (int)m->doff, (int)m->rec, (int)m->ovr, (int)m->temp);   /* 15 = 15 */
+        snprintf(l, sizeof(l), "MIN %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", (int)m->t, (int)m->fr, (int)m->lost, (int)m->mx, (int)m->n25, (int)m->n27,
+                 (int)m->noin, (int)m->noarm, (int)m->ex, (int)m->mgs, (int)m->men, (int)m->doff, (int)m->rec, (int)m->ovr, (int)m->temp, (int)m->tail);   /* 16 = 16 */
         lr_line(l);
     }
     lr_line("HIN = our START hook (C0F42000=1) us after the x1 STOP, 50 us bins from 2000 (0 = < 2050, 23 = >= 3150), block\n");
     lr_words("HIN all", lr_hin, LR_HB);
     lr_words("HIN lost", lr_hinl, LR_HB);
-    lr_line("LOSS t_ms j iso sht ap dx_ms efic fl | 4 ring entries j-2 j-1 j j+1: r0 rsl tin trd trde tsl tc fl|nc<<8 (us after the x1 STOP, 65535 = none)\n");
+    lr_line("LOSS t_ms j iso sht ap dx_ms efic fl (4 = tail) | 5 ring entries j-2 j-1 j j+1 j+2: r0 rsl tin trd trde tsl tc fl|nc<<8 (us after the x1 STOP, 65535 = none; rows of frame j = r0 of j+1)\n");
     for (int i = 0; i < lr_nl; i++) {
         const struct lr_loss *s = &lr_l[i];
         int k = snprintf(l, sizeof(l), "LOSS %d %d %d %d %d %d %d %d", (int)s->t, (int)s->j, (int)s->iso, (int)s->sht, (int)s->ap, (int)s->dx, (int)s->temp, (int)s->fl);   /* 8 = 8 */
-        for (int e = 0; e < 4 && k < (int)sizeof(l) - 64; e++)
+        for (int e = 0; e < 5 && k < (int)sizeof(l) - 64; e++)
             k += snprintf(l + k, sizeof(l) - k, " | %d %d %d %d %d %d %d %d", (int)s->e[e][0], (int)s->e[e][1], (int)s->e[e][2], (int)s->e[e][3],
                           (int)s->e[e][4], (int)s->e[e][5], (int)s->e[e][6], (int)s->e[e][7]);   /* 8 = 8 */
         if (k < (int)sizeof(l) - 2) { l[k++] = '\n'; l[k] = 0; }
         lr_line(l);
     }
-    lr_line("MG t_ms disp_addr max_points luma samples (episode of consecutive 40 ms samples with >= 8 magenta points)\n");
-    for (int i = 0; i < lr_nm; i++) { snprintf(l, sizeof(l), "MG %d %x %d %d %d\n", (int)lr_m[i].t, (unsigned)lr_m[i].a, (int)lr_m[i].mg, (int)lr_m[i].y, (int)lr_m[i].n); lr_line(l); }   /* 5 = 5 */
+    lr_line("MG t_ms disp_addr max_points luma samples | grid bitmask 6 x 32 bit (bit = row * 16 + column, 12 x 16 points) (episode of consecutive 40 ms samples with >= 8 magenta points)\n");
+    for (int i = 0; i < lr_nm; i++) {
+        const struct lr_mg *m = &lr_m[i];
+        snprintf(l, sizeof(l), "MG %d %x %d %d %d | %x %x %x %x %x %x\n", (int)m->t, (unsigned)m->a, (int)m->mg, (int)m->y, (int)m->n,
+                 (unsigned)m->bm[0], (unsigned)m->bm[1], (unsigned)m->bm[2], (unsigned)m->bm[3], (unsigned)m->bm[4], (unsigned)m->bm[5]);   /* 11 = 11 */
+        lr_line(l); }
     lr_line("EX t_ms shutter_timer iso aperture\n");
     for (int i = 0; i < lr_nx; i++) { snprintf(l, sizeof(l), "EX %d %d %d %d\n", (int)lr_x[i].t, (int)lr_x[i].sht, (int)lr_x[i].iso, (int)lr_x[i].ap); lr_line(l); }   /* 4 = 4 */
     if (&lvfix_a3_stat) { lvfix_a3_stat(lr_a3); lr_words("LVFIX a3_c", lr_a3, 20); }
@@ -285,20 +295,20 @@ static void lr_task(void *unused)
         if (now - lr_tm0 >= 60000u) lr_minute(now);
         if (!lr_hello && lr_tram1 && now - lr_t0 >= lr_tram1 + 3000u) { lr_hello = 1; lr_note("LOSSREC on - leave LiveView running"); }
         if (lr_tnote && now - lr_tnote >= 5000u) { lr_tnote = 0; if (!lr_pwr() && lv && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 10, 60, 700, 32); }
-        const int sum = now - lr_tsum >= (lr_nsum ? LR_PERIOD : LR_FIRST);
+        const int sum = now - lr_tsum >= (lr_nsum ? LR_PERIOD : LR_FIRST) && (lr_bfr || !lr_nsum);   /* no empty summaries once LV stopped (Canon ends LV after 30 min idle) */
         const int los = lr_nl > 0 && lr_tloss && now - lr_tloss >= LR_LDELAY && (!lr_twr || now - lr_twr >= LR_LGAP);
         if ((sum || los) && !RECORDING && now - lr_twr >= 1000u) {
             lr_minute(now);
             if (lr_write(now, sum)) {
                 char s[120];
                 lr_blk++; lr_twr = now;
-                lr_nl = lr_nm = lr_nx = lr_nmn = lr_nl_drop = lr_nm_all = lr_nx_all = 0; lr_bfr = lr_blost = 0; lr_mep = 0;
+                lr_nl = lr_nm = lr_nx = lr_nmn = lr_nl_drop = lr_nm_all = lr_nx_all = 0; lr_bfr = lr_blost = lr_btail = 0; lr_mep = 0;
                 memset(lr_hin, 0, sizeof(lr_hin)); memset(lr_hinl, 0, sizeof(lr_hinl));
                 lr_tb0 = now;
                 if (sum) {
                     lr_tsum = now; lr_nsum++;
                     if (lr_blk >= LR_NB) snprintf(s, sizeof(s), "LOSSREC done (%d blocks) - switch off", lr_blk);   /* 1 = 1 */
-                    else snprintf(s, sizeof(s), "LOSSREC saved, lost %d in %d min", (int)lr_tot_lost, (int)((now - lr_t0) / 60000u));   /* 2 = 2 */
+                    else snprintf(s, sizeof(s), "LOSSREC saved, %d min", (int)((now - lr_t0) / 60000u));   /* 1 = 1 */
                     lr_note(s);
                 }
                 if (lr_blk >= LR_NB) break;
