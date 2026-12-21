@@ -157,6 +157,68 @@ static void tskmon_update_runtime(struct task *task, uint32_t active_time)
     }
 }
 
+#ifdef CONFIG_5D3_123
+/* SSC1 (21.12.2026, lossrec LR5 / LR6): this scan runs inside the DryOS dispatcher (my_task_dispatch_hook) with IRQs off and walked
+ * the whole free stack at once; once per second (do_this_every_second -> tskmon_stack_check_all) a 32 kB stack (livev_loprio_task)
+ * took ~550 us and a 16 kB one ~300 us, which delayed HEAD3 (IRQ 0xD9) => Canon's START late => the first rows of the next frame
+ * missing (pink 5.7K frame from RAM in a long LiveView without REC). Now at most TSKMON_SCAN_WORDS words per dispatch (~9 us);
+ * the scan resumes at the next dispatch of the same task and the result (free / used / warning) is stored when it ends.
+ * A task that grows its stack during a scan is caught by the next scan (1 s later). */
+#define TSKMON_SCAN_WORDS 128
+static uint32_t *tskmon_task_stack_pos[TSKMON_MAX_TASKS];   /* scan in progress: next word, 0 = none */
+
+static void tskmon_stack_checker(struct task *next_task)
+{
+    uint32_t id = (next_task->taskId) & (TSKMON_MAX_TASKS-1);
+
+    if(!tskmon_task_stack_check[id])
+    {
+        return;
+    }
+
+    uint32_t *start = (uint32_t*)(next_task->stackStartAddr);
+    uint32_t *ptr = tskmon_task_stack_pos[id];
+    if (ptr < start || ptr >= start + next_task->stackSize / 4)
+    {
+        ptr = start;   /* new scan (or another task got this id) */
+    }
+
+    /* check for magic value, at most TSKMON_SCAN_WORDS words per dispatch (IRQs are off here) */
+    for (int n = 0; *ptr == 0x19980218; ptr++)
+    {
+        if (++n > TSKMON_SCAN_WORDS)
+        {
+            tskmon_task_stack_pos[id] = ptr;   /* continue at the next dispatch of this task */
+            return;
+        }
+    }
+    tskmon_task_stack_pos[id] = 0;
+    uint32_t free = (uint32_t)(ptr - start) * 4;
+
+    tskmon_task_stack_free[id] = free;
+    tskmon_task_stack_used[id] = next_task->stackSize - free;
+    tskmon_task_stack_check[id] = 0;
+
+    /* at 1024 it gives warning for PowerMgr task */
+    if (free < 256)
+    {
+        char* task_name = get_task_name_from_id(id);
+        
+        /* at 136 it gives warning for LightMeasure task (5D2/7D) - Canon allocated only 512 bytes for this task */
+        #if defined(CONFIG_5D2) || defined(CONFIG_7D)
+        if (streq(task_name, "LightMeasure") && free > 64)
+            return;
+        #endif
+
+        bmp_printf(FONT(FONT_MED, free < 128 ? COLOR_RED : COLOR_WHITE, COLOR_BLACK), 0, 0, 
+            "[%d] %s: stack %s: free=%d used=%d ",
+            id, task_name,
+            free < 128 ? "overflow" : "warning",
+            free, next_task->stackSize - free
+        );
+    }
+}
+#else
 static void tskmon_stack_checker(struct task *next_task)
 {
     uint32_t id = (next_task->taskId) & (TSKMON_MAX_TASKS-1);
@@ -199,6 +261,7 @@ static void tskmon_stack_checker(struct task *next_task)
         );
     }
 }
+#endif /* CONFIG_5D3_123 */
 
 void tskmon_stack_check(uint32_t task_id)
 {
