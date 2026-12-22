@@ -93,7 +93,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK, A_H7R };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -1393,16 +1393,18 @@ static const tstep_t t2p_cr[] = {
     T2_RSK4, T2_RSK4, T2_RSK4, T2_RSK4,
     T2_FR_SET("4.1K 16:9 => Full LL", 5, 1, 0), { "4.1K 16:9 Full LL: LV 28 s (PL1)", { { A_LVMEAS, 28 } } },
     { "RSK souhrn", { { A_RSK, 0x200 } } }, T2_BACK };
-/* „HFR smoothness“ (22.12.2026): 3x3 720p HFR jen produkt (HP1 B), 59.94 / 48 / 50 / 45, okna 28 s; PL1 = brana (PL_GATE).
- * Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~9 min. PREDIKCE v README buildu. */
-#define T2_HOW(NM) { "3x3 720p " NM ": LV 28 s", { { A_LVMEAS, 28 } } }
+/* „HFR smoothness“ (22.12.2026, LR16): 3x3 720p HFR (HP1 B), PL1 = brana (PL_GATE). 48 fps ABBAAB paky lvfix_h7r (rychly navrat rov_hook u znamych
+ * seznamu; rameno 0 = LR15, jen INFO), 59.94 / 50 / 45 s pakou 1. Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~9 min. PREDIKCE v README. */
+#define T2_HOW(NM, V) { "3x3 720p " NM ": H7R " #V " + LV 28 s", { { A_H7R, V }, { A_LVMEAS, 28 } } }
 static const tstep_t t2p_ho[] = {
     { "3x3 720p: brana Canon 1280x720 50/60 fps + HP1 rameno A (paka 0, vychozi produktu je 1) + restart LV", { { A_V720, 0 }, { A_HP1, 0 }, { A_LVRS, 0 } } },
-    { "3x3 720p: diag R59 0 (bez casovaci diagnostiky v haku)", { { A_R59, 0 } } },
-    T2_HCE("59.94", 6), T2_HOW("59.94"), T2_HOW("59.94"), T2_HOW("59.94"),
-    T2_HCE("48", 4), T2_HOW("48"), T2_HOW("48"), T2_HOW("48"),
-    T2_HCE("50", 5), T2_HOW("50"), T2_HOW("50"),
-    T2_HCE("45", 3), T2_HOW("45"), T2_BACK };
+    { "3x3 720p: diag R59 0 (bez casovaci diagnostiky v haku), H7R 1", { { A_R59, 0 }, { A_H7R, 1 } } },
+    T2_HCE("59.94", 6), T2_HOW("59.94", 1),
+    T2_HCE("48", 4), T2_HOW("48", 0), T2_HOW("48", 1), T2_HOW("48", 1), T2_HOW("48", 0), T2_HOW("48", 0), T2_HOW("48", 1),
+    { "H7R vysledek 48 fps", { { A_H7R, 0x100 } } },
+    T2_HCE("50", 5), T2_HOW("50", 1),
+    T2_HCE("45", 3), T2_HOW("45", 1),
+    { "H7R paka 0", { { A_H7R, 0 } } }, T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -1449,7 +1451,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin (FM3 / K163: 14 b ISO 12800, cas -1 az +1 EV, 2.8K 2.35 Centre + prehrani, 3.3K 16:9; svetla scena s detailem, ~8 min)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
-    { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~9 min)", t2p_ho, (int)COUNT(t2p_ho) } };
+    { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, 48 ABBAAB H7R, PL1 brana; Canon 1280x720 59.94, svetla scena, ~9 min)", t2p_ho, (int)COUNT(t2p_ho) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1672,6 +1674,8 @@ static uint32_t es7_r15 = 0;
 /* HFRC (02.12.): diag lvfix_r59_on (cas 720p START listu + cena HP1 rov haku); konstanty HP1F (lvfix) a RS7 (crop_rec) jen citace
  * lvfix_hp1f[16] / crop_rs7[7] (vyznam u definice: lvfix.c HP1F, crop_rec.c RS7). */
 extern volatile int __attribute__((weak)) lvfix_r59_on;
+extern volatile uint32_t __attribute__((weak)) lvfix_h7r, lvfix_h7r_c[2];   /* H7R (LR16): paka / citace [0] vraceno na vstupu [1] dlouha cesta */
+static uint32_t h7r_used = 0, h7r_c0[2], h7r_pl[2], h7r_n[2], h7r_mn[2];   /* PL1 po ramenech (jen okna 48 fps, soucet / pocet / minimum) */
 /* RA4 (09.12.): casova osa lvfix A3 (2.46 23.976): reset, 16 citacu, ring 64 snimku x 8 u16 (r0 rsl tin trd trde tsl tc fl|nc<<8; vyznam u A3 v lvfix.c) */
 extern void __attribute__((weak)) lvfix_a3_reset(void);
 extern void __attribute__((weak)) lvfix_a3_stat(uint32_t *o);
@@ -4391,6 +4395,18 @@ static void act_run(uint32_t now)
                ok && rb == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)", df_have ? df_user : -1);
         if (!ok || rb != (int)a->c) step_bad |= F_MODE;
         act_next(now); return; }
+    if (a->a == A_H7R) {   /* H7R: c 0 / 1 = paka, 0x100 = PL1 48 fps po ramenech + VERDIKT */
+        if (!&lvfix_h7r || !&lvfix_h7r_c[0]) { t0_log("   H7R: lvfix bez H7R => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+        if (a->c == 0x100) {
+            const int m0 = h7r_n[0] ? (int)(h7r_pl[0] / h7r_n[0]) : -1, m1 = h7r_n[1] ? (int)(h7r_pl[1] / h7r_n[1]) : -1;
+            t0_log("   VERDIKT H7R 48 fps: H7R 0 prum %d min %d (oken %d) | H7R 1 prum %d min %d (oken %d) promile => %s\n", m0, (int)h7r_mn[0], (int)h7r_n[0], m1, (int)h7r_mn[1], (int)h7r_n[1],
+                   m0 < 0 || m1 < 0 ? "NEUPLNE" : (int)h7r_mn[1] >= PL_GATE ? "OK" : m1 > m0 ? "LEPSI, ALE POD BRANOU" : "BEZ ZISKU");
+            act_next(now); return; }
+        if (!h7r_used) { h7r_used = 1; h7r_c0[0] = lvfix_h7r_c[0]; h7r_c0[1] = lvfix_h7r_c[1]; for (int k = 0; k < 2; k++) { h7r_pl[k] = h7r_n[k] = 0; h7r_mn[k] = 1000; } }
+        lvfix_h7r = (uint32_t)a->c & 1u;
+        t0_log("   H7R paka := %d (readback %d) | od minula: vraceno na vstupu %d, dlouha cesta %d\n", (int)a->c, (int)lvfix_h7r, (int)(lvfix_h7r_c[0] - h7r_c0[0]), (int)(lvfix_h7r_c[1] - h7r_c0[1]));
+        h7r_c0[0] = lvfix_h7r_c[0]; h7r_c0[1] = lvfix_h7r_c[1];
+        act_next(now); return; }
     if (a->a == A_RSK) {   /* RSK: ztraty zachytu nahledu z RAM po oknech */
         const uint32_t c = (uint32_t)a->c;
         if (!&lvfix_a3_stat || !&lvfix_a3_hist || !&lvfix_a3_ring) { t0_log("   RSK: lvfix bez A3 exportu => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
@@ -4794,6 +4810,7 @@ static void hp1_restore(void)   /* HP1: konec / preruseni casti ⇒ paka lvfix n
 }
 static void hfrc_restore(void)   /* HFRC: konec / preruseni casti ⇒ diag R59 na vychozi 0 */
 {
+    if (h7r_used) { h7r_used = 0; if (&lvfix_h7r) lvfix_h7r = 0; t0_log("   H7R paka zpet: %d\n", &lvfix_h7r ? (int)lvfix_h7r : -1); }
     if (!hfrc_used) return;
     hfrc_used = 0;
     if (&lvfix_r59_on) lvfix_r59_on = 0;
@@ -5548,7 +5565,9 @@ static void t0_tick(uint32_t now)
                    hr_n < 3u || !pr ? "nehodnoceno (malo sekund / cil fps neznamy)" : hb ? "CHYBA: LV vynechava snimky" : hr_ast ? "INFO: vstup developu stoji (alloc = fps)" : "OK");   /* 16 %d + 1 %s = 17 argumentu */
         }
         if (pl_wa) { const int pm = pl_log();   /* PL1: plynulost LCD po snimcich (vsechna okna LV, i 1080p = reference) */
-            if (pm >= 0 && pm < PL_GATE && (t2_run == T2P_CR || t2_run == T2P_V720 || t2_run == T2P_HO)) { step_bad2 |= F2_PL1; t0_log("   PL1 BRANA (cast plynulosti): %d promile < %d => CHYBA\n", pm, PL_GATE); } }   /* CR1: user 22.12. plynulost nezhorsit */
+            const uint32_t ra = t2_run == T2P_HO && h7r_used && &lvfix_h7r ? lvfix_h7r & 1u : 1u;   /* H7R: rameno 0 = stav LR15 (jen INFO) */
+            if (t2_run == T2P_HO && h7r_used && pm >= 0 && SC[sc].st[step_i].act[0].a == A_H7R && hr_cil() / 1000u == 48u) { h7r_pl[ra] += (uint32_t)pm; h7r_n[ra]++; if ((uint32_t)pm < h7r_mn[ra]) h7r_mn[ra] = (uint32_t)pm; }
+            if (pm >= 0 && pm < PL_GATE && ra && (t2_run == T2P_CR || t2_run == T2P_V720 || t2_run == T2P_HO)) { step_bad2 |= F2_PL1; t0_log("   PL1 BRANA (cast plynulosti): %d promile < %d => CHYBA\n", pm, PL_GATE); } }   /* CR1: user 22.12. plynulost nezhorsit */
         if (st1_wa) {   /* ST1 (FX836): kruh 64 snimku (alloc delta + zasah slurpu predchoziho snimku: R zive prezbrojeni, A abort SLW720, S vynechano) */
             static char sb[132]; int on = -1, nr = 0, na = 0, ns = 0, lr = -1;
             const uint32_t end = st1_frz ? st1_frz : st1_pos, n = end < 64u ? end : 64u;

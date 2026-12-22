@@ -3238,7 +3238,8 @@ static volatile uint8_t a3x_id[A3_RN][A3X_N], a3x_n[A3_RN], a3x_k[A3_RN];
 /* EHF: everything the entry of engio_hook needs for each of the ~300 _EngDrvOut calls per frame, in one 32-byte cache line. Measured (LR13):
  * one more variable and two more saved registers at that entry delayed Canon's START by ~90 us in 720p HFR and in the 2.46 preview from RAM. */
 static volatile struct { uint32_t h7f, og2pf, lvf1;   /* mode prefilters active in this frame (decided at the STOP list): Canon 720p HFR / preview from RAM / 3x3 40p */
-                         uint32_t ec; } __attribute__((aligned(32))) eh_f;   /* engio calls (every call of engio_hook) */
+                         uint32_t ec;       /* engio calls (every call of engio_hook) */
+                         uint32_t h7r; } __attribute__((aligned(32))) eh_f;   /* H7R: rov_hook fast return in this 720p frame */
 static volatile uint32_t a3x_e0 = 0;   /* eh_f.ec at the last x1 STOP */
 static volatile uint8_t a3x_tk[A3_RN];   /* e11 ticks of the frame chain at the RD start (255 = more) */
 static volatile uint8_t a3x_ein[A3_RN], a3x_est[A3_RN];   /* engio calls from the x1 STOP to our START hook / to the START list (255 = more) */
@@ -4449,6 +4450,7 @@ static uint32_t hp1_rov(uint32_t *regs);
 volatile uint32_t lvfix_hp1f[16];
 static uint32_t hp1f_kl[HP1F_KN], hp1f_kn = 0, hp1f_win = 0, hp1f_cn = 0, hp1f_a0 = 0;
 static uint16_t hp1f_ik[4][4]; static uint8_t hp1f_in[4];   /* learned pair indices per hp1_ipl slot: count 1..4, 0 = not learned, 5 = scan fully */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_h7r = 0;   /* H7R lever (lvtest part 50): read once per 720p frame at the STOP list, never in the window */
 static void hp1f_rov(uint32_t *regs);
 static void h7f_upd(void);
 static inline int hp1_arm(void) { return lvfix_hp1_on && hp1_cur && lvfix_hp1_te2 == hp1_tok(hp1_cur) && hp1_kseen == 3u && !hp1_dis; }
@@ -11660,8 +11662,27 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
 }
 static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured in FX847); RAM only */
 {
-    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || !hfr720()) { eh_f.h7f = 0; return; }
+    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
     eh_f.h7f = 1u; lvfix_hp1f[11]++;
+    eh_f.h7r = lvfix_h7r;
+}
+/* H7R: a steady Canon 720p HFR frame sends 20 engio lists, ~18 of them already known to hold no HP1 key (hp1f_kl). For such a list the whole
+ * of rov_hook only walks through gates of other modes (18 kB of code, cold cache) => return at its entry. Exact: with the conditions below the
+ * long path ends in hp1f_rov at the same known-list return; the STOP list (frame decision), the START list with the R59 stamps, the x1 STOP /
+ * START lists, the scanning window after an init and the canary frames keep the long path. RAM only. */
+volatile uint32_t lvfix_h7r_c[2];   /* export (lvtest): [0] lists returned at the entry [1] lists that took the long path in an active frame */
+static int __attribute__((noinline)) h7r_rov(uint32_t a)
+{
+    static uint32_t nx = 0;   /* the lists come in the same order every frame: position expected next */
+    if (RECORDING || PL_HW_ON || dec_sup || (e2_arm | e3_left | e3_route | e2_state) || dh_rov || !hp1f_a0 || hp1f_win || !hp1_arm()) { eh_f.h7r = 0; return 0; }
+    if (a != FH_STOP && !(a == PL7_START && lvfix_r59_on) && a != 0xFF95C360u && a != 0xFF95C2F8u && ((hp1f_cn + 1u) & 1023u) >= 12u) {
+        uint32_t k = nx < hp1f_kn ? nx : 0u;
+        for (uint32_t i = 0; i < hp1f_kn; i++) {
+            if (hp1f_kl[k] == a) { nx = k + 1u; hp1f_cn++; lvfix_hp1f[1]++; lvfix_hp1f[2]++; lvfix_h7r_c[0]++; return 1; }
+            if (++k >= hp1f_kn) k = 0;
+        }
+    }
+    lvfix_h7r_c[1]++; return 0;
 }
 static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut (Canon 720p HFR LV, HP1 arm B); live state RAM only, like lvf1_filt */
 {
@@ -11752,6 +11773,7 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     lm_sync();
     { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
+    if (eh_f.h7r && h7r_rov(regs[0])) return;   /* H7R: known list without a key in a steady 720p HFR frame */
     a3x_note(regs[0]);   /* A3X: list axis in the window (RAM only) */
     if (a3_on && og12_ts && !og12_slv && !RECORDING && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) { og12_sl = (uint32_t)get_us_clock() - og12_ts; og12_slv = 1u; }   /* OG13LV: START list time (passive) */
     if (og5rs_pend) { const uint32_t la = regs[0] & 0x0FFFFFFFu;   /* OG5RS: START list => RD chain; x1 STOP without a START list => drop */
