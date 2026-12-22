@@ -670,8 +670,7 @@ static const tstep_t t2p_rchk[] = { T2_ALL13, T2_HALF, T2_BITS, T2_BACK };   /* 
     { NM ": rezim + LV 8 s", { { A_MODE, W }, { A_LVMEAS, 8 }, { PA, PC } } }, \
     T2_RRP(NM, 3), T2_RRP(NM, 3), T2_RRP(NM, 3), T2_RRP(NM, 3), \
     { NM ": LV po REC 8 s", { { A_LVMEAS, 8 } } }
-static const tstep_t t2p_rrn[] = { T2_RRM("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RRP("1x3 5.7K 2.46", 20), T2_RRP("1x3 5.7K 2.46", 20),
-    T2_RRM("3x3 1080p", 2, A_END, 0), T2_RRM("1x1 3.3K 2.39", W11(1), A_END, 0), T2_RRM("1x1 3.3K 16:9", W11(0), A_END, 0), T2_BACK };   /* 1x3 krok 1: Preview Full pro 1x1 (T2v19b) */
+static const tstep_t t2p_rrn[] = { T2_BACK };   /* PARK13 (22.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli casti 52; zamek REC_READY konstanta od FX594, neni v brane); puvodni kroky: git show rc2f:modules/lvtest/lvtest.c */   /* 1x3 krok 1: Preview Full pro 1x1 (T2v19b) */
 /* K2: cast „1x3 K2 A/B“ odstranena 08.11. — K2 je v crop_rec konstanta [M FX549 ABAB: ADTG 51–55 vs 115–123 us/sn, canon 2116–2123 vs 2390–2473 us,
  * CE 0/4 vs 1/4 klipu]; cisla v logu behu FX549. Blok 1x3 zustava jako cast „jen 1x3“ (t2p_13). */
 /* Cast „3x3 Frame rate“ — 3x3 23.976 → 25 → 39 (id cm_frt 0 2 1; 39 = K2a 38,977), u kazdeho radek + rezim + LV 20 s, REC 10 s + kontrola ze souboru + LV po REC,
@@ -690,8 +689,7 @@ static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HI
     { "1x1 3.3K 16:9: A rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
 #define T2_VAR_B { "1x1 3.3K 16:9: B prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
     { "1x1 3.3K 16:9: B rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
-static const tstep_t t2p_var[] = { { "1x1 3.3K 16:9: rezim + LV 12 s", { { A_MODE, W11(0) }, { A_LVMEAS, 12 } } },
-    T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_BACK };
+static const tstep_t t2p_var[] = { T2_BACK };   /* PARK13 (22.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli casti 52; rozptyl ABAB prehravace uzavren, neni v brane); puvodni kroky: git show rc2f:modules/lvtest/lvtest.c */
 /* T2v23 (FX559): zatez konce LV — 2 z 3 ERR70 hAbortSem byly v kroku „1x1 2.8K … REC 3 s“
  * (Add ExMem1 po PauseLiveView mlv_lite); kazdy krok = prepnuti presetu + REC 3 s (1 Add [M FX559]; 1x1→1x1 LV nekonci) + kontrola + LV 8 s. Strida 2.8K 16:9 / 2.8K 2.35, 24 kroku ~9 min.
  * Vysledek opravy DG1 je v BOOTFIX (radky PL37: „cizi nechano“, „Add s cizim“), T2SUM jen hlida, ze nic nespadne. */
@@ -1404,7 +1402,7 @@ static const tstep_t t2p_sl[] = {
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
-    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC (zamek REC_READY)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 Frame rate (23.976 / 25 / 39)", t2p_hfr, (int)COUNT(t2p_hfr) },
+    { "rozptyl ABAB - ODLOZENO (PARK13)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC - ODLOZENO (PARK13)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 Frame rate (23.976 / 25 / 39)", t2p_hfr, (int)COUNT(t2p_hfr) },
     { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
     { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) },   /* T2v19c */
     { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
