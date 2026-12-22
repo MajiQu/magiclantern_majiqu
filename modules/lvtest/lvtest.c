@@ -1820,6 +1820,7 @@ static uint32_t hp1_p84x(void) { return (&lvfix_hp1[0] && (lvfix_hp1[43] & 0x100
 static unsigned fh_endx(void) { return (unsigned)((hp1_p84x() + 1u) * 16u); }   /* konec nasi F-H tabulky v B (964 r. = 3c40, F2 932 r. = 3a40) */
 static int fh_ucinna(void) { return &lvfix_hp1_on && &lvfix_fh[0] && (!&lvfix_fh_on || lvfix_fh_on) && lvfix_hp1_on && lvfix_fh[8] && (uint32_t)shamem_read(0xC0F08184u) == hp1_p84x(); }
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
+extern volatile uint32_t __attribute__((weak)) crop_raw_late;   /* crop_rec RF1 */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 #include "../mlv_lite/mlvl_diag.h"   /* mlv_lite: mlvl_bst ([2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC), mlvl_wr ([0] KiB, [1] ms ve FIO CF; [4] / [5] SD) */
 static void rf_strm(int *o);   /* metrika pruhu LCD (pv_measure, definice nize) */
@@ -5124,8 +5125,8 @@ static void t0_tick(uint32_t now)
         round_i = 0; step_i = (sc == 2 && t2_rng) ? (t2_zpn ? t2_zpre[0] : t2_rs) : 0; t2_zpi = 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0; idle_to_n = 0;   /* RNG1: rozsah od zacatku bloku; T2D1 */
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
-        t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
-               mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
+        t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati) | RF1 nedokoncene menu pri startu %d\n",
+               mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"), &crop_raw_late ? (int)crop_raw_late : -1);
         tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; nm1_az0 = &mlvl_fn[0] ? mlvl_fn[0] : 0u; nm1_rf0 = &mlvl_fn[0] ? mlvl_fn[1] : 0u; nm1_maxp = 0; ag_pcut = ag_bf = ag_rdscn = 0; ag_long[0] = 0; im_have = 0; ag_mz = ag_mzs = ag_mg = ag_hr = ag_lag = ag_lp = ag_lpm = ag_lps = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_tabB, 0, sizeof(hfr_tabB)); pl_ag_reset(); hp1_arm = 0; hp1_ever = 0; hp1_bn = 0; hp1_n[0] = hp1_n[1] = hp1_e[0] = hp1_e[1] = 0; memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */

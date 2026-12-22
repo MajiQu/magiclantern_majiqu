@@ -4269,6 +4269,7 @@ static void cm_ui_vis(void);       /* Crop mood / Crop presets style (after cm_m
 static void crop_t2_restore(void) { cm_play_fr = -1; cm_t2s_restore(); cm_t2_mlv(0); if (cm_t2_fr0 >= 0) { cm_fr = cm_t2_fr0; cm_t2_fr0 = -1; cm_sync(); } if (cm_t2_35p0 >= 0) { cm_35p = cm_t2_35p0; cm_t2_35p0 = -1; cm_sync(); } }   /* lvtest on test abort (weak); also the T2 row and Preview */
 static void crop_mood_t2fr(int id) { cm_play_fr = (id < 0 || (cm_fr_row(id) == 0 && id != 0) || cm_frt[cm_fr_row(id)].cp7) ? -1 : id; }   /* weak, lvtest A_FR: Frame rate row (23.976 / 25 / 39) for the next T2 3x3 override (unknown / 720p row => -1) */
 /* once after mlv_lite is loaded: find its entries in Movie (same list as Crop mood) */
+volatile uint32_t __attribute__((used)) crop_raw_late = 0;   /* RF1: polls that met the RAW video submenu before it was complete; read by lvtest */
 static void cm_raw_find(void)
 {
     if (cm_raw_res) return;
@@ -4276,8 +4277,12 @@ static void cm_raw_find(void)
     for (struct menu_entry * e = m ? m->children : 0; e; e = e->next)
     {
         if (!e->name || !streq(e->name, "RAW video")) continue;
-        cm_raw_ar  = cm_child(e, "Aspect ratio");
-        cm_raw_res = cm_child(e, "Resolution");
+        /* RF1: this runs in shoot_task while the modules are still being loaded. menu_add publishes "RAW video" before it links the submenu, and until
+         * then only its first item (Resolution) is reachable => take both or try again on the next poll. Taking Resolution alone left Aspect ratio
+         * unknown until power-off and Crop mood never wrote it ([M] RC2K: 3.3K 16:9 recorded as 3264x1306, the 2.50 from the menu). */
+        struct menu_entry * ar = cm_child(e, "Aspect ratio"), * res = cm_child(e, "Resolution");
+        if (!ar || !res) { crop_raw_late++; return; }
+        cm_raw_ar = ar; cm_raw_res = res;
         if (cm_hfrm()) cm_mlv_set();   /* 3x3 HFR from the config: full readout (configs up to FX849 kept Aspect 1.85 / 2.50 in mlv_lite) */
         return;
     }
