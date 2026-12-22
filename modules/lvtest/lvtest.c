@@ -2345,6 +2345,7 @@ static void ms_ev(uint32_t k, int pl)
 }
 extern volatile uint32_t __attribute__((weak)) lvdbg_vq[2];   /* VQ1 (lvdbg E80): [0] stav automatu VramStage, [1] udalosti V */
 extern volatile uint32_t __attribute__((weak)) mlvl_qrec[3];   /* QREC1 (mlv_lite): REC blokovan mimo ciste LV ([0] pocet, [1] stav posledniho, [2] cas) */
+extern volatile uint32_t __attribute__((weak)) mlvl_cw[5];   /* mlv_lite CW1: cekani konce REC na kompresi */
 static void ms_sum(void)
 {
     if (&lvfix_kp1[0]) t0_log("   KP1 klaves blokovano pri rozjezdu REC %d (posledni %d), zamek uvolnen mimo LV %d\n", (int)lvfix_kp1[0], (int)lvfix_kp1[1], (int)lvfix_kp1[2]);   /* 3 = 3 */
@@ -2353,6 +2354,8 @@ static void ms_sum(void)
     t0_log("   VQ1 stav VramStage %d | udalosti V %d\n", &lvdbg_vq[0] ? (int)lvdbg_vq[0] : -1, &lvdbg_vq[0] ? (int)lvdbg_vq[1] : -1);   /* 2 = 2 */
     t0_log("   MK1 odchod Canonu z LV (typ 0) %d | LV start / stop pri drzene pameti mlv_lite: %d / %d | realokaci mlv_lite v kroku %d\n",
            (int)ms_t0n, (int)ms_lvs, (int)ms_lvh, &mlvl_mem[0] ? (int)(mlvl_mem[0] - ms_m0) : -1);   /* 4 konverze = 4 argumenty */
+    if (&mlvl_cw[0]) t0_log("   CW1 konec REC (od zapnuti): klipu s bezici kompresi %d, cekani max %d ms, limit %d, zahozeno snimku %d, v kompresi pri uvolneni pameti %d\n",
+           (int)mlvl_cw[0], (int)mlvl_cw[1], (int)mlvl_cw[2], (int)mlvl_cw[3], (int)mlvl_cw[4]);   /* 5 = 5 */
 }
 extern volatile uint32_t __attribute__((weak)) mlvl_rd2[4];   /* RD2 (FX817): mlv_lite raw detect pri kazdem startu REC ([0] startu, [1] OK, [2] pokusu, [3] ms; duvody = kit) */
 static uint32_t rd2_s0 = 0; static int rd2_fail_step = 0, rd2_nfail = 0;   /* RD2: start pri stisku; krok selhal na raw detect; pocet takovych selhani v behu */

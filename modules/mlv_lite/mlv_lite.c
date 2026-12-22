@@ -646,6 +646,9 @@ static volatile uint32_t mlvl_bst[25] = { 0 };
  * a slot size change (the full rebuild picks another full-size buffer), [2] max_frame_size of the current layout B,
  * [3] last slot_margin14 decision (0 / 1) | raw ISO << 8. Reset only at power-on. */
 volatile uint32_t __attribute__((used)) mlvl_slr[4] = { 0 };
+/* CW1 (end of REC waits for the compression, cw_wait), since power-on, read by lvtest: [0] clips that had a frame in compression, [1] longest wait ms,
+ * [2] waits that hit the limit, [3] unfinished frames dropped from the write queue, [4] frames still in compression when the buffers were freed (must be 0). */
+volatile uint32_t __attribute__((used)) mlvl_cw[5] = { 0 };
 /* lvface is stopped at REC start (More hacks >= 1, 5D3 1.2.3)
  * the Canon way (COM_ACT 0xC into the LVFACE queue) - read-only counters for lvdbg: [0] post OK, [1] post error (queue full => lvface keeps running during REC
  * natively, as with More hacks 0), [2] no valid LVFACE object (nothing called). Reset only at power-on. */
@@ -4493,6 +4496,31 @@ int write_frames(FILE** pf, void* ptr, int group_size, int num_frames, int threa
 
 extern thunk ErrCardForLVApp_handler;
 
+/* CW1: frames handed to compress_task and not finished yet (raw_rec_task, vsync no longer adds any) */
+static NO_THREAD_SAFETY_ANALYSIS
+int cw_busy(void)
+{
+    int n = 0;
+    for (int i = 0; i < total_slot_count; i++)
+        if (slots[i].status == SLOT_CAPTURING && !slots[i].is_meta) n++;
+    return n;
+}
+
+/* CW1 (22.12.2026): wait_lv_frames returns at once when LiveView is already off (PLAY / MENU pressed during REC), so the end of REC
+ * could reach free_buffers while the encoder was still writing into a slot ([M] RC1 Stress keys: ASSERT size < max_frame_size with lv 0).
+ * One frame takes < 50 ms (5.8K ~115 ms), a stuck one ends by the 1 s timeout in lossless.c; at most a few frames are queued. */
+#define CW_MAX_MS 2500
+static void cw_wait(void)
+{
+    if (!OUTPUT_COMPRESSION || !cw_busy()) return;
+    const uint32_t t0 = (uint32_t)get_ms_clock();
+    uint32_t d = 0;
+    mlvl_cw[0]++;
+    while (cw_busy() && (d = (uint32_t)get_ms_clock() - t0) < CW_MAX_MS) msleep(10);
+    if (d > mlvl_cw[1]) mlvl_cw[1] = d;
+    if (cw_busy()) mlvl_cw[2]++;
+}
+
 /* note: called from raw_video_rec_task */
 /* vsync does not run at this time, so we can take its role momentarily */
 static REQUIRES(LiveViewTask)
@@ -5078,6 +5106,7 @@ abort_and_check_early_stop:
     {
         /* signal end of recording to the compression task */
         msg_queue_post(compress_mq, INT_MIN);
+        cw_wait();   /* before LiveView is paused and the queue flushed */
 
         set_recording_custom(CUSTOM_RECORDING_NOT_RECORDING);
     }
@@ -5127,6 +5156,14 @@ abort_and_check_early_stop:
             );
 
             int slot_index = writing_queue[writing_queue_head];
+
+            /* CW1: still in compression after cw_wait (stuck encoder) => not written and the slot not freed, compress_task owns it */
+            if (OUTPUT_COMPRESSION && !slots[slot_index].is_meta && slots[slot_index].status == SLOT_CAPTURING)
+            {
+                mlvl_cw[3]++;
+                last_processed_frame++;
+                continue;
+            }
 
             if (slots[slot_index].status != SLOT_FULL)
             {
@@ -5209,6 +5246,7 @@ cleanup:
 
     if (thread == 0) /* Only do this part of cleanup on main thread */
     {
+        if (OUTPUT_COMPRESSION) mlvl_cw[4] += (uint32_t)cw_busy();
         take_semaphore(settings_sem, 0);
         free_buffers();
         mlvl_mem[3]++;   /* lvfix: memory telemetry */
