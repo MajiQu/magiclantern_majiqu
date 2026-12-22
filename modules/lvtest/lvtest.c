@@ -93,7 +93,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_CR15, A_H7O };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -1382,34 +1382,27 @@ static const tstep_t t2p_fm[] = {
     FM_REC("1x1 3.3K 16:9: FM3 14 b ISO 12800 cas usera", 0, 7), FM_REC("1x1 3.3K 16:9: FM3 14 b ISO 12800 +1 EV", -8, 8),
     { "FM2: cas a ISO usera zpet", { { A_HUF, HUF_SHUT(0) }, { A_HUF, HUF_ISO(0) } } },
     T2_BACK };
-/* CR1 (22.12.2026, user: „udelej na to autotest“): „Preview smoothness“ — nahledy z RAM 2.20 / 2:1 / UHD prekakuji (TAIL ~8 / min, LR10 test 2);
- * okna variant lvfix CR15 A B A C (2.20 dvakrat; okno 2x 28 s = ~1340 snimku): A = produkt dnes, B = cely Canon START list v nasem START haku,
- * C = nas RD az po 20 radcich zachytu. Pak 2.46 (produkt) a 4.1K 16:9 (Full LL, vlastni cteni) jako regrese. PL1 je v teto casti a v casti 24
- * BRANA (< PL_GATE promile = CHYBA). Canon 1920x1080 23.976, RAW video ON, SVETLA scena (PL1 ve tme nehodnoti), ~20 min. PREDIKCE v README buildu. */
-#define T2_CRW(NM, VN, V, M) { NM " varianta " VN ": LV 2x 28 s", { { A_CR15, V }, { A_LVMEAS, 28 }, { A_LVMEAS, 28 }, { A_CR15, 0x100 | (M) } } }
-#define T2_CRABAC(NM, M) T2_CRW(NM, "A", 0x11, M), T2_CRW(NM, "B", 0x12, M), T2_CRW(NM, "A", 0x11, M), T2_CRW(NM, "C", 0x13, M)
-#define T2_CRM(NM, ROW) T2_FR_SET(NM " Full", ROW, 1, 1), { NM ": rozjezd LV 8 s", { { A_LVMEAS, 8 } } }
+/* RSK (22.12.2026, user: „udelej na to autotest“): „Preview smoothness“ — nahled Full z RAM 2.46 / 2.20 / 2:1 / UHD jen produkt, 4 kola s novym
+ * startem LV v kazdem kroku (ztraty zavisi na case START haku a ten na fazi VD LCD po startu LV) + 4.1K 16:9 Full LL. Okno 28 s: tail + lost z A3,
+ * cas START haku / RD po STOP, strida sudy / lichy snimek (~125 us = VD LCD v okne). PL1 a ztraty = BRANA. Canon 1920x1080 23.976, RAW video ON,
+ * SVETLA scena, ~17 min. PREDIKCE v README buildu. */
+#define T2_RSK(NM, ROW, M) T2_FR_SET(NM " Full", ROW, 1, 1), { NM ": rozjezd LV 8 s", { { A_LVMEAS, 8 } } }, { NM ": LV 28 s", { { A_RSK, 0 }, { A_LVMEAS, 28 }, { A_RSK, M } } }
+#define T2_RSK4 T2_RSK("2.46", 0, 4), T2_RSK("2.20", 3, 1), T2_RSK("2:1", 4, 2), T2_RSK("UHD", 6, 3)
 static const tstep_t t2p_cr[] = {
-    { "podminky + 14-bit lossless + 14 b + CR15 produkt", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 }, { A_CR15, 0 } } },
-    T2_CRM("2.20", 3), T2_CRABAC("2.20", 1), T2_CRABAC("2.20", 1),
-    T2_CRM("2:1", 4), T2_CRABAC("2:1", 2),
-    T2_CRM("UHD", 6), T2_CRABAC("UHD", 3),
-    T2_CRM("2.46", 0), T2_CRW("2.46", "0", 0, 4),
-    T2_FR_SET("4.1K 16:9 => Full LL", 5, 1, 0), { "4.1K 16:9 Full LL: LV 2x 28 s (PL1)", { { A_LVMEAS, 28 }, { A_LVMEAS, 28 } } },
-    { "CR15 souhrn + paka 0", { { A_CR15, 0 }, { A_CR15, 0x200 } } }, T2_BACK };
-/* H7O (22.12.2026, LR13): „HFR smoothness“ — ABAB poradi prefiltru 720p v lvfix engio_hook (paka lvfix_h7o: 0 dnes, 1 prefiltr na vrcholu)
- * v HP1 B (produkt); 59.94 a 48 po 2 kolech ABAB, 50 po 1 kole, okno 28 s; PL1 = brana (PL_GATE), na konci bloku prumer / min po ramenech.
- * Canon 1280x720 59.94 (srovnani fx927 / fx991 / fx1061), HDMI odpojene, svetla scena. ~13 min. PREDIKCE v README buildu. */
-#define T2_HOW(NM, V) { "3x3 720p " NM ": H7O " #V " + LV 28 s", { { A_H7O, V }, { A_LVMEAS, 28 } } }
-#define T2_HOAB(NM) T2_HOW(NM, 0), T2_HOW(NM, 1), T2_HOW(NM, 0), T2_HOW(NM, 1)
-#define T2_HOV(NM) { "3x3 720p " NM ": H7O vysledek bloku", { { A_H7O, 0x100 } } }
+    { "podminky + 14-bit lossless + 14 b", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 } } },
+    T2_RSK4, T2_RSK4, T2_RSK4, T2_RSK4,
+    T2_FR_SET("4.1K 16:9 => Full LL", 5, 1, 0), { "4.1K 16:9 Full LL: LV 28 s (PL1)", { { A_LVMEAS, 28 } } },
+    { "RSK souhrn", { { A_RSK, 0x200 } } }, T2_BACK };
+/* „HFR smoothness“ (22.12.2026): 3x3 720p HFR jen produkt (HP1 B), 59.94 / 48 / 50 / 45, okna 28 s; PL1 = brana (PL_GATE).
+ * Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~9 min. PREDIKCE v README buildu. */
+#define T2_HOW(NM) { "3x3 720p " NM ": LV 28 s", { { A_LVMEAS, 28 } } }
 static const tstep_t t2p_ho[] = {
     { "3x3 720p: brana Canon 1280x720 50/60 fps + HP1 rameno A (paka 0, vychozi produktu je 1) + restart LV", { { A_V720, 0 }, { A_HP1, 0 }, { A_LVRS, 0 } } },
     { "3x3 720p: diag R59 0 (bez casovaci diagnostiky v haku)", { { A_R59, 0 } } },
-    T2_HCE("59.94", 6), T2_HOAB("59.94"), T2_HOAB("59.94"), T2_HOV("59.94"),
-    T2_HCE("48", 4), T2_HOAB("48"), T2_HOAB("48"), T2_HOV("48"),
-    T2_HCE("50", 5), T2_HOAB("50"), T2_HOV("50"),
-    { "H7O paka 0", { { A_H7O, 0 } } }, T2_BACK };
+    T2_HCE("59.94", 6), T2_HOW("59.94"), T2_HOW("59.94"), T2_HOW("59.94"),
+    T2_HCE("48", 4), T2_HOW("48"), T2_HOW("48"), T2_HOW("48"),
+    T2_HCE("50", 5), T2_HOW("50"), T2_HOW("50"),
+    T2_HCE("45", 3), T2_HOW("45"), T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -1455,8 +1448,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Centre x5 colour (X5C + X0C, nehybny obrazek, ~8 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin (FM3 / K163: 14 b ISO 12800, cas -1 az +1 EV, 2.8K 2.35 Centre + prehrani, 3.3K 16:9; svetla scena s detailem, ~8 min)", t2p_fm, (int)COUNT(t2p_fm) },
-    { "Preview smoothness (CR1: RAM 2.20 / 2:1 / UHD varianty A B A C, 2.46, 4.1K; PL1 brana; svetla scena, ~20 min)", t2p_cr, (int)COUNT(t2p_cr) },
-    { "HFR smoothness (H7O: 3x3 720p 59.94 / 48 / 50 ABAB poradi prefiltru, PL1 brana; Canon 1280x720 59.94, svetla scena, ~13 min)", t2p_ho, (int)COUNT(t2p_ho) } };
+    { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
+    { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~9 min)", t2p_ho, (int)COUNT(t2p_ho) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1691,10 +1684,6 @@ extern void __attribute__((weak)) lvfix_og12_stat(uint32_t *o);   /* RA35: 45 sl
 extern void __attribute__((weak)) lvfix_og14_stat(uint32_t *o);   /* RA37: 10 slov */
 static int ra_lvwin = 0;   /* RA35 / RA36: posledni reset A3 = okno LV (0), ne REC (11) => souhrn jen z oken LV */
 extern volatile uint32_t __attribute__((weak)) lvfix_a3d;   /* RA31 paka: rozpad startu RD po snimcich */
-extern volatile uint32_t __attribute__((weak)) lvfix_cr15;   /* CR1: varianta nahledu z RAM 2.20 / 2:1 / UHD (0 produkt, 0x11 A, 0x12 B, 0x13 C) */
-extern volatile uint32_t __attribute__((weak)) lvfix_h7o;   /* H7O: poradi prefiltru 720p v engio_hook (0 dnes, 1 prefiltr na vrcholu) */
-extern void __attribute__((weak)) lvfix_h7o_stat(uint32_t *o);   /* H7O: 720p snimky s pakou 1 / 0 (2 slova) */
-extern void __attribute__((weak)) lvfix_cr15_arms(uint32_t *o);   /* CR1: po ramenech snimky / tail / lost / RD n / RD soucet (20 slov) */
 extern volatile uint32_t __attribute__((weak)) lvfix_og2dbc[12];   /* D2 citace (popis v lvfix.c u lvfix_og2db) */
 extern void __attribute__((weak)) lvfix_a3d_ring(uint16_t *o);
 extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
@@ -3413,7 +3402,7 @@ static void reasons2(int bad, char *o, int n)   /* MZ1 / LZ1: step_bad2 */
     static const char *const nm[F2_N] = { "mozaika LCD (magenta + posunute dlazdice, snimek L/M na karte)", "LCD castecne stoji (pas obrazu bez zmeny >= 1 s, radek LZ1)",
                                           "sev za REC: nahled z RAM prepsan jen do zruseni RD ve > 1 % snimku klipu (radek OG5SV kontrola klipu)",
                                           "HDMI 720p HFR: nahled Canonu 16:9 = develop roztazeny x1,67 svisle, spodek zaberu chybi (radek GEO1)",
-                                          "plynulost LCD: opakovane snimky (PL1 pod brannou hodnotou, radek PL1 BRANA)", "nahled z RAM preskakuje (tail + lost zachytu nad branou, radek CR15 okno)" };
+                                          "plynulost LCD: opakovane snimky (PL1 pod brannou hodnotou, radek PL1 BRANA)", "nahled z RAM preskakuje (tail + lost zachytu nad branou, radek RSK)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F2_N && m < n - 1; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -3672,18 +3661,23 @@ static void mc_dump(const char *tag)
         gb[b] = 0; }
 }
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } if (bv_r) { free(bv_r); bv_r = 0; bv_tm = 0; } }   /* BARVA1: + zaznamy */   /* T2F S2: + snimek BMP */
-/* CR1 (22.12.2026): A_CR15 c < 0x100 = paka lvfix_cr15; 0x100 | m = vysledek okna z citacu lvfix po ramenech (m 1 2.20, 2 2:1, 3 UHD, 4 2.46);
- * 0x200 = souhrn casti + VERDIKT. Brana: produktova cesta (rameno 0 / A) nad CR_GATE100 / 100 za min v okne >= CR_MINFR snimku => CHYBA (F2_RAMSK).
- * Konec / preruseni casti => paka 0 (cr15_restore). Jen zapis paky lvfix a cteni citacu. */
+/* RSK (22.12.2026): A_RSK c 0 = zacatek okna, 1..4 = vysledek okna (1 2.20, 2 2:1, 3 UHD, 4 2.46), 0x200 = souhrn + VERDIKT. Zdroj = citace a histogramy A3 lvfix
+ * (kumulativni, jen cteni); tail + lost nad CR_GATE100 / 100 za min v okne >= CR_MINFR snimku => CHYBA (F2_RAMSK). */
 #define CR_GATE100 30u   /* 0,30 za min */
 #define CR_MINFR 600u
-static uint32_t cr_s0[20], cr_ag[5][4][3], cr_used = 0;
+static uint32_t cr_s0[3], cr_h0[32], cr_ag[5][5];   /* cr_ag: snimky, tail, lost, okna, okna nad branou */
 static const char *const cr_mn[5] = { "?", "2.20", "2:1", "UHD", "2.46" };
-static const char *const cr_an[4] = { "0 produkt", "A dnes", "B START list", "C RD po 20 r." };
 static uint32_t cr_rate100(uint32_t ev, uint32_t fr) { return fr ? (ev * 143856u + fr / 2u) / fr : 0u; }   /* udalosti za min x 100 pri 23.976 (ev < 29 000) */
-static uint32_t ho_arm = 0, ho_used = 0, ho_on = 0, ho_s0[2], ho_s[2], ho_n[2], ho_mn[2] = { 1000u, 1000u };   /* H7O: rameno, PL1 soucet / pocet / min po ramenech v bloku */
-static void h7o_restore(void) { if (!ho_used) return; ho_used = 0; ho_on = 0; ho_arm = 0; if (&lvfix_h7o) lvfix_h7o = 0; t0_log("   H7O paka zpet: %d\n", &lvfix_h7o ? (int)lvfix_h7o : -1); }
-static void cr15_restore(void) { if (!cr_used) return; cr_used = 0; if (&lvfix_cr15) lvfix_cr15 = 0; t0_log("   CR15 paka zpet: %d\n", &lvfix_cr15 ? (int)lvfix_cr15 : -1); }
+static void cr_snap(uint32_t *s, uint32_t *h) { static uint32_t q[48]; uint32_t c[20]; lvfix_a3_stat(c); for (int k = 0; k < 3; k++) s[k] = c[k]; lvfix_a3_hist(q); for (int k = 0; k < 32; k++) h[k] = q[k]; }
+static int cr_mean(const uint32_t *h1, const uint32_t *h0) { uint32_t n = 0, s = 0; for (uint32_t k = 0; k < 16u; k++) { const uint32_t d = h1[k] - h0[k]; n += d; s += d * k; } return n ? (int)(2037u + 75u * s / n) : -1; }   /* stred binu 75 us */
+static int cr_alt(void)   /* |prumer sudych - lichych| casu START haku v poslednich 64 snimcich, us */
+{
+    static uint16_t q[512]; const uint32_t n = lvfix_a3_ring(q); uint32_t s[2] = { 0, 0 }, c[2] = { 0, 0 };
+    if (n < 64u) return -1;
+    for (uint32_t k = 0; k < 64u; k++) if (q[8u * k + 2u] != 0xFFFFu) { s[k & 1u] += q[8u * k + 2u]; c[k & 1u]++; }
+    if (c[0] < 16u || c[1] < 16u) return -1;
+    const int d = (int)(s[0] / c[0]) - (int)(s[1] / c[1]); return d < 0 ? -d : d;
+}
 /* AO1 (22.12.2026): Canon APO zakaz / povoleni POCITA (FF208BC4 PROHIBIT [em+0x178]++, FF208C34 PERMIT jen pri 0 posle MPU 1) ⇒ drive zakaz v kazdem
  * kroku + 1 povoleni = po T2 APO nikdy. Ted 1 zamek na test; povoleni az po vsech zapisech logu (FX345: vypnuti uprostred zapisu = ztraceny crop_rec.cfg).
  * „Power off when done“ ON: v ST_DONE / ST_OFF az >= 3 s po poslednim zapisu, bez REC a bez udalosti vypinace, 1 radek AUTOOFF + povoleni APO; vypne
@@ -3710,7 +3704,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (T->sd_fix) T->sd_fix();
     if (CT) CT->restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
-    mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); x5f_restore(); pl7_restore(); hfrc_restore(); cr15_restore(); h7o_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
+    mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); x5f_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     rp_restore();   /* RP1 */
@@ -3811,7 +3805,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (CT) CT->restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
-    mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); x5f_restore(); pl7_restore(); hfrc_restore(); cr15_restore(); h7o_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
+    mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); x5f_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     rp_restore();   /* RP1 */
@@ -4397,50 +4391,27 @@ static void act_run(uint32_t now)
                ok && rb == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)", df_have ? df_user : -1);
         if (!ok || rb != (int)a->c) step_bad |= F_MODE;
         act_next(now); return; }
-    if (a->a == A_H7O) {   /* H7O: c 0 / 1 = paka lvfix_h7o (+ 720p snimky od minula po ramenech), 0x100 = PL1 bloku po ramenech + VERDIKT */
-        if (!&lvfix_h7o || !&lvfix_h7o_stat) { t0_log("   H7O: lvfix bez H7O => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
-        if (a->c == 0x100) {
-            const uint32_t a0 = ho_n[0] ? ho_s[0] / ho_n[0] : 0u, a1 = ho_n[1] ? ho_s[1] / ho_n[1] : 0u;
-            t0_log("   H7O BLOK PL1: H7O 0 prumer %d min %d (oken %d) | H7O 1 prumer %d min %d (oken %d) => %s\n", (int)a0, (int)ho_mn[0], (int)ho_n[0], (int)a1, (int)ho_mn[1], (int)ho_n[1],
-                   ho_n[0] < 2u || ho_n[1] < 2u ? "MALO OKEN" : a1 >= a0 + 5u && ho_mn[1] >= ho_mn[0] ? "H7O 1 lepsi" : a0 >= a1 + 5u ? "H7O 1 HORSI" : "bez rozdilu (+-5)");   /* 7 konverzi = 7 argumentu */
-            ho_s[0] = ho_s[1] = ho_n[0] = ho_n[1] = 0; ho_mn[0] = ho_mn[1] = 1000u; ho_on = 0; act_next(now); return; }
-        uint32_t s1[2]; lvfix_h7o_stat(s1); ho_used = 1; ho_on = 1; ho_arm = (uint32_t)a->c & 1u; lvfix_h7o = ho_arm;
-        t0_log("   H7O paka := %d (readback %d) | 720p snimku od minula: H7O 1 %d, H7O 0 %d\n", (int)ho_arm, (int)lvfix_h7o, (int)(s1[0] - ho_s0[0]), (int)(s1[1] - ho_s0[1]));
-        ho_s0[0] = s1[0]; ho_s0[1] = s1[1]; act_next(now); return;
-    }
-    if (a->a == A_CR15) {   /* CR1: varianty nahledu z RAM 2.20 / 2:1 / UHD (lvfix CR15) */
-        if (!&lvfix_cr15 || !&lvfix_cr15_arms) { t0_log("   CR15: lvfix bez CR15 => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+    if (a->a == A_RSK) {   /* RSK: ztraty zachytu nahledu z RAM po oknech */
         const uint32_t c = (uint32_t)a->c;
-        if (c < 0x100u) { if (!cr_used) { cr_used = 1; memset(cr_ag, 0, sizeof(cr_ag)); } lvfix_cr15 = c; lvfix_cr15_arms(cr_s0);
-            t0_log("   CR15 paka := %x, readback %x\n", (unsigned)c, (unsigned)lvfix_cr15); act_next(now); return; }
-        if (c < 0x200u) {
-            uint32_t s1[20]; lvfix_cr15_arms(s1); const uint32_t m = (c & 0xFFu) < 5u ? (c & 0xFFu) : 0u;
-            for (int k = 0; k < 4; k++) {
-                const uint32_t *p1 = &s1[k * 5], *p0 = &cr_s0[k * 5];
-                const uint32_t fr = p1[0] - p0[0], tl = p1[1] - p0[1], ls = p1[2] - p0[2], rn = p1[3] - p0[3], rs = p1[4] - p0[4], r100 = cr_rate100(tl + ls, fr);
-                if (!fr) continue;
-                cr_ag[m][k][0] += fr; cr_ag[m][k][1] += tl; cr_ag[m][k][2] += ls;
-                const int bad = k <= 1 && fr >= CR_MINFR && r100 > CR_GATE100;
-                if (bad) step_bad2 |= F2_RAMSK;
-                t0_log("   CR15 okno %s varianta %s: snimku %d, tail %d lost %d = %d.%02d za min | RD prumer %d us po STOP (n %d) => %s\n", cr_mn[m], cr_an[k], (int)fr, (int)tl, (int)ls,
-                       (int)(r100 / 100u), (int)(r100 % 100u), rn ? (int)(rs / rn) : -1, (int)rn, bad ? "CHYBA: nahled z RAM preskakuje" : k >= 2 ? "INFO (varianta)" : "OK");   /* 11 konverzi = 11 argumentu */
-            }
-            lvfix_cr15_arms(cr_s0); act_next(now); return; }
-        t0_log("   CR15 SOUHRN (tail + lost za min pri 23.976; brana produktu <= 0.%02d):\n", (int)CR_GATE100);
-        for (int m = 1; m < 5; m++) {
-            static char l[240]; int n = snprintf(l, sizeof(l), "   CR15S %s:", cr_mn[m]);
-            for (int k = 0; k < 4; k++) { const uint32_t *g = cr_ag[m][k], r = cr_rate100(g[1] + g[2], g[0]);
-                if (g[0] && n < (int)sizeof(l) - 64) n += snprintf(l + n, sizeof(l) - n, " | %s %d.%02d (%d z %d sn.)", cr_an[k], (int)(r / 100u), (int)(r % 100u), (int)(g[1] + g[2]), (int)g[0]); }   /* 5 = 5 */
-            if (n > (int)sizeof(l) - 2) n = (int)sizeof(l) - 2;
-            l[n++] = '\n'; l[n] = 0; t0_log("%s", l); }
-        {   uint32_t f[4] = { 0, 0, 0, 0 }, e[4] = { 0, 0, 0, 0 };   /* crop rezimy (m 1..3) dohromady */
-            for (int m = 1; m <= 3; m++) for (int k = 0; k < 4; k++) { f[k] += cr_ag[m][k][0]; e[k] += cr_ag[m][k][1] + cr_ag[m][k][2]; }
-            const uint32_t ra = cr_rate100(e[1], f[1]), rb = cr_rate100(e[2], f[2]), rc = cr_rate100(e[3], f[3]);
-            t0_log("   VERDIKT CR1 (2.20 + 2:1 + UHD): A %d.%02d | B %d.%02d | C %d.%02d za min => %s\n", (int)(ra / 100u), (int)(ra % 100u), (int)(rb / 100u), (int)(rb % 100u),
-                   (int)(rc / 100u), (int)(rc % 100u), f[2] < 2000u || f[3] < 2000u ? "MALO DAT (< 2000 snimku varianty)"
-                   : rb <= CR_GATE100 && rc <= CR_GATE100 ? "B i C bez preskakovani" : rb <= CR_GATE100 ? "B bez preskakovani (hypoteza A: blok START listu)"
-                   : rc <= CR_GATE100 ? "C bez preskakovani (hypoteza D: RD u zacatku proudu)" : "ani B ani C (recon, zadna dalsi pojistka)"); }   /* 7 konverzi = 7 argumentu */
-        act_next(now); return;
+        if (!&lvfix_a3_stat || !&lvfix_a3_hist || !&lvfix_a3_ring) { t0_log("   RSK: lvfix bez A3 exportu => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
+        if (!c) { cr_snap(cr_s0, cr_h0); act_next(now); return; }
+        if (c < 5u) {
+            static uint32_t h1[32]; uint32_t s1[3]; cr_snap(s1, h1);
+            const uint32_t fr = s1[0] - cr_s0[0], tl = s1[1] - cr_s0[1], ls = s1[2] - cr_s0[2], r100 = cr_rate100(tl + ls, fr);
+            const int few = fr < CR_MINFR, bad = !few && r100 > CR_GATE100;
+            cr_ag[c][0] += fr; cr_ag[c][1] += tl; cr_ag[c][2] += ls; cr_ag[c][3]++; cr_ag[c][4] += (uint32_t)bad;
+            if (few) step_bad |= F_MODE; else if (bad) step_bad2 |= F2_RAMSK;
+            t0_log("   RSK %s: snimku %d, tail %d lost %d = %d.%02d za min | START hak prum %d us, RD prum %d us po STOP, strida %d us => %s\n", cr_mn[c], (int)fr, (int)tl, (int)ls,
+                   (int)(r100 / 100u), (int)(r100 % 100u), cr_mean(h1, cr_h0), cr_mean(h1 + 16, cr_h0 + 16), cr_alt(), few ? "MALO SNIMKU" : bad ? "CHYBA: nahled z RAM preskakuje" : "OK");   /* 10 konverzi = 10 argumentu */
+            for (int g = 0; g < 2; g++) { uint32_t v[16]; for (int k = 0; k < 16; k++) v[k] = h1[16 * g + k] - cr_h0[16 * g + k];
+                t0_log("   RSK %s: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", g ? "rd" : "in",
+                       (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[13], (int)v[14], (int)v[15]); }
+            act_next(now); return; }
+        uint32_t nb = 0, nw = 0;
+        for (int m = 1; m < 5; m++) { const uint32_t *g = cr_ag[m], r = cr_rate100(g[1] + g[2], g[0]); nb += g[4]; nw += g[3];
+            t0_log("   RSKS %s: %d.%02d za min (%d z %d sn.), oken %d, nad branou %d\n", cr_mn[m], (int)(r / 100u), (int)(r % 100u), (int)(g[1] + g[2]), (int)g[0], (int)g[3], (int)g[4]); }   /* 7 = 7 */
+        t0_log("   VERDIKT RSK: oken %d, nad branou %d => %s\n", (int)nw, (int)nb, nw < 16u ? "MALO DAT" : nb ? "CHYBA: nahled z RAM preskakuje" : "OK");
+        memset(cr_ag, 0, sizeof(cr_ag)); act_next(now); return;
     }
     if (a->a == A_A3) {   /* RA4: casova osa lvfix A3 (2.46) - c 0 vynulovat, 1 souhrn + poslednich 64 snimku */
         if (!&lvfix_a3_reset || !&lvfix_a3_stat || !&lvfix_a3_ring) { t0_log("   A3: lvfix bez A3 exportu => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
@@ -5577,7 +5548,6 @@ static void t0_tick(uint32_t now)
                    hr_n < 3u || !pr ? "nehodnoceno (malo sekund / cil fps neznamy)" : hb ? "CHYBA: LV vynechava snimky" : hr_ast ? "INFO: vstup developu stoji (alloc = fps)" : "OK");   /* 16 %d + 1 %s = 17 argumentu */
         }
         if (pl_wa) { const int pm = pl_log();   /* PL1: plynulost LCD po snimcich (vsechna okna LV, i 1080p = reference) */
-            if (pm >= 0 && t2_run == T2P_HO && ho_on) { const int k = ho_arm & 1; ho_s[k] += (uint32_t)pm; ho_n[k]++; if ((uint32_t)pm < ho_mn[k]) ho_mn[k] = (uint32_t)pm; }   /* H7O: PL1 po ramenech */
             if (pm >= 0 && pm < PL_GATE && (t2_run == T2P_CR || t2_run == T2P_V720 || t2_run == T2P_HO)) { step_bad2 |= F2_PL1; t0_log("   PL1 BRANA (cast plynulosti): %d promile < %d => CHYBA\n", pm, PL_GATE); } }   /* CR1: user 22.12. plynulost nezhorsit */
         if (st1_wa) {   /* ST1 (FX836): kruh 64 snimku (alloc delta + zasah slurpu predchoziho snimku: R zive prezbrojeni, A abort SLW720, S vynechano) */
             static char sb[132]; int on = -1, nr = 0, na = 0, ns = 0, lr = -1;
