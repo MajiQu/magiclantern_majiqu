@@ -25,6 +25,9 @@
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
 #include "lcdsensor.h"
 #endif
+#ifdef CONFIG_5D3_123
+#include "boot_screen.h"   /* boot_screen_active */
+#endif
 
 static void lcd_adjust_position_step();
 static void arrow_key_step();
@@ -298,6 +301,11 @@ void afframe_clr_dirty()
 // this should be thread safe
 void clear_lv_afframe_if_dirty()
 {
+    #ifdef CONFIG_5D3_123
+    /* Boot screen up: clear_lv_afframe would make every white pixel in the 200x150 box around the AF frame transparent, i.e. part of
+     * the "Magic Lantern" title. Wait (countdown kept), so Canon's focus box is still erased after the boot screen ends. */
+    if (boot_screen_active()) return;
+    #endif
     //~ #ifndef CONFIG_50D
     if (af_frame_autohide && afframe_countdown && liveview_display_idle())
     {

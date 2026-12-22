@@ -8492,7 +8492,6 @@ static void ia_step(void)   /* bs_task every 25 ms, only with ia_on */
     const uint32_t v0 = (uint32_t)shamem_read(LCD_Palette[0]);
     if (v0 && v0 != ia_pal[0]) ia_pal_set();   /* Canon overwrote the palette */
 }
-volatile uint32_t lvfix_iepal[3] = { 0 };   /* IE1, read only: [0] ticks, [1] ticks with the white text colour not opaque in the register, [2] its last such value (kit, KIB line) */
 static uint32_t bs_pal0 = 0;   /* palette index 0 at module load (KIB line in BOOTFIX) */
 static volatile uint32_t bp_init_end = 0;   /* end of lvfix init (ms) */
 static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check points black? otherwise redraw at once */
@@ -8511,7 +8510,6 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); }
         boot_screen_keep();   /* Canon overwrote the palette => cover black again (counter boot_screen_reiso) */
-        {   const uint32_t w = (uint32_t)shamem_read(LCD_Palette[3 * COLOR_WHITE]); lvfix_iepal[0]++; if ((w >> 24) != 3u) { lvfix_iepal[1]++; lvfix_iepal[2] = w; } }   /* IE1 */
         int bad = 0, bcol = 0; for (int k = 0; k < 8; k++) { const int c = bmp_getpixel(px[k][0], px[k][1]); if (c != COLOR_BLACK) { if (!bad) bcol = c; bad |= 1 << k; } }   /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
         if (!bad && bs_band_bad()) bad = 1;   /* HDMI detected later / borders (also top / bottom bands) overwritten */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
@@ -8526,7 +8524,7 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
     }
 }
 /* IE1 (22.12.2026): every mode ends the intro the same way: bs_close = plain black without text (bs_task), bs_end 150 ms later. Before, only 1x3 FIRE did;
- * Crop mood OFF / 1x1 / 3x3 / 720p ended with the text still shown and the palette restored first => see-through letters at the end. */
+ * Crop mood OFF / 1x1 / 3x3 / 720p ended with the text still shown and the palette restored first. */
 static void bs_close(uint32_t now) { bs_closing = 1; bs_close_t = now; }
 static void bs_end(void) {
     DIAG_EV(LVFIX_EV_BOOTEND, 0);   /* the CL6 / KIB / KONFIG / BE log lines are in the kit */
