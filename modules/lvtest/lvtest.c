@@ -1285,7 +1285,8 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define PL_GATE 990   /* CR1: PL1 brana (promile novych snimku) v castech T2P_CR a T2P_V720 */
 #define T2P_HO 50   /* H7O (22.12.): cast 50 „HFR smoothness“ (T2P50.TXT) */
 #define T2P_SL 51   /* SL1 (22.12.): cast 51 „Slot 14b ISO“ (T2P51.TXT) */
-#define T2P_N 52   /* FM1 (19.12.): + 48 Frame margin K163 (T2P48.TXT; FX1109 rezerva slotu 14 b); */   /* HB1 (18.12.): 47 HDMI 720p hist fix (T2P47.TXT; FX1091 HDG1 geometrie); */   /* CC1 (17.12.): + 46 Centre colour (T2P46.TXT); DQ1 (16.12.): + 43 Dual ISO 5.7K loop (T2P43.TXT); RP1 (16.12.): + 42 Repro 16.12. (T2P42.TXT); PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_RE 52   /* CW1 (22.12.): cast 52 „REC end by PLAY / MENU“ (T2P52.TXT) */
+#define T2P_N 53   /* FM1 (19.12.): + 48 Frame margin K163 (T2P48.TXT; FX1109 rezerva slotu 14 b); */   /* HB1 (18.12.): 47 HDMI 720p hist fix (T2P47.TXT; FX1091 HDG1 geometrie); */   /* CC1 (17.12.): + 46 Centre colour (T2P46.TXT); DQ1 (16.12.): + 43 Dual ISO 5.7K loop (T2P43.TXT); RP1 (16.12.): + 42 Repro 16.12. (T2P42.TXT); PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 /* PY1 / PY2 (14.12.2026): pyramida (opakovany vystup developu) ve Full LL 2.46 po prepnuti [M FX1022 krok 21, FX1023 krok 25; fx991 0].
  * A = z Full z RAM do Full LL, B = Full LL 2.39 -> 2.46 (restart LV bez nahledu z RAM); 1x ABAB, opakovat volbou Rounds; radek PY1 po sekundach.
  * OW1: po kazdem okne REC 1 s => radek FX250 v LVR = okno STOP->START 16 s pred REC (rezerva zivego 1x3). */
@@ -1363,6 +1364,12 @@ static const tstep_t t2p_ho[] = {
     T2_HCE("48", 4), T2_HOW("48"), T2_HOW("48"), T2_HOW("48"),
     T2_HCE("50", 5), T2_HOW("50"),
     T2_HCE("45", 3), T2_HOW("45"), T2_BACK };
+/* CW1 (22.12.2026, RC2C): konec REC s vypnutym LV — za behu REC PLAY / MENU (Canon vypne LV, wait_lv_frames se vrati hned) ⇒ posledni snimek muze byt
+ * jeste v kompresi [M RC1 Stress keys krok 31: ASSERT size < max_frame_size, lv 0, zamrz]. Faze snimku pri stisku je nahodna ⇒ 30 opakovani. */
+#define T2_REP { "CW1 REC 2 s + PLAY", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_WAIT, 2 }, { A_MASH, MW(MODULE_KEY_PLAY, 1, 0, 0) } } }
+#define T2_REM { "CW1 REC 2 s + MENU", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_WAIT, 2 }, { A_MASH, MW(MODULE_KEY_MENU, 1, 0, 0) } } }
+#define T2_RE5 T2_REP, T2_REM, T2_REP, T2_REM, T2_REP, T2_REM
+static const tstep_t t2p_re[] = { { "CW1: 14 b", { { A_BITS, 0 } } }, MK3, T2_RE5, T2_RE5, T2_RE5, T2_RE5, T2_RE5, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
  * (ztraceny snimek = blok NULL, klip zustane prehratelny). Radek „SL1“ po kazdem REC / prechodu prahu. PL1 jen INFO (okna 1x1 bez baseline); kriterium oken 2.46 v README.
@@ -1433,7 +1440,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Frame margin (FM3 / K163: 14 b ISO 12800, cas -1 az +1 EV, 2.8K 2.35 Centre + prehrani, 3.3K 16:9; svetla scena s detailem, ~8 min)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
-    { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) } };
+    { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
+    { "REC end by PLAY / MENU (CW1: 3x3 1080p, REC 2 s a PLAY / MENU za behu zaznamu 30x; konec REC s vypnutym LV, ~8 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2963,9 +2971,9 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
 {
     static const char *const sn[3] = { "ZADNY", "lvfix", "cropmarks" };
     /* OZ1: po klikani na INFO, kdyz Canon sam hlasi zapnuty displej (lv_disp_mode 1), je overlay jeho: AF ramecek [M FX1066 k45, FX1067 k21], vodovaha [M FX1068 k21] = INFO */
-    const int af = ms_info && lv_disp_mode && bm_in_bad && !bm_dim_bad;
-    const int ext = hdmi_code >= 5, bad = (bm_in_bad && !af) || bm_dim_bad;
-    ag_bmw++; if (bm_ne) ag_bmev++; if (bm_in_bad && !af) ag_bmin++; if (bm_dim_bad) ag_bmdim++;
+    const int af = ms_info && lv_disp_mode && (bm_in_bad || bm_dim_bad);   /* i Dim mimo obraz: ikona kamery Canonu pod obdelnikem 2.48 [M RC2B krok 34] */
+    const int ext = hdmi_code >= 5, bad = (bm_in_bad || bm_dim_bad) && !af;
+    ag_bmw++; if (bm_ne) ag_bmev++; if (bm_in_bad && !af) ag_bmin++; if (bm_dim_bad && !af) ag_bmdim++;
     {   const uint32_t pm = bm_in_emax * 1000u / bm_in_egmax; if (bm_ne && pm >= ag_bmpm) { ag_bmpm = pm; ag_bmpms = (uint32_t)step_no(); } }
     if (sc == 2 && t2_run == T2P_V720 && hfr_id >= 3 && hfr_id <= 6 && !hfr_rect[hfr_id - 3][0] && bm_src) {   /* T2F HFR: obdelnik nahledu radku (pozorovani) */
         int16_t *q = hfr_rect[hfr_id - 3]; q[0] = (int16_t)bm_src; q[1] = (int16_t)bm_rx; q[2] = (int16_t)bm_ry; q[3] = (int16_t)bm_rw; q[4] = (int16_t)bm_rh; }
@@ -5666,6 +5674,7 @@ static void t0_tick(uint32_t now)
                 const int nb = &lvfix_kp1[0] ? (int)(lvfix_kp1[0] - ms_kp0) : -1, fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, ok = ms_recn == 1 && nb >= 1 && fr > 0;
                 if (!ok) step_bad |= F_MODE;
                 t0_log("   KC1 REC + PLAY / MENU: REC startu %d (ceka 1), klaves blokovano %d (ceka >= 1), snimku klipu %d (ceka > 0) ⇒ %s\n", (int)ms_recn, nb, fr, ok ? "OK" : "CHYBA"); }   /* 4 = 4 */
+            if (&mlvl_cw[0] && (mlvl_cw[2] || mlvl_cw[4])) step_bad |= F_MODE;   /* CW1: komprese nedobehla pred uvolnenim pameti */
             ms_sum(); act_next(now); return; }
         ms_ok = 0;
         if (now - ms_t0 > 45000u) { step_bad |= F_MODE;
@@ -6344,7 +6353,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width", "Crop mood presets", "HDMI 1x1 REC", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Centre x5 colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width", "Crop mood presets", "HDMI 1x1 REC", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Centre x5 colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "REC end PLAY/MENU"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
