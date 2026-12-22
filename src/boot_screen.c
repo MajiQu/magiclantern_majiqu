@@ -27,9 +27,8 @@ static void bs_palette(int isolate)
     const uint32_t black = LCD_Palette[3 * COLOR_BLACK + 2];
     for (int c = 0; c < 0x100; c++)
     {
-        /* The text colours are written too: early after power-on Canon has not loaded its table into the registers yet (measured:
-         * white register 0 = transparent during the whole intro), so leaving them alone made the letters see-through. */
-        const uint32_t v = (isolate && !bs_keep(c)) ? black : LCD_Palette[3 * c + 2];
+        if (isolate && bs_keep(c)) continue;
+        const uint32_t v = isolate ? black : LCD_Palette[3 * c + 2];
         EngDrvOut(LCD_Palette[3 * c], v);
         EngDrvOut(LCD_Palette[3 * c + 0x300], v);
     }
@@ -129,8 +128,7 @@ void boot_screen_keep(void)
 {
     if (!bs_act) return;
     const uint32_t v = (uint32_t)shamem_read(LCD_Palette[0]);
-    if (!v) return;   /* register shadow not readable: do nothing */
-    if (v == LCD_Palette[3 * COLOR_BLACK + 2] && (uint32_t)shamem_read(LCD_Palette[3 * COLOR_WHITE]) == (uint32_t)LCD_Palette[3 * COLOR_WHITE + 2]) return;   /* cover black and text white in place */
+    if (!v || v == LCD_Palette[3 * COLOR_BLACK + 2]) return;   /* 0 = register shadow not readable: do nothing */
     bs_palette(1);
     boot_screen_reiso++;
 }
