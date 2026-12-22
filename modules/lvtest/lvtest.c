@@ -3221,7 +3221,10 @@ static void seg_eval(int k, int fail_start)
     int bad = fail_start ? F_START : 0;
     const int p11 = lv_dispsize > 1;   /* T2v10: prehravac 1x1 (PLAY1 v a1, x5) — vzorkovac PB2 je jen 1x3/nativ (FX331 [M] P03 „PB2 0 vz.“, dekod 43 / 0 chyb) ⇒ PB2 kriteria N/A */
     if (!fail_start) {
-        if (dn < (c->W >= 5000u ? 4u : 30u)) bad |= F_FEWDEC;   /* P58: 5.8K = cesta KOMPAKT bez svu (dekod 227 + kopie 438 ms [M FX686 P04–P06]) ⇒ ~1,4 sn/s, za 6 s 5–6 dekodu */
+        /* DK1 (22.12.2026): kratky klip (3.3K 14 b, svetla scena, buffer full po ~2 s) se hraje 1x ⇒ 30 dekodu nejde splnit [M RC1 k21 / k72: 22 z 45, 24 z 51 sn.];
+         * u klipu z posledni KONTROLY staci 40 proc. jeho snimku, nejvys 30 */
+        const uint32_t dkf = (chk_n && !strcmp(chk_clip.name, c->name)) ? (chk_fnmax + 1u) * 2u / 5u : 30u;
+        if (dn < (c->W >= 5000u ? 4u : dkf < 30u ? dkf : 30u)) bad |= F_FEWDEC;   /* P58: 5.8K = cesta KOMPAKT bez svu (dekod 227 + kopie 438 ms [M FX686 P04–P06]) ⇒ ~1,4 sn/s, za 6 s 5–6 dekodu */
         if (db) bad |= F_DECERR;
         if (!pn && !p11) bad |= F_NOSAMP;
         if (rz) bad |= F_RAW0;
@@ -5007,6 +5010,7 @@ static void t0_tick(uint32_t now)
         if ((int32_t)(now - st_t) < 3000) return;   /* se znamenkem: st_t pise t_start z ulohy menu, tik s casem vzatym pred nim by 3 s klidu preskocil (podteceni) [M FX1074: krok 1 po 439 ms, jinak >= 3249 ms] */
         scan_n = T->clips(); scan_i = 0;
         for (int c = 0; c < NCAT; c++) cat_name_clip[c][0] = 0;
+        NotifyBoxHide();   /* NB1 (22.12.2026): hlaska „ABORTED“ (20 s) z predchoziho behu = falesna CHYBA BMP1 v 1. okne LV [M RC2G All k2] */
         go(ST_SCAN, now); return;
     case ST_SCAN: {   /* 1 hlavicka na tick (cteni karty v rl_task kratce) */
         if (scan_i < scan_n && scan_i < 60) {
@@ -5091,7 +5095,7 @@ static void t0_tick(uint32_t now)
         t0_log("   spanning (%s): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfgp, cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "cfg nejde cist");
         sd_log("start");
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
-        t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
+        t0_log("   kriteria useku: dek >= 30 (kratky klip 40 proc. snimku), 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
         if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (jen CF .MLV; SD .M00 se necte — zamek ovladace SD na 160 MHz) bez prehravani: >= 5 VIDF, velikosti ruzne, >= 80 proc. snimku za delku REC (23,976/s; +SD odhad z max cisla), cisla bez mezer (jen bez spanningu)\n");
         if (sc == 2) t0_log("   kriteria LV (T2, bez prvnich %d s okna): sw/lcd (a full ve FIRE) >= %d/s v >= 90 proc. sekund; pyramida 0x13 opakovana prum <= 1/s a > %d/s v <= 10 proc. sekund; fz 0; LV bezi; 6804 stejny; 2 snimky LCD ruzne\n",
                             (int)MEAS_GRACE, (int)FPS_MIN, (int)PYR_MAX);
