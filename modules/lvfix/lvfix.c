@@ -4488,6 +4488,13 @@ volatile uint32_t lvfix_hp1f[16];
 static uint32_t hp1f_kl[HP1F_KN], hp1f_kn = 0, hp1f_win = 0, hp1f_cn = 0, hp1f_a0 = 0;
 static uint16_t hp1f_ik[4][4]; static uint8_t hp1f_in[4];   /* learned pair indices per hp1_ipl slot: count 1..4, 0 = not learned, 5 = scan fully */
 static volatile uint32_t h7f_act = 0;   /* engio prefilter in this 720p frame (decided at the 720p STOP) */
+/* H7O (22.12.2026, EXPERIMENT LR13; research_2026_12_22_vanoce/HFR_okno_diff.md): PL1 of 3x3 720p HFR fell fx927 -> fx991 -> fx1061
+ * (59.94 B 998 -> 958, 48 B 998 -> 808 promile; START 59.94 A 2294 -> 2441 us) while Canon's ~294 _EngDrvOut per frame stayed the same:
+ * the path in engio_hook BEFORE the h7f prefilter grew 27 -> 67 instructions (LFE1 / A3X / OG9PF / OG13_LV checks that only act in 1x3).
+ * Lever 1 = h7f first (right after fx_pwr_ev); 0 = today's order. One binary, ABAB per window in the lvtest part „HFR smoothness“. */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_h7o = 0u;   /* 0 = today's order, 1 = 720p prefilter first */
+static volatile uint32_t h7o_c[2];   /* 720p frames with the lever on (decided at the 720p STOP), frames with the lever off */
+void lvfix_h7o_stat(uint32_t *o) { o[0] = h7o_c[0]; o[1] = h7o_c[1]; }   /* lvtest H7O (2 words) */
 static void hp1f_rov(uint32_t *regs);
 static void h7f_upd(void);
 static inline int hp1_arm(void) { return lvfix_hp1_on && hp1_cur && lvfix_hp1_te2 == hp1_tok(hp1_cur) && hp1_kseen == 3u && !hp1_dis; }
@@ -11725,7 +11732,7 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
 static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured in FX847); RAM only */
 {
     if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || !hfr720()) { h7f_act = 0; return; }
-    h7f_act = 1u; lvfix_hp1f[11]++;
+    h7f_act = 1u; lvfix_hp1f[11]++; h7o_c[lvfix_h7o ? 0 : 1]++;   /* H7O: frames per arm */
 }
 static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut (Canon 720p HFR LV, HP1 arm B); live state RAM only, like lvf1_filt */
 {
@@ -11766,6 +11773,7 @@ static inline int lfe_pass(uint32_t r)   /* binary search */
     return 0;
 }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; a3x_ec++;   /* A3X: engio calls per window (RAM) */
+    const uint32_t h7o = lvfix_h7o; if (h7o && h7f_act && h7f_filt(regs)) return;   /* H7O 1: 720p HFR prefilter first (h7f_filt guards REC / arming / kit itself) */
     if (!RECORDING && !dh_engio && !hp1_own && lfp_now()) { if (!lfe_pass(regs[0])) { lvfix_lfe_c[0]++; return; } lvfix_lfe_c[1]++; }   /* LFE1 */
     if (regs[0] == 0xC0F380F0u) { if (regs[1] == 0u) a3x_note(0xA4u); }
     else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) a3x_note(0xA5u); else if (regs[1] == 0x80000000u) a3x_note(0xA6u); }   /* A3X: latch / SSLT start / stop (both previews) */
@@ -11783,7 +11791,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
         og9_c[1]++; }
     if (og2pf_act && og2pf_filt(regs)) return;   /* OG2PF: 2.46 preview from RAM, window x1 STOP -> START outside REC */
     if (lvf1_act && lvf1_filt(regs)) return;   /* prefilter outside REC in 3x3 40p - only AFTER the REC returns (REC path unchanged); body noinline (keeps the REC path registers) */
-    if (h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (HP1 arm B) */
+    if (!h7o && h7f_act && h7f_filt(regs)) return;   /* HP1F: prefilter in Canon 720p HFR LV (HP1 arm B); H7O 0 = here (today's order) */
     if (x5d_trk) x5d_poll();   /* x5 tracking poll */
     uint32_t xa;
     if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_wm) >= 3270u && xa <= 3273u
