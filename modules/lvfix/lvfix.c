@@ -10913,13 +10913,19 @@ static inline int dg_ours(uint32_t ch)   /* channels programmed by our code (ML 
 {
     switch (ch) {
         case 0x04u:              /* RAW slurp (ML edmac_raw_slurp, lvfix ES/ES2); the original culprit of Memory.c:568 */
-        case 0x11u: case 0x19u:  /* ML edmac_memcpy write / read (5D3: src/edmac-memcpy.c); lvfix x5cp, mlv_lite */
+        case 0x19u:              /* ML edmac_memcpy read = also the encoder input (TTL RD1) of mlv_lite, which reads Canon's RAW buffer in this
+                                  * range for every 2nd frame. A read cannot damage the heap header; aborting it hangs the encoder: the frame
+                                  * never completes [M RC1 Stress keys step 31: Add mask 2000000 (1 of ~28000 Adds), then ASSERT size <
+                                  * max_frame_size in the flush and a camera freeze] => leave it while the encoder runs, it ends in < 50 ms. */
+            return !r5_ttl_on();
+        case 0x11u:              /* ML edmac_memcpy write (5D3: src/edmac-memcpy.c); lvfix x5cp, mlv_lite */
         case 0x1Du: case 0x21u:  /* lvfix own copy R5_RCH / R5_WCH, player decode write */
         case 0x2Au: case 0x2Bu:  /* lvfix E18_CH, player decode read */
             return 1;
     }
     return 0;
 }
+volatile uint32_t __attribute__((used)) lvfix_dg_ttl = 0;   /* Adds that found the encoder input running and left it alone (read by lvtest) */
 static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
@@ -10942,7 +10948,7 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         const uint32_t b = edm_base(ch);
         if (!(MEM(b) & 1u) || !dg_inrange(MEM(b + 8u))) continue;
         if (dg_ours(ch)) { AbortEDmac(ch); dg_aborts++; na++; if (ch < 32u) lo |= 1u << ch; else hi |= 1u << (ch - 32u); }
-        else { if (ch < 32u) flo |= 1u << ch; else fhi |= 1u << (ch - 32u); if (ch == 6u) dg_f6p = MEM(b + 8u); }   /* leave foreign channels alone */
+        else { if (ch < 32u) flo |= 1u << ch; else fhi |= 1u << (ch - 32u); if (ch == 6u) dg_f6p = MEM(b + 8u); if (ch == 0x19u) lvfix_dg_ttl++; }   /* leave foreign channels alone */
     }
     dg_mask_lo |= lo; dg_mask_hi |= hi; dg_last_lo = lo; dg_last_hi = hi; dg_last_n = na;
     dg_last_flo = flo; dg_last_fhi = fhi; if (flo | fhi) dg_fn++;
