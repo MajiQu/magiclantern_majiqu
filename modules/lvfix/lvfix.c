@@ -3178,9 +3178,11 @@ static uint32_t og14_l[26];   /* START list FF95C2F8 without the C0F08090 pair *
  * test 2) although PACK32 starts in our START hook; there the VD LCD 0x68 (~127 us) falls before our START hook in every 2nd frame.
  * What the capture still waits for is open (research_2026_12_21_ztrata/crop_START_strida.md): arm B = another block of the Canon START
  * list (all 12 pairs written here in ROM order, the Canon list runs empty), arm C = our RD start near the stream start (RD waits until
- * ch4 has CR15_ROWS rows or CR15_DL). The module cycles A B A C itself, CR15_FR frames each, ONLY in crop-from-RAM outside REC;
- * 2.46 and every other mode = arm 0 (unchanged). Arm of a frame = bits 5-6 of nc in the A3 ring (lossrec counts per arm). */
-static volatile uint32_t __attribute__((used, section(".data"))) lvfix_cr15 = 1u;   /* 1 = cycle A B A C (LR11 experiment), 0 = off */
+ * ch4 has CR15_ROWS rows or CR15_DL). ONLY in crop-from-RAM outside REC; 2.46 and every other mode = arm 0 (unchanged). Arm of a frame = bits 5-6 of nc in the A3 ring.
+ * CR1 (LR12): default 0 (product path = A); the lvtest part „Preview smoothness“ forces the arm per window (0x11 A, 0x12 B, 0x13 C);
+ * 1 = the module cycles A B A C itself (CR15_FR frames each, LR11 manual test). Per-arm frames / tail / lost / RD start are counted
+ * here at the x1 STOP for every RAM frame outside REC (lvfix_cr15_arms, arm 0 = product without the lever). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_cr15 = 0u;   /* 0 = product, 1 = cycle A B A C, 0x11 / 0x12 / 0x13 = arm A / B / C */
 #define CR15_FR   1438u   /* frames per arm (~60 s at 23.976) */
 #define CR15_ROWS 20u     /* arm C: ch4 rows before our RD start (~320 us after the stream start) */
 #define CR15_DL   3600u   /* arm C: RD at the latest this many us after the x1 STOP */
@@ -3190,15 +3192,9 @@ static volatile uint32_t cr15_arm = 0, cr15_n = 0, cr15_hw = 0, cr15_c[12];   /*
                                                                               * passes [8] C frames that waited [9] C deadline [10] C max RD us after STOP [11] C sum */
 static const uint32_t cr15_l[2] = { 0xFFFFFFFFu, 0xFFFFFFFFu };   /* arm B: the Canon START list of that frame runs empty */
 static const uint32_t *og14_lp = og14_l;   /* list that replaces the Canon START list of the frame (og14_l / cr15_l) */
-static uint32_t cr15_next(uint32_t rec)   /* x1 STOP: arm of this frame (0 = not crop-from-RAM / off) */
-{
-    cr15_hw = 0u;
-    if (!lvfix_cr15 || rec || fx_pwr_ev || !og2_on || og2_k != 3u || c169_k < 4u || c169_k > 6u) { cr15_arm = 0u; return 0u; }
-    static const uint8_t seq[4] = { 1u, 2u, 1u, 3u };
-    const uint32_t a = seq[(cr15_n / CR15_FR) & 3u];
-    cr15_n++; cr15_arm = a; cr15_c[a - 1u]++;
-    return a;
-}
+static volatile uint32_t cr15_ram = 0, cr15_t = 0, cr15_s[4][5];   /* previous frame = RAM frame outside REC (its STOP at cr15_t); per arm: frames, tail, lost, RD n, RD sum (us after STOP) */
+void lvfix_cr15_arms(uint32_t *o) { for (int a = 0; a < 4; a++) for (int k = 0; k < 5; k++) o[a * 5 + k] = cr15_s[a][k]; }   /* lvtest CR1 (20 words) */
+static uint32_t cr15_next(uint32_t rec, uint32_t run, uint32_t r, uint32_t h, uint32_t now);   /* x1 STOP (defined before a3_stop) */
 void lvfix_cr15_stat(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = cr15_c[k]; o[12] = lvfix_cr15; o[13] = cr15_arm; o[14] = cr15_n; o[15] = c169_k; }   /* lossrec (16 words) */
 void lvfix_og14_stat(uint32_t *o) { for (int k = 0; k < 9; k++) o[k] = og14_c[k]; o[9] = lvfix_og14pk; }   /* lvtest (10 words) */
 void lvfix_og12_stat(uint32_t *o) { const int c = cli(); for (int k = 0; k < 8; k++) o[k] = k < 2 ? og12_c[k] : 0u; for (int k = 0; k < 4; k++) o[8 + k] = og12_l[k];
@@ -3406,6 +3402,24 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
     es_dst = t & 0x1FFFFFFFu; sw_dst4 = t; og2_dbl = t & 0x1FFFFFFFu; a3_c[16]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips */
     og14_arm = (lvfix_og14pk && !RECORDING) ? 1u : 0u;   /* OG14PK: PACK32 may start in this frame's START hook */
 }
+static uint32_t cr15_next(uint32_t rec, uint32_t run, uint32_t r, uint32_t h, uint32_t now)   /* x1 STOP: count the previous frame's capture per arm, arm of this frame (0 = product) */
+{
+    if (cr15_ram && !rec && now - cr15_t < 60000u) {   /* capture of the previous frame (not across an LV pause), judged at this STOP like A3 / lossrec: short by <= A3_TAIL rows = tail, more = lost */
+        volatile uint32_t *c = cr15_s[cr15_arm & 3u];
+        c[0]++;
+        if (run && r != 0xFFFFu && h && r < h) { if (r + A3_TAIL < h) c[2]++; else c[1]++; }
+        if (a3_ri && !a3_hold) { const uint32_t t = a3_r[(a3_ri - 1u) % A3_RN].trd; if (t != 0xFFFFu) { c[3]++; c[4] += t; } }
+    }
+    cr15_hw = 0u; cr15_t = now;
+    cr15_ram = (!rec && !fx_pwr_ev && og2_on && og2_k == 3u) ? 1u : 0u;
+    const uint32_t lv = lvfix_cr15;
+    if (!lv || !cr15_ram || c169_k < 4u || c169_k > 6u) { cr15_arm = 0u; return 0u; }
+    uint32_t a;
+    if (lv >= 0x11u && lv <= 0x13u) a = lv - 0x10u;   /* forced by the autotest */
+    else { static const uint8_t seq[4] = { 1u, 2u, 1u, 3u }; a = seq[(cr15_n / CR15_FR) & 3u]; cr15_n++; }
+    cr15_arm = a; cr15_c[a - 1u]++;
+    return a;
+}
 static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ arming: outside REC lvfix_a3_arm, during REC ES246); 1 = ES246 armed ch4 during REC */
 {
     const uint32_t now = (uint32_t)get_us_clock(), run0 = MEM(0xC0F04400u) & 1u, h = (uint32_t)raw_info.height, rec = RECORDING ? 1u : 0u;
@@ -3414,7 +3428,7 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     if (og14_pend) { og14_pend = 0u; og14_c[7]++; }   /* OG14PK: PACK32 started, but no START list in that frame */
     og14_arm = 0u;
-    const uint32_t ca = cr15_next(rec);   /* CR15: arm of this frame */
+    const uint32_t ca = cr15_next(rec, run, r, h, now);   /* CR15: previous frame per arm, arm of this frame */
     if (og12_slv) { og12_slv = 0u; if (!rec) { const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u; og12_hs[k]++; if (run) og12_hsl[k]++; } }   /* START list of the previous frame vs its capture */
     if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t lt = og12_d >= OG12_DL ? 2u : 0u; og12_l[lt]++; if (run) og12_l[lt + 1u]++; } }   /* OG12DL: capture of the previous frame vs its RD decision */
     og12_ts = now | 1u;
