@@ -8492,6 +8492,7 @@ static void ia_step(void)   /* bs_task every 25 ms, only with ia_on */
     const uint32_t v0 = (uint32_t)shamem_read(LCD_Palette[0]);
     if (v0 && v0 != ia_pal[0]) ia_pal_set();   /* Canon overwrote the palette */
 }
+volatile uint32_t lvfix_iepal[3] = { 0 };   /* IE1, read only: [0] ticks, [1] ticks with the white text colour not opaque in the register, [2] its last such value (kit, KIB line) */
 static uint32_t bs_pal0 = 0;   /* palette index 0 at module load (KIB line in BOOTFIX) */
 static volatile uint32_t bp_init_end = 0;   /* end of lvfix init (ms) */
 static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check points black? otherwise redraw at once */
@@ -8510,6 +8511,7 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); }
         boot_screen_keep();   /* Canon overwrote the palette => cover black again (counter boot_screen_reiso) */
+        {   const uint32_t w = (uint32_t)shamem_read(LCD_Palette[3 * COLOR_WHITE]); lvfix_iepal[0]++; if ((w >> 24) != 3u) { lvfix_iepal[1]++; lvfix_iepal[2] = w; } }   /* IE1 */
         int bad = 0, bcol = 0; for (int k = 0; k < 8; k++) { const int c = bmp_getpixel(px[k][0], px[k][1]); if (c != COLOR_BLACK) { if (!bad) bcol = c; bad |= 1 << k; } }   /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
         if (!bad && bs_band_bad()) bad = 1;   /* HDMI detected later / borders (also top / bottom bands) overwritten */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
@@ -8523,9 +8525,15 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         msleep(25);
     }
 }
+/* IE1 (22.12.2026): every mode ends the intro the same way: bs_close = plain black without text (bs_task), bs_end 150 ms later. Before, only 1x3 FIRE did;
+ * Crop mood OFF / 1x1 / 3x3 / 720p ended with the text still shown and the palette restored first => see-through letters at the end. */
+static void bs_close(uint32_t now) { bs_closing = 1; bs_close_t = now; }
 static void bs_end(void) {
     DIAG_EV(LVFIX_EV_BOOTEND, 0);   /* the CL6 / KIB / KONFIG / BE log lines are in the kit */
-    be_remove(); bs_active = 0; bs_ended = 1; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* restore Global Draw */ if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_remove(); bs_active = 0; bs_ended = 1; if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* restore Global Draw */
+    if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */
+    boot_screen_end();   /* IE1: palette back only after the BMP is cleared (index 0 is black until then) = one switch black -> live, as the lvfix / lvplay covers */
+    if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 /* With HDMI (H2), after the 1st LV start at boot the HDMI path can STALL even when FIRE is healthy (measured: hook FF512C14 3 calls and
  * EDMAC0 canvas 1 change / 74 ticks from ~4 s until the reinit at 32 s; it did not recover by itself in 26 s) => the boot screen takes HDMI
  * into account: canvas H2 dead (in 1 s < 3 EDMAC0 end changes and < 5 hook calls) = unhealthy => the same reinit (Pause/Resume, max 2x).
@@ -8578,15 +8586,15 @@ static void bootscr_step(uint32_t now)
     if (lvfix_bs_end_req) { lvfix_bs_end_req = 0; bs_end(); return; }   /* HB2: crop_rec blanked the display and restarts LV next */
     if (bs_closing) { if (now - bs_close_t >= 150u) bs_end(); return; }
     if (!bs_t0) bs_t0 = now ? now : 1u;
-    if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("CAP 15 s"); bs_end(); return; }   /* alternate page: no time cap until a key */   /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
-    if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_end(); return; }   /* photo mode without LV / Canon playback: do not block */
+    if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("CAP 15 s"); bs_close(now); return; }   /* alternate page: no time cap until a key */   /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
+    if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_close(now); return; }   /* photo mode without LV / Canon playback: do not block */
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
-    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now) && !bs_hp1hold(now)) bs_end(); return; }   /* outside FIRE / 1x3; INTRO minimum length; 5.8K: until the preview image */
+    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now) && !bs_hp1hold(now)) bs_close(now); return; }   /* outside FIRE / 1x3; INTRO minimum length; 5.8K: until the preview image */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* is refreshed 1x/s (wd_step) */
     const int fh = fire_healthy(), hdead = bs_hdmi_stall();
     int healthy = fh && !hdead;   /* with HDMI also a live canvas */
-    if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* first erase the text, end only after 150 ms */
+    if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_close(now); } return; }   /* first erase the text, end only after 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u && lvg_gate(LVG_BOOT, now)) {   /* budget before the log (deferred => again in 1 s, without a repeated line) */
         bs_regs_log(fh ? (bs_fix_n ? "UNHEALTHY HDMI - 2. reinit" : "UNHEALTHY HDMI - reinit") : (bs_fix_n ? "UNHEALTHY - 2. reinit" : "UNHEALTHY - reinit"));

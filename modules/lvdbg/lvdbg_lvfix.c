@@ -1791,6 +1791,7 @@ static int kg_text(char *b, int n)   /* do KONFIG radku */
     for (int i = 0; i < KG_N && r < n - 24; i++) if (kg_ret[i] != 0) r += snprintf(b + r, n - r, " %s:%d", kg_nm[i], kg_ret[i]);
     return r;
 }
+extern volatile uint32_t __attribute__((weak)) lvfix_iepal[3];   /* IE1 (lvfix bs_task) */
 extern volatile uint32_t __attribute__((weak)) lvfix_bepx[8];   /* BE2 (lvfix bs_task) */
 #define b ks_be_dump_b   /* [3072] ve sdilenem scratch (KS1) */
 static void be_dump(void)
@@ -1832,11 +1833,12 @@ static void bf_bootend(void)   /* UK8 C3: BOOTFIX na konci uvodu (CL6, KIB, KONF
         {   /* KIB: build + casy uvodni obrazovky (UK0: samostatny zapis hned za CL6 ⇒ nikdy neuseknuty) */
             struct tm rt; LoadCalendarFromRTC(&rt);   /* RC2: cas startu (RTC kamery) pro pauzu mezi starty */
             n = snprintf(b, sizeof(b), "KIB %s | rtc %04d-%02d-%02d %02d:%02d:%02d up %d ms | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | BT1 vstup/mem/karta/fonty/menu/init_funcs/show %d %d %d %d %d %d %d"
-                          " | BS1 redraw drzeno n %d (pred prevzetim %d) 1. v %d ms pal0 %x\n",
+                          " | BS1 redraw drzeno n %d (pred prevzetim %d) 1. v %d ms pal0 %x | IE1 bila textu: tiku %d, nekryci %d, hodnota %x\n",
                           LVFIX_BUILD, rt.tm_year + 1900, rt.tm_mon + 1, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec, (int)get_ms_clock(), (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end,
                           &kib_bt ? (int)kib_bt[0] : -1, &kib_bt ? (int)kib_bt[1] : -1, &kib_bt ? (int)kib_bt[2] : -1, &kib_bt ? (int)kib_bt[3] : -1, &kib_bt ? (int)kib_bt[4] : -1, &kib_bt ? (int)kib_bt[5] : -1, &kib_bt ? (int)kib_bt[6] : -1,
                           &boot_screen_rd_n ? (int)boot_screen_rd_n : -1, &boot_screen_rd_pre ? (int)boot_screen_rd_pre : -1,
-                          &boot_screen_rd_t ? (int)boot_screen_rd_t : -1, &boot_screen_rd_pal ? (unsigned)boot_screen_rd_pal : 0u);   /* BS1 (weak: older core -1) */
+                          &boot_screen_rd_t ? (int)boot_screen_rd_t : -1, &boot_screen_rd_pal ? (unsigned)boot_screen_rd_pal : 0u,
+                          &lvfix_iepal[0] ? (int)lvfix_iepal[0] : -1, &lvfix_iepal[0] ? (int)lvfix_iepal[1] : -1, &lvfix_iepal[0] ? (unsigned)lvfix_iepal[2] : 0u);   /* BS1 (weak: older core -1); IE1 (22.12.) */
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             FIO_WriteFile(f, b, n); }
         if (&kib_mod_place) {   /* PIN1: umisteni bloku modulu (stav 0 = stara cesta malloc / module.pin OFF) */
