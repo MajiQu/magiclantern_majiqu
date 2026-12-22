@@ -4450,7 +4450,6 @@ static uint32_t hp1_rov(uint32_t *regs);
 volatile uint32_t lvfix_hp1f[16];
 static uint32_t hp1f_kl[HP1F_KN], hp1f_kn = 0, hp1f_win = 0, hp1f_cn = 0, hp1f_a0 = 0;
 static uint16_t hp1f_ik[4][4]; static uint8_t hp1f_in[4];   /* learned pair indices per hp1_ipl slot: count 1..4, 0 = not learned, 5 = scan fully */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_h7r = 0;   /* H7R lever (lvtest part 50): read once per 720p frame at the STOP list, never in the window */
 static void hp1f_rov(uint32_t *regs);
 static void h7f_upd(void);
 static inline int hp1_arm(void) { return lvfix_hp1_on && hp1_cur && lvfix_hp1_te2 == hp1_tok(hp1_cur) && hp1_kseen == 3u && !hp1_dis; }
@@ -11664,13 +11663,13 @@ static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every 
 {
     if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
     eh_f.h7f = 1u; lvfix_hp1f[11]++;
-    eh_f.h7r = lvfix_h7r;
+    eh_f.h7r = 1u;
 }
 /* H7R: a steady Canon 720p HFR frame sends 20 engio lists, ~18 of them already known to hold no HP1 key (hp1f_kl). For such a list the whole
  * of rov_hook only walks through gates of other modes (18 kB of code, cold cache) => return at its entry. Exact: with the conditions below the
  * long path ends in hp1f_rov at the same known-list return; the STOP list (frame decision), the START list with the R59 stamps, the x1 STOP /
- * START lists, the scanning window after an init and the canary frames keep the long path. RAM only. */
-volatile uint32_t lvfix_h7r_c[2];   /* export (lvtest): [0] lists returned at the entry [1] lists that took the long path in an active frame */
+ * START lists, the scanning window after an init and the canary frames keep the long path. RAM only.
+ * Measured at 48 fps (ABBAAB, one boot): START 2474 -> 2352 us after the STOP, new LCD pictures 913 -> 994 per mille. */
 static int __attribute__((noinline)) h7r_rov(uint32_t a)
 {
     static uint32_t nx = 0;   /* the lists come in the same order every frame: position expected next */
@@ -11678,11 +11677,11 @@ static int __attribute__((noinline)) h7r_rov(uint32_t a)
     if (a != FH_STOP && !(a == PL7_START && lvfix_r59_on) && a != 0xFF95C360u && a != 0xFF95C2F8u && ((hp1f_cn + 1u) & 1023u) >= 12u) {
         uint32_t k = nx < hp1f_kn ? nx : 0u;
         for (uint32_t i = 0; i < hp1f_kn; i++) {
-            if (hp1f_kl[k] == a) { nx = k + 1u; hp1f_cn++; lvfix_hp1f[1]++; lvfix_hp1f[2]++; lvfix_h7r_c[0]++; return 1; }
+            if (hp1f_kl[k] == a) { nx = k + 1u; hp1f_cn++; lvfix_hp1f[1]++; lvfix_hp1f[2]++; return 1; }
             if (++k >= hp1f_kn) k = 0;
         }
     }
-    lvfix_h7r_c[1]++; return 0;
+    return 0;
 }
 static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut (Canon 720p HFR LV, HP1 arm B); live state RAM only, like lvf1_filt */
 {

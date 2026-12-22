@@ -366,11 +366,20 @@ static int raw_digital_gain_ok()
     return 1;
 }
 
-/* K163: the clip stores real 14-bit data - no digital gain (BPP_D) and no crop_rec analog bit reduction during REC
- * (the same test as raw_digital_gain_ok above). Depends on settings only (not on ISO), so the idle slot layout matches the REC start. */
-static int slot_true14(void)
+extern WEAK_FUNC(ret_0) int dual_iso_get_recovery_iso(void);   /* dual_iso: recovery ISO (raw) while active, else 0 */
+extern int hdr_video_enabled(void);   /* core: HDR video alternates two ISOs */
+
+/* K163: the slot needs the 15 % margin only when a frame can compress ABOVE its RAW size: real 14-bit data (no digital
+ * gain BPP_D, no crop_rec analog bit reduction - the test of raw_digital_gain_ok above) AND a high ISO.
+ * [M] max frame / RAW 14 b: ISO 100 0.51, 1600 0.62, 3200 0.62, 6400 0.84, 8000 > 1 (bright scene, FX1106), 12800 0.999 + 3 x -3.
+ * T5 flat-noise model x 1.10 scene detail: ISO 3200 0.94, 4000 0.97, 5000 0.99, 6400 1.02 => margin above ISO 3200;
+ * Auto ISO (raw 0) can rise during REC, Dual ISO records its recovery ISO, HDR video alternates two ISOs => margin.
+ * The idle poll (250 ms) keeps the layout for the current ISO; REC start fixes it for the clip (slot size is constant during REC). */
+static int slot_margin14(void)
 {
-    return BPP_D == 14 && !(bitdepth && crop_preset_index);
+    if (BPP_D != 14 || (bitdepth && crop_preset_index)) return 0;
+    if (lens_info.raw_iso == 0 || hdr_video_enabled()) return 1;
+    return MAX((int)lens_info.raw_iso, dual_iso_get_recovery_iso()) > ISO_3200;
 }
 
 /* Recording Status Indicator Options */
@@ -633,6 +642,10 @@ static volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix telemetry (buffer_fu
  * (slots CAPTURING/FULL/WRITING), [18] min. free slots per clip (0xFFFFFFFF = not measured), [19]/[20] max. duration of one write CF / SD ms,
  * [21] max. compressed frame B, [22] writes > 0xFFFE*512 B (must be 0), [23] groups ended by the 0xFFFE*512 B limit, [24] max_frame_size B. [16..23] reset in PREPARING. */
 static volatile uint32_t mlvl_bst[25] = { 0 };
+/* SL1 (LR14, read-only telemetry for lvtest): [0] slot-only rebuilds after a slot size change (full-size buffer kept), [1] full rebuilds after
+ * a slot size change (the full rebuild picks another full-size buffer), [2] max_frame_size of the current layout B,
+ * [3] last slot_margin14 decision (0 / 1) | raw ISO << 8. Reset only at power-on. */
+volatile uint32_t __attribute__((used)) mlvl_slr[4] = { 0 };
 /* lvface is stopped at REC start (More hacks >= 1, 5D3 1.2.3)
  * the Canon way (COM_ACT 0xC into the LVFACE queue) - read-only counters for lvdbg: [0] post OK, [1] post error (queue full => lvface keeps running during REC
  * natively, as with More hacks 0), [2] no valid LVFACE object (nothing called). Reset only at power-on. */
@@ -1067,8 +1080,12 @@ void update_resolution_params()
              * 14-bit container slot (>= 14/12 of their data), so only real 14-bit gets a 15 % margin (T5 model of flat noise:
              * <= 1.10 x RAW up to ISO 25600 near white, + ~5 % scene detail). Slots shrink to the compressed size (shrink_slot)
              * and BUF1 reuses chunk tails, so the margin costs only the memory chunks smaller than the new slot
-             * (7.16 MiB chunks: RAW 6.2-6.9 MiB modes keep ~194 instead of ~215 MiB of buffer; 20 % would also hit 1552x2328 / 2560x1440). */
-            if (cam_5d3_123 && slot_true14())
+             * (7.16 MiB chunks: RAW 6.2-6.9 MiB modes keep ~194 instead of ~215 MiB of buffer; 20 % would also hit 1552x2328 / 2560x1440).
+             * The margin is applied only where a frame can outgrow RAW (slot_margin14: ISO > 3200 / Auto / Dual ISO / HDR video):
+             * REC performance at low ISO stays as before K163 (user 22.12.). */
+            const int m14 = cam_5d3_123 && slot_margin14();
+            mlvl_slr[3] = (uint32_t)m14 | ((uint32_t)lens_info.raw_iso << 8);   /* SL1 telemetry */
+            if (m14)
             {
                 max_frame_size = MIN((max_frame_size / 100 * 115 + 4095) & ~4095, 16*1024*1024);
                 if (max_frame_size < max_frame_size_base) max_frame_size = max_frame_size_base;
@@ -2025,6 +2042,30 @@ int setup_buffers()
     int pre_recording_settings = pre_record | (rec_trigger << 8);
     const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 only with compressed output */
 
+    /* SL1 (LR14): only the slot size changed (the 14-bit margin follows ISO, slot_margin14). If the full rebuild below would pick the same
+     * full-size buffer (alloc_fullsize_buffer only chooses a chunk, it allocates nothing), rebuild the slots only, as BUF1 does: the same
+     * layout, but the full-size buffer, its export to lvfix (mlvl_fs0_gen: 2.46 double buffer D2, RAW2) and its black tail stay untouched. */
+    if (configured_max_frame_size && configured_max_frame_size != max_frame_size &&
+        configured_fullres_buf_size == fullres_buf_size && configured_pre_recording_settings == pre_recording_settings &&
+        fullsize_buffers[0] && fullsize_buffers[0] != fullsize_buffers[1])
+    {
+        void * nb = alloc_fullsize_buffer(shoot_mem_suite, fullres_buf_size);
+        if (!nb) nb = alloc_fullsize_buffer(srm_mem_suite, fullres_buf_size);
+        if (nb == fullsize_buffers[0])
+        {
+            if (!setup_slots(fullres_buf_size, want))
+            {
+                configured_max_frame_size = 0;   /* the next call rebuilds everything */
+                return 0;
+            }
+            mlvl_slr[0]++; mlvl_slr[2] = (uint32_t)max_frame_size;
+            configured_buf1 = want;
+            configured_max_frame_size = max_frame_size;
+            return 1;
+        }
+        mlvl_slr[1]++;   /* another full-size buffer would fit better => full rebuild (as on a mode change) */
+    }
+
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
         configured_pre_recording_settings == pre_recording_settings)
@@ -2105,7 +2146,7 @@ int setup_buffers()
     }
 
     configured_buf1 = want;
-    configured_max_frame_size = max_frame_size;
+    configured_max_frame_size = max_frame_size; mlvl_slr[2] = (uint32_t)max_frame_size;   /* SL1 telemetry */
     configured_fullres_buf_size = fullres_buf_size;
     configured_pre_recording_settings = pre_recording_settings;
     return 1;
@@ -3834,6 +3875,9 @@ static void compress_task()
                 if (!RAW_IS_IDLE)
                 {
                     shrink_slot(slot_index, MIN(compressed_size, max_frame_size - VIDF_HDR_SIZE - 4));
+                    /* a lost frame (error < 0) becomes a NULL block: readers skip it (a gap in frame numbers = a skipped frame),
+                     * instead of a VIDF whose 448 B hold a cut LJ92 stream (FX1054: the player could not read the clip) */
+                    if (compressed_size < 0) mlv_set_type((mlv_hdr_t*)slots[slot_index].ptr, "NULL");
                 }
                 
                 /* our old EDMAC check assumes frame sizes known in advance - not the case here */
