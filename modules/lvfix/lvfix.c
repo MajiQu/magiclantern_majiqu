@@ -10913,6 +10913,7 @@ static inline int dg_ours(uint32_t ch)   /* channels programmed by our code (ML 
 {
     switch (ch) {
         case 0x04u:              /* RAW slurp (ML edmac_raw_slurp, lvfix ES/ES2); the original culprit of Memory.c:568 */
+            return 1;
         case 0x19u:              /* ML edmac_memcpy read = also the encoder input (TTL RD1) of mlv_lite, which reads Canon's RAW buffer in this
                                   * range for every 2nd frame. A read cannot damage the heap header; aborting it hangs the encoder: the frame
                                   * never completes [M RC1 Stress keys step 31: Add mask 2000000 (1 of ~28000 Adds), then ASSERT size <
