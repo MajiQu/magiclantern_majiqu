@@ -1306,7 +1306,7 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define T2P_IS_ZBS(P) ((P) == T2P_ZB0 || (P) == T2P_ZBS || (P) == T2P_ZBK)
 #define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
 #define T2P_HG 47   /* HB1 (18.12.): cast 47 „HDMI 720p hist fix“ (T2P47.TXT), bezi v Canon 720p jako cast 24 */
-#define T2P_IS_720(r) ((r) == T2P_V720 || (r) == T2P_HG)   /* cast bezi v Canon 1280x720 (rezim, LV bez prehravace, HR1 / ST1 / LZ1) */
+#define T2P_IS_720(r) ((r) == T2P_V720 || (r) == T2P_HG || (r) == T2P_HO)   /* LR13B: + cast 50 HFR smoothness */   /* cast bezi v Canon 1280x720 (rezim, LV bez prehravace, HR1 / ST1 / LZ1) */
 #define T2P_RM 39     /* FR1 (11.12.): cast 39 „Full RAM matrix“ (T2P39.TXT) — index v T2P */
 #define T2P_RA 38     /* RA5: cast 38 „RAM 2.46“ (T2P38.TXT) — index v T2P; prehravac nepotrebuje (FX949 [M]: LV fix OFF => „1x3 LV fix is OFF“ 3x 45 s => PRERUSENO) */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
@@ -3305,7 +3305,7 @@ static void obv_log(const char *kde)
 /* Cast 3x3 720p HFR (T2P24): SLW (step_finish) za krok citace slr_hook lvfix (lvfix_slw): slurpu, ch4 jeste bezi (radky), zive prearmovani, abort — mimo REC / za REC.
  * UK863 (02.12.): pasivni rekon FX821 (OBV+ / OBVX / RD2+ / CH4R / SLOTOV, otazky cerne / ch4 uzavrene) odlozen do archivu
  * (v archivu forku). */
-static int rx_on(void) { return sc == 2 && t2_run == T2P_V720; }
+static int rx_on(void) { return sc == 2 && (t2_run == T2P_V720 || t2_run == T2P_HO); }   /* LR13B: cast 50 meri R59L START / VSX / SLW720 jako cast 24 */
 static uint32_t rx_w0[6];   /* SLW: lvfix_slw na zacatku kroku */
 static void vsx_step_log(void)   /* step_finish: VSX za krok (jen kdyz se v kroku merilo okno LV); citace od zacatku kroku */
 {
