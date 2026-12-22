@@ -29,6 +29,8 @@
  * block is appended 3 s after the last entry (at most 10 per power-on), also with LiveView off.
  * LR8 (21.12.2026): core SSC1 (tskmon stack scan max 128 words per dispatch); TSW baseline dumps also every 5 min without an event,
  * so the IRQ-off gaps before livev_loprio_task / livev_hiprio_task can be counted without TAIL.
+ * LR11 (22.12.2026): lvfix CR15 cycles arms A B A C in 2.20 / 2:1 / UHD from RAM; frames, tail / lost and our RD start are counted per
+ * arm (ring nc bits 5-6) and printed as ARM lines; at most one loss block per minute (a longer run fits the 60 blocks).
  * No other hook, no patch, no write to HW. Blocks are appended to ML/LOGS/LOSSREC.TXT through the lvfix card-write gate (not
  * during REC, nothing after a power-switch event): a summary 2 min after the start and then every 5 min (short green note for 5 s),
  * and a loss block 2 s after a detected loss (at most one per 20 s, no note), so the camera can be switched off at any time and
@@ -53,6 +55,7 @@
 extern void lvfix_a3_stat(uint32_t *o) __attribute__((weak));       /* lvfix: A3 counters, 20 words, cumulative since power-on */
 extern uint32_t lvfix_a3_ring(uint16_t *o) __attribute__((weak));   /* lvfix: A3 ring 64 x 8 u16; returns the number of x1 STOPs written */
 extern void lvfix_og14_stat(uint32_t *o) __attribute__((weak));     /* lvfix: PACK32 in our START hook, 10 words */
+extern void lvfix_cr15_stat(uint32_t *o) __attribute__((weak));     /* lvfix LR11: CR15 arms, 16 words */
 extern void lvfix_og12_stat(uint32_t *o) __attribute__((weak));     /* lvfix: START list times x loss, 78 words */
 extern volatile uint32_t lvfix_og2dbc[12] __attribute__((weak));    /* lvfix: D2 double buffer counters */
 extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));        /* mlv_lite QREC1: REC blocked outside plain LV ([0] count [1] state [2] ms) */
@@ -71,7 +74,7 @@ extern void (*task_dispatch_hook)();
 #define LR_FIRST  120000u     /* ms: 1st summary block after the start */
 #define LR_PERIOD 300000u     /* ms: summary block period */
 #define LR_LDELAY 2000u       /* ms: loss block this long after the last detected loss (magenta context in it) */
-#define LR_LGAP   20000u      /* ms: at most one loss block per this time */
+#define LR_LGAP   60000u      /* ms: at most one loss block per this time (LR11: 60 s, a 30+ min run fits the 60 blocks) */
 #define LR_NB     60          /* blocks */
 #define LR_NL     64          /* loss events kept per block */
 #define LR_NM     160         /* magenta episodes kept per block */
@@ -114,6 +117,7 @@ static struct lr_min lr_mn[LR_NMIN], lr_cur;
 static int lr_nl = 0, lr_nm = 0, lr_nx = 0, lr_nmn = 0, lr_nl_drop = 0, lr_nm_all = 0, lr_nx_all = 0;
 static uint32_t lr_hin[LR_HB], lr_hinl[LR_HB];
 static uint32_t lr_t0 = 0, lr_tb0 = 0, lr_tm0 = 0, lr_tram1 = 0, lr_tex = 0, lr_pa = 0, lr_tnote = 0, lr_mep = 0;   /* lr_mep: 1 + index of the open magenta episode (0 = none) */
+static uint32_t lr_af[4], lr_at[4], lr_al[4], lr_a25[4], lr_ard[4], lr_ardn[4], lr_ardmx[4];   /* LR11 per CR15 arm (0 none, 1 A, 2 B, 3 C), since the start */
 static uint32_t lr_btail = 0, lr_tot_tail = 0, lr_bfr = 0, lr_blost = 0, lr_tot_fr = 0, lr_tot_lost = 0, lr_tloss = 0, lr_twr = 0, lr_tsum = 0;   /* last loss detected / last block written / last summary block (abs ms) */
 static uint16_t lr_psht = 0; static uint8_t lr_piso = 0, lr_pap = 0; static int lr_pv = 0;
 static int lr_blk = 0, lr_hello = 0, lr_nsum = 0;
@@ -243,6 +247,8 @@ static void lr_ring(uint32_t now)   /* every 480 ms: judge the frames of the A3 
         if (!lr_tram1) lr_tram1 = now - lr_t0;
         const int run = (fx & A3F_RUN0) && x[0] != 0xFFFFu && (uint32_t)x[0] < h, lost = run && (uint32_t)x[0] + 32u < h, tail = run && !lost;   /* tail: counted as aligned by lvfix (A3_TAIL) */
         lr_cur.fr++; lr_bfr++; lr_tot_fr++;
+        const uint32_t arm = (e[7] >> 13) & 3u; lr_af[arm]++; if (tin != 0xFFFFu && tin >= 2500u) lr_a25[arm]++;   /* LR11: CR15 arm of frame j */
+        if (e[3] != 0xFFFFu) { lr_ard[arm] += e[3]; lr_ardn[arm]++; if (e[3] > lr_ardmx[arm]) lr_ardmx[arm] = e[3]; }   /* our RD start (us after the x1 STOP) */
         if (!(fl & A3F_ARM)) lr_cur.noarm++;
         if (tin == 0xFFFFu) lr_cur.noin++;
         else {
@@ -253,7 +259,7 @@ static void lr_ring(uint32_t now)   /* every 480 ms: judge the frames of the A3 
             if (tin >= 2700u) lr_cur.n27++;
         }
         if (!run) continue;
-        if (lost) { lr_cur.lost++; lr_blost++; lr_tot_lost++; } else { lr_cur.tail++; lr_btail++; lr_tot_tail++; }
+        if (lost) { lr_cur.lost++; lr_blost++; lr_tot_lost++; lr_al[arm]++; } else { lr_cur.tail++; lr_btail++; lr_tot_tail++; lr_at[arm]++; }
         lr_tloss = now;
         if (lr_nl >= LR_NL) { lr_nl_drop++; continue; }
         struct lr_loss *l = &lr_l[lr_nl++];
@@ -317,7 +323,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v8 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v9 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
@@ -331,6 +337,11 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     snprintf(l, sizeof(l), "SUMMARY block frames %d lost %d tail %d | all blocks frames %d lost %d tail %d | loss events kept %d dropped %d | magenta episodes %d kept %d | exposure changes %d kept %d | ring resets %d\n",
              (int)lr_bfr, (int)lr_blost, (int)lr_btail, (int)lr_tot_fr, (int)lr_tot_lost, (int)lr_tot_tail, lr_nl, lr_nl_drop, lr_nm_all, lr_nm, lr_nx_all, lr_nx, (int)lr_rset);   /* 13 conversions = 13 arguments */
     lr_line(l);
+    if (&lvfix_cr15_stat) { uint32_t c[16]; lvfix_cr15_stat(c); lr_words("LVFIX cr15", c, 16); }
+    for (int a = 0; a < 4; a++) {   /* LR11: per CR15 arm since the start (0 = not crop from RAM / off, 1 A today, 2 B whole START list, 3 C RD after 20 rows) */
+        snprintf(l, sizeof(l), "ARM %d frames %d tail %d lost %d tin_ge2500 %d rd_n %d rd_mean %d rd_max %d\n", a, (int)lr_af[a], (int)lr_at[a], (int)lr_al[a],
+                 (int)lr_a25[a], (int)lr_ardn[a], lr_ardn[a] ? (int)(lr_ard[a] / lr_ardn[a]) : -1, (int)lr_ardmx[a]);   /* 8 conversions = 8 arguments */
+        lr_line(l); }
     lr_line("MIN t_ms frames lost tin_max n_ge2500 n_ge2700 no_in no_arm exp_changes magenta_samples menu_ticks display_off_ticks rec_ticks ring_overrun efic tail\n");
     for (int i = 0; i < lr_nmn; i++) {
         const struct lr_min *m = &lr_mn[i];
