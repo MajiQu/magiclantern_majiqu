@@ -3305,7 +3305,7 @@ static void obv_log(const char *kde)
 /* Cast 3x3 720p HFR (T2P24): SLW (step_finish) za krok citace slr_hook lvfix (lvfix_slw): slurpu, ch4 jeste bezi (radky), zive prearmovani, abort — mimo REC / za REC.
  * UK863 (02.12.): pasivni rekon FX821 (OBV+ / OBVX / RD2+ / CH4R / SLOTOV, otazky cerne / ch4 uzavrene) odlozen do archivu
  * (v archivu forku). */
-static int rx_on(void) { return sc == 2 && (t2_run == T2P_V720 || t2_run == T2P_HO); }   /* LR13B: cast 50 meri R59L START / VSX / SLW720 jako cast 24 */
+static int __attribute__((noinline)) rx_on(void) { return sc == 2 && (t2_run == T2P_V720 || t2_run == T2P_HO); }   /* LR13B: cast 50 meri R59L START / VSX / SLW720 jako cast 24 */
 static uint32_t rx_w0[6];   /* SLW: lvfix_slw na zacatku kroku */
 static void vsx_step_log(void)   /* step_finish: VSX za krok (jen kdyz se v kroku merilo okno LV); citace od zacatku kroku */
 {
@@ -5005,7 +5005,7 @@ static void t0_tick(uint32_t now)
         if (tlog_pend && LF && LF->fio_ok()) { t0_log("AB1: log ulozen odlozene t=%d (konec / preruseni testu za REC nebo hned po REC 1x1)\n", (int)now); t0_flush(); }   /* 1 konverze = 1 argument */
         if (apo_pend && now - apo_t >= 3000u && !tlog_pend && !RECORDING && !ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* AO1: posledni akce lvtest */
             apo_pend = 0;
-            if (LF && LF->fio_ok()) { t0_log("AUTOOFF: give, citac APO %d, Canon Auto power off %d s - fotak se vypne sam, lvtest dal nic\n", apo_cnt(), (int)auto_power_off_time); t0_flush(); }
+            if (LF && LF->fio_ok()) { t0_log("AUTOOFF: give, citac APO %d, Canon APO %d s\n", apo_cnt(), (int)auto_power_off_time); t0_flush(); }
             apo_give(); }
         return; }
     bl2_tick(now);   /* PR1: vzorek BL2, kdyz vsync stoji (LV stoji / pauza) */
@@ -5126,7 +5126,7 @@ static void t0_tick(uint32_t now)
             const int pv = &crop_mood_prev ? crop_mood_prev() : -1, fr = pv & 0xFF, p35 = (pv >> 8) & 0xFF;
             t0_log("   Crop mood Preview usera: 3.3K/3K/2.8K/2.5K %d, 3.5K %d (3 = Full) | kroku 1x1 %d | Auto power off po dobu testu ZAKAZAN\n", pv < 0 ? -1 : fr, pv < 0 ? -1 : p35, n11);
             apo_take();   /* AO1: 1 zamek na test */
-            t0_log("   AUTOOFF: %s, Canon Auto power off %d s, zamek %d, citac APO %d\n", ao_on ? "ON (vypnout po konci)" : "off", (int)auto_power_off_time, apo_hold, apo_cnt());
+            t0_log("   AUTOOFF: %s, Canon Auto power off %d s, zamek %d, citac APO %d\n", ao_on ? "ON" : "off", (int)auto_power_off_time, apo_hold, apo_cnt());
             if (ao_on && !auto_power_off_time) NotifyBox(5000, "Power off when done: set Canon Auto power off (e.g. 1 min)");
             if (sc == 2 && n11 && pv >= 0 && (fr != 3 || p35 != 3) && !t2_rng) { t0_abort("Crop mood Preview not Full (3.3K / 3.5K) - set Full", now); return; } }
         for (int k = 2; k >= 0; k--) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }   /* BARVA1: M a L drive nez A (FX1054 [M]: malo pameti ⇒ A + L, M chybel 301 / 301 oken); FX709: kontrola VSECH tri (FX708: 3. buffer potichu chybel ⇒ 74/74 oken bez snimku) */
