@@ -1104,11 +1104,14 @@ static const tstep_t t2p_zb0[] = { T2_BACK };   /* PARK8 (22.12.2026): tabulka o
 #define MS_RECMENU 103
 #define MS_ZMENU 104     /* KC1: lupa, pak ML menu otevrit a zavrit v 5x */
 #define MS_Z10REC 105    /* RZ1: lupa 5x, 10x, REC (5.8K: odmitnout), lupa zpet */
-static const uint8_t ms_mix[6][8] = {
+#define MS_RUNPLAY 106   /* CW1: REC, za 2,4 s (zaznam uz bezi) PLAY / MENU ⇒ Canon vypne LV za REC */
+#define MS_RUNMENU 107
+static const uint8_t ms_mix[8][8] = {
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_LV, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_MENU, MODULE_KEY_LV, MODULE_KEY_PLAY },
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO, MODULE_KEY_Q, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_INFO },
     { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU }, { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_TRASH, MODULE_KEY_TRASH },
-    { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_LV, MODULE_KEY_PRESS_ZOOMIN } };
+    { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_LV, MODULE_KEY_PRESS_ZOOMIN },
+    { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
 extern volatile int __attribute__((weak)) crop_zm;   /* crop_rec: nativni lupa z 1x1 */
 static int ms_info = 0, ms_dm0 = 0, ms_inf = 0;   /* OZ1: klikani macklo INFO (do navratu displeje), lv_disp_mode pred nim, navratovych stisku */
@@ -1366,8 +1369,8 @@ static const tstep_t t2p_ho[] = {
     T2_HCE("45", 3), T2_HOW("45"), T2_BACK };
 /* CW1 (22.12.2026, RC2C): konec REC s vypnutym LV — za behu REC PLAY / MENU (Canon vypne LV, wait_lv_frames se vrati hned) ⇒ posledni snimek muze byt
  * jeste v kompresi [M RC1 Stress keys krok 31: ASSERT size < max_frame_size, lv 0, zamrz]. Faze snimku pri stisku je nahodna ⇒ 30 opakovani. */
-#define T2_REP { "CW1 REC 2 s + PLAY", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_WAIT, 2 }, { A_MASH, MW(MODULE_KEY_PLAY, 1, 0, 0) } } }
-#define T2_REM { "CW1 REC 2 s + MENU", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_WAIT, 2 }, { A_MASH, MW(MODULE_KEY_MENU, 1, 0, 0) } } }
+#define T2_REP MS("REC + PLAY za behu po 2,4 s", MS_RUNPLAY, 2, 240)
+#define T2_REM MS("REC + MENU za behu po 2,4 s", MS_RUNMENU, 2, 240)
 #define T2_RE5 T2_REP, T2_REM, T2_REP, T2_REM, T2_REP, T2_REM
 static const tstep_t t2p_re[] = { { "CW1: 14 b", { { A_BITS, 0 } } }, MK3, T2_RE5, T2_RE5, T2_RE5, T2_RE5, T2_RE5, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
@@ -4131,7 +4134,7 @@ static void act_run(uint32_t now)
         t0_log("   Canon 720p %d fps: OK\n", video_mode_fps); act_next(now); return; }
     if (a->a == A_MASH) {   /* MS1 */
         const uint32_t k = (uint32_t)a->c & 0xFFu;
-        if (sd_abort && (k == MODULE_KEY_LV || k == 100u || k == MS_RECPLAY || k == MS_RECMENU)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
+        if (sd_abort && (k == MODULE_KEY_LV || k == 100u || k == MS_RECPLAY || k == MS_RECMENU || k == MS_RUNPLAY || k == MS_RUNMENU)) { t0_log("   MS1 klavesa %d vynechana: ochrana karty (REC)\n", (int)k); act_next(now); return; }
         ms_c = (uint32_t)a->c; ms_np = ms_ok = ms_fix = ms_recn = ms_nolv = 0; ms_rec0 = RECORDING; ms_t = ms_t0 = now;
         ms_kp0 = &lvfix_kp1[0] ? lvfix_kp1[0] : 0u; ms_qr0 = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u; ms_hl0 = &mlvl_mem[0] ? mlvl_mem[5] : 0u; ms_ds10 = 0; if (&mlvl_rsg[0]) { ms_rg2 = mlvl_rsg[2]; ms_rg3 = mlvl_rsg[3]; ms_rg4 = mlvl_rsg[4]; } ms_rd0 = &mlvl_rd2[0] ? mlvl_rd2[0] : 0u; ms_lvs = ms_lvh = ms_t0n = 0; ms_st0 = shooting_type; ms_lv0 = lv ? 1u : 0u; ms_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; ms_ev(0xF0u, 0); go(ST_MASH, now); return; }
     if (a->a == A_KEY || a->a == A_WAIT) {   /* PR1: stisk klavesy jako user / cekani; BL2 osa bezi (znacka z / n / k) */
@@ -5674,6 +5677,10 @@ static void t0_tick(uint32_t now)
                 const int nb = &lvfix_kp1[0] ? (int)(lvfix_kp1[0] - ms_kp0) : -1, fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, ok = ms_recn == 1 && nb >= 1 && fr > 0;
                 if (!ok) step_bad |= F_MODE;
                 t0_log("   KC1 REC + PLAY / MENU: REC startu %d (ceka 1), klaves blokovano %d (ceka >= 1), snimku klipu %d (ceka > 0) ⇒ %s\n", (int)ms_recn, nb, fr, ok ? "OK" : "CHYBA"); }   /* 4 = 4 */
+            if (k == MS_RUNPLAY || k == MS_RUNMENU) {   /* CW1: REC opravdu bezel, kdyz prislo PLAY / MENU */
+                const int fr = &mlvl_tc[0] ? (int)mlvl_tc[11] : -1, ok = ms_recn == 1 && fr > 0;
+                if (!ok) step_bad |= F_MODE;
+                t0_log("   CW1 REC startu %d (ceka 1), snimku klipu %d (ceka > 0), LV stop pri drzene pameti %d ⇒ %s\n", (int)ms_recn, fr, (int)ms_lvh, ok ? "OK" : "CHYBA"); }   /* 4 = 4 */
             if (&mlvl_cw[0] && (mlvl_cw[2] || mlvl_cw[4])) step_bad |= F_MODE;   /* CW1: komprese nedobehla pred uvolnenim pameti */
             ms_sum(); act_next(now); return; }
         ms_ok = 0;
