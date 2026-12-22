@@ -39,6 +39,8 @@ New modules (not in upstream)
                       logs frames, length and write rate per clip; not part of the release package)
   modules/bootrec/    boot recorder: samples what the screen shows in the first seconds after power-on and
                       writes one log block (development tool; not part of the release package)
+  modules/lossrec/    capture loss recorder: counts live view frames whose RAW capture ended short and writes one
+                      log block per minute (development tool; not part of the release package)
 
 Modified upstream modules
   modules/crop_rec/crop_rec.c      Crop mood menu and presets (1x3 5.7K / 4.1K, 1x1 3.3K and others,
@@ -76,9 +78,11 @@ Modified ML core (every code change below is guarded by CONFIG_5D3_123, except t
   src/menuhelp.c         build id label; development menus hidden in release
   src/menuindex.c        Help > About opens the version page
   src/module.c           core module list: lvfix, lvplay, ui always loaded; lua only when enabled; pinned module memory
+  src/movtweaks.c        Canon's 30 min live view end prompt kept as it is (no periodic Force LiveView press)
   src/powersave.c        LCD brightness mode for the REC preview; no simulated bars
   src/raw.c              HDMI overlay geometry, preview rectangle for the Crop mood presets, counters for the lvfix log
   src/shoot.c            HDMI overlay fix; LiveView zoom tweaks locked while the half-shutter zoom of ui is on
+  src/tskmon.c           task stack scan split into short steps (at most 128 words per task switch, interrupts stay off briefly)
   src/vectorscope.c      button assignment hook (Q / M-Fn / LIGHT / Creative photo)
   src/vram.c, vram.h     HDMI full-width canvas, bars to the edge
   src/zebra.c            overlays limited to the recorded frame, fatal message handling
