@@ -4518,7 +4518,9 @@ static void cw_wait(void)
     mlvl_cw[0]++;
     while (cw_busy() && (d = (uint32_t)get_ms_clock() - t0) < CW_MAX_MS) msleep(10);
     if (d > mlvl_cw[1]) mlvl_cw[1] = d;
-    if (cw_busy()) mlvl_cw[2]++;
+    const int left = cw_busy();
+    if (left) mlvl_cw[2]++;
+    printf("CW1: compression at the end of REC, waited %d ms, unfinished %d, lv %d\n", (int)d, left, lv ? 1 : 0);
 }
 
 /* note: called from raw_video_rec_task */
