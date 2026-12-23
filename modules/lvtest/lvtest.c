@@ -1318,25 +1318,26 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
  * LV 8 s after the mode switch (6 s left only 2 s evaluated = false "no LV" [M FX1084]). Measures only; the PC applies the limits (x5c_eval).
  * X0C (19.12.2026, FX1108): + X0 Centre (UHD 2.50 / 4K 2.71 / 3K 1.60, lift +1 since FX1107, measured 0 / +1 / +2 / +3 on the grey gradient)
  * and 3.3K 16:9 Full, each 14 bit ref, 8 bit twice, 14 bit ref; BARVA2 = colour by brightness third (shadows / mid / highlights). 24 REC, ~8 min. */
-/* GC6 (23.12.2026, RC2U): grey picture, colour of every preview during REC against LV before REC. GCQ = 8 bit only (constants of RC2U; 9 / 10 / 12 bit
- * already OK [M RC2P, RC2Q]), GCP = 12 / 10 / 9 / 8 bit for previews without a measurement so far. Snapshots P (before REC) and R (during REC), BARVA4 =
- * verdict by brightness third. Calibration rows for a new preview: git show rc2s (single channels) and rc2t (candidates), tools/grey_cal_fit.py. */
+/* GC7 (23.12.2026, RC2V): grey picture. (1) Calibration of the live 1x3 path at 8 bit (2.39 / 2.35 / 16:9, Full LL, every 1x3 on HDMI): RC2T chose its constant
+ * from 2.46, which has almost no mid-tones in this scene; 16:9 (Y 109 in the middle third) showed dU -8 and Y -17 % [M RC2U step 85].
+ * (2) only with HDMI: every preview at 8 bit, five of them 12 / 10 / 9 / 8 bit. LCD matrix of 30 previews = 64 of 66 OK [M RC2U], git show rc2u. */
 #define GCR(B, T) { "grey: " T " b REC", { { A_BITS, B }, { A_REC, 3 } } }
 #define GCQ(NM, ...) { NM " LV", { __VA_ARGS__, { A_LVMEAS, 7 } } }, GCR(1, "8")
 #define GCP(NM, ...) { NM " LV", { __VA_ARGS__, { A_LVMEAS, 7 } } }, GCR(4, "12"), GCR(3, "10"), GCR(2, "9"), GCR(1, "8")
+#define GCB(NM, ...) GCQ(NM, __VA_ARGS__), { "calib B: 8 b", { { A_BITS, 1 }, { A_REC, 21 } } }
 #define GC1(P, W) { A_MODE, 1 }, { A_PREV, P }, { A_MODE, W11(W) }
 #define GCM(M, R, K, V) { A_CMS, CMS(M, R) }, { A_CMO, CMO(K, V) }, { A_MODE, W_CFG }
 static const tstep_t t2p_cc[] = {
     { "CC: 14 b + ISO 8000", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 } } },
-    GCQ("1x1 3.3K 16:9: Centre", GC1(4, 0)), GCQ("1x1 3.3K 16:9: Full", GC1(3, 0)), GCQ("1x1 3.3K 16:9: Full half", GC1(5, 0)), GCQ("1x1 3.3K 16:9: Half", GC1(2, 0)),
+    GCB("1x3 16:9: live", GCM(1, 5, 5, 0)), GCB("1x3 2.39: live", GCM(1, 1, 5, 0)), GCB("1x3 2.46: live", GCM(1, 0, 5, 0)),
+    { "HDMI: zacatek (jen s HDMI)", { { A_BLK, BLK_HDMI | 1 } } },
+    GCP("1x1 3.3K 16:9: Centre", GC1(4, 0)), GCP("1x1 3.3K 16:9: Full", GC1(3, 0)), GCQ("1x1 3.3K 16:9: Half", GC1(2, 0)),
     GCQ("1x1 UHD 2.50: Centre", GC1(0x100, 16)), GCQ("1x1 UHD 2.50: Full", GC1(0x103, 16)), GCQ("1x1 UHD 2.50: Full half", GC1(0x105, 16)), GCQ("1x1 UHD 2.50: Half", GC1(0x102, 16)),
-    GCQ("1x1 4K 2.71: Full", GC1(0x103, 15)), GCP("1x1 4K 2.71: Centre", GC1(0x100, 15)), GCP("1x1 4K 2.71: Half", GC1(0x102, 15)),
-    GCQ("1x1 3.5K 2.39: Centre", GC1(0x100, 3)), GCQ("1x1 3.5K 2.39: Full", GC1(0x103, 3)), GCP("1x1 3.5K 2.39: Half", GC1(0x102, 3)),
-    GCP("1x1 3K 1.60: Full", GC1(0x103, 17)), GCP("1x1 3K 16:9: Full", GC1(3, 5)), GCP("1x1 2.8K 16:9: Half", GC1(2, 8)), GCP("1x1 2.5K 16:9: Full", GC1(3, 11)),
-    GCQ("1x1 2K 16:9: Full", GCM(3, 14, 4, 0)), GCQ("1x1 2K 16:9: 1to1", GCM(3, 14, 4, 1)),
-    GCQ("1x1 5.8K 3to2: Full", GCM(3, 20, 3, 0)), GCQ("1x1 5.8K 3to2: Centre", GCM(3, 20, 3, 1)),
-    GCQ("1x3 2.46: Full", GCM(1, 0, 5, 1)), GCQ("1x3 2.46: Full LL", GCM(1, 0, 5, 0)), GCP("1x3 2.39: Full", GCM(1, 1, 5, 1)), GCP("1x3 2.20: Full", GCM(1, 3, 5, 1)),
-    GCP("1x3 UHD: Full", GCM(1, 5, 5, 1)), GCP("1x3 5.7K 1.53: Full", GCM(1, 7, 5, 1)), GCQ("3x3 1080p", GCM(2, 1, 1, 0)), GCP("3x3 1080p 45", GCM(4, 0, 1, 0)),
+    GCQ("1x1 4K 2.71: Centre", GC1(0x100, 15)), GCQ("1x1 4K 2.71: Full", GC1(0x103, 15)), GCQ("1x1 3.5K 2.39: Centre", GC1(0x100, 3)), GCQ("1x1 3.5K 2.39: Full", GC1(0x103, 3)),
+    GCQ("1x1 3K 16:9: Full", GC1(3, 5)), GCQ("1x1 2.5K 16:9: Full", GC1(3, 11)), GCQ("1x1 2K 16:9: Full", GCM(3, 14, 4, 0)),
+    GCP("1x1 5.8K 3to2: Full", GCM(3, 20, 3, 0)), GCQ("1x1 5.8K 3to2: Centre", GCM(3, 20, 3, 1)), GCP("1x3 2.46", GCM(1, 0, 5, 1)), GCQ("1x3 2.20", GCM(1, 3, 5, 1)),
+    GCQ("1x3 5.7K 1.53: Full", GCM(1, 7, 5, 1)), GCP("3x3 1080p", GCM(2, 1, 1, 0)), GCQ("3x3 1080p 45", GCM(4, 0, 1, 0)),
+    { "HDMI: konec bloku", { { A_BLK, BLK_HDMI } } },
     { "CC: Crop mood back", { { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
@@ -1427,7 +1428,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC6: vsechny nahledy, LCD i HDMI; nehybny sedy gradient, ~25 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC7: kalibrace 1x3 zive cesty ~4 min; s HDMI + vsechny nahledy ~25 min; nehybny sedy gradient)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -1559,7 +1560,7 @@ static int t2_prev = -1;   /* T2v19: posledni A_PREV, kontrola sady v ST_MODE */
 extern int __attribute__((weak)) crop_mood_bitget(void);
 extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];   /* AD0 (FX938): crop_rec 37AD0 = IN-A (lists / replaced / direct) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hf5[6];     /* x5 Hivshd H: seen / replaced / Canon medians even + odd / mode of the last build / builds (lvfix) */
-extern volatile uint32_t __attribute__((weak)) crop_pblk_bk[2], crop_pblk_gv, crop_pblk_rv;   /* last G / R black value written by crop_rec during REC (readback) */
+extern volatile uint32_t __attribute__((weak)) crop_pblk_t[2], crop_pblk_bk[2], crop_pblk_gv, crop_pblk_rv;   /* last G / R black value written by crop_rec during REC (readback) */
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
@@ -1573,7 +1574,13 @@ static uint32_t hf_s[HUF_NS][18];              /* HUF: sloty klipu: volba, tabul
 static int hf_iso_have = 0, hf_iso_user = 0;   /* HUF: ISO usera pred HUF_ISO (vrati se HUF_ISO(0) / na konci / pri preruseni) */
 static int hf_sh_have = 0, hf_sh_user = 0;     /* HUF (FX901): cas usera pred HUF_SHUT (vrati se HUF_SHUT(0) / na konci / pri preruseni) */
 static void t0_log(const char *fmt, ...);   /* RD3: hf_restore loguje readback ISO */
-static void hf_restore(void) { if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
+static void gc_black(const signed char *d)   /* calibration: black level (blue, red, green, green) for this REC, 0 = production; crop_rec writes it in its hook */
+{
+    if (!&crop_pblk_t[0]) return;
+    crop_pblk_t[0] = 0; if (!d) return;
+    crop_pblk_t[1] = 0x08000800u + (uint32_t)((int)d[2] * 65536 + d[3]); crop_pblk_t[0] = 0x08000800u + (uint32_t)((int)d[0] * 65536 + d[1]);
+}
+static void hf_restore(void) { gc_black(0); if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
                                if (hf_iso_have) { lens_set_rawiso(hf_iso_user); hf_iso_have = 0; t0_log("   ISO usera zpet: raw %d, readback %d%s\n", hf_iso_user, (int)lens_info.raw_iso, (int)lens_info.raw_iso == hf_iso_user ? "" : " ⇒ NEVRACENO (readback muze byt o tik pozde)"); }
                                if (hf_sh_have) { lens_set_rawshutter(hf_sh_user); hf_sh_have = 0; } }
 static int df_have = 0, df_user = 0;   /* FR1: RAW video > Data format usera pred 1. A_DFMT (vrati se na konci i pri preruseni) */
@@ -2609,6 +2616,23 @@ static void gc_note(const int *q)   /* q = BARVA2: Y before, Y during, dU, dV pe
     int c = 0; for (int k = 0; k < 3; k++) { const int u = q[4 * k + 2], v = q[4 * k + 3]; if (q[4 * k] < 16) continue;
         const int e = v <= -GC_LIM || (u <= -GC_LIM && v < 0) ? 1 : v >= GC_LIM ? 2 : (u >= GC_LIM || u <= -GC_LIM) ? 3 : 0; if (e && (!c || e < c)) c = e; }
     gc_c[c]++; t0_log("   BARVA4 za REC: %s\n", c == 1 ? "ZELENA" : c == 2 ? "CERVENA" : c == 3 ? "MODRA / ZLUTA" : "OK");
+}
+/* Calibration: from 1.5 s of REC every 1.6 s one row, the first 0.9 s not measured (5.8K at 5-7 fps needs it); rows 0 and 11 = Canon 0x800, row 1 = production of RC2U */
+static const signed char gc_tbk[12][4] = { { 0, 0, 0, 0 }, { 1, 0, 0, 1 }, { 0, 0, -1, 0 }, { 0, 0, -1, -1 }, { 1, 0, 0, 0 }, { 0, -1, 0, 0 }, { 0, 0, 0, 1 },
+    { 0, -1, -1, 0 }, { 0, -1, -1, -1 }, { -1, -1, -2, -2 }, { -1, -1, -2, -1 }, { 0, 0, 0, 0 } };   /* 42734 hi (blue), lo (red), 42738 hi, lo (greens) */
+static int gc_v = -1, gc_m = 0;
+static int gc_cal(void) { return sc == 2 && t2_run == T2P_CC && SC[sc].st[step_i].name[0] == 'c'; }
+static void gc_tick(uint32_t t)   /* t = ms since REC start */
+{
+    if (t < 1500u) { gc_v = -1; return; }
+    const int v = (int)((t - 1500u) / 1600u);
+    if (v != gc_v) {
+        if (gc_v >= 0 && gc_v < 12 && bb_ok && bb_zn[0] && bb_zn[1] && bb_zn[2]) {
+            int q[9]; for (int k = 0; k < 3; k++) { q[3 * k] = bv_rdiv(bb_zy[k] * 5, bb_zn[k]); q[3 * k + 1] = bv_rdiv(bb_zu[k] * 10, bb_zn[k]); q[3 * k + 2] = bv_rdiv(bb_zv[k] * 10, bb_zn[k]); }
+            const signed char *d = gc_tbk[gc_v];
+            t0_log("   KAL B%d %d %d %d %d (42734 %x 38 %x) | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_v, d[0], d[1], d[2], d[3], (unsigned)shamem_read(0xC0F42734u), (unsigned)shamem_read(0xC0F42738u), q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]); }   /* 16 konverzi = 16 argumentu; readback of the registers */
+        gc_v = v; gc_m = 0; gc_black(v < 12 ? gc_tbk[v] : 0); }
+    if (!gc_m && (t - 1500u) % 1600u >= 900u) { gc_m = 1; for (int k = 0; k < 3; k++) bb_zu[k] = bb_zv[k] = bb_zy[k] = bb_zn[k] = 0; }
 }
 static int cc_verdict(int bad, int want)   /* bad = kroky CHYBA, want = REC v casti; 0 zmereno, 2 NEROZHODNUTO (jas hodnoti PC) */
 {
@@ -4044,7 +4068,8 @@ static void act_run(uint32_t now)
         t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d max %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
         if (rec_full) rf_pre(now);
         sd_log("pred REC");
-        if (sc == 2 && t2_run == T2P_CC) { snap_take(1); gc_sn = 1; }   /* GC2 */
+        if (sc == 2 && t2_run == T2P_CC && !gc_cal()) { snap_take(1); gc_sn = 1; }   /* GC2 */
+        if (sc == 2 && t2_run == T2P_CC) { gc_black(0); if (&crop_pblk_bk[0]) crop_pblk_bk[0] = crop_pblk_bk[1] = 0; }   /* production value; log 0 = crop_rec did not write (3x3) */
         tev_snap(tevR); lw_reset(now); rec_pre();   /* T2v16: citace lvfix a zivost nahledu za tento REC; PSH2: jas LCD pred REC */
         bl2_mark('S'); schedule_movie_start(); go(ST_REC_ON, now); return;
     }
@@ -5258,7 +5283,8 @@ static void t0_tick(uint32_t now)
             else { rec_sbf = 1; t0_log("   REC skoncil sam po %d ms (buffer full overi konec REC)\n", (int)(now - rec_t)); }   /* BF2: F_REC az po STOPPED podle buffer_full */
             bl2_mark('s'); rec_dt = 0; go(ST_REC_OFF, now); return; }
         lw_tick(now, now - rec_t >= REC_GRACE);   /* T2v16: nahled za REC zije? */
-        if (gc_sn == 1 && now - rec_t >= 2700u) { snap_take(2); gc_sn = 2; }   /* GC2: after the measured samples */
+        if (gc_cal()) gc_tick(now - rec_t);
+        else if (gc_sn == 1 && now - rec_t >= 2700u) { snap_take(2); gc_sn = 2; }   /* GC2: after the measured samples */
         if (rf_str && !rf_strd && now - rec_t >= (rec_ms / 2u < 4000u ? rec_ms / 2u : 4000u)) { rf_strd = 1; rf_strm(rf_s1); }
         if (rec_full && !rf_vdd && now - rec_t >= 3000u) { rf_vdd = 1; rf_vd[1][0] = vd_reg(VD_AEWB); rf_vd[1][1] = vd_reg(VD_FACE); }   /* MH1: tik VD za REC (hack_liveview_more probehl pri startu) */   /* XT1: pruhy za REC (pulka klipu, max 4 s — 4K 14 b buffer_full od 6 s) */
         if (now - rec_t < rec_ms) return;
@@ -5791,10 +5817,11 @@ static void t0_tick(uint32_t now)
                         q[4 * k + 2] = bv_rdiv(bb_zu[k], bb_zn[k]) - bv_rdiv(bb_pu[k], bb_pn[k]); q[4 * k + 3] = bv_rdiv(bb_zv[k], bb_zn[k]) - bv_rdiv(bb_pv[k], bb_pn[k]); }
                     t0_log("   BARVA2 tercily jasu (INFO): tma Y %d->%d dU %d dV %d | stred Y %d->%d dU %d dV %d | svetlo Y %d->%d dU %d dV %d\n",
                            q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11]);   /* 12 konverzi = 12 argumentu */
-                    gc_note(q); }
+                    if (!gc_cal()) gc_note(q); }
                 if (sc == 2 && t2_run == T2P_CC && &crop_pblk_gv)   /* readback zdvihu zapsaneho za REC (pravidlo 14; Centre 8 b vyroba = G 7809) */
                     t0_log("   ZDVIH: za REC zapsano G %x R %x | cerna 42734 %x 38 %x\n", (int)crop_pblk_gv, (int)crop_pblk_rv, &crop_pblk_bk[0] ? (unsigned)crop_pblk_bk[0] : 0u, &crop_pblk_bk[0] ? (unsigned)crop_pblk_bk[1] : 0u);   /* 4 konverze = 4 argumenty */
-                if (sc == 2 && t2_run == T2P_CC) { cc_note(SC[sc].st[step_i].name, use, pb, pyv, pu, pvv, yr, zu - pu, zv - pvv);   /* CC1 */
+                if (gc_cal()) cc_n++;
+                else if (sc == 2 && t2_run == T2P_CC) { cc_note(SC[sc].st[step_i].name, use, pb, pyv, pu, pvv, yr, zu - pu, zv - pvv);   /* CC1 */
                     if ((cc_lit && !cc_n) || (cc_mv && cc_n <= 4)) { t0_abort(cc_lit ? "Picture dark / bright (monitor asleep?) - fix, run again" : "Scene moves - use a still picture", now); return; } }
                 if (sc == 2 && t2_run == T2P_PV && use && pb != 7 && (yr < PV_LO || yr > PV_HI || zu - pu > BV_UV || pu - zu > BV_UV || zv - pvv > BV_UV || pvv - zv > BV_UV)) {
                     pv_bad++; t0_log("   PV3: jas / barva za REC jina nez pred REC (%d promile, OK %d–%d) ⇒ CHYBA\n", yr, PV_LO, PV_HI); }   /* 3 konverze = 3 argumenty */

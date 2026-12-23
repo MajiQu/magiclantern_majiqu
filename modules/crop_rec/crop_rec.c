@@ -2813,6 +2813,7 @@ static volatile int pblk_on = 0;
  * 8 bit [M RC2Q, same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
+volatile uint32_t crop_pblk_t[2] = { 0 };   /* lvtest calibration: C0F42734 / 38 used instead of pblk8 during REC; 0 = production */
 volatile uint32_t crop_pblk_bk[2] = { 0 };   /* last C0F42734 / 38 written during REC (lvtest readback) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 /* 8 bit preview during REC: black level C0F42734 (blue << 16 | red) / 38 (green << 16 | green) subtracted right before the channel gains, Canon 0x800 each;
@@ -2845,6 +2846,7 @@ static void FAST crop_pblk(void)
     const uint32_t v2 = v + (act && crop_pblk_x5c && bitdepth == 1 ? 1u : 0u);   /* Centre at 8 bit: 7AEC and 7B04 one more step */
     lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v2); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v2);   /* lazy writes: only when the shadow value differs */
     const uint32_t *bk = pblk8[act && bitdepth == 1 ? pblk8_path() : 0];
+    if (act && crop_pblk_t[0]) bk = (const uint32_t *)crop_pblk_t;
     lz_out(0xC0F42734, bk[0]); lz_out(0xC0F42738, bk[1]); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
