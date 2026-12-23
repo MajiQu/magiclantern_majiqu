@@ -1279,13 +1279,16 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st pow
 /* Crop mood 3x3 below 12 bit: the digital gain runs all the time (also outside REC) and Canon multiplies the coarse values back => the black level error turns
  * the shadows of the preview green (Y 30..60 U / V: 14 bit -8 / 6, 9 bit -11 / 3, 8 bit -14 / 1). Correction = black level of the greens C0F42738 (Canon
  * 0x08000800), picked from 11 rows measured per bit depth [M RC2Y]: shift 4.7 -> 1.8 (8 bit), 2.0 -> 1.2 (9 bit), 0.9 -> 0.4 (10 bit). The recording does
- * not change. Lives with the gain: same switch on / off, checked at every refresh (an LV restart may bring Canon's value back). */
-static void dg_black(int bpp_d)
+ * not change. Outside REC Canon rewrites C0F42734..44 (black, gains, push) in every frame, a single write is lost [M RC2Z] => once per frame in
+ * evfSetParamInterrupt (CBR_VSYNC_SETPARAM), the place where ML writes the push C0F42744 (digic_iso_step) for the same gain. */
+static volatile int dg_bpp = 14;   /* bit depth of the digital gain requested now */
+static void FAST dg_black(void)
 {
+    const int bpp_d = dg_bpp;
     static const uint32_t gr[3] = { 0x08010801, 0x08010800, 0x08010800 };   /* 8 / 9 / 10 bit */
     static int on = 0;
     const int act = crop_cm_ldbits && bpp_d >= 8 && bpp_d <= 10;
-    if ((!act && !on) || !lv || (&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* nothing after the power switch */
+    if ((!act && !on) || (&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* nothing after the power switch */
     const uint32_t v = act ? gr[bpp_d - 8] : 0x08000800;
     if ((uint32_t)shamem_read(0xC0F42738) != v) EngDrvOutLV(0xC0F42738, v);
     on = act;
@@ -1315,10 +1318,10 @@ void setup_bit_depth_digital_gain(int force_off)
     {
         int div = 1 << (14 - bpp_d);
         raw_lv_request_digital_gain(bpp_d == 14 ? 0 : 4096 / div);
+        dg_bpp = bpp_d;
         wait_lv_frames(2);
         prev_bpp_d = bpp_d;
     }
-    dg_black(bpp_d);
 }
 
 /* called when starting to record */
@@ -4079,6 +4082,7 @@ uint32_t mlvl_next_raw(void)   /* lvfix: target of the next slurp during REC (= 
 static REQUIRES(LiveViewTask)
 unsigned int FAST raw_rec_vsync_setparam_cbr(unsigned int unused)
 {
+    dg_black();
     if (use_h264_proxy() && (RAW_IS_PREPARING || RAW_IS_FINISHING))
     {
         /* blacken the H.264 frames that won't end up in the RAW clip */
