@@ -532,6 +532,9 @@ static int rec_pending(void)
 /* [0] ms from the REC key to RAW_PREPARING (last start), [1] max, [2] REC presses / [3] zoom presses dropped in that gap,
  * [4] reallocs put off until the end of a REC start (read by lvtest) */
 volatile uint32_t mlvl_rsg[5] = { 0 };
+/* The ML menu stays closed from the REC key press until the clip is closed (core, handle_ml_menu_erase). */
+extern int (*menu_open_locked)(void) __attribute__((weak));
+static int rec_busy(void) { return !RAW_IS_IDLE || rec_pending(); }
 int mlvl_rec_state(void)
 {
     return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0)
@@ -6094,6 +6097,7 @@ static struct lvinfo_item info_items[] = {
 static unsigned int raw_rec_init()
 {
     buf1_cfg();   /* buffer config: hacks into the KONFIG line (lvdbg) */
+    if (&menu_open_locked) menu_open_locked = rec_busy;
     cam_eos_m = is_camera("EOSM", "2.0.2");
     cam_5d2   = is_camera("5D2",  "2.1.2");
     cam_50d   = is_camera("50D",  "1.0.9");

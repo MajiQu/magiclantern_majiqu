@@ -6035,10 +6035,22 @@ static struct longpress qset_longpress = {
 };
 #endif
 
+#ifdef CONFIG_5D3_123
+/* Set by the RAW recorder (mlv_lite): nonzero from the REC key press until the clip is closed; RECORDING covers only the middle part. */
+int (*menu_open_locked)(void) = 0;
+#endif
+
 // this should work on most cameras
 int handle_ml_menu_erase(struct event * event)
 {
     if (dofpreview) return 1; // don't open menu when DOF preview is locked
+
+    #ifdef CONFIG_5D3_123
+    /* the menu cannot be opened while recording (closing it always works) */
+    if ((event->param == BGMT_TRASH || event->param == MLEV_JOYSTICK_LONG) && !gui_menu_shown()
+        && (RECORDING || (menu_open_locked && menu_open_locked())))
+        return 0;
+    #endif
     
     if (event->param == BGMT_TRASH ||
         #ifdef CONFIG_TOUCHSCREEN
