@@ -4164,7 +4164,18 @@ static void cov_tick(uint32_t now)   /* from rl_task (10x/s): keep the palette i
         bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); cov_orph++; pl_wlog("PC1 cover without owner ⇒ shown");
     }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_tick_ph = 1; pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now);
+/* Canon Auto power off must not end a gallery / player session (measured: camera turned off while deleting many clips, 1 min setting).
+ * Canon counts the requests (ROM FF208BC4: PROHIBIT count++, PERMIT count--) => exactly one of each, decided here from the session state,
+ * incl. mode switches before / after playback. With Auto power off disabled nothing is requested (Canon's 30 min LV end stays as it is).
+ * The power switch is not affected; after it pl_tick does not run. */
+static int pl_apo_held = 0;
+static void pl_apo_tick(void)
+{
+    const int ses = pl_on || pl_req || pl_xm_active || pl_xm_restore || pl_xm_state;
+    if (ses && !pl_apo_held && auto_power_off_time) { powersave_prohibit(); pl_apo_held = 1; pl_wlog("APO zakaz (prehravac)"); }
+    else if (!ses && pl_apo_held) { powersave_permit(); pl_apo_held = 0; pl_wlog("APO povoleno"); }
+}
+static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_tick_ph = 1; pl_apo_tick(); pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now);
                                     pl_tick_ph = 2; pl_draw(now); pl_push_tick(); pl_tick_ph = 3; if (pl_ttick) pl_ttick(now); pl_tick_ph = 0; pl_tick_t = (uint32_t)get_ms_clock() | 1u; if (pl_streaming) lvplay_rly[0]++; }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
 static struct lvfix_client pl_client = {   /* .log is set later in pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,
