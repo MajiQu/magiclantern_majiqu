@@ -1318,25 +1318,22 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
  * LV 8 s after the mode switch (6 s left only 2 s evaluated = false "no LV" [M FX1084]). Measures only; the PC applies the limits (x5c_eval).
  * X0C (19.12.2026, FX1108): + X0 Centre (UHD 2.50 / 4K 2.71 / 3K 1.60, lift +1 since FX1107, measured 0 / +1 / +2 / +3 on the grey gradient)
  * and 3.3K 16:9 Full, each 14 bit ref, 8 bit twice, 14 bit ref; BARVA2 = colour by brightness third (shadows / mid / highlights). 24 REC, ~8 min. */
-/* GC2 (23.12.2026, RC2P): grey picture test of every preview family. GC1 [M RC2O, user confirmed by eye]: 1x1 Centre turns green during REC at
- * 8 / 9 / 10 bit (shadows dU -7..+1, dV -8..-1), 12 / 14 bit stay. Per preview: LV 5 s, then REC 3 s at 12 / 10 / 9 / 8 bit; snapshot P (before REC) and
- * R (during REC); BARVA4 = verdict by brightness third. Calibration: one 21 s REC steps the black lift of the 4 channels by +-1 (gc_tab). */
-#define GCP(NM, ...) { NM ": LV", { __VA_ARGS__, { A_LVMEAS, 5 } } }, { "grey: 12 b REC", { { A_BITS, 4 }, { A_REC, 3 } } }, { "grey: 10 b REC", { { A_BITS, 3 }, { A_REC, 3 } } }, \
+/* GC3 (23.12.2026, RC2Q): grey picture, check + 2nd calibration. GC2 [M RC2P, 18 previews x 12 / 10 / 9 / 8 bit, git show rc2p]: 12 bit clean everywhere;
+ * 10 / 9 bit green only in 1x1 Centre (fixed in crop_rec by the measured lift G, B +1); 8 bit off in every preview except 3x3, the lift registers do
+ * nothing in 1x1 Full / Half (own path from RAM) => "calib A" = lift (gc_tab), "calib B" = black level C0F42734 / 38 before the gains (gc_tbk). */
+#define GCP(NM, ...) { NM " LV", { __VA_ARGS__, { A_LVMEAS, 7 } } }, { "grey: 12 b REC", { { A_BITS, 4 }, { A_REC, 3 } } }, { "grey: 10 b REC", { { A_BITS, 3 }, { A_REC, 3 } } }, \
     { "grey: 9 b REC", { { A_BITS, 2 }, { A_REC, 3 } } }, { "grey: 8 b REC", { { A_BITS, 1 }, { A_REC, 3 } } }
-#define GCK { "calib: 10 b", { { A_BITS, 3 }, { A_REC, 21 } } }, { "calib: 9 b", { { A_BITS, 2 }, { A_REC, 21 } } }, { "calib: 8 b", { { A_BITS, 1 }, { A_REC, 21 } } }
+#define GCA { "calib A: 8 b", { { A_BITS, 1 }, { A_REC, 21 } } }
+#define GCB { "calib B: 8 b", { { A_BITS, 1 }, { A_REC, 21 } } }
 static const tstep_t t2p_cc[] = {
     { "CC: 14 b + ISO 8000", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 } } },
-    GCP("1x1 3.3K Centre", { A_MODE, 1 }, { A_PREV, 4 }, { A_MODE, W11(0) }), GCK,
-    GCP("1x1 3.3K Full", { A_MODE, 1 }, { A_PREV, 3 }, { A_MODE, W11(0) }), GCK,
-    GCP("1x1 3.3K Full half", { A_MODE, 1 }, { A_PREV, 5 }, { A_MODE, W11(0) }), GCP("1x1 3.3K Half", { A_MODE, 1 }, { A_PREV, 2 }, { A_MODE, W11(0) }),
-    GCP("1x1 UHD Full", { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) }), GCP("1x1 UHD Full half", { A_MODE, 1 }, { A_PREV, 0x105 }, { A_MODE, W11(16) }),
-    GCP("1x1 UHD Half", { A_MODE, 1 }, { A_PREV, 0x102 }, { A_MODE, W11(16) }), GCP("1x1 UHD Centre", { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) }),
-    GCP("1x1 4K Full", { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }), GCP("1x1 3.5K Full", { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(3) }),
-    GCP("1x1 3.5K Centre", { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(3) }),
-    GCP("1x1 2K Full", { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 0) }, { A_MODE, W_CFG }), GCP("1x1 2K 1:1", { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 1) }, { A_MODE, W_CFG }),
-    GCP("1x1 5.8K Full", { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG }), GCP("1x1 5.8K Centre", { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 1) }, { A_MODE, W_CFG }),
-    GCP("1x3 5.7K Full", { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }), GCP("1x3 5.7K Full LL", { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG }),
-    GCP("3x3 1080p", { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }),
+    GCP("1x1 3.3K 16:9: Centre", { A_MODE, 1 }, { A_PREV, 4 }, { A_MODE, W11(0) }), GCA, GCB,
+    GCP("1x1 UHD 2.50: Centre", { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) }), GCA,
+    GCP("1x1 3.5K 2.39: Centre", { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(3) }), GCA,
+    GCP("1x1 3.3K 16:9: Full", { A_MODE, 1 }, { A_PREV, 3 }, { A_MODE, W11(0) }), GCB,
+    GCP("1x1 3.3K 16:9: Half", { A_MODE, 1 }, { A_PREV, 2 }, { A_MODE, W11(0) }), GCB,
+    GCP("1x1 5.8K 3:2: Full", { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG }), GCA, GCB,
+    GCP("1x3 5.7K 2.46: Full", { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }), GCA, GCB,
     { "CC: Crop mood back", { { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
@@ -1427,7 +1424,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC2: vsechny nahledy, 12-8 b, + kalibrace zdvihu; nehybny sedy gradient, ~30 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC3: Centre 10 / 9 b oprava + kalibrace 8 b; nehybny sedy gradient, ~18 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -1574,8 +1571,11 @@ static int hf_iso_have = 0, hf_iso_user = 0;   /* HUF: ISO usera pred HUF_ISO (v
 static int hf_sh_have = 0, hf_sh_user = 0;     /* HUF (FX901): cas usera pred HUF_SHUT (vrati se HUF_SHUT(0) / na konci / pri preruseni) */
 static void t0_log(const char *fmt, ...);   /* RD3: hf_restore loguje readback ISO */
 extern volatile int __attribute__((weak)) crop_pblk_d[4];   /* GC2: crop_rec calibration lever (0 = production) */
+extern void __attribute__((weak)) crop_pv_black(const signed char *d);
+static int gc_bk = 0;   /* GC3: black level changed by calib B */
+static void gc_black(const signed char *d) { if (&crop_pv_black && (d || gc_bk)) { gc_bk = d != 0; crop_pv_black(d); } }
 static void gc_lift(const signed char *d) { if (&crop_pblk_d[0]) for (int k = 0; k < 4; k++) crop_pblk_d[k] = d ? d[k] : 0; }
-static void hf_restore(void) { gc_lift(0); if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
+static void hf_restore(void) { gc_lift(0); gc_black(0); if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
                                if (hf_iso_have) { lens_set_rawiso(hf_iso_user); hf_iso_have = 0; t0_log("   ISO usera zpet: raw %d, readback %d%s\n", hf_iso_user, (int)lens_info.raw_iso, (int)lens_info.raw_iso == hf_iso_user ? "" : " ⇒ NEVRACENO (readback muze byt o tik pozde)"); }
                                if (hf_sh_have) { lens_set_rawshutter(hf_sh_user); hf_sh_have = 0; } }
 static int df_have = 0, df_user = 0;   /* FR1: RAW video > Data format usera pred 1. A_DFMT (vrati se na konci i pri preruseni) */
@@ -2613,9 +2613,12 @@ static void gc_note(const int *q)   /* q = BARVA2: Y before, Y during, dU, dV pe
     gc_c[c]++; t0_log("   BARVA4 za REC: %s\n", c == 1 ? "ZELENA" : c == 2 ? "CERVENA" : c == 3 ? "MODRA / ZLUTA" : "OK");
 }
 /* Calibration: from 1.5 s of REC every 1.6 s one row, the first 0.6 s not measured; first and last rows = production */
-static const signed char gc_tab[12][4] = { { 0, 0, 0, 0 }, { 1, 0, 0, 0 }, { -1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, -1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, -1, 0 },
-    { 0, 0, 0, 1 }, { 0, 0, 0, -1 }, { 1, 1, 1, 1 }, { 0, 1, 1, 1 }, { 0, 0, 0, 0 } };
+static const signed char gc_tab[12][4] = { { 0, 0, 0, 0 }, { 1, 1, 0, 1 }, { 1, 1, 1, 1 }, { 2, 1, 1, 1 }, { 3, 1, 1, 1 }, { 0, 1, 0, 1 }, { 2, 1, 0, 1 },
+    { 0, 2, 0, 1 }, { 1, 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 0, 1 }, { 0, 0, 0, 0 } };   /* A: lift 7AE0 / 7AEC / 7AF8 / 7B04 */
+static const signed char gc_tbk[12][4] = { { 0, 0, 0, 0 }, { -16, -16, -16, -16 }, { -32, -32, -32, -32 }, { -48, -48, -48, -48 }, { -64, -64, -64, -64 }, { 32, 32, 32, 32 },
+    { -32, 0, 0, 0 }, { 0, -32, 0, 0 }, { 0, 0, -32, 0 }, { 0, 0, 0, -32 }, { -32, -32, -32, -32 }, { 0, 0, 0, 0 } };   /* B: 42734 hi, lo, 42738 hi, lo */
 static int gc_v = -1, gc_m = 0;
+static int gc_b(void) { return SC[sc].st[step_i].name[6] == 'B'; }
 static int gc_cal(void) { return sc == 2 && t2_run == T2P_CC && SC[sc].st[step_i].name[0] == 'c'; }
 static void gc_tick(uint32_t t)   /* t = ms since REC start */
 {
@@ -2624,9 +2627,9 @@ static void gc_tick(uint32_t t)   /* t = ms since REC start */
     if (v != gc_v) {
         if (gc_v >= 0 && gc_v < 12 && bb_ok && bb_zn[0] && bb_zn[1] && bb_zn[2]) {
             int q[9]; for (int k = 0; k < 3; k++) { q[3 * k] = bv_rdiv(bb_zy[k] * 5, bb_zn[k]); q[3 * k + 1] = bv_rdiv(bb_zu[k] * 10, bb_zn[k]); q[3 * k + 2] = bv_rdiv(bb_zv[k] * 10, bb_zn[k]); }
-            const signed char *d = gc_tab[gc_v];
-            t0_log("   KAL %d zdvih %d %d %d %d | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_v, d[0], d[1], d[2], d[3], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]); }   /* 14 konverzi = 14 argumentu */
-        gc_v = v; gc_m = 0; gc_lift(v < 12 ? gc_tab[v] : 0); }
+            const signed char *d = gc_b() ? gc_tbk[gc_v] : gc_tab[gc_v];
+            t0_log("   KAL %s%d %d %d %d %d (42734 %x) | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_b() ? "B" : "A", gc_v, d[0], d[1], d[2], d[3], (unsigned)shamem_read(0xC0F42734u), q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]); }   /* 16 konverzi = 16 argumentu; 42734 = last value through EngDrvOut => Canon did not overwrite ours */
+        gc_v = v; gc_m = 0; if (gc_b()) gc_black(v < 12 ? gc_tbk[v] : 0); else gc_lift(v < 12 ? gc_tab[v] : 0); }
     if (!gc_m && (t - 1500u) % 1600u >= 600u) { gc_m = 1; for (int k = 0; k < 3; k++) bb_zu[k] = bb_zv[k] = bb_zy[k] = bb_zn[k] = 0; }
 }
 static int cc_verdict(int bad, int want)   /* bad = kroky CHYBA, want = REC v casti; 0 zmereno, 2 NEROZHODNUTO (jas hodnoti PC) */
@@ -4064,7 +4067,7 @@ static void act_run(uint32_t now)
         if (rec_full) rf_pre(now);
         sd_log("pred REC");
         if (sc == 2 && t2_run == T2P_CC && !gc_cal()) { snap_take(1); gc_sn = 1; }   /* GC2 */
-        if (sc == 2 && t2_run == T2P_CC) gc_lift(0);   /* production lift even if the previous calibration REC ended early */
+        if (sc == 2 && t2_run == T2P_CC) { gc_lift(0); gc_black(0); }   /* production lift even if the previous calibration REC ended early */
         tev_snap(tevR); lw_reset(now); rec_pre();   /* T2v16: citace lvfix a zivost nahledu za tento REC; PSH2: jas LCD pred REC */
         bl2_mark('S'); schedule_movie_start(); go(ST_REC_ON, now); return;
     }

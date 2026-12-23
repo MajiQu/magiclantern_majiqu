@@ -1808,6 +1808,11 @@ static void pv_write(void)   /* called from tasks and from the STOP interrupt =>
     sei(irq);
 }
 void crop_pv_set(uint32_t g) { if (g || pv_tap) { pv_tap = g; pv_write(); } }   /* lvfix: gain of the frame about to be developed, Q10; 0 = native */
+void crop_pv_black(const signed char *d)   /* lvtest calibration (GC3): black level the preview subtracts before the channel gains (Canon 0x800 per channel), d = change of 42734 hi, lo, 42738 hi, lo; 0 = Canon */
+{
+    for (int k = 0; k < 2; k++)
+        EngDrvOutLV(0xC0F42734u + 4u * k, 0x08000800u + (d ? (uint32_t)((int)d[2 * k] * 65536 + d[2 * k + 1]) : 0u));
+}
 static void pv_bits(int push)   /* Q10 factor per push (12 / 10 / 9 / 8 bit) from the measured Y against 14 bit; the loss grows in dark scenes => middle of the range. 8 bit has no push left */
 {
     static const uint16_t k[8] = { 0, 0, 1208, 0, 1300, 1393, 0, 0 };
@@ -2807,7 +2812,9 @@ static volatile int pblk_on = 0;
  * 3.5K -1 / +4 / +6 => +1 keeps |dU| <= 5 on both (FX1082, 2 more pictures: +1 gave -6..+1); the brightness returns to the level before REC.
  * Set by cm_sync (33K Preview Centre, CENTER_Z Preview Centre: 3.5K and since FX1107 X0 = 4K 2.71 / UHD 2.50 / 3K 1.60 -- UHD 2.50 Centre 8 bit
  * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [M T2 All step 193, FX1061 / FX1075 / FX1106]; X0 on the grey gradient
- * [M FX1107, 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1). */
+ * [M FX1107, 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1).
+ * 9 / 10 bit [M RC2P, still grey picture, 3.3K, U / V against LV before REC, dark / middle / bright third]: without the step 10 bit -3/-2 -3/-2 -2/-1,
+ * 9 bit -6/-5 -5/-5 -4/-1; with it (G, B +1, R unchanged) 10 bit -1/0 -1/0 -1/0, 9 bit 0/-1 0/-1 -1/+1. UHD and 3.5K Centre had the same shift. */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
@@ -2818,12 +2825,12 @@ static void FAST crop_pblk(void)
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
-    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth == 1 ? PBLK_X5C : 0) : 0;
+    const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth <= 3 ? PBLK_X5C : 0) : 0;   /* bitdepth 1 / 2 / 3 = 8 / 9 / 10 bit */
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
-    const uint32_t vr = (uint32_t)(0x7800 + s * rsc / 100);
+    const uint32_t vr = (uint32_t)(0x7800 + (act ? PBLK_G * rsc / 100 : 0));   /* red never gets the Centre step (8 bit: 6 with and without it) */
     const int d = act ? 1 : 0;
     lz_out(0xC0F37AE0, vr + d * crop_pblk_d[0]); lz_out(0xC0F37AEC, v + d * crop_pblk_d[1]); lz_out(0xC0F37AF8, v + d * crop_pblk_d[2]); lz_out(0xC0F37B04, v + d * crop_pblk_d[3]);   /* lazy writes: only when the shadow value differs */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
