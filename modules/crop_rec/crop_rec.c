@@ -2821,7 +2821,7 @@ volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black valu
  * [M RC2T, still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
  *   1x1 Full / Full half / Half (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
  *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
- *   1x3 Full LL                                       7.5 -> 3.8
+ *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)      10.4 -> 1 computed from the RC2V rows in 16:9 on HDMI (RC2T value +1 0 0 +1: 8, middle third 17 % darker)
  *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
  * 3x3 needs nothing [M RC2P]. How to compute a new preview: tools/grey_cal_fit.py. */
 static const uint32_t pblk8[5][2] = {
@@ -2829,7 +2829,7 @@ static const uint32_t pblk8[5][2] = {
     { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full / Full half / Half */
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
-    { 0x08010800, 0x08000801 } }; /* 1x3 Full LL (live) */
+    { 0x080107FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
 static int pblk8_path(void);   /* the running preview path = row of pblk8 (needs the Crop mood state below) */
 static void FAST crop_pblk(void)
 {
