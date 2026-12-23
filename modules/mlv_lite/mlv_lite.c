@@ -455,7 +455,7 @@ struct frame_slot
     int payload_size;   /* size effectively used by image data */
     int frame_number;   /* from 0 to n */
     void* group_end;    /* end of the contiguous memory shared by this slot and its neighbours (same value = same group) */
-    int is_meta;        /* when used by some other module and does not contain VIDF, disables consistency checks used for video frame slots */
+    uint8_t is_meta;    /* when used by some other module and does not contain VIDF, disables consistency checks used for video frame slots */
     enum {
         SLOT_FREE,          /* available for image capture */
         SLOT_RESERVED,      /* it may become available when resizing the previous slots */
@@ -463,7 +463,7 @@ struct frame_slot
         SLOT_LOCKED,        /* locked by some other module */
         SLOT_FULL,          /* contains fully captured image data */
         SLOT_WRITING        /* it's being saved to card */
-    } status;
+    } __attribute__((packed)) status;   /* own byte: written from other tasks than is_meta */
 };
 
 static GUARDED_BY(settings_sem) struct memSuite * shoot_mem_suite = 0;  /* memory suite for our buffers */
