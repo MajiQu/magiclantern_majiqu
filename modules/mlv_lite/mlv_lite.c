@@ -1274,6 +1274,23 @@ static MENU_UPDATE_FUNC(write_speed_update)
     }
 }
 
+extern void EngDrvOutLV(uint32_t reg, uint32_t val);
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st power switch event (no allocation after the power switch) */
+/* Crop mood 3x3 below 12 bit: the digital gain runs all the time (also outside REC) and Canon multiplies the coarse values back => the black level error turns
+ * the shadows of the preview green (Y 30..60 U / V: 14 bit -8 / 6, 9 bit -11 / 3, 8 bit -14 / 1). Correction = black level of the greens C0F42738 (Canon
+ * 0x08000800), picked from 11 rows measured per bit depth [M RC2Y]: shift 4.7 -> 1.8 (8 bit), 2.0 -> 1.2 (9 bit), 0.9 -> 0.4 (10 bit). The recording does
+ * not change. Lives with the gain: same switch on / off, checked at every refresh (an LV restart may bring Canon's value back). */
+static void dg_black(int bpp_d)
+{
+    static const uint32_t gr[3] = { 0x08010801, 0x08010800, 0x08010800 };   /* 8 / 9 / 10 bit */
+    static int on = 0;
+    const int act = crop_cm_ldbits && bpp_d >= 8 && bpp_d <= 10;
+    if ((!act && !on) || !lv || (&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* nothing after the power switch */
+    const uint32_t v = act ? gr[bpp_d - 8] : 0x08000800;
+    if ((uint32_t)shamem_read(0xC0F42738) != v) EngDrvOutLV(0xC0F42738, v);
+    on = act;
+}
+
 /* for lossless compression: on recording start/stop, in standby
  * we configure this in standby to estimate compression ratio
  * when BPP_D is 14, it will restore default settings */
@@ -1301,6 +1318,7 @@ void setup_bit_depth_digital_gain(int force_off)
         wait_lv_frames(2);
         prev_bpp_d = bpp_d;
     }
+    dg_black(bpp_d);
 }
 
 /* called when starting to record */
@@ -2516,7 +2534,6 @@ static uint32_t og1_need(void)   /* RAW request in B (0 = fits the default buffe
     const uint32_t need = w * h / 8 * 14;
     return (w <= 8000 && h <= 4000 && need > 13524992) ? need : 0;
 }
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st power switch event (no allocation after the power switch) */
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)
 void og1_tick(void)   /* from raw_rec_polling_cbr (ShootTask) after realloc, only with RAW video active */
 {

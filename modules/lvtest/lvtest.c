@@ -1318,15 +1318,21 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
  * LV 8 s after the mode switch (6 s left only 2 s evaluated = false "no LV" [M FX1084]). Measures only; the PC applies the limits (x5c_eval).
  * X0C (19.12.2026, FX1108): + X0 Centre (UHD 2.50 / 4K 2.71 / 3K 1.60, lift +1 since FX1107, measured 0 / +1 / +2 / +3 on the grey gradient)
  * and 3.3K 16:9 Full, each 14 bit ref, 8 bit twice, 14 bit ref; BARVA2 = colour by brightness third (shadows / mid / highlights). 24 REC, ~8 min. */
-/* GC10 (23.12.2026, RC2Y), LCD or HDMI, ~4 min: 3x3 reduces the bit depth digitally all the time (not only in REC) => green shadows of its preview at 8 / 9 / 10 bit
- * [M RC2U, RC2W: Y 30..60 U / V 14 b -8 / 6, 10 b -9 / 4, 9 b -11 / 3, 8 b -14 / 1; 14 b = Canon without Crop mood, M RC2X]. Black level C0F42734 / 38 measured
- * directly for each bit depth. Full matrices: git show rc2u (LCD), rc2w (HDMI); comparison with Canon: rc2x. */
+/* GC11 (23.12.2026, RC2Z), LCD or HDMI, ~5 min: 3x3 at 8 / 9 / 10 bit with the corrected black level of the preview (mlv_lite dg_black) against 14 bit, in LV and REC;
+ * the value must be gone in 1x1 and back after the return; ISO 6400 = is the darker preview below 14 bit only the 1/3 EV of ISO 8000?
+ * Calibration: git show rc2y; full matrices: rc2u (LCD), rc2w (HDMI); comparison with Canon: rc2x. */
 #define GCM(M, R, K, V) { A_CMS, CMS(M, R) }, { A_CMO, CMO(K, V) }, { A_MODE, W_CFG }
+#define GCL(NM, B) { "3x3 " NM " LV", { { A_BITS, B }, { A_WAIT, 2 }, { A_LVMEAS, 7 } } }
+#define GCR(NM) { "grey: " NM " REC", { { A_REC, 3 } } }
 static const tstep_t t2p_cc[] = {
     { "CC: 14 b + ISO 8000", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 } } },
-    { "3x3 1080p LV", { GCM(2, 1, 1, 0), { A_LVMEAS, 7 } } }, { "grey: 14 b REC", { { A_REC, 3 } } },
-    { "calib 8 b", { { A_BITS, 1 }, { A_REC, 21 } } }, { "calib 9 b", { { A_BITS, 2 }, { A_REC, 21 } } }, { "calib 10 b", { { A_BITS, 3 }, { A_REC, 21 } } },
-    { "CC: Crop mood back", { { A_BITS, 0 }, { A_CMS, -1 } } }, T2_BACK };
+    { "3x3 14 b LV", { GCM(2, 1, 1, 0), { A_LVMEAS, 7 } } }, GCR("14 b"),
+    GCL("8 b", 1), GCR("8 b"), GCL("9 b", 2), GCR("9 b"), GCL("10 b", 3), GCR("10 b"),
+    { "CC: 8 b", { { A_BITS, 1 } } }, { "3x3 45 8 b LV", { GCM(4, 0, 1, 0), { A_LVMEAS, 7 } } }, GCR("8 b"),
+    { "1x1 3.3K Centre 8 b LV", { { A_MODE, 1 }, { A_PREV, 4 }, { A_MODE, W11(0) }, { A_LVMEAS, 7 } } },
+    { "3x3 back 8 b LV", { GCM(2, 1, 1, 0), { A_LVMEAS, 7 } } }, GCR("8 b"),
+    { "3x3 ISO 6400 8 b LV", { { A_HUF, HUF_ISO(120) }, { A_LVMEAS, 7 } } }, GCL("ISO 6400 14 b", 0),
+    { "CC: Crop mood back", { { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
  * FM2 (FX1110): FM1 [M FX1109] overil slot (readback 7 106 560 / 12 058 624 B, 12 b bez rezervy 10 485 760 B = predikce), ale snimky jen 671-749 promile RAW
@@ -1416,7 +1422,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC10: 3x3 cerna nahledu v 8 / 9 / 10 b; LCD i HDMI, nehybny sedy gradient, ~4 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC11: overeni 3x3 v 8 / 9 / 10 b proti 14 b; LCD i HDMI, nehybny sedy gradient, ~5 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -5540,6 +5546,7 @@ static void t0_tick(uint32_t now)
             t0_log("   obraz LCD: stal max %d ms (rozjezd %d s: %d ms, INFO), tma (nehodnoceno) %d z %d ms%s | Y %d U %d V %d dH %d.%d%s (ref Y %d U %d V %d dH %d.%d) ⇒ %s\n", (int)frz, (int)MEAS_GRACE, (int)lw_gmax, (int)lw_dark, (int)lw_evms, dk ? " = ZIVOST NEHODNOCENA (tmava scena)" : "",
                    m.y, m.u, m.v, m.dh / 10, m.dh % 10, have ? (ref ? " = reference rezimu" : "") : " (bez snimku)", im_ref.y, im_ref.u, im_ref.v, im_ref.dh / 10, im_ref.dh % 10,
                    frz >= LCDF_MS ? "CHYBA: LCD stal" : dev ? "INFO: odchylka obrazu" : "OK");
+            if (sc == 2 && t2_run == T2P_CC) t0_log("   CERNA LV: 42734 %x 38 %x\n", (unsigned)shamem_read(0xC0F42734u), (unsigned)shamem_read(0xC0F42738u));   /* 2 konverze = 2 argumenty */
             if (lw_yn) t0_log("   BARVA1 LV: Y %d U %d V %d (n %d) %s ISO %d\n", (int)(lw_ysum / lw_yn), bv_rdiv(lw_usum, 192 * (int32_t)lw_yn),
                               bv_rdiv(lw_vsum, 192 * (int32_t)lw_yn), (int)lw_yn, bv_gn[bv_grp(SC[sc].st[step_i].name)], (int)lens_info.raw_iso);   /* 6 konverzi = 6 argumentu */
             lw_glog();
@@ -5823,6 +5830,7 @@ static void t0_tick(uint32_t now)
                     if (!gc_cal()) gc_note(q); }
                 if (sc == 2 && t2_run == T2P_CC && &crop_pblk_gv)   /* readback zdvihu zapsaneho za REC (pravidlo 14; Centre 8 b vyroba = G 7809) */
                     t0_log("   ZDVIH: za REC zapsano G %x R %x | cerna 42734 %x 38 %x\n", (int)crop_pblk_gv, (int)crop_pblk_rv, &crop_pblk_bk[0] ? (unsigned)crop_pblk_bk[0] : 0u, &crop_pblk_bk[0] ? (unsigned)crop_pblk_bk[1] : 0u);   /* 4 konverze = 4 argumenty */
+                if (sc == 2 && t2_run == T2P_CC) t0_log("   CERNA po REC: 42734 %x 38 %x\n", (unsigned)shamem_read(0xC0F42734u), (unsigned)shamem_read(0xC0F42738u));   /* 2 konverze = 2 argumenty */
                 if (gc_cal()) cc_n++;
                 else if (sc == 2 && t2_run == T2P_CC) { cc_note(SC[sc].st[step_i].name, use, pb, pyv, pu, pvv, yr, zu - pu, zv - pvv);   /* CC1 */
                     if (cc_drk || (cc_lit && !cc_n) || (cc_mv && cc_n <= 4)) { t0_abort(cc_drk || cc_lit ? "Picture dark / bright (monitor asleep?) - fix, run again" : "Scene moves - use a still picture", now); return; } }

@@ -2822,9 +2822,9 @@ volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black valu
  *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
  *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [M RC2W], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 %
  *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
- * 3x3 needs nothing [M RC2P]. How to compute a new preview: tools/grey_cal_fit.py. */
+ * 3x3 has no analog reduction, its digital one is corrected in mlv_lite (dg_black). How to compute a new preview: tools/grey_cal_fit.py. */
 static const uint32_t pblk8[5][2] = {
-    { 0x08000800, 0x08000800 },   /* Canon: 3x3, no Crop mood, Canon preview of 5.8K on HDMI */
+    { 0x08000800, 0x08000800 },   /* Canon: no Crop mood, Canon preview of 5.8K on HDMI */
     { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full / Full half / Half */
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
