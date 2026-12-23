@@ -3508,6 +3508,7 @@ static void edmac_cbr_w(void *ctx)
 static int huf_active = 0;    /* our table is in RAM for the running clip */
 /* the table follows the recorded frames (huf_rec_adapt, compress_task only; huf_ad and the RAM table change together under cli) */
 #define HUF_AD_ROWS 2         /* rows sampled per recorded frame: 8 segments of 64 px each (~1000 residuals, ~0.6 ms uncached) */
+#define HUF_AD_FIRST 2        /* H2F: recorded frames that give the first decision (16 rows each, see huf_rec_adapt) */
 #define HUF_AD_N    16        /* recorded frames per decision (32 rows spread over the frame, ~16 000 residuals; 0.67 s at 24 fps) */
 static volatile int huf_ad = 0;          /* adaptation armed for the running clip */
 static uint8_t huf_Lc[LJH_NSYM];         /* code lengths of Canon's table (ROM) */
@@ -3644,7 +3645,7 @@ static void huf_row_hist(const uint8_t *row, int x0, int W, uint32_t *h)
     }
 }
 
-/* every HUF_AD_N recorded frames (and after the first one): the best of Canon's / fixed / fitted table for the histogram of these frames.
+/* every HUF_AD_N recorded frames (and after the first HUF_AD_FIRST ones): the best of Canon's / fixed / fitted table for the histogram of these frames.
  * The fitted table is built from 8 parts of the histogram + 1 part of the same residuals one category wider (twice the noise), so a
  * noisier or more detailed scene until the next decision costs less (offline krok6: <= 1 % of the gain). It is used only when it is
  * >= 1 % smaller than both Canon's and the fixed table; a switch needs >= 2 % against the table in use (or the table in use larger
@@ -3696,11 +3697,14 @@ static void huf_decide(void)
 }
 
 /* compress_task after every recorded frame (priority already back to normal): 2 rows of the frame just compressed into the
- * histogram, a decision every HUF_AD_N frames; the FIRST frame of the clip gives all 32 rows at once (~10 ms once) and the first decision
- * right after it, so the clip leaves the start table after 1 frame instead of 16 (FX903 [M]: the clip average = 16 frames of the start table
+ * histogram, a decision every HUF_AD_N frames. The first HUF_AD_FIRST frames of the clip give 32 rows together and the first decision
+ * comes right after them, so the clip leaves the start table after 2 frames instead of 16 (FX903 [M]: the clip average = 16 frames of the start table
  * + the rest of the chosen one, e.g. 8 bit (16 x 574 + 189 x 432) / 205 = 443 vs 441 measured, ISO 6400 1010 vs 1010 - larger than Canon's
  * only because of the start). A recorded frame above 70 % of the slot with our table => Canon's table from the next
- * frame and no more changes in this clip. The frames carry their table in the header, so a change between two frames is valid. */
+ * frame and no more changes in this clip. The frames carry their table in the header, so a change between two frames is valid.
+ * H2F: all 32 rows of the 1st frame at once took 10.6-10.9 ms in this task, so the next compression started 7.8-8.3 ms after the STOP and
+ * ended just at the following STOP: 4K 2.71 Preview Full lost one preview frame at the REC start [M RC1, 2 x RC2L]. 16 rows (~5.5 ms) end
+ * before the preview RD pass, which the compression waits for anyway. */
 static void huf_rec_adapt(const void *buf, int size)
 {
     if (!huf_ad) return;
@@ -3716,15 +3720,15 @@ static void huf_rec_adapt(const void *buf, int size)
     const int x0 = mlvl_sx, y0 = mlvl_sy, W = mlvl_rx, H = mlvl_ry;
     if (!buf || W < 64 || H < 64 || raw_info.pitch <= 0 || x0 < 0 || y0 < 0 || x0 + W > raw_info.width || y0 + H > raw_info.height) return;
     const uint8_t *b = (const uint8_t *)UNCACHEABLE(buf);
-    const int first = huf_afr == 0;
-    const int rows = first ? HUF_AD_N * HUF_AD_ROWS : HUF_AD_ROWS;
+    const int first = huf_afr < HUF_AD_FIRST;
+    const int rows = first ? HUF_AD_N * HUF_AD_ROWS / HUF_AD_FIRST : HUF_AD_ROWS;
     for (int r = 0; r < rows; r++)
     {
         const uint32_t k = huf_arow++;
         huf_row_hist(b + (uint32_t)(y0 + (2 * (int)(k & 31u) + 1) * H / 64) * (uint32_t)raw_info.pitch, x0, W, huf_ah);
     }
     huf_afr++;
-    if (first || huf_afr % HUF_AD_N == 0) huf_decide();
+    if (huf_afr == HUF_AD_FIRST || huf_afr % HUF_AD_N == 0) huf_decide();
     const uint32_t dt = (uint32_t)get_us_clock() - t0;
     if (dt > mlvl_huf[20]) mlvl_huf[20] = dt;
 }

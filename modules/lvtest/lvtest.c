@@ -1321,7 +1321,22 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
 #define CCR(NM, P, B, T) { "1x1 " NM ": " P " " T " REC 3 s", { { A_BITS, B }, { A_REC, 3 } } }
 #define CCM(NM, P, PV, I) { "1x1 " NM ": 1x3 + Preview " P " + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, PV }, { A_BITS, 0 }, { A_MODE, W11(I) } } }, \
     { "1x1 " NM ": " P " LV 8 s", { { A_LVMEAS, 8 } } }, CCR(NM, P, 0, "14 b ref"), CCR(NM, P, 1, "8 b"), CCR(NM, P, 1, "8 b"), CCR(NM, P, 0, "14 b ref")
-static const tstep_t t2p_cc[] = { T2_BACK };   /* PARK9 (22.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli H7O; X5C / X0C rozhodnuto 18.–19.12.); puvodni kroky: git show lr12:modules/lvtest/lvtest.c */
+static const tstep_t t2p_cc[] = {
+    { "CC: 14 b + ISO 8000 + 1x3 + Preview Centre", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 4 } } },
+    { "1x1 3.3K 2.35: Centre LV 8 s", { { A_MODE, W11(2) }, { A_LVMEAS, 8 } } },
+    { "1x1 3.3K 2.35: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    { "1x1 3.3K 2.35: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },   /* jmeno pred dvojteckou = rezim crop_rec */
+    { "1x1 3.3K 2.35: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },
+    { "1x1 3.3K 2.35: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: 1x3 + Preview Centre + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_BITS, 0 }, { A_MODE, W11(3) } } },   /* vzor matice 3.5K */
+    { "1x1 3.5K 2.39: Centre LV 8 s", { { A_LVMEAS, 8 } } },
+    { "1x1 3.5K 2.39: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: Centre 8 b REC 3 s", { { A_BITS, 1 }, { A_REC, 3 } } },
+    { "1x1 3.5K 2.39: Centre 14 b ref REC 3 s", { { A_BITS, 0 }, { A_REC, 3 } } },
+    CCM("UHD 2.50", "Centre", 0x100, 16), CCM("4K 2.71", "Centre", 0x100, 15), CCM("3K 1.60", "Centre", 0x100, 17),   /* X0C: cm_p11 indexy (W11) jako matice T2 */
+    CCM("3.3K 16:9", "Full", 3, 0),   /* X0C: Full 8 b na nehybnem obrazku (brana FX1106: BARVA1 Full 8 b dV -5 = sum sceny [M FX1107: -1 / -1]) */
+    T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
  * FM2 (FX1110): FM1 [M FX1109] overil slot (readback 7 106 560 / 12 058 624 B, 12 b bez rezervy 10 485 760 B = predikce), ale snimky jen 671-749 promile RAW
@@ -1381,24 +1396,7 @@ static const tstep_t t2p_re[] = { { "CW1: 14 b", { { A_BITS, 0 } } }, MK3, T2_RE
  * (ztraceny snimek = blok NULL, klip zustane prehratelny). Radek „SL1“ po kazdem REC / prechodu prahu. PL1 jen INFO (okna 1x1 bez baseline); kriterium oken 2.46 v README.
  * 1x1 pres Crop mood (A_CMS), jas casem (FM_REC). Svetla scena s detailem, ~8 min. PREDIKCE v README buildu LR14. */
 #define SL_REC(NM, S, K) FM_REC(NM, S, K), { NM ": SL1 stav", { { A_HUF, SL1_STAT } } }
-static const tstep_t t2p_sl[] = {
-    { "SL1: 1x3 + Preview Centre + 14-bit lossless + 14 b", { { A_MODE, 1 }, { A_PREV, 4 }, { A_DFMT, 3 }, { A_BITS, 0 } } },
-    { "1x1 2.8K 2.35: SL1 rezim (Crop mood jako menu) + ISO 3200 + LV 8 s", { { A_CMS, CMS(3, 10) }, { A_MODE, W_CFG }, { A_HUF, HUF_ISO(112) }, { A_LVMEAS, 8 } } },
-    SL_REC("1x1 2.8K 2.35: SL1 14 b ISO 3200 +1 EV", -8, 0), FM_PLAY("1x1 2.8K 2.35: SL1 ISO 3200 +1 EV"),
-    { "1x1 2.8K 2.35: SL1 ISO 4000 + LV 8 s", { { A_HUF, HUF_ISO(115) }, { A_LVMEAS, 8 } } },
-    SL_REC("1x1 2.8K 2.35: SL1 14 b ISO 4000 cas usera", 0, 1),
-    { "1x1 3.3K 16:9: SL1 rezim (Crop mood jako menu) + ISO 1600 + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_HUF, HUF_ISO(104) }, { A_LVMEAS, 8 } } },
-    SL_REC("1x1 3.3K 16:9: SL1 14 b ISO 1600 cas usera", 0, 2),
-    { "1x1 3.3K 16:9: SL1 Auto ISO + LV 8 s", { { A_HUF, HUF_ISO_AUTO }, { A_LVMEAS, 8 } } },
-    SL_REC("1x1 3.3K 16:9: SL1 14 b Auto ISO cas usera", 0, 3),
-    { "1x1 3.3K 16:9: SL1 B1 ISO 3200 +1 EV + LV 8 s + stav", { { A_HUF, HUF_ISO(112) }, { A_HUF, HUF_SHUT(-8) }, { A_LVMEAS, 8 }, { A_HUF, SL1_STAT } } },
-    { "1x1 3.3K 16:9: SL1 B1 REC, za REC ISO 12800, 8 s, REC stop", { { A_MASH, MW(MODULE_KEY_LV, 1, 0, 1) }, { A_HUF, HUF_ISO(128) }, { A_WAIT, 8 }, { A_MASH, MW(MODULE_KEY_LV, 1, 0, 0) } } },
-    { "1x1 3.3K 16:9: SL1 B1 kontrola + HUF slot + prehrani + stav", { { A_CHECK, 0 }, { A_HUF, HUF_SLOT(4) }, { A_PLAYNEW, 0 }, { A_HUF, SL1_STAT } } },
-    { "SL1: cas usera + ISO 1600", { { A_HUF, HUF_SHUT(0) }, { A_HUF, HUF_ISO(104) } } },
-    { "SL1 1x3 5.7K 2.46 14 b Preview Full (RAM) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
-    { "SL1 2.46: stav + ISO 6400 (prah) + LV 8 s + stav", { { A_HUF, SL1_STAT }, { A_HUF, HUF_ISO(120) }, { A_LVMEAS, 8 }, { A_HUF, SL1_STAT } } },
-    { "SL1 2.46: ISO 1600 (prah zpet) + LV 8 s + stav", { { A_HUF, HUF_ISO(104) }, { A_LVMEAS, 8 }, { A_HUF, SL1_STAT } } },
-    { "SL1: cas a ISO usera zpet", { { A_HUF, HUF_SHUT(0) }, { A_HUF, HUF_ISO(0) } } }, T2_BACK };
+static const tstep_t t2p_sl[] = { T2_BACK };   /* PARK14 (23.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli navratu casti 46; adaptivni sloty rozhodnuty RC1); puvodni kroky: git show rc2l:modules/lvtest/lvtest.c */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
