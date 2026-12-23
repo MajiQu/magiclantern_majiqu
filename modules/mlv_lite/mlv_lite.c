@@ -454,6 +454,7 @@ struct frame_slot
                            max_frame_size for uncompressed data, lower for compressed */
     int payload_size;   /* size effectively used by image data */
     int frame_number;   /* from 0 to n */
+    void* group_end;    /* end of the contiguous memory shared by this slot and its neighbours (same value = same group) */
     int is_meta;        /* when used by some other module and does not contain VIDF, disables consistency checks used for video frame slots */
     enum {
         SLOT_FREE,          /* available for image capture */
@@ -1828,6 +1829,12 @@ static void * alloc_fullsize_buffer(struct memSuite * mem_suite, int fullres_buf
 }
 
 static REQUIRES(settings_sem)
+void set_group_end(int first, void * end)
+{
+    for (int i = first; i < total_slot_count; i++) slots[i].group_end = end;
+}
+
+static REQUIRES(settings_sem)
 void add_reserved_slots(void * ptr, int n)
 {
     /* each group has some additional (empty) slots,
@@ -1872,6 +1879,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
 
             /* fit as many frames as we can */
             int group_size = 0;
+            int group_first = total_slot_count;
             while (size >= max_frame_size && total_slot_count < COUNT(slots))
             {
                 slots[total_slot_count].ptr = (void*) ptr;
@@ -1900,6 +1908,8 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 {
                     /* insert a small gap to split the group here */
                     add_reserved_slots((void*)ptr, group_size / max_frame_size);
+                    set_group_end(group_first, (void*)ptr);
+                    group_first = total_slot_count;
                     ptr += 64;
                     size -= 64;
                     group_size = 0;
@@ -1916,6 +1926,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 slots[r0].size = tail;
                 for (int k = r0 + 1; k < total_slot_count; k++) slots[k].ptr = (void*)(ptr + tail);
             }
+            set_group_end(group_first, (void*)(ptr + tail));
             mlvl_bst[5] += (uint32_t)tail >> 10;
             if (size > tail) mlvl_bst[6] += (uint32_t)(size - tail) >> 10;   /* unused: tail without BUF1, chunk smaller than a slot */
 
@@ -3212,7 +3223,7 @@ void free_slot(int slot_index)
     /* find first slot from this chunk */
     while ((i-1 >= 0) &&
            (slots[i-1].status == SLOT_FREE || slots[i-1].status == SLOT_RESERVED) &&
-           (slots[i].ptr == slots[i-1].ptr + slots[i-1].size))
+           (slots[i].group_end == slots[i-1].group_end))
     {
         i--;
     }
@@ -3222,15 +3233,18 @@ void free_slot(int slot_index)
     i = slot_index;
     while ((i+1 < total_slot_count) &&
            (slots[i+1].status == SLOT_FREE || slots[i+1].status == SLOT_RESERVED) &&
-           (slots[i+1].ptr == slots[i].ptr + slots[i].size))
+           (slots[i+1].group_end == slots[i].group_end))
     {
         i++;
     }
     int end = i;
 
     //printf("Reallocating slots %d...%d.\n", start, end);
-    void * start_ptr = slots[start].ptr;
-    void * end_ptr = slots[end].ptr + slots[end].size;
+    /* Take everything between the neighbours in use, not only the sum of the slot sizes: a frame that shrinks when the next slot is in use
+     * or does not exist (last slot of the group) leaves a hole after it. Without this the hole was lost for the rest of the clip; with small
+     * frames (8 bit) the memory ran out and REC stopped although the cards were idle. */
+    void * start_ptr = (start > 0 && slots[start-1].group_end == slots[start].group_end) ? slots[start-1].ptr + slots[start-1].size : slots[start].ptr;
+    void * end_ptr = (end + 1 < total_slot_count && slots[end+1].group_end == slots[end].group_end) ? slots[end+1].ptr : slots[end].group_end;
     void * ptr = start_ptr;
     for (i = start; i <= end; i++)
     {
