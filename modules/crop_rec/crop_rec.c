@@ -1808,11 +1808,6 @@ static void pv_write(void)   /* called from tasks and from the STOP interrupt =>
     sei(irq);
 }
 void crop_pv_set(uint32_t g) { if (g || pv_tap) { pv_tap = g; pv_write(); } }   /* lvfix: gain of the frame about to be developed, Q10; 0 = native */
-void crop_pv_black(const signed char *d)   /* lvtest calibration (GC3): black level the preview subtracts before the channel gains (Canon 0x800 per channel), d = change of 42734 hi, lo, 42738 hi, lo; 0 = Canon */
-{
-    for (int k = 0; k < 2; k++)
-        EngDrvOutLV(0xC0F42734u + 4u * k, 0x08000800u + (d ? (uint32_t)((int)d[2 * k] * 65536 + d[2 * k + 1]) : 0u));
-}
 static void pv_bits(int push)   /* Q10 factor per push (12 / 10 / 9 / 8 bit) from the measured Y against 14 bit; the loss grows in dark scenes => middle of the range. 8 bit has no push left */
 {
     static const uint16_t k[8] = { 0, 0, 1208, 0, 1300, 1393, 0, 0 };
@@ -2818,7 +2813,23 @@ static volatile int pblk_on = 0;
  * 8 bit [M RC2Q, same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
+volatile uint32_t crop_pblk_bk[2] = { 0 };   /* last C0F42734 / 38 written during REC (lvtest readback) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
+/* 8 bit preview during REC: black level C0F42734 (blue << 16 | red) / 38 (green << 16 | green) subtracted right before the channel gains, Canon 0x800 each;
+ * it acts in every preview path (the lift registers above only in 1x1 Centre), one unit = Y +1..+9, U / V 1..12 in the preview; the recorded raw is not touched.
+ * [M RC2T, still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
+ *   1x1 Full / Full half / Half (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
+ *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
+ *   1x3 Full LL                                       7.5 -> 3.8
+ *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
+ * 3x3 needs nothing [M RC2P]. How to compute a new preview: tools/grey_cal_fit.py. */
+static const uint32_t pblk8[5][2] = {
+    { 0x08000800, 0x08000800 },   /* Canon: 3x3, no Crop mood, Canon preview of 5.8K on HDMI */
+    { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full / Full half / Half */
+    { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
+    { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
+    { 0x08010800, 0x08000801 } }; /* 1x3 Full LL (live) */
+static int pblk8_path(void);   /* the running preview path = row of pblk8 (needs the Crop mood state below) */
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* nothing after the power switch */
@@ -2833,6 +2844,8 @@ static void FAST crop_pblk(void)
     const uint32_t vr = (uint32_t)(0x7800 + (act ? PBLK_G * rsc / 100 : 0));   /* red never gets the Centre step (8 bit: 6 with and without it) */
     const uint32_t v2 = v + (act && crop_pblk_x5c && bitdepth == 1 ? 1u : 0u);   /* Centre at 8 bit: 7AEC and 7B04 one more step */
     lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v2); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v2);   /* lazy writes: only when the shadow value differs */
+    const uint32_t *bk = pblk8[act && bitdepth == 1 ? pblk8_path() : 0];
+    lz_out(0xC0F42734, bk[0]); lz_out(0xC0F42738, bk[1]); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
@@ -4854,6 +4867,12 @@ static int crop_mood_pending(void) { return cm_change_pending(); }   /* lvtest S
 /* 1x3 Full from RAM on the LCD, unchanged after closing the ML menu => no zoom bounce: the RAM preview is back after ~1.0 s instead of
  * 1.7-3.1 s, clean (measured 4/4). Not Full LL: closing the menu itself upsets the live preview for ~1 s even without the bounce
  * (it showed for 0.3-0.7 s and then went black) - there the bounce stays, under the menu cover. HDMI keeps the bounce (not measured). */
+static int pblk8_path(void)
+{
+    if (CM_11) return crop_x5_w ? 1 : 2;   /* applied set; 0 = Centre, also when the output does not accept the set */
+    if (cm_ogc() && !cm_play_ovr) return crop_mood_og(1) ? 3 : 0;
+    return crop_preset_index == 1 ? (crop_ram13_lv && !(&lvfix_ext && lvfix_ext) ? 3 : 4) : 0;   /* 1x3; same condition as RAM13 in lvfix */
+}
 static int cm_nb13(void) { return cm_mode == 1 && crop_ram13_lv && hdmi_code < 5; }
 int crop_menu_close_relv(void);   /* (after lv_dirty) */
 static void crop_mood_prevset(int fr)   /* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Half / Centre (cm_fr 3 / 2 / 4); the set applies from the next LV restart (cm_x5_pend) */
