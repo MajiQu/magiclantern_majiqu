@@ -1318,20 +1318,22 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
  * LV 8 s after the mode switch (6 s left only 2 s evaluated = false "no LV" [M FX1084]). Measures only; the PC applies the limits (x5c_eval).
  * X0C (19.12.2026, FX1108): + X0 Centre (UHD 2.50 / 4K 2.71 / 3K 1.60, lift +1 since FX1107, measured 0 / +1 / +2 / +3 on the grey gradient)
  * and 3.3K 16:9 Full, each 14 bit ref, 8 bit twice, 14 bit ref; BARVA2 = colour by brightness third (shadows / mid / highlights). 24 REC, ~8 min. */
-/* GC4 (23.12.2026, RC2R): grey picture, fine calibration of the black level C0F42734 / 38 at 8 bit. [M RC2Q, git show rc2q]: it acts in every preview path
- * (1x1 Full / Half too, where the lift registers do nothing), but 16 units are far too much => steps of 1 (gc_tbk). Centre 10 / 9 bit fixed. */
+/* GC5 (23.12.2026, RC2T): grey picture, 8 bit: direct measurement of the candidates for the black level C0F42734 / 38 (blue, red, green, green)
+ * computed from the RC2S single-channel rows by tools/grey_cal_fit.py; previews without a measurement so far added. */
 #define GCR { "grey: 8 b REC", { { A_BITS, 1 }, { A_REC, 3 } } }
 #define GCB { "calib B: 8 b", { { A_BITS, 1 }, { A_REC, 21 } } }
 #define GCP(NM, ...) { NM " LV", { __VA_ARGS__, { A_LVMEAS, 7 } } }, GCR, GCB
 static const tstep_t t2p_cc[] = {
     { "CC: 14 b + ISO 8000", { { A_HUF, HUF_ISO(123) }, { A_BITS, 0 } } },
     GCP("1x1 3.3K 16:9: Centre", { A_MODE, 1 }, { A_PREV, 4 }, { A_MODE, W11(0) }),
-    GCP("1x1 3.5K 2.39: Centre", { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(3) }),
     GCP("1x1 3.3K 16:9: Full", { A_MODE, 1 }, { A_PREV, 3 }, { A_MODE, W11(0) }),
     GCP("1x1 3.3K 16:9: Half", { A_MODE, 1 }, { A_PREV, 2 }, { A_MODE, W11(0) }),
-    GCP("1x1 UHD 2.50: Full", { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) }),
+    GCP("1x1 UHD 2.50: Full half", { A_MODE, 1 }, { A_PREV, 0x105 }, { A_MODE, W11(16) }),
+    GCP("1x1 4K 2.71: Full", { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }),
+    GCP("1x1 2K 16:9: Full", { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 0) }, { A_MODE, W_CFG }),
     GCP("1x1 5.8K 3:2: Full", { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG }),
     GCP("1x3 5.7K 2.46: Full", { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }),
+    GCP("1x3 2.20: Full", { A_CMS, CMS(1, 3) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }),
     GCP("1x3 5.7K 2.46: Full LL", { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG }),
     { "CC: Crop mood back", { { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
@@ -1423,7 +1425,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC4: 8 b jemna kalibrace cerne nahledu; nehybny sedy gradient, ~10 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC5: 8 b kandidati cerne nahledu; nehybny sedy gradient, ~12 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -2610,8 +2612,8 @@ static void gc_note(const int *q)   /* q = BARVA2: Y before, Y during, dU, dV pe
     gc_c[c]++; t0_log("   BARVA4 za REC: %s\n", c == 1 ? "ZELENA" : c == 2 ? "CERVENA" : c == 3 ? "MODRA / ZLUTA" : "OK");
 }
 /* Calibration: from 1.5 s of REC every 1.6 s one row, the first 0.9 s not measured (5.8K at 5-7 fps needs it); first and last rows = production */
-static const signed char gc_tbk[12][4] = { { 0, 0, 0, 0 }, { -1, -1, -1, -1 }, { -2, -2, -2, -2 }, { -3, -3, -3, -3 }, { -4, -4, -4, -4 }, { 1, 1, 1, 1 }, { 2, 2, 2, 2 },
-    { -2, 0, 0, 0 }, { 0, -2, 0, 0 }, { 0, 0, -2, 0 }, { 0, 0, 0, -2 }, { 0, 0, 0, 0 } };   /* 42734 hi, lo, 42738 hi, lo */
+static const signed char gc_tbk[12][4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 1 }, { 0, 0, 1, 0 }, { 0, 0, 1, 1 }, { -1, -1, -2, -1 }, { -1, -1, -1, -2 }, { -1, -1, -2, -2 },
+    { -1, -1, -1, -1 }, { -1, -2, -2, -2 }, { 1, 0, 0, 1 }, { 0, 0, -1, 0 }, { 0, 0, 0, 0 } };   /* 42734 hi (blue), lo (red), 42738 hi, lo (greens) */
 static int gc_v = -1, gc_m = 0;
 static int gc_cal(void) { return sc == 2 && t2_run == T2P_CC && SC[sc].st[step_i].name[0] == 'c'; }
 static void gc_tick(uint32_t t)   /* t = ms since REC start */
