@@ -2811,6 +2811,7 @@ static volatile int pblk_on = 0;
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
+volatile int crop_pblk_d[4] = { 0, 0, 0, 0 };   /* lvtest calibration (GC2): extra lift of 7AE0 / 7AEC / 7AF8 / 7B04 during REC; 0 = production */
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* nothing after the power switch */
@@ -2823,7 +2824,8 @@ static void FAST crop_pblk(void)
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + s * rsc / 100);
-    lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v);   /* lazy writes: only when the shadow value differs */
+    const int d = act ? 1 : 0;
+    lz_out(0xC0F37AE0, vr + d * crop_pblk_d[0]); lz_out(0xC0F37AEC, v + d * crop_pblk_d[1]); lz_out(0xC0F37AF8, v + d * crop_pblk_d[2]); lz_out(0xC0F37B04, v + d * crop_pblk_d[3]);   /* lazy writes: only when the shadow value differs */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
