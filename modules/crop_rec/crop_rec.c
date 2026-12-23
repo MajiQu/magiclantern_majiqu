@@ -2814,11 +2814,11 @@ static volatile int pblk_on = 0;
  * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [M T2 All step 193, FX1061 / FX1075 / FX1106]; X0 on the grey gradient
  * [M FX1107, 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1).
  * 9 / 10 bit [M RC2P, still grey picture, 3.3K, U / V against LV before REC, dark / middle / bright third]: without the step 10 bit -3/-2 -3/-2 -2/-1,
- * 9 bit -6/-5 -5/-5 -4/-1; with it (G, B +1, R unchanged) 10 bit -1/0 -1/0 -1/0, 9 bit 0/-1 0/-1 -1/+1. UHD and 3.5K Centre had the same shift. */
+ * 9 bit -6/-5 -5/-5 -4/-1; with it (G, B +1, R unchanged) 10 bit -1/0 -1/0 -1/0, 9 bit 0/-1 0/-1 -1/+1. UHD and 3.5K Centre had the same shift.
+ * 8 bit [M RC2Q, same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
-volatile int crop_pblk_d[4] = { 0, 0, 0, 0 };   /* lvtest calibration (GC2): extra lift of 7AE0 / 7AEC / 7AF8 / 7B04 during REC; 0 = production */
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* nothing after the power switch */
@@ -2831,8 +2831,8 @@ static void FAST crop_pblk(void)
      * 10/12 bit 100 %. Shadow brightness is not fixed by this (quantization). */
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + (act ? PBLK_G * rsc / 100 : 0));   /* red never gets the Centre step (8 bit: 6 with and without it) */
-    const int d = act ? 1 : 0;
-    lz_out(0xC0F37AE0, vr + d * crop_pblk_d[0]); lz_out(0xC0F37AEC, v + d * crop_pblk_d[1]); lz_out(0xC0F37AF8, v + d * crop_pblk_d[2]); lz_out(0xC0F37B04, v + d * crop_pblk_d[3]);   /* lazy writes: only when the shadow value differs */
+    const uint32_t v2 = v + (act && crop_pblk_x5c && bitdepth == 1 ? 1u : 0u);   /* Centre at 8 bit: 7AEC and 7B04 one more step */
+    lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v2); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v2);   /* lazy writes: only when the shadow value differs */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
