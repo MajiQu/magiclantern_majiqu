@@ -2813,7 +2813,6 @@ static volatile int pblk_on = 0;
  * 8 bit [M RC2Q, same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
-volatile uint32_t crop_pblk_t[2] = { 0 };   /* lvtest calibration: C0F42734 / 38 used instead of pblk8 during REC; 0 = production */
 volatile uint32_t crop_pblk_bk[2] = { 0 };   /* last C0F42734 / 38 written during REC (lvtest readback) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 /* 8 bit preview during REC: black level C0F42734 (blue << 16 | red) / 38 (green << 16 | green) subtracted right before the channel gains, Canon 0x800 each;
@@ -2821,7 +2820,7 @@ volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black valu
  * [M RC2T, still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
  *   1x1 Full / Full half / Half (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
  *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
- *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)      10.4 -> 1 computed from the RC2V rows in 16:9 on HDMI (RC2T value +1 0 0 +1: 8, middle third 17 % darker)
+ *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [M RC2W], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 %
  *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
  * 3x3 needs nothing [M RC2P]. How to compute a new preview: tools/grey_cal_fit.py. */
 static const uint32_t pblk8[5][2] = {
@@ -2829,7 +2828,7 @@ static const uint32_t pblk8[5][2] = {
     { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full / Full half / Half */
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
-    { 0x080107FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
+    { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
 static int pblk8_path(void);   /* the running preview path = row of pblk8 (needs the Crop mood state below) */
 static void FAST crop_pblk(void)
 {
@@ -2846,7 +2845,6 @@ static void FAST crop_pblk(void)
     const uint32_t v2 = v + (act && crop_pblk_x5c && bitdepth == 1 ? 1u : 0u);   /* Centre at 8 bit: 7AEC and 7B04 one more step */
     lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v2); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v2);   /* lazy writes: only when the shadow value differs */
     const uint32_t *bk = pblk8[act && bitdepth == 1 ? pblk8_path() : 0];
-    if (act && crop_pblk_t[0]) bk = (const uint32_t *)crop_pblk_t;
     lz_out(0xC0F42734, bk[0]); lz_out(0xC0F42738, bk[1]); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
