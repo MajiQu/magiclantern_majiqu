@@ -2730,7 +2730,6 @@ static unsigned int pl_push_setparam(unsigned int ctx)
     if (w) { if ((uint32_t)shamem_read(0xC0F42744u) != w) pl_push_spfix++; EngDrvOutLV(0xC0F42744u, w); pl_push_spn++; }
     return 0;
 }
-#define PL_GUIMODE (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE */
 /* Power switch: Canon stops LV (lv=0 at 25988 ms) BEFORE ML calls module deinit (at 26103 ms, already with sensor cleaning)
  * => deinit is too late, LV would stop with our routing active and the cleaning cycle loops. The power switch reaches ML as
  * GUI event 95/91/89 (START_AS_CHECK, OPEN_SLOT_COVER, LOCK_OFF), which ML does not pass to modules (powersave branch)

@@ -3878,7 +3878,6 @@ static volatile int cm_play_h7 = CM_FR_H0 + 2;   /* cm_frt row of override 5 (CM
  * compression 1 s, ASSERT). The player itself (without the bit) is unchanged. */
 static volatile int cm_play_cfg = 0;
 static volatile int cm_play_fr = -1;   /* lvtest A_FR: Frame rate row 23.976 / 25 / 39 for the 3x3 override with 0x1000 (id in cm_frt; -1 = 23.976); RAM only */
-#define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 /* cm_play_ovr 4 = 1x1 preset of the clip (cm_play_p11) with Preview Full, so the player handles clips of all modes (RAM only;
  * the config cm_mode/cm_p11/cm_fr/cm_35p and the mlv_lite Resolution stay unchanged => power-off during playback = original mode
  * after start). CM_11 = effectively Crop mood 1x1. */

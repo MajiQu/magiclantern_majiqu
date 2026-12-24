@@ -14,7 +14,7 @@
 #include <config.h>
 #include <vram.h>
 #include "boot_screen.h"   /* core boot screen (take-over, release name, palette) */
-#include "lvfix_api.h"   /* interface for lvplay (player); task / ld_dots helpers */
+#include "lvfix_api.h"   /* interface for lvplay (player); task helpers */
 #include "lvfix_mode.h"  /* preview mode descriptor */
 extern int __attribute__((weak)) crop_p25, __attribute__((weak)) crop_p25_req;
 #define LM (lm_c)

@@ -31,7 +31,7 @@
 #include <config.h>
 #include <vram.h>
 #include "boot_screen.h"   /* core boot screen (take-over, release name, palette) */
-#include "lvfix_api.h"   /* interface for lvplay (player); task / ld_dots helpers */
+#include "lvfix_api.h"   /* interface for lvplay (player); task helpers */
 #include "lvfix_mode.h"  /* preview mode descriptor */
 /* Two 1x3 modes: 24p (lm_1x3_24) and exactly 25.000 fps (lm_1x3_25, 2296 readout lines). The active one follows crop_rec crop_p25
  * (the setting applied at LV start / zoom; crop_rec writes 6804 / HEAD3 / timers from the same value => descriptor and live readout
@@ -5252,11 +5252,6 @@ static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 #define DUMP_H 480
 
 
-/* byte at any address (MEM is 32-bit, little-endian) */
-static inline uint32_t capd_byte(uint32_t a)
-{
-    return ((uint32_t)MEM(a & ~3u) >> ((a & 3u) * 8u)) & 0xFFu;
-}
 
 
 
@@ -8269,7 +8264,6 @@ int lvfix_bs_over(void) { return !bs_active; }   /* export (ui.mo weak, read onl
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
 static int bs_fb_off = 0;
 void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(uint32_t now);
-/* ld_dots / LD_X ("Loading" dots) = lvfix_api.h (shared with lvplay) */
 /* FLICKER DIAGNOSTICS - hooks (time stamps only) on ML bmp_off/bmp_on/clrscr/redraw/canon_gui_enable/disable_front_buffer
  * during the boot screen + our events (reinit, redraw by the watchdog, bmp_on by the watchdog, lv change). Written to BOOTFIX.TXT at the end. */
 #define BE_N 96

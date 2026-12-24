@@ -354,13 +354,6 @@ static int qm_wb_k(void)   /* temperature from which kelvin_toggle (shoot.c) ste
     }
     return (int)lens_info.kelvin;
 }
-static int qm_wb_step(int k, int s)   /* = kelvin_toggle((void*)-1, s) without writing */
-{
-    int step = KELVIN_STEP;
-    if (k + s * step > 7000) step *= 5;
-    k = (k / step) * step;
-    return COERCE(k + s * step, KELVIN_MIN, KELVIN_MAX);
-}
 static int qm_third(int c) { const int r = c & 7; return r == 0 || r == 3 || r == 5; }   /* Canon code on a 1/3 EV step (shutter, ISO, aperture) */
 static int qm_sh_ok(int c) { return c >= SHUTTER_1_25 && c <= SHUTTER_MAX && qm_third(c); }
 static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }   /* ISO 100 ... 12800 in 1/3 EV steps like Canon (125, 250, 500, 1000, 2000, 4000 ...) */

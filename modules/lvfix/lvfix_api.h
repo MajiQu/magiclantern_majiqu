@@ -86,9 +86,6 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite per sel 0..0x10 (sel 
                           * 43 CC+0x14 | CC+0x1C << 8 | lvface state << 16, 44 field 38, 45 time (ms); at the -> 1 edge: 46 field 38, 47 ColorCalc state | CC+0x14 << 8 | CC+0x1C << 16 */
        HZ_N = 149 };     /* the HZ_EV event ring buffer (2 x 64 words) lives in lvtest */
 #define HZ_NL HZ_K1F     /* length of lvfix_hz in lvfix (hook counters AW/GR/BLK/FILL) */
-#define HZ_K4N 48
-#define HZ_K2GN 24
-#define HZ_K3N 28
 enum { HZE_DS = 1,       /* event codes for hooks.ev2 (HZ1): lv_dispsize edge (arg = new value; rl_task sample 10x/s) */
        HZE_LV,           /* "LV running" edge = lv && !LV_PAUSED (arg 0/1; rl_task sample) */
        HZE_KILL,         /* a1 ended by KILL (arg = a1a_why) */
@@ -272,16 +269,6 @@ static inline void tasks_count(int *all, int *ml)
     }
 }
 
-/* growing "Loading" dots: "Loading" -> "Loading." -> ".." -> "..."; x = left edge (centered on the width with "..."),
- * a black rectangle under the text first (dots are not as wide as spaces) */
-static inline void ld_dots(int f, int x, int y, const char *w, uint32_t now)
-{
-    static const char *const d[4] = { "", ".", "..", "..." }; char t[32]; snprintf(t, sizeof(t), "%s%s", w, d[(now / 350u) & 3u]);
-    char full[32]; snprintf(full, sizeof(full), "%s...", w);
-    bmp_fill(COLOR_BLACK, x, y, bmp_string_width(f, full) + 4, fontspec_height(f));
-    bmp_printf(f, x, y, "%s", t);
-}
-#define LD_X(f, w) (360 - (bmp_string_width((f), w "...")) / 2)
 #include "ld_spin.h"   /* loading icon (shared with crop_rec) */
 
 /* HD7 (02.12.2026): HDMI 1080 in Canon 720p 3x3 HFR - export lvfix_hd7[HD7_N] (lvfix.c block HD7, lvtest part 24 on HDMI). Cumulative counters unless noted. */

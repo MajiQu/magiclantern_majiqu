@@ -28,13 +28,6 @@ static inline int ljh_ssss(int d)
     return d ? 32 - __builtin_clz((unsigned)d) : 0;
 }
 
-/* residual histogram of one run of consecutive samples of a row: predictor 1 per component = the sample two positions to the left
- * (the first two samples have no left neighbour of their component and are skipped) */
-static inline void ljh_hist_run(const uint16_t *p, int n, uint32_t *h)
-{
-    for (int x = 2; x < n; x++) h[ljh_ssss((int)p[x] - (int)p[x - 2])]++;
-}
-
 /* expected size in bits: Huffman code + SSSS extra bits per sample */
 static inline uint64_t ljh_cost(const uint32_t *h, const uint8_t *L)
 {
