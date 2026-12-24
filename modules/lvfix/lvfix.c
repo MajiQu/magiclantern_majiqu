@@ -1852,8 +1852,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_p1s = 0, a1_
  * Canon buffer and the start check fails (a1e_begin -2, raw gate 0). WAIT therefore does not count quiet until
  * this member of the g_raw gate is valid (bit 0x10000 in the WAIT block). Quiet is counted from LV x5 IN PARALLEL with the RAW
  * preparation; RAW only gates the start (after settle wait for a1a_rawok, quiet is not reset) => start = max(settle, RAW). */
-/* 1 = a PLAY press taken by lvplay (lvplay_takes_play: player start / cancel, under the Loading cover) does not stop a1:
- * Canon does not end LV for it and the player attaches to the running a1. 0 = stop a1 on every PLAY. */
+/* A PLAY press taken by lvplay (lvplay_takes_play: player start / cancel, under the Loading cover): Canon does not end LV for it and the player
+ * attaches to the running a1 (a1k_pn counts them). a1k_play is a constant read by the kit log line. */
 static const uint32_t a1k_play = 1;
 static volatile uint32_t a1a_sset = 1000;   /* settle time used for the last start (log line A1 ON) */
 static volatile uint32_t a1k_pn = 0;   /* PLAY taken over by lvplay without stopping a1 */
@@ -10708,10 +10708,8 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
         if (no) { a1a_nrec++; r0_nno++; prod_note(3000, no); return 0; }
         r0_nok++; hm_key(key); return 1;   /* mlv_lite starts the clip; a1 goes down in PREPARING (r0_rec_cbr) */
     }
-    /* Magnifier: the STOP hook finishes the frame (flags only, no blocking in the key hook). PLAY / MENU do not stop the preview from RAM here: Canon's
-     * squeezed image showed until the player cover / Canon menu came. PLAY: lvplay stops it under its cover (lvfix_og_run), on an empty card not
-     * at all; when Canon ends LV (MENU, Canon playback) the LV-end hook stops it (dg_hook, as for the lever to photo mode). */
-    if (og2_on && key == MODULE_KEY_PRESS_ZOOMIN) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }
+    /* MENU / PLAY / magnifier do not stop our preview (from RAM, 1x1) here: Canon's raw image showed until the cover, the Canon menu or the zoom came.
+     * It ends together with Canon's LV: LV-end hook (dg_hook) or the tick after the zoom switch; the player stops it under its cover (lvfix_og_run). */
     if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) zm2_enter();   /* entering the user magnifier: flags only */
     if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* "3.3K full": flags only (no blocking in the key hook); waiting and cleanup are done by the state machine in rl_task */
         if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* whole frame => native 5x (crop_rec); the Canon key does NOT pass */
@@ -10719,10 +10717,6 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
             return 0;
         }
         if (key == MODULE_KEY_PLAY && a1k_play && &lvplay_takes_play && lvplay_takes_play()) a1k_pn++;   /* lvplay swallows PLAY => LV keeps running, the player attaches to the running a1 */
-        else if (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN) {
-            a1a_tk = (uint32_t)get_ms_clock() | 1u; a1a_kreq = 1;
-            if (a1e_on) a1e_stop_req();   /* the x5 STOP hook finishes the frame (e2_finish) before Canon stops LV / switches zoom */
-        }
     }
     hm_key(key);
     return 1;
