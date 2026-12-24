@@ -4906,6 +4906,10 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     /* no "shared" label (bitdepth_cfg is shared with crop_rec / mlv_lite - a note, not UI) */
     MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (Data format lossless)."
                                : "Applied while recording (sensor readout bit depth).");   /* the old Movie > Bitdepth item is removed */
+    if (bitdepth_cfg == 1) {   /* 8 bit: too few levels in the shadows unless the sensor noise hides the steps (noise >= 0.5 level: 1x1 ISO 6400, 3x3 ISO 12800) */
+        MENU_SET_HELP("Smallest files, lowest quality: banding and colour steps in shadows.");
+        MENU_SET_WARNING(MENU_WARN_INFO, "Only for ISO %s. Below that use 10 bit or more.", cm_mode == 1 ? "6400 and up" : "12800");
+    }
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; 0 without the module) - declared at the top.

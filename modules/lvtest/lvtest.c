@@ -3675,10 +3675,11 @@ static void hfr_tab_log(void)   /* T2F HFR: souhrn casti 3x3 720p HFR (i pri pre
  * delka; alokator 0 malloc, 1 AllocateMemory, 2 shoot, 3 SRM) — kdo drzi AllocateMemory mezi castmi ([M] FX1088 den 2: 2125 kB po startu → 1164 kB pred B5;
  * v kodu modulu trvala alokace takove velikosti neni). Adresy z magiclantern.elf jadra FX944_V10 (= autoexec karty); jine jadro (jina adresa __mem_malloc) ⇒ vynechano. Jen cteni RAM. */
 extern void *__mem_malloc(size_t size, unsigned int flags, const char *file, unsigned int line);
+extern int (*menu_open_locked)(void) __attribute__((weak));   /* promenna .bss jadra: hlida i posun dat (RC3B posunul tabulku o 0x100, text ne => falesne „vadnych 6“) */
 static void mc_dump(const char *tag)
 {
-    if ((uint32_t)&__mem_malloc != 0x6D734u) { t0_log("   MC1 %s: jine jadro (__mem_malloc %x) - vynechano\n", tag, (unsigned)(uint32_t)&__mem_malloc); return; }
-    const volatile uint32_t *e = (const volatile uint32_t *)0xE6CECu;
+    if ((uint32_t)&__mem_malloc != 0x6D734u || (uint32_t)&menu_open_locked != 0xE8008u) { t0_log("   MC1 %s: jine jadro (__mem_malloc %x) - vynechano\n", tag, (unsigned)(uint32_t)&__mem_malloc); return; }
+    const volatile uint32_t *e = (const volatile uint32_t *)0xE6DECu;
     uint32_t gf[24], gl[24], gn[24], gb[24], tn[4] = { 0 }, tb[4] = { 0 }; int ng = 0, live = 0, bad = 0;
     for (int i = 0; i < 256; i++) {
         const uint32_t p = e[4 * i], f = e[4 * i + 1], ln = e[4 * i + 2] >> 16;
