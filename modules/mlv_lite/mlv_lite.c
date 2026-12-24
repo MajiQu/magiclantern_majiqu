@@ -5455,7 +5455,7 @@ static struct menu_entry raw_video_menu[] =
                           "Signal divided by 8 before compression (11-bit), fixed.\n"
                           "Signal divided by 16 before compression (10-bit), fixed.\n"
                           "Signal divided by 32 before compression (9-bit), fixed.\n"
-                          "8-bit: smallest files, banding in shadows below ISO 6400 (3x3: 12800).\n"},
+                          "8-bit: smallest files, lowest quality, banding in shadows.\n"},
                 {
                     .name = "Smaller files",
                     .priv = &mlvl_huff,
