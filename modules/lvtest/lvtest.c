@@ -680,7 +680,7 @@ static const tstep_t t2p_rrn[] = { T2_BACK };   /* PARK13 (22.12.2026): tabulka 
     { "3x3 " NM ": REC 10 s + kontrola + LV po REC 8 s", { { A_REC, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "3x3 " NM ": prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_hfr[] = { T2_HFR("23.976", 0), T2_HFR("25", 2), T2_HFR("39", 1), T2_BACK };
-static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_BACK };
+static const tstep_t t2p_sw[] = { T2_BACK };   /* PARK16 (25.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli konci prehravace ve FOTO; prepinani 1x3 -> 3x3 je v All a Prechody); puvodni kroky: git show rc3i:modules/lvtest/lvtest.c */
 /* RC3 / ABAB rozptylu (31.10.): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
  * kroky 18/21/78–82). A = klid: LV 2× 28 s bez prehravace (ms_len strop 28 s) (TODO „stav po prehravaci“: ~40 s pomalejsi LV/START +0,3 ms), pak rezim + REC 3 s + kontrola;
  * B = prehrani noveho klipu + LV 8 s, pak rezim + REC 3 s + kontrola. Blok A ZACINA 60 s LV po B, aby dobehl stav po prehravaci. Poradi A B A B A B A B A B (5 dvojic). */
@@ -695,7 +695,7 @@ static const tstep_t t2p_var[] = { T2_BACK };   /* PARK13 (22.12.2026): tabulka 
  * Vysledek opravy DG1 je v BOOTFIX (radky PL37: „cizi nechano“, „Add s cizim“), T2SUM jen hlida, ze nic nespadne. */
 #define T2_DG(NM, P) { "1x1 " NM ": rezim + REC 3 s + kontrola + LV 8 s", { { A_MODE, W11(P) }, { A_REC, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }   /* T2v24: 8 s (6 s = jen 2 s hodnoceno [M FX559]) */
 #define T2_DG2 T2_DG("2.8K 16:9", 8), T2_DG("2.8K 2.35", 10)
-static const tstep_t t2p_dg[] = { T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_BACK };
+static const tstep_t t2p_dg[] = { T2_BACK };   /* PARK16 (25.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli konci prehravace ve FOTO; DMA straz ch6 uzavrena 08.11.); puvodni kroky: git show rc3i:modules/lvtest/lvtest.c */
 /* REC po prehravaci (T-PB6 09.11. → FX580 regrese bez paky): 1. REC hned po sezeni
  * prehravace musi byt PLNY (driv PRAZDNY = vsechny VIDF stejne = F_SAMESZ — orez C0F085B0 vraceny lvfixem po dekodu; od FX576 konec sezeni bez Pause/Resume).
  * Rodina: rezim + LV, REC (zdroj klipu) + kontrola, pak prehrani nejnovejsiho + HNED REC 5 s + kontrola ze souboru. Preview Full pro 1x1 nastavi krok 1x3
@@ -705,7 +705,7 @@ static const tstep_t t2p_dg[] = { T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2
     { NM ": REC 4 s + kontrola", { { A_REC, 4 }, { A_CHECK, 0 } } }, \
     { NM ": prehrani + hned REC 5 s + kontrola", { { A_PLAYNEW, 0 }, { A_REC, 5 }, { A_CHECK, 0 } } }
 #define T2_RAPSET T2_RAP("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RAP("3x3 1080p", 2, A_END, 0), T2_RAP("1x1 3.3K 16:9", W11(0), A_END, 0)   /* PA/PC = posledni akce kroku 1 (A_END = zadna) */
-static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
+static const tstep_t t2p_rap[] = { T2_BACK };   /* PARK16 (25.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli konci prehravace ve FOTO; FX580 uzavreno, REC po prehravani je v All); puvodni kroky: git show rc3i:modules/lvtest/lvtest.c */
 /* XT1 (12.11.2026): „Release extras“ = rucni kroky README FX605 A–G / FX607 2–8. A_RECFULL c = strop s: REC do samovolneho
  * zastaveni; samo s buffer_full = OK (fakt), samo BEZ buffer_full = CHYBA (F_REC ⇒ ochrana karty). Radky „REC+ pred / vysledek“: t od bootu, klip od zapnuti
  * (mlv_lite mlvl_bst[2]), volno CF / SD, karta logu, zapis CF / SD MiB/s (mlvl_wr), fronta BUF1 pri konci, rezim / bity / Preview / vystup.
@@ -1381,12 +1381,12 @@ static const tstep_t t2p_re[] = { T2_BACK };   /* PARK15 (23.12.2026): tabulka o
 static const tstep_t t2p_sl[] = { T2_BACK };   /* PARK14 (23.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli navratu casti 46; adaptivni sloty rozhodnuty RC1); puvodni kroky: git show rc2l:modules/lvtest/lvtest.c */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
-    { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
+    { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x - ODLOZENO (PARK16)", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
     { "rozptyl ABAB - ODLOZENO (PARK13)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC - ODLOZENO (PARK13)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 Frame rate (23.976 / 25 / 39)", t2p_hfr, (int)COUNT(t2p_hfr) },
     { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
     { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) },   /* T2v19c */
-    { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
-    { "REC po prehravaci (3 rodiny 2x)", t2p_rap, (int)COUNT(t2p_rap) },   /* T-PB6 → FX580 regrese */
+    { "1x1 REC stop x24 - ODLOZENO (PARK16)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
+    { "REC po prehravaci - ODLOZENO (PARK16)", t2p_rap, (int)COUNT(t2p_rap) },   /* T-PB6 → FX580 regrese */
     { "navic k vydani (README FX605 / FX607)", t2p_ext, (int)COUNT(t2p_ext) },   /* XT1 */
     { "Half ping-pong (sonda HZ1) - ODLOZENO (PARK1)", t2p_hz, (int)COUNT(t2p_hz) },   /* HZ1 */
     { "Half switch fast (HZ2) - ODLOZENO (PARK2)", t2p_hz2, (int)COUNT(t2p_hz2) },   /* HZ2 */
