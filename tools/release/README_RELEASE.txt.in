@@ -29,6 +29,7 @@ MODES (Movie -> Crop mood)
  For longer clips turn on Movie -> RAW video -> Card Spanning and Movie -> SD Overclock 160MHz (both OFF by default).
  - RAW recording starts from plain live view only: with the Q menu, a Canon menu or a Canon dialog open, REC shows
    "Close the menu to record RAW" and does not record (Canon would otherwise try to start H.264 without memory: Err 70).
+   The ML menu cannot be opened while a clip is being recorded or closed.
 
 CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
  CM1 5.7K 2.46, CM2 5.4K 2.39, CM3 4.1K 16:9 (1x3) - CM4 3.3K 16:9, CM5 4K 2.71, CM6 5.8K 3:2 5 fps (1x1)
@@ -59,11 +60,14 @@ KNOWN LIMITATIONS
  - HDMI: 1x3 runs the Full LL preview (Full from RAM is for the camera screen only). 1x3 crop presets are shown
    at most about 1770 px wide. Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
- - 8 / 9 bit: the preview can show a colour tint while recording.
+ - 8 bit: smallest files, lowest quality - banding and colour steps in shadows. Use 10 bit or more for quality.
+ - 8 / 9 / 10 bit: the colours of the preview can differ slightly from 14 bit; the recorded clip is not affected.
  - 14 bit at the highest ISO (12800) in bright, detailed scenes: lossless compression can make a frame larger
    than an uncompressed one; 14-bit modes have 15 % room above that (5.8K / 5.7K 1.53: 85 % of uncompressed),
    and if 3 frames still do not fit, recording stops with "Frames too large: lower Bit depth or ISO"
    (those 3 frames stay empty in the clip).
+ - Canon Auto power off does not turn the camera off while the gallery or the player is open.
+ - Gallery delete removes a clip with up to 10 continuation files (.M00-.M09); delete any further ones on a computer.
  - In-camera player: 5.8K clips at very high ISO (frames over about 23 MB) do not open; copy them to a computer.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
  - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes

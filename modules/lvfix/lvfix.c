@@ -11496,6 +11496,7 @@ static void rl_task(void *unused)
             /* NO og2_tick here: stopping the preview from RAM (5.8K / 5.7K 1.53) in photo mode writes HW (api_hw_fast_stop / ser_emergency,
              * routing restore) outside movie mode => Err 80 [M FX907 06.12., the only change on that path; FX906 without it: no Err]. Known
              * limitation: in photo mode the preview from RAM keeps drawing the last frame (photos are fine), it stops after the return to movie. */
+            if (cl && cl->photo) cl->photo();
             bootscr_step(t); lck_step(t); continue; }
         if (rl_photo) { rl_photo = 0; pg_open((uint32_t)get_ms_clock()); }   /* back in movie mode */
         lvfix_rl_ph[1] = (uint32_t)get_ms_clock() | 1u; lvfix_rl_ph[0] = 1u;

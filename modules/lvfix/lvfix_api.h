@@ -137,6 +137,7 @@ struct lvfix_client {
     void (*log_flush)(void);           /* write the summary to the card */
     void (*shutdown)(void);            /* end the player on power-off - called from the lvfix deinit */
     void (*power)(int ev);             /* GUI power switch event (95/91/89) during live LV - the hook is owned by lvfix, the player only stops the stream */
+    void (*photo)(void);               /* lvfix rl_task in photo mode, 10x/s instead of tick */
 };
 
 struct lvfix_api {

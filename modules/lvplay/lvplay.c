@@ -4175,10 +4175,13 @@ static void pl_apo_tick(void)
     if (ses && !pl_apo_held && auto_power_off_time) { powersave_prohibit(); pl_apo_held = 1; pl_wlog("APO zakaz (prehravac)"); }
     else if (!ses && pl_apo_held) { powersave_permit(); pl_apo_held = 0; pl_wlog("APO povoleno"); }
 }
+/* Lever moved to photo with the gallery / player open: pl_tick does not run there, so the request must be returned here (same task),
+ * otherwise the camera would never turn itself off in photo mode. Back in movie mode pl_apo_tick decides again. */
+static void pl_photo(void) { if (pl_apo_held && !pl_pwr_ev && !pl_shut) { powersave_permit(); pl_apo_held = 0; } }
 static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_tick_ph = 1; pl_apo_tick(); pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now);
                                     pl_tick_ph = 2; pl_draw(now); pl_push_tick(); pl_tick_ph = 3; if (pl_ttick) pl_ttick(now); pl_tick_ph = 0; pl_tick_t = (uint32_t)get_ms_clock() | 1u; if (pl_streaming) lvplay_rly[0]++; }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
 static struct lvfix_client pl_client = {   /* .log is set later in pl_mem_once */
-    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,
+    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power, .photo = pl_photo,
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
 };
 static unsigned int lvplay_init(void)

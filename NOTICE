@@ -74,7 +74,7 @@ Modified ML core (every code change below is guarded by CONFIG_5D3_123, except t
   src/lens.c             info bars edge to edge on HDMI
   src/lvinfo.c           info bars background and redraw with the Crop mood previews
   src/mem.c, mem.h       module code block at the same RAM address at every start (Modules > Pinned module memory)
-  src/menu.c             menu on the HDMI canvas, build id label
+  src/menu.c             menu on the HDMI canvas, build id label; the ML menu cannot be opened while recording
   src/menuhelp.c         build id label; development menus hidden in release
   src/menuindex.c        Help > About opens the version page
   src/module.c           core module list: lvfix, lvplay, ui always loaded; lua only when enabled; pinned module memory
@@ -83,6 +83,7 @@ Modified ML core (every code change below is guarded by CONFIG_5D3_123, except t
   src/raw.c              HDMI overlay geometry, preview rectangle for the Crop mood presets, counters for the lvfix log
   src/shoot.c            HDMI overlay fix; LiveView zoom tweaks locked while the half-shutter zoom of ui is on
   src/tskmon.c           task stack scan split into short steps (at most 128 words per task switch, interrupts stay off briefly)
+  src/tweaks.c           Canon's focus box is erased only after the boot screen ends
   src/vectorscope.c      button assignment hook (Q / M-Fn / LIGHT / Creative photo)
   src/vram.c, vram.h     HDMI full-width canvas, bars to the edge
   src/zebra.c            overlays limited to the recorded frame, fatal message handling
