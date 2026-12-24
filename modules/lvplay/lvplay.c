@@ -55,6 +55,7 @@ static struct lvfix_play_state *ps = &pl_ps_dummy;
 #define ser_show_last (ps->show_last)
 #define ser_show_new (ps->show_new)
 #define ser_shown_n  (ps->shown_n)
+#define PL_FOTO()    (ps->photo || !is_movie_mode())   /* session: the lever went to photo mode => only memory / keys / GUI are returned, LV and RAW after the return to movie */
 static int fire_on(void)    { return lf && lf->fire_on(); }    /* lvfix active (1x3 FIRE path) */
 static int fire_cfg(void)   { return lf && lf->fire_cfg(); }   /* "1x3 LV fix" switch */
 static int fire_tgt13(void) { return lf && lf->tgt13(); }
@@ -1046,7 +1047,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 
     xs_keep = 0;
     if (!xs_hold) pl_fb_enable(0);   /* with held patches enable would be bx lr; pl_gui(1) closes the gate */
     if (reveal_lv) {   /* end of the cover: first the BMP (our text gone), then the Canon palette */
-        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown() && &kryt_hold && kryt_hold()) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
+        if (cov_iso && lv && lv_dispsize == 5 && is_movie_mode() && !gui_menu_shown() && &kryt_hold && kryt_hold()) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
         else { if (cov_iso) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
     }
 }
@@ -1121,6 +1122,7 @@ static void pl_push_tick(void)   /* from pl_tick (lvfix rl_task 10x/s, not from 
 static void pl_push_end(void)   /* before stream_end: original value (once), then nothing (Canon sets its own value on the LV restart) */
 {
     pl_push_stop = 1;
+    if (PL_FOTO()) pl_push_w = 0;   /* LV has ended, no register writes in photo mode */
     if (pl_push_w && !pl_pwr_ev) { EngDrvOutLV(0xC0F42744u, pl_push_pre); pl_push_w = 0; pl_push_n++; }   /* nothing after the power switch */
 }
 static volatile int32_t pl_last_nb = -5;   /* VIDF frames in the .M00 of the last session */
@@ -1841,7 +1843,7 @@ static void fbg_tick(void)   /* from the session decoder; nothing after the powe
 }
 static void pl_gui(int on)
 {
-    if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
+    if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut && !PL_FOTO()) {
         const uint32_t h0 = (uint32_t)get_current_dialog_handler();   /* dialog handler before 86 (LV) */
         canon_gui_disable_front_buffer(0); SetGUIRequestMode(86);
         for (int i = 0; i < 20; i++) { msleep(10); cov_keep(); }   /* creating GUI 86 may load the Canon palette => isolate again at once */   /* 200 ms in 10 ms steps, watching the flip / gate while dialog 86 is created */
@@ -1861,7 +1863,7 @@ static void pl_gui(int on)
             if (w >= 90) gl86e_cap++;
         }
         gl86e_release();   /* during Loading (clip switch) it stays held - xs_stop releases it after the session ends */
-        if (!lf->fb_bounce()) pl_fb_enable(1);
+        if (!lf->fb_bounce() || PL_FOTO()) pl_fb_enable(1);
         if (!cov_want) bmp_on(); else if (!bmp_is_on()) cov_bmp_on();   /* bmp_on restores the Canon palette => under the cover only when the BMP is really off, and isolate at once */
         pl_gui_grab = 0;
     }
@@ -2441,7 +2443,7 @@ static void pl_session(void)
         }
     }
     uint8_t *hraw = 0, *csrc_raw = 0, *csrc_raw2 = 0;
-    uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin, wb_set = 0;
+    uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin, wb_set = 0, wb_late = 0;
     pr_stop = 0;   /* pr_stop stays 1 after a session => pl_read would read nothing and the next start would end at once */
     snprintf(pl_ph, sizeof(pl_ph), "memory...");
     static uint8_t *sbraw[PL_NSB];
@@ -2493,6 +2495,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         goto mem_again;
     }
     PL_TW("mem");   /* timing mark (summary and PLWAIT log) */
+    if (PL_FOTO()) goto out;
     sync_caches();
     pl_hbuf = (uint8_t *)((((uint32_t)hraw + 63u) & ~63u) | 0x40000000u);
     for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = sbraw[b] ? (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u) : 0; pl_bst[b] = 0; }   /* 5.8K session: only 2 sources (readers use < pl_nsb) */
@@ -2557,6 +2560,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         }
     }
     PL_TW("clip loaded");
+    if (PL_FOTO()) goto out;
     if (!x5) pl_ring_black();   /* sides outside a smaller clip are black, not old frames; black = 2047, not 0 (with 0 the develop stretches the edge pixel); every rectangle (pl_ring_black) */
     uint32_t W = pl_W, H = pl_H, tus;
     if (!pl_warm && !nowarm) {   /* first try live decode directly (the 7.7 s calibration only if live decode fails); no warm-up => no decode */
@@ -2628,7 +2632,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         if (!rd_ok) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
         for (int k = 0; k < 7; k++) lvplay_rly[k] = 0;   /* RLY1: per stream */
         pl_ph[0] = 0; PL_T("stream on"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* PB7/PZ7 counters per session */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* black overlay until the stream runs */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
-        if (rd_ok && (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u))) {   /* without the readers no stream (nothing to show); HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
+        if (rd_ok && !PL_FOTO() && (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u))) {   /* without the readers no stream (nothing to show); HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
             ph1_start();
             pl_dec_loop();
             PL_TW("stream done");   /* timing mark (summary and PLWAIT log) */
@@ -2636,10 +2640,11 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
                                       * (ser_var_end: bounce up to 20 x 250 ms + polling), pl_gui(0), EngDrvOutLV, x5_attach would run after power-off */
             au_session_end();   /* before stream_end (LV restart) */
             pl_push_end();
-            if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD of the last frame from the slot completes before free */   /* a1 source back to the live RAW (no LV reinit); GUI as in cl->release */
+            if (PL_FOTO()) { if (x5) lf->x5_attach(0); else lf->stream_end(); pl_gui_release(); }   /* no LV restart; GUI first => START/STOP works in photo mode at once */
+            else if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD of the last frame from the slot completes before free */   /* a1 source back to the live RAW (no LV reinit); GUI as in cl->release */
             else { if (&lvfix_nobnc && pl_nobnc_ok()) lvfix_nobnc = 1; lf->stream_end(); }
             PL_TA("stream_end");   /* timing mark */
-        } else { if (x5 && rd_ok) PL_MSG("1x1 preview stopped - try again"); au_session_end(); pl_push_end(); }
+        } else { if (x5 && rd_ok && !PL_FOTO()) PL_MSG("1x1 preview stopped - try again"); au_session_end(); pl_push_end(); }
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
         pl_streaming = 0; pl_keys_free = 1;
         pr_stop = 1; { uint32_t t = (uint32_t)get_ms_clock(); while ((pr_run || rd_runn) && (uint32_t)get_ms_clock() - t < 3000u) msleep(20); }
@@ -2685,7 +2690,7 @@ out:
     if (pl_shut) { pl_streaming = 0; return; }
     PL_TA("sd back");   /* timing mark */
     {   const int diff = (uint32_t)lens_info.wb_mode != om || (uint32_t)lens_info.kelvin != ok;   /* restore only on a real difference (also after a clip change in the session) */
-        if (wb_set && diff) ser_wb_restore(om, ok);
+        if (wb_set && diff) { if (PL_FOTO()) wb_late = 1; else ser_wb_restore(om, ok); }   /* photo mode: memory first (up to 1.5 s), a picture may be taken right away */
         else if (wb_set) { SP(103, (int)om, (int)ok); } }
     PL_TA("wb back");   /* timing mark */
     pl_streaming = 0;
@@ -2697,6 +2702,7 @@ out:
         if (gt_raw) { free(gt_raw); gt_raw = 0; } gt_buf = 0;
         pl_hbuf = 0;
     } else SP(104);
+    if (wb_late) ser_wb_restore(om, ok);
 }
 /* Powering the camera off during playback froze it (battery pull needed). On PROP_TERMINATE_SHUT_REQ ML saves the config
  * (with RAW video already OFF) and calls module deinit => drop the HW routing here at once (ser_emergency) and skip the rest
@@ -2793,11 +2799,11 @@ static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 sto
     msleep(200);
     /* K4P (FX1097): with RAW off nobody re-arms ch4 and a healthy transfer ends within one frame => ch4 running 30 samples (>= 300 ms) with the
      * same pointer = stuck (FX1096 k17: 2 x 4 s RUNNING, 0 B) => lvfix stops it with the K4 sequence (max 2 x per call) instead of failing the session */
-    while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u) {
+    while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u && is_movie_mode()) {
         if (MEM(0xC0F04400u) & 1u) {
             const uint32_t p = MEM(0xC0F04408u);
             quiet = 0; still = p == p0 ? still + 1u : 0u; p0 = p;
-            if (still >= 30u && k4n < 2 && lvfix_k4_player) { k4n++; k4r = lvfix_k4_player(); still = 0; }
+            if (still >= 30u && k4n < 2 && lvfix_k4_player && is_movie_mode()) { k4n++; k4r = lvfix_k4_player(); still = 0; }
         } else { quiet++; still = 0; }
         msleep(10);
     }
@@ -2893,24 +2899,24 @@ static void pl_task(void *unused)
     SP(113, (int)pl_og_take, &crop_mood_og ? crop_mood_og(0) : -1);
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* restore data in case of a power-off during playback */
     if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) pl_raw_ok = 1; PL_TW("raw off");
-    if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* 2nd attempt */
-    if (was_raw && !pl_raw_ok) PL_MSG(PL_FAIL_TEXT);
-    else if (!pl_quit) pl_session();
+    if (was_raw && !pl_raw_ok && !PL_FOTO()) { pl_raw(0); }   /* 2nd attempt */
+    if (was_raw && !pl_raw_ok && !PL_FOTO()) PL_MSG(PL_FAIL_TEXT);
+    else if (!pl_quit && !PL_FOTO()) pl_session();
     if (pl_shut) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* power-off: nothing more (no FIO / GUI / prop) */
     pl_gui(0);   /* safety net */
     if (pl_ap_moved) { msleep(200); lens_set_rawaperture(pl_ap_orig); SP(114, (int)pl_ap_orig); pl_ap_moved = 0; }
-    int relaunch = pl_relaunch; pl_relaunch = -1;
+    int relaunch = pl_relaunch; pl_relaunch = -1; const int foto = PL_FOTO(); if (foto) relaunch = -1;
     if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP(115, (unsigned)pl_rl_tgt); }   /* next session follows right away => keep RAW off; also for a 1x1 target (RAW ON before the switch failed - RAW only in the target mode) */
     else { relaunch = -1;
         pl_end_n++; SP(116, (int)pl_end_n, lg->kind == LVM_X5 ? "1x1 a1 runs on" : "stream_end s bounce");
         PL_TA("end");   /* timing mark */
         if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* power switch at session end => NOTHING (no RAW ON, no FIO_RemoveFile cleanup, no PLREST) */
-        if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* RAW only after the mode is back */
+        if (was_raw && (foto || (pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0))) pl_raw_after = 1;   /* RAW only after the mode is back / the return from photo mode (pl_step) */
         else if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video on..."); pl_raw(1); } }
     pl_rl_tgt = 0;
     if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* after the power switch: no cleanup / FIO */
     {   static int cl_done = 0;   /* once after boot (clips deleted outside the player); deleting in the player cleans up itself (pl_delete_clip) */
-        if (!cl_done) { int rm = pl_cleanup_data(); cl_done = 1; SP(117, rm); }
+        if (!cl_done && !foto) { int rm = pl_cleanup_data(); cl_done = 1; SP(117, rm); }
         else SP(118); }
     PL_TA("clean");   /* timing mark */
     SP(119, (int)get_ms_clock()); ser_flush();
@@ -2944,7 +2950,7 @@ static int pl_fire_wait(void)   /* step 3: healthy FIRE after LV restart; 1 = he
     pl_fw_h1 = 0; pl_fw_nw = 0;   /* timing mark: 1st healthy (how much of the 1200 ms minimum is extra) */
     const int nw = &lvfix_fire_run_ok != 0;   /* always the new criterion (12 full frames in a row decided 4/4 in an ABAB test, "healthy" 0); 0 only without lvfix_fire_run_ok */
     for (;;) {
-        if (pl_shut || pl_pwr_ev) return 0;   /* after the power switch NOTHING (no lv_bounce) */
+        if (pl_shut || pl_pwr_ev || !is_movie_mode()) return 0;   /* after the power switch / in photo mode NOTHING (no lv_bounce) */
         uint32_t el = (uint32_t)get_ms_clock() - tb;
         int healthy = fire_on() && lf->healthy();
         if (healthy && !pl_fw_h1) pl_fw_h1 = el | 1u;
@@ -2974,9 +2980,9 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
     const int f169 = w & 0x2000; w &= ~0x2000;   /* 3x3 with 16:9 crop - crop_rec cm_play_169 */
     if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1 && !(&crop_mood_ram13 && crop_mood_ram13());   /* 1) select; 1x3 Full from RAM = no FIRE (6804 stable, then the RAM frame) */
     pl_lg_hivt = 0;   /* timing mark: 1st hivt_ready during preparation (input for a readiness gate) */
-    if (to13) while (((uint32_t)get_ms_clock() - tp < 1200u || (!lf->hivt_ready() && (uint32_t)get_ms_clock() - tp < 3000u)) && !pl_shut && !pl_pwr_ev) { if (!pl_lg_hivt && lf->hivt_ready()) pl_lg_hivt = ((uint32_t)get_ms_clock() - tp) | 1u; msleep(50); }
+    if (to13) while (((uint32_t)get_ms_clock() - tp < 1200u || (!lf->hivt_ready() && (uint32_t)get_ms_clock() - tp < 3000u)) && !pl_shut && !pl_pwr_ev && is_movie_mode()) { if (!pl_lg_hivt && lf->hivt_ready()) pl_lg_hivt = ((uint32_t)get_ms_clock() - tp) | 1u; msleep(50); }
     *tprep = (uint32_t)get_ms_clock() - tp;
-    if (pl_shut || pl_pwr_ev) { *health = -1; return -3; }   /* after the power switch: no LV restart */
+    if (pl_shut || pl_pwr_ev || !is_movie_mode()) { *health = -1; return -3; }   /* after the power switch / in photo mode: no LV restart */
     const uint32_t trs = (uint32_t)get_ms_clock(), x5n0 = &crop_x5e_n ? crop_x5e_n : 0u;   /* x5 entries BEFORE the restart */
     r = crop_mood_play(w | 0x100 | f169);                                                            /* 2) restart */
     pl_lg_trs = (uint32_t)get_ms_clock() - trs; const uint32_t tcil = (uint32_t)get_ms_clock();   /* timing mark */
@@ -2988,7 +2994,7 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
         uint32_t tb = (uint32_t)get_ms_clock(), last = 0, tl = 0; int same = 0, ok2 = 0;
         const int f3 = !x5 && (w & 0xFF) == 2, f1 = x5 && &crop_x5e_n;   /* fast criteria: target 3x3 / target 1x1 */
         pl_lg_fast = 0;
-        while ((uint32_t)get_ms_clock() - tb < (x5 ? 6000u : 2000u) && !pl_shut && !pl_pwr_ev) {   /* 6804 stable, LV running, x1 (1x1 target: x5); power switch => end */
+        while ((uint32_t)get_ms_clock() - tb < (x5 ? 6000u : 2000u) && !pl_shut && !pl_pwr_ev && is_movie_mode()) {   /* 6804 stable, LV running, x1 (1x1 target: x5); power switch => end */
             const uint32_t tn = (uint32_t)get_ms_clock(), v = (uint32_t)shamem_read(0xC0F06804u);
             if (f3 || f1) {   /* known target (native 6804 / completed crop_rec entry into x5) 2x at 20 ms; the original criterion still runs every 100 ms as a fallback */
                 const int c = f3 ? (v == lg_nat.r6804 && lv && !LV_PAUSED && lv_dispsize == 1) : (crop_x5e_n != x5n0 && lv && !LV_PAUSED && lv_dispsize == 5);
@@ -3016,6 +3022,9 @@ static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl
     const uint32_t tps7 = (uint32_t)get_ms_clock();
     int r = pl_lv_goto(w | ((w == 2 && pl_xm_169) ? 0x2000 : 0), &tp, &hz);
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* power switch during the switch => no RAW ON, display_on, FIO */
+    if (!is_movie_mode()) {   /* lever to photo mode during the switch: pl_photo drops the request and the mode, RAW comes back after the return to movie */
+        if (roff || pl_raw_carry) { pl_raw_carry = 0; pl_raw_after = 1; }
+        pl_xm_active = 1; pl_xm_state = 0; return; }
     if ((w & 0xFF) == 5 || (!w && pl_ps7_ses)) {   /* PS7: result of the switch 59.94 -> 50p / of the return */
         const uint32_t v = (uint32_t)shamem_read(0xC0F06804u), ms = (uint32_t)get_ms_clock() - tps7; char t[80];
         lvplay_ps7[9] = (uint32_t)r;
@@ -3210,6 +3219,7 @@ static void pl_step(uint32_t now)
             if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) { pl_xm_state = 0; pl_xm_restore = (now + 1000u) | 1u; pl_tfail++; } }   /* retry the return in ~1 s */
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
+    if (pl_raw_after && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && !pl_xm_state) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* back from photo mode (pl_photo) */
     if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* signed: restore = now|1 can be now+1 => unsigned now - restore = 0xFFFFFFFF => the safety net fired in the 1st tick (measured) => display + RAW ON before the return */ pl_xm_dark = 0; if (xs_on) xs_stop(1); pl_wlog("PX5 no return in 6 s ⇒ cover off");
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* safety net: never leave the display dark */
     {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* safety net = uncovering after the return */
@@ -3325,7 +3335,7 @@ static void pl_step(uint32_t now)
     if (!xs_on && !pl_xs_style) { xs_start("Opening player"); ov1_n++; }   /* a session started straight from LV (no mode switch) also runs under the protected Loading cover, like after a switch
                                                                * (clrscr / NotifyBox / bmp_off / enable patches, watchdog, hand-over before the stream, held until the reveal). A plain
                                                                * bmp_fill every 500 ms without the patches let live LV show through under the text while RAW was off / in GUI mode 86. */
-    pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : lg == &lg_720 ? "START 720p (PL720)" : pl_nat ? "START nat 1080p" : pl_gal_start ? "START gallery" : "START");
+    ps->photo = 0; pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : lg == &lg_720 ? "START 720p (PL720)" : pl_nat ? "START nat 1080p" : pl_gal_start ? "START gallery" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop */
         /* task table full -> the session did not start; restore the state like a cancel before start (as above: pl_xm_restore / xs_stop) */
@@ -3868,7 +3878,7 @@ static int pl_unpress(unsigned int k)
 }
 static unsigned int pl_keypress(unsigned int key)
 {
-    if (!lf) return 1;   /* nothing without lvfix */
+    if (!lf || !is_movie_mode()) return 1;   /* nothing without lvfix; in photo mode the keys are Canon's (START/STOP starts LV) */
     if (PH_HOLD && (key == MODULE_KEY_REC || key == MODULE_KEY_LV)) { ph_rec_eat++; return 0; }   /* RAW was turned off by the player -> Canon H.264 REC must not start (NV12 window) */
     if (pl_keys_free && pl_on) return 1;   /* only until the session ends (if it stayed 1, the next PLAY would go to Canon / mlv_play) */
     if (pl_on && key) pl_nkeys++;   /* keys in the session (the count is also read by the lvtest sampler) */
@@ -4175,9 +4185,23 @@ static void pl_apo_tick(void)
     if (ses && !pl_apo_held && auto_power_off_time) { powersave_prohibit(); pl_apo_held = 1; pl_wlog("APO zakaz (prehravac)"); }
     else if (!ses && pl_apo_held) { powersave_permit(); pl_apo_held = 0; pl_wlog("APO povoleno"); }
 }
-/* Lever moved to photo with the gallery / player open: pl_tick does not run there, so the request must be returned here (same task),
- * otherwise the camera would never turn itself off in photo mode. Back in movie mode pl_apo_tick decides again. */
-static void pl_photo(void) { if (pl_apo_held && !pl_pwr_ev && !pl_shut) { powersave_permit(); pl_apo_held = 0; } }
+/* Lever moved to photo with the gallery / player open or opening: pl_tick does not run there, so everything the player holds is returned here
+ * (lvfix rl_task, 10x/s). RAM / GUI only, no LV or HW step: the HW path is stopped by the lvfix LV-end hook, the session task frees the memory
+ * and the GUI by itself (PL_FOTO), RAW video comes back in pl_step after the return to movie. The Auto power off request must be returned too,
+ * otherwise the camera would never turn itself off in photo mode; back in movie mode pl_apo_tick decides again. */
+static void pl_photo(void)
+{
+    if (pl_pwr_ev || pl_shut) return;
+    if (pl_apo_held) { powersave_permit(); pl_apo_held = 0; }
+    if (pl_on) { if (!ps->photo) ps->photo = (uint32_t)get_ms_clock() | 1u; pl_quit = 1; pl_del_stop = 1; return; }
+    if (pl_xm_state == 1) return;   /* the mode switch task ends by itself */
+    pl_req = 0; pl_req_key = 0; pl_xm_state = 0; pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; pl_xm_dark = 0;
+    if (pl_xm_active) { crop_mood_play(0); pl_xm_active = 0; }   /* setting only (crop_rec changes nothing in photo mode) */
+    if (pl_raw_carry) { pl_raw_carry = 0; pl_raw_after = 1; }
+    if (PH_HOLD) ph_hold(0);
+    if (xs_on) { xs_stop(1); pl_clear = 0; }
+    else if (cov_want || pl_clear) { pl_clear = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
+}
 static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_tick_ph = 1; pl_apo_tick(); pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now);
                                     pl_tick_ph = 2; pl_draw(now); pl_push_tick(); pl_tick_ph = 3; if (pl_ttick) pl_ttick(now); pl_tick_ph = 0; pl_tick_t = (uint32_t)get_ms_clock() | 1u; if (pl_streaming) lvplay_rly[0]++; }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
 static struct lvfix_client pl_client = {   /* .log is set later in pl_mem_once */

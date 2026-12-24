@@ -9423,7 +9423,7 @@ static uint32_t ser_dev_hash(void)   /* as wd_step: 64 Y samples of the last wri
     return h;
 }
 static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && (lv_dispsize == 1 || (x5a1_on && lv_dispsize == 5)) && !gui_menu_shown() && PL_HW_ON; }   /* x5 only during a tester step */
-static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms) return 0; msleep(100); } return 1; }
+static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms || !is_movie_mode()) return 0; msleep(100); } return 1; }
 /* Full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call), then wait for LV
  * (max 3 s) and the first frames (700 ms, as crop_rec). Task context only. -1 = not allowed now, 0 = LV did not come back, 1 = OK;
  * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
@@ -9501,7 +9501,7 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing arme
 {
     ser_vi++;
     snprintf(ser_stat, sizeof(ser_stat), "V%X/%d %s", (unsigned)ser_vi, (int)ser_nv, v->name); SER_PH("prepare");
-    if (!ser_wait_lv(15000)) { DIAG_LOG(LVFIX_LOG_SP | (0 << 8), (uint32_t)v, 0, 0); return 0; }
+    if (!ser_wait_lv(15000) || !is_movie_mode()) { DIAG_LOG(LVFIX_LOG_SP | (0 << 8), (uint32_t)v, 0, 0); return 0; }
     memset(jr_a, 0, sizeof(jr_a)); jr_n = 0; jr_full = 0;
     ser_fl = v->fl; ser_r38870 = v->r70; ser_r3887C = v->r7C; ser_xreg = v->xreg; ser_xval = v->xval; ser_xl = v->xl;
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0;
@@ -9517,6 +9517,7 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing arme
     else have_src = e39_fill();
     DIAG_LOG(LVFIX_LOG_SP | (1 << 8), 0, 0, 0);   /* kit: source CRC before the test */
     pf_base_pre = pf_take(pf_pre); pf_have = 1;
+    if (!is_movie_mode()) { e38_cont = 0; pf_have = 0; ser_fl = 0; return 0; }   /* lever to photo during the preparation: arm nothing */
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
     e2_rows_i = 0; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0;
     hd_max = 0;
@@ -9524,9 +9525,14 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing arme
     e3_left = v->frames; if (a1_p1s && x5a1_on) a1s_req = 1; else e2_arm = 1;   /* P1S: e2_arm only in the STOP x5 hook, together with the window */
     return 1;
 }
+#define PS_HW_ARMED() (e38_cont || e2_arm || e2_state || e3_left || e3_route)   /* the memory source path still redirects something */
 static int ser_var_poll(uint32_t now)   /* 1 = finished */
 {
     const ser_var_t *v = svx.v;
+    if (ps.on && ps.photo) {   /* photo mode: the LV-end hook stops the HW path; wait for it (LV ends within ~50 ms), stop it ourselves only if it did not come */
+        if (PS_HW_ARMED() && now - ps.photo < 500u) return 0;
+        if (PS_HW_ARMED()) api_hw_fast_stop();
+        svx.ok = 0; return 1; }
     SER_PH("test frame %d/%d", (int)e3_done, (int)v->frames);
     if (!ps.on && !cap_have && e3_done >= v->frames / 2u && e3_left) ser_capture();
     if (ps.on && ps.quit && e3_left > 2u) e3_left = 2u;   /* end of playback => run 2 more frames, then the normal cleanup */
@@ -9581,7 +9587,7 @@ static void ser_var_end(void)
     DIAG_LOG(LVFIX_LOG_SP | (5 << 8), 0, 0, 0);   /* kit: verdict lines + summary write */
     /* LV cleanup: reinit + check, on contamination a 2nd attempt, then ABORT */
     ser_fl = 0; ser_xreg = 0; ser_xl = 0;
-    if (ps.on && ps.shut) { ser_fl = 0; ser_xreg = 0; ser_xl = 0; return; }   /* power-off: no LV reinit */
+    if (ps.on && (ps.shut || ps.photo)) { lvfix_nobnc = 0; return; }   /* power-off / photo mode: no LV reinit */
     if (ps.on && cl && cl->release) cl->release();
     SER_PH("reinit LV + check");
     const int nb = (ps.on && lvfix_nobnc) ? 1 : 0; lvfix_nobnc = 0; if (nb) fx298_nbn++;   /* player restarts right away => reinit here is not needed (CBR unregistered, e2 stopped, RAW off) */
@@ -10844,7 +10850,7 @@ static uint32_t api_x5_geo(uint32_t *o, int n)
 static void pa_release(void)   /* end of the reservation: source live, RAW request of the state machine back (from a task / rl_task, not after the power switch) */
 {
     pa_x5 = 0; pa_keep = 0; pa_set = 0;
-    if (pa_rawrel) { pa_rawrel = 0; if (!a1a_raw && a1a_st != A1A_OFF && !fx_pwr_ev) { raw_lv_request(); a1a_raw = 1; } }
+    if (pa_rawrel) { pa_rawrel = 0; if (is_movie_mode() && !a1a_raw && a1a_st != A1A_OFF && !fx_pwr_ev) { raw_lv_request(); a1a_raw = 1; } }
 }
 static int api_x5_attach(int on)   /* 1 attach, 0 detach, -1 = detach + stop a1 and wait (<= 1.5 s; before Pause/Resume, LV must not vanish under our routing) */
 {
@@ -10905,6 +10911,7 @@ static uint32_t e7_tv = 0, e7_post = 0;
  * still running into ExMem1 = culprit). */
 static int dg_ret = -99; static volatile uint32_t dg_last_lo = 0, dg_last_hi = 0, dg_last_n = 0;   /* DMA guard always on */
 static volatile uint32_t dg_calls = 0, dg_aborts = 0, dg_mask_lo = 0, dg_mask_hi = 0, dg_wait_max = 0;
+static volatile uint32_t dg_pstop = 0;   /* player sessions stopped here because the lever went to photo mode - PH2 line */
 static volatile uint32_t dg_estop = 0, dg_emm = 9;   /* LV end stopped our RAM preview (count, is_movie_mode at the last one; 9 = never) - PH1 line */
 /* Measured: all 3 ERR70 hAbortSem EekoSsrawToYuvLvPath.c:617 cases had the CANON channel 6 running at Add (EEKO develop in
  * x5 = g_state2+0x4C, FencingMan 0xFF0FDF60 in ROM) and the guard aborted it; when EEKO cancels the job (FUN_01E15886) it
@@ -10947,6 +10954,14 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             if (!fin) api_hw_fast_stop();
             og2_on = 0; x5a1_on = 0; a1s_req = 0; hg = &hg_13;
             dg_estop++; dg_emm = mm;
+        }
+        /* The player stream too, when LV ends because the lever went to photo mode: rl_task (photo gate) runs neither the player nor its stop there =>
+         * the redirections and the 200 us AbortEDmac(4) timer stayed armed and the stall watchdog later restarted LV in photo mode [user, RC3H: gallery
+         * open -> photo: START/STOP dead, Err]. The session task then frees its memory and returns the GUI (ser_var_poll / ser_var_end, ps.photo). */
+        if (!mm && ps.on) {
+            if (!ps.photo) { ps.photo = (uint32_t)get_ms_clock() | 1u; dg_pstop++; }
+            ps.quit = 1;
+            if (PS_HW_ARMED()) api_hw_fast_stop();
         } }
     DIAG_EV(LVFIX_EV_DGSNAP, 0);   /* snapshot of ch6 + develop channels BEFORE our abort = kit (reads only; nothing without the kit) */
     dg_last_lv = lv ? 1u : 0u;
@@ -11473,9 +11488,9 @@ static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line 
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n);
     {   uint32_t t[8], e[8]; const uint32_t c = ph2_n; for (uint32_t k = 0; k < 8u; k++) { const uint32_t i = (c + k) & 7u; t[k] = ph2_t[i]; e[k] = ph2_e[i]; }   /* oldest first */
-        n = snprintf(b, sizeof(b), "t=%d PH2 udalosti Canonu (k:hodnota@ms; 1 typ 4=movie, 2 LV 0=start 1=stop) n %d | %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d | hradlo zavreno %d otevreno %d\n",
+        n = snprintf(b, sizeof(b), "t=%d PH2 udalosti Canonu (k:hodnota@ms; 1 typ 4=movie, 2 LV 0=start 1=stop) n %d | %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d | hradlo zavreno %d otevreno %d | prehravac ukoncen %d\n",
                      (int)now, (int)c, (int)e[0], (int)t[0], (int)e[1], (int)t[1], (int)e[2], (int)t[2], (int)e[3], (int)t[3], (int)e[4], (int)t[4], (int)e[5], (int)t[5], (int)e[6], (int)t[6], (int)e[7], (int)t[7],
-                     (int)pg_t_close, (int)pg_t_open);   /* 20 conversions = 20 arguments */
+                     (int)pg_t_close, (int)pg_t_open, (int)dg_pstop);   /* 21 conversions = 21 arguments */
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         FIO_WriteFile(f, b, n); }
     FIO_CloseFile(f);

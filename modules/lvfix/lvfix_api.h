@@ -15,7 +15,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 9   /* version of struct lvfix_api; lvfix_get_api() returns 0 when lvplay asks for a different one */
+#define LVFIX_API_VER 10   /* version of struct lvfix_api; lvfix_get_api() returns 0 when lvplay asks for a different one */
 
 /* Event counters for lvtest: global array lvfix_tev[LT_N] (like mlvl_tc in mlv_lite; lvtest reads it through a weak symbol),
  * cumulative since power-on. lvfix only increments them where the event is already written to BOOTFIX (passive, behaviour
@@ -127,6 +127,7 @@ struct lvfix_play_state {
     volatile uint32_t show_last;  /* last used source (e2_hook) */
     volatile uint32_t show_new;   /* number of source changes (= new frames on the display) */
     volatile uint32_t shown_n;    /* number of HW path frames with a source */
+    volatile uint32_t photo;      /* ms | 1: the lever went to photo mode during this session (LV-end hook / client.photo) => end without LV / HW cleanup; 0 = no */
 };
 
 /* Callbacks from lvfix into the player (registered by lvplay at init). */
