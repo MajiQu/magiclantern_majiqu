@@ -145,6 +145,12 @@ static void og2_end(uint32_t now, uint32_t kill)   /* cleanup from the task afte
     og2_fast = (!kill && (og2_why & 1u) && !(og2_why & ~3u)) ? 1u : 0u;   /* ended only because of the menu (+ crop_rec hold) => fast start after closing, if LV stays unchanged */
     if (og2_fast) { og2_fbuf = (uint32_t)raw_info.buffer; og2_f6804 = (uint32_t)shamem_read(0xC0F06804u); og2_flvg = og2_lvg; }
 }
+/* Export (lvplay weak): 1 = the preview from RAM runs; stop = 1 ends it like a key (flags only, the STOP hook finishes the frame). */
+int lvfix_og_run(int stop)
+{
+    if (stop && og2_on) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }
+    return og2_on ? 1 : 0;
+}
 /* Preview-from-RAM state for the LV transition cover: 0 = will not run, 1 = will run, first frame not yet, 2 = first OG2 frame done
  * (e3_done = frames completed in the STOP hook, e2_rollback) or FAULT (do not block). The target follows the REQUEST (Crop mood 5.8K
  * on LCD = crop_mood_og(1), og2_en not OFF, RAW video ON), not og2_mode(): after switching from another mode raw_info stays

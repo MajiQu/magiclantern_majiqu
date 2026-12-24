@@ -10714,7 +10714,10 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
         if (no) { a1a_nrec++; r0_nno++; prod_note(3000, no); return 0; }
         r0_nok++; hm_key(key); return 1;   /* mlv_lite starts the clip; a1 goes down in PREPARING (r0_rec_cbr) */
     }
-    if (og2_on && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }   /* the STOP hook finishes the frame (flags only, no blocking in the key hook) */
+    /* Magnifier: the STOP hook finishes the frame (flags only, no blocking in the key hook). PLAY / MENU do not stop the preview from RAM here: Canon's
+     * squeezed image showed until the player cover / Canon menu came. PLAY: lvplay stops it under its cover (lvfix_og_run), on an empty card not
+     * at all; when Canon ends LV (MENU, Canon playback) the LV-end hook stops it (dg_hook, as for the lever to photo mode). */
+    if (og2_on && key == MODULE_KEY_PRESS_ZOOMIN) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }
     if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) zm2_enter();   /* entering the user magnifier: flags only */
     if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* "3.3K full": flags only (no blocking in the key hook); waiting and cleanup are done by the state machine in rl_task */
         if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* whole frame => native 5x (crop_rec); the Canon key does NOT pass */

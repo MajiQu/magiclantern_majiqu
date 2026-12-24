@@ -293,6 +293,7 @@ static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0;   
  *   - target 1x1 = crop_rec finished entering x5 (crop_x5e_n) twice 20 ms apart; RAW ON before the logs
  *   - waiting for FIRE = 12 full frames in a row + at least 300 ms (first full frame after ~125 ms, healthy after 1096-1723 ms) */
 extern volatile int __attribute__((weak)) lvfix_nobnc;            /* lvfix: stream_end without bounce (cleared by lvfix) */
+extern int __attribute__((weak)) lvfix_og_run(int stop);          /* lvfix: 1 = preview from RAM runs; stop 1 = end it (after our cover is up) */
 extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec: number of completed entries into x5 (polled, after set_lv_zoom 5) */
 extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix: FIRE armed + the last n develop frames full in a row */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;         /* lvfix: != 0 => external output; bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 EEKO path, 4 HDMI HPD, 5 AV HPD */
@@ -2247,9 +2248,12 @@ static void ph1_end(void)   /* PH1: after the session (stream_end = LV restart =
 static void pl_dec_loop(void)
 {
     pr_run = 1;
-    uint32_t slot = pl_nring > 1u ? 1u : 0u, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;   /* 5.8K: 1 slot (the compact buffer is displayed, not the slot) */
+    uint32_t slot = pl_nring > 1u ? 1u : 0u, tlast = (uint32_t)get_ms_clock(), tpoll = tlast, tq = 0;   /* 5.8K: 1 slot (the compact buffer is displayed, not the slot) */
     for (;;) {
         {   uint32_t tn = (uint32_t)get_ms_clock();
+            if (pl_quit && !xs_on && pl_relaunch < 0 && !pl_shut && !pl_pwr_ev && !PL_FOTO() && lv && !gui_menu_shown()) {   /* end: keep the last frame until pl_draw has the cover up (<= 1 tick), then stop the stream */
+                if (!tq) tq = tn | 1u;
+                if ((int32_t)(tn - tq) < 250) { msleep(10); continue; } }
             if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop only with quit/shut => poll ends soon; x5: end of a1 / quit */
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
             pl9_tick(tn); rly_tick(tn);
@@ -3015,6 +3019,7 @@ static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl
 {
     int w = pl_xm_want, hz; uint32_t tp;
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* after the power switch NOTHING */
+    for (int i = 0; i < 20 && &lvfix_og_run && lvfix_og_run(0); i++) msleep(10);   /* the preview from RAM finishes its frame before the switch */
     if (!w) { xs_start("Loading live view"); pl_xm_dark = 1; }   /* return under the cover (not a blanked display); if the cover already runs (session end), only the subtitle */
     const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
@@ -3251,6 +3256,9 @@ static void pl_step(uint32_t now)
         pl_g13_req = -1;     /* key check at session start only after a switch from THIS decision */
         if (pl_req_key || !ser_nmlv) { pl_rescan(); if (pl_req_key) pl_menu_sel = pl_newest(); }
         if (!ser_nmlv && !pl_xm_active) { ok_since = 0; pe1_cancel(now); return; }   /* before the mode switch (no mode switch for an empty card, also for the gallery from the menu) */
+        if (&lvfix_og_run && lvfix_og_run(0)) {   /* cover first, then stop the preview from RAM (otherwise the squeezed Canon image showed for up to 100 ms); empty card (above) = the preview runs on */
+            if (!xs_on) { xs_start("Opening player"); pw_cov = 1; }
+            lvfix_og_run(1); }
         if (pl7_sw()) {   /* PS7: LV 59.94 => the session plays in 50p (whatever the clip; a clip 720p cannot play gets the PL720 message there) */
             pl_xm_169 = 0; pw_cov = 0;
             { char s[24]; snprintf(s, sizeof(s), "%s", xs_on && xs_sub[0] ? xs_sub : "Opening player"); xs_start(s); }
