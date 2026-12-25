@@ -3592,7 +3592,7 @@ static void pl_draw(uint32_t now)
     if (pw_msg && !xs_on && !pl_on && lv && !gui_menu_shown()) { pw_msg = 0; pe1_t = now | 1u; pe1_txt = pw_txt; }   /* show the reason of a cancelled wait only in live LV */
     if (pe1_t) {   /* message (empty card / cancel reason) in live LV for 3 s, then clear the area */
         const int busy = pl_on || xs_on || gui_menu_shown() || !lv;
-        if (busy || now - pe1_t > 3000u) { if (!busy) { if (gui_state != GUISTATE_IDLE) redraw(); else bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 36, 720, 44); } pe1_t = 0; }   /* over a Canon dialog (Q menu) let Canon redraw it */
+        if (busy || (int32_t)(now - pe1_t) > 3000) { if (!busy) { if (gui_state != GUISTATE_IDLE) redraw(); else bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 36, 720, 44); } pe1_t = 0; }   /* over a Canon dialog (Q menu) let Canon redraw it */
         else { const int f = FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK); bmp_printf(f, 360 - bmp_string_width(f, pe1_txt) / 2, 40, "%s", pe1_txt); return; }
     }
     if (!pl_on || gui_menu_shown() || !lv) return;

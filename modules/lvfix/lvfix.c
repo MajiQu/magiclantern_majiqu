@@ -10875,7 +10875,7 @@ static int api_x5_poll(uint32_t now)   /* ~every 20 ms from the lvplay decoder; 
     if (!pa_x5 || ps.shut || ps.quit || fx_pwr_ev) return 1;
     if (a1a_st == A1A_ON && a1e_on) { pa_off_t = 0; return 0; }
     if (!pa_off_t) { pa_off_t = now | 1u; pa_off_n++; }
-    return (now - pa_off_t > 4000u) ? 1 : 0;   /* a1 not running for 4 s (measured: a1 restarts ~1-2 s after an interruption) => end */
+    return ((int32_t)(now - pa_off_t) > 4000) ? 1 : 0;   /* a1 not running for 4 s (measured: a1 restarts ~1-2 s after an interruption) => end */
 }
 static const struct lvfix_api lvfix_api_v1 = {
     .ver = LVFIX_API_VER, .ps = &ps, .set_client = api_set_client,
@@ -11446,7 +11446,8 @@ static void pg_rs_step(uint32_t now)
     const int ours = !x11 && (lvfix_on || (&crop_preset_index && crop_preset_index > 0) || og2_req());
     if (!lvfix_photo_rs || (!nat && !ours)) { pg_rs_req = 0; pg_rs_skip++; return; }
     const int off = RECORDING || !lv || LV_PAUSED || (lv_dispsize != 1 && lv_dispsize != 5) || gui_menu_shown() || bs_active || lb_ph || ps.on;
-    if ((off || nat) && now - pg_rs_req > 20000u) { pg_rs_req = 0; pg_rs_lv0 = 0; pg_rs_skip++; pg_log = 1; return; }
+    if ((off || nat) && (int32_t)(now - pg_rs_req) > 20000) {   /* signed: pg_open runs in this tick, now | 1 can be 1 ms ahead */
+        pg_rs_req = 0; pg_rs_lv0 = 0; pg_rs_skip++; pg_log = 1; return; }
     if (off) { pg_rs_lv0 = 0; return; }
     if (!pg_rs_lv0) { pg_rs_lv0 = now | 1u; return; }
     const uint32_t run = now - pg_rs_lv0;
