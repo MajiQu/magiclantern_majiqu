@@ -302,7 +302,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_x5h;         /* lvfix: 1x1 
 extern volatile uint32_t __attribute__((weak)) lvfix_raw_hold;    /* lvfix: RAW was turned off by the player (holding REC/LV) => an HDMI set with topology 3 may stay */
 #define PH_HOLD (&lvfix_raw_hold && lvfix_raw_hold)
 static void ph_hold(int on) { if (&lvfix_raw_hold) lvfix_raw_hold = on ? 1u : 0u; }
-extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite: [10] = memory held (1 shoot | 2 SRM), log only */
+extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite: [10] = memory held (1 shoot | 2 SRM); the session waits for 0 before it allocates */
 
 /* === Player on HDMI 1080 ===
  * Why the image works by itself: HW path = source from memory => Shrek => SSLT => develop; EEKO computes and starts both the LCD
@@ -2451,7 +2451,14 @@ static void pl_session(void)
     pr_stop = 0;   /* pr_stop stays 1 after a session => pl_read would read nothing and the next start would end at once */
     snprintf(pl_ph, sizeof(pl_ph), "memory...");
     static uint8_t *sbraw[PL_NSB];
-    const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* does mlv_lite still hold memory? (when it did, sources and ring came from SRM, otherwise from shoot - measured) */
+    /* RAW video off => mlv_lite returns its memory from ShootTask, sometimes only after ch4 is already idle. An allocation before that finds nothing
+     * ("not enough memory" on a healthy camera, measured) => wait for it; not held = no delay, the limit = the old behaviour. */
+    if (&mlvl_mem[0] && mlvl_mem[10]) {
+        const uint32_t tm = (uint32_t)get_ms_clock();
+        while (mlvl_mem[10] && (uint32_t)get_ms_clock() - tm < 3000u && !pl_quit && !pl_shut && !pl_pwr_ev && !PL_FOTO()) msleep(20);
+        char t[56]; snprintf(t, sizeof(t), "MW1 mlv_lite memory: waited %d ms, held %d", (int)((uint32_t)get_ms_clock() - tm), (int)mlvl_mem[10]); pl_wlog(t);
+    }
+    const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* memory mlv_lite still holds (log) */
     const int og = pl_og_ses; const uint32_t ral = og ? 0x3Fu : 0xFFFu;   /* 5.8K slot = a whole SRM block (41 058 304 B) => 64 B alignment instead of 4 kB */
     static uint8_t *ogc_raw[2]; ogc_raw[0] = ogc_raw[1] = 0; pl_ogc[0] = pl_ogc[1] = 0; pl_ogc_i = 0; pl_ogc_show = 0;   /* 5.8K compact buffers */
     /* 1x3 / native session: sources of 7.25 MB first (as the 1x1 sessions) - a 14-bit 5.7K 2.46 frame of a detailed scene is 5.2-5.3 MB [M FX902 part 36:
