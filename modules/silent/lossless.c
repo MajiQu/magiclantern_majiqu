@@ -271,6 +271,21 @@ int lossless_init()
 
 static uint32_t start_time = 0;
 
+/* TTL_Prepare = LockEngineResources + configuration of the encoder. The lock is ~75 % of its instructions and touches only clock
+ * registers (C0F010xx, C04000xx) => it may run while another path still reads the image. 0xFF3DCC5C = the configuration alone. */
+static int prelocked = 0;
+static void (*const TTL_Configure)(void * TTL_Args) = (void *) 0xFF3DCC5C;
+void (*lossless_stopped_hook)(void) = 0;
+int lossless_prelock(void)
+{
+    static int ok = -1;
+    if (ok < 0) ok = is_camera("5D3", "1.2.3") && MEM(0xFF3DCC5C) == 0xE92D43F0 && MEM(0xFF3DCC60) == 0xE1A04000;
+    if (!ok || !TTL_ResLock || prelocked) return -1;
+    if (LockEngineResources(TTL_ResLock) & 1) return -2;
+    prelocked = 1;
+    return 0;
+}
+
 /* returns output size if successful, negative on error */
 int lossless_compress_raw_rectangle(
     struct memSuite * dst_suite, void * src,
@@ -323,7 +338,8 @@ int lossless_compress_raw_rectangle(
     }
 
     /* configure the processing modules */
-    TTL_Prepare(TTL_ResLock, &TTL_Args);
+    if (prelocked) { prelocked = 0; TTL_Configure(&TTL_Args); }
+    else TTL_Prepare(TTL_ResLock, &TTL_Args);
     void (*const stage)(int, uint32_t) = lossless_stage_hook;
     if (stage) stage(LOSSLESS_STAGE_PREPARED, ((volatile uint32_t *)TTL_ResLock)[2]);
 
@@ -438,6 +454,7 @@ int lossless_compress_raw_rectangle(
     uint32_t output_size = 0;
     TTL_Stop(&TTL_Args);
     if (stage) stage(LOSSLESS_STAGE_STOPPED, 0);
+    if (lossless_stopped_hook) lossless_stopped_hook();   /* the encoder is idle, only the release of the resources is left */
     TTL_Finish(TTL_ResLock, &TTL_Args, &output_size);
     if (stage) stage(LOSSLESS_STAGE_DONE, 0);
 

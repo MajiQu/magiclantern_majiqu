@@ -375,6 +375,8 @@ extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* mlv_lite TTL running / start / end / count */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* mlv_lite FS5 counters (hook readback without return per clip) */
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];   /* compression steps (lossless.c), card write in progress (mlv_lite) */
+extern volatile int __attribute__((weak)) mlvl_split;   /* mlv_lite: compression split, bit 0 = lock ahead, bit 1 = release after the end */
+extern void __attribute__((weak)) mlvl_prelock(void);
 extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;   /* compress_task priority (raise/restore/errors/ret/run_prio), SW - HW compression end, HW end (CBR) */
      /* moving the CAPTURING slot forward (switch, count) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* mlv_lite T_c (lossless compression time), described at mlvl_tc_note */
@@ -2713,6 +2715,7 @@ static volatile uint32_t r0_sln = 0, r0_slmin = 0, r0_slmax = 0, r0_sllate = 0, 
  * + 6 ms); give only when the compression really waits (r4b_wait under cli). */
 static void *r4b_sem = 0;
 static volatile uint32_t r4b_arm = 0, r4b_give = 0, r4b_hpbad = 0, r4b_n = 0, r4b_sum = 0, r4b_max = 0, r4b_to = 0, r4b_pend = 0, r4b_wait = 0, r4b_nw = 0;
+static volatile uint32_t r4b_ew = 0;   /* the waiting compression wants a wake-up at the RD start too (mlvl_prelock) */
 /* Measured: 7/8 incomplete frames came after an interval where the compression deadline (r4b_tick, STOP + r5_dl ~8.5 ms)
  * released TTL before the preview RD finished (end 8.6-9.9 ms); without overlap 0 of ~180. RD and TTL also share read conn 1.
  * => in an ES2 clip the TTL deadline does not release while RD runs (r5_rdrun); the end of RD releases it (e2_rd_done).
@@ -3535,8 +3538,20 @@ int lvfix_ttl_wait(uint32_t ms)   /* R4b1: mlv_lite compress_task before compres
     uint32_t t0 = (uint32_t)get_us_clock();
     int o = cli();
     if (!r4b_pend) { sei(o); r4b_nw++; return 0; }   /* the fictitious RD of this frame already finished (or there is no reservation) */
-    r4b_wait = 1; sei(o);
-    int r = take_semaphore(r4b_sem, r5_keep ? 60 : (int)ms);   /* defer up to the next STOP (~42 ms) */   /* the deadline is watched by the HP timer (r5_dl); the semaphore is only a safeguard */
+    uint32_t lk = (&mlvl_split && mlvl_prelock && (mlvl_split & 1)) ? 1u : 0u;   /* lock of the engine resources during RD still to do */
+    int r = 0;
+    for (;;) {   /* interrupts off here, r4b_pend set */
+        if (lk && r5_rdrun) {   /* RD reads the frame, Evf has written START: nothing of ours is waiting for the CPU */
+            lk = 0; sei(o); mlvl_prelock(); o = cli();
+            if (!r4b_pend) { sei(o); break; }   /* RD ended meanwhile; r4b_wait was 0 => no give to consume */
+        }
+        r4b_ew = lk; r4b_wait = 1; sei(o);
+        r = take_semaphore(r4b_sem, r5_keep ? 60 : (int)ms);
+        o = cli();
+        if (r || !lk || r4b_ew || !r4b_pend) { sei(o); break; }   /* deadline / RD end; r4b_ew still set = the give did not come from the RD start */
+        if (!r5_rdrun) lk = 0;   /* RD already cancelled, only wait */
+    }
+    r4b_ew = 0;   /* the wait lasts up to the next STOP (~42 ms); the deadline is watched by the HP timer (r5_dl); the semaphore is only a safeguard */
     if (r) { o = cli(); const uint32_t late = r4b_wait ? 0u : 1u; r4b_wait = 0; sei(o); if (late) take_semaphore(r4b_sem, 10); }   /* give between the deadline and cli => consume it so nothing accumulates */
     uint32_t d = (uint32_t)get_us_clock() - t0; r4b_n++; r4b_sum += d; if (d > r4b_max) r4b_max = d; if (r) r4b_to++;
     return r ? 1 : 0;
@@ -3557,6 +3572,7 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* clip with policy; FS6: fr
  * is decided by the FS6 latch). No estimate (1st compression of the clip, invalid HW time) => keep = FS5.
  * Only 4K sets X5_4K (kb_arm armed in PREPARING). RAM + clock only, nothing blocks, nothing after the power switch (fx_pwr_ev). */
 #define KB_TAIL 750u   /* us: SW tail after the HW end of compression with FS5 (measured "SW end - HW" ~0.72 ms) */
+#define KB_TAILS 350u  /* us: the tail with the late release (mlvl_split bit 1): wake-up + TTL_Stop, measured 34 + 225 */
 #define KB_REZ  200u   /* us: margin */
 static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
 static volatile uint32_t kb_c[8];   /* clip: [0] decisions, [1] keep, [2] drop, [3] keep without estimate, [4] 2nd call (readback),
@@ -3574,7 +3590,7 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started, do not return the pri
     kb_key = k; kb_c[0]++;
     { const uint32_t s = now - k; if (s < 20000u) { kb_c[6] += s; if (s > kb_c[7]) kb_c[7] = s; } }   /* compression preparation tc0 -> hook (passive) */
     if (!pk || !r0_tstop || hw < 20000u || hw > 60000u) { kb_c[3]++; kb_c[1]++; kb_val = 1u; return 1; }   /* no estimate => FS5 */
-    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + KB_TAIL + KB_REZ);   /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
+    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + ((&mlvl_split && (mlvl_split & 2)) ? KB_TAILS : KB_TAIL) + KB_REZ);   /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
     kb_c[5] = hw; kb_mlast = m; if (m < kb_mmin) kb_mmin = m;
     kb_val = (m >= 0) ? 1u : 0u; kb_c[kb_val ? 1 : 2]++;
     return (int)kb_val;
@@ -9087,6 +9103,7 @@ static void e11_go(uint32_t now, int run13)   /* RD start */
 {
     if (r5_keep && RECORDING) r5_vdrd = (evf_ctx_ok() && MEM(EVF_CTX + 0x3Cu)) ? 1u : 0u;   /* probe: ctx+0x3C at RD start */
     if (r5_keep && RECORDING) r5_rdrun = 1u;   /* RD during REC running (until e2_rd_done / STOP) */
+    if (r5_keep && r4b_ew && r4b_wait && r4b_pend) { r4b_ew = 0; r4b_wait = 0; give_semaphore(r4b_sem); }   /* the compression may lock the engine resources now, then it waits for the RD end again */
     if (r5_keep && RECORDING) { const uint32_t a = e2_src & 0x1FFFFFFFu; uint32_t k = 0; while (k < R5S_N && r5s_a[k] && r5s_a[k] != a) k++; if (k < R5S_N) { r5s_a[k] = a; r5s_c[k]++; } else r5s_x++; }   /* probe */
     if (run13) e11_ok++; else e11_to++;
     if (d4_n < 48u) e11_w[d4_n] = (now - e11_t) | (run13 ? 0 : 0x80000000u);

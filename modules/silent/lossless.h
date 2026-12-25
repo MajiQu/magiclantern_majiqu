@@ -8,6 +8,11 @@ int lossless_init();
 /* hardware end time of the last compression (completion callback, us | 1; 0 = none yet) and a hook called right after
  * TTL_Start (in the context of the compressing task) */
 extern volatile uint32_t lossless_cbr_t;
+/* Split of the parts that need no image data, for callers with a tight frame budget (5D3 1.2.3 only):
+ * lossless_prelock() takes the engine resources ahead of the next lossless_compress_raw_rectangle() of the same task (0 = locked; the call
+ * MUST follow, it releases them); lossless_stopped_hook runs when the encoder is stopped, before the resources are released. */
+extern int lossless_prelock(void);
+extern void (*lossless_stopped_hook)(void);
 extern void (*lossless_started_hook)(void);
 /* Debug kit timing taps (set only by the lvdbg module; 0 in release): called in the compressing task at each step of a compression.
  * PREPARED: after TTL_Prepare, arg = LockEntry wait semaphore (non-zero = TTL_Prepare waited for the lock); START: arg = start time (us);

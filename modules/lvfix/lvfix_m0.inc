@@ -413,7 +413,12 @@ static const x5z_t x5f_tab[] = {
 /* X5HF rows verified on the camera (lvtest part "HDMI 1x1 width", REC A/B twice per set): canvas as predicted AND recording not shortened
  * (both arms reached the 40 s limit) => X5HF by default on HDMI. 3.3K 16:9 Full K9 is NOT here: recording 25 % shorter with X5HF
  * (783 -> 592 frames) => it keeps X5HZ 1620. Rows not listed keep X5HZ / X5HC until measured the same way. { set, recording w, h } */
-static const uint16_t x5f_ver[][3] = { { 1643, 3264, 1366 } /* 3.3K 2.39 */, { 1803, 3520, 1472 } /* 3.5K 2.39 Full */ };
+static const uint16_t x5f_ver[][3] = { { 1643, 3264, 1366 } /* 3.3K 2.39 */, { 1803, 3520, 1472 } /* 3.5K 2.39 Full */,
+    /* REC A/B on HDMI (lvtest part "HDMI 1x1 REC", 12 bit): 99-100 % of the frames of X5HZ, both arms at the 40 s limit */
+    { 1643, 3264, 1388 } /* 3.3K 2.35 */, { 1803, 3520, 1498 } /* 3.5K 2.35 */, { 1803, 3520, 1600 } /* 3.5K 2.20 */,
+    { 1643, 3072, 1728 }, { 1643, 3072, 1286 }, { 1643, 3072, 1308 } /* 3K 16:9 / 2.39 / 2.35 */,
+    { 1643, 2880, 1620 }, { 1643, 2880, 1206 }, { 1643, 2880, 1226 } /* 2.8K */,
+    { 1643, 2560, 1440 }, { 1643, 2560, 1072 }, { 1643, 2560, 1090 } /* 2.5K */, { 1643, 1920, 1080 } /* 2K 16:9 */ };
 static uint32_t x5f_allow(uint32_t set, uint32_t rec)   /* X5HF classes allowed for this set: bit 1 = 1x1 Full row, bit 2 = X0 row (x5h_find_z selector bits) */
 {
     const uint32_t l = (uint32_t)lvfix_x5hf_on;
