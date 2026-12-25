@@ -1340,13 +1340,13 @@ static const tstep_t t2p_ho[] = {
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
 /* TS2W (25.12.2026): cast 52 „REC write ABAB“ — proc se vzacne ztrati snimek (Compression -3)? TS9 [M]: vstup = spravny RAW posunuty o 4 bity, vadny uz pred kompresi; ztraty jen
- * v klipech, kde raw_lv_vsync prisel az do tekouciho proudu (es_flow). Hypoteza: ML tam prepnul odbocku C0F37014 0x12 -> 0x10 -> 0x12. Provokace lvfix_tapt 1 (prepnuti) / 2 (jeden zapis),
+ * v klipech, kde raw_lv_vsync prisel az do tekouciho proudu (es_flow). Za REC je odbocka C0F37014 porad 0x10 (TS10: prepinani vyvraceno). Hypoteza: staci zapis stejne hodnoty za behu. Provokace lvfix_tapt 1 (zapis) / 2 (bez zapisu),
  * 4K 2.71 Full na HDMI, 12 b, 8 klipu po 60 s. Starsi verze: git show ts9:modules/lvtest/lvtest.c (hledani), ts7 (kalibrace zateze).
  * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
 #define T2_TS(B, N) { "1x1 4K 2.71: TS1 " N " REC 60 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 60 }, { A_CHECK, 0 } } }
-#define T2_TS4 T2_TS(0x1B, "prepnuti uprostred snimku"), T2_TS(0x2B, "jeden zapis"), T2_TS(0x2B, "jeden zapis"), T2_TS(0x1B, "prepnuti uprostred snimku")
+#define T2_TS4 T2_TS(0x1B, "zapis stejne hodnoty"), T2_TS(0x2B, "bez zapisu"), T2_TS(0x2B, "bez zapisu"), T2_TS(0x1B, "zapis stejne hodnoty")
 static const tstep_t t2p_re[] = {
     { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 } } },
     { "1x1 4K 2.71: TS1 1x3 + Preview Full + rezim + LV 8 s", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
@@ -1406,7 +1406,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, provokace ztraceneho snimku: prepnuti RAW odbocky / jeden zapis, 12 b, 8 x 60 s; jen s HDMI, ~14 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, provokace ztraceneho snimku: zapis do RAW odbocky za behu / bez zapisu, 12 b, 8 x 60 s; jen s HDMI, ~14 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1542,9 +1542,9 @@ extern volatile uint32_t __attribute__((weak)) mlvl_slr[4];   /* SL1: mlv_lite [
 /* TS1: paka rozdelene komprese a jeji telemetrie (mlv_lite), souhrn na rameno: 0..3 = paka na 4K Full, 4.. = slot X5F 18..22 x (A, B), 14 / 15 = 3.3K 16:9 */
 extern volatile int __attribute__((weak)) mlvl_split;
 extern volatile uint32_t __attribute__((weak)) mlvl_splt[8];
-extern volatile uint32_t __attribute__((weak)) mlvl_cerr[95];   /* 1. ztraceny snimek klipu: stav kodeku a vstupu */
+extern volatile uint32_t __attribute__((weak)) mlvl_cerr[96];   /* 1. ztraceny snimek klipu: stav kodeku a vstupu */
 #define TS1_NA 8
-extern volatile int __attribute__((weak)) lvfix_tapt; extern volatile uint32_t __attribute__((weak)) lvfix_tapt_c[2];   /* TAPT: provokace (lvfix) */
+extern volatile int __attribute__((weak)) lvfix_tapt; extern volatile uint32_t __attribute__((weak)) lvfix_tapt_c[3];   /* TAPT: provokace (lvfix) */
 static int32_t ts1_r[TS1_NA][9];   /* klipu, snimku, vynechany nahled, neuplne, KiB / snimek (soucet), zapis MiB/s x10 (soucet), zastavil se sam */
 static int ts1_sig = 0, ts1_self = 0;   /* posledni klip (rf_post) */
 static void ts1_restore(void) { if (&mlvl_split) mlvl_split = 3; if (&lvfix_tapt) lvfix_tapt = 0; }
@@ -4236,8 +4236,8 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_SUM) {
-            static const char *const nm[TS1_NA] = { "puvodni", "", "", "oprava", "", "prepnuti uprostred", "jeden zapis", "" };
-            for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d | ZTRACENYCH snimku %d, provokaci %d\n",
+            static const char *const nm[TS1_NA] = { "puvodni", "", "", "oprava", "", "zapis stejne hodnoty", "bez zapisu", "" };
+            for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d | VADNYCH snimku %d, provokaci %d\n",
                 nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6], (int)d[7], (int)d[8]); }   /* 10 = 10 */
             memset(ts1_r, 0, sizeof(ts1_r));
             hf_restore(); act_next(now); return;
@@ -5389,7 +5389,7 @@ static void t0_tick(uint32_t now)
             const int k = (&lvfix_tapt && lvfix_tapt) ? 4 + lvfix_tapt : (&mlvl_split ? mlvl_split & 7 : 0);
             const int kib = (&mlvl_huf[0] && mlvl_huf[9]) ? (int)(mlvl_huf[10] / mlvl_huf[9]) : 0;
             const uint32_t *t = &mlvl_splt[0] ? (const uint32_t *)mlvl_splt : 0;
-            if (k >= 0 && k < TS1_NA) { int32_t *d = ts1_r[k]; d[0]++; d[1] += (int32_t)mf; d[2] += (int32_t)psk; d[3] += (int32_t)part; d[4] += kib; d[5] += ts1_sig; d[6] += ts1_self; if (&mlvl_cerr[0]) d[7] += (int32_t)mlvl_cerr[0]; if (&lvfix_tapt) { d[8] += (int32_t)lvfix_tapt_c[0]; t0_log("   TAPT paka %d: zapisu uprostred snimku %d, vynechano %d, ztracenych snimku %d\n", lvfix_tapt, (int)lvfix_tapt_c[0], (int)lvfix_tapt_c[1], &mlvl_cerr[0] ? (int)mlvl_cerr[0] : -1); } }
+            if (k >= 0 && k < TS1_NA) { int32_t *d = ts1_r[k]; d[0]++; d[1] += (int32_t)mf; d[2] += (int32_t)psk; d[3] += (int32_t)part; d[4] += kib; d[5] += ts1_sig; d[6] += ts1_self; if (&mlvl_cerr[0]) d[7] += (int32_t)mlvl_cerr[95]; if (&lvfix_tapt) { d[8] += (int32_t)lvfix_tapt_c[0]; t0_log("   TAPT paka %d: provokaci %d, vynechano %d, odbocka %x | vadny vstup %d snimku, ztracenych %d\n", lvfix_tapt, (int)lvfix_tapt_c[0], (int)lvfix_tapt_c[1], (unsigned)lvfix_tapt_c[2], &mlvl_cerr[0] ? (int)mlvl_cerr[95] : -1, &mlvl_cerr[0] ? (int)mlvl_cerr[0] : -1); } }
             t0_log("   TS1 klip rameno %d paka %d: snimku %d vynechano %d neuplnych %d prum %d KiB | zamek dopredu n %d prum %d max %d us odmitnut %d | uvolneni po konci n %d prum %d max %d us\n",
                    k, &mlvl_split ? mlvl_split : -1, (int)mf, (int)psk, (int)part, kib, t ? (int)t[0] : -1, t && t[0] ? (int)(t[1] / t[0]) : 0, t ? (int)t[2] : 0, t ? (int)t[3] : 0,
                    t ? (int)t[4] : -1, t && t[4] ? (int)(t[5] / t[4]) : 0, t ? (int)t[6] : 0);   /* 13 konverzi = 13 argumentu */

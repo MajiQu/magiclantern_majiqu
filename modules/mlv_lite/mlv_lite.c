@@ -3138,9 +3138,9 @@ void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_com
  * [24..35] the same of the next good frame, [36] 1 = [24..35] valid,
  * [37] input buffer, [38] output buffer, [39] index of the input buffer, [40] first bad row (of the sensor buffer, step 8), [41] bytes FF in 64 KiB from there,
  * [42] / [43] of them followed by 00 (= lossless stream) in plain / 16-bit swapped order, [44..75] 128 bytes from the first bad row,
- * [76] EDMAC channels with an address in the input buffer, [77..94] the first 6: channel, start, pointer. Runs only after an error, a few ms.
+ * [76] EDMAC channels with an address in the input buffer, [77..94] the first 6: channel, start, pointer, [95] frames of the clip with a bad input (cerr_pre). Runs only after an error, a few ms.
  * Measured (4K 2.71 on HDMI, 1 of ~20000 frames): the input is random data from about a third of the frame down. */
-volatile uint32_t mlvl_cerr[95] = { 0 };
+volatile uint32_t mlvl_cerr[96] = { 0 };
 extern uint32_t edmac_read_chan, edmac_write_chan;   /* edmac-memcpy.c = the channels of the encoder */
 static uint32_t cerr_row(void *b, int y)
 {
@@ -3162,6 +3162,7 @@ static void cerr_pre(void *in)   /* only with mlvl_split bit 3 (test): is the in
     void *const b = UNCACHEABLE(in);
     const uint32_t p = cerr_row(b, skip_y + res_y * 6 / 10), q = cerr_row(b, skip_y + res_y - 10);
     cerr_in = MAX(p, q);
+    if (cerr_in > 1000) mlvl_cerr[95]++;
 }
 static void cerr_note(int err, uint32_t tc0, void *in, void *out, int idx)
 {
@@ -3915,7 +3916,7 @@ static void compress_task()
             /* start recording */
             for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* compress_task priority counters: per clip */
             for (int k = 0; k < 7; k++) mlvl_splt[k] = 0;
-            for (int k = 0; k < 95; k++) mlvl_cerr[k] = 0;
+            for (int k = 0; k < 96; k++) mlvl_cerr[k] = 0;
 
             if (OUTPUT_COMPRESSION == 0)
             {
