@@ -1339,19 +1339,19 @@ static const tstep_t t2p_ho[] = {
 /* z lupy x5: rozestup 1,0-2,4 s (REC se rozjizdi ~0,9 s, stisk behem rozjezdu lvfix spolkne = krok jen bez ukonceni klavesou) */
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
-/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — ztracene snimky (Compression error) ve 4K 2.71 Full na HDMI: TS4 [M] 2 z 18 klipu (rameno 0 i 7), HW o ~11 ms delsi.
- * Ramena mlvl_split 3 / 0 prokladane, 10 klipu na rameno, 12 b, 30 s; po chybe radky CE1 (vystup / vstup kodeku, sum vstupu v 12 radcich vs dalsi dobry snimek).
- * Zapis [M TS3 / TS4]: 14 b na doraz 0 / 1 / 3 = 128,9 / 129,4 / 129,2 MiB/s; 12 b meri spotrebu klipu, ne strop karet.
+/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — ktera pulka rozdelene komprese (mlvl_split) bere zapis? 4K 2.71 Full na HDMI, 12 b, zapis na doraz (ISO az o 19/8 EV vys),
+ * ramena 0 / 1 / 3 prokladane, 7 klipu na rameno (strop 30 s nebo buffer full). TS5 [M] 10 + 10 klipu: 0 = 128,5, 3 = 126,0 MiB/s, buffer full 2 vs 7.
+ * Ztraceny snimek (Compression -3, TS4 2 z 18, TS5 0 z 20): radky CE1.
  * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
 #define TS1_NOISE 0x700
 #define T2_TS(B) { "1x1 4K 2.71: TS1 rameno " #B " REC 30 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 30 }, { A_CHECK, 0 } } }
-#define T2_TS6 T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0)
+#define T2_TS7 T2_TS(0), T2_TS(1), T2_TS(3), T2_TS(3), T2_TS(1), T2_TS(0), T2_TS(1), T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(1), T2_TS(1), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0), T2_TS(1), T2_TS(0), T2_TS(1), T2_TS(3)
 static const tstep_t t2p_re[] = {
     { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF, vic sumu)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 }, { A_HUF, TS1_NOISE } } },
     { "1x1 4K 2.71: TS1 1x3 + Preview Full + rezim + LV 8 s", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
-    T2_TS6, T2_TS6,
+    T2_TS7,
     { "TS1: konec - souhrn TS1S, paky a volby usera zpet", { { A_HUF, TS1_SUM }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
@@ -1407,7 +1407,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 3 / 0 prokladane, 12 b; jen s HDMI, ~19 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 0 / 1 / 3 prokladane, 12 b na doraz; jen s HDMI, ~18 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -4236,7 +4236,7 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_NOISE) {   /* TS1: stejny jas, vic sumu */
-            const int i0 = (int)lens_info.raw_iso, s0 = (int)lens_info.raw_shutter, n = i0 ? COERCE(128 - i0, 0, 16) : 0;
+            const int i0 = (int)lens_info.raw_iso, s0 = (int)lens_info.raw_shutter, n = i0 ? COERCE(128 - i0, 0, 19) : 0;
             memset(ts1_r, 0, sizeof(ts1_r));
             if (n && s0) {
                 if (!hf_iso_have) { hf_iso_user = i0; hf_iso_have = 1; }
@@ -4247,7 +4247,7 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_SUM) {
-            static const char *const nm[TS1_NA] = { "0 puvodni", "1", "2", "3 vzdy", "4", "5", "6", "7" };
+            static const char *const nm[TS1_NA] = { "0 puvodni", "1 jen zamek", "2", "3 vzdy", "4", "5", "6", "7" };
             for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d\n",
                 nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6]); }   /* 8 = 8 */
             hf_restore(); act_next(now); return;
