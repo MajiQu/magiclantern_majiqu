@@ -1940,13 +1940,6 @@ void FAST raw_lv_vsync()
     if (buf && lv_raw_enabled)
     {
         /* this needs to be set for every single frame */
-        #ifdef CONFIG_5D3_123
-        /* during raw recording write the tap only when it changes: Canon does not touch it there, and if this runs late, the raw stream
-         * of the next frame already flows (early armed EDMAC). Outside recording always, the lossless decoder writes it without the shadow. */
-        const uint32_t tap = lv_raw_gain ? 0x12 : lv_raw_type;
-        if (!RECORDING_RAW || (uint32_t) shamem_read(RAW_TYPE_REGISTER) != tap) EngDrvOut(RAW_TYPE_REGISTER, tap);
-        if (lv_raw_gain) EngDrvOut(SHAD_GAIN_REGISTER, lv_raw_gain);
-        #else
         EngDrvOut(RAW_TYPE_REGISTER, lv_raw_type);
 
         if (lv_raw_gain)
@@ -1956,7 +1949,6 @@ void FAST raw_lv_vsync()
             EngDrvOut(RAW_TYPE_REGISTER, 0x12);
             EngDrvOut(SHAD_GAIN_REGISTER, lv_raw_gain);
         }
-        #endif
 
         /* pull the raw data into "buf" */
         int width, height;
