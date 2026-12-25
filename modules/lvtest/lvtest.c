@@ -1339,35 +1339,21 @@ static const tstep_t t2p_ho[] = {
 /* z lupy x5: rozestup 1,0-2,4 s (REC se rozjizdi ~0,9 s, stisk behem rozjezdu lvfix spolkne = krok jen bez ukonceni klavesou) */
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
-/* TS1 (25.12.2026): cast 52 „HDMI frame budget“ (driv odlozena „REC end by PLAY / MENU“: git show rc2o:modules/lvtest/lvtest.c). Paka mlvl_split
- * (bit 0 zamek dopredu, bit 1 uvolneni po konci) na 4K 2.71 Full s HDMI, pak siroke platno X0 / K9 s mlvl_split 3 a nove vychozi radky X5HF.
- * Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim (stejny jas, vic sumu = velke snimky). Souhrn TS1S na rameno. T2P52.TXT. */
+/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — stoji rozdelena komprese (mlvl_split) rychlost zapisu? 4K 2.71 Full na HDMI, ramena 0 / 3 / 1 prokladane
+ * (kazde na kazde pozici), 12 b strop 30 s, 14 b do buffer full (zapis stale na plno). TS1 [M]: vynechany nahled 297 / 2202 -> 0 / 2071, zapis 128 vs 126 MiB/s nerozhodnuto.
+ * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
 #define TS1_NOISE 0x700
 #define T2_TS(B) { "1x1 4K 2.71: TS1 rameno " #B " REC 30 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 30 }, { A_CHECK, 0 } } }
-#define T2_TSW(NM, P, S, L, AN) \
-    { "1x1 " NM ": TS1 " AN " 1x3 + LV 8 s", { { A_X5F, X5FA(L, S) }, { A_MODE, 1 }, { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
-    { "1x1 " NM ": TS1 " AN " REC 25 s", { { A_RECFULL, 25 }, { A_CHECK, 0 } } }
-#define T2_TSAB(NM, P, S, B) T2_TSW(NM, P, S, 4, "A"), T2_TSW(NM, P, S, B, "B")
+#define T2_TS12 T2_TS(0), T2_TS(3), T2_TS(1), T2_TS(1), T2_TS(3), T2_TS(0), T2_TS(3), T2_TS(0), T2_TS(1), T2_TS(1), T2_TS(0), T2_TS(3)
 static const tstep_t t2p_re[] = {
-    { "TS1: zacatek (jen s HDMI; Fill width, 12 b, Smaller files OFF, vic sumu)", { { A_BLK, BLK_HDMI | 1 }, { A_HDMI, 2 }, { A_BITS, 4 }, { A_HUF, 0 } } },
-    { "TS1: ISO +2 EV, cas -2 EV, X5HF vychozi", { { A_HUF, TS1_NOISE }, { A_X5F, X5FA(4, 0) } } },
+    { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF, vic sumu)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 }, { A_HUF, TS1_NOISE } } },
     { "1x1 4K 2.71: TS1 1x3 + Preview Full + rezim + LV 8 s", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
-    T2_TS(0), T2_TS(3), T2_TS(0), T2_TS(3), T2_TS(1), T2_TS(2), T2_TS(0), T2_TS(3), T2_TS(2), T2_TS(1),
-    { "TS1: dal rameno 3", { { A_HUF, TS1_LEV(3) } } },
-    T2_TSAB("4K 2.71", 15, 18, 2), T2_TSAB("4K 2.71", 15, 18, 2),
-    { "1x1 4K 2.71: TS1 prehrani s platnem 1920 + LV 8 s", { { A_PLAYNEW, 2031 }, { A_LVMEAS, 8 } } },
-    T2_TSAB("UHD 2.50", 16, 19, 2), T2_TSAB("3K 1.60", 17, 20, 2),
-    { "TS1: Preview Full half", { { A_MODE, 1 }, { A_PREV, 0x105 } } },
-    T2_TSAB("4K 2.71", 15, 21, 2), T2_TSAB("UHD 2.50", 16, 22, 2),
-    { "TS1: Preview Full", { { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 } } },
-    T2_TSAB("3.3K 16:9", 0, 1, 1), T2_TSAB("3.3K 16:9", 0, 1, 1),
-    { "TS1: X5HF vychozi radky", { { A_X5F, X5FA(0, 0) }, { A_MODE, 1 } } },
-    T2_X5FI("3.3K 2.35", 2), T2_X5FI("3.5K 2.35", 4), T2_X5FI("3.5K 2.20", 19), T2_X5FI("3K 16:9", 5), T2_X5FI("3K 2.39", 6), T2_X5FI("3K 2.35", 7),
-    T2_X5FI("2.8K 16:9", 8), T2_X5FI("2.8K 2.39", 9), T2_X5FI("2.8K 2.35", 10), T2_X5FI("2.5K 16:9", 11), T2_X5FI("2.5K 2.39", 12), T2_X5FI("2K 16:9", 14),
-    { "TS1: konec - souhrn TS1S + X5FS", { { A_HUF, TS1_SUM }, { A_X5F, X5F_SUMC } } },
-    { "TS1: paky a volby usera zpet", { { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
+    T2_TS12,
+    { "1x1 4K 2.71: TS1 14 b + LV 8 s", { { A_BITS, 0 }, { A_LVMEAS, 8 } } },
+    T2_TS12,
+    { "TS1: konec - souhrn TS1S, paky a volby usera zpet", { { A_HUF, TS1_SUM }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
  * (ztraceny snimek = blok NULL, klip zustane prehratelny). Radek „SL1“ po kazdem REC / prechodu prahu. PL1 jen INFO (okna 1x1 bez baseline); kriterium oken 2.46 v README.
@@ -1422,7 +1408,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "HDMI frame budget (TS1: 4K 2.71 mlvl_split ABAB, siroke platno X0 / 3.3K 16:9, nove vychozi radky; jen s HDMI, ~30 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 0 / 3 / 1 prokladane, 12 b + 14 b; jen s HDMI, ~20 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1558,8 +1544,9 @@ extern volatile uint32_t __attribute__((weak)) mlvl_slr[4];   /* SL1: mlv_lite [
 /* TS1: paka rozdelene komprese a jeji telemetrie (mlv_lite), souhrn na rameno: 0..3 = paka na 4K Full, 4.. = slot X5F 18..22 x (A, B), 14 / 15 = 3.3K 16:9 */
 extern volatile int __attribute__((weak)) mlvl_split;
 extern volatile uint32_t __attribute__((weak)) mlvl_splt[8];
-#define TS1_NA 16
-static int32_t ts1_r[TS1_NA][5];   /* klipu, snimku, vynechany nahled, neuplne, KiB / snimek (soucet) */
+#define TS1_NA 8
+static int32_t ts1_r[TS1_NA][7];   /* klipu, snimku, vynechany nahled, neuplne, KiB / snimek (soucet), zapis MiB/s x10 (soucet), zastavil se sam */
+static int ts1_sig = 0, ts1_self = 0;   /* posledni klip (rf_post) */
 static void ts1_restore(void) { if (&mlvl_split) mlvl_split = 3; }
 extern int mlvl_huff __attribute__((weak));   /* HUF: mlv_lite Smaller files (raw.smaller_files) - readback paky */
 static int hf_have = 0, hf_user = 0;           /* HUF: Smaller files usera pred 1. A_HUF (vrati se na konci i pri preruseni) */
@@ -3187,13 +3174,13 @@ extern volatile uint32_t __attribute__((weak)) lvfix_x5hf_n[X5F_N];   /* citace,
 #define X5F_C(i) (&lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[(i)] : -1)
 static int x5f_used = 0, x5f_slot = 0, x5f_lev = 0, x5f_armbad = 0;
 static uint32_t x5f_take0 = 0, x5f_zn0 = 0, x5f_zus0 = 0, x5f_dl0 = 0;   /* citace pri akci A_X5F (prevzeti) / pred REC (kopie, DL) */
-#define X5F_NS 23   /* sloty souhrnu: 1..3 cast 33, 4..17 cast 35 (X5R) */
+#define X5F_NS 18   /* sloty souhrnu: 1..3 cast 33, 4..17 cast 35 (X5R) */
 static int16_t x5f_fr[X5F_NS][2][2]; static int8_t x5f_self[X5F_NS][2][2], x5f_rn[X5F_NS][2];   /* snimky / zastavil se sam [slot][rameno A/B][opakovani]; detail klipu = radek X5F3 */
 static int32_t x5f_q[X5F_NS][2][2];   /* fronta pri konci klipu [KiB] (X5R: rust fronty B nad A = zkraceni pri delsim zaznamu) */
 static const char *const x5f_snm[X5F_NS] = { "-", "3.3K 16:9 Full K9", "3.3K 2.39", "3.5K 2.39 Full",
     "3.3K 2.35", "3.5K 2.35 Full", "3.5K 2.20 Full", "3K 16:9", "3K 2.39", "3K 2.35", "2.8K 16:9", "2.8K 2.39", "2.8K 2.35",
     "2.5K 16:9", "2.5K 2.39", "2.5K 2.35", "2K 16:9", "2K 3:2",
-    "4K 2.71 Full", "UHD 2.50 Full", "3K 1.60 Full", "4K 2.71 Full half", "UHD 2.50 Full half" };
+    };
 static void x5f_restore(void)   /* konec / preruseni casti ⇒ paka na vychozi 0 (plati od dalsiho restartu LV; konec casti vraci rezim usera) */
 {
     if (!x5f_used) return;
@@ -3218,6 +3205,7 @@ static void x5f_log(const uint8_t *b)   /* konec okna LV v casti X5F: HDF1 + akt
 static void x5f_rec_pre(void) { if (&lvfix_x5hf_n[0]) { x5f_zn0 = lvfix_x5hf_n[X5F_ZN]; x5f_zus0 = lvfix_x5hf_n[X5F_ZUS]; x5f_dl0 = lvfix_x5hf_n[X5F_DL]; } }
 static void x5f_rec_post(int fr, int self, int sig10, int qk)   /* z rf_post (REC do samovolneho zastaveni): radek X5F3 + zaznam ramene */
 {
+    ts1_sig = sig10; ts1_self = self ? 1 : 0;
     if (!&lvfix_x5hf_n[0]) return;
     const uint32_t cn = lvfix_x5hf_n[X5F_ZN] - x5f_zn0, cus = lvfix_x5hf_n[X5F_ZUS] - x5f_zus0, dl = lvfix_x5hf_n[X5F_DL] - x5f_dl0;
     const int tn = &mlvl_tc[0] ? (int)mlvl_tc[4] : 0, arm = (x5f_lev & 3) ? 1 : 0, s = (x5f_slot > 0 && x5f_slot < X5F_NS) ? x5f_slot : 0;
@@ -4259,9 +4247,9 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_SUM) {
-            static const char *const nm[TS1_NA] = { "4K Full 0 puvodni", "4K Full 1 zamek", "4K Full 2 uvolneni", "4K Full 3 oboji", "4K Full 1280", "4K Full 1920", "UHD Full 1280", "UHD Full 1920",
-                                                    "3K 1.60 Full 1280", "3K 1.60 Full 1696", "4K Full half 1240", "4K Full half 1920", "UHD Full half 1200", "UHD Full half 1920", "3.3K 16:9 1620", "3.3K 16:9 1920" };
-            for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB\n", nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0])); }
+            static const char *const nm[TS1_NA] = { "12 b 0 puvodni", "12 b 1 zamek", "12 b 2 uvolneni", "12 b 3 oboji", "14 b 0 puvodni", "14 b 1 zamek", "14 b 2 uvolneni", "14 b 3 oboji" };
+            for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d\n",
+                nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6]); }   /* 8 = 8 */
             hf_restore(); act_next(now); return;
         }
         if (c == SL1_STAT) {   /* SL1: stav adaptivni rezervy slotu 14 b (mlv_lite; rozhodnuti v klidu do 250 ms po zmene ISO) */
@@ -5408,10 +5396,10 @@ static void t0_tick(uint32_t now)
         ag_clips++; ag_part += part; ag_dup += chk_dup + chk_cpart; ag_pskip += psk; if (cerr > 0) ag_cerr++; if (!chk_err && chk_n >= 5u && (few || gaps)) ag_miss++;
         t0_log("   KONTROLA+ %s: snimku mlv_lite %d, opakovanych %d, castecne %d (kandidatu vzorku %d), neuplnych (lvfix 1x1) %s%d, nahled za REC vynechal %d | dt sousednich %d..%d us (%d paru)\n", chk_clip.name, (int)mf, (int)chk_dup, (int)chk_cpart, (int)chk_cand, c11 ? "" : "N/A 1x3/3x3 ", (int)part, (int)psk, (int)chk_dtmin, (int)chk_dtmax, (int)chk_dtn);
         if (t2_run == T2P_RE) {   /* TS1: klip do ramene */
-            const int sl = x5f_slot, wb = (x5f_lev & 3) ? 1 : 0, k = !sl ? (&mlvl_split ? mlvl_split & 3 : 0) : sl == 1 ? 14 + wb : 4 + 2 * (sl - 18) + wb;
+            const int k = (&mlvl_split ? mlvl_split & 3 : 0) + (&crop_mood_bitget && crop_mood_bitget() == 0 ? 4 : 0);   /* 0 = 14 b */
             const int kib = (&mlvl_huf[0] && mlvl_huf[9]) ? (int)(mlvl_huf[10] / mlvl_huf[9]) : 0;
             const uint32_t *t = &mlvl_splt[0] ? (const uint32_t *)mlvl_splt : 0;
-            if (k >= 0 && k < TS1_NA) { int32_t *d = ts1_r[k]; d[0]++; d[1] += (int32_t)mf; d[2] += (int32_t)psk; d[3] += (int32_t)part; d[4] += kib; }
+            if (k >= 0 && k < TS1_NA) { int32_t *d = ts1_r[k]; d[0]++; d[1] += (int32_t)mf; d[2] += (int32_t)psk; d[3] += (int32_t)part; d[4] += kib; d[5] += ts1_sig; d[6] += ts1_self; }
             t0_log("   TS1 klip rameno %d paka %d: snimku %d vynechano %d neuplnych %d prum %d KiB | zamek dopredu n %d prum %d max %d us odmitnut %d | uvolneni po konci n %d prum %d max %d us\n",
                    k, &mlvl_split ? mlvl_split : -1, (int)mf, (int)psk, (int)part, kib, t ? (int)t[0] : -1, t && t[0] ? (int)(t[1] / t[0]) : 0, t ? (int)t[2] : 0, t ? (int)t[3] : 0,
                    t ? (int)t[4] : -1, t && t[4] ? (int)(t[5] / t[4]) : 0, t ? (int)t[6] : 0);   /* 13 konverzi = 13 argumentu */
@@ -6446,7 +6434,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour (off)", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI frame budget"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x1 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour (off)", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "REC write ABAB"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
