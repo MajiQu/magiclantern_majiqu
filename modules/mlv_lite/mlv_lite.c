@@ -3133,36 +3133,73 @@ void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_com
 /* First lost frame of the clip (compression error), with the input and the encoder state right after it, for the test kit (lvtest):
  * [0] errors in the clip, [1] frame, [2] error, [3] encoder time (us, 0 = no completion), [4] whole compression (us), [5] bytes written by the output channel,
  * [6] bytes read by the input channel, [7] first word of the output, [8] C0F375B4, [9] C0F13068, [10] free slots,
- * [12..23] input: mean difference of same-colour neighbours in 12 rows from top to bottom (a row with garbage stands out),
- * [24..35] the same of the next good frame, [36] 1 = [24..35] valid. Runs only after an error, about 1 ms. */
-volatile uint32_t mlvl_cerr[37] = { 0 };
+ * [11] input before the compression (cerr_pre; -1 = not measured),
+ * [12..23] input: mean difference of same-colour neighbours in 12 rows from top to bottom (garbage stands out: ~5000, a good frame ~20),
+ * [24..35] the same of the next good frame, [36] 1 = [24..35] valid,
+ * [37] input buffer, [38] output buffer, [39] index of the input buffer, [40] first bad row (of the sensor buffer, step 8), [41] bytes FF in 64 KiB from there,
+ * [42] / [43] of them followed by 00 (= lossless stream) in plain / 16-bit swapped order, [44..75] 128 bytes from the first bad row,
+ * [76] EDMAC channels with an address in the input buffer, [77..94] the first 6: channel, start, pointer. Runs only after an error, a few ms.
+ * Measured (4K 2.71 on HDMI, 1 of ~20000 frames): the input is random data from about a third of the frame down. */
+volatile uint32_t mlvl_cerr[95] = { 0 };
 extern uint32_t edmac_read_chan, edmac_write_chan;   /* edmac-memcpy.c = the channels of the encoder */
-static void cerr_rows(volatile uint32_t *d, void *buf)
+static uint32_t cerr_row(void *b, int y)
 {
-    void *const b = UNCACHEABLE(buf);
-    for (int k = 0; k < 12; k++)
+    uint32_t sum = 0;
+    for (int i = 0; i < 24; i++)
     {
-        const int y = skip_y + 8 + (res_y - 16) * k / 11;
-        uint32_t sum = 0;
-        for (int i = 0; i < 24; i++)
-        {
-            const int x = skip_x + 64 + (res_x - 128) / 24 * i;
-            sum += (uint32_t)ABS(raw_get_pixel_ex(b, x, y) - raw_get_pixel_ex(b, x + 2, y));
-        }
-        d[k] = sum / 24;
+        const int x = skip_x + 64 + (res_x - 128) / 24 * i;
+        sum += (uint32_t)ABS(raw_get_pixel_ex(b, x, y) - raw_get_pixel_ex(b, x + 2, y));
     }
+    return sum / 24;
 }
-static void cerr_note(int err, uint32_t tc0, void *in, void *out)
+static void cerr_rows(volatile uint32_t *d, void *b)
+{
+    for (int k = 0; k < 12; k++) d[k] = cerr_row(b, skip_y + 8 + (res_y - 16) * k / 11);
+}
+static uint32_t cerr_in = 0;
+static void cerr_pre(void *in)   /* only with mlvl_split bit 3 (test): is the input good when the compression starts? 2 rows, ~50 us */
+{
+    void *const b = UNCACHEABLE(in);
+    const uint32_t p = cerr_row(b, skip_y + res_y * 6 / 10), q = cerr_row(b, skip_y + res_y - 10);
+    cerr_in = MAX(p, q);
+}
+static void cerr_note(int err, uint32_t tc0, void *in, void *out, int idx)
 {
     volatile uint32_t *const c = mlvl_cerr;
-    if (err > 0) { if (c[0] && !c[36]) { cerr_rows(c + 24, in); c[36] = 1; } return; }
+    void *const b = UNCACHEABLE(in);
+    if (err > 0) { if (c[0] && !c[36]) { cerr_rows(c + 24, b); c[36] = 1; } return; }
     if (c[0]++) return;
     c[1] = (uint32_t)(frame_count - 1); c[2] = (uint32_t)err; c[3] = (int32_t)(lossless_cbr_t - tc0) > 0 ? lossless_cbr_t - tc0 : 0; c[4] = mlvl_ttl[2] - tc0;
+    const uint32_t lo = (uint32_t)in & 0x1FFFFFFF, hi = lo + (uint32_t)(raw_info.pitch * raw_info.height);
+    uint32_t n = 0;
+    for (uint32_t ch = 0; ch < 48; ch++)
+    {
+        const uint32_t a = edmac_get_address(ch), p = edmac_get_pointer(ch);
+        if (((a & 0x1FFFFFFF) < lo || (a & 0x1FFFFFFF) >= hi) && ((p & 0x1FFFFFFF) < lo || (p & 0x1FFFFFFF) >= hi)) continue;
+        if (n < 6) { c[77 + 3 * n] = ch; c[78 + 3 * n] = a; c[79 + 3 * n] = p; }
+        n++;
+    }
+    c[76] = n;
     c[5] = (edmac_get_pointer(edmac_write_chan) & 0x1FFFFFFF) - ((uint32_t)out & 0x1FFFFFFF);
     c[6] = edmac_get_pointer(edmac_read_chan) - edmac_get_address(edmac_read_chan);
     c[7] = MEM(UNCACHEABLE(out)); c[8] = shamem_read(0xC0F375B4); c[9] = shamem_read(0xC0F13068);
-    int n = 0; for (int i = 0; i < total_slot_count; i++) n += slots[i].status == SLOT_FREE; c[10] = (uint32_t)n;
-    cerr_rows(c + 12, in);
+    n = 0; for (int i = 0; i < total_slot_count; i++) n += slots[i].status == SLOT_FREE; c[10] = n;
+    c[11] = (mlvl_split & 8) ? cerr_in : 0xFFFFFFFF;
+    c[37] = (uint32_t)in; c[38] = (uint32_t)out; c[39] = (uint32_t)idx;
+    cerr_rows(c + 12, b);
+    int y = skip_y; while (y < skip_y + res_y - 32 && cerr_row(b, y) < 1000) y += 8;
+    c[40] = (uint32_t)y;
+    const uint32_t *const w = (const uint32_t *)((uint8_t *)b + y * raw_info.pitch);
+    for (int i = 0; i < 32; i++) c[44 + i] = w[i];
+    uint32_t p1 = 0, p2 = 0, ff = 0, f1 = 0, f2 = 0;
+    for (int i = 0; i < 16384 && y < skip_y + res_y - 32; i++)
+        for (int k = 0; k < 4; k++)
+        {
+            const uint32_t v1 = (w[i] >> (8 * k)) & 0xFF, v2 = (w[i] >> (8 * (k ^ 1))) & 0xFF;
+            ff += v1 == 0xFF; f1 += p1 == 0xFF && !v1; f2 += p2 == 0xFF && !v2;
+            p1 = v1; p2 = v2;
+        }
+    c[41] = ff; c[42] = f1; c[43] = f2;
 }
 static int ttl_split = 0;   /* this compression ran with the raised priority (also when lvfix_ttl_keep gave the priority back right after TTL_Start) */
 static void ttl_sw_end(uint32_t t)   /* software end of a compression: read connection 1 is free for the preview again, our priority goes back */
@@ -3878,7 +3915,7 @@ static void compress_task()
             /* start recording */
             for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* compress_task priority counters: per clip */
             for (int k = 0; k < 7; k++) mlvl_splt[k] = 0;
-            for (int k = 0; k < 37; k++) mlvl_cerr[k] = 0;
+            for (int k = 0; k < 95; k++) mlvl_cerr[k] = 0;
 
             if (OUTPUT_COMPRESSION == 0)
             {
@@ -3935,6 +3972,7 @@ static void compress_task()
                 lvfix_ttl_wait(8);   /* during REC wait for the preview RD pass, deadline 8 ms -- recording has priority */
                 lvfix_ttlm_pre();   /* lvfix: TTL vs STOP timing measurement */
             }
+            if ((mlvl_split & 8) && !RAW_IS_IDLE) cerr_pre(fullSizeBuffer);
             uint32_t tc0 = (uint32_t)get_us_clock();   /* T_c start */
             { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* from now on read connection 1 belongs to TTL (the lvfix RD does not attach) */
             int compressed_size = lossless_compress_raw_rectangle(
@@ -3955,7 +3993,7 @@ static void compress_task()
             }
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix: TTL vs STOP timing measurement */
 
-            if (!RAW_IS_IDLE && (compressed_size < 0 || mlvl_cerr[0])) cerr_note(compressed_size, tc0, fullSizeBuffer, out_ptr);
+            if (!RAW_IS_IDLE && (compressed_size < 0 || mlvl_cerr[0])) cerr_note(compressed_size, tc0, fullSizeBuffer, out_ptr, fullsize_index);
 
             /* only report compression errors while recording
              * some of them appear during video mode switches

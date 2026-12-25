@@ -1339,9 +1339,9 @@ static const tstep_t t2p_ho[] = {
 /* z lupy x5: rozestup 1,0-2,4 s (REC se rozjizdi ~0,9 s, stisk behem rozjezdu lvfix spolkne = krok jen bez ukonceni klavesou) */
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
-/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — ktera pulka rozdelene komprese (mlvl_split) bere zapis? 4K 2.71 Full na HDMI, 12 b, zapis na doraz (TS1_CAL),
- * ramena 0 / 1 / 3 prokladane, 7 klipu na rameno (strop 30 s nebo buffer full). TS5 [M] 10 + 10 klipu: 0 = 128,5, 3 = 126,0 MiB/s, buffer full 2 vs 7.
- * Ztraceny snimek (Compression -3, TS4 2 z 18, TS5 0 z 20): radky CE1.
+/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — kdo prepise RAW buffer behem REC (Compression -3)? 4K 2.71 Full na HDMI, 12 b, 20 klipu po 60 s, mlvl_split 3 / 0 + bit 3
+ * (kontrola vstupu pred kompresi). TS7 [M]: vstup ztraceneho snimku od ~tretiny vysky nahodna data; dosud 3 z ~66000 snimku. Radky CE1 / CE2.
+ * Kalibrace zateze a ramena 0 / 1 / 3: git show ts7:modules/lvtest/lvtest.c.
  * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
@@ -1349,12 +1349,12 @@ static const tstep_t t2p_ho[] = {
 #define TS1_CAL 0x701
 #define TS1_KIB 5750   /* KiB / snimek: 5750 * 23,976 = 134,6 MiB/s, strop karet ~128 */
 #define T2_TSC { "1x1 4K 2.71: TS1 kalibrace velikosti snimku, REC 8 s", { { A_HUF, TS1_LEV(0) }, { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_HUF, TS1_CAL } } }, { "1x1 4K 2.71: TS1 LV po kalibraci 5 s", { { A_LVMEAS, 5 } } }
-#define T2_TS(B) { "1x1 4K 2.71: TS1 rameno " #B " REC 30 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 30 }, { A_CHECK, 0 } } }
-#define T2_TS7 T2_TS(0), T2_TS(1), T2_TS(3), T2_TS(3), T2_TS(1), T2_TS(0), T2_TS(1), T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(1), T2_TS(1), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0), T2_TS(1), T2_TS(0), T2_TS(1), T2_TS(3)
+#define T2_TS(B, N) { "1x1 4K 2.71: TS1 " N " REC 60 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 60 }, { A_CHECK, 0 } } }
+#define T2_TS4 T2_TS(11, "oprava"), T2_TS(8, "puvodni"), T2_TS(8, "puvodni"), T2_TS(11, "oprava")
 static const tstep_t t2p_re[] = {
-    { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF, vic sumu)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 }, { A_HUF, TS1_NOISE } } },
+    { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 } } },
     { "1x1 4K 2.71: TS1 1x3 + Preview Full + rezim + LV 8 s", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
-    T2_TSC, T2_TSC, T2_TS7,
+    T2_TS4, T2_TS4, T2_TS4, T2_TS4, T2_TS4,
     { "TS1: konec - souhrn TS1S, paky a volby usera zpet", { { A_HUF, TS1_SUM }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
@@ -1410,7 +1410,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 0 / 1 / 3 prokladane, 12 b na doraz (kalibrace casem); jen s HDMI, ~20 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 3 / 0 prokladane, 12 b, 20 x 60 s, hledani vadneho vstupu; jen s HDMI, ~32 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1546,7 +1546,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_slr[4];   /* SL1: mlv_lite [
 /* TS1: paka rozdelene komprese a jeji telemetrie (mlv_lite), souhrn na rameno: 0..3 = paka na 4K Full, 4.. = slot X5F 18..22 x (A, B), 14 / 15 = 3.3K 16:9 */
 extern volatile int __attribute__((weak)) mlvl_split;
 extern volatile uint32_t __attribute__((weak)) mlvl_splt[8];
-extern volatile uint32_t __attribute__((weak)) mlvl_cerr[37];   /* 1. ztraceny snimek klipu: stav kodeku a vstupu */
+extern volatile uint32_t __attribute__((weak)) mlvl_cerr[95];   /* 1. ztraceny snimek klipu: stav kodeku a vstupu */
 #define TS1_NA 8
 static int32_t ts1_r[TS1_NA][7];   /* klipu, snimku, vynechany nahled, neuplne, KiB / snimek (soucet), zapis MiB/s x10 (soucet), zastavil se sam */
 static int ts1_sig = 0, ts1_self = 0;   /* posledni klip (rf_post) */
@@ -2934,7 +2934,7 @@ extern int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);        
 extern int get_ml_topbar_pos(void); extern int get_ml_bottombar_pos(void);         /* jadro lens.c: y list ML */
 extern int kib_cropmarks_cfg(void);                                                 /* jadro KIB HF1: bit 0 enable, 1 Record frame, 2-3 Outside (0 Black), 4 movie only, 5 obdelnik = nas nahled */
 static uint32_t bm_t0 = 0, bm_tl = 0, bm_n = 0, bm_ne = 0, bm_nnr = 0, bm_noff = 0, bm_lockf = 0;   /* okno: start, posledni vzorek, vzorku / po rozjezdu / bez obdelniku / BMP vyp / zamek */
-static int bm_src = 0, bm_rx = 0, bm_ry = 0, bm_rw = 0, bm_rh = 0, bm_cok = 0, bm_cx1 = 0, bm_cx2 = 0, bm_cy1 = 0, bm_cy2 = 0, bm_top = -1, bm_bot = -1;
+static int bm_src = 0, bm_rx = 0, bm_ry = 0, bm_rw = 0, bm_rh = 0, bm_cok = 0, bm_cx1 = 0, bm_cx2 = 0, bm_cy1 = 0, bm_cy2 = 0, bm_top = -999, bm_bot = -999;
 static uint32_t bm_gin = 0, bm_gout = 0, bm_in_max = 0, bm_in_gmax = 1, bm_in_tmax = 0, bm_in_emax = 0, bm_in_egmax = 1, bm_in_last = 0, bm_in_bad = 0;
 static uint32_t bm_dim_max = 0, bm_dim_tmax = 0, bm_dim_last = 0, bm_dim_bad = 0, bm_blk_last = 0, bm_lit_last = 0, bm_lit_max = 0;
 static int bm_bx0 = 0, bm_by0 = 0, bm_bx1 = 0, bm_by1 = 0, bm_snaps = 0; static uint8_t *bm_snap = 0;
@@ -2966,7 +2966,7 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
         if (!src && bm_cok && x2 - x1 > 8 && y2 - y1 > 8) { rx = x1; ry = y1; rw = x2 - x1; rh = y2 - y1; src = 2; } }
     bm_src = src; bm_rx = rx; bm_ry = ry; bm_rw = rw; bm_rh = rh;
     const int gd = get_global_draw();
-    bm_top = gd ? get_ml_topbar_pos() : -1; bm_bot = gd ? get_ml_bottombar_pos() : -1;
+    bm_top = gd ? get_ml_topbar_pos() : -999; bm_bot = gd ? get_ml_bottombar_pos() : -999;   /* on HDMI the top bar starts at -27 */
     if (!src) { bm_nnr++; return; }
     if (!bmp_is_on()) { bm_noff++; return; }   /* Clear overlays / powersave: BMP se nezobrazuje ⇒ nic nezakryva */
     const int ext = hdmi_code >= 5, X0 = ext ? BMP_W_MINUS : 0, X1 = ext ? BMP_W_PLUS : 720, Y0 = ext ? BMP_H_MINUS : 0, Y1 = ext ? BMP_H_PLUS : 480;
@@ -2976,8 +2976,8 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
     if (!bmp_lock || AcquireRecursiveLock(bmp_lock, BM_LOCK_MS)) { bm_lockf++; return; }
     const uint8_t *b = bmp_vram_real();
     if (b) for (int y = Y0 + BM_GRID / 2; y < Y1; y += BM_GRID) {
-        if (bm_top >= 0 && y >= bm_top && y < bm_top + 32) continue;   /* lista ML nahore */
-        if (bm_bot >= 0 && y >= bm_bot && y < bm_bot + 32) continue;   /* lista ML dole */
+        if (bm_top > -999 && y >= bm_top && y < bm_top + 32) continue;   /* lista ML nahore */
+        if (bm_bot > -999 && y >= bm_bot && y < bm_bot + 32) continue;   /* lista ML dole */
         if (y >= OSD_Y - 2 && y < OSD_Y + 2 * OSD_LH + 2) continue;    /* OSD lvtest (cerne pozadi FONT_MED) */
         const int yin = y >= iy0 && y < iy1, yout = y < oy0 || y >= oy1;
         for (int x = X0 + BM_GRID / 2; x < X1; x += BM_GRID) {
@@ -4234,8 +4234,8 @@ static void act_run(uint32_t now)
         }
         if ((c & 0xF00) == 0x600 && c != TS1_SUM) {   /* TS1: paka mlvl_split, plati od dalsiho klipu */
             if (!&mlvl_split) { t0_log("   TS1: mlv_lite bez mlvl_split => krok CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
-            const int g0 = mlvl_split; mlvl_split = c & 7;
-            t0_log("   TS1 paka mlvl_split %d -> %d (chci %d)\n", g0, mlvl_split, c & 7);
+            const int g0 = mlvl_split; mlvl_split = c & 15;
+            t0_log("   TS1 paka mlvl_split %d -> %d (chci %d)\n", g0, mlvl_split, c & 15);
             act_next(now); return;
         }
         if (c == TS1_NOISE) {   /* TS1: stejny jas, vic sumu */
@@ -4261,6 +4261,7 @@ static void act_run(uint32_t now)
             static const char *const nm[TS1_NA] = { "0 puvodni", "1 jen zamek", "2", "3 vzdy", "4", "5", "6", "7" };
             for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d\n",
                 nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6]); }   /* 8 = 8 */
+            memset(ts1_r, 0, sizeof(ts1_r));
             hf_restore(); act_next(now); return;
         }
         if (c == SL1_STAT) {   /* SL1: stav adaptivni rezervy slotu 14 b (mlv_lite; rozhodnuti v klidu do 250 ms po zmene ISO) */
@@ -5417,8 +5418,12 @@ static void t0_tick(uint32_t now)
         }
         if (&mlvl_cerr[0] && mlvl_cerr[0]) {   /* CE1: ztraceny snimek = vadny vstup, nebo kodek? */
             const uint32_t *e = (const uint32_t *)mlvl_cerr;
-            t0_log("   CE1 ztracenych %d, 1. snimek %d chyba %d | HW %d us, celkem %d us | vystup %d B, vstup %d B, 1. slovo %x | 375B4 %x 13068 %x | volnych slotu %d\n",
-                   (int)e[0], (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (unsigned)e[7], (unsigned)e[8], (unsigned)e[9], (int)e[10]);   /* 11 = 11 */
+            t0_log("   CE1 ztracenych %d, 1. snimek %d chyba %d | HW %d us, celkem %d us | vystup %d B, vstup %d B, 1. slovo %x | 375B4 %x 13068 %x | volnych slotu %d | vstup pred kompresi %d\n",
+                   (int)e[0], (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (unsigned)e[7], (unsigned)e[8], (unsigned)e[9], (int)e[10], (int)e[11]);   /* 12 = 12 */
+            t0_log("   CE2 vstup %x (buffer %d) vystup %x | 1. vadny radek %d | FF v 64 KiB %d, z toho FF 00 %d / prohozene %d | kanalu DMA v bufferu %d\n",
+                   (unsigned)e[37], (int)e[39], (unsigned)e[38], (int)e[40], (int)e[41], (int)e[42], (int)e[43], (int)e[76]);   /* 8 = 8 */
+            for (uint32_t g = 0; g < e[76] && g < 6u; g++) t0_log("   CE2 kanal %x od %x ukazatel %x\n", (unsigned)e[77 + 3 * g], (unsigned)e[78 + 3 * g], (unsigned)e[79 + 3 * g]);
+            for (int g = 0; g < 32; g += 8) t0_log("   CE2 data %x %x %x %x %x %x %x %x\n", (unsigned)e[44 + g], (unsigned)e[45 + g], (unsigned)e[46 + g], (unsigned)e[47 + g], (unsigned)e[48 + g], (unsigned)e[49 + g], (unsigned)e[50 + g], (unsigned)e[51 + g]);
             for (int g = 0; g <= (int)e[36]; g++) { const uint32_t *q = e + 12 + 12 * g;
                 t0_log("   CE1 vstup %s, rozdil sousedu ve 12 radcich shora: %d %d %d %d %d %d %d %d %d %d %d %d\n", g ? "dalsi dobry snimek" : "ztraceny snimek",
                        (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11]); }
