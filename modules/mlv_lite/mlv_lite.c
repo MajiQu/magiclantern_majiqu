@@ -626,7 +626,6 @@ static const int gd1_kill = 1;   /* overlays off during REC (0 = overlays stay d
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix: TTL vs STOP timing measurement (variable reads only, task context) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
 extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix: REC clip with preview (lvfix policy) => do not restore the priority after TTL_Start */
-extern WEAK_FUNC(ret_0) int lvfix_ttl_late(void);   /* 1 = no time for the release of the engine resources before the end */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix: compress_task priority from waiting for RD until TTL_Start (0 = unchanged) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix: RD x TTL handshake on read conn 1 */
 static volatile uint32_t mlvl_a38[16] = { 0 };
@@ -3117,9 +3116,8 @@ static void cprio_started(void)   /* lossless_started_hook: right after TTL_Star
  * bit 0: lock the engine resources while the preview still reads the frame (lvfix_ttl_wait calls mlvl_prelock at the start of its read), so only the
  *        encoder configuration is left after the read; done at the normal priority, Evf goes first;
  * bit 1: the compression counts as finished (mlvl_ttl, priority) when the encoder is stopped; the resources are released after that, below Evf.
- * bit 2: bit 1 only for frames that are short of time (lvfix_ttl_late): with bit 1 for every frame the 12-bit write speed was ~1 % lower (measured).
  * mlvl_splt: [0] locks ahead, [1] sum us, [2] max us, [3] refused, [4] late releases, [5] sum us, [6] max us, [7] end of the encoder stop (us). */
-volatile int __attribute__((used, section(".data"))) mlvl_split = 7;   /* lever: 7 = product, 3 = bit 1 for every frame, 0 = as before (lvtest arms), not saved */
+volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), not saved */
 volatile uint32_t mlvl_splt[8] = { 0 };
 void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_compress_raw_rectangle always follows */
 {
@@ -3132,6 +3130,40 @@ void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_com
     if (r) { mlvl_splt[3]++; return; }
     mlvl_splt[0]++; mlvl_splt[1] += d; if (d > mlvl_splt[2]) mlvl_splt[2] = d;
 }
+/* First lost frame of the clip (compression error), with the input and the encoder state right after it, for the test kit (lvtest):
+ * [0] errors in the clip, [1] frame, [2] error, [3] encoder time (us, 0 = no completion), [4] whole compression (us), [5] bytes written by the output channel,
+ * [6] bytes read by the input channel, [7] first word of the output, [8] C0F375B4, [9] C0F13068, [10] free slots,
+ * [12..23] input: mean difference of same-colour neighbours in 12 rows from top to bottom (a row with garbage stands out),
+ * [24..35] the same of the next good frame, [36] 1 = [24..35] valid. Runs only after an error, about 1 ms. */
+volatile uint32_t mlvl_cerr[37] = { 0 };
+extern uint32_t edmac_read_chan, edmac_write_chan;   /* edmac-memcpy.c = the channels of the encoder */
+static void cerr_rows(volatile uint32_t *d, void *buf)
+{
+    void *const b = UNCACHEABLE(buf);
+    for (int k = 0; k < 12; k++)
+    {
+        const int y = skip_y + 8 + (res_y - 16) * k / 11;
+        uint32_t sum = 0;
+        for (int i = 0; i < 24; i++)
+        {
+            const int x = skip_x + 64 + (res_x - 128) / 24 * i;
+            sum += (uint32_t)ABS(raw_get_pixel_ex(b, x, y) - raw_get_pixel_ex(b, x + 2, y));
+        }
+        d[k] = sum / 24;
+    }
+}
+static void cerr_note(int err, uint32_t tc0, void *in, void *out)
+{
+    volatile uint32_t *const c = mlvl_cerr;
+    if (err > 0) { if (c[0] && !c[36]) { cerr_rows(c + 24, in); c[36] = 1; } return; }
+    if (c[0]++) return;
+    c[1] = (uint32_t)(frame_count - 1); c[2] = (uint32_t)err; c[3] = (int32_t)(lossless_cbr_t - tc0) > 0 ? lossless_cbr_t - tc0 : 0; c[4] = mlvl_ttl[2] - tc0;
+    c[5] = (edmac_get_pointer(edmac_write_chan) & 0x1FFFFFFF) - ((uint32_t)out & 0x1FFFFFFF);
+    c[6] = edmac_get_pointer(edmac_read_chan) - edmac_get_address(edmac_read_chan);
+    c[7] = MEM(UNCACHEABLE(out)); c[8] = shamem_read(0xC0F375B4); c[9] = shamem_read(0xC0F13068);
+    int n = 0; for (int i = 0; i < total_slot_count; i++) n += slots[i].status == SLOT_FREE; c[10] = (uint32_t)n;
+    cerr_rows(c + 12, in);
+}
 static int ttl_split = 0;   /* this compression ran with the raised priority (also when lvfix_ttl_keep gave the priority back right after TTL_Start) */
 static void ttl_sw_end(uint32_t t)   /* software end of a compression: read connection 1 is free for the preview again, our priority goes back */
 {
@@ -3142,7 +3174,6 @@ static void ttl_sw_end(uint32_t t)   /* software end of a compression: read conn
 static void ttl_stopped(void)   /* lossless_stopped_hook */
 {
     if (!(mlvl_split & 2) || !ttl_split || !mlvl_ttl[0]) return;
-    if ((mlvl_split & 4) && !lvfix_ttl_late()) return;
     mlvl_splt[7] = (uint32_t)get_us_clock();
     ttl_sw_end(mlvl_splt[7]);
 }
@@ -3847,6 +3878,7 @@ static void compress_task()
             /* start recording */
             for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* compress_task priority counters: per clip */
             for (int k = 0; k < 7; k++) mlvl_splt[k] = 0;
+            for (int k = 0; k < 37; k++) mlvl_cerr[k] = 0;
 
             if (OUTPUT_COMPRESSION == 0)
             {
@@ -3922,6 +3954,8 @@ static void compress_task()
                 huf_rec_adapt(fullSizeBuffer, compressed_size);   /* Smaller files: the table follows the recorded frames */
             }
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix: TTL vs STOP timing measurement */
+
+            if (!RAW_IS_IDLE && (compressed_size < 0 || mlvl_cerr[0])) cerr_note(compressed_size, tc0, fullSizeBuffer, out_ptr);
 
             /* only report compression errors while recording
              * some of them appear during video mode switches

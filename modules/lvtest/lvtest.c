@@ -1339,14 +1339,15 @@ static const tstep_t t2p_ho[] = {
 /* z lupy x5: rozestup 1,0-2,4 s (REC se rozjizdi ~0,9 s, stisk behem rozjezdu lvfix spolkne = krok jen bez ukonceni klavesou) */
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
-/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — stoji rozdelena komprese (mlvl_split) rychlost zapisu? 4K 2.71 Full na HDMI, ramena 7 / 0 / 3 prokladane,
- * 12 b strop 30 s, 6 klipu na rameno. TS3 [M] 12 b: rameno 0 127,9 / 1 127,6 / 3 126,5 MiB/s, vynechany nahled 226 / 7 / 1, 14 b beze zmeny => 7 = pozdni uvolneni jen bez rezervy.
+/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — ztracene snimky (Compression error) ve 4K 2.71 Full na HDMI: TS4 [M] 2 z 18 klipu (rameno 0 i 7), HW o ~11 ms delsi.
+ * Ramena mlvl_split 3 / 0 prokladane, 10 klipu na rameno, 12 b, 30 s; po chybe radky CE1 (vystup / vstup kodeku, sum vstupu v 12 radcich vs dalsi dobry snimek).
+ * Zapis [M TS3 / TS4]: 14 b na doraz 0 / 1 / 3 = 128,9 / 129,4 / 129,2 MiB/s; 12 b meri spotrebu klipu, ne strop karet.
  * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
 #define TS1_NOISE 0x700
 #define T2_TS(B) { "1x1 4K 2.71: TS1 rameno " #B " REC 30 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 30 }, { A_CHECK, 0 } } }
-#define T2_TS6 T2_TS(7), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0), T2_TS(7), T2_TS(0), T2_TS(7), T2_TS(3)
+#define T2_TS6 T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0)
 static const tstep_t t2p_re[] = {
     { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF, vic sumu)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 }, { A_HUF, TS1_NOISE } } },
     { "1x1 4K 2.71: TS1 1x3 + Preview Full + rezim + LV 8 s", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
@@ -1406,7 +1407,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 7 / 0 / 3 prokladane, 12 b; jen s HDMI, ~17 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 3 / 0 prokladane, 12 b; jen s HDMI, ~19 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1542,10 +1543,11 @@ extern volatile uint32_t __attribute__((weak)) mlvl_slr[4];   /* SL1: mlv_lite [
 /* TS1: paka rozdelene komprese a jeji telemetrie (mlv_lite), souhrn na rameno: 0..3 = paka na 4K Full, 4.. = slot X5F 18..22 x (A, B), 14 / 15 = 3.3K 16:9 */
 extern volatile int __attribute__((weak)) mlvl_split;
 extern volatile uint32_t __attribute__((weak)) mlvl_splt[8];
+extern volatile uint32_t __attribute__((weak)) mlvl_cerr[37];   /* 1. ztraceny snimek klipu: stav kodeku a vstupu */
 #define TS1_NA 8
 static int32_t ts1_r[TS1_NA][7];   /* klipu, snimku, vynechany nahled, neuplne, KiB / snimek (soucet), zapis MiB/s x10 (soucet), zastavil se sam */
 static int ts1_sig = 0, ts1_self = 0;   /* posledni klip (rf_post) */
-static void ts1_restore(void) { if (&mlvl_split) mlvl_split = 7; }
+static void ts1_restore(void) { if (&mlvl_split) mlvl_split = 3; }
 extern int mlvl_huff __attribute__((weak));   /* HUF: mlv_lite Smaller files (raw.smaller_files) - readback paky */
 static int hf_have = 0, hf_user = 0;           /* HUF: Smaller files usera pred 1. A_HUF (vrati se na konci i pri preruseni) */
 static uint32_t hf_s[HUF_NS][18];              /* HUF: sloty klipu: volba, tabulka, duvod, odhad promile, snimku, souctu KiB, max B, konec, platny, pixelu klipu, slot b/px x100, raw ISO,
@@ -4245,7 +4247,7 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_SUM) {
-            static const char *const nm[TS1_NA] = { "0 puvodni", "1", "2", "3 vzdy", "4", "5", "6", "7 podle rezervy" };
+            static const char *const nm[TS1_NA] = { "0 puvodni", "1", "2", "3 vzdy", "4", "5", "6", "7" };
             for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d\n",
                 nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6]); }   /* 8 = 8 */
             hf_restore(); act_next(now); return;
@@ -5401,6 +5403,14 @@ static void t0_tick(uint32_t now)
             t0_log("   TS1 klip rameno %d paka %d: snimku %d vynechano %d neuplnych %d prum %d KiB | zamek dopredu n %d prum %d max %d us odmitnut %d | uvolneni po konci n %d prum %d max %d us\n",
                    k, &mlvl_split ? mlvl_split : -1, (int)mf, (int)psk, (int)part, kib, t ? (int)t[0] : -1, t && t[0] ? (int)(t[1] / t[0]) : 0, t ? (int)t[2] : 0, t ? (int)t[3] : 0,
                    t ? (int)t[4] : -1, t && t[4] ? (int)(t[5] / t[4]) : 0, t ? (int)t[6] : 0);   /* 13 konverzi = 13 argumentu */
+        }
+        if (&mlvl_cerr[0] && mlvl_cerr[0]) {   /* CE1: ztraceny snimek = vadny vstup, nebo kodek? */
+            const uint32_t *e = (const uint32_t *)mlvl_cerr;
+            t0_log("   CE1 ztracenych %d, 1. snimek %d chyba %d | HW %d us, celkem %d us | vystup %d B, vstup %d B, 1. slovo %x | 375B4 %x 13068 %x | volnych slotu %d\n",
+                   (int)e[0], (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (unsigned)e[7], (unsigned)e[8], (unsigned)e[9], (int)e[10]);   /* 11 = 11 */
+            for (int g = 0; g <= (int)e[36]; g++) { const uint32_t *q = e + 12 + 12 * g;
+                t0_log("   CE1 vstup %s, rozdil sousedu ve 12 radcich shora: %d %d %d %d %d %d %d %d %d %d %d %d\n", g ? "dalsi dobry snimek" : "ztraceny snimek",
+                       (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)q[4], (int)q[5], (int)q[6], (int)q[7], (int)q[8], (int)q[9], (int)q[10], (int)q[11]); }
         }
         t0_log("   KONTROLA soubor A (CF .MLV): precteno %d MiB, bloku NULL %d, posledni blok %s%s\n", (int)(chk_off >> 20), (int)chk_nnull, chk_last[0] ? chk_last : "-",
                chk_off > 0xFFFFFFFFull ? " | soubor > 4 GiB (jeden soubor)" : (chk_nnull && !strcmp(chk_last, "NULL") && chk_off >= 0xF0000000ull) ? " | konci NULL = deleni 4 GiB, pokracovani v dalsim chunku (.M01 na CF)" : "");   /* FX643 */
