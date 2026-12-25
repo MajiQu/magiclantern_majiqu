@@ -1339,19 +1339,22 @@ static const tstep_t t2p_ho[] = {
 /* z lupy x5: rozestup 1,0-2,4 s (REC se rozjizdi ~0,9 s, stisk behem rozjezdu lvfix spolkne = krok jen bez ukonceni klavesou) */
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
-/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — ktera pulka rozdelene komprese (mlvl_split) bere zapis? 4K 2.71 Full na HDMI, 12 b, zapis na doraz (ISO az o 19/8 EV vys),
+/* TS2W (25.12.2026): cast 52 „REC write ABAB“ — ktera pulka rozdelene komprese (mlvl_split) bere zapis? 4K 2.71 Full na HDMI, 12 b, zapis na doraz (TS1_CAL),
  * ramena 0 / 1 / 3 prokladane, 7 klipu na rameno (strop 30 s nebo buffer full). TS5 [M] 10 + 10 klipu: 0 = 128,5, 3 = 126,0 MiB/s, buffer full 2 vs 7.
  * Ztraceny snimek (Compression -3, TS4 2 z 18, TS5 0 z 20): radky CE1.
  * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
 #define TS1_NOISE 0x700
+#define TS1_CAL 0x701
+#define TS1_KIB 5750   /* KiB / snimek: 5750 * 23,976 = 134,6 MiB/s, strop karet ~128 */
+#define T2_TSC { "1x1 4K 2.71: TS1 kalibrace velikosti snimku, REC 8 s", { { A_HUF, TS1_LEV(0) }, { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_HUF, TS1_CAL } } }, { "1x1 4K 2.71: TS1 LV po kalibraci 5 s", { { A_LVMEAS, 5 } } }
 #define T2_TS(B) { "1x1 4K 2.71: TS1 rameno " #B " REC 30 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 30 }, { A_CHECK, 0 } } }
 #define T2_TS7 T2_TS(0), T2_TS(1), T2_TS(3), T2_TS(3), T2_TS(1), T2_TS(0), T2_TS(1), T2_TS(3), T2_TS(0), T2_TS(0), T2_TS(3), T2_TS(1), T2_TS(1), T2_TS(0), T2_TS(3), T2_TS(3), T2_TS(0), T2_TS(1), T2_TS(0), T2_TS(1), T2_TS(3)
 static const tstep_t t2p_re[] = {
     { "TS1: zacatek (jen s HDMI; 12 b, Smaller files OFF, vic sumu)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_HUF, 0 }, { A_HUF, TS1_NOISE } } },
     { "1x1 4K 2.71: TS1 1x3 + Preview Full + rezim + LV 8 s", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } },
-    T2_TS7,
+    T2_TSC, T2_TSC, T2_TS7,
     { "TS1: konec - souhrn TS1S, paky a volby usera zpet", { { A_HUF, TS1_SUM }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
@@ -1407,7 +1410,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 0 / 1 / 3 prokladane, 12 b na doraz; jen s HDMI, ~18 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "REC write ABAB (TS2W: 4K 2.71 na HDMI, mlvl_split 0 / 1 / 3 prokladane, 12 b na doraz (kalibrace casem); jen s HDMI, ~20 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2986,7 +2989,7 @@ static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS *
     }
     const int bad = ev && ((cin * 200u > gin && gin) || cdim);
     if (bad && !bm_snap && bm_snaps < BM_SNAPMAX && b && (bm_snap = malloc(BM_SW * BM_SH)) != 0)   /* snimek BMP pri 1. CHYBE okna (zapis az na konci okna) */
-        for (uint32_t j = 0; j < BM_SH; j++) for (uint32_t i = 0; i < BM_SW; i++) bm_snap[j * BM_SW + i] = b[(int)(2u * i) + (int)(2u * j) * BMPPITCH];
+        for (uint32_t j = 0; j < BM_SH; j++) for (uint32_t i = 0; i < BM_SW; i++) bm_snap[j * BM_SW + i] = b[X0 + (int)i * (X1 - X0) / (int)BM_SW + (Y0 + (int)j * (Y1 - Y0) / (int)BM_SH) * BMPPITCH];
     ReleaseRecursiveLock(bmp_lock);
     if (!b) { bm_lockf++; return; }
     bm_n++; bm_gin = gin; bm_gout = gout; bm_in_last = cin; bm_dim_last = cdim; bm_blk_last = cblk; bm_lit_last = clit; if (ev && clit > bm_lit_max) bm_lit_max = clit;
@@ -3026,7 +3029,7 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
            bm_bx0, bm_by0, bm_bx1, bm_by1, (int)bm_dim_max, (int)bm_dim_tmax, (int)bm_dim_last, (int)bm_gout, (int)bm_dim_bad, (int)bm_blk_last, (int)bm_lit_last, (int)bm_lit_max, v);
     if (bm_snap) {
         if (!LF || LF->fio_ok()) { char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sR%dS%dB.BM8", snap_pfx(), round_i + 1, step_i + 1);
-            FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, bm_snap, BM_SW * BM_SH); FIO_CloseFile(f); bm_snaps++; ag_bmsn++; t0_log("   BMP1 snimek %s (360x240, index palety, kazdy 2. px z 720x480)\n", fn); } }
+            FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, bm_snap, BM_SW * BM_SH); FIO_CloseFile(f); bm_snaps++; ag_bmsn++; t0_log("   BMP1 snimek %s (360x240, index palety; LCD 720x480, HDMI cele platno 810x540 od -45,-30)\n", fn); } }
         free(bm_snap); bm_snap = 0; }
     return bad ? 1 : 0;
 }
@@ -4236,7 +4239,7 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_NOISE) {   /* TS1: stejny jas, vic sumu */
-            const int i0 = (int)lens_info.raw_iso, s0 = (int)lens_info.raw_shutter, n = i0 ? COERCE(128 - i0, 0, 19) : 0;
+            const int i0 = (int)lens_info.raw_iso, s0 = (int)lens_info.raw_shutter, n = i0 ? COERCE(128 - i0, 0, 16) : 0;
             memset(ts1_r, 0, sizeof(ts1_r));
             if (n && s0) {
                 if (!hf_iso_have) { hf_iso_user = i0; hf_iso_have = 1; }
@@ -4244,6 +4247,14 @@ static void act_run(uint32_t now)
                 lens_set_rawiso(i0 + n); lens_set_rawshutter(s0 + n);
             }
             t0_log("   TS1 sum: ISO raw %d -> %d, cas raw %d -> %d (o %d)%s\n", i0, (int)lens_info.raw_iso, s0, (int)lens_info.raw_shutter, n, i0 ? "" : " | Auto ISO: beze zmeny");
+            act_next(now); return;
+        }
+        if (c == TS1_CAL) {   /* TS1: cas tak, aby snimek mel TS1_KIB (spotreba klipu mirne nad stropem karet); +1 EV = ~+0,5 b/px = ~380 KiB */
+            const int kib = (&mlvl_huf[0] && mlvl_huf[9]) ? (int)(mlvl_huf[10] / mlvl_huf[9]) : 0, s0 = (int)lens_info.raw_shutter;
+            const int d = (kib && s0 && hf_sh_have) ? COERCE((TS1_KIB - kib) / 48, -16, 16) : 0;
+            if (d) lens_set_rawshutter(COERCE(s0 - d, hf_sh_user, 152));
+            memset(ts1_r, 0, sizeof(ts1_r));   /* kalibracni klipy do souhrnu nepatri */
+            t0_log("   TS1 kalibrace: snimek %d KiB (cil %d), cas raw %d -> %d\n", kib, TS1_KIB, s0, (int)lens_info.raw_shutter);
             act_next(now); return;
         }
         if (c == TS1_SUM) {
