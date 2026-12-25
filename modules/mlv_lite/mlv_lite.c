@@ -626,6 +626,7 @@ static const int gd1_kill = 1;   /* overlays off during REC (0 = overlays stay d
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix: TTL vs STOP timing measurement (variable reads only, task context) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
 extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix: REC clip with preview (lvfix policy) => do not restore the priority after TTL_Start */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_late(void);   /* 1 = no time for the release of the engine resources before the end */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix: compress_task priority from waiting for RD until TTL_Start (0 = unchanged) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix: RD x TTL handshake on read conn 1 */
 static volatile uint32_t mlvl_a38[16] = { 0 };
@@ -3116,8 +3117,9 @@ static void cprio_started(void)   /* lossless_started_hook: right after TTL_Star
  * bit 0: lock the engine resources while the preview still reads the frame (lvfix_ttl_wait calls mlvl_prelock at the start of its read), so only the
  *        encoder configuration is left after the read; done at the normal priority, Evf goes first;
  * bit 1: the compression counts as finished (mlvl_ttl, priority) when the encoder is stopped; the resources are released after that, below Evf.
+ * bit 2: bit 1 only for frames that are short of time (lvfix_ttl_late): with bit 1 for every frame the 12-bit write speed was ~1 % lower (measured).
  * mlvl_splt: [0] locks ahead, [1] sum us, [2] max us, [3] refused, [4] late releases, [5] sum us, [6] max us, [7] end of the encoder stop (us). */
-volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), not saved */
+volatile int __attribute__((used, section(".data"))) mlvl_split = 7;   /* lever: 7 = product, 3 = bit 1 for every frame, 0 = as before (lvtest arms), not saved */
 volatile uint32_t mlvl_splt[8] = { 0 };
 void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_compress_raw_rectangle always follows */
 {
@@ -3140,6 +3142,7 @@ static void ttl_sw_end(uint32_t t)   /* software end of a compression: read conn
 static void ttl_stopped(void)   /* lossless_stopped_hook */
 {
     if (!(mlvl_split & 2) || !ttl_split || !mlvl_ttl[0]) return;
+    if ((mlvl_split & 4) && !lvfix_ttl_late()) return;
     mlvl_splt[7] = (uint32_t)get_us_clock();
     ttl_sw_end(mlvl_splt[7]);
 }

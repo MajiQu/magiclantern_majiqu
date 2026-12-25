@@ -3574,7 +3574,8 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* clip with policy; FS6: fr
 #define KB_TAIL 750u   /* us: SW tail after the HW end of compression with FS5 (measured "SW end - HW" ~0.72 ms) */
 #define KB_TAILS 350u  /* us: the tail with the late release (mlvl_split bit 1): wake-up + TTL_Stop, measured 34 + 225 */
 #define KB_REZ  200u   /* us: margin */
-static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
+#define KB_LATE 900u   /* us: less than this left to the next STOP at the encoder stop => release after the end (release measured 381 avg, 671 max, + KB_REZ) */
+static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0, kb_end = 0;   /* kb_end = deadline of the running compression (time) */
 static volatile uint32_t kb_c[8];   /* clip: [0] decisions, [1] keep, [2] drop, [3] keep without estimate, [4] 2nd call (readback),
                                     * [5] HW length of the last used compression us,
                                     * [6] sum / [7] max (hook after TTL_Start - tc0) us = compression preparation */
@@ -3587,13 +3588,19 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started, do not return the pri
     const uint32_t k = mlvl_ttl[1];
     if (k == kb_key) { kb_c[4]++; return (int)kb_val; }   /* 2nd call of the same compression run = readback */
     const uint32_t now = (uint32_t)get_us_clock(), pk = kb_key, hw = (&lossless_cbr_t != 0) ? lossless_cbr_t - pk : 0u;
-    kb_key = k; kb_c[0]++;
+    kb_key = k; kb_c[0]++; kb_end = r0_tstop + r5_dlbe;
     { const uint32_t s = now - k; if (s < 20000u) { kb_c[6] += s; if (s > kb_c[7]) kb_c[7] = s; } }   /* compression preparation tc0 -> hook (passive) */
     if (!pk || !r0_tstop || hw < 20000u || hw > 60000u) { kb_c[3]++; kb_c[1]++; kb_val = 1u; return 1; }   /* no estimate => FS5 */
     const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + ((&mlvl_split && (mlvl_split & 2)) ? KB_TAILS : KB_TAIL) + KB_REZ);   /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
     kb_c[5] = hw; kb_mlast = m; if (m < kb_mmin) kb_mmin = m;
     kb_val = (m >= 0) ? 1u : 0u; kb_c[kb_val ? 1 : 2]++;
     return (int)kb_val;
+}
+/* mlv_lite ttl_stopped, encoder idle: 1 = the frame has no time left for the release of the engine resources (do it after the end, below Evf);
+ * 0 = release now, the frame gets to the card writers sooner. Sets without the K-B estimate have the time. */
+int lvfix_ttl_late(void)
+{
+    return kb_arm && &mlvl_ttl[0] != 0 && kb_key == mlvl_ttl[1] && (int32_t)(kb_end - (uint32_t)get_us_clock()) < (int32_t)KB_LATE;
 }
 /* FS6 counters (clip): [0] deferred at STOP, [1] a1 in the latch, [2] no a1 in the latch (TTL running),
  * [3] reservation released in the latch, [4] SW end - STOP max us (a1),
