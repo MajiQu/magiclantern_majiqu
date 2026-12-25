@@ -4120,6 +4120,21 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
     { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[8]) c[8] = d; }
     return 1u;
 }
+/* TAPT (test lever, 0 in the product): does switching the RAW tap C0F37014 0x12 -> 0x10 -> 0x12 in the middle of a frame shift the recorded
+ * frame (Compression error -3)? ML raw_lv_vsync did that every frame with a digital gain (8-12 bit); it only mattered when it ran late,
+ * with the stream already flowing (es_flow). 1 = the double write, 2 = a single write of 0x12 (control), in every 4th frame 20 ms after STOP.
+ * lvfix_tapt_c: [0] writes with ch4 flowing, [1] skipped (ch4 not running / other tap value). */
+volatile int __attribute__((used, section(".data"))) lvfix_tapt = 0;
+volatile uint32_t lvfix_tapt_c[2] = { 0 };
+static void tapt_tick(int last_expiry, void *priv)
+{
+    (void)last_expiry; (void)priv;
+    if (fx_pwr_ev || !RECORDING || !es2_act || !r5_keep) return;
+    if (!(MEM(0xC0F04400u) & 1u) || (uint32_t)shamem_read(0xC0F37014u) != 0x12u) { lvfix_tapt_c[1]++; return; }
+    if (lvfix_tapt == 1) EngDrvOut(0xC0F37014u, 0x10u);
+    EngDrvOut(0xC0F37014u, 0x12u);
+    lvfix_tapt_c[0]++;
+}
 static void sw_stop_wait(uint32_t *b)
 {
     if (RECORDING && (((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95FD6Cu & 0x0FFFFFFFu)) {   /* x5 STOP during REC (passive, 3 reads) */
@@ -4131,6 +4146,7 @@ static void sw_stop_wait(uint32_t *b)
         if (es2_act && r5_keep && !fx_pwr_ev) {   /* R2 interval STOP->STOP; ES2 dt (arming - STOP hook, negative = before STOP); ES2b */
             if (es2_tprev) { const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708; es2_ivn++; if (iv < es2_ivmin) es2_ivmin = iv; if (iv > es2_ivmax) es2_ivmax = iv; if (iv > 300 || iv < -300) es2_ivbad++; }
             es2_tprev = r0_tstop;
+            if (lvfix_tapt && r0_n > 20u && !(r0_n & 3u)) SetHPTimerAfterNow(20000, tapt_tick, tapt_tick, 0);
             const uint32_t armed = es2_tarm ? 1u : 0u;   /* ES2 armed the next frame before this STOP => a running ch4 = waiting for the new stream (OK) */
             if (es2_tarm) { const int32_t dt = (int32_t)(es2_tarm - r0_tstop); es2_dtn++; if (dt < es2_dtmin) es2_dtmin = dt; if (dt > es2_dtmax) es2_dtmax = dt; es2_tarm = 0; }
             if (run && !armed) {   /* ES2b: at STOP ch4 is still writing a frame armed late (ES / ML slurp) = incomplete => the cascade would continue */

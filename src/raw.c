@@ -1940,6 +1940,12 @@ void FAST raw_lv_vsync()
     if (buf && lv_raw_enabled)
     {
         /* this needs to be set for every single frame */
+        #ifdef CONFIG_5D3_123
+        /* one write with the final value: if this runs late, the raw stream of the next frame already flows (early armed EDMAC),
+         * and switching the tap there and back (0x12 -> 0x10 -> 0x12) in the middle of a frame can shift the rest of it */
+        EngDrvOut(RAW_TYPE_REGISTER, lv_raw_gain ? 0x12 : lv_raw_type);
+        if (lv_raw_gain) EngDrvOut(SHAD_GAIN_REGISTER, lv_raw_gain);
+        #else
         EngDrvOut(RAW_TYPE_REGISTER, lv_raw_type);
 
         if (lv_raw_gain)
@@ -1949,6 +1955,7 @@ void FAST raw_lv_vsync()
             EngDrvOut(RAW_TYPE_REGISTER, 0x12);
             EngDrvOut(SHAD_GAIN_REGISTER, lv_raw_gain);
         }
+        #endif
 
         /* pull the raw data into "buf" */
         int width, height;
