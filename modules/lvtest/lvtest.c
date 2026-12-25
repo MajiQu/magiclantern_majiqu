@@ -1345,10 +1345,6 @@ static const tstep_t t2p_ho[] = {
  * Kroky TS1 (sirka platna X0 / K9): git show ts2:modules/lvtest/lvtest.c. Smaller files OFF + ISO o 2 EV vys s casem o 2 EV kratsim. T2P52.TXT, souhrn TS1S. */
 #define TS1_LEV(b) (0x600 | (b))
 #define TS1_SUM 0x6FF
-#define TS1_NOISE 0x700
-#define TS1_CAL 0x701
-#define TS1_KIB 5750   /* KiB / snimek: 5750 * 23,976 = 134,6 MiB/s, strop karet ~128 */
-#define T2_TSC { "1x1 4K 2.71: TS1 kalibrace velikosti snimku, REC 8 s", { { A_HUF, TS1_LEV(0) }, { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_HUF, TS1_CAL } } }, { "1x1 4K 2.71: TS1 LV po kalibraci 5 s", { { A_LVMEAS, 5 } } }
 #define T2_TS(B, N) { "1x1 4K 2.71: TS1 " N " REC 60 s", { { A_HUF, TS1_LEV(B) }, { A_RECFULL, 60 }, { A_CHECK, 0 } } }
 #define T2_TS4 T2_TS(11, "oprava"), T2_TS(8, "puvodni"), T2_TS(8, "puvodni"), T2_TS(11, "oprava")
 static const tstep_t t2p_re[] = {
@@ -4238,27 +4234,8 @@ static void act_run(uint32_t now)
             t0_log("   TS1 paka mlvl_split %d -> %d (chci %d)\n", g0, mlvl_split, c & 15);
             act_next(now); return;
         }
-        if (c == TS1_NOISE) {   /* TS1: stejny jas, vic sumu */
-            const int i0 = (int)lens_info.raw_iso, s0 = (int)lens_info.raw_shutter, n = i0 ? COERCE(128 - i0, 0, 16) : 0;
-            memset(ts1_r, 0, sizeof(ts1_r));
-            if (n && s0) {
-                if (!hf_iso_have) { hf_iso_user = i0; hf_iso_have = 1; }
-                if (!hf_sh_have) { hf_sh_user = s0; hf_sh_have = 1; }
-                lens_set_rawiso(i0 + n); lens_set_rawshutter(s0 + n);
-            }
-            t0_log("   TS1 sum: ISO raw %d -> %d, cas raw %d -> %d (o %d)%s\n", i0, (int)lens_info.raw_iso, s0, (int)lens_info.raw_shutter, n, i0 ? "" : " | Auto ISO: beze zmeny");
-            act_next(now); return;
-        }
-        if (c == TS1_CAL) {   /* TS1: cas tak, aby snimek mel TS1_KIB (spotreba klipu mirne nad stropem karet); +1 EV = ~+0,5 b/px = ~380 KiB */
-            const int kib = (&mlvl_huf[0] && mlvl_huf[9]) ? (int)(mlvl_huf[10] / mlvl_huf[9]) : 0, s0 = (int)lens_info.raw_shutter;
-            const int d = (kib && s0 && hf_sh_have) ? COERCE((TS1_KIB - kib) / 48, -16, 16) : 0;
-            if (d) lens_set_rawshutter(COERCE(s0 - d, hf_sh_user, 152));
-            memset(ts1_r, 0, sizeof(ts1_r));   /* kalibracni klipy do souhrnu nepatri */
-            t0_log("   TS1 kalibrace: snimek %d KiB (cil %d), cas raw %d -> %d\n", kib, TS1_KIB, s0, (int)lens_info.raw_shutter);
-            act_next(now); return;
-        }
         if (c == TS1_SUM) {
-            static const char *const nm[TS1_NA] = { "0 puvodni", "1 jen zamek", "2", "3 vzdy", "4", "5", "6", "7" };
+            static const char *const nm[TS1_NA] = { "puvodni", "", "", "oprava", "", "", "", "" };
             for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d\n",
                 nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6]); }   /* 8 = 8 */
             memset(ts1_r, 0, sizeof(ts1_r));
