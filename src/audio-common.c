@@ -358,6 +358,41 @@ static int audio_meters_are_drawn_common()
 #endif
 }
 
+#ifdef CONFIG_5D3_123
+/* Compact meters for the LV info bar: left channel = thin strip at the top of the cell, right channel = thin strip at the bottom,
+ * the rows between them are free (now the peak levels in dB). 4 px per dB, -40..0 dB. */
+#define METER_SLIM_W 160            /* multiple of 4 */
+#define METER_SLIM_H 4              /* height of one strip */
+#define METER_SLIM_CELL 28          /* both strips and the space between them (bar: 32 rows) */
+static int audio_meter_bg = COLOR_BLACK;
+
+static void draw_strip(int x0, int y0, struct audio_level * level)
+{
+    uint32_t * row = (uint32_t *) bmp_vram();
+    if (!row) return;
+    row += (BMPPITCH / 4) * y0 + x0 / 4;
+
+    const int words = METER_SLIM_W / 4;
+    const int db = audio_level_to_db(level->peak_fast);
+    const int db_peak = audio_level_to_db(level->peak);
+    const int lit = COERCE(words + db * words / 40, 0, words);
+    const int peak = COERCE(words + db_peak * words / 40, 0, words - 1);
+    const uint32_t col = color_word(db_to_color(db)), col_peak = color_word(db_peak_to_color(db_peak)), off = color_word(COLOR_BLACK);
+
+    for (int y = 0; y < METER_SLIM_H; y++, row += BMPPITCH / 4)
+        for (int x = 0; x < words; x++)
+            row[x] = (x < lit) ? col : (x == peak) ? col_peak : off;
+}
+
+static void draw_meters_slim(int x0, int y0)
+{
+    draw_strip(x0, y0, &audio_levels[0]);
+    draw_strip(x0, y0 + METER_SLIM_CELL - METER_SLIM_H, &audio_levels[1]);
+    bmp_printf(FONT(FONT_SMALL, COLOR_WHITE, audio_meter_bg) | FONT_ALIGN_CENTER, x0 + METER_SLIM_W / 2, y0 + 8, "L %3d  R %3d",
+        MIN(audio_level_to_db(audio_levels[0].peak), -1), MIN(audio_level_to_db(audio_levels[1].peak), -1));
+}
+#endif
+
 /* Normal VU meter */
 static void draw_meters(void)
 {
@@ -379,6 +414,14 @@ static void draw_meters(void)
         /* don't know yet where to draw */
         return;
     }
+
+    #ifdef CONFIG_5D3_123
+    if (!menu_active_and_not_hidden())
+    {
+        draw_meters_slim(x0, y0);
+        return;
+    }
+    #endif
     
     draw_meter( x0, y0 + 0, 10, &audio_levels[0], left_label, width);
     draw_ticks( x0, y0 + 10, 2, width);
@@ -403,6 +446,14 @@ static LVINFO_UPDATE_FUNC(audio_meter_update)
      * but for quick refreshes we have a different task that redraws just the meters, not the entire bar */
     if (audio_meters_are_drawn())
     {
+        #ifdef CONFIG_5D3_123
+        item->width = METER_SLIM_W;
+        item->height = 32;                          /* whole bar */
+        audio_meter_x = (item->x - item->width/2) & ~3;
+        audio_meter_y = item->y;
+        audio_meter_width = item->width;
+        audio_meter_bg = item->color_bg;
+        #else
         /* if it's alone, draw it big; if not, draw it smaller */
         int is_big = fontspec_width(item->fontspec) >= fontspec_width(FONT_MED_LARGE);
         int label_width = AUDIO_METER_OFFSET*4;
@@ -411,6 +462,7 @@ static LVINFO_UPDATE_FUNC(audio_meter_update)
         audio_meter_x = item->x - item->width/2;
         audio_meter_y = item->y;
         audio_meter_width = item->width - label_width;
+        #endif
         item->custom_drawing = 1;
         
         if (can_draw)
