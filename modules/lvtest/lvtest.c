@@ -1300,21 +1300,17 @@ static const tstep_t t2p_ho[] = {
 #define TS1_NOISE 0x700
 #define T2_T4L(NM, P, S, L, AN) { "1x1 " NM ": T4 " AN " 1x3 + LV 8 s", { { A_X5F, X5FA(L, S) }, { A_MODE, 1 }, { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }
 #define T2_T4W(NM, P, S, L, AN) T2_T4L(NM, P, S, L, AN), { "1x1 " NM ": T4 " AN " REC 30 s", { { A_RECFULL, 30 }, { A_CHECK, 0 } } }
-/* T4W5: T4 = vychozi (paka 0). Overeni produktove cesty: REC + prehrani + ML menu, 3.3K 16:9 (1649, porad s kopii), X0 Half / Full half, navrat do 1x3 / 3x3. */
+/* K5H: 3.3K 16:9 Full na HDMI — 4 pary A (paka 4 = K9 1649 s kopii, dnesni stav) / B (paka 8 = K5 1643 pres T4), pak B 14 b, prehrani, menu, navrat. Produktova cesta T4: git show t4w5: */
 static const tstep_t t2p_re[] = {
-    { "T4: zacatek (jen s HDMI; 12 b)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_MODE, 1 }, { A_PREV, 0x103 } } },
-    T2_T4W("4K 2.71", 15, 18, 0, "vychozi"),
-    { "1x1 4K 2.71: T4 prehrani + LV 8 s", { { A_PLAYNEW, 2031 }, { A_LVMEAS, 8 } } },
-    { "1x1 4K 2.71: T4 ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } },
-    T2_T4W("3.3K 2.39", 1, 2, 0, "vychozi"),
-    { "1x1 3.3K 2.39: T4 prehrani + LV 8 s", { { A_PLAYNEW, 1643 }, { A_LVMEAS, 8 } } },
-    T2_T4W("3.3K 16:9", 0, 1, 0, "vychozi (kopie)"), T2_T4W("3.5K 2.39", 3, 3, 0, "vychozi"),
-    T2_T4L("UHD 2.50", 16, 0, 0, "vychozi"), T2_T4L("3K 1.60", 17, 0, 0, "vychozi"), T2_T4L("2.5K 2.35", 13, 0, 0, "vychozi"),
-    { "T4: Preview Half", { { A_MODE, 1 }, { A_PREV, 0x102 } } }, T2_T4L("4K 2.71", 15, 0, 0, "vychozi"),
-    { "T4: Preview Full half", { { A_MODE, 1 }, { A_PREV, 0x105 } } }, T2_T4L("4K 2.71", 15, 0, 0, "vychozi"),
-    { "T4: konec - souhrn TS1S + X5FS", { { A_HUF, TS1_SUM }, { A_X5F, X5F_SUMC } } },
-    { "1x3 po T4: LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
-    { "T4: volby usera zpet", { { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
+    { "K5H: zacatek (jen s HDMI; 12 b)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_MODE, 1 }, { A_PREV, 0x103 } } },
+    T2_T4W("3.3K 16:9", 0, 18, 4, "A K9"), T2_T4W("3.3K 16:9", 0, 18, 8, "B K5"), T2_T4W("3.3K 16:9", 0, 18, 4, "A K9"), T2_T4W("3.3K 16:9", 0, 18, 8, "B K5"),
+    T2_T4W("3.3K 16:9", 0, 18, 4, "A K9"), T2_T4W("3.3K 16:9", 0, 18, 8, "B K5"), T2_T4W("3.3K 16:9", 0, 18, 4, "A K9"), T2_T4W("3.3K 16:9", 0, 18, 8, "B K5"),
+    { "K5H: 14 b", { { A_MODE, 1 }, { A_BITS, 0 } } }, T2_T4W("3.3K 16:9", 0, 19, 8, "B K5 14 b"),
+    { "1x1 3.3K 16:9: K5H prehrani + LV 8 s", { { A_PLAYNEW, 1643 }, { A_LVMEAS, 8 } } },
+    { "1x1 3.3K 16:9: K5H ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } },
+    { "K5H: konec - souhrn TS1S", { { A_HUF, TS1_SUM }, { A_X5F, X5F_SUMC } } },
+    { "1x3 po K5H: LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
+    { "K5H: paky a volby usera zpet", { { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
  * (ztraceny snimek = blok NULL, klip zustane prehratelny). Radek „SL1“ po kazdem REC / prechodu prahu. PL1 jen INFO (okna 1x1 bez baseline); kriterium oken 2.46 v README.
@@ -1369,7 +1365,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "HDMI wide 4K (T4: siroke platno 1x1 na HDMI bez kopie = vychozi: REC, prehrani, menu, Half / Full half, navrat; jen s HDMI, ~12 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "HDMI wide 4K (T4: siroke platno 1x1 na HDMI bez kopie: 3.3K 16:9 ostra K5 proti K9 s kopii, 4 pary REC + 14 b; jen s HDMI, ~16 min)", t2p_re, (int)COUNT(t2p_re) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -3157,7 +3153,7 @@ static void x5f_log(const uint8_t *b)   /* konec okna LV v casti X5F: HDF1 + akt
     if (!&lvfix_x5hf_n[0] || !&lvfix_x5hf_on) { t0_log("   X5F1: export lvfix chybi ⇒ CHYBA\n"); step_bad |= F_MODE; x5f_armbad++; return; }
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u), act = lvfix_x5hf_n[X5F_ACT], tg = lvfix_x5hf_n[X5F_GATE];
     const int p = (cur_w & 0xFFFF) == 4 ? (cur_w >> 16) : -1, x0s = p >= 15 && p <= 17, lev = lvfix_x5hf_on;   /* W11(15..17) = X0 4K / UHD / 3K 1.60 */
-    const int t4x = ((lev & 8) || !(lev & 7)) && p != 0 && p != 14 && p != 18;   /* T4 = vychozi; bez radku T4: 3.3K 16:9 (1649), 2K 16:9 / 3:2 */
+    const int t4x = ((lev & 8) || !(lev & 7)) && p != 14 && p != 18;   /* T4 = vychozi; bez radku T4: 2K 16:9 / 3:2 */
     const uint32_t exp = t4x ? 8u : x0s ? ((lev & 6) == 2 ? 4u : 0u) : (lev & 4) ? 1u : (lev & 1) ? 2u : 3u;   /* X0 bez bitu 1 = X5HC (bez zoomu); 1x1: bit 2 = A X5HZ, bit 0 = B X5HF, 0 = vychozi (3 = X5HF overene / X5HZ ostatni) */
     const int ok = (exp == 3u ? (act == 1u || act == 2u) : act == exp) && (!exp || (tg && g == tg));
     if (!ok) { step_bad |= F_MODE; x5f_armbad++; }
@@ -4215,7 +4211,7 @@ static void act_run(uint32_t now)
             act_next(now); return;
         }
         if (c == TS1_SUM) {
-            static const char *const nm[TS1_NA] = { "4K Full A", "4K Full B T4", "UHD Full A", "UHD Full B T4", "3K 1.60 A", "3K 1.60 B T4", "4K Half A", "4K Half B T4" };
+            static const char *const nm[TS1_NA] = { "3.3K 16:9 A K9", "3.3K 16:9 B K5", "-", "3.3K 16:9 B K5 14 b", "3K 1.60 A", "3K 1.60 B T4", "4K Half A", "4K Half B T4" };
             for (int i = 0; i < TS1_NA; i++) { const int32_t *d = ts1_r[i]; if (d[0]) t0_log("TS1S %s: klipu %d, snimku %d, vynechano %d, neuplnych %d, prum %d KiB | zapis prum %d MiB/s x10, zastavil se sam %d | posunu opraveno %d\n",
                 nm[i], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)(d[4] / d[0]), (int)(d[5] / d[0]), (int)d[6], (int)d[8]); }   /* 9 = 9 */
             memset(ts1_r, 0, sizeof(ts1_r));

@@ -476,7 +476,7 @@ static const t4_t t4_tab[] = {
     { { 1545, 3072, 1920,  29,  13,  54,  19, 1740, 1080,  90,   0 }, 3136, 384,  25,  98,   4,   0,  780, 380 },   /* 3K 1.60 Full: V x2.84, LCD 800x384 */
     { { 1549, 3072, 1920, 145, 117,  17,   5, 1160,  714, 380, 183 }, 3136, 224,  15,  49,   6,   0,  936, 210 },   /* 3K 1.60 Full half: V x3.40, LCD 960x224 */
     { { 1547, 3072, 1920, 144,  61,  60,  23, 1728, 1080,  96,   0 }, 2032, 432,  47, 127,  10,   9,  732, 414 },   /* 3K 1.60 Half: V x2.61, LCD 752x432 */
-    /* 1x1 Full (sets that otherwise run the X5HZ / X5HF zoom copy of 5-7 MB per frame); 1649 has too few rows (201) and keeps the copy */
+    /* 1x1 Full (sets that otherwise run the X5HZ / X5HF zoom copy of 5-7 MB per frame); 3.3K 16:9 Full = 1643 (crop_rec cm_fs_sharp); Full half 1649 has too few rows (201) and keeps the copy */
     { { 1643, 3264, 1836,  12,   5,  41,  14, 1920, 1066,   0,   7 }, 3264, 368,  25, 102,   0,   0,  800, 364 },   /* 3.3K 16:9 K5: V x2.93, LCD 800x368 */
     { { 1643, 3264, 1366,  12,   5, 115,  39, 1920,  805,   0, 137 }, 3264, 368,  25, 102,   0,  45,  800, 273 },   /* 3.3K 2.39: V x2.95, LCD 800x368 */
     { { 1643, 3264, 1388,  12,   5,  68,  23, 1920,  816,   0, 132 }, 3264, 368,  25, 102,   0,  43,  800, 276 },   /* 3.3K 2.35: V x2.96, LCD 800x368 */
@@ -496,6 +496,7 @@ static const t4_t t4_tab[] = {
 static const t4_t *t4_row(uint32_t set, uint32_t rec) { for (int i = 0; i < (int)(sizeof(t4_tab) / sizeof(t4_tab[0])); i++) if (t4_tab[i].g.set == set && t4_tab[i].g.w == (rec >> 16) && t4_tab[i].g.h == (rec & 0xFFFFu)) return &t4_tab[i]; return 0; }
 static int t4_allow(void) { return (lvfix_x5hf_on & 8) || !(lvfix_x5hf_on & 7); }   /* default; the old canvases (X5HC / X5HZ / X5HF) only with test bits 0-2 alone */
 static int t4_has(uint32_t set, uint32_t rec) { return t4_allow() && !hv8_ret && !x5h_trip && t4_row(set, rec) != 0; }
+int lvfix_t4_ok(uint32_t set, uint32_t rec) { return t4_allow() && (!hv8_ret || hv8_ret == -99) && !x5h_trip && t4_row(set, rec) != 0; }   /* export (crop_rec weak): the set runs on HDMI without the zoom copy (-99 = the frame hook comes with the first tick) */
 static const t4_t *t4_cur = 0;   /* row set up at the last LV init */
 static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { if (t4_on && t4_cur && t4_cur->g.set == set && t4_cur->g.w == (rec >> 16) && t4_cur->g.h == (rec & 0xFFFFu)) return &t4_cur->g; return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want(set, rec)); }   /* canvas geometry of the ACTIVE te2 write */
 static int x5h_hdmi_ver(void)   /* HDMI 1080 verified: HPD HDMI 1, AV 0, Evf path 3, last confirmed te2 row = x1 (1,0) or x5 (5,0) (not INFO / mirroring) */
