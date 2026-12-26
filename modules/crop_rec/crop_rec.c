@@ -1651,6 +1651,7 @@ static uint32_t ac_use[AC_N], ac_tick = 0;   /* LRU stamps (outside REC) */
  * Check: every 128th hit outside REC does a full computation and compares it with the stored output (ac_mism = mismatches
  * => lvfix log); only with the debug kit (mism was always 0 in measurements; without the check fewer full computations in the window). */
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
+static uint32_t ac_tsig = 0, ac_tms = 0;   /* readout end and timers, read once per frame */
 volatile uint32_t crop_ac_mmv[2] = { 0 };   /* last check mismatch (kit only): stored / recomputed ADTG word */
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -1660,7 +1661,11 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (!RECORDING) {
         uint32_t now_ms = get_ms_clock(), gap = now_ms - ac_last_ms; ac_last_ms = now_ms;
         uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24);
-        sig ^= (shamem_read(0xC0F06804) >> 16) * 2654435761u ^ (shamem_read(0xC0F06014) & 0xFFFFu) * 40503u ^ (shamem_read(0xC0F06008) & 0xFFFFu) * 2246822519u;
+        if (now_ms - ac_tms >= 8u) {   /* about 12 calls per frame inside the STOP->START window: only the first one reads the registers */
+            ac_tms = now_ms;
+            ac_tsig = (shamem_read(0xC0F06804) >> 16) * 2654435761u ^ (shamem_read(0xC0F06014) & 0xFFFFu) * 40503u ^ (shamem_read(0xC0F06008) & 0xFFFFu) * 2246822519u;
+        }
+        sig ^= ac_tsig;
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* new REC => empty cache */
