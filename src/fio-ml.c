@@ -57,6 +57,24 @@ struct card_info *get_shooting_card()
     return SHOOTING_CARD;
 }
 
+#ifdef CONFIG_5D3_123
+/* Canon: cluster size in bytes, total and free clusters; for A:/ and B:/ the last argument is not used */
+extern int FIO_GetCardInfo(const char *drive, uint32_t *cluster_size, uint32_t *total_clusters, uint32_t *free_clusters, int unused);
+
+/* Free space as the file system driver counts it. Summing up the DCIM files (update_free_space on the other cameras)
+ * loses 4 GiB per file over 4 GiB, because the directory entries only hold 32 bits of the size. */
+static void read_free_space(struct card_info *card)
+{
+    char drive[4];
+    uint32_t cluster_size = 0, total_clusters = 0, free_clusters = 0;
+    snprintf(drive, sizeof(drive), "%s:/", card->drive_letter);
+    if (FIO_GetCardInfo(drive, &cluster_size, &total_clusters, &free_clusters, 0) == 0)
+    {
+        card->free_space_MB = ((uint64_t)free_clusters * cluster_size) >> 20;
+    }
+}
+#endif
+
 struct card_info *get_card(int cardId)
 {
     ASSERT(cardId >= 0 && cardId < 3);
@@ -83,8 +101,10 @@ struct actual_cards_t *get_actual_cards()
             actual_cards.infos[actual_cards.count++] = p_card_info;
             // compute card total space:
             p_card_info->free_space_MB = ((uint64_t)get_free_space_32k(p_card_info)) >> 5;
+            #ifndef CONFIG_5D3_123
             uint64_t dcim_size_MB = get_folder_size_MB(get_dcim_dir_ex(p_card_info));
             p_card_info->total_space_MB = p_card_info->free_space_MB + dcim_size_MB;
+            #endif
         }
     }
     return &actual_cards;
@@ -97,9 +117,13 @@ int get_free_space_32k(const struct card_info *card)
 
 void update_free_space(struct card_info *_p_card_info)
 {
+    #ifdef CONFIG_5D3_123
+    read_free_space(_p_card_info);
+    #else
     // approximate free space based of total space and current DCIM folder content size:
     uint64_t dcim_size_MB = get_folder_size_MB(get_dcim_dir_ex(_p_card_info));
     _p_card_info->free_space_MB = _p_card_info->total_space_MB - dcim_size_MB;
+    #endif
 }
 
 static CONFIG_INT("card.test", card_test_enabled, 1);

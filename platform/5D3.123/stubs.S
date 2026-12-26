@@ -65,6 +65,7 @@ NSTUB(0xFF30F070, _FIO_CreateDirectory)
 NSTUB(0xFF30E470, _FIO_CreateFile)
 NSTUB(0xFF30F638, _FIO_FindFirstEx)
 NSTUB(0xFF30E990, _FIO_GetFileSize)
+NSTUB(0xFF30FB94,  FIO_GetCardInfo)
 NSTUB(0xFF30E3B4, _FIO_OpenFile)
 NSTUB(0xFF30E51C, _FIO_RemoveFile)
 // NSTUB(    ???, _FIO_RenameFile)                          /* present on 60D.111, 6D.113, 700D.111, 600D.102, 650D.104, 550D.109, 1100D.105, EOSM.202 */
