@@ -730,15 +730,15 @@ static int pl_p5_ok(void);   /* 1x1 targets allowed (defined below) */
 /* 1x3 crop clips play in an LV with the clip geometry (crop_mood_play 1 | g << 16 => lvfix te2 c13x_t[g], LCD like the live LV)
  * instead of the 2.46 frame (black sides), so they reach the screen edges: 5.4K 2.39 / 2.35 (g 1 / 2, readout 0x093A011B, 720x300)
  * and FX921 5.1K 2.20 / 4.7K 2:1 / UHD (g 4 / 5 / 6, readout of 2.46 0x0962011B => slot placement unchanged, te2 crops the clip
- * columns: 720x317 / 720x350 / 720x405; before: 90 / 81 / 92 % of the LCD width, FX919 T2 241A / 248A / 262A). LCD only (HDMI:
- * te2 there has a fallback canvas => unchanged) and only with a crop_rec that knows the key (weak crop_mood_13_geo). 2.46 / 4.1K unchanged.
+ * columns: 720x317 / 720x350 / 720x405; before: 90 / 81 / 92 % of the LCD width, FX919 T2 241A / 248A / 262A). HDMI 1080
+ * with the 1x3 preview (lvfix_h2): lvfix has a canvas set for every key, chosen by the same te2 crop as in the live LV. Only with a crop_rec that knows the key (weak crop_mood_13_geo). 2.46 / 4.1K unchanged.
  * Restart loop guard: crop_rec does not confirm the key after the switch (pl_geo_now() != g) => pl_g13_bad++; after PL_G13_MAX the
  * old behaviour (2.46 frame) until power off + log. */
 extern int __attribute__((weak)) crop_mood_13_geo(int w, int h);
 #define PL_G13_MAX 2
 static int pl_g13_bad = 0, pl_g13_req = -1, pl_g13_rlc = -1;   /* key not confirmed; key of the last switch into 1x3 (-1 = none); clip of the last session restart with a crop key */
 static int pl_g13_key(int g) { return g == 1 || g == 2 || (g >= 4 && g <= 6); }   /* crop keys the player override takes (crop_mood_play 1 | g << 16) */
-static int pl_g13_ok(void) { return &crop_mood_13_geo && !pl_ext() && pl_g13_bad < PL_G13_MAX; }
+static int pl_g13_ok(void) { return &crop_mood_13_geo && (!pl_ext() || (pl_hd_ok() && &lvfix_h2 && lvfix_h2)) && pl_g13_bad < PL_G13_MAX; }
 static void pl_g13_miss(const char *kde, int g, int lv)
 {
     pl_g13_bad++;
@@ -751,7 +751,7 @@ static int pl_xm_can(int k) { return !pl7_720() && &crop_mood_play != 0 && (k ==
  * with a switch (crop_mood_play 3 = 1x3 16:9, 1 = 1x3 2.46), the same path as 1x3 <-> 3x3 ("Loading").
  * The gallery assumes 2.46 => switch from 16:9 too. Clip class: 1x3 ratio width*3/height (4.1K 1360x2296 => 1.78). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
-static int pl_geo_of(ser_mlv_t *m)   /* first the crop_rec key by dimensions (2.39 / 2.35 / 2.20 / 2:1 / UHD, LCD only), otherwise the class by ratio (3 = 16:9, 0 = 2.46 frame) */
+static int pl_geo_of(ser_mlv_t *m)   /* first the crop_rec key by dimensions (2.39 / 2.35 / 2.20 / 2:1 / UHD), otherwise the class by ratio (3 = 16:9, 0 = 2.46 frame) */
 {
     const int g = pl_g13_ok() ? crop_mood_13_geo((int)m->xr, (int)m->yr) : -1;
     if (pl_g13_key(g)) return g;

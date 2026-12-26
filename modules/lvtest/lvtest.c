@@ -1150,10 +1150,13 @@ static const tstep_t t2p_hdf[] = {
     T2_HDFAB("1x3 5.7K 1.53"), T2_HDFAB("1x3 5.7K 1.53"), T2_HDFRP("1x3 5.7K 1.53"),
     { "HDF: paka HDOG 1 (vychozi)", { { A_HDOG, 1 } } },
     { "1x3 HDF: Preview Full (z RAM) jako volba usera", { { A_CMO, CMO(5, 1) } } },   /* U9: HDMI ji musi prevest na Full LL */
-    T2_HDF13("5.7K 2.46", 0), T2_HDF13("5.4K 2.39", 1), T2_HDF13("5.4K 2.35", 2), T2_HDF13("5.1K 2.20", 3), T2_HDF13("4.7K 2:1", 4), T2_HDF13("4.1K 16:9", 5), T2_HDF13("UHD 16:9", 6),
+    T2_HDF13("5.7K 2.46", 0), T2_HDF13("5.4K 2.39", 1), T2_HDFRP("1x3 5.4K 2.39"), T2_HDF13("5.4K 2.35", 2), T2_HDF13("5.1K 2.20", 3), T2_HDFRP("1x3 5.1K 2.20"),
+    T2_HDF13("4.7K 2:1", 4), T2_HDFRP("1x3 4.7K 2:1"), T2_HDF13("4.1K 16:9", 5), T2_HDFRP("1x3 4.1K 16:9"), T2_HDF13("UHD 16:9", 6),   /* PG1 (26.12.): prehrani v geometrii klipu i na HDMI */
     { "1x3 UHD 16:9: HDF Full REC 10 s + LV 8 s", { { A_RECFULL, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },   /* E2E1 (26.12.): plne platno 1920x1080 za REC */
     { "1x3 UHD 16:9: HDF prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },
-    T2_HDF33("3:2 23.976", 0, 0), T2_HDF33("16:9 23.976", 1, 0), T2_HDF33("16:9 25", 1, 2), T2_HDF33("16:9 39", 1, 1),
+    T2_HDF33("3:2 23.976", 0, 0),
+    { "3x3 1080p 3:2 23.976: HDF prehrani klipu 1x3 UHD (prepnuti prehravacem) + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },   /* PG1: nejnovejsi klip = UHD z kroku REC 10 s */
+    T2_HDF33("16:9 23.976", 1, 0), T2_HDF33("16:9 25", 1, 2), T2_HDF33("16:9 39", 1, 1),
     T2_HDFP("3.3K 16:9", 0, 3, "Full"),   /* reference [M]: od k5h1 na HDMI ostra K5 1643 pres T4 1920x1066 */
     T2_HDFM("3.3K 2.35", 2, "Full"), T2_HDFM("3K 2.39", 6, "Full"), T2_HDFM("3K 2.35", 7, "Full"), T2_HDFM("2.8K 16:9", 8, "Full"),
     { "1x1 2.8K 16:9: HDF Full REC 3 s + LV 8 s", { { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
@@ -3120,8 +3123,10 @@ static void x5f_rec_post(int fr, int self, int sig10, int qk)   /* z rf_post (RE
            fr, self ? "SAM" : "strop", sig10 / 10, sig10 % 10, qk, (int)cn, cn ? (int)(cus / cn) : -1, X5F_C(X5F_ZMX),
            tn > 0 ? (int)(mlvl_tc[5] / (uint32_t)tn) : -1, tn > 0 ? (int)mlvl_tc[7] : -1, tn > 0 ? (int)mlvl_tc[8] : -1, (int)dl);   /* 12 konverzi = 12 argumentu */
 }
+static uint32_t seg_gate[3]; static int seg_geo[3];   /* PG1: platno HDMI a klic geometrie 1x3 na konci useku za proudu */
 static void seg_eval(int k, int fail_start)
 {
+    seg_gate[k] = (uint32_t)shamem_read(0xC0F04010u); seg_geo[k] = &crop_rec_ratio ? crop_rec_ratio() : -1;
     uint32_t dn = s1.dec_ok - s0.dec_ok, db = s1.dec_bad - s0.dec_bad, pn = s1.pb2_n - s0.pb2_n;
     uint32_t rz = s1.pb2_rzero - s0.pb2_rzero, lb = s1.pb2_lblack - s0.pb2_lblack, d = pn ? pn : 1u;
     const struct lvplay_tclip *c = &seg_clip[k];
@@ -3391,6 +3396,7 @@ static void step_finish(int end_bad)
         any |= seg_bad[k];
         static char r[200]; reasons(seg_bad[k], r, sizeof(r));
         t0_log("   %s | %s%s\n", seg_line[k], seg_bad[k] ? "CHYBA: " : "OK", r);
+        if (hdmi_code >= 5) t0_log("   PG1 (INFO) platno HDMI za prehravani %dx%d, geometrie 1x3 %d\n", (int)((seg_gate[k] & 0xFFFFu) / 2u), (int)((seg_gate[k] >> 16) + 1u), seg_geo[k]);
         snap_write(k);
     }
     {   /* T2v16: zasek LCD hlidany lvfix (LAD po zapnuti patche / LAD-OFF po vypnuti) v tomto kroku; vysledek „vyreseno“ chodi az ~8 s po bounce */
