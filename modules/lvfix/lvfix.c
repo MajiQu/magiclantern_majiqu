@@ -5752,11 +5752,53 @@ static void h4_tx2(uint32_t rw, const uint32_t *t)   /* topology 0 -> 3: first D
     h4_tx(rw, t);
 }
 /* end of the Fill-width write transaction */
+/* 1x3 crops across the full 1920 px of HDMI (lvfix_fullw_on, default 0). The sharp sets above cannot be wider than ~1770 (stripe), so here the
+ * canvas is the LCD branch output (te2 +0xD0 4 = window + inst2 behind the LCD fraction) magnified in both directions: no 1792 px limit, but
+ * fewer real pixels (768x412 / 784x399 instead of 1770x738). On HDMI nobody shows the TFT buffer, so the LCD output may be wider than 720 px;
+ * limit W * (480 + h) <= 691200. LCD crop and decimation stay as in te2_geom, only the fractions change. All ratios are exact (a fractional
+ * width shears the image). Emulated (analysis_t4x): 4/4 sets, 0 asserts, block starts identical to the sharp sets, histogram on the canvas. */
+volatile int lvfix_fullw_on = 0;
+typedef struct { uint8_t lhn, lhd, lvn, lvd; uint16_t ww, wh; uint8_t hn, hd, vn, vd; uint16_t H; } fw_t;
+static const fw_t fw_tab[H3_N] = {   /* [mode as h3_t]; canvas 1920 x H, centred */
+    [1] = { 49u,  85u, 3u, 17u, 784u, 399u, 120u, 49u,   8u,   3u, 1064u },   /* 16:9 */
+    [2] = { 96u, 113u, 4u, 11u, 768u, 412u,   5u,  2u, 201u, 103u,  804u },   /* 2.39 / 2.35 */
+    [3] = { 96u, 107u, 4u, 11u, 768u, 412u,   5u,  2u, 212u, 103u,  848u },   /* 2.20 */
+    [4] = { 96u,  97u, 4u, 11u, 768u, 412u,   5u,  2u, 234u, 103u,  936u },   /* 2:1 */
+};
+static uint32_t fw_act = 0u, fw_lcd[4];   /* mode of the active set (0 none) / LCD fractions of the row before it */
+static void fw_frac(uint32_t a, uint32_t n, uint32_t d)   /* fraction n/d at a, a + 4: no intermediate value larger than both ends (cmd2 may land between the writes) */
+{
+    if (n > (uint32_t)MEM(a)) { te2_w(a + 4u, d); te2_w(a, n); } else { te2_w(a, n); te2_w(a + 4u, d); }
+}
+static void fw_small(uint32_t rw)   /* small safe canvas (inst2 2/8, 2/16) whatever the source is: 480x283 from inst1, 192x51 from the LCD window */
+{
+    te2_w(rw + 0x48u, 2u); te2_w(rw + 0x4Cu, 8u); te2_w(rw + 0x50u, 2u); te2_w(rw + 0x54u, 16u);
+}
+static void fw_drop(uint32_t rw)   /* before any other code touches row (1,0): back to topology 0 with the LCD fractions of te2_geom */
+{
+    if (!fw_act || rw != ((TE2R_BASE + TE2_LCD_I * 0x488u) | 0x40000000u)) return;
+    fw_small(rw);
+    te2_w(rw + 0xD0u, 0u);
+    te2_w(rw + 0x58u, 0u); te2_w(rw + 0x5Cu, 100u); te2_w(rw + 0x60u, 1920u); te2_w(rw + 0x64u, 1080u);
+    fw_frac(rw + 0x38u, fw_lcd[0], fw_lcd[1]); fw_frac(rw + 0x40u, fw_lcd[2], fw_lcd[3]);
+    fw_act = 0u;
+}
+static void fw_set(uint32_t rw, uint32_t m)   /* row (1,0) in topology 0 with the small canvas (h2_canvas) -> full-width set of mode m */
+{
+    const fw_t *t = &fw_tab[m];
+    for (uint32_t i = 0; i < 4u; i++) fw_lcd[i] = MEM(rw + (i < 2u ? 0x38u : 0x40u) + 4u * (i & 1u));
+    fw_act = m;
+    fw_frac(rw + 0x38u, t->lhn, t->lhd); fw_frac(rw + 0x40u, t->lvn, t->lvd);
+    te2_w(rw + 0x58u, 0u); te2_w(rw + 0x5Cu, 0u); te2_w(rw + 0x60u, t->ww); te2_w(rw + 0x64u, t->wh);
+    te2_w(rw + 0xD0u, 4u);
+    fw_frac(rw + 0x48u, t->hn, t->hd); fw_frac(rw + 0x50u, t->vn, t->vd);
+}
 static volatile uint32_t h2_n = 0, h2_seen = 0, h2_sub = 0, h2_miss = 0, h2_rb = 0, h2_fb = 0, h2_set = 0, h2_rest = 0;
 static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ratios of the HDMI rows from the current LCD branch fields (only fields read by cmd2) */
 {
     uint32_t k = 0; while (k < h2_n && h2_rw[k] != rw) k++;
     if (k >= h2_n) return;   /* LCD row (1,4) / x5 / no HDMI row */
+    fw_drop(rw);
     const uint32_t j = ((rw & ~0x40000000u) - TE2R_BASE - TE2_LCD_I * 0x488u) / 0xE8u;
     uint32_t hn = 1u, hd = 4u, vn = 1u, vd = 8u;   /* fallback: small safe canvas (<= 480 x VIN/8) */
     if (j < 2u) { hn = h2_t0[j][0]; hd = h2_t0[j][1]; vn = h2_t0[j][2]; vd = h2_t0[j][3]; }
@@ -5794,6 +5836,11 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
             else { wv = ow; h4_fb++; }
             h4_m = m >= 0 ? (uint32_t)m : 0xFFu;
         }
+        const uint32_t fw = (j == 0u && h4_on && lvfix_fullw_on && m > 0 && fw_tab[m].H) ? (uint32_t)m : 0u;   /* full width from the LCD branch */
+        if (fw) {   /* first the small canvas in topology 0, then fw_set; no input shift */
+            sh = 0u; d0 = 0u; wv = ow; hn = 2u; hd = 8u; vn = 2u; vd = 16u; tv[W_I1HD] = 119u; tv[W_I1VD] = 640u;
+            W = 1920u; H = fw_tab[m].H; x = 0u; y = (1080u - H) / 2u; gate = ((H - 1u) << 16) | (2u * W);
+        }
         tv[W_D0] = d0; tv[W_WX] = wv[0]; tv[W_WY] = wv[1]; tv[W_WW] = wv[2]; tv[W_WH] = wv[3];
         tv[W_I2HN] = hn; tv[W_I2HD] = hd; tv[W_I2VN] = vn; tv[W_I2VD] = vd;
         if (j == 0u) {   /* LCD crop (1,0) = logical x0 - shift (LCD/TFT branch only: x0 + w <= 1904 for both values => any write order is safe, emulated) */
@@ -5803,6 +5850,7 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
         }
         h3_clamp(rw, W, H);
         h4_tx2(rw, tv);       /* safe order (D0 first, then window, inst2 word by word) */
+        if (fw) { fw_set(rw, fw); h3_t3 = 1; }
         h3_m[j] = m >= 0 ? (uint32_t)m : 0xFFu; h3_tx[j] = x; h3_ty[j] = y; h3_W[j] = W; h3_H[j] = H; h3_gate[j] = gate;
         if (d0 == 3u) h3_t3 = 1;
     } else { te2_w(rw + 0x48u, hn); te2_w(rw + 0x4Cu, hd); te2_w(rw + 0x50u, vn); te2_w(rw + 0x54u, vd); }   /* 480p (1,2)/(1,3) */
@@ -5819,6 +5867,7 @@ static uint32_t h2_row_j(uint32_t rw) { return ((rw & ~0x40000000u) - TE2R_BASE 
 static void h4_park(uint32_t rw, uint32_t j)
 {
     uint32_t t[H4W_N];
+    fw_drop(rw);
     const int fl = (j == 0u && h4_on);
     const uint32_t hn = fl ? h4_t[0].hn : h3_t[0][j].hn, hd = fl ? h4_t[0].hd : h3_t[0][j].hd, vn = fl ? h4_t[0].vn : h3_t[0][j].vn, vd = fl ? h4_t[0].vd : h3_t[0][j].vd;
     h4_cur(rw, t);
@@ -5859,6 +5908,7 @@ static int h4_fx40_row(uint32_t rw)
 static void h4_native(uint32_t rw, uint32_t k)   /* target = native row words from te2s (saved in h2_prep) + canvas ratios h2_sv */
 {
     uint32_t i = 0; while (i < te2s_n && te2s_rw[i] != rw) i++;
+    fw_drop(rw);
     if (i >= te2s_n) { for (int q = 0; q < 4; q++) te2_w(rw + 0x48u + 4u * (uint32_t)q, h2_sv[k][q]); return; }   /* no saved row: restore only the canvas ratios */
     uint32_t t[H4W_N];
     h4_cur(rw, t);
@@ -5943,6 +5993,7 @@ static uint32_t lcd_h_run(void) { return te2_lcd_h(LM, te2_geo); }
 static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
 static void te2_geom(uint32_t rw, int r)
 {
+    fw_drop(rw);
     /* FUN_01e17758 + M0 shadow: te2 +0x10/+0x14 (H) and +0x18/+0x1C (V) configure inst1; inst1 input = source 0x10 = input EDMAC.
      * Canon crop modes x5/x10: +0x10..+0x1C = 0 => 11508 and 11548 = 0x80000000 (inst1 bypass), the crop takes source 0x10 directly.
      * x1 FIRE: 11508 = 0x2001 (inst1 H active) => with the crop that is a combination Canon never uses => optional inst1 bypass
@@ -6178,6 +6229,10 @@ static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)   
         if (h4_req != h4_on && !RECORDING) {   /* live switch Same as LCD <-> Fill width (menu open; cmd2 only with the crop_rec bounce after the menu closes) */
             if (h2_n && te2p_n && te2_geo != -2) h4_switch();
             else if (!h2_n) { h4_on = h4_req; h4_m = 0xFFu; }
+        }
+        {   static int fw_last = 0;   /* full-width lever: rewrite row (1,0) of the current crop; EEKO takes it over at the next cmd2 (LV restart) */
+            const int q = lvfix_fullw_on;
+            if (q != fw_last && !RECORDING) { fw_last = q; if (h2_n && te2p_n && te2_geo != -2) for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) == 0u) h2_canvas(h2_rw[k]); }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !c169_own) {   /* KD1: the LCD row (1,4) only after C169 released it (same ctl_task tick, c169_tick runs first) */
             /* Key 640/637/1274 is present in ALL x1 rows (1, 0..4), but the LCD reads only (1, 4) (measured 100/100).
@@ -10458,7 +10513,7 @@ static volatile uint32_t h2_lat = 0;   /* number of captures of the option */
  * decides. */
 static uint32_t h3_t3_now(void)
 {
-    for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) < 2u && MEM(h2_rw[k] + 0xD0u) == 3u) return 1u;
+    for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) < 2u && MEM(h2_rw[k] + 0xD0u) >= 3u) return 1u;
     return 0u;
 }
 static void h2_tick(void)   /* rl_task 10x/s: adopt the choice only when nothing is prepared (te2p_n 0); HDMI rows come and go only with FIRE prep/restore */
