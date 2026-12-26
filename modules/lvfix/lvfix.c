@@ -1328,7 +1328,7 @@ static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* gate C0F04010 of the z
  * larger), bit 2 = no X5HF at all (arm A of the REC A/B parts). Applies like the X5HZ choice: at the next te2 write that is not held
  * (set / recording change = LV restart; never during REC or in a running a1 of the same set). Counters (export, lvtest part 33 / kit), indices X5F_*
  * in lvfix_api.h; RAM only. */
-volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* 0 = verified rows only (default); TEST: bit 0 all 1x1 Full rows, bit 1 X0 rows, bit 2 none */
+volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* 0 = verified rows only (default); TEST: bit 0 all 1x1 Full rows, bit 1 X0 rows, bit 2 none, bit 3 T4 canvas (t4_tab) */
 volatile uint32_t lvfix_x5hf_n[X5F_N] = { 0u };
 static volatile uint32_t x5z_f = 0;   /* the active copy geometry (taken over by x5z_tick) comes from an X5HF row */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
@@ -6199,9 +6199,26 @@ static volatile int hv8_ret = -99;   /* patch_hook_function result (-99 not trie
 static volatile uint32_t hv8_add = 0, hv8_seen = 0, hv8_sub = 0, hv8_rej = 0, hv8_pre = 0, hv8_post = 0, hv8_a0 = 0, hv8_a1 = 0, hv8_chg = 0;
 static volatile uint32_t hv8_x0w = 0, hv8_x0l = 0, hv8_m = 0xFFu;   /* shifted crop (1,0) +0x20 written by us and its logical key; shift set (gate) */
 static volatile uint32_t h2_set_t = 0;   /* time of the last set selection (h2_canvas), for the "set change -> done" timing in the log */
+/* T4 canvas (tables and setup: lvfix_m0.inc, t4_ssd). Per frame, before the VRAM path message of the x5 row (5,0) is sent:
+ * - te2 +0xD0 4 -> 3: cmd2 must see 4 (canvas from the LCD output through window and inst2), the frame start must see 3 = window + inst2 only.
+ *   With 4 EEKO would also start the H/V decimators, whose output nobody reads in this path (emulated: the only difference in the starts).
+ * - histogram on the LCD branch (type 1, as Canon without HDMI): with selector 3 EEKO would take it from the wrong inst2 stage (0x1C, not 0x1B).
+ * RAM only, the same words Canon has just written; must keep running after the power switch (the running path needs it), no MMIO, no waiting. */
+static volatile uint32_t t4_on = 0, t4_hh = 0;   /* T4 canvas set up at the last LV init / rows of its window (histogram height) */
+static void t4_frame(uint32_t *stack)
+{
+    const uint32_t p = stack[3], c = p - 0x278u;   /* 8th argument = VRAM controller + 0x9E words */
+    if (p < 0x1000u || p >= 0x60000000u || (p & 3u) || MEM(c + 0x10u) != 5u || MEM(c + 0x14u) != 0u) return;
+    volatile uint32_t *hw = (volatile uint32_t *)p;
+    if (hw[0]) { hw[0] = 1u; hw[2] = 0u; hw[3] = 0u; hw[4] = 720u; hw[5] = t4_hh - 1u; }
+    const uint32_t rw = (TE2R_BASE + 5u * 0x488u) | 0x40000000u;
+    if (MEM(rw + 0xD0u) == 4u) { te2_w(rw + 0xD0u, 3u); lvfix_x5hf_n[X5F_T4D]++; }
+    lvfix_x5hf_n[X5F_T4F]++;
+}
 static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* per frame, in the VRAM path task: RAM only, no MMIO, no waiting (never block a Canon task) */
 {
-    (void)stack; (void)pc;
+    (void)pc;
+    if (t4_on) t4_frame(stack);
     const uint32_t a = regs[0], add = hv8_add, p = a & ~0x40000000u;
     hv8_seen++; hv8_pre = a;
     if (a != hv8_a0 && a != hv8_a1) { hv8_a1 = hv8_a0; hv8_a0 = a; }   /* last 2 distinct inputs (develop A/B), recon */
@@ -11925,7 +11942,7 @@ static void hflat_sed(uint32_t *regs)
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_hf5[1] = hf5_sub; } else hf_sub++;
 }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
-static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
+static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); t4_ssd(); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
 extern int GetSizeOfMaxRegion(int *max_region);   /* Canon (core: mem.c GetMaxRegionForAllocateMemory) */

@@ -459,7 +459,25 @@ static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t
 static const x5z_t *x5z_of(const x5h_t *xh) { return (xh && ((xh >= &x5z_tab[0].g && xh <= &x5z_tab[X5Z_N - 1].g) || (xh >= &x5f_tab[0].g && xh <= &x5f_tab[X5F_TN - 1].g))) ? (const x5z_t *)xh : 0; }   /* X5HZ or X5HF row */
 static uint32_t x5z_kind(const x5z_t *zz) { return !zz ? 0u : (zz >= &x5f_tab[0] && zz <= &x5f_tab[X5F_TN - 1]) ? (X5_X0(zz->g.set) ? 4u : 2u) : 1u; }   /* x5z_act: 0 none, 1 X5HZ, 2 X5HF 1x1 Full, 4 X5HF X0 */
 static int x5z_want(uint32_t set, uint32_t rec) { return (x5hz_on && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5cp_lk && !x5z_plblk()) ? (int)(1u | x5f_allow(set, rec)) : 0; }   /* HDMI + Z-test OK + own channels; the player only with the switch and the ML Z-test; selector for x5h_find_z (X5HF only where allowed: verified row or test switch) */
-static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want(set, rec)); }   /* canvas geometry of the ACTIVE te2 write */
+/* T4: wide X0 canvas on HDMI without any extra EDMAC copy. The canvas is made from the LCD branch output (te2 +0xCC 1, +0xD0 4): LCD fraction
+ * -> TFT buffer -> window -> inst2 magnifying both H and V. When both magnify, EEKO runs V before H (var 1), so the V stage works on the narrow
+ * rows (<= 1152 px = Canon native x5) and the 1280 px limit of X5HC does not apply. On HDMI nobody shows the TFT buffer, so the LCD output may be
+ * wider than 720 px: the limit is its 720x480x2 B (start (480 - h) / 2 rows * 2W, ROM EEKO FUN_01e1827e). V <= 3.4 (Canon max 45/16).
+ * Generated and checked by analysis_t4w/gen_t4.py (emulated 9/9: 0 asserts, TFT and HDMI buffers in range in every transition placement). */
+typedef struct { x5h_t g; uint16_t rw, rh, fn, fd, wx, wy, ww, wh; } t4_t;   /* canvas; LCD read w x h, LCD fraction, window in the LCD output */
+static const t4_t t4_tab[] = {
+    { { 2031, 4096, 1510,  49,  25,  44,  13, 1920,  717,   0, 181 }, 3968, 224,  21,  85,   0,   0,  980, 212 },   /* 4K 2.71 Full: V x3.38, LCD 980x224 */
+    { { 2029, 4096, 1510,  77,  54,  17,   5, 1500,  557, 210, 261 }, 3968, 176,  13,  49,   0,   0, 1052, 164 },   /* 4K 2.71 Full half: V x3.40, LCD 1052x176 */
+    { { 2027, 4096, 1510,  32,  13,  29,  10, 1920,  707,   0, 186 }, 2032, 384,  13,  33,  10,  70,  780, 244 },   /* 4K 2.71 Half: V x2.90, LCD 800x384 */
+    { { 1905, 3840, 1536,  77,  34,   5,   2, 1920,  760,   0, 160 }, 3904, 320,  27, 122,   4,   0,  848, 304 },   /* UHD 2.50 Full: V x2.50, LCD 864x320 */
+    { { 1909, 3840, 1536,  59,  42,  17,   5, 1452,  571, 234, 254 }, 3904, 176,  24,  89,   4,   0, 1034, 168 },   /* UHD 2.50 Full half: V x3.40, LCD 1052x176 */
+    { { 1907, 3840, 1536,  32,  13,  29,  10, 1920,  765,   0, 157 }, 2032, 384,  13,  33,  10,  60,  780, 264 },   /* UHD 2.50 Half: V x2.90, LCD 800x384 */
+    { { 1545, 3072, 1920,  69,  31, 122,  43, 1740, 1080,  90,   0 }, 3136, 384,  12,  47,   4,   0,  782, 381 },   /* 3K 1.60 Full: V x2.84, LCD 800x384 */
+    { { 1549, 3072, 1920,  63,  52,  17,   5, 1160,  717, 380, 181 }, 3136, 224,   5,  16,   6,   0,  958, 211 },   /* 3K 1.60 Full half: V x3.40, LCD 980x224 */
+    { { 1547, 3072, 1920,  54,  23,  60,  23, 1728, 1080,  96,   0 }, 2032, 432,  16,  43,  10,   9,  736, 414 },   /* 3K 1.60 Half: V x2.61, LCD 756x432 */
+};
+static const t4_t *t4_cur = 0;   /* row set up at the last LV init */
+static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { if (t4_on && t4_cur && t4_cur->g.set == set && t4_cur->g.w == (rec >> 16) && t4_cur->g.h == (rec & 0xFFFFu)) return &t4_cur->g; return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want(set, rec)); }   /* canvas geometry of the ACTIVE te2 write */
 static int x5h_hdmi_ver(void)   /* HDMI 1080 verified: HPD HDMI 1, AV 0, Evf path 3, last confirmed te2 row = x1 (1,0) or x5 (5,0) (not INFO / mirroring) */
 {
     if (hdmi_code < 5 || MEM(HP_HPD_HDMI) != 1u || MEM(HP_HPD_AV) != 0u || hp_pdm() != 3u) return 0;
@@ -547,6 +565,43 @@ static void x5_te2_tick(void)
     x5h_wr = xw; if (xw) { x5h_wn++; x5h_set_t = (uint32_t)get_ms_clock() | 1u; } x5h_logq = 1;   /* X5H */
     if (xw && xh && lvfix_out_lcd() != 1 && x5t_out) { x5hb_W = xh->W; x5hb_y1 = x5t_out - 1u; x5hb_H = xh->H; }   /* X5H-B: HDMI only; H last = arming */
     else x5hb_H = 0;
+}
+/* T4 setup / restore: only here, in the ssd hook (LV init; LV is stopped and vramInit sends cmd2 right after), because EEKO reads the selectors
+ * +0xCC / +0xD0 at every frame start too. Base = the X5HC te2 row written by x5_te2_tick; without T4 it stays as it is. */
+static const uint8_t t4_off[] = { 0x0C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54 };
+#define T4_NO ((int)sizeof(t4_off))
+static uint32_t t4_sv[sizeof(t4_off)], t4_seq = 0;   /* base values / x5t_set they belong to */
+static void t4_ssd(void)
+{
+    const uint32_t rw = (TE2R_BASE + 5u * 0x488u) | 0x40000000u, rec = x5t_rec;
+    if (t4_on) {
+        t4_on = 0;
+        for (uint32_t o = 0x58u; o <= 0x64u; o += 4u) te2_w(rw + o, 0u);
+        te2_w(rw + 0xCCu, 0u); te2_w(rw + 0xD0u, 0u);
+        if (t4_seq == x5t_set && x5t_w) {   /* x5_te2_tick has not rewritten the row since => put the X5HC values back */
+            te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 150u);
+            for (int k = 0; k < T4_NO; k++) te2_w(rw + t4_off[k], t4_sv[k]);
+            const x5h_t *xh = x5h_find(x5t_w, rec);
+            if (xh && x5hb_H) { x5hb_W = xh->W; x5hb_H = xh->H; }
+            lvfix_x5hf_n[X5F_ACT] = 0u; lvfix_x5hf_n[X5F_GATE] = 0u;
+        }
+        t4_cur = 0;
+    }
+    if (!(lvfix_x5hf_on & 8)) return;
+    const t4_t *t = 0;
+    for (int i = 0; i < (int)(sizeof(t4_tab) / sizeof(t4_tab[0])); i++) if (t4_tab[i].g.set == x5t_w && t4_tab[i].g.w == (rec >> 16) && t4_tab[i].g.h == (rec & 0xFFFFu)) t = &t4_tab[i];
+    const uint32_t no = hv8_ret != 0 ? 1u : x5h_trip ? 2u : (!x5t_w || !x5h_wr || !x5hb_H || x5t_n != 1u || x5t_rw[0] != rw || lvfix_out_lcd() == 1) ? 3u : x5z_act ? 4u : !t ? 5u : 0u;
+    lvfix_x5hf_n[X5F_T4R] = no;
+    if (no) return;
+    const uint32_t v[sizeof(t4_off)] = { t->rh, 0u, 0u, t->rw, t->rh, 0u, 0u, t->fn, t->fd, 1u, 1u, t->g.hn, t->g.hd, t->g.vn, t->g.vd };
+    for (int k = 0; k < T4_NO; k++) { t4_sv[k] = MEM(rw + t4_off[k]); te2_w(rw + t4_off[k], v[k]); }
+    t4_seq = x5t_set;
+    te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 0u);   /* centred by x5h_ptick after the gate */
+    te2_w(rw + 0x58u, t->wx); te2_w(rw + 0x5Cu, t->wy); te2_w(rw + 0x60u, t->ww); te2_w(rw + 0x64u, t->wh);
+    te2_w(rw + 0xCCu, 1u); te2_w(rw + 0xD0u, 4u);
+    x5hb_W = t->g.W; x5hb_H = t->g.H; t4_hh = t->wh; t4_cur = t;
+    lvfix_x5hf_n[X5F_ACT] = 8u; lvfix_x5hf_n[X5F_GATE] = (((uint32_t)t->g.H - 1u) << 16) | (2u * t->g.W); lvfix_x5hf_n[X5F_T4A]++;
+    t4_on = 1u;   /* last: the frame hook acts from now on */
 }
 /* X5HC canvas placement (rl_task after x5_te2_tick, 10x/s): te2 (5,0) +0xE0/+0xDC = centre (x5h_tab) ONLY WHEN EEKO runs with the X5HC
  * canvas - gate C0F04010 = (H-1)<<16 | 2W from the last cmd2 (emulated). R3 invariant (as in h2y_tick, measured): an old canvas in flight
@@ -685,6 +740,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10x/s */
 {
     x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* x5t0_on: 3.3K selected; + 3.5K (passive record) */
     x5_te2_tick();   /* before the M0 gates: runs even without debug recording */
+    if ((lvfix_x5hf_on & 8) && x5h_wr && lv && !LV_PAUSED) hv8_ensure();   /* T4 needs the frame hook (installed once, HDMI only) */
     x5h_ptick();     /* X5HC: HDMI canvas placement after the gate */
     x5z_ztest();     /* X5HZ: one-shot EDMAC Z-test (before arming the tripling) */
     x5z_tick();      /* X5HZ: copy geometry at the restart boundary */
