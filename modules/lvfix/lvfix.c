@@ -375,7 +375,6 @@ extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* mlv_lite TTL running / start / end / count */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* mlv_lite FS5 counters (hook readback without return per clip) */
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];   /* compression steps (lossless.c), card write in progress (mlv_lite) */
-extern volatile int __attribute__((weak)) mlvl_split;   /* mlv_lite: compression split, bit 0 = lock ahead, bit 1 = release after the end */
 extern void __attribute__((weak)) mlvl_prelock(void);
 extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;   /* compress_task priority (raise/restore/errors/ret/run_prio), SW - HW compression end, HW end (CBR) */
      /* moving the CAPTURING slot forward (switch, count) */
@@ -1322,15 +1321,7 @@ static void r5cp_cleanup(void)
 static volatile uint32_t x5z_p = 0, x5z_q = 0, x5z_y0 = 0, x5z_ch = 0, x5z_H = 0;   /* q > 0 = te2 with zoom (active copy geometry) */
 static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5cp_o4b = 0;
 static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* gate C0F04010 of the zoom canvas - the copy triples lines only when EEKO really runs with this canvas (te2 reads only cmd2) */
-/* X5HF: the X5HZ path with a canvas up to 1920 px (rows x5f_tab in lvfix_m0.inc).
- * Default (0): X5HF only for the rows verified on the camera (x5f_ver in lvfix_m0.inc), the other sets X5HZ 1620 / X5HC 1280.
- * TEST switch bits: bit 0 = all X5HF rows of the 1x1 Full sets, bit 1 = X5HF rows of the X0 Full / Full half sets (predicted REC cost much
- * larger), bit 2 = no X5HF at all (arm A of the REC A/B parts). Applies like the X5HZ choice: at the next te2 write that is not held
- * (set / recording change = LV restart; never during REC or in a running a1 of the same set). Counters (export, lvtest part 33 / kit), indices X5F_*
- * in lvfix_api.h; RAM only. */
-volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* 0 = T4 canvas (t4_tab), sets without a T4 row use the verified zoom rows (default); TEST: bit 0 all 1x1 Full zoom rows, bit 1 X0 zoom rows, bit 2 none, bit 3 T4 with any other bit */
-volatile uint32_t lvfix_x5hf_n[X5F_N] = { 0u };
-static volatile uint32_t x5z_f = 0;   /* the active copy geometry (taken over by x5z_tick) comes from an X5HF row */
+volatile uint32_t lvfix_x5cv_n[X5F_N] = { 0u };   /* HDMI 1x1 canvas counters (export, indices X5F_* in lvfix_api.h) */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
 /* PH5: PASSIVE X5HZ copy during 1x1 playback (pml = ML channels 0x19/0x11, never in LV) - counter snapshot when a1 attaches (api_x5_attach 1),
  * per session max time and number of copies > 25 ms (measured: transfer 0x19 during decode up to 62.8 ms), last error code. RAM only, no MMIO. */
@@ -1392,7 +1383,7 @@ static int x5z_copy(uint32_t own)   /* from x5cp_task (channel lock held): copy 
     const int e = x5z_copy_buf(own ? R5_RCH : 0x19u, own ? R5_WCH : 0x11u, b, W, P, (x5cp_src - b) / P, y0, ch, p, q);
     const uint32_t dt = (uint32_t)get_us_clock() - t0;
     if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt;
-              lvfix_x5hf_n[X5F_ZN]++; lvfix_x5hf_n[X5F_ZUS] += dt; if (dt > lvfix_x5hf_n[X5F_ZMX]) lvfix_x5hf_n[X5F_ZMX] = dt; if (x5z_f) lvfix_x5hf_n[X5F_CPN]++; }   /* X5HF counters (X5HZ and X5HF copies) */
+              lvfix_x5cv_n[X5F_ZN]++; lvfix_x5cv_n[X5F_ZUS] += dt; if (dt > lvfix_x5cv_n[X5F_ZMX]) lvfix_x5cv_n[X5F_ZMX] = dt; }
     return e;
 }
 static void pz7_sample(void)   /* PZ7: from x5cp_task after the copy (channel lock held, RAM reads only, ~32 uncached words) */
@@ -1452,7 +1443,7 @@ static void x5cp_task(void)
         if (x5_o4(x5_wm)) { o4_cpend_buf = o4_cpbuf; o4_cpend_t = (uint32_t)get_us_clock();   /* copy into o4_cpbuf done */
             if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) { e->kc = r5_t10(o4_cpend_t, r5_tprev);   /* new image on the LCD (preview cadence during REC) */
                 if (!(e->x3 & 0x80u) && evf_ctx_ok()) e->x3 |= (MEM(EVF_CTX + 0x3Cu) ? 1u : 0u) | (MEM(EVF_CTX + 0x38u) ? 2u : 0u); else e->x3 |= 0x80u;   /* +0x3C after VD */
-                if ((e->x3 & 0x81u) == 1u) { kc_c[0]++; lvfix_x5hf_n[X5F_DL]++; }   /* DeadLine count (whole clip; X5HF: cumulative for lvtest) */
+                if ((e->x3 & 0x81u) == 1u) { kc_c[0]++; lvfix_x5cv_n[X5F_DL]++; }   /* DeadLine count (whole clip; X5F_DL cumulative for lvtest) */
                 if (es2_ref_req) { es2_rsample(es2_ref, es2_ref_req, -1); es2_ref_req = 0; }   /* moved here from the STOP hook */
                 if (aw7_act && !fx_pwr_ev && (e->x3 & 1u) && !(e->x3 & 0x82u)) {   /* aw7_dl (nothing after the power switch) */
                     if (MEM(EVF_CTX + 0x30u) != 4u) aw7_nv++;
@@ -3538,7 +3529,7 @@ int lvfix_ttl_wait(uint32_t ms)   /* R4b1: mlv_lite compress_task before compres
     uint32_t t0 = (uint32_t)get_us_clock();
     int o = cli();
     if (!r4b_pend) { sei(o); r4b_nw++; return 0; }   /* the fictitious RD of this frame already finished (or there is no reservation) */
-    uint32_t lk = (&mlvl_split && mlvl_prelock && (mlvl_split & 1)) ? 1u : 0u;   /* lock of the engine resources during RD still to do */
+    uint32_t lk = mlvl_prelock ? 1u : 0u;   /* lock of the engine resources during RD still to do */
     int r = 0;
     for (;;) {   /* interrupts off here, r4b_pend set */
         if (lk && r5_rdrun) {   /* RD reads the frame, Evf has written START: nothing of ours is waiting for the CPU */
@@ -3571,8 +3562,7 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* clip with policy; FS6: fr
  * start) + KB_TAIL + KB_REZ); margin < 0 => drop (mlv_lite returns the priority at once, tail below Evf; a1 of the next frame
  * is decided by the FS6 latch). No estimate (1st compression of the clip, invalid HW time) => keep = FS5.
  * Only 4K sets X5_4K (kb_arm armed in PREPARING). RAM + clock only, nothing blocks, nothing after the power switch (fx_pwr_ev). */
-#define KB_TAIL 750u   /* us: SW tail after the HW end of compression with FS5 (measured "SW end - HW" ~0.72 ms) */
-#define KB_TAILS 350u  /* us: the tail with the late release (mlvl_split bit 1): wake-up + TTL_Stop, measured 34 + 225 */
+#define KB_TAIL 350u   /* us: SW tail after the HW end of compression (mlv_lite releases the resources later): wake-up + TTL_Stop, measured 34 + 225 */
 #define KB_REZ  200u   /* us: margin */
 static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
 static volatile uint32_t kb_c[8];   /* clip: [0] decisions, [1] keep, [2] drop, [3] keep without estimate, [4] 2nd call (readback),
@@ -3590,7 +3580,7 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started, do not return the pri
     kb_key = k; kb_c[0]++;
     { const uint32_t s = now - k; if (s < 20000u) { kb_c[6] += s; if (s > kb_c[7]) kb_c[7] = s; } }   /* compression preparation tc0 -> hook (passive) */
     if (!pk || !r0_tstop || hw < 20000u || hw > 60000u) { kb_c[3]++; kb_c[1]++; kb_val = 1u; return 1; }   /* no estimate => FS5 */
-    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + ((&mlvl_split && (mlvl_split & 2)) ? KB_TAILS : KB_TAIL) + KB_REZ);   /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
+    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + KB_TAIL + KB_REZ);   /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
     kb_c[5] = hw; kb_mlast = m; if (m < kb_mmin) kb_mmin = m;
     kb_val = (m >= 0) ? 1u : 0u; kb_c[kb_val ? 1 : 2]++;
     return (int)kb_val;
@@ -3724,30 +3714,6 @@ static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hoo
     ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; lvfix_es2l[1]++;   /* es_gate: ch4 = our target => the ML slurp skips */
 }
-/* C4X: ES2 arms ch4 right after the previous frame, ~1 ms before STOP. Rarely (4 of 57 000 frames) a few bytes land in the new target before
- * its frame starts => the whole frame is shifted (3 of 4: by 8 words = 32 B) => garbage => Compression error -3, a lost frame. Measured:
- * every such frame, and no other, had ch4 past its start address at the ML vsync (es_flow). The stream starts only later => ch4 that has
- * moved and stands still is aborted and armed again from the start. Checked at STOP and at the ML vsync.
- * lvfix_c4x (per clip): [0] STOPs checked, [1] moved at STOP, [2] by bytes, [3] us after the arming, [4] moved and standing at the vsync,
- * [5] by bytes, [6] us after STOP, [7] flowing at the vsync (late vsync, left alone), [8] least bytes then, [9] armed again, [10] abort failed. */
-volatile uint32_t lvfix_c4x[11] = { 0 };
-static void __attribute__((noinline)) c4x_rearm(void)
-{
-    AbortEDmac(4u);
-    const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-    if (MEM(0xC0F04400u) & 1u) { lvfix_c4x[10]++; return; }   /* never set up a running channel */
-    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as es2_cbr */
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)sw_dst4, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    lvfix_c4x[9]++;
-}
-static void __attribute__((noinline)) c4x_gate(uint32_t off)   /* ML vsync: ch4 is our arming and has moved by off bytes */
-{
-    const uint32_t p = MEM(0xC0F04408u), t = (uint32_t)get_us_clock(); uint32_t mv = 0;
-    while (!mv && (uint32_t)get_us_clock() - t < 60u) mv = MEM(0xC0F04408u) != p;   /* a row takes ~25 us */
-    if (mv || off >= 4096u) { lvfix_c4x[7]++; if (!lvfix_c4x[8] || off < lvfix_c4x[8]) lvfix_c4x[8] = off; return; }
-    lvfix_c4x[4]++; lvfix_c4x[5] = off; lvfix_c4x[6] = t - r0_tstop;
-    c4x_rearm();
-}
 static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slurp in raw_lv_vsync (ML vsync task, after CBR_VSYNC) */
 {
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
@@ -3764,7 +3730,7 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && (d == a || (a && a == og2_dbf))) { if (d != a) lvfix_og2dbc[6]++; es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) { es_flow++; if (es2_act && r5_keep && RECORDING) c4x_gate(p - a); } es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
+        if (run && (d == a || (a && a == og2_dbf))) { if (d != a) lvfix_og2dbc[6]++; es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
         if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[6]++;   /* ES2L: our arming not used (lost / other target) */
         if (!run) { es_lost++; if (a == og2_dbf) { og2_dbl = d; lvfix_og2dbc[7]++; } }   /* arming was cancelled by someone else (or already finished) => normal slurp (D2: frame goes to the LV buffer) */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
@@ -4156,7 +4122,6 @@ static void sw_stop_wait(uint32_t *b)
             if (es2_tprev) { const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708; es2_ivn++; if (iv < es2_ivmin) es2_ivmin = iv; if (iv > es2_ivmax) es2_ivmax = iv; if (iv > 300 || iv < -300) es2_ivbad++; }
             es2_tprev = r0_tstop;
             const uint32_t armed = es2_tarm ? 1u : 0u;   /* ES2 armed the next frame before this STOP => a running ch4 = waiting for the new stream (OK) */
-            const uint32_t c4x_dt = r0_tstop - es2_tarm;
             if (es2_tarm) { const int32_t dt = (int32_t)(es2_tarm - r0_tstop); es2_dtn++; if (dt < es2_dtmin) es2_dtmin = dt; if (dt > es2_dtmax) es2_dtmax = dt; es2_tarm = 0; }
             if (run && !armed) {   /* ES2b: at STOP ch4 is still writing a frame armed late (ES / ML slurp) = incomplete => the cascade would continue */
                 const uint32_t ab = c4_stop_abort(r0_tstop, &es2_ab_mv);
@@ -4167,11 +4132,6 @@ static void sw_stop_wait(uint32_t *b)
                     { const r5t_t *pe = r5_trc(); const int32_t hw = (pe && pe->hw != 0xFFFFu) ? (int32_t)pe->hw : -1; if (hw >= 480) es2_pc_late++;   /* RD of the preceding interval */
                       if (es2_pc_n < 4u) { volatile int32_t *q = es2_pc[es2_pc_n++]; q[0] = (int32_t)r0_n; q[1] = hw; q[2] = pe ? (int32_t)pe->st : -1; q[3] = 0; q[4] = pe ? (int32_t)pe->fl : -1; } }
                 }
-            }
-            if (run && armed) {   /* C4X */
-                const uint32_t off = (MEM(0xC0F04408u) - sw_dst4) & 0x1FFFFFFFu;
-                lvfix_c4x[0]++;
-                if (off) { lvfix_c4x[1]++; lvfix_c4x[2] = off; lvfix_c4x[3] = c4x_dt; c4x_rearm(); }
             }
             if (armed && !es2_ref_ok && r0_n > 5u && es2_done_dst) { es2_ref_req = es2_done_dst; es2_ref_ok = 1u; }   /* reference = complete frame; ~80 uncached reads only after the R copy (outside the ISR->START window) */
         }
@@ -6212,8 +6172,8 @@ static void t4_frame(uint32_t *stack)
     volatile uint32_t *hw = (volatile uint32_t *)p;
     if (hw[0]) { hw[0] = 1u; hw[2] = 0u; hw[3] = 0u; hw[4] = 720u; hw[5] = t4_hh - 1u; }
     const uint32_t rw = (TE2R_BASE + 5u * 0x488u) | 0x40000000u;
-    if (MEM(rw + 0xD0u) == 4u) { te2_w(rw + 0xD0u, 3u); lvfix_x5hf_n[X5F_T4D]++; }
-    lvfix_x5hf_n[X5F_T4F]++;
+    if (MEM(rw + 0xD0u) == 4u) { te2_w(rw + 0xD0u, 3u); lvfix_x5cv_n[X5F_T4D]++; }
+    lvfix_x5cv_n[X5F_T4F]++;
 }
 static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* per frame, in the VRAM path task: RAM only, no MMIO, no waiting (never block a Canon task) */
 {
@@ -10159,7 +10119,6 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         if (r0_logp) { r0_lost++; r0_lostm = r0_keepm; }   /* the summary of the previous clip is not written yet (rr_busy) and is overwritten now */
         r0_keepm = (np ? 1u : 0u) | (a1a_st == A1A_ON ? 0u : 4u) | (R5_SET(x5a1_wt) ? 0u : 8u) | (x5_act() == x5a1_wt ? 0u : 16u) | ((!x5_o4(x5a1_wt) || o4_cur == 1u) ? 0u : 32u) | (x5a1_on ? 0u : 64u) | (keep ? 0x100u : 0u);
         r0_ka1 = (a1a_st == A1A_ON) ? (int32_t)(t0 - a1a_t0) : -1;   /* ms from A1 ON at PREPARING */
-        for (int k = 0; k < 11; k++) lvfix_c4x[k] = 0;
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;
         cb1_n = 0; cb1_ab = 0; cb1_f = 0; cb1_mv = 0;
         es2_n = 0; es2_late = 0; es2_nov = 0; es2_busy = 0; es2_reg = 0; es2_nd0 = 0; es2_vsn = 0xFFFFFFFFu; es2_tarm = 0; es2_dtn = 0; es2_dtmin = 0; es2_dtmax = 0; es2_ab_n = 0; es2_ab_f = 0; es2_ab_mv = 0; es2_tisr = 0; r5_rdlate_n = 0;

@@ -3120,22 +3120,15 @@ static void cprio_started(void)   /* lossless_started_hook: right after TTL_Star
 }
 /* Compression split in a REC clip with preview (only while lvfix raised our priority = 1x1 with preview). Measured in 4K 2.71 on HDMI with both cards
  * writing: every skipped preview frame had the encoder finished before STOP, only our release of the engine resources (~0.4 ms) was not.
- * bit 0: lock the engine resources while the preview still reads the frame (lvfix_ttl_wait calls mlvl_prelock at the start of its read), so only the
+ * 1. lock the engine resources while the preview still reads the frame (lvfix_ttl_wait calls mlvl_prelock at the start of its read), so only the
  *        encoder configuration is left after the read; done at the normal priority, Evf goes first;
- * bit 1: the compression counts as finished (mlvl_ttl, priority) when the encoder is stopped; the resources are released after that, below Evf.
- * mlvl_splt: [0] locks ahead, [1] sum us, [2] max us, [3] refused, [4] late releases, [5] sum us, [6] max us, [7] end of the encoder stop (us). */
-volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), not saved */
-volatile uint32_t mlvl_splt[8] = { 0 };
+ * 2. the compression counts as finished (mlvl_ttl, priority) when the encoder is stopped; the resources are released after that, below Evf. */
 void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_compress_raw_rectangle always follows */
 {
     const int up = cprio_up;
     if (up) cprio_ctp(mlvl_cprio);
-    const uint32_t t0 = (uint32_t)get_us_clock();
-    const int r = lossless_prelock();
-    const uint32_t d = (uint32_t)get_us_clock() - t0;
+    lossless_prelock();   /* refused => the compression locks by itself */
     if (up) cprio_ctp((int)cprio_val);
-    if (r) { mlvl_splt[3]++; return; }
-    mlvl_splt[0]++; mlvl_splt[1] += d; if (d > mlvl_splt[2]) mlvl_splt[2] = d;
 }
 static int ttl_split = 0;   /* this compression ran with the raised priority (also when lvfix_ttl_keep gave the priority back right after TTL_Start) */
 static void ttl_sw_end(uint32_t t)   /* software end of a compression: read connection 1 is free for the preview again, our priority goes back */
@@ -3146,9 +3139,7 @@ static void ttl_sw_end(uint32_t t)   /* software end of a compression: read conn
 }
 static void ttl_stopped(void)   /* lossless_stopped_hook */
 {
-    if (!(mlvl_split & 2) || !ttl_split || !mlvl_ttl[0]) return;
-    mlvl_splt[7] = (uint32_t)get_us_clock();
-    ttl_sw_end(mlvl_splt[7]);
+    if (ttl_split && mlvl_ttl[0]) ttl_sw_end((uint32_t)get_us_clock());
 }
 static volatile uint32_t mlvl_linkcap_n = 0;
 /* Telemetry for the development kit: a single exported function instead of loose globals (fields described in mlvl_diag.h). */
@@ -3875,7 +3866,6 @@ static void compress_task()
         {
             /* start recording */
             for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* compress_task priority counters: per clip */
-            for (int k = 0; k < 7; k++) mlvl_splt[k] = 0;
 
             if (OUTPUT_COMPRESSION == 0)
             {
@@ -3940,8 +3930,7 @@ static void compress_task()
                 raw_info.width, (skip_x + 7) & ~7, skip_y & ~1,
                 res_x, res_y
             );
-            if (mlvl_ttl[0]) ttl_sw_end((uint32_t)get_us_clock());
-            else { const uint32_t d = (uint32_t)get_us_clock() - mlvl_splt[7]; mlvl_splt[4]++; mlvl_splt[5] += d; if (d > mlvl_splt[6]) mlvl_splt[6] = d; }   /* ended in ttl_stopped */
+            if (mlvl_ttl[0]) ttl_sw_end((uint32_t)get_us_clock());   /* otherwise ended in ttl_stopped */
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* compression end: software return minus hardware completion (lossless_cbr_t) */
             mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* T_c up to the end of compression, taken before cprio_restore: restoring the priority lets Evf run and the measurement would include it (36.2 vs 33.3 ms measured) */
             if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* buffer telemetry: largest frame of the clip */

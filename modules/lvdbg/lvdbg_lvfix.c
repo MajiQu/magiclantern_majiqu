@@ -426,8 +426,7 @@ static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
 extern volatile int __attribute__((weak)) lvfix_hdog_on;          /* HDOG (02.12.): lvfix paka nahledu z RAM (5.8K / 5.7K 1.53) na HDMI 1080 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* HDOG: povoleno / odmitnuto / sezeni OG2 s ext. vystupem / snimku bezici */
-extern volatile int __attribute__((weak)) lvfix_x5hf_on;          /* X5HF: lvfix platno 1x1 Full na HDMI do 1920 px (0 = jen overene radky, TEST bit 0 vsechny, bit 1 X0, bit 2 zadne) */
-extern volatile uint32_t __attribute__((weak)) lvfix_x5hf_n[10];   /* X5HF: indexy X5F_* v lvfix_api.h (0 ozbrojeno, 1 odmitnuto, 2 kopii X5HF, 6 akt, 7 brana, 8 prevzeti) */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5cv_n[7];   /* platno 1x1 na HDMI: indexy X5F_* v lvfix_api.h (0 kopii, 3 akt, 4 brana, 5 prevzeti, 6 DL) */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
 extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
@@ -1646,9 +1645,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &lvfix_hdog_on ? lvfix_hdog_on : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[0] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[1] : -1,
                   &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[2] : -1, &lvfix_hdog_n[0] ? (int)lvfix_hdog_n[3] : -1);   /* 5 konverzi = 5 argumentu */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | X5HF HDMI 1920 paka %d (0 overene radky, TEST b0 vse 1x1, b1 X0, b2 zadne) ozbr %d odm %d kopii %d akt %d brana %x prevz %d",
-                  &lvfix_x5hf_on ? lvfix_x5hf_on : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[0] : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[1] : -1, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[2] : -1,
-                  &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[6] : -1, &lvfix_x5hf_n[0] ? (unsigned)lvfix_x5hf_n[7] : 0u, &lvfix_x5hf_n[0] ? (int)lvfix_x5hf_n[8] : -1);   /* 7 konverzi = 7 argumentu */
+    r += snprintf(b + r, n - r, " | platno 1x1 HDMI akt %d (1 kopie, 8 T4) brana %x kopii %d prevzeti %d",
+                  &lvfix_x5cv_n[0] ? (int)lvfix_x5cv_n[3] : -1, &lvfix_x5cv_n[0] ? (unsigned)lvfix_x5cv_n[4] : 0u, &lvfix_x5cv_n[0] ? (int)lvfix_x5cv_n[0] : -1, &lvfix_x5cv_n[0] ? (int)lvfix_x5cv_n[5] : -1);   /* 4 konverze = 4 argumenty */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", menu_get_value_from_script("Movie", "SD Overclock"));
     if (r > n - 1) r = n - 1;
@@ -3514,10 +3512,9 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
      * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 24 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
     static uint32_t dkey = 0, dph = 0, dta = 0;
     const int hd = lvfix_out_lcd() != 1;
-    /* T4W2: platno T4 (X5F_ACT 8) ma vlastni dvojici vypisu ..TA / TB; s testovaci pakou A (4) nic — misto a cas pro T4 */
-    const int t4 = &lvfix_x5hf_n[0] && lvfix_x5hf_n[6] == 8u;
+    /* T4W2: platno T4 (X5F_ACT 8) ma vlastni dvojici vypisu ..TA / TB */
+    const int t4 = &lvfix_x5cv_n[0] && lvfix_x5cv_n[3] == 8u;
     const uint32_t key = x5t_w ^ (x5t_rec * 7u) ^ (t4 ? 0x80000000u : 0u);
-    if (&lvfix_x5hf_on && lvfix_x5hf_on == 4) return;
     if (key != dkey) { dkey = key; dph = 0; dta = 0; }
     /* FX528 (FX527): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
      * blokoval rl_task az 10 s [M FX527: radky 78,8 → 88,5 s] ⇒ OSD prehravace stalo (FX524–527 „obraz stoji“ = lista; obraz PB7/PZ7 [M] zivy) ⇒ v sezeni prehravace NE. */
