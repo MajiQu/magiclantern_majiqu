@@ -20,32 +20,21 @@ static volatile uint32_t x5t0_on = 0;
 static uint32_t x5_ssd[124], x5_ssd_d = 0, x5_ssd_n = 0, x5_ssd_t = 0;
 #define X5_SED_N 32
 static uint32_t x5_sed_n[X5_SED_N], x5_sed_a[X5_SED_N], x5_sed_fl[X5_SED_N], x5_sed_p[X5_SED_N], x5_sed_w[X5_SED_N][11];
-static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0, x5_ssd_off1b = 0;
-/* EEKO develop ratio table 0x01E4C284, row 5 (x5 slot k5; idx = slot word0 = MEM 0x01E81A80), [0]/[1] = H n/d. Read ONLY by EEKO cmd2
- * FUN_01e15178 (sole caller FUN_01e1b938 case 2 = SetPathParam with slot 0x1F0) right after the slot memcpy => the table is switched
- * ONLY in the ssd hook together with the slot (T-A slot => 160/80, any other => back to 1/1), so native x5 never gets 160/80.
- * Shared with the native x5 zoom; row 6 (x10) is not touched. Uncached alias. */
-#define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
-static volatile uint32_t x5ta_on = 0, x5ta_sv[2], x5ta_set = 0, x5ta_rest = 0, x5ta_bad = 0;
-static void x5ta_restore(void) { if (!x5ta_on) return; MEM(X5TA_TAB) = x5ta_sv[0]; MEM(X5TA_TAB + 4u) = x5ta_sv[1]; x5ta_on = 0; x5ta_rest++; }
+static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0;
+#define EEKO_DEVR5 (0x41E4C284u + 5u * 0x38u)   /* EEKO develop ratio table 0x01E4C284, row 5 (x5 slot), uncached alias */
 /* FACE1 (see face1_set in lvfix.c): row 5 +0x20..+0x34 of the same EEKO row (uncached alias); read by FUN_01e149ce in cmd2 and cmd3
- * (every job with FaceYuv) => switch it only in the ssd hook together with the slot (as X5TA) and hold it while our set is active;
+ * (every job with FaceYuv) => switch it only in the ssd hook together with the slot and hold it while our set is active;
  * row 5 is read only by the mode-5 slot (x1 row 1 and x10 row 6 are not touched). */
-#define FACE1_ROW (X5TA_TAB + 0x20u)
+#define FACE1_ROW (EEKO_DEVR5 + 0x20u)
 static const uint16_t face1_tab[][8] = {   /* develop output W (+0x15C), H (+0x164) -> fractions H large, small, V large, small, decim H, decim V
                                             * (emulated: C0F11410 = 0x011D01AB 428x286, C0F04610 = 0x011D0282 642 B x 286) */
-    { 1632u,  608u, 136u, 107u, 152u, 143u, 2u, 1u },   /* 1635 Fast */
-    { 1632u, 1264u, 136u, 107u, 158u, 143u, 2u, 3u },   /* 1639 O4 */
     { 2032u, 1168u, 127u, 107u, 146u, 143u, 3u, 3u },   /* 1641 2K 1:1 */
     { 1632u,  784u, 136u, 107u, 196u, 143u, 2u, 1u },   /* 1643 K5 Full */
     { 1632u,  464u, 136u, 107u, 232u, 143u, 2u, 0u },   /* 1649 K9 (ROM 606x172) */
-    { 1792u,  576u, 112u, 107u, 144u, 143u, 3u, 1u },   /* 1795 3.5K Fast */
-    { 1792u, 1200u, 112u, 107u, 150u, 143u, 3u, 3u },   /* 1799 3.5K Full */
     { 1792u,  688u, 112u, 107u, 172u, 143u, 3u, 1u },   /* 1803 3.5K Full REC */
     { 1952u,  688u, 122u, 107u, 172u, 143u, 3u, 1u },   /* 1905 UHD Full (decim = 1803, emulated) */
     { 1568u,  816u, 196u, 107u, 204u, 143u, 1u, 1u },   /* 1545 3K 1.60 Full (decim = ROM native, emulated) */
-    { 1984u,  656u, 124u, 107u, 164u, 143u, 3u, 1u },   /* 2025 4K Full (decim = 1803/1905 measured; ROM would give 737x244; emulated) */
-    { 1984u,  496u, 124u, 107u, 248u, 143u, 3u, 0u },   /* 2031 4K Full 3/4 (H decim = 2025, V 248/143 = 1549, both measured; ROM would give 737x184; emulated) */
+    { 1984u,  496u, 124u, 107u, 248u, 143u, 3u, 0u },   /* 2031 4K Full (both decimations measured; ROM would give 737x184; emulated) */
 };
 static const uint32_t face1_rom[6] = { 144u, 107u, 192u, 143u, 1u, 1u };   /* ROM row 5 +0x20..+0x34 (eeko_main.bin 0x01E4C3BC = 0x01E4C284 + 5*0x38 + 0x20) */
 static uint32_t face1_live = 0;
@@ -63,7 +52,6 @@ static void face1_restore(void)
 static void face1_apply(uint32_t d)   /* d = mode-5 slot of our set AFTER x5_ssd_hook modified it */
 {
     const uint32_t W = MEM(d + 0x15Cu), H = MEM(d + 0x164u);
-    if (x5ta_on) { face1_restore(); return; }   /* T-A changes the FACE input (row 5 [0]/[1]) => the table does not apply */
     const uint16_t *t = 0;
     for (uint32_t i = 0; i < sizeof(face1_tab) / sizeof(face1_tab[0]); i++) if (face1_tab[i][0] == W && face1_tab[i][1] == H) { t = face1_tab[i]; break; }
     if (!t) { face1_miss++; face1_restore(); return; }
@@ -71,24 +59,10 @@ static void face1_apply(uint32_t d)   /* d = mode-5 slot of our set AFTER x5_ssd
     for (uint32_t k = 0; k < 6u; k++) MEM(FACE1_ROW + 4u * k) = t[2u + k];
     face1_live = 1; face1_cur = (W << 16) | H; face1_set++; face1_rbk();
 }
-static void x5ta_apply(void)   /* only from native 1/1 (otherwise do not touch, just count) */
-{
-    if (x5ta_on) return;
-    uint32_t n0 = MEM(X5TA_TAB), d0 = MEM(X5TA_TAB + 4u);
-    if (n0 != 1u || d0 != 1u) { x5ta_bad++; return; }
-    x5ta_sv[0] = n0; x5ta_sv[1] = d0; MEM(X5TA_TAB) = 160u; MEM(X5TA_TAB + 4u) = 80u; x5ta_on = 1; x5ta_set++;
-}
-/* SUSAN-0 "next level" of the L1 slot (declared at x5_sslt in lvfix.c); only from x5_ssd_hook (init), as before
- * (+0x178 = 196x824, +0x17C = ROM value captured from the fresh slot) => no change without the switch, also for a re-passed
- * (already converted) slot. */
-static void x5_vnx_apply(uint32_t d)
-{
-    MEM(d + 0x178u) = (196u << 16) | 824u; MEM(d + 0x17Cu) = x5_vnx_o17c;
-}
 static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk passes only modes 1..3 => search the x5 slot (word0 5) directly */
 {
     hz_ev(HZE_SSD, &crop_preset_index ? (uint32_t)crop_preset_index : 0xFFu);   /* SSDEV init event (pair of HZE_SSLT) */
-    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { x5ta_restore(); face1_restore(); x5l1_live = 0; return; }   /* neither 3.3K nor 3.5K: native table, native FACE row, L1 off */
+    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { face1_restore(); return; }   /* neither 3.3K nor 3.5K: native FACE row */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
     if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
@@ -98,54 +72,26 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk p
         uint32_t d = h + 8u;
         uint32_t v144 = MEM(d + 0x144u);
         { const x5w_t *ev = x5w_find(x5_act());   /* + slot already converted by the height set (output V h - 16) */
-          if (MEM(d) != 5u || (v144 != 768u && v144 != 376u && !(ev && ev->h && v144 == ev->h - 16u))) continue; }   /* x5 slot (k5): mode 5, output V 768 (376 = already converted to L1) */
+          if (MEM(d) != 5u || (v144 != 768u && !(ev && ev->h && v144 == ev->h - 16u))) continue; }   /* x5 slot (k5): mode 5, output V 768 */
         uint32_t w = x5_act(), h150 = MEM(d + 0x150u);
         const x5w_t *e = x5w_find(w);
         if (h150 != 1152u && !(e && h150 == e->wp)) continue;
-        x5_ssd_pre150 = h150;
-        x5l1_live = (v144 == 376u && e && e->l1b) ? 1u : 0u;   /* re-passed converted slot (L1) */
-        if (w && e && e->rz) x5ta_apply(); else x5ta_restore();   /* table follows the slot EEKO is about to receive */
-        if (w && e && e->l1b == 1u && h150 == e->wp && v144 == 376u && x5_vnx_have) x5_vnx_apply(d);   /* re-passed converted L1 slot */
         if (w && e && h150 == 1152u) {   /* H fields (for 1904 = x1 slot k1); pass width wd != pitch wp (as k7) */
-            if (e->l1b == 1u) { x5_vnx_o17c = MEM(d + 0x17Cu); x5_vnx_have = 1; }   /* +0x17C from Canon's fresh slot (restore value) */
             MEM(d + 0x13Cu) = e->wd; MEM(d + 0x150u) = e->wp; MEM(d + 0x15Cu) = e->wd; MEM(d + 0x170u) = e->wp; MEM(d + 0x1E4u) = e->wd;
-            { uint32_t pw = (e->rz || e->l1b) ? e->sw : e->wd;   /* T-A: pyramid = develop INPUT (3264), output field = 1632 (Canon k2: pyramid as k1, output 1280) */
-              for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (pw >> l) << 16; }   /* 1904/952/476/238/119, lo16 0 */
+            for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (e->wd >> l) << 16;   /* level widths 1904/952/476/238/119, lo16 0 */
             MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | e->l1;                        /* lo = lvlW1 - 12 (k5 584 = 596 - 12; 1904 -> 960) */
             /* Pyramid level PADS (word +0x28 of the level block, blocks of 0x34 from +0x38) = (pad + {0,0,12,8,4}) << 16 | {24,12,12,8,4};
              * pad = level width alignment (FUN_0050c464; reproduced by emulation for k1..k6). With the x5 pads left (88/44/0/2/3)
              * the read is 2032 px = 1778 B (not a multiple of 16) vs a 2048 px write => develop did not start (04A08 = start - 1 row).
              * SSLT W 1920 => pads 104/52/0/0/0 = x1 slot k1. */
             for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x060u + l * 0x34u) = e->pad[l];   /* pads by width (emulated) */
-            if (e->h) {   /* Vertical fields = INPUTS of the derivation (emulated EEKO cmd2..cmd3, 0 asserts): levels L0..L4 V hi16 = h >> l (lo16 unchanged),
+            {   /* Vertical fields = INPUTS of the derivation (emulated EEKO cmd2..cmd3, 0 asserts): levels L0..L4 V hi16 = h >> l (lo16 unchanged),
                            * output V +0x144/+0x164/+0x1E8 = h - 16, +0x178 hi = L1 V; Ohyear +0x188/+0x19C unchanged
                            * (V step 20587 <= 0x8000). Only the whole set (otherwise assert :1140). */
                 for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x44u + l * 0x34u) = ((e->h >> l) << 16) | (MEM(d + 0x44u + l * 0x34u) & 0xFFFFu);
                 MEM(d + 0x144u) = e->h - 16u; MEM(d + 0x164u) = e->h - 16u; MEM(d + 0x1E8u) = e->h - 16u;
                 MEM(d + 0x178u) = ((e->h >> 1) << 16) | (MEM(d + 0x178u) & 0xFFFFu);
                 x5hh_sd++; x5hh_rb[0] = MEM(d + 0x44u); x5hh_rb[1] = MEM(d + 0x114u); x5hh_rb[2] = MEM(d + 0x144u); x5hh_rb[3] = MEM(d + 0x178u);   /* readback */
-            }
-            if (e->tile >= 10u && e->sw > e->wd) {   /* off1b of the level reader (block l +0x1C) += row length difference between the full pyramid and the crop */
-                static const uint8_t bpp[5] = { 7u, 14u, 32u, 32u, 32u };   /* bits/px: L0 14b/2, L1 2x14b/2, L2..L4 2x16b (FUN_01e11760) */
-                for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x04Cu + l * 0x34u) += (((e->sw >> l) - (e->wd >> l)) * bpp[l]) / 8u;   /* 1120/1120/1280/640/320 */
-                x5_ssd_off1b++;
-            }
-            if (e->l1b) {   /* develop from L1: block 0 <- block 1, level count 0, pads 8/8, output 1632x376 */
-                for (uint32_t k = 0; k < 13u; k++) MEM(d + 0x30u + 4u * k) = MEM(d + 0x64u + 4u * k);
-                /* Block 0 xb = pass width wd; pads = reader margin so that a row stays a row of SSLT L1 ((sw >> 1) + 32 px = 2912 B):
-                 * pad = ((sw >> 1) + 16 - wd) / 2 => 3285/3286 (1632) 8/8 unchanged, 3287 (1620) 14/14 = Canon margin 14
-                 * => L0 reader crop 0 (not 0x7FFD) */
-                { uint32_t p0 = ((e->sw >> 1) + 16u - e->wd) / 2u;
-                  MEM(d + 0x40u) = (e->wd << 16) | (MEM(d + 0x40u) & 0xFFFFu); MEM(d + 0x5Cu) = 0u; MEM(d + 0x60u) = (p0 << 16) | p0; }
-                MEM(d + 0x28u) = 0u;
-                if (e->l1b == 1u) x5_vnx_apply(d);   /* SUSAN-0: dimensions of the "next" level = L2 */
-                MEM(d + 0x144u) = 376u; MEM(d + 0x164u) = 376u; MEM(d + 0x1E8u) = 376u;
-                /* Vertical step of the "Ohyear" map (assert EekoOhyearKiPrm.c line 167 in FUN_01e04300 <- FUN_01e14e92 <- cmd2):
-                 * ((+0x188 << 16) / V_in) / [+0x1A2] <= 0x8000; 1146/376/6 = 33290 fails (native 1146/768 = 16298)
-                 * => +0x188 * 376/768 (561 => 16296 = native step) */
-                MEM(d + 0x188u) = (MEM(d + 0x188u) * 376u) / 768u;
-                x5l1_live = 1; x5l1_sub++;
-                x5l1_rb[0] = MEM(d + 0x40u); x5l1_rb[1] = MEM(d + 0x60u); x5l1_rb[2] = MEM(d + 0x13Cu); x5l1_rb[3] = MEM(d + 0x150u);   /* readback */
             }
             x5_ssd_sub++;
         }
@@ -155,9 +101,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk p
         return;
     }
     x5_ssd_miss++;
-    x5ta_restore();   /* slot not recognized => native */
     face1_restore();   /* row 5 is read only by the mode-5 slot => harmless for x1; unrecognized x5 => ROM */
-    x5l1_live = 0;
 }
 /* te2 x5 rows + histogram window: written AS SOON AS selected in the menu (the EEKO row is taken over only at init);
  * restored for native / outside 3.3K. */
@@ -237,28 +181,6 @@ static void x5_bars_tick(uint32_t now)
 #define X5R_N 48
 typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, rhist, dmv, ssd, sl; } x5r_t;
 static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0;
-/* Bilal's Black_Bar: a develop dump showed data only in columns 0..2047 at width 3264. Bilal (EOSM) sets C0F3B038 = C0F3B088 = 2
- * ("Exceed black bar width limit") for all presets with Preview_H > ~2048, 0 at ~1916. On 5D3 these registers are neither in the ARM
- * ROM lists nor a literal in EEKO (base + offset) => write MMIO + shadow (as x4_force) 1 s after activating 3264 and again after a
- * change back (max 50x, counted). Only with the menu option. */
-static volatile uint32_t x5bb_n = 0, x5bb_re = 0, x5bb_t = 0, x5bb_pre38 = 0, x5bb_pre88 = 0;
-static void x5bb_write(void)
-{
-    uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
-    static const uint32_t rr[2] = { 0xC0F3B038u, 0xC0F3B088u };
-    for (int k = 0; k < 2; k++) { *(volatile uint32_t *)rr[k] = 2u; if (sb) *(volatile uint32_t *)((rr[k] & 0x3FFFFu) | sb) = 2u; }
-}
-static void x5bb_tick(uint32_t now)
-{
-    /* Black_Bar 2 automatically for 2048 (EEKO clears it only at LV path start FUN_01e08b5c => a write after start holds);
-     * 3264 only with the option (test) */
-    uint32_t aw = x5_act();
-    if (aw != 2048u || !lv || LV_PAUSED || RECORDING) { x5bb_t = 0; x5bb_n = 0; return; }
-    if (!x5bb_t) { x5bb_t = now ? now : 1u; return; }
-    if (now - x5bb_t < 1000u) return;
-    if (!x5bb_n) { x5bb_pre38 = (uint32_t)shamem_read(0xC0F3B038u); x5bb_pre88 = (uint32_t)shamem_read(0xC0F3B088u); x5bb_write(); x5bb_n = 1; return; }
-    if (x5bb_re < 50u && ((uint32_t)shamem_read(0xC0F3B038u) != 2u || (uint32_t)shamem_read(0xC0F3B088u) != 2u)) { x5bb_write(); x5bb_re++; }
-}
 /* X5H: 1x1 Full (a1) also on HDMI 1080.
  * te2 row (5,0) in x5 is shared by LCD and HDMI 1080 (ROM FF343F98 + measured "mi 5/0", end of EDMAC0 buf+4 146900). The base te2
  * setup gives canvas (5,0) only rows 118..357 => Canon's histogram window {0,84,1620,911} and lvfix's {0,0,720,out-1} lie OUTSIDE the
@@ -301,8 +223,6 @@ static const x5h_t x5h_tab[] = {
     { 1641, 1920, 1080,  27,  32,  27,  32, 1620,  911, 150,  84 },   /* 2K 16:9 1:1 (V<=1 (1620), V x0.84, end +3820500) */
     { 1803, 3520, 1472,   4,  11,  16,   9, 1280,  526, 320, 277 },   /* 3.5K 2.39 Full (W 1280, V x1.78, end +3082880) */
     { 1803, 3520, 1498,   4,  11,  16,   9, 1280,  533, 320, 273 },   /* 3.5K 2.35 Full (W 1280, V x1.78, end +3094400) */
-    { 1639, 3264, 1366,  20,  51,  32,  27, 1280,  540, 320, 270 },   /* 3.3K 2.39 Full(old) O4 (W 1280, V x1.19, end +3109760) */
-    { 1799, 3520, 1472,   4,  11,  37,  34, 1280,  533, 320, 273 },   /* 3.5K 2.39 Full(old) (W 1280, V x1.09, end +3094400) */
     { 1803, 3520, 1600,   4,  11,  73,  41, 1280,  569, 320, 255 },   /* 3.5K 2.20 Full (W 1280, V x1.78, end +3163520); emulated 3/3 OK, 2.39/2.35 = table; at the end of the table (kit) */
     /* X0 sets (emulated): X5HC W <= 1280, V <= 45/16, H numerator 20 (coefficient = measured 20/51);
      * x/y = centre, written only after gate C0F04010 (R3);
@@ -446,7 +366,6 @@ static void x5_te2_tick(void)
         for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < X5T_NO; k++) te2_w(x5t_rw[i] + x5t_off[k], x5t_sv[i][k]);
         x5t_n = 0; x5t_w = 0; x5t_rest++; x5h_wr = 0;   /* X5H: the restore also restored the canvas ratios (+0x48..+0x54 in x5t_off) */
         x5t_out = 0; x5t_rec = 0;
-        x5ta_restore();   /* leave T-A (EEKO reads the table only in cmd2 = path setup via the ssd hook => harmless at runtime) */
     }
     if (!want) return;
     for (uint32_t ii = 0; ii < 7u; ii++) {   /* only the te2 table (i < 7, j < 5); ii 7 = neighbouring table (no key match there, eeko_main.bin) */
@@ -456,15 +375,13 @@ static void x5_te2_tick(void)
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < X5T_NO; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* the LCD reads the whole X row */
-              te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw);    /* input + crop width */
-              if (ee && ee->cx) { te2_w(rw + 0x20u, ee->cx); te2_w(rw + 0x28u, sw - 2u * ee->cx); } }   /* LCD column crop without chroma; +0x20 is in x5t_off => restoring native restores it */
+              te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw);    /* input + crop width */ }
             const x5w_t *e = x5w_find(want);   /* H decimation (0 /1, 1 /2, 3 /4) + fraction => 720; V the same scale (V decimation only when the width after H decimation <= 1024) */
             te2_w(rw + 0x30u, e->hd); te2_w(rw + 0x38u, e->hn); te2_w(rw + 0x3Cu, e->hdn);
             te2_w(rw + 0x34u, e->vd); te2_w(rw + 0x40u, e->vn); te2_w(rw + 0x44u, e->vdn);
             te2_w(rw + 0x48u, e->i2n); te2_w(rw + 0x4Cu, e->i2d); te2_w(rw + 0x50u, e->i2n); te2_w(rw + 0x54u, e->i2d);   /* canvas <= 1920x1080 */
             if (xw) { te2_w(rw + 0x48u, xh->hn); te2_w(rw + 0x4Cu, xh->hd); te2_w(rw + 0x50u, xh->vn); te2_w(rw + 0x54u, xh->vd); }   /* X5HC: canvas W x H (H downscale => per-frame order unchanged, emulated); placement later in x5h_ptick */
-            if (e->l1b) { te2_w(rw + 0x08u, 376u); te2_w(rw + 0x0Cu, 376u); te2_w(rw + 0x2Cu, 376u); }   /* the LCD read 768 rows from a 376-row output => foreign memory at the bottom (measured): V input = L1 output */
-            if (e->h) { uint32_t v = (e->at == 2u) ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* O4 block of the selected set (1639 608 / 1799 576) */ te2_w(rw + 0x08u, v); te2_w(rw + 0x0Cu, v); te2_w(rw + 0x2Cu, v); x5hh_te2++; }
+            if (e->h) { uint32_t v = e->at ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* one O4 block */ te2_w(rw + 0x08u, v); te2_w(rw + 0x0Cu, v); te2_w(rw + 0x2Cu, v); x5hh_te2++; }
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* crop to the recording (input +0x00/+0x08 unchanged = full develop output) */
                 if (q) { te2_w(rw + 0x20u, q->x0); te2_w(rw + 0x24u, q->y0); te2_w(rw + 0x28u, q->cw); te2_w(rw + 0x2Cu, q->ch);
                          te2_w(rw + 0x30u, q->hd); te2_w(rw + 0x38u, q->hn); te2_w(rw + 0x3Cu, q->hdn); te2_w(rw + 0x34u, q->vd); te2_w(rw + 0x40u, q->vn); te2_w(rw + 0x44u, q->vdn); } }
@@ -678,24 +595,20 @@ static void m0_tick(uint32_t now)   /* rl_task 10x/s */
     lvfix_ld_ok = (ld_fire_on && lvfix_on && pset_armed && lv_dispsize == 1 && !LV_PAUSED) ? 1 : 0;   /* full FIRE prepro set; switch ld_fire_on */
     lvfix_te2rec = x5t_rec;
     x5_wm = x5_act();   /* mode for the engio hook and the copy (10x/s) */
-    x5d_watch();        /* one-shot watchdog */
-    DIAG_EV(LVFIX_EV_X5D, now);   /* timeline to X5D1SHOT.TXT (kit) */
     a1_ticks();         /* a1 state machine, a1c cover, GD1, KIB, R4 */
-    if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* deferred kick also on manual selection */
-    if ((x5_wm == 3273u || x5_wm == 1636u || x5_o4(x5_wm)) && !x5cp_alive) {   /* + 1799 */   /* + O4 */   /* task created only on use (3273 / a1T 1636) */
+    if (x5_o4(x5_wm) && !x5cp_alive) {   /* task created only on use */
         if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
         r5cp_lock_get();   /* lock of channels 0x21/0x1D + connection 6 (like the ML memcpy, other channels) */
         if (x5cp_sem && x5cp_done && (!x5cp_tf_t || now - x5cp_tf_t >= 2000u)) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; kp_cur = kp_want;
             if ((uint32_t)task_create("lvfix_x5cp", (int)kp_cur, 0x1000, x5cp_task, 0) < 0x10000u) { x5cp_alive = 0; lvfix_x5cp_tfail++; x5cp_tf_t = now | 1u; } }   /* task not created (table full) => not "alive" (a kick would set busy forever), retry in 2 s */   /* priority from the session arm (kp_cur) */
     }
-    if (x5cp_alive && x5_wm != 3273u && x5_wm != 1636u && !x5_o4(x5_wm)) {   /* outside the mode >= 2 s and no copy in progress => the task exits (slot freed); rl_task does not get here after the power switch */
+    if (x5cp_alive && !x5_o4(x5_wm)) {   /* outside the mode >= 2 s and no copy in progress => the task exits (slot freed); rl_task does not get here after the power switch */
         if (!x5cp_off_t) x5cp_off_t = now | 1u;
         else if (now - x5cp_off_t >= 2000u && !x5cp_busy && !x5cp_quit) { x5cp_quit = 1; x5cp_nq++; give_semaphore(x5cp_sem); }
     } else x5cp_off_t = 0;   /* task only on 1st use */
     x5_hist_tick();  /* histogram window every tick (new ctx after an LV restart) */
     x5_bars_tick(now);   /* black bars */
     DIAG_EV(LVFIX_EV_X5R, now);   /* transition timeline (kit) */
-    x5bb_tick(now);      /* Bilal Black_Bar (only with the option) */
     DIAG_EV(LVFIX_EV_CZ0, now);   /* CZ0: passive 3.5K recon (CENTER_Z, kit) */
     og2_tick(now);       /* open gate / anamorphic full-res preview (switch og2_en, lvfix_og.inc) */
     DIAG_EV(LVFIX_EV_OG0, now);   /* OG0: passive open gate / anamorphic full-res recon (kit) */

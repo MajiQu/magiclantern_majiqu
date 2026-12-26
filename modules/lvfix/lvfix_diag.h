@@ -88,7 +88,7 @@ enum {   /* hooks.ev events (v2) */
     LVFIX_EV_DGSNAP,                                                                                   /* RC70: ch6/develop snapshot in dg_hook (RscMgr task - the kit only reads) */
     LVFIX_EV_ZB,                                                                                       /* ZB2: zoom bounce phase (bits 16-19 phase 0-3, 20-23 source LVG_* / ZB_SRC_CR); caller task (rl_task / lvplay / shoot_task); kit reads RAM only */
     LVFIX_EV_X5SESS, LVFIX_EV_F10, LVFIX_EV_APO, LVFIX_EV_HEAPW, LVFIX_EV_HM, LVFIX_EV_LVG2,               /* FX168, FX171, APO2, PL37 heaps, CL2 HANG/HM2, LVG2 (ctl_task) */
-    LVFIX_EV_X5D, LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* m0_tick recon X5T16 axis, X5T2b, CZ0, OG0, CZ5 */
+    LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* m0_tick recon X5T2b, CZ0, OG0, CZ5 */
     LVFIX_EV_RLS,                                                                                      /* end of every rl_task tick (F_REC = REC running) - state machine rl_state of the LVR REC log in the kit */
     LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* recon X0 (UHD/4K/3K), FX302 R4 OB, FX297 E2, ZB1 (m0_tick / a1_ticks) */
     LVFIX_EV_HP1, LVFIX_EV_HD1,                                                                        /* ho1_tick - HP1 line, recon HDMI1/HDMI2 */

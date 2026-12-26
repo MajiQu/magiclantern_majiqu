@@ -106,8 +106,8 @@ typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn
 extern int __attribute__((weak)) crop_x5_rec_req;
 extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
-typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
-#define X5WT_N 43
+typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, lw, h, at; } x5w_t;
+#define X5WT_N 7
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (defined later at pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
 extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h, void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
@@ -117,12 +117,11 @@ extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
-#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 2025u || (w) == 2031u)   /* X0 sets: Full (step 5), 4K Full, 4K Full 3/4 (step 7) */
-#define X5_4K(w) ((w) == 2025u || (w) == 2031u)
-#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w))   /* O4-lean sets: 1639/K5/K9 W 1760 (row 3080 B), 1803 W 1920 (3360 B), X0 Full (lean as 1803) */
-#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w))   /* CENTER_Z sets: 3.5K 1795/1799/1803, X0 Full (CENTER_Z readout, A1H_N35) */
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 2031u)   /* X0 sets: UHD, 3K (step 5), 4K (step 7) */
+#define O4L_SET(w) (x5_o4(w))   /* shortened RD rows: every stacked set */
+#define X5_35(w) ((w) == 1803u || X5_X0(w))   /* CENTER_Z sets (CENTER_Z readout, A1H_N35) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets with the LCD V variant k5_lcdv (RD step from o4p) */
-#define R5_SET(w) ((w) == 1643u || (w) == 1641u || (w) == 1803u || (w) == 1649u || X5_X0(w))   /* REC with preview: K5 1643, 2K 1:1 1641, 3.5K Full REC 1803, K9 1649, X0 Full */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
+#define R5_SET(w) ((w) == 1641u || x5_o4(w))   /* sets with preview during REC = all sets */
 #define O4_H  ((uint32_t)o4q->h)
 #define O4_M  ((uint32_t)o4q->m)
 #define O4_NB ((uint32_t)o4q->nb)
@@ -135,7 +134,7 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define O4L_RLUHD 3640u
 #define O4L_W3K   0x056301A7u   /* 3K 1.60 Full (1545) W 1696 = end of window 13..416 (1664) + 32 px; row 2968 B = 106 x 28 B */
 #define O4L_RL3K  2968u
-#define O4L_W4K   0x05630227u   /* 4K Full / Full 3/4 (2025 / 2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
+#define O4L_W4K   0x05630227u   /* 4K Full (2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
 #define O4L_RL4K  3864u
 #define R5_DLMAX 45u      /* ms: postpone the compression deadline while RD runs (in practice until STOP, which resets the postponement) */
 #define R5_CPRIO 0x0E     /* compress_task priority from waiting for RD until TTL_Start (Evf 0x0F, mlvl_cprio 0x10) */
@@ -161,12 +160,6 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB from +0x2000 */
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
-#define X5AB_OFF 0xB80u   /* offset of stream B L0/L1 (Canon 0x800) */
-#define X5D_MAT_ROM 0xFF8055BCu
-#define X5D_PC_ROM  0xFF184450u
-#define X5D_EK 0x41E806F0u
-#define X5K_E0 0xC0F04A00u
-#define X5K_E8 0xC0F04A08u
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
@@ -565,8 +558,8 @@ typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, 
 #define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE; measured 86 for the whole session) */
 extern uint32_t LCD_Palette[];
 #define X5_SED_N 32
-#define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
-#define FACE1_ROW (X5TA_TAB + 0x20u)
+#define EEKO_DEVR5 (0x41E4C284u + 5u * 0x38u)   /* EEKO develop ratio table 0x01E4C284, row 5 (x5 slot), uncached alias */
+#define FACE1_ROW (EEKO_DEVR5 + 0x20u)
 #define X5T_N 6
 #define X5T_NO 20   /* + V input/crop +0x08/+0x0C/+0x2C (L1 out 376 rows), crop x0/y0 +0x20/+0x24, canvas y/x +0xE0/+0xDC first (restored to y 0, x 150 before the ratios) */
 #define X5R_N 48

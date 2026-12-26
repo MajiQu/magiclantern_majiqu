@@ -15,17 +15,17 @@ static inline int lvfix_tgt13(void)   /* active only for 1x3; target = applied m
     return &crop_lv_target && crop_lv_target == 1;
 }
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
-static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }
+static inline uint32_t x5_o4(uint32_t w) { return (w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }
 static inline uint32_t x5_act(void)
 {
     if (!&crop_preset_index || (crop_preset_index != 3 && crop_preset_index != 5) || !&crop_x5_w) return 0;
     uint32_t w = (uint32_t)crop_x5_w;
-    if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* sets 1795/1799/1803 only in CENTER_Z (3.5K), 33K sets only in 3.3K */
+    if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* CENTER_Z sets only in CENTER_Z (3.5K), 3.3K sets only in 3.3K */
     return (x5w_find(w) && w == x5t_w) ? w : 0u;
 }
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
-static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 1; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }
+static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 0; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }
 static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
 static inline void hw_w(uint32_t a, uint32_t v)
 {
@@ -38,15 +38,13 @@ static inline void hw_w(uint32_t a, uint32_t v)
     }
     jr_full++;
 }
-static inline uint32_t x5_ph(void) { return 0u; }
 static inline int init_gate(void)
 {
     return lv && IS13V((uint32_t)shamem_read(0xC0F06804u));
 }
 static inline int x0_r0(uint32_t w)   /* a1 r0 base of the X0 sets (DEV row 0 <-> RAW row without the OB shift; a1a_begin subtracts crop_x0_top_ap) */
 {
-    return (w == 2025u) ? -157      /* 4K (OB 58 => DEV 0 <-> buffer 10: neighbour d2 in the image) */
-         : (w == 2031u) ? -243      /* 4K Full 3/4, step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
+    return (w == 2031u) ? -243      /* 4K step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
          : -159;                    /* X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
 }
 static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed the output (LCD hang) */
@@ -57,7 +55,7 @@ static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram
     if (x5t_out_run && x5t_out_run < o) o = x5t_out_run;
     return o;
 }
-static inline uint32_t x5_full(uint32_t a) { return (a == 1635u || a == 1636u || a == 1639u || a == 1641u || a == 1643u || a == 1649u || a == 1795u || a == 1799u || a == 1803u || X5_X0(a)) ? 1u : 0u; }
+static inline uint32_t x5_full(uint32_t a) { return R5_SET(a) ? 1u : 0u; }
 static inline int decl_gate(void)
 {
     return lv && lv_dispsize == 1 && IS13V((uint32_t)shamem_read(0xC0F06804u));

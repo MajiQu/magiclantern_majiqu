@@ -195,7 +195,7 @@ static const struct hw_geo hg_13 = { LVM_13, hg_13_pad, hg_13_yb }, hg_nat = { L
  * 1x1 clips). */
 static volatile uint32_t __attribute__((used, section(".data"))) x5a1_on = 0;      /* gate: tester step with the HW path from RAM in x5 */
 static const uint32_t x5a1_rtop = 60;   /* RAW line for window line 0 (even = same phase as window y1 554) */
-static volatile uint32_t x5a1_wt = 2048u;   /* target width of step a1 (2048 / 1632) */
+static volatile uint32_t x5a1_wt = 0u;   /* set of the running a1 session */
 static volatile uint32_t x5a1_xb = 0, x5a1_rows = 0, x5a1_step = 1, x5a1_stop = 0, x5a1_rd_bad = 0;
 static volatile int32_t x5a1_r0 = 0;
 /* Open gate / anamorphic full-res preview from RAM (state machine in lvfix_og.inc).
@@ -315,10 +315,6 @@ static const struct hw_geo hg_x5 = { LVM_X5, hg_nat_pad, hg_x5_yb };
 static const struct hw_geo * volatile hg = &hg_13;
 #define hw_nat (hg->kind == LVM_NAT)
 #define PL_HW_ON (lvfix_on || hw_nat || x5a1_on)
-/* ply_hook (develop message of frame n) only records the level addresses + counter + time;
- * with x5g_arm == 2 it wakes the tester task (no write) */
-static volatile uint32_t x5g_arm = 0;
-static void *x5g_sem = 0;
 static inline uint32_t tb_80(void)   { return hg->pad(LGP_80); }      /* pad IN-A (H) */
 static inline uint32_t tb_88(void)   { return hg->pad(LGP_88); }
 static inline uint32_t tb_94hi(void) { return hg->pad(LGP_94HI); }    /* H + 3 */
@@ -512,37 +508,11 @@ volatile uint32_t lvfix_te2w = 0;     /* mirror of x5t_w for crop_rec (the trans
  * SSLT/pyramid/develop/RD UNCHANGED. */
 typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
 static const x5rc_t x5rc_tab[] = {
-    { 1635u, 3264u, 1366u,    0u,   76u, 1632u,  456u, 1u,  15u,  17u, 0u,   2u,   3u, 304u },   /* 3.3K 2.39: RAW 160..3423 x 294..1661, recording 152..3415 x 294..1659 (emulated: 0 asserts, 720x304) */
-    { 1639u, 3264u, 1366u,    0u,   76u, 3264u,  456u, 3u,  15u,  17u, 0u,   2u,   3u, 304u },   /* 3.3K 2.39: RAW 142..3405 x 294..1661, recording 152..3415 x 294..1659 (emulated: 0 asserts, 720x304) */
-    { 1635u, 3264u, 1388u,    0u,   73u, 1632u,  462u, 1u,  15u,  17u, 0u,   2u,   3u, 308u },   /* 3.3K 2.35: RAW 160..3423 x 285..1670, recording 152..3415 x 284..1671 (emulated: 0 asserts, 720x308) */
-    { 1639u, 3264u, 1388u,    0u,   73u, 3264u,  462u, 3u,  15u,  17u, 0u,   2u,   3u, 308u },   /* 3.3K 2.35: RAW 142..3405 x 285..1670, recording 152..3415 x 284..1671 (emulated: 0 asserts, 720x308) */
-    { 1635u, 3072u, 1728u,   44u,   16u, 1536u,  576u, 1u,  15u,  16u, 0u,  45u,  64u, 405u },   /* 3K 16:9: RAW 248..3319 x 114..1841, recording 248..3319 x 114..1841 (emulated: 0 asserts, 720x405) */
-    { 1639u, 3072u, 1728u,  106u,   16u, 3072u,  576u, 3u,  15u,  16u, 0u,  45u,  64u, 405u },   /* 3K 16:9: RAW 248..3319 x 114..1841, recording 248..3319 x 114..1841 (emulated: 0 asserts, 720x405) */
-    { 1635u, 3072u, 1286u,   44u,   90u, 1536u,  428u, 1u,  15u,  16u, 0u,  45u,  64u, 300u },   /* 3K 2.39: RAW 248..3319 x 336..1619, recording 248..3319 x 334..1619 (emulated: 0 asserts, 720x300) */
-    { 1639u, 3072u, 1286u,  106u,   90u, 3072u,  428u, 3u,  15u,  16u, 0u,  45u,  64u, 300u },   /* 3K 2.39: RAW 248..3319 x 336..1619, recording 248..3319 x 334..1619 (emulated: 0 asserts, 720x300) */
-    { 1635u, 3072u, 1308u,   44u,   86u, 1536u,  436u, 1u,  15u,  16u, 0u,  45u,  64u, 306u },   /* 3K 2.35: RAW 248..3319 x 324..1631, recording 248..3319 x 324..1631 (emulated: 0 asserts, 720x306) */
-    { 1639u, 3072u, 1308u,  106u,   86u, 3072u,  436u, 3u,  15u,  16u, 0u,  45u,  64u, 306u },   /* 3K 2.35: RAW 248..3319 x 324..1631, recording 248..3319 x 324..1631 (emulated: 0 asserts, 720x306) */
-    { 1635u, 2880u, 1620u,   92u,   34u, 1440u,  540u, 0u,   2u,   4u, 0u,   3u,   4u, 405u },   /* 2.8K 16:9: RAW 344..3223 x 168..1787, recording 344..3223 x 168..1787 (emulated: 0 asserts, 720x405) */
-    { 1639u, 2880u, 1620u,  202u,   34u, 2880u,  540u, 1u,   2u,   4u, 0u,   3u,   4u, 405u },   /* 2.8K 16:9: RAW 344..3223 x 168..1787, recording 344..3223 x 168..1787 (emulated: 0 asserts, 720x405) */
-    { 1635u, 2880u, 1206u,   92u,  103u, 1440u,  402u, 0u,   2u,   4u, 0u,   3u,   4u, 301u },   /* 2.8K 2.39: RAW 344..3223 x 375..1580, recording 344..3223 x 374..1579 (emulated: 0 asserts, 720x301) */
-    { 1639u, 2880u, 1206u,  202u,  103u, 2880u,  402u, 1u,   2u,   4u, 0u,   3u,   4u, 301u },   /* 2.8K 2.39: RAW 344..3223 x 375..1580, recording 344..3223 x 374..1579 (emulated: 0 asserts, 720x301) */
-    { 1635u, 2880u, 1226u,   92u,  100u, 1440u,  408u, 0u,   2u,   4u, 0u,   3u,   4u, 306u },   /* 2.8K 2.35: RAW 344..3223 x 366..1589, recording 344..3223 x 364..1589 (emulated: 0 asserts, 720x306) */
-    { 1639u, 2880u, 1226u,  202u,  100u, 2880u,  408u, 1u,   2u,   4u, 0u,   3u,   4u, 306u },   /* 2.8K 2.35: RAW 344..3223 x 366..1589, recording 344..3223 x 364..1589 (emulated: 0 asserts, 720x306) */
-    { 1635u, 2560u, 1440u,  172u,   64u, 1280u,  480u, 0u,   9u,  16u, 0u,  27u,  32u, 405u },   /* 2.5K 16:9: RAW 504..3063 x 258..1697, recording 504..3063 x 258..1697 (emulated: 0 asserts, 720x405) */
-    { 1639u, 2560u, 1440u,  362u,   64u, 2560u,  480u, 1u,   9u,  16u, 0u,  27u,  32u, 405u },   /* 2.5K 16:9: RAW 504..3063 x 258..1697, recording 504..3063 x 258..1697 (emulated: 0 asserts, 720x405) */
-    { 1635u, 2560u, 1072u,  172u,  126u, 1280u,  356u, 0u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 x 444..1511, recording 504..3063 x 442..1513 (emulated: 0 asserts, 720x300) */
-    { 1639u, 2560u, 1072u,  362u,  126u, 2560u,  356u, 1u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 x 444..1511, recording 504..3063 x 442..1513 (emulated: 0 asserts, 720x300) */
-    { 1635u, 2560u, 1090u,  172u,  122u, 1280u,  364u, 0u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 x 432..1523, recording 504..3063 x 432..1521 (emulated: 0 asserts, 720x307) */
-    { 1639u, 2560u, 1090u,  362u,  122u, 2560u,  364u, 1u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 x 432..1523, recording 504..3063 x 432..1521 (emulated: 0 asserts, 720x307) */
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 x 438..1517, recording 824..2743 x 438..1517 [emulated, 720x405] */
     /* 3.5K (CENTER_Z, set 1795, DEV 1792x576 <-> RAW 152 + 2c, 60 + 3r, r0 -75): H /2 * 9/11, V 27/44 = 3 * 720/3520 (square pixel) */
     /* crop_rec reads 1730 rows in 3.5K Fast/Full (crop_cz_cut 60) => at most 1670 recorded rows => recording 2.39 rows 158..1629,
      * 2.35 rows 146..1643 => y0 43 -> 33, 39 -> 29 [emulated, 720x300 / 720x305] */
-    { 1795u, 3520u, 1472u,   16u,   33u, 1760u,  490u, 1u,   9u,  11u, 0u,  27u,  44u, 300u },   /* 3.5K 2.39: RAW 184..3703 x 159..1628, recording 184..3703 x 158..1629 [emulated, 720x300] */
-    { 1795u, 3520u, 1498u,   16u,   29u, 1760u,  498u, 1u,   9u,  11u, 0u,  27u,  44u, 305u },   /* 3.5K 2.35: RAW 184..3703 x 147..1640, recording 184..3703 x 146..1643 [emulated, 720x305] */
     /* 3.5K Full (set 1799, LCD 3584 x 576 <-> RAW 138 + c, 60 + 3r): H /4 * 9/11, V 27/44 */
-    { 1799u, 3520u, 1472u,   46u,   33u, 3520u,  490u, 3u,   9u,  11u, 0u,  27u,  44u, 300u },   /* 3.5K 2.39: RAW 184..3703 x 159..1628 [emulated, 720x300] */
-    { 1799u, 3520u, 1498u,   46u,   29u, 3520u,  498u, 3u,   9u,  11u, 0u,  27u,  44u, 305u },   /* 3.5K 2.35: RAW 184..3703 x 147..1640 [emulated, 720x305] */
     /* 3.5K Full REC (set 1803 = 1799 with step 5, DEV 3584 x 320 <-> RAW 138 + c, 60 + 5r): H /4 * 9/11, V 1:1 (no code 9, measured) */
     { 1803u, 3520u, 1472u,   46u,   19u, 3520u,  296u, 3u,   9u,  11u, 0u,   1u,   1u, 296u },   /* 3.5K 2.39: RAW 184..3703 x 155..1634, recording 184..3703 x 158..1629 [emulated, 720x296, -1.7 %] */
     { 1803u, 3520u, 1498u,   46u,   17u, 3520u,  300u, 3u,   9u,  11u, 0u,   1u,   1u, 300u },   /* 3.5K 2.35: RAW 184..3703 x 145..1644, recording 184..3703 x 146..1643 [emulated, 720x300, -2.0 %] */
@@ -574,8 +544,6 @@ static const x5rc_t x5rc_tab[] = {
      * Recording 3520x1600 = rows 60..1659 in every Preview (crop_rec C35_HCEN => readout 1803 for the whole family);
      * preview RAW only up to row 1659 (end of readout; red-grey line below) => 1795/1799 ch 532 (rows 60..1655),
      * 1803 ch 320 (rows 60..1659) [emulated] */
-    { 1795u, 3520u, 1600u,   16u,    0u, 1760u,  532u, 1u,   9u,  11u, 0u,  27u,  44u, 326u },   /* 3.5K 2.20 Fast: RAW 184..3703 x 60..1655, recording x 60..1659 [emulated, 720x326, -0.3 %] */
-    { 1799u, 3520u, 1600u,   46u,    0u, 3520u,  532u, 3u,   9u,  11u, 0u,  27u,  44u, 326u },   /* 3.5K 2.20 Full (O4): RAW 184..3703 x 60..1655 [emulated, 720x326, -0.3 %] */
     { 1803u, 3520u, 1600u,   46u,    0u, 3520u,  320u, 3u,   9u,  11u, 0u,   1u,   1u, 320u },   /* 3.5K 2.20 Full REC: RAW 184..3703 x 60..1659 = recording [emulated, 720x320, -2.1 %] */
     /* X0 Full: DEV column c <-> RAW 138 + c (B0 64 + window x1 13 * 4 + 22), DEV row r <-> RAW 66 + 5r; X0 recording starts at column 152, row 60 (measured) */
     { 1905u, 3840u, 1536u,   14u,    0u, 3840u,  304u, 3u,   3u,   4u, 0u,  15u,  16u, 285u },   /* UHD 2.50 Full: RAW 152..3991 x 66..1585 (recording 60..1595, 98.96 %) [emulated, 720x285, +-0.0 %] */
@@ -583,7 +551,6 @@ static const x5rc_t x5rc_tab[] = {
     /* 4K 2.71: recording 4096 x 1510 = RAW columns 152..4247 x buffer rows 2..1511 (OB offset 58); Full
      * DEV column c <-> RAW 214 + c (RX = B0 64 px + 4 * 32 + 22), DEV row r <-> buffer 10 + 5r
      * [emulated, width 720] */
-    { 2025u, 4096u, 1510u,    0u,    0u, 3968u,  299u, 3u,  45u,  62u, 0u, 225u, 248u, 271u },   /* 4K Full: RAW 214..4181 (96.9 %) x buffer 10..1504 (99.0 %), V 225/248 = 5 * 720/3968 [emulated, 720x271, -0.1 %] */
     { 2031u, 4096u, 1510u,    0u,    0u, 3968u,  212u, 3u,  45u,  62u, 0u,  47u,  37u, 269u },   /* 4K Full 3/4: RAW 214..4181 x buffer 14..1497 (98.3 %), V 47/37 ~ 7 * 720/3968 (x1.27, 2029 x1.63, measured) without code 9 [emulated, 720x269, -0.1 %] */
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
@@ -623,172 +590,28 @@ static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram
     if (x5t_out_run && x5t_out_run < o) o = x5t_out_run;
     return o;
 }
-/* Supported develop widths (emulation of Canon FUN_0050c464 for SSLT W+16). 3264 = whole recording: develop 769 * 6528 B = 5.0 MB
- * > native sel 0xD 0x4A2000 => pya_apply moves A/B to the areas DEVA_BASE 0x4C580000 / DEVB_BASE 0x51680000 (0x880000, canary):
- * l1 = +0x178 lo (lvlW1 - 12), pad = words +0x60/+0x94/+0xC8/+0xFC/+0x130 of slot SSDEV, te2 H decim/fraction, V decim/fraction,
- * canvas inst2, LCD output. */
-/* sw = width of SSLT/pyramid/LCD (whole row), wd = width of the develop pass (slot +0x13C/+0x15C), wp = output pitch (slot +0x150/+0x170),
- * tile = 0 single pass, 1 right tile only (fixed), 2 tiles alternating per frame. */
-typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;   /* cx = LCD crop of cx develop columns on each side (te2 +0x20 = cx, +0x28 = sw - 2*cx), default path only (no x5rc row) */   /* at = time tiles L/R from RAW (tile 0!) */   /* h = SSLT/L0 height of the height set (0 = native 784) */   /* l1b = develop from pyramid L1 (1 = +0x178 L2, 2 = +0x178 unchanged) */   /* ab = stream B L0/L1 at A+0xB80 */   /* lw = row width for the LCD (0 = sw); rz = inst1 H 2:1 */
-#define X5WT_N 43
+/* Preview sets of the 1x1 presets (key w = crop_rec crop_x5_w). A set = one coherent group of INPUTS of the EEKO derivation:
+ * l1 = +0x178 lo (lvlW1 - 12), pad = words +0x60/+0x94/+0xC8/+0xFC/+0x130 of slot SSDEV (pyramid level pads by width, from the emulation of
+ * Canon FUN_0050c464 for SSLT W + 16), te2 H decimation / fraction, V decimation / fraction, canvas inst2, LCD output height.
+ * sw = width of SSLT / pyramid, wd = width of the develop pass (slot +0x13C/+0x15C), wp = output pitch (slot +0x150/+0x170),
+ * lw = row the LCD reads (0 = sw), h = SSLT / L0 height (develop output h - 16),
+ * at = 2: left and right half of the image are stacked in one develop pass (O4, see o4p_tab) and the right one is copied next to the left;
+ * at = 0: one block as wide as the image.
+ * HW width limit of one develop pass on the 5D3 = 2048 columns (measured), hence the stacking. All rows emulated (SSLT, cmd2..cmd3, LCD: 0 asserts). */
+typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, lw, h, at; } x5w_t;
+#define X5WT_N 7
 static const x5w_t x5wt[X5WT_N] = {
-    /* 2048 = HW width of one develop pass on the 5D3 (measured: data only in columns 0..2047; EOSM 2868). Pads = native x5,
-     * l1 = lvlW1 1044 - 12; LCD H /2 -> 1024 * 45/64 -> 720, V /1 * 45/128 -> 270; canvas 15/16 (1920x720); develop 3.1 MB without
-     * relocation; Black_Bar 2 (clean right edge). */
-    { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
-    { 1904u,  960u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  90u, 119u, 1u,   3u,   4u, 1u, 1u, 288u, 1904u, 1904u, 1904u, 0u },   /* works live */
-    { 2560u, 1288u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,   9u,  16u, 0u,   9u,  32u, 3u, 4u, 216u, 2560u, 2560u, 2560u, 0u },   /* LCD shows only ~80 % => disabled in the menu */
-    /* The 63 % band is the line memory of the V decimation (/4 <= 512 px; 512/816) or the 2048 px input => V /1 and the whole vertical
-     * scaling by the fraction: H /4 -> 816 * 15/17 -> 720, V /1 * 15/68 -> 169 (a V fraction of 0.176 works live).
-     * If it stays at 63 % => the 2048 limit is at the input of the crop/H decimation. */
-    { 3264u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 3264u, 3264u, 0u },   /* develop 5.0 MB > 0x4A2000 => relocation (pya sel 0xD) */
-    /* Tiles: pyramid/LCD full 3264 (as 3264), develop 1984 px (< 2048), output pitch 3264 (like the Canon slot k7 816/1716),
-     * pads for 1984 = pads of 3264, l1 1000; shared buffer X = DEVA_BASE + 0x2000; right tile x0 = 1280 (overlap 704 px). */
-    { 3265u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 1u },   /* right tile only, fixed */
-    { 3266u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 2u },   /* alternating */
-    /* Tile modes 1/2 gave noise on the left 0..1983 and an output that is NOT shifted (measured); split into one variable each:
-     * 3267 without shift (does a geometry width != pitch give an image?), 3268 only shifts the OUTPUT job+0x18 (+2560 B). */
-    { 3267u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 3u },   /* without shift */
-    { 3268u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 4u },   /* output shift only */
-    /* Develop narrower than the pyramid = noise, and shifting the job+0x18 output does NOT move it (measured) => the tile is selected by the
-     * readout WINDOW (crop_rec 383D4/DC on the right), the whole chain 1984 px (like the live 1904/2048), output pitch 3264, output
-     * shifted via MEMNAVI AllocateWrite sel 0xD (+2560 B), LCD reads GetRead X 3264. */
-    { 3269u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 5u, 3264u },   /* right tile by the window (works live) */
-    /* Window tiles ALTERNATE per frame: clock = develop job (0xFF34310C, 1x/frame), window 383D4/DC (the lvfix engio hook replaces the
-     * crop_rec write) and the AllocateWrite sel 0xD write shift in the same rhythm; the phase (0..3, menu) compensates the window -> develop delay. */
-    { 3270u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 6u, 3264u },   /* alternating by the window */
-    /* Phase 0 swaps the tiles, other phases work, but the window <-> develop relation by job counting can drift between sessions (measured)
-     * => tile BOUND TO THE PYRAMID SET. 3271 = L R L R, shared buffer X (like 3270, no phase); 3272 = L L R R + output A/B (DEVA/DEVB)
-     * => each buffer alternately gets both tiles, the LCD never reads a buffer being written. */
-    { 3271u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 7u, 3264u },   /* sync */
-    { 3272u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 8u, 3264u },   /* sync + 2 buffers */
-    /* 2 buffers are clean, but the edges "warp": each buffer has its second half 2 frames older => the display jumps back and forth in time;
-     * tiles sync = tearing (measured). L R L R + output A/B + after the job starts an EDMAC copy of the unwritten part (1280 px) from the
-     * previous buffer => each buffer has both newest halves, the LCD never reads a buffer being written. */
-    { 3273u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 9u, 3264u },   /* 2 buffers + copy */
-    /* ONE pass, develop LESRSZ inst1 SCALES horizontally 2:1 AFTER the core. The only difference against "3264" = inst1 H ratio
-     * (EEKO table 0x01E4C284 row 5 [0]/[1] 1/1 -> 160/80) + slot output field 1632. EEKO cmd2 FUN_01e15178: core input = tab[0] * slot+0x15C / tab[1]
-     * = 160 * 1632/80 = 3264 (1A00C as "3264"); inst1 FUN_01e14bd6/01e05b70: 3264 * 80/160 = 1632, d 80 => p 6 / 819 (= Canon 720p 119/80).
-     * Pyramid/SSLT/window/pads = "3264" (rz => pyramid H from sw, not from wd); LCD 1632 /2 -> 816 * 15/17 -> 720, V /1 * 15/68 -> 169,
-     * canvas 1/1; output DEVA/DEVB as "3264". */
-    { 3274u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  68u,  1u,  1u, 169u, 3264u, 1632u, 1632u, 0u, 1632u, 1u },   /* inst1 H 2:1 */
-    /* The inst1 H 2:1 pass hits a limit in the core => tiles. Why "tile 0-shift" (3267) gave noise: off1b of the level reader
-     * (slot block l +0x1C) stayed at width 1984 => read pitch 1792+0xBA0 = 4768 B, while SSLT 3264 writes 2912+0xBA0 = 5888 B. The only change
-     * against 3267: off1b_l += ((sw>>l) - (wd>>l)) * bpp_l/8 = 1120/1120/1280/640/320 => a 1984 px crop of the FULL pyramid. tile 10 = left
-     * (no shift), tile 11 = right (job[0..4] += x5j_off, output AW sel 0xD +2560). Step towards 2 jobs per frame from the same set (no time seam). */
-    { 3275u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 10u },   /* left */
-    { 3276u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 11u },   /* right */
-    /* 3277/3278: geometry of 3276 (full pyramid, develop 1984, pitch 3264, off1b), outputs A/B to DEVA/DEVB like 3264 (no shared X).
-     * SsDevelopStage (DryOS state object, ROM matrix 0xFF8055BC 5x5): the cell (input 2 "path done", state 3 "running") = Canon
-     * ssdevPathComplete 0xFF184450, redirected to x5d_done (RAM copy of the matrix, obj+0x10). tile 12 = passive (only measures and calls Canon),
-     * tile 13 = after the left tile a 2nd SSDEV_StartSsDevelopPath 0xFF34310C with the right one (job[0..4] += x5j_off, job[6]/[7] += 2560);
-     * Canon completes only after the right one => both halves from the SAME frame. */
-    { 3277u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 12u },   /* two jobs, passive */
-    { 3278u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 13u },   /* two jobs per frame */
-    /* Measured: single job, right tile clean; left tile bad ~940 px from the left edge; two jobs per frame froze the camera without a log.
-     * 3279 = 3275 + level L0/L1 stream B at A+0xB80 instead of A+0x800: SSLT writes B at A+0x800 (S+0xA4/+0xA8, ROM 0xFF9600BC), develop reads
-     * B at A+0x800 (ROM table 0xFF93F870) => a full-width row of 2912 B > 0x800 => A overwrites the first 864 B of row B (columns 0..~987).
-     * 0xB80: A [0,2912), B [2944,5856) < pitch 5888.
-     * Write: x5_sslt (shadow S), read: ply_hook (message cmd3 FF511004, L0B +0x20 / L1B +0x28), only when the live S (0x567C8) has B - A = 0xB80.
-     * 3280 = two-job diagnostics: 2nd job only ONCE (>= 48 jobs after activation), event timeline + EEKO LV path state (0x41E806F0 +0x38),
-     * 150 ms guard => post "path done" via handle[0x7F] (FF183D5C) => Canon completes; without the AB fix (one variable vs 3278). */
-    { 3279u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 10u, 0u, 0u, 1u },   /* single job, left tile + AB */
-    { 3280u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 14u },   /* two jobs, one-shot diagnostics */
-    /* A 2nd kick right after 0x30e is lost in EEKO: FUN_01e1b7d0 clears bit 8 only after the reply, case 0x20 in state 8 only "defers" the kick
-     * without re-posting it. 3281 = right tile + AB, 3282 = two jobs passive + AB (+ start detector probe), 3283 = two jobs, DEFERRED kick once
-     * (delay x5k_delay, HP timer -> task lvfix_x5k, detector ch 0x0A C0F04A00 bit0 / C0F04A08, up to 4 attempts),
-     * 3284 = two jobs, deferred kick every frame (+ AB). */
-    { 3281u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 11u, 0u, 0u, 1u },   /* right tile + AB */
-    { 3282u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 12u, 0u, 0u, 1u },   /* two jobs passive + AB */
-    { 3283u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 15u, 0u, 0u, 1u },   /* two jobs, deferred kick once + AB */
-    { 3284u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 16u, 0u, 0u, 1u },   /* two jobs, deferred kick every frame + AB */
-    /* Like FIRE: develop from pyramid level L1 (half resolution, 1632 < core limit 2037) = 1 pass, full width, no seam, Canon A/B,
-     * 0.61 Mpx/frame (< native 0.88). SSLT/window/pyramid = 3264 + AB (stream B of L1 has the same overlap). Slot: level count +0x28 = 0,
-     * block 0 <- block 1 (p1 1, fmt 2, xb 1632, yb 392, off1b 0xBA0), block 0 pads 8/8 (row 14*(8+1632+8+16)/8 = 2912 B = SSLT pitch),
-     * +0x178 = L2 dimensions (3285) / unchanged (3286), output 1632x376; message cmd3 (ply_hook, after AB): level addresses shifted by 1
-     * (L1 -> block 0). LCD 1632 /2*15/17 x /1*15/34 => 720x166. */
-    { 3285u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  34u,  1u,  1u, 166u, 3264u, 1632u, 1632u, 0u, 1632u, 0u, 1u, 1u },   /* L1 base */
-    { 3286u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  34u,  1u,  1u, 166u, 3264u, 1632u, 1632u, 0u, 1632u, 0u, 1u, 2u },   /* L1 base, +0x178 unchanged */
-    /* 3285 measured: cmd2 OK, 0 jobs. EEKO emulation (20/20 vs M0) => the only out-of-range value = L0 reader crop C0F3AC04/AC38 = 0x7FFD7FFD
-     * = (pad 8 - border 14) >> 1 (block 0 border = 14, FUN_01e130ee). One variable: develop width 1632 -> 1620 (Canon k4 1620x1080)
-     * => block 0 pads 14/14 (x5_ssd_hook), reader row still 14+1620+14+16 = 1664 px = 2912 B = SSLT L1 row; output 1620x376 (pitch 3240 B
-     * like k4), LCD 1620 /2*15/17 -> 714 (width like FIRE). Pyramid/SSLT/window/AB/+0x178/+0x188 = 3285. */
-    { 3287u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  34u,  1u,  1u, 166u, 3264u, 1620u, 1620u, 0u, 1620u, 0u, 1u, 1u },   /* L1 1620, pads 14/14 */
-    /* Measured: the LCD reads a 1620 px output (3240 B, not 16 px aligned) with ~6 px/row skew => rainbow diagonal stripe; 1904/2048 work on the LCD.
-     * 3288 = L1 width 1600 (3200 B, 64 B aligned), block 0 pads 24/24 (reader row still 24+1600+24+16 = 1664 px = 2912 B,
-     * crop (24-14)>>1 = 5, emulation OK), LCD 1600 /2*9/10 -> 720, V 376*9/20 -> 169. */
-    { 3288u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,   9u,  10u, 0u,   9u,  20u,  1u,  1u, 169u, 3264u, 1600u, 1600u, 0u, 1600u, 0u, 1u, 1u },   /* L1 1600, pads 24/24 */
-    /* Set 1632 for G8 (RD gather 8/8 => 1 pass over the full recorded width, 24 fps).
-     * SSLT S+0x14 1648 / mcfg 1676 (W+16 / W+44), pads from the pyramid emulator (lvlW 1672/836/412/206/103), l1 = 836 - 12;
-     * LCD H /2 -> 816 * 15/17 -> 720, V /1 * 15/68 -> 169.
-     * EEKO cmd2 emulation: 0 asserts, C0F1A00C 0x02FF065F, C0F04A10 0x03000CC0 (emulator validated on live 2048: 25/26 registers = camera). */
-    { 1632u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 1u,  15u,  17u, 0u,  15u,  68u,  1u,  1u, 169u, 1632u, 1632u, 1632u, 0u },
-    /* Height sets for a1 (G8 1632 + vertical step 3 => the whole 3.3K frame). Width = 1632 (measured), h = SSLT/L0 height:
-     * 1635 = V624 (DEV 1632x608 <-> RAW 160..3415 x 66..1889 = 99.3 %, LCD V /1*2/3 -> 720x405; the main set by design),
-     * 1634 = V608 (DEV 1632x592 <-> RAW 86..1861 = 96.7 %, 720x394; L4 even = fallback).
-     * Emulation SSLT 24/29 + EEKO cmd2..cmd3 25/26 + LCD 11/11 vs camera => 0 asserts. */
-    { 1634u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 1u,  15u,  17u, 0u,   2u,   3u,  1u,  1u, 394u, 1632u, 1632u, 1632u, 0u, 0u, 0u, 0u, 0u, 608u, 0u },   /* V608 */
-    { 1635u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 1u,  15u,  17u, 0u,   2u,   3u,  1u,  1u, 405u, 1632u, 1632u, 1632u, 0u, 0u, 0u, 0u, 0u, 624u, 0u },   /* V624 */
-    /* a1 alternating halves: = 1635 (SSLT/pyramid/develop core 1632 x V624) + develop output at pitch 3264 (wp) and the LCD reads the full
-     * 3264 row (lw), H /4*15/17, V /1*2/3 -> 405, canvas 10/17 (like 3273); tile 0 (tile >= 12 = two-job matrix, other tiles overwrite the job),
-     * at 1 = a1 reads the RAW L/R half alternately, the other half is copied (x5cp). Emulated: LCD + cmd2 0 asserts. */
-    { 1636u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 0u,   2u,   3u, 10u, 17u, 405u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 624u, 1u },   /* a1 alternating halves */
-    /* O4: = 1636 (width 1632, wp 3264, LCD 3264, H /4*15/17, V /1*2/3, canvas 10/17) + height h 1280 => develop 1632 x 1264
-     * = L half (DEV 0..607) + border 2 x 24 + R half (DEV 656..1263) stacked; at 2 = a1 reads both blocks in 1 frame, R copied to the
-     * upper right; LCD V = O4_H (608), not h - 16. Emulated: SSLT / EEKO cmd2..kick2 / LCD 0 asserts (h 1248..1344); pyramid in native
-     * slots 73-81 %; output 7.88 MB in DEVA/DEVB (646 kB spare). */
-    { 1639u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 0u,   2u,   3u, 10u, 17u, 405u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 1280u, 2u },   /* O4 */
-    /* K5: = 1639 with RD step 5 - block h 368 + border 24 => develop 1632 x 784, SSLT h 800 (/32, L4 even); pads/l1 = 1639 (independent of height);
-     * LCD 3264 x 368, H /4*15/17, V code 9 (x2)*11/20 => 720 x 404 (16:9 via x5rc 31/56 => 405), emulated 0 asserts;
-     * Canon never uses code 9 in te2 = risk (switch k5_lcdv). */
-    { 1643u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 9u,  11u,  20u, 10u, 17u, 404u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 800u, 2u },   /* K5 */
-    /* K9: = 1643 with RD step 9 - block h 208 + border 24 => develop 1632 x 464, SSLT h 480 (/32); pads/l1 = 1643 (independent of height);
-     * emulated sslt 0 asserts: 38070 0x01E701A2, 3844C 0x01DF01A1; cmd2 0 asserts: 1A00C 0x01CF065F, 04A10 0x01D00CC0, 3ADB4 0x00F00346.
-     * LCD V code 9 is replaced by variant 4 (k5_lcdv). */
-    { 1649u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 9u, 135u, 136u, 10u, 17u, 412u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 480u, 2u },   /* K9 */
-    /* 2K 16:9: 1 block 2032 px (pads/l1 Ws 2048, window x 186..705) STEP 1 (every row), h 1184 => develop 2032x1168
-     * (emulated cmd2 0 asserts: 1A00C 048F07EF, 04A10 04900FE0), LCD H /2*90/127, V /2*25/36 -> 720x405 (emulated LCD 0 asserts:
-     * 11308 000A1924, 11314 024702CF, 1192C 048F07EF); native output buffers sel 0xD (4 750 816 <= 4 857 856 B), pyramid in the FIRE
-     * slots (L1 3.57 MB > 2.62 MB), no copy and no RAW2 (RD always before ch4). */
-    { 1641u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  90u, 127u, 1u,  25u,  36u,  1u,  1u, 405u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 1184u, 0u },   /* 2K */
-    /* 3.5K Fast: CENTER_Z x5 (RAW 3744x1790, pitch 6552 B) = 1635 with width 1792 (G8 half of 3744 = 1872 covers the window 52..1888 - pad),
-     * h 592 => DEV 1792x576 <-> RAW 60..1785 (step 3, r0 -75); pads/l1 from the pyramid emulator Ws 1808 (pad 88/44/0/2/3, lvlW1 916 - 12);
-     * LCD H /2*45/56, V 29/48 -> 720x348; emulated cmd2 0 asserts: 1A00C 023F06FF, 04A10 02400E00, 3ADB4 01280396;
-     * output 2.06 MB in native sel 0xD, pyramid in native slots (L0 56 % / L1 60 %). */
-    { 1795u,  904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  56u, 0u,  29u,  48u,  1u,  1u, 348u, 1792u, 1792u, 1792u, 0u, 0u, 0u, 0u, 0u, 592u, 0u },   /* 3.5K Fast */
-    /* 3.5K Full (O4 like 1639): 2 x 1792 stacked (L DEV 0..575, border 2 x 24, R 624..1199), h 1216, wp 3584
-     * (output 7168 B x 1201 = 8 608 768 <= DEVA - 0x2000), LCD reads 3584 x 576 (H /4*45/56, V 29/48 -> 720x348, canvas 15/28);
-     * pads/l1 = 1795 (Ws 1808). Emulated cmd2 1799 h1216 0 asserts: 1A00C 04AF06FF, 04A10 04B00E00; LCD 0 asserts.
-     * Pyramid in the FIRE slots (62 % / 67 %), RAW2 fs0 11 741 184 >= RAW 11 728 080 (measured), DEVA/DEVB/pyrA/pyrB not live in
-     * CENTER_Z, no overlap with RAW (measured). */
-    { 1799u,  904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  56u, 0u,  29u,  48u, 15u, 28u, 348u, 1792u, 1792u, 3584u, 0u, 3584u, 0u, 0u, 0u, 1216u, 2u },   /* 3.5K Full */
-    /* 3.5K Full REC: = 1799 with RD step 5 - block h 320 + border 24 => develop 1792 x 688, SSLT h 704 (/32, L4 44 even);
-     * pads/l1 = 1799 (independent of height); LCD 3584 x 320, H /4*45/56, V 1:1 (no code 9) => 720 x 320, 2.39/2.35 via x5rc 296/300
-     * (emulated cmd2/sslt/lcd 0 asserts). */
-    { 1803u,  904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  56u, 0u,   1u,   1u, 15u, 28u, 320u, 1792u, 1792u, 3584u, 0u, 3584u, 0u, 0u, 0u, 704u, 2u },   /* 3.5K Full REC */
-    /* X0 Full: = 1803 with block width 1952 (UHD) / 1568 (3K; block 384, h 832) - wd = smallest multiple of 32 covering the recording
-     * from RAW 138 (RX = 2 mod 4); pads/l1 from the pyramid emulator (Ws = wd + 16; l1 = lvlW1 - 12), L0 1952 + pad = 2048 like 1904 (measured);
-     * LCD H /4*45/61 / /4*45/49, V 1:1 (default without x5rc), canvas 1920/lw (emulated sslt/cmd2/lcd 0 asserts) */
-    { 1905u,  984u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  45u,  61u, 0u,   1u,   1u, 30u, 61u, 320u, 1952u, 1952u, 3904u, 0u, 3904u, 0u, 0u, 0u, 704u, 2u },   /* X0 UHD 2.50 Full */
-    { 1545u,  792u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  45u,  49u, 0u,   1u,   1u, 30u, 49u, 384u, 1568u, 1568u, 3136u, 0u, 3136u, 0u, 0u, 0u, 832u, 2u },   /* X0 3K 1.60 Full */
-    /* X0 4K 2.71: Full = O4 two blocks of 1984 (not 2016: chroma limit L0 lvlW + pad <= 2048, measured with tile 1984) - pads/l1
-     * = tile 1984 (measured), LCD H /4*45/62, V 1:1, canvas 15/31 (3968*15/31 = 1920), SSLT h 672 (emulated sslt/cmd2/lcd 0 asserts) */
-    { 2025u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  62u, 0u,   1u,   1u, 15u, 31u, 304u, 1984u, 1984u, 3968u, 0u, 3968u, 0u, 0u, 0u, 672u, 2u },   /* X0 4K Full */
-    { 2031u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  62u, 0u,   1u,   1u, 15u, 31u, 224u, 1984u, 1984u, 3968u, 0u, 3968u, 0u, 0u, 0u, 512u, 2u },   /* 4K Full 3/4: width = 2025, h 512 = 1549 (measured; SSLT 38070 0x020701FA, cmd2 0 new writes in emulation) */
+    { 1643u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 11u, 20u, 10u, 17u, 404u, 1632u, 1632u, 3264u, 3264u, 800u, 2u },   /* 3.3K / 3K / 2.8K / 2.5K / 2K 3:2 Full: 2 x (368 + border 24) rows, RD step 5; LCD V see k5_lcdv */
+    { 1649u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 135u, 136u, 10u, 17u, 412u, 1632u, 1632u, 3264u, 3264u, 480u, 2u },   /* 3.3K 16:9 Full on HDMI without the wide canvas: = 1643 with RD step 9 (2 x (208 + 24) rows) */
+    { 1641u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u, 90u, 127u, 1u, 25u, 36u, 1u, 1u, 405u, 2032u, 2032u, 2032u, 0u, 1184u, 0u },   /* 2K 1:1: one block 2032 px, every row; output in the native buffers, pyramid in the FIRE slots (L1 3.57 MB > 2.62 MB), no copy */
+    { 1803u, 904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 56u, 0u, 1u, 1u, 15u, 28u, 320u, 1792u, 1792u, 3584u, 3584u, 704u, 2u },   /* 3.5K Full: 2 x (320 + 24) rows, RD step 5, LCD V 1:1 */
+    { 1905u, 984u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 45u, 61u, 0u, 1u, 1u, 30u, 61u, 320u, 1952u, 1952u, 3904u, 3904u, 704u, 2u },   /* UHD 2.50 Full: = 1803 with block width 1952 (smallest multiple of 32 covering the recording) */
+    { 1545u, 792u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 45u, 49u, 0u, 1u, 1u, 30u, 49u, 384u, 1568u, 1568u, 3136u, 3136u, 832u, 2u },   /* 3K 1.60 Full: = 1803 with block width 1568, block 384 rows */
+    { 2031u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 62u, 0u, 1u, 1u, 15u, 31u, 224u, 1984u, 1984u, 3968u, 3968u, 512u, 2u },   /* 4K 2.71 Full: blocks of 1984 px (chroma limit L0 lvlW + pad <= 2048), 224 rows, RD step 7 */
 };
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* tile clock */
-static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;
-static inline uint32_t x5_win_tile(void) { return x5_fc & 1u; }                                                   /* window tile */
-static inline uint32_t x5_dev_tile(void) { return x5_fc & 1u; }   /* develop tile (phase 0) */
-/* The tile is bound to the PYRAMID SET, not to frame counting. ROM: evfReadOutDoneInterrupt FF16C220 allocates the pyramid sel 7..B
- * (AllocateWrite) BEFORE the SSLT start (FUN_00331178/00331750, new set ctx+0x78..); FUN_00183fc8 writes the frame's pyramid addresses into
- * job 0x46690[0..4] BEFORE AllocateWrite sel 0xD (develop output). => at AllocateWrite sel 7 pick the tile and write the window AT ONCE
- * (MMIO + shadow like Canon EngDrvOut), remember the tile for the set (A/B); at AllocateWrite sel 0xD read it back by the set of job[0].
- * Phase (x5_ph, fixed 0): bit0 = window one allocation late, bit1 = swap. */
-static volatile uint32_t x5_wt = 0, x5_tprev = 0, x5_c7 = 0, x5_tof[2], x5_w7[2], x5_dq[2][2], x5_j0bad = 0, x5_t7 = 0, x5_dtmin = 0xFFFFFFFFu, x5_dtmax = 0, x5_evn = 0;
-static volatile uint8_t x5_ev[32];   /* last events: 0x80|set<<1|tile = AW sel 7, 0x40|output<<2|set of job[0]<<1|tile = AW sel 0xD */
-static inline uint32_t x5_ph(void) { return 0u; }   /* window phase relative to the allocation: fixed 0 */
+static volatile uint32_t x5_tof[2];   /* pyramid set A / B: 2 = live phase, 0 = composed frame (e2_hook_in) */
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (defined later at pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
 /* Copy: ML edmac_copy_rectangle_adv (channels 0x19/0x11 like mlv_lite during REC), in its own task (a semaphore cannot be taken from
@@ -804,12 +627,11 @@ static volatile uint32_t x5cp_pitch = 6528u;   /* copy pitch (3.3K 6528, 3.5K Fu
 static volatile uint32_t x5_cur_t = 0, x5_cur_po = 0, x5cp_src = 0, x5cp_dst = 0, x5cp_x = 0, x5cp_busy = 0, x5cp_n = 0, x5cp_skip = 0, x5cp_fail = 0, x5cp_last = 0, x5cp_max = 0;
 static volatile uint32_t x5cp_req_t = 0, x5cp_stale = 0, x5_wm = 0, x5cp_flag = 0, x5cp_to = 0, x5cp_lk_last = 0, x5cp_lk_max = 0, x5cp_min = 0xFFFFFFFFu;
 static void *x5cp_sem = 0, *x5cp_done = 0;
-/* a1 alternating halves: a1t_en 1 = L/R tile in set 1636, a1t_b0 = base offset of the RD source in B (112 = 64 px => RAW 142..3405).
- * Counters: RD L/R, order AW sel 7 -> RD (ord), output A/B x L/R/live (dq). */
-static const uint32_t a1t_en = 1, a1t_b0 = 112;
-static volatile uint32_t a1t_pi = 0, a1t_c = 0, a1t_n7 = 0, a1t_t7 = 0, a1t_ord_ok = 0, a1t_ord_bad = 0, a1t_dtmin = 0xFFFFFFFFu, a1t_dtmax = 0, a1t_rd[2], a1t_dq[2][3];
-/* Copy geometry from the table (3273 = 2560 B x 768 unchanged, 1636 = 3264 B x 608); task lvfix_x5cp returns 2 s after leaving
- * 3273/1636 (frees its task slot) */
+/* a1t_b0 = base offset of the RD source in B (112 = 64 px => RAW 142..3405).
+ * Counters: order AW sel 7 -> RD (ord), output A/B x composed/-/live (dq). */
+static const uint32_t a1t_b0 = 112;
+static volatile uint32_t a1t_pi = 0, a1t_n7 = 0, a1t_t7 = 0, a1t_ord_ok = 0, a1t_ord_bad = 0, a1t_dtmin = 0xFFFFFFFFu, a1t_dtmax = 0, a1t_dq[2][3];
+/* Copy geometry (from o4p_tab at every kick); task lvfix_x5cp returns 2 s after leaving the O4 sets (frees its task slot) */
 static volatile uint32_t x5cp_w = 2560u, x5cp_h = 768u, x5cp_quit = 0, x5cp_alive = 0, x5cp_off_t = 0, x5cp_nq = 0;
 static uint32_t x5cp_tf_t = 0;   /* time of the last task_create failure (0 = none) */
 volatile uint32_t lvfix_x5cp_tfail = 0;   /* export (lvplay/lvdbg weak): task_create lvfix_x5cp failed since power-on */
@@ -819,19 +641,18 @@ volatile uint32_t lvfix_x5cp_tfail = 0;   /* export (lvplay/lvdbg weak): task_cr
  * [0] samples [1] changes [2] longest run without change (copies) [3] t start of the longest run (ms) [4] current run [5] last fingerprint
  * [6] t start of the current run. Read by lvplay (weak) into P*SUM. */
 volatile uint32_t lvfix_pz7[8] = { 0 };
-/* Copy timing in 1636: late (at the start of job k); an early copy measured no difference in motion blur.
- * Counters: a1t_gr = GetRead sel 0xD (LCD reads the output), a1t_race = of those, the buffer the copy is currently running into. */
-static volatile uint32_t a1t_mode = 0, a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t_grdmax = 0, a1t_taw = 0, a1t_kne = 0, a1t_nclr = 0;
-/* By design no image switching at the start: in 3.3K 16:9 (1635/1636) the LCD reads a BLACK frame in the live x5 phase (before a1 delivers
- * frames) - GetRead sel 0xD redirected to A1T_BLK (UYVY black 0x3DC000 B = 6528 x 608 for 1636 and 3264 x 608 for 1635; DEVA + 0x4A4000
- * = after the 1636 output (+0x3CE000) and after the relocated x1 (+0x4A26C0), before pyramid A 0x4CE00000). Safety: at most 8 s from the
+/* Counters: a1t_gr = GetRead sel 0xD (LCD reads the output), a1t_race = of those, the buffer the copy is currently running into. */
+static volatile uint32_t a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t_grdmax = 0, a1t_taw = 0, a1t_kne = 0, a1t_nclr = 0;
+/* By design no image switching at the start: in the live x5 phase of set 1641 and in the zoom transition the LCD reads a BLACK frame (before a1 delivers
+ * frames) - GetRead sel 0xD redirected to A1T_BLK (UYVY black 0x3DC000 B; DEVA + 0x4A4000 = after the relocated x1 (+0x4A26C0),
+ * before pyramid A 0x4CE00000). Safety: at most 8 s from the
  * start of the x5 live phase / closing the ML menu (a1 does not start => live image). Switch a1t_blank. */
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 static const uint32_t a1t_blank = 1;
 static volatile uint32_t a1t_blk_kind = 0;   /* 0 = A1T_BLK (4 MB), 1 = 2K (DEVA + 0x2000, 4.75 MB) */
 static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t_nblk = 0, a1t_nfill = 0, a1t_ninv = 0;
-/* Recon (O4 1639/1643/1799/1803 have no black start: A1T_BLK collides with the O4 output): in the O4 live phase (a1 not running)
+/* Recon (the O4 sets have no black start: A1T_BLK collides with the O4 output): in the O4 live phase (a1 not running)
  * passively at GetRead sel 0xD - original address + size of the LCD buffer, pool, and the furthest develop pointer (ch 0x0A) from the
  * DEV start in the live phase / in a1 => free space for the black frame. */
 static volatile uint32_t lgr_n = 0, lgr_a = 0, lgr_sz = 0, lgr_szmax = 0, lgr_pool = 0, lgr_dmax[2];
@@ -852,57 +673,45 @@ static void ecs_scan(void)
     }
     ecs_done++;
 }
-/* O4 "stacking": set 1639 = L and R half stacked (1632 x 1264, border O4_M rows), 1 develop pass per frame, the R block
- * (DEV rows O4_H + 2*O4_M ..) is copied to the upper right of the same buffer (x5cp) => LCD 3264 x 608 like 1636.
- * o4_rd (1 = R1: one descriptor xn 1 with an off2b jump back, 2 = R2: two flat RD starts - the 2nd from the CBR of block A + HP 50 us). */
-/* O4 parametric - 1639 = 3.3K (measured), 1799 = 3.5K CENTER_Z (2 x 1792, h 1216, RAW 3744 x 1790 pitch 6552, measured).
+/* O4 "stacking": L and R half of the image stacked in one develop pass per frame (border O4_M rows), the R block (DEV rows
+ * O4_H + 2*O4_M ..) is copied to the upper right of the same buffer (x5cp) => the LCD reads one full-width image.
+ * o4_rd (1 = R1: one descriptor xn 1 with an off2b jump back, 2 = R2: two flat RD starts - the 2nd from the CBR of block A + HP 50 us).
  * h = DEV rows per block = LCD V (te2), m = border per block, nb = RD rows per block = (h + 73 + 1) / 2 (rows = y2 + 35, y2 = 30 + h + 8),
- * xb = RAW pitch, db = sB - sA = (rB - rA)*xb + R half in RAW (wd*14/8); rB - rA = 3*(nb - h - 2m) = 63 in both;
+ * xb = RAW pitch, db = sB - sA = (rB - rA)*xb + R half in RAW (wd*14/8); rB - rA = st*(nb - h - 2m);
  * cpw = copy / half of the output (wd*2 B), wpb = output pitch (wp*2 B). */
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;   /* st = RD step (vertical) */
-static const o4p_t o4p_tab[9] = {
-    { 1639u, 608u, 24u, 677u, 5992u, 63u * 5992u + 2856u, 3264u, 6528u, 3u },   /* rA -69 / rB -6, R1 off2b 0xFF4C4A78 (measured) */
-    { 1799u, 576u, 24u, 645u, 6552u, 63u * 6552u + 3136u, 3584u, 7168u, 3u },   /* rA -75 / rB -12, R1 off2b 0xFF4517F0 (geometry) */
+static const o4p_t o4p_tab[] = {
     { 1643u, 368u, 24u, 437u, 5992u, 105u * 5992u + 2856u, 3264u, 6528u, 5u },   /* K5: rA -159 / rB -54 (rB - rA = 5*(nb - h - 2m) = 105), lean off2b 0xFF424728 (emulated) */
     { 1803u, 320u, 24u, 389u, 6552u, 105u * 6552u + 3136u, 3584u, 7168u, 5u },   /* 3.5K Full REC: rA -165 / rB -60, lean (3360 B) off1 29400, off2b 0xFF488A98 (emulated) */
     { 1649u, 208u, 24u, 277u, 5992u, 189u * 5992u + 2856u, 3264u, 6528u, 9u },   /* K9: rA -339 / rB -150 (rB - rA = 9*(nb - h - 2m) = 189), RD 554 rows 1.63 MB, lean off1 50848 off2b 0xFF2E29C8 (emulated) */
     { 1905u, 320u, 24u, 389u, 7000u, 105u * 7000u + 3416u, 3904u, 7808u, 5u },   /* X0 UHD Full: rA -159 / rB -54 (= K5), lean (3640 B) off1 31360, off2b 0xFF3BFF58 (emulated) */
     { 1545u, 384u, 24u, 453u, 5656u, 105u * 5656u + 2744u, 3136u, 6272u, 5u },   /* X0 3K Full: rA -159 / rB -54, lean (2968 B) off1 25312, off2b 0xFF460318 */
-    { 2025u, 304u, 24u, 373u, 7448u, 105u * 7448u + 3472u, 3968u, 7936u, 5u },   /* X0 4K Full: rA -215 / rB -110 (OB 58; base -157), lean (3864 B) off1 33376, off2b 0xFF388AF0, RD 746 x 3864 B */
     { 2031u, 224u, 24u, 293u, 7448u, 147u * 7448u + 3472u, 3968u, 7936u, 7u },   /* X0 4K Full 3/4: rA -301 / rB -154 (OB 58; base -243), step 7, lean off1 48272 off2b 0xFF2867A0, RD 586 x 3864 B = 2.16 MiB (3.6-3.9 ms) */
 };
-static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 1; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }   /* table lookup; unknown set => entry 0 (1639 parameters) */
+static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 0; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }   /* unknown set (1641 = no stacking) => entry 0; its users check x5_o4 first or need only the RAW pitch (the same) */
 static const o4p_t *volatile o4q = &o4p_tab[0];   /* O4 set of the running a1 session (set by a1a_begin; te2 rows are prepared from o4p_of(choice) before the set runs) */
 /* X0 Full preview (wider / taller CENTER_Z, crop_rec czw) via the 3.5K Full REC path 1803: O4 two blocks side by side, RD step 5, lean;
  * 1905 = UHD 2.50 (RAW 4000 x 1596, pitch 7000, measured), 1545 = 3K 1.60 (3232 x 1980, pitch 5656, measured).
  * Preview during REC needs the OB shift in CENTER_Z (crop_rec CROP_X0_TOP): without it the data gap after HEAD3 (UHD 5.29 / 3K 4.70 ms,
  * estimated) is below the 5.37 ms needed. On HDMI 1080 these sets use X5HC (X0 rows at the end of x5h_tab, lvfix_m0.inc). */
-#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 2025u || (w) == 2031u)   /* X0 sets: Full (step 5), 4K Full, 4K Full 3/4 (step 7) */
-/* X0 4K 2.71 (czw 2, RAW 4256 x 1512 with an OB shift of 58 rows, pitch 7448 B): Full 2025 = O4 like X0 Full,
- * block 1984 (96.88 % coverage). OB shift 58 (crop_rec CROP_X0_TOP4K;
- * UHD/3K 50, CROP_X0_TOP) => data gap after HEAD3 3.92 -> 5.31 ms (estimated); r0 has its own base (x0_r0). Full during REC exceeds
- * the budget (RD + T_c typ. 39.1 > 38.7 ms, estimated) => FS6 skips a1 in the latch and the recording stays clean. */
-/* 2025 during REC is over budget (measured RD 4.85-5.5 + T_c 34 ms => compression runs past STOP, FS5 tail => Canon START late => DeadLine
- * => incomplete frames). 2031 "Full 3/4" = 2025 unchanged horizontally, vertically RD step 7 and block H 224 (= 1549, measured) => RD 586 rows
- * (2.16 MiB, 3.6-3.9 ms) => median budget margin -0.8 (14 bit) / -1.1 (12 bit) ms (estimated); develop 212 rows
- * (71 % of Full). Preview Full in 4K = 2031; 2025 is not reachable from the menu. */
-#define X5_4K(w) ((w) == 2025u || (w) == 2031u)
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 2031u)   /* X0 sets: UHD, 3K (step 5), 4K (step 7) */
+/* X0 4K 2.71 (czw 2, RAW 4256 x 1512 with an OB shift of 58 rows (crop_rec CROP_X0_TOP4K), pitch 7448 B): RD step 7 = 586 rows, 3.6-3.9 ms.
+ * With step 5 the RD (4.85-5.5 ms) + compression 34 ms ran past STOP during REC => late Canon START, incomplete frames (measured). */
 static inline int x0_r0(uint32_t w)   /* a1 r0 base of the X0 sets (DEV row 0 <-> RAW row without the OB shift; a1a_begin subtracts crop_x0_top_ap) */
 {
-    return (w == 2025u) ? -157      /* 4K (OB 58 => DEV 0 <-> buffer 10: neighbour d2 in the image) */
-         : (w == 2031u) ? -243      /* 4K Full 3/4, step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
+    return (w == 2031u) ? -243      /* 4K step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
          : -159;                    /* X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
 }
-static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }   /* O4 sets: Full 1639, 3.5K 1799, 3.5K Full REC 1803, K5 1643, K9 1649, X0 Full */
-#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w))   /* O4-lean sets: 1639/K5/K9 W 1760 (row 3080 B), 1803 W 1920 (3360 B), X0 Full (lean as 1803) */
-#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w))   /* CENTER_Z sets: 3.5K 1795/1799/1803, X0 Full (CENTER_Z readout, A1H_N35) */
+static inline uint32_t x5_o4(uint32_t w) { return (w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }   /* sets stacked in two blocks (at = 2) */
+#define O4L_SET(w) (x5_o4(w))   /* shortened RD rows: every stacked set */
+#define X5_35(w) ((w) == 1803u || X5_X0(w))   /* CENTER_Z sets (CENTER_Z readout, A1H_N35) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets with the LCD V variant k5_lcdv (RD step from o4p) */
 /* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; until fx1017 it read the full 1896 rows
  * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
  * [M FX1005: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
  * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [M FX1005]); the black level is fixed (lvfix_raw_partial: at the
  * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [M FX998]). */
-#define R5_SET(w) ((w) == 1643u || (w) == 1641u || (w) == 1803u || (w) == 1649u || X5_X0(w))   /* REC with preview: K5 1643, 2K 1:1 1641, 3.5K Full REC 1803, K9 1649, X0 Full */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
+#define R5_SET(w) ((w) == 1641u || x5_o4(w))   /* sets with preview during REC = all sets */
 /* K5 LCD vertical (368 -> 404/405) variants: 0 = V code 9 (x2) + fraction, 1 = fraction only (magnification x2*vn/vdn),
  * 2 = no V scaling 720x368, 3 = no code 9, V 1:1 (bypass 11308/11310/11314 = 0, as Half) for ALL 1643 rows. Code 9 froze the display (measured).
  * Downscaling is impossible everywhere: DEV crop rows = recording/5, LCD target = recording*720/width (3.3K 0.2206*recording) => always
@@ -939,10 +748,10 @@ static const uint32_t o4_rd = 1, o4_pyr = 1;   /* R1 permanently (R1 = R2, measu
 #define O4L_RLUHD 3640u
 #define O4L_W3K   0x056301A7u   /* 3K 1.60 Full (1545) W 1696 = end of window 13..416 (1664) + 32 px; row 2968 B = 106 x 28 B */
 #define O4L_RL3K  2968u
-#define O4L_W4K   0x05630227u   /* 4K Full / Full 3/4 (2025 / 2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
+#define O4L_W4K   0x05630227u   /* 4K Full (2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
 #define O4L_RL4K  3864u
-static inline uint32_t o4l_w(uint32_t w) { return (w == 1803u) ? O4L_W35 : (w == 1905u) ? O4L_WUHD : (w == 1545u) ? O4L_W3K : X5_4K(w) ? O4L_W4K : O4L_W; }   /* lean IN-A W per set */
-static inline uint32_t o4l_rl(uint32_t w) { return (w == 1803u) ? O4L_RL35 : (w == 1905u) ? O4L_RLUHD : (w == 1545u) ? O4L_RL3K : X5_4K(w) ? O4L_RL4K : O4L_RL; }
+static inline uint32_t o4l_w(uint32_t w) { return (w == 1803u) ? O4L_W35 : (w == 1905u) ? O4L_WUHD : (w == 1545u) ? O4L_W3K : (w == 2031u) ? O4L_W4K : O4L_W; }   /* lean IN-A W per set */
+static inline uint32_t o4l_rl(uint32_t w) { return (w == 1803u) ? O4L_RL35 : (w == 1905u) ? O4L_RLUHD : (w == 1545u) ? O4L_RL3K : (w == 2031u) ? O4L_RL4K : O4L_RL; }
 static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_bad = 0, o4l_rdn = 0, o4l_rdsum = 0, o4l_rdmin = 0xFFFFFFFFu, o4l_rdmax = 0, o4l_rbf = 0xFFFFFFFFu, o4l_rbq = 0, o4l_rb[4];
 /* A lean RD that does not finish before STOP is NOT counted in o4_unf (that switches the rest of the power-on to R2 via STOP 0x800 + o4_r1bad):
  * own counter, after 12 unfinished in a session back to full readout (o4l_stl). o4l_end = end of lean RD data (C0F30A08 pointer at rollback => o4l_unfend). */
@@ -1333,7 +1142,7 @@ static void x5cp_task(void)
 {
     while (1) {
         if (take_semaphore(x5cp_sem, 0) != 0) continue;   /* no timeout: no activity after the power switch (the job hook checks fx_pwr_ev) */
-        if (x5cp_quit) { x5cp_alive = 0; return; }   /* end of the task (m0_tick, outside 3273/1636 for >= 2 s, no copy in progress) */
+        if (x5cp_quit) { x5cp_alive = 0; return; }   /* end of the task (m0_tick, outside the O4 sets for >= 2 s, no copy in progress) */
         uint32_t t0 = (uint32_t)get_us_clock();
         const uint32_t pml = (pa_cpml && pa_x5 && !RECORDING) ? 1u : 0u;   /* in 1x1 playback use ML memcpy (WR 0x21 is held by the decoder) */
         const uint32_t own = (r5cp_lk && !pml) ? 1u : 0u;   /* own channels 0x1D/0x21 (channel lock + connection 6) - outside the TTL channels */
@@ -1342,8 +1151,8 @@ static void x5cp_task(void)
         else edmac_memcpy_res_lock();
         uint32_t t1 = (uint32_t)get_us_clock(); x5cp_lk_last = t1 - t0; if (x5cp_lk_last > x5cp_lk_max) x5cp_lk_max = x5cp_lk_last;
         /* mlv_lite takes the lock BEFORE RECORDING => we may wait the whole REC and afterwards copy stale data just before PauseLiveView
-         * => re-check after taking the lock: LV running, not recording, mode 3273, request younger than 50 ms. */
-        if ((RECORDING && !(own && r5_keep)) || !lv || LV_PAUSED || (x5_wm != 3273u && x5_wm != 1636u && !x5_o4(x5_wm)) || t1 - x5cp_req_t > 50000u) { x5cp_stale++; if (own) UnLockEngineResources(r5cp_lk); else edmac_memcpy_res_unlock(); x5cp_busy = 0; continue; }   /* in REC only own channels */
+         * => re-check after taking the lock: LV running, O4 set, request younger than 50 ms. */
+        if ((RECORDING && !(own && r5_keep)) || !lv || LV_PAUSED || !x5_o4(x5_wm) || t1 - x5cp_req_t > 50000u) { x5cp_stale++; if (own) UnLockEngineResources(r5cp_lk); else edmac_memcpy_res_unlock(); x5cp_busy = 0; continue; }   /* in REC only own channels */
         x5cp_flag = 0;
         const uint32_t ts = (uint32_t)get_us_clock();
         const uint32_t cps_d0 = (pml && MEM(0x31318u)) ? 1u : 0u;   /* CPS1: decoder running at copy start */
@@ -1387,29 +1196,6 @@ static void x5cp_task(void)
         x5cp_busy = 0;
     }
 }
-static void x5cp_kick(void)   /* from the develop-job start hook of frame k: develop k-1 is done; copies the half not written (buffer k-1 -> buffer k) */
-{
-    if (RECORDING || !x5cp_sem || !x5cp_alive || x5cp_busy || !&edmac_copy_rectangle_cbr_start || !&edmac_memcpy_res_lock) { x5cp_skip++; return; }
-    uint32_t po = x5_cur_po & 1u;
-    x5cp_dst = (po ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u;
-    x5cp_src = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;
-    {   const x5w_t *e = x5w_find(x5_wm); uint32_t wd = e ? e->wd : 1984u, wp = e ? e->wp : 3264u;   /* from the table (3273: 0/3968, 2560 x 768 = unchanged) */
-        x5cp_x = x5_cur_t ? 0u : wd * 2u;   /* right tile [wp-wd,wp) => copy [0,wp-wd); left [0,wd) => copy [wd,wp) */
-        x5cp_w = (wp - wd) * 2u; x5cp_h = (e && e->h) ? e->h - 16u : 768u; }
-    x5cp_pitch = 6528u; x5cp_o4b = 0;
-    x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; give_semaphore(x5cp_sem);
-}
-static void x5cp_kick_e(void)   /* Early copy (start of SSLT frame k, a1T): the fresh half of develop k-1 (buffer cur_po) into the other
-                                 * buffer (k) at the same position; develop k then writes the other half. The LCD is not showing buffer k
-                                 * now (it shows k-1 from the end of develop k-1, ~35 ms) => the copy is done before the LCD takes it. */
-{
-    if (RECORDING || !x5cp_sem || !x5cp_alive || x5cp_busy || !&edmac_copy_rectangle_cbr_start || !&edmac_memcpy_res_lock) { x5cp_skip++; return; }
-    const x5w_t *e = x5w_find(x5_wm); uint32_t wd = e ? e->wd : 1632u, wp = e ? e->wp : 3264u, po = x5_cur_po & 1u;
-    x5cp_src = (po ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u;
-    x5cp_dst = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;
-    x5cp_x = x5_cur_t ? (wp - wd) * 2u : 0u; x5cp_w = wd * 2u; x5cp_h = (e && e->h) ? e->h - 16u : 768u; x5cp_pitch = 6528u; x5cp_o4b = 0;   /* fresh half: L [0,wd), R [wp-wd,wp) */
-    x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; a1t_kne++; give_semaphore(x5cp_sem);
-}
 static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* buffer po + AW time of its develop */   /* O4: from e2_hook_in a1 of frame k+1 -- develop k (buffer cur_po) is done => R block (DEV row
                                  * O4_H + 2*O4_M .., left 3264 B) into the right half of rows 0..O4_H-1 of the same buffer; the LCD reads
                                  * it ~41 ms after AW k (measured) => window ~17-30 ms, copy measured 2.9-14 ms */
@@ -1420,7 +1206,7 @@ static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* buffer po + AW time of
     if (d < o4_csmin) o4_csmin = d;
     if (d > o4_csmax) o4_csmax = d;
     o4_cpbuf = b; o4_cbr_buf = 0; cpx_kaw = d;   /* no CBR for this copy yet */
-    x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H; x5cp_o4b = b;   /* buffer base => tripling */   /* 1639 +0x415800 -> +3264, 3264 B x 608; 1799 +0x444000 -> +3584, 3584 B x 576 (w*h mod 16 = 0) */
+    x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H; x5cp_o4b = b;   /* buffer base => tripling */
     x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; a1t_kne++; give_semaphore(x5cp_sem);
 }
 /* HP timers of the preview chain WITH a return-code check. Measured: "RD did not start" in 0.3 % of frames outside REC / 2.2 % during
@@ -1480,44 +1266,29 @@ static void o4_etick(int last_expiry, void *priv)
     if (o4_etry > o4_etmax) o4_etmax = o4_etry;
     o4_ekick++; x5cp_kick_o4p(o4_epo, o4_etaw);   /* develop pointer at kick time */
 }
-static void x5_win_write(uint32_t t)   /* window 383D4/DC now (MMIO + shadow, like x4_force / Canon FUN_ff290c80) */
-{
-    uint32_t x1 = t ? 349u : 29u, v1 = 0x822A8000u | x1, v2 = 0x85428000u | (x1 + 507u), sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
-    *(volatile uint32_t *)0xC0F383D4u = v1; *(volatile uint32_t *)0xC0F383DCu = v2;
-    if (sb) { *(volatile uint32_t *)((0xC0F383D4u & 0x3FFFFu) | sb) = v1; *(volatile uint32_t *)((0xC0F383DCu & 0x3FFFFu) | sb) = v2; }
-}
 static inline uint32_t x5_act(void)
 {
     if (!&crop_preset_index || (crop_preset_index != 3 && crop_preset_index != 5) || !&crop_x5_w) return 0;
     uint32_t w = (uint32_t)crop_x5_w;
-    if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* sets 1795/1799/1803 only in CENTER_Z (3.5K), 33K sets only in 3.3K */
+    if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* CENTER_Z sets only in CENTER_Z (3.5K), 3.3K sets only in 3.3K */
     return (x5w_find(w) && w == x5t_w) ? w : 0u;
 }
-static inline uint32_t x5_full(uint32_t a) { return (a == 1635u || a == 1636u || a == 1639u || a == 1641u || a == 1643u || a == 1649u || a == 1795u || a == 1799u || a == 1803u || X5_X0(a)) ? 1u : 0u; }   /* sets: 3.3K full (1635), full sharp (1636 a1T), O4, 2K, K9, 3.5K Fast/Full, X0 Full */
+static inline uint32_t x5_full(uint32_t a) { return R5_SET(a) ? 1u : 0u; }   /* any of our sets (0 = native x5 = Centre) */
 static uint32_t __attribute__((aligned(32))) x5_S[0x120 / 4], x5_M[0x60 / 4];
 /* counters + readback of the height set: SSLT shadow (x5_sslt), SSDEV slot (x5_ssd_hook), te2 rows (x5_te2_tick) */
 static volatile uint32_t x5hh_sl = 0, x5hh_sd = 0, x5hh_te2 = 0, x5hh_rb[4];
-#define X5AB_OFF 0xB80u   /* offset of stream B L0/L1 (Canon 0x800) */
-static volatile uint32_t x5ab_sl = 0, x5ab_n = 0, x5ab_bad = 0, x5ab_skip = 0;
-static volatile uint32_t x5l1_live = 0, x5l1_sub = 0, x5l1_n = 0, x5j_all = 0;   /* the slot passed to EEKO is the "L1 base" (ply_hook shifts the level addresses) */
-static volatile uint32_t x5l1_rb[4];   /* slot readback after write: block 0 +0x40 (xb), +0x60 (pads), +0x13C (wd), +0x150 (wp) */
-static volatile uint32_t x5py_adr[10], x5py_n = 0;
+static volatile uint32_t x5j_all = 0;   /* develop jobs (tester fps) */
+static volatile int x5j_ret = -99;
 static volatile uint32_t x5_sl_n = 0, x5_sl_ign = 0, x5_dev_mv = 0;
-/* SUSAN-0 "next level" of slot L1 = L2 196x824 (+0x17C from the fresh Canon slot).
- * Only at init (x5_ssd_hook): writing the set while the develop runs kills it. */
-static volatile uint32_t x5_vnx_o17c = 0x00200020u, x5_vnx_have = 0;
-static volatile uint32_t x5_iw = 0;   /* set used for the last init of the x5 path (0 = native); black 3.5K start only after an init with the set */
 static void x5_sslt(uint32_t *regs, uint32_t *stack)
 {
     if (regs[0] != 0xFF9600BCu) return;   /* x5 descriptor S (x10 = 0xFF961DFC: do not touch) */
     uint32_t w = x5_act();
     hz_ev(HZE_SSLT, w ? 1u : 0u);   /* x5 init (SSLT) event: catches a short x5 session on zoom bounce */
-    x5_iw = (w && regs[2] == 0xFF960060u) ? w : 0u;
     if (!w || regs[2] != 0xFF960060u) { if (w) x5_sl_ign++; return; }
     for (int k = 0; k < (int)(0x11Cu / 4u); k++) x5_S[k] = MEM(regs[0] + 4u * (uint32_t)k);
     for (int k = 0; k < (int)(0x5Cu / 4u); k++) x5_M[k] = MEM(regs[2] + 4u * (uint32_t)k);
     const x5w_t *e5 = x5w_find(w); if (e5) w = e5->sw;   /* SSLT/pyramid always the full row */
-    if (e5 && e5->ab) { x5_S[0xA4 / 4] = X5AB_OFF; x5_S[0xA8 / 4] = X5AB_OFF; x5ab_sl++; }   /* stream B L0/L1 (ROM 0x800) */
     x5_S[0x14 / 4] = w + 16u;                       /* Ws: 1168 -> 1920 */
     x5_M[0x20 / 4] = w + 44u; x5_M[0x3C / 4] = w + 44u;   /* window: 1196 -> 1948 */
     if (e5 && e5->h) { x5_S[0x1C / 4] = e5->h; x5_M[0x24 / 4] = e5->h + 8u; x5_M[0x40 / 4] = e5->h + 7u; x5hh_sl++; }   /* height (ROM 784 / 792 / 791), only height sets */
@@ -1525,155 +1296,6 @@ static void x5_sslt(uint32_t *regs, uint32_t *stack)
     x5_sl_n++; 
 }
 
-/* HOOK ON THE DEVELOP JOB START (SSDEV_StartSsDevelopPath 0xFF34310C, orig 0xE92D4070 push {r4,r5,r6,lr}; r0 handle, r1 job 0x46690,
- * once per frame; cmd3 carries only addresses: job[0..4] = pyramid L0..L4 (L0 B = job[0] + 0x800), job[6] (+0x18) = develop OUT).
- * Right tile (x0 = 1280): inputs += 1280*0.875 / 640*1.75 / 320*4 / 160*4 / 80*4 B = 1120/1120/1280/640/320, output += 2*1280 = 2560 B.
- * Alternation (tile 2): parity = L0 pool of the set (job[0] in pool B => right). A job not rewritten (Canon did not refresh it) is
- * recognized by our last value and restored. */
-static const uint32_t x5j_off[7] = { 1120u, 1120u, 1280u, 640u, 320u, 0u, 2560u };
-static uint32_t x5j_org[7], x5j_wr[7] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
-static volatile uint32_t x5j_n = 0, x5j_r = 0, x5j_l = 0, x5j_undo = 0, x5j_j0 = 0, x5j_j6 = 0, x5j_h85 = 0;
-static volatile int x5j_ret = -99;
-/* 2 develop jobs per frame through the SsDevelopStage matrix (ROM: matrix 0xFF8055BC cell 13 = {1, 0xFF184450}; dispatcher
- * FFA080AC sets state = next BEFORE the call (BLX r3) => SetState 3 in the handler wins; PathComplete returns *(ctx[1]+8) = obj;
- * type obj[0] == MEM(0x22F08); StartSsDevelopPath with handle[0x85] == 1 only sends cmd3 + kick, no "running" flag).
- * ctx 0x26408: [1]+8 = obj, [3] = handle. */
-#define X5D_MAT_ROM 0xFF8055BCu
-#define X5D_PC_ROM  0xFF184450u
-static uint32_t x5d_mat[50];
-static volatile uint32_t x5d_obj = 0, x5d_inst = 0, x5d_uninst = 0, x5d_bad = 0, x5d_pass = 0, x5d_inner = 0, x5d_h = 0, x5d_t0 = 0, x5d_t1 = 0;
-static volatile uint32_t *x5d_job = 0;
-static volatile uint32_t x5d_js = 0, x5d_n = 0, x5d_n2 = 0, x5d_fail = 0, x5d_skip = 0, x5d_hang = 0;
-static volatile uint32_t x5d_dl = 0, x5d_dlmin = 0xFFFFFFFFu, x5d_dlmax = 0, x5d_dr = 0, x5d_drmin = 0xFFFFFFFFu, x5d_drmax = 0, x5d_r = 0;
-/* One-shot diagnostics: timeline (t us, event, value) -- 1 L done, 2 before kick, 3 after kick, 4 start return, 5 R done, 6 EEKO state
- * change (engio hook), 7 watchdog post, 8 job start, 9 handle[0x85]; state = MEM(0x41E806F0 + 0x38) (FUN_01e1b938: 4 kick, 8 running,
- * 0x10 case 0x22, 1/2 sub-tasks). */
-#define X5D_EK 0x41E806F0u
-static volatile uint32_t x5d_shot = 0, x5d_trk = 0, x5d_mode = 0, x5d_resc = 0, x5d_tl_n = 0, x5d_eklast = 0xFFFFFFFFu;
-static uint32_t x5d_tl[48][3], x5d_ek1[16], x5d_ek3[16], x5d_ekw[16];
-static void x5d_ev(uint32_t ev, uint32_t v) { uint32_t i = x5d_tl_n; if (i < 48u) { x5d_tl[i][0] = (uint32_t)get_us_clock(); x5d_tl[i][1] = ev; x5d_tl[i][2] = v; x5d_tl_n = i + 1u; } }
-static void x5d_snap(uint32_t *b) { for (int k = 0; k < 16; k++) b[k] = MEM(X5D_EK + 4u * (uint32_t)k); }
-static void x5d_poll(void) { uint32_t st = MEM(X5D_EK + 0x38u); if (st != x5d_eklast) { x5d_eklast = st; x5d_ev(6u, st); } }
-/* Delayed kick of the right tile: L done => state 3 + HP timer x5k_delay us => semaphore => task lvfix_x5k: start with the shifted job,
- * then up to 3 ms detector on ch 0x0A (C0F04A00 bit0 running or a change of address C0F04A08 = EEKO programmed the channel => the path
- * started); no start => another try (max 4). A lost kick (state 0xC) turns into 4 after bit 8 is cleared => the next kick (4|4 == 4)
- * starts it. */
-#define X5K_E0 0xC0F04A00u
-#define X5K_E8 0xC0F04A08u
-static volatile uint32_t x5k_rty = 0;   /* x5k_rty: retry the kick only with a verified detector */
-static const uint32_t x5k_delay = 3000u;
-static volatile uint32_t x5k_pend = 0, x5k_arm = 0, x5k_lat = 0, x5k_latmax = 0;
-static void *x5k_sem = 0;
-static void x5k_cb(int last_expiry, void *priv) { (void)last_expiry; (void)priv; if (x5k_sem) give_semaphore(x5k_sem); }
-static int x5d_done(int a, int b, int c, int d)   /* cell (input 2, state 3); runs in the stage task (the same place Canon calls start from) */
-{
-    uint32_t now = (uint32_t)get_us_clock();
-    x5d_n++;
-    const x5w_t *e = x5w_find(x5_wm);   /* precomputed mode (m0_tick) -- no x5_act() in the completion path */
-    if (x5d_pass) {   /* RIGHT tile done => Canon once per frame */
-        uint32_t dt = now - x5d_t1; x5d_dr = dt; if (dt < x5d_drmin) x5d_drmin = dt; if (dt > x5d_drmax) x5d_drmax = dt;
-        x5d_pass = 0; x5d_n2++;
-        if (x5d_trk) x5d_ev(5u, MEM(X5D_EK + 0x38u));
-    } else {
-        uint32_t dt = now - x5d_t0; x5d_dl = dt; if (dt < x5d_dlmin) x5d_dlmin = dt; if (dt > x5d_dlmax) x5d_dlmax = dt;
-        volatile uint32_t *job = x5d_job;
-        int one = (e && e->tile == 14u && !x5d_shot && x5d_js >= 48u) ? 1 : 0;   /* one-shot */
-        int dly = (e && (e->tile == 16u || (e->tile == 15u && x5k_arm))) ? 1 : 0;   /* delayed kick */
-        if (dly && !fx_pwr_ev && lv && !LV_PAUSED && !RECORDING && job && x5d_h && x5d_obj && x5k_sem && !x5k_pend) {
-            if (e->tile == 15u) x5k_arm = 0;
-            x5d_pass = 1; x5k_pend = 1; x5d_t1 = now; 
-            MEM(x5d_obj + 0x1Cu) = 3u;   /* state "running" => the next "path done" (right tile) comes here */
-            SetHPTimerAfterNow((int)x5k_delay, x5k_cb, x5k_cb, 0);
-            return (int)x5d_obj;
-        }
-        if (x5d_trk) x5d_ev(1u, MEM(X5D_EK + 0x38u));
-        if (!fx_pwr_ev && e && (e->tile == 13u || one) && lv && !LV_PAUSED && !RECORDING && job && x5d_h && x5d_obj) {
-            if (one) { x5d_shot = 1; x5d_trk = 12; x5d_tl_n = 0; x5d_eklast = 0xFFFFFFFFu; x5d_ev(1u, MEM(X5D_EK + 0x38u)); x5d_ev(9u, MEM(x5d_h + 0x214u)); x5d_snap(x5d_ek1); x5d_ev(2u, MEM(X5D_EK + 0x38u)); }
-            uint32_t sv[8];
-            for (int k = 0; k < 8; k++) sv[k] = job[k];
-            for (int k = 0; k < 5; k++) job[k] = sv[k] + x5j_off[k];   /* L0..L4 + 1280 px */
-            job[6] = sv[6] + 2560u; job[7] = sv[7] + 2560u;            /* reference (GetRead, ch 0x0A) and write (AllocateWrite, OUT1) */
-            x5d_pass = 1; x5d_inner = 1; x5d_t1 = (uint32_t)get_us_clock();
-            x5d_r = (uint32_t)((int (*)(void *, void *))0xFF34310Cu)((void *)x5d_h, (void *)job);   /* cmd3 + kick (the payload is copied) */
-            x5d_inner = 0;
-            if (x5d_trk) { x5d_ev(3u, MEM(X5D_EK + 0x38u)); x5d_ev(4u, x5d_r); x5d_snap(x5d_ek3); }
-            for (int k = 0; k < 8; k++) job[k] = sv[k];
-            if (x5d_r == 0u) { MEM(x5d_obj + 0x1Cu) = 3u; return (int)x5d_obj; }   /* state back to "running" => the next "path done" comes here */
-            x5d_pass = 0; x5d_fail++;   /* start failed => normal completion */
-        } else if (e && (e->tile == 13u || one)) x5d_skip++;
-    }
-    return ((int (*)(int, int, int, int))X5D_PC_ROM)(a, b, c, d);
-}
-/* Probe (read only): ctx 0x26408 (ROM FF1839E0): [0] = job queue (FF4855E4(5): +8 capacity, +0xC count), [1]+8 = obj SsDevelopStage
- * (+0x1C state, type obj[0] == MEM(0x22F08)). Expected for 3285: state 3 permanently, queue up to 5; working mode: state 1<->3,
- * queue 0-1. 0xFFFFFFFF = invalid pointer. */
-static uint32_t x5_stage(uint32_t *ty)
-{
-    uint32_t c1 = MEM(0x26408u + 4u); *ty = 0;
-    if (c1 < 0x1000u || c1 >= 0x20000000u || (c1 & 3u)) return 0xFFFFFFFFu;
-    uint32_t o = MEM(c1 + 8u);
-    if (o < 0x1000u || o >= 0x20000000u || (o & 3u)) return 0xFFFFFFFFu;
-    *ty = (MEM(o) == MEM(0x22F08u)) ? 1u : 0u;
-    return MEM(o + 0x1Cu);
-}
-static uint32_t x5_jobq(uint32_t *cap)
-{
-    uint32_t q = MEM(0x26408u); *cap = 0;
-    if (q < 0x1000u || q >= 0x20000000u || (q & 3u)) return 0xFFFFFFFFu;
-    *cap = MEM(q + 8u);
-    return MEM(q + 0xCu);
-}
-static void x5d_install(int want)   /* from x5_job_hook (stage task, once per frame); one word obj+0x10 = atomic */
-{
-    uint32_t c1 = MEM(0x26408u + 4u);
-    if (c1 < 0x1000u || c1 >= 0x20000000u || (c1 & 3u)) return;
-    uint32_t o = MEM(c1 + 8u);
-    if (o < 0x1000u || o >= 0x20000000u || (o & 3u)) return;
-    uint32_t m = MEM(o + 0x10u);
-    if (want) {
-        if (m == (uint32_t)x5d_mat) return;
-        if (MEM(o) != MEM(0x22F08u) || MEM(o + 0x14u) != 5u || MEM(o + 0x18u) != 5u || m != X5D_MAT_ROM) { x5d_bad++; return; }
-        for (int i = 0; i < 50; i++) x5d_mat[i] = MEM(X5D_MAT_ROM + 4u * (uint32_t)i);
-        if (x5d_mat[26] != 1u || x5d_mat[27] != X5D_PC_ROM) { x5d_bad++; return; }
-        x5d_mat[27] = (uint32_t)&x5d_done;
-        x5d_obj = o; MEM(o + 0x10u) = (uint32_t)x5d_mat; x5d_inst++;
-    } else if (m == (uint32_t)x5d_mat) { MEM(o + 0x10u) = X5D_MAT_ROM; x5d_uninst++; }
-}
-static void x5d_watch(void)   /* watchdog (rl_task 10x/s): right tile not done within 150 ms => post "path done" as IPC callback (FF342C3C -> handle[0x7F]) */
-{
-    if (!x5d_pass || fx_pwr_ev || !x5d_h) return;
-    if ((uint32_t)get_us_clock() - x5d_t1 < 150000u) return;
-    uint32_t f = MEM(x5d_h + 0x1FCu), a = MEM(x5d_h + 0x200u);
-    x5d_snap(x5d_ekw); x5d_ev(7u, MEM(X5D_EK + 0x38u));
-    if (f == 0xFF183D5Cu && !x5d_resc) { x5d_resc++; ((void (*)(uint32_t, uint32_t))f)(a, 0u); }
-}
-static void x5k_task(void)   /* task of the delayed right-tile kick */
-{
-    while (1) {
-        if (take_semaphore(x5k_sem, 0) != 0) continue;
-        if (!x5k_pend) continue;
-        volatile uint32_t *job = x5d_job; uint32_t h = x5d_h;
-        if (fx_pwr_ev || !job || !h || !x5d_pass || !x5d_obj || !lv || LV_PAUSED || RECORDING || MEM(x5d_obj + 0x1Cu) != 3u) { x5k_pend = 0; continue; }   /* cancelled (Cancel / LV restart) => no kick */
-        uint32_t sv[8], att, st = 0;
-        for (int k = 0; k < 8; k++) sv[k] = job[k];
-        for (att = 0; att < 4u && !st; att++) {
-            uint32_t a0 = MEM(X5K_E8);
-            for (int k = 0; k < 5; k++) job[k] = sv[k] + x5j_off[k];
-            job[6] = sv[6] + 2560u; job[7] = sv[7] + 2560u;
-            x5d_inner = 1; uint32_t tk = (uint32_t)get_us_clock(); x5d_t1 = tk;
-            x5d_r = (uint32_t)((int (*)(void *, void *))0xFF34310Cu)((void *)h, (void *)job);
-            x5d_inner = 0;
-            for (int k = 0; k < 8; k++) job[k] = sv[k];
-            if (x5d_r != 0u) break;
-            while ((uint32_t)get_us_clock() - tk < 3000u) { if ((MEM(X5K_E0) & 1u) || MEM(X5K_E8) != a0) { st = 1; x5k_lat = (uint32_t)get_us_clock() - tk; break; } }
-            if (!st) { if (!x5k_rty) { att++; break; } }   /* without a verified detector: 1 kick, success = R done */
-        }
-        
-        if (st) { if (x5k_lat > x5k_latmax) x5k_latmax = x5k_lat; }
-        x5k_pend = 0;
-    }
-}
-static void x5k_need(void) { if (!x5k_sem) { x5k_sem = create_named_semaphore("lvfix_x5k", 0); if (x5k_sem) task_create("lvfix_x5k", 0x17, 0x800, x5k_task, 0); } }
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* crop_rec requests a1 stop / lvfix reports a1 running */
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
@@ -1871,7 +1493,6 @@ extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];
  * row with filler (the first 2996 B of the next row) to 5992 B => IN-A 3424 px and read volume unchanged; the develop window
  * selects the image. Descriptor: xn 214, xa 14, off2a = off2b = 14, ya = yb = 0, xb 2996, off3 -2996 (+ (step-1)*5992),
  * yn = rows - 1, off1a = off1b = 0. Default 0, tester steps only; readback 0x0C/10/14/1C/24/28. */
-static volatile uint32_t __attribute__((used, section(".data"))) a1_g8 = 0;
 /* x5a1_rdw 1 = RD of y2 + 3 + 32 rows (window end + dHW + flush) instead of IN-A input + 32 (1412): V624 697, V608 681
  * => RD with G8 ~21 ms. a1a sets it to 1. */
 static volatile uint32_t __attribute__((used, section(".data"))) x5a1_rdw = 0;
@@ -2007,38 +1628,10 @@ static void hd7_hb_job(void)
         hd7_hb_fix++;
     }
 }
-static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
-{
-    (void)stack; (void)pc;
-    const x5w_t *e = x5w_find(x5_act());
-    uint32_t *job = (uint32_t *)regs[1];
-    if (x5d_inner) return;   /* our own 2nd start (right half): do not shift anything */
-    x5j_all++;   /* Canon develop jobs (tester fps) */
-    { int vb = (e && e->tile >= 12u) ? 1 : 0;   /* matrix only in V0b, otherwise restore ROM */
-      if (vb || x5d_inst != x5d_uninst) x5d_install(vb);
-      if (vb) { if (e->w != x5d_mode) { x5d_mode = e->w; x5d_js = 0; x5d_shot = 0; x5d_trk = 0; x5d_tl_n = 0; }   /* new activation */
-                if (x5d_trk) { x5d_ev(8u, MEM(X5D_EK + 0x38u)); x5d_trk--; }
-                if (x5d_pass) { x5d_hang++; }
-                x5d_pass = 0; x5d_job = job; x5d_h = regs[0]; x5d_t0 = (uint32_t)get_us_clock(); x5d_js++;
-                return; } }
-    if (e && e->at) { if (e->at == 1u && !a1t_mode && x5_cur_t <= 1u && a1t_en && x5cp_alive) x5cp_kick(); return; }   /* O4 (at 2) copies from e2_hook_in */   /* late copy only in mode 0 */   /* job unchanged; develop k-1 done => copy the unwritten half into buffer k */
-    if (e && e->tile == 10u) return;   /* single-job left tile: job unchanged (reads the left 1984 px of the full pyramid) */
-    if (e && e->tile >= 6u && e->tile <= 9u) { if (e->tile == 6u) x5_fc++; if (e->tile == 9u) x5cp_kick(); return; }   /* alternation clock (1 develop job = 1 frame); job unchanged */
-    if (!e || !e->tile || e->tile == 5u || (uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;   /* tile 5 = window, job unchanged */
-    x5j_n++;
-    for (int k = 0; k < 7; k++) if (x5j_off[k] && job[k] == x5j_wr[k]) { job[k] = x5j_org[k]; x5j_undo++; }   /* job not refreshed => restore */
-    int right = (e->tile == 1 || e->tile == 4 || e->tile == 11) ? 1 : (e->tile == 3) ? 0 : (((job[0] & 0x0FFFFFFFu) >= 0x10000000u) ? 1 : 0);
-    for (int k = 0; k < 7; k++) {
-        if (!x5j_off[k] || (e->tile == 4 && k != 6) || (e->tile == 11 && k == 6)) continue;   /* tile 4 = output only (k 6); tile 11 = output via AW, not job+0x18 */
-        if (right) { x5j_org[k] = job[k]; job[k] = x5j_org[k] + x5j_off[k]; x5j_wr[k] = job[k]; }
-        else x5j_wr[k] = 0xFFFFFFFFu;
-    }
-    if (right) x5j_r++; else x5j_l++;
-    x5j_j0 = job[0]; x5j_j6 = job[6];
-    if (regs[0] >= 0x1000u && !(regs[0] & 3u)) x5j_h85 = MEM(regs[0] + 0x85u * 4u);
-}
 static void rt_ppr_job(uint32_t *job);   /* REC test lever PPR (at is13_cache) */
-static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; x5hb_job(); hd7_hb_job(); rt_ppr_job((uint32_t *)regs[1]); x5_job_hook(regs, stack, pc); }   /* fix the histogram window (x5hb_job) before the original hook */
+/* hook on the develop job start (SSDEV_StartSsDevelopPath 0xFF34310C, r0 handle, r1 job 0x46690, once per frame): fixes the histogram
+ * windows before the job reaches EEKO; the job itself stays Canon's */
+static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack; (void)pc; if (fx_pwr_ev) return; x5hb_job(); hd7_hb_job(); rt_ppr_job((uint32_t *)regs[1]); x5j_all++; }
 
 static volatile int      sslt_ret     = -1;
 
@@ -3362,7 +2955,7 @@ static void e40_prep(void)   /* MLV PREPARING (task): E40 clip policy, every 3x3
  * measured); ABAB at REC start = phase-1/2 lock for the whole clip (5/5, 0/328 clean, measured). Candidate (causality not proven):
  * outside REC the lvfix engio_hook / edo_hook go through the wrapper + hfr_eng + engio_hook_b (~142 _EngDrvOut in the window),
  * during REC they return at once. LVF1 = prefilter at the top of the hook OUTSIDE REC, only in 3x3 40p, when lvfix substitutes
- * nothing and nothing is armed (PL_HW_ON 0 = lvfix_on/hw_nat/x5a1_on 0, player ps.on 0, e2/e3 0, x5d_trk 0, diag taps 0,
+ * nothing and nothing is armed (PL_HW_ON 0 = lvfix_on/hw_nat/x5a1_on 0, player ps.on 0, e2/e3 0, diag taps 0,
  * HFR60 0); it passes C0F42000 / C0F380F0 / C0F383D4 / C0F383DC (used by CZ9, e2_hook and the x5 path). Decided once per frame
  * in the x1 STOP hook (lvf1_upd); the hook itself only does live RAM checks (a stale act during a mode change / arming blocks
  * nothing).
@@ -3491,7 +3084,7 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* clip with policy; FS6: fr
  * Estimate: margin = r5_dlbe - ((compression start - STOP) + HW length of the previous compression (lossless_cbr_t - its
  * start) + KB_TAIL + KB_REZ); margin < 0 => drop (mlv_lite returns the priority at once, tail below Evf; a1 of the next frame
  * is decided by the FS6 latch). No estimate (1st compression of the clip, invalid HW time) => keep = FS5.
- * Only 4K sets X5_4K (kb_arm armed in PREPARING). RAM + clock only, nothing blocks, nothing after the power switch (fx_pwr_ev). */
+ * Only the 4K set 2031 (kb_arm armed in PREPARING). RAM + clock only, nothing blocks, nothing after the power switch (fx_pwr_ev). */
 #define KB_TAIL 350u   /* us: SW tail after the HW end of compression (mlv_lite releases the resources later): wake-up + TTL_Stop, measured 34 + 225 */
 #define KB_REZ  200u   /* us: margin */
 static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
@@ -3977,7 +3570,7 @@ static void rb_pkn(const uint32_t *b)   /* rov hook (pair-list): START list of t
  * (e2_hook, e6_sslt_stop, st/ss), C0F380F0 (e2_hookA, la) and C0F383D4/DC (X5T12 window), everything else r5_eng++ and straight back.
  * Equivalence: during REC in a1 (A1F, e3_done >= 4) engio_hook_b only does diagnostics for other
  * registers (lm_sync = mode pointer, a1w/x5s/CZ9/a1o only for passed registers, e12 -> only the a1f_e12skip counter, e9 counter).
- * Tester levers (x5d_trk) turn the prefilter off. g1_pf never ran because of the !ser_on gate - here the gate has no ser_on.
+ * g1_pf never ran because of the !ser_on gate - here the gate has no ser_on.
  * Always on for every clip with a preview policy (kd1_arm = keep in PREPARING); measured ABAB: 2031 DL 0/0 vs 47/69, st -0.33 ms.
  * Decided once per frame in the STOP hook (kd1_upd).
  * Clip counters kd1_c: [0] frames with prefilter, [1] skipped, [2] passed (with kd1_act), [3] readback of kd1_arm in PREPARING.
@@ -5323,16 +4916,9 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
     if (hz_ok()) lvfix_hz[(cnt == &pya_aw_n ? HZ_AW : HZ_GR) + (sel <= 16u ? sel : 16u)]++;   /* which producer is behind SSLT */
-    if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* AllocateWrite of pyramid L0 = new set for SSLT => tile + window right away */
+    if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* AllocateWrite of pyramid L0 = new set for SSLT */
         uint32_t a = x5_act();
-        if (a >= 3271u && a <= 3273u) {
-            uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), pi = (pool == 0x50000000u) ? 1u : 0u, ph = x5_ph();
-            uint32_t t = (a != 3272u) ? (x5_c7 & 1u) : ((x5_c7 >> 1) & 1u);   /* 3271/3273 L R L R, 3272 L L R R */
-            x5_c7++; x5_w7[pi]++;
-            x5_tof[pi] = (((ph & 1u) ? x5_tprev : t) ^ ((ph >> 1) & 1u)) & 1u;
-            x5_tprev = t; x5_wt = t; x5_win_write(t); x5_t7 = (uint32_t)get_us_clock();
-            x5_ev[x5_evn & 31u] = (uint8_t)(0x80u | (pi << 1) | t); x5_evn++;
-        } else if (a == 1636u || x5_o4(a)) {   /* + 1799; + O4 (e2_hook_in adds 0 = composed frame) */   /* a1T: the pyramid set of this frame is "live" (2) until e2_hook_in (SSLT start of the same frame, FF16C220) assigns the L/R half */
+        if (x5_o4(a)) {   /* the pyramid set of this frame is "live" (2) until e2_hook_in (SSLT start of the same frame, FF16C220) puts the composed frame into it (0) */
             uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), pi = (pool == 0x50000000u) ? 1u : 0u;
             x5_tof[pi] = 2u; a1t_pi = pi; a1t_n7++; a1t_t7 = (uint32_t)get_us_clock();
         }
@@ -5359,34 +4945,21 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
             (*cnt)++; a1t_nblk++; if (a1t_zb) a1t_nzbg++; return;
         }
     }
-    if (xe && (xe->sw == 3264u || xe->tile || xe->at) && regs[0] && regs[1]) {   /* 3.3K develop 3264 => buffer A/B as in FIRE (x5: pyramid L0 A 0x4CE00000 = end of DEVA, B 0x52000000 > end of DEVB) */
+    if (xe && xe->at && regs[0] && regs[1]) {   /* O4 output is larger than the native slot => our areas DEVA / DEVB */
         uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
-        if (pool == 0x4AE00000u || pool == 0x50000000u) {   /* tiles: ONE shared buffer X (both sets, read and write) - the tiles are composed */
-            uint32_t woff = 0u;
-            if (cnt == &pya_aw_n && (xe->tile == 5u || xe->tile == 11u || (xe->tile == 6u && x5_dev_tile()))) woff = 2560u;   /* 11 = right half, fixed */   /* write at +1280 px (right tile) */
-            if (cnt == &pya_aw_n && xe->tile == 6u) { if (woff) x5_aw_r++; else x5_aw_l++; }
-            if (cnt == &pya_aw_n && xe->tile >= 7u && xe->tile <= 9u) {   /* tile chosen by the pyramid set this develop reads (job[0] is written before this allocation) */
-                uint32_t j0 = *(volatile uint32_t *)0x46690u | 0x40000000u, pj = (j0 >= 0x50000000u) ? 1u : 0u, po = (pool == 0x50000000u) ? 1u : 0u;
-                if (j0 < 0x4AE00000u || j0 >= 0x55200000u) x5_j0bad++;
-                uint32_t t = x5_tof[pj] & 1u, dt = (uint32_t)get_us_clock() - x5_t7;
-                if (t) woff = 2560u;
-                x5_dq[po][t]++; if (dt < x5_dtmin) x5_dtmin = dt; if (dt > x5_dtmax) x5_dtmax = dt;
-                x5_cur_t = t; x5_cur_po = po;   /* for the copy at job start */
-                x5_ev[x5_evn & 31u] = (uint8_t)(0x40u | (po << 2) | (pj << 1) | t); x5_evn++;
-            }
-            if (cnt == &pya_aw_n && xe->at) {   /* a1T: half chosen by the pyramid set the develop reads (job[0]); R => write from column wp - wd (3264 B), live (2) => left edge */
+        if (pool == 0x4AE00000u || pool == 0x50000000u) {
+            if (cnt == &pya_aw_n) {   /* which pyramid set the develop reads (job[0]): composed frame (0) or live phase (2) */
                 uint32_t j0 = *(volatile uint32_t *)0x46690u | 0x40000000u, pj = (j0 >= 0x50000000u) ? 1u : 0u, po = (pool == 0x50000000u) ? 1u : 0u, t = x5_tof[pj];
                 if (t > 2u) t = 2u;
-                if (t == 1u) woff = (xe->wp - xe->wd) * 2u;
                 a1t_dq[po][t]++; x5_cur_t = t; x5_cur_po = po; a1t_taw = (uint32_t)get_us_clock();
-                if (xe->at == 2u) for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);   /* readback: addresses L0..L4 the develop reads */
-                if (xe->at == 2u && t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; o4_ep0 = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u; o4_estf = 0; hpk_arm(1000, o4_etick, 1, 0); }
+                for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);   /* readback: addresses L0..L4 the develop reads */
+                if (t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; o4_ep0 = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u; o4_estf = 0; hpk_arm(1000, o4_etick, 1, 0); }
             }
-            if (cnt == &pya_gr_n && xe->at && x5_cur_t <= 1u) {   /* passive: LCD (GetRead sel 0xD) reads the buffer - is a copy INTO it running right now? (H_COPYLATE) */
+            if (cnt == &pya_gr_n && x5_cur_t == 0u) {   /* passive: LCD (GetRead sel 0xD) reads the buffer - is a copy INTO it running right now? (H_COPYLATE) */
                 uint32_t b = ((pool == 0x50000000u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, d = (uint32_t)get_us_clock() - a1t_taw;
                 a1t_gr++;
                 if (x5cp_busy && x5cp_dst == b) a1t_race++;
-                if (xe->at == 2u) {   /* LCD takes buffer b - does it hold a fresh R copy? */
+                {   /* LCD takes buffer b - does it hold a fresh R copy? */
                     if (x5cp_busy && o4_cpbuf == b) { o4_race++; if (o4_cbr_buf == b) o4_race_l++; else { o4_race_t++; if (cpx_menu) o4_race_tm++; } }   /* real race / late wake-up; + in menu */
                     else if (o4_cpend_buf == b) { uint32_t m = (uint32_t)get_us_clock() - o4_cpend_t; if (m < o4_mgmin) o4_mgmin = m; if (m > o4_mgmax) o4_mgmax = m; }
                     else { o4_nocp++; if (o4_cpbuf == b) o4_nocp_k++; else o4_nocp_s++; }
@@ -5394,17 +4967,15 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 if (d < a1t_grdmin) a1t_grdmin = d;
                 if (d > a1t_grdmax) a1t_grdmax = d;
             }
-            uint32_t xb = (((xe->tile >= 8u && xe->tile <= 9u) || xe->at) && pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE;   /* a1T = A/B as 3273 */   /* 2buf: set B of the output => DEVB (A/B as 3264) */
-            uint32_t xt = ((xe->tile && xe->tile < 12u) || xe->at) ? 1u : 0u;   /* V0b (tile 12/13) = A/B DEVA/DEVB as "3264", not the shared X */
-            *(volatile uint32_t *)regs[0] = xt ? (xb + 0x2000u + woff) : (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
-            *(volatile uint32_t *)regs[1] = xt ? (0x880000u - 0x2000u) : 0x880000u;
+            *(volatile uint32_t *)regs[0] = ((pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE) + 0x2000u;
+            *(volatile uint32_t *)regs[1] = 0x880000u - 0x2000u;
             regs[0] = (uint32_t)&pya_dummy[0];
             regs[1] = (uint32_t)&pya_dummy[1];
             (*cnt)++; x5_dev_mv++;
         }
         return;
     }
-    if (!lvfix_on && o4_pyr && sel >= 7u && sel <= 0xBu && regs[0] && regs[1] && (x5_o4(x5_act()) || x5_act() == 1641u)) {   /* + 2K (L1 3.57 MB); + 1799 (L1 3.24 MB) */
+    if (!lvfix_on && o4_pyr && sel >= 7u && sel <= 0xBu && regs[0] && regs[1] && (x5_o4(x5_act()) || x5_act() == 1641u)) {   /* + 2K (L1 3.57 MB) */
         /* O4: pyramid h 1280 does not fit into the native x5 slots - L1 (ch 0x14) 3 176 960 B > sel 8 2 621 440 B => it overflowed
          * into L2 ("cartoon" image). All 5 levels of both sets go into the FIRE slots (pya_A/pya_B, sizes pya_sz for 2352 rows)
          * - the same path as 1x3 FIRE (lvfix_on branch below); AW and GR, same predicate as x5_sslt (height set only with x5_act)
@@ -8601,27 +8172,6 @@ static volatile uint32_t e42_sub = 0, e42_msg = 0;   /* develop substitution cou
 static volatile uint32_t e43_set = 0;   /* the set Shrek writes during the test (1 A, 2 B) */
 static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
-    if (x5g_arm && !fx_pwr_ev) {   /* RAW and L0 of frame n are done => Canon level addresses (before our changes) + time, wake the tester task */
-        uint32_t *mq = (uint32_t *)regs[0];
-        if (mq && !((uint32_t)mq & 3u)) { }
-        if (x5g_arm == 2u) { x5g_arm = 1u; if (x5g_sem) give_semaphore(x5g_sem); }
-    }
-    {   /* read stream B L0/L1 the way SSLT really writes it (live S 0x567C8: B - A); Canon B = A + 0x800 (ROM table 0xFF93F870) */
-        uint32_t d0 = MEM(0x567C8u + 0xA4u) - MEM(0x567C8u + 0x90u), d1 = MEM(0x567C8u + 0xA8u) - MEM(0x567C8u + 0x94u);
-        if (d0 == X5AB_OFF && d1 == X5AB_OFF) {
-            uint32_t *mm = (uint32_t *)regs[0];
-            if (mm && !((uint32_t)mm & 3u) && mm[8] == mm[7] + 0x800u && mm[10] == mm[9] + 0x800u) { mm[8] = mm[7] + X5AB_OFF; mm[10] = mm[9] + X5AB_OFF; x5ab_n++; }
-            else x5ab_bad++;
-        } else if (d0 == X5AB_OFF || d1 == X5AB_OFF) x5ab_skip++;
-        if (x5t_w) {   /* only remember the level addresses (10 words, no write) */
-            uint32_t *mm = (uint32_t *)regs[0];
-            if (mm && !((uint32_t)mm & 3u)) { for (int k = 0; k < 10; k++) x5py_adr[k] = mm[7 + k]; x5py_n++; }
-        }
-        if (x5l1_live) {   /* block 0 = L1 => level addresses one up (mm[7..8] L0 A/B <- L1, ...) - also during REC (message every frame) */
-            uint32_t *mm = (uint32_t *)regs[0];
-            if (mm && !((uint32_t)mm & 3u)) { for (int k = 7; k < 15; k++) mm[k] = mm[k + 2]; x5l1_n++; }
-        }
-    }
     if (RECORDING) return;   /* develop message every frame - nothing during REC (player/diag) */
     ply_calls++;
     /* DEVELOP SUBSTITUTION - during the test Shrek always writes set B (0x507..), but Canon sends set A to develop => LCD frozen.
@@ -8681,7 +8231,7 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 static volatile uint32_t e3_left = 0, e3_done = 0, e3_rdmin = 0xFFFFFFFFu, e3_rdmax = 0;
 static void kd1_upd(void)   /* STOP hook x5 during REC (r5_keep) - RAM only */
 {
-    kd1_act = (kd1_arm && r5_keep && RECORDING && x5a1_on && A1F() && e3_done >= 4u && !x5d_trk && !fx_pwr_ev) ? 1u : 0u;
+    kd1_act = (kd1_arm && r5_keep && RECORDING && x5a1_on && A1F() && e3_done >= 4u && !fx_pwr_ev) ? 1u : 0u;
     if (kd1_act) kd1_c[0]++;
 }
 static int e2_ret = -1;
@@ -9080,21 +8630,9 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         else if (x5_o4(x5_wm) && r5_rm) { if (r5_done) { src = 0x40000000u | r5_done; r5_srcn++; } else r5_srcno++; }   /* REC mode: frame N in the target of the last slurp (mlv_lite) */
         else if (x5_o4(x5_wm) && r2_act && r2_done == 1u && (r2_ok & 2u)) { src = 0x40000000u | r2_fs; r2_rd[1]++; }   /* RAW2: finished frame N is in RAW2 */
         else if (x5_o4(x5_wm)) r2_rd[0]++;
-        uint32_t s2 = (uint32_t)((int32_t)src + x5a1_r0 * (int32_t)xb) - ks, span = ((rows - 1u) * st + 1u) * xb, g8 = (a1_g8 && (xb == 5992u || xb == 6552u)) ? 1u : 0u;   /* + 3.5K (RAW 3744 px) */
-        if (g8) span += xb / 2u;   /* g8: the last row reads padding = first xb/2 B of the next row (3.3K 2996) */
-        if (x5_wm == 1636u && a1t_en && !g8) {   /* a1T: flat RD (no g8), source +B0 (L, RAW 142..1773) / +B0 + 2856 B (R = +1632 px, 1774..3405); CFA phase unchanged */
-            uint32_t t = a1t_c & 1u, dt = (uint32_t)get_us_clock() - a1t_t7;
-            a1t_c++; s2 += a1t_b0 + (t ? 2856u : 0u);
-            x5_tof[a1t_pi & 1u] = t; a1t_rd[t]++;   /* pyramid set of this frame (AW sel 7 before the SSLT start) => the develop that reads it writes half t */
-            if (a1t_n7 == 1u && dt < 5000u) a1t_ord_ok++;
-            else a1t_ord_bad++;
-            if (dt < a1t_dtmin) a1t_dtmin = dt;
-            if (dt > a1t_dtmax) a1t_dtmax = dt;
-            a1t_n7 = 0;
-            if (a1t_mode && x5_cur_t <= 1u && x5cp_alive) x5cp_kick_e();   /* early copy: x5_cur_t/po = develop k-1 (AW sel 0xD of the previous frame) */
-        }
+        uint32_t s2 = (uint32_t)((int32_t)src + x5a1_r0 * (int32_t)xb) - ks, span = ((rows - 1u) * st + 1u) * xb;
         uint32_t o4 = 0u;
-        if (x5_o4(x5_wm) && !g8) {   /* + 1799 (o4q); O4: block A = left half (source +B0, RAW 142..1773), block B = right (+63 RAW rows + 2856 B), each O4_NB rows of step 3 over the full RAW height */
+        if (x5_o4(x5_wm)) {   /* O4: block A = left half (source + a1t_b0), block B = right (+ O4_DB), each O4_NB rows of the RD step over the full RAW height */
             uint32_t dt = (uint32_t)get_us_clock() - a1t_t7;
             o4_rawb = src & 0x1FFFFFFFu;   /* start of RAW before r0 (= target of the ML slurp ch4) */
             s2 += a1t_b0;
@@ -9114,10 +8652,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         }
         if (xb && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {
             src = s2; e2_src = s2; inf.xb = xb; inf.off1b = xb * (st - 1u); 
-            if (g8) {   /* g8: xb/28 tiles of 14 B with a 14 B skip + padding xb/2, skip back -xb/2 (+ step DC2); 3.3K 214 / 2996, 3.5K 234 / 3276 */
-                inf.xa = 14u; inf.xn = xb / 28u; inf.off2a = 14u; inf.off2b = 14u; inf.ya = 0u; inf.yb = 0u; inf.xb = xb / 2u;
-                inf.off3 = (uint32_t)((int32_t)(xb * (st - 1u)) - (int32_t)(xb / 2u)); inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; 
-            }
             if (o4 && o4_cur == 1u) {   /* R1: 1 start, 2 tiles (xn 1, yn 0): A O4_NB rows from sA, skip off2b, B O4_NB rows from sB (emulated o4_geom model); xn 0 + yn (negative off3) finished only 2/48 */
                 const uint32_t i24 = (O4L_SET(x5a1_wt) && xb == o4q->xb && st == o4q->st) ? ((uint32_t)shamem_read(0xC0F38024u) & 0xFFFFu) : 0u, rl = (i24 == (o4l_w(x5a1_wt) & 0xFFFFu)) ? o4l_rl(x5a1_wt) : xb;   /* W/row per set (3.5K 1920 / 3360 B) */   /* O4L: read length per IN-A W of this frame */
                 if (O4L_SET(x5a1_wt)) { if (o4l_rbf == 0xFFFFFFFFu) o4l_rbf = (uint32_t)shamem_read(0xC0F38024u); if (rl != xb) o4l_nl++; if (o4l_req && rl == xb) o4l_mis++; if (!o4l_req && rl != xb) o4l_bad++; }
@@ -9642,7 +9176,7 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     e2_kick = 0; e12_sub = 0; e12_n = 0; e6_rw = 0; e6_rw_fail = 0; e42_msg = 0; a1f_e12skip = 0;
     slw_x5 = 1; slw_max = 0;   /* slw in x5 */
     a1_fast = 1;               /* log only (A1F = x5a1_on) */
-    v1_reset(x5a1_c4full, x5a1_rawb); a1_v1 = c->v1 ? 1u : 0u; a1_g8 = c->g8 ? 1u : 0u;
+    v1_reset(x5a1_c4full, x5a1_rawb); a1_v1 = c->v1 ? 1u : 0u;
     a1_tap = c->tap; a1_p = c->p; a1_h = c->h; a1_p1s = c->p1s ? 1u : 0u;   /* luma = tap + P + H */
     hg = &hg_x5; x5a1_on = 1; ser_on = 1;
     /* arming = ser_var_begin (SV_NO_870 | SV_TB | SV_LIVE | SV_NO_CH4AB) without diagnostics */
@@ -9662,7 +9196,7 @@ static void a1e_end(void)   /* cleanup from the task after a1e_poll == 1 (WITHOU
 {
     UnregisterEDmacCompleteCBR(E18_CH); e38_cont = 0; a1s_req = 0;
     e2_state = 0; e2_arm = 0; e39_buf = 0; e6_bounce_req = 0; pf_have = 0; ser_fl = 0; ser_xreg = 0; ser_xl = 0; e12_n = 0; e12_sub = 0; cap_have = 0;
-    x5a1_on = 0; a1_fast = 0; a1_v1 = 0; a1_g8 = 0; hg = &hg_13; ser_on = 0;
+    x5a1_on = 0; a1_fast = 0; a1_v1 = 0; hg = &hg_13; ser_on = 0;
     a1e_on = 0; a1e_nend++;
 }
 /* === a1 automaton in the "3.3K full 16:9" preset ===
@@ -9693,10 +9227,9 @@ static void a1a_begin(uint32_t now)
 {
     x5a1_wt = x5_act(); x5a1_rdw = 1u; x5_a1sw = 1u; a1_p1s = 1u; a1_nore = 1u;
     a0_s3 = 0u; a0_b = 0u;   /* A0: sessions A / B3 off */
-    a1t_c = 0; a1t_n7 = 0; a1t_ord_ok = 0; a1t_ord_bad = 0; a1t_dtmin = 0xFFFFFFFFu; a1t_dtmax = 0; a1t_rd[0] = 0; a1t_rd[1] = 0;   /* counters per ON session */
+    a1t_n7 = 0; a1t_ord_ok = 0; a1t_ord_bad = 0; a1t_dtmin = 0xFFFFFFFFu; a1t_dtmax = 0; /* counters per ON session */
     for (int q = 0; q < 6; q++) a1t_dq[q / 3][q % 3] = 0;
     a1t_gr = 0; a1t_race = 0; a1t_grdmin = 0xFFFFFFFFu; a1t_grdmax = 0; a1t_kne = 0;
-    a1t_mode = 0u;   /* late copy (the early copy is gone) */
     o4q = o4p_of(x5a1_wt);
     o4_cur = x5_o4(x5a1_wt) ? (o4_r1bad ? 2u : o4_rd) : 0u;   /* R1 (o4_rd); after an R1 failure only R2 */
     for (int q = 0; q < 5; q++) { o4_pyn[q] = 0; o4_job[q] = 0; } o4_pyskip = 0;
@@ -9719,9 +9252,9 @@ static void a1a_begin(uint32_t now)
     for (int q = 0; q < 7; q++) o4_rb[q] = 0;
     x5_cur_t = 2u; x5cp_n = 0; x5cp_to = 0; x5cp_skip = 0; x5cp_fail = 0; x5cp_stale = 0; x5cp_min = 0xFFFFFFFFu; x5cp_max = 0; x5cp_last = 0; x5cp_lk_max = 0;
     a1a_s8180n = 0;
-    int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u) ? A1H_NUHD : (x5a1_wt == 1545u) ? A1H_N3K : X5_4K(x5a1_wt) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* + X0 */   /* own V table H (1733 rows / 3.5K 1789 rows) only while the sed hook is not using it */
+    int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u) ? A1H_NUHD : (x5a1_wt == 1545u) ? A1H_N3K : (x5a1_wt == 2031u) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* + X0 */   /* own V table H (1733 rows / 3.5K 1789 rows) only while the sed hook is not using it */
     a1a_hp = (uint32_t)hp; a1a_jok = hp == 0 ? 1u : 0u;
-    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : X5_X0(x5a1_wt) ? o4p_of(x5a1_wt)->st : (x5a1_wt == 1643u || x5a1_wt == 1803u) ? 5u : (x5a1_wt == 1649u) ? 9u : 3u; c.r0 = (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : X5_X0(x5a1_wt) ? x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0) : (x5a1_wt == 1795u || x5a1_wt == 1799u) ? -75 : -69;   /* X0 r0 = base x0_r0 (4K own: 2025 -157, 2031 -243) - OB shift */   /* 2K step 1, r0 349 (DEV 0 <-> RAW 394); 3.5K -75 (DEV 0 <-> RAW 60 = r0 + 45*3) */ c.v1 = 1u; c.g8 = (x5a1_wt == 1636u || x5_o4(x5a1_wt) || x5a1_wt == 1641u) ? 0u : 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* prepro area 3744 x a1h_n: 3.3K 0x06C403A7, 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
+    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : o4q->st; c.r0 = (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0);   /* RAW row of DEV row 0, less the OB shift of the readout */ c.v1 = 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* prepro area 3744 x a1h_n: 3.3K 0x06C403A7, 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
     a1s_reset(); a1h_reset(); a1p_bad = 0;
     a1a_al0 = a1a_alloc();
     if (&crop_a1_live) crop_a1_live = 1;   /* BEFORE arming: crop_rec waits for 0 before an LV restart */
@@ -9767,9 +9300,9 @@ static void a1a_end(uint32_t now, uint32_t kill)   /* from a task: after the hoo
     a1a_st = A1A_WAIT; a1a_tc = 0; a1a_tsr = 0;
 }
 #define a1a_log_on(now) DIAG_LOG(LVFIX_LOG_A1ALON, (now), 0, 0)   /* the line is formatted by the kit (a1a_log_on_k), the product only taps */
-/* The live phase 1636 (start of an LV session, before a1 kicks in) writes only the left half (measured: left part live,
- * right part noise) => the right half of both output buffers (DEVA/DEVB + 0x2000 + 3264 B, 608 rows of 3264 B, pitch 6528)
- * is cleared to 0x00000000 words. CPU write to uncached memory (~4 MB), from rl_task, only in 1636 outside a1. */
+/* The live phase of an O4 set (start of an LV session, before a1 kicks in) writes only the left half (measured: left part live,
+ * right part noise) => the right half of both output buffers is cleared (a1t_clear_r). CPU write to uncached memory, from rl_task,
+ * only outside a1. */
 static void a1t_fill_blk(void)   /* black frame for the LCD in the live phase (0x00000000 words), ~4 MB uncached, from rl_task; nobody else uses the area in 3.3K */
 {
     volatile uint32_t *p = (volatile uint32_t *)(a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK);   /* 2K: own location */
@@ -9778,10 +9311,10 @@ static void a1t_fill_blk(void)   /* black frame for the LCD in the live phase (0
     a1t_nfill++;
     if (hz_ok()) { const uint32_t d = (uint32_t)get_us_clock() - hz_t0; lvfix_hz[HZ_FILL_US] = d; hz_ev(HZE_FILL1, d / 1000u); }
 }
-static void a1t_clear_r(void)   /* right half of the output (live phase writes only the left): 1636/1639 3264 B x 608 rows, pitch 6528; 1799 3584 B x 576, pitch 7168 */
+static void a1t_clear_r(void)   /* right half of the output of both buffers */
 {
     const x5w_t *e = x5w_find(x5_wm); if (!e || e->wp < 2u * e->wd) return;
-    const uint32_t hw = e->wd * 2u, pb = e->wp * 2u, nr = (e->at == 2u) ? (uint32_t)o4p_of(e->w)->h : e->h - 16u;
+    const uint32_t hw = e->wd * 2u, pb = e->wp * 2u, nr = (uint32_t)o4p_of(e->w)->h;
     if (nr * pb + 0x2000u > 0x880000u) return;
     for (uint32_t b = 0; b < 2u; b++) {
         volatile uint32_t *p = (volatile uint32_t *)((b ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u + hw);
@@ -10002,7 +9535,7 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
     const int c33 = (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;   /* 3.3K Centre (not the crop_zm magnifier) (Preview Centre = native x5 centre, without a1 - as 3.5K Centre) */
-    if (a != 1635u && !c35 && !c33 && !R5_SET(a)) return "1x1 REC: use Preview Full or Centre";   /* allowed: set 1635, 3.5K / 3.3K Centre, R5 sets (Full REC) */
+    if (!c35 && !c33 && !R5_SET(a)) return "1x1 REC: use Preview Full or Centre";
     if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)";
     if (R5_SET(a)) {   /* Full REC (K5 1643 / 3.5K 1803): REC with preview is decided by the compression budget, not by the aspect ratio (not only h*100 <= w*45 = 2.39/2.35) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
@@ -10058,7 +9591,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* per-clip samples from zero */
         if (es2_act) es2_clip++;
         r5_fsc = keep; r5_ltdp = 0; memset((void *)r5_ltdc, 0, sizeof(r5_ltdc));   /* clip policy of REC with preview (FS5 + FS6), overview at R5_DLMAX */
-        kb_arm = (keep && X5_4K(x5_act())) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;
+        kb_arm = (keep && x5_act() == 2031u) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;
         memset((void *)kb_c, 0, sizeof(kb_c)); kb_cpk0 = (&mlvl_cpk[0] != 0) ? mlvl_cpk[0] : 0u;
         memset((void *)kc_c, 0, sizeof(kc_c)); memset((void *)kc_ch, 0, sizeof(kc_ch)); memset((void *)kc_hh, 0, sizeof(kc_hh)); kc_cmax = -100000; kc_sp = 0; kc_tid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
         rb_on = (keep && dh_ev) ? 1u : 0u; if (&lossless_seg_on != 0) lossless_seg_on = rb_on;   /* only with the debug kit */
@@ -10130,17 +9663,17 @@ static void a1a_tick(uint32_t now)
     if (fx_pwr_ev) return;   /* nothing after the power switch (rl_task sleeps anyway; fx_pwr_hook already restored the routing) */
     r0_tick(now);   /* R0 */
     DIAG_EV(LVFIX_EV_F10, now);   /* kit */
-    {   static uint32_t clr_on = 0;   /* once per LV session in 1636 (rising edge), only while a1 is not running */
-        const uint32_t on = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING && (x5_wm == 1636u || x5_o4(x5_wm))) ? 1u : 0u;   /* + O4 (the live phase writes only the left half); + 1799 */
+    {   static uint32_t clr_on = 0;   /* once per LV session in an O4 set (rising edge), only while a1 is not running */
+        const uint32_t on = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING && x5_o4(x5_wm)) ? 1u : 0u;
         if (on && !clr_on && a1a_st != A1A_ON && a1a_st != A1A_STOP) a1t_clear_r();
         clr_on = on; }
-    {   const uint32_t full = x5_full(x5_wm), lvrun = (lv && !LV_PAUSED) ? 1u : 0u;
+    {   const uint32_t lvrun = (lv && !LV_PAUSED) ? 1u : 0u;
         /* The DEVA area is ours only while LV runs - outside LV Canon uses it (measured: after the Canon MENU green = overwritten black
          * frame) => at lv 0 / pause drop the black frame and do NOT write; another mode (1x3 FIRE) overwrites it too => refill only
          * while LV runs in 3.3K. */
-        const uint32_t in33 = (&crop_preset_index && (crop_preset_index == 3 || (crop_preset_index == 5 && x5_wm == 1795u && x5_iw == 1795u))) ? 1u : 0u; (void)full;   /* valid in all of 3.3K (native / zoom do not use DEVA); 3.5K only with set Fast 1795 after an LV init with it (x5_iw); measured: DEVA/BLK not live in Fast, no overlap with RAW 0x0D31A000..0x0DE494D0; Centre not measured => excluded */
+        const uint32_t in33 = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* all of 3.3K (native / zoom do not use DEVA); CENTER_Z not measured => excluded */
         if (!in33 || !lvrun) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }
-        else if (x5_o4(x5_wm)) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }   /* O4 output (DEV row 744+) overwrites the black frame at DEVA + 0x4A4000 => no black start in 1639 */
+        else if (x5_o4(x5_wm)) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }   /* O4 output (DEV row 744+) overwrites the black frame at DEVA + 0x4A4000 => no black start in the O4 sets */
         else if (a1t_blk_ok && a1t_blk_kind != (x5_wm == 1641u ? 1u : 0u)) { a1t_ninv++; a1t_blk_ok = 0; }   /* different kind of black => refill */
         else if (!a1t_blk_ok && a1t_blank) { a1t_blk_kind = (x5_wm == 1641u) ? 1u : 0u; a1t_fill_blk(); a1t_blk_ok = 1; }
         {   static uint32_t on5p = 2u;   /* 2 = unknown (1st tick) - at camera start the first tick comes only in the live x5 phase (measured) */
@@ -11620,14 +11153,14 @@ void lvfix_og2pf_reset(void) { for (int k = 0; k < 10; k++) og2pf_c[k] = 0; }
 static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame's window; RAM only + crop_mood_hfr(2) (crop_rec, RAM) */
 {
     lvfix_lvf1[0] = 1u;
-    if (RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || dh_edo
+    if (RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || dh_edo
         || !&crop_mood_hfr || crop_mood_hfr(10) != 1) { eh_f.lvf1 = 0; lvfix_lvf1[1] = 0; return; }   /* 3x3 40p LV only (row id 40) */
     lvfix_lvf1[2]++;
     eh_f.lvf1 = 1u; lvfix_lvf1[1] = 1u; lvfix_lvf1[3]++;
 }
 static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured in FX847); RAM only */
 {
-    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
+    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
     eh_f.h7f = 1u; lvfix_hp1f[11]++;
     eh_f.h7r = 1u;
 }
@@ -11652,7 +11185,7 @@ static int __attribute__((noinline)) h7r_rov(uint32_t a)
 static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut (Canon 720p HFR LV, HP1 arm B); live state RAM only, like lvf1_filt */
 {
     if (RECORDING) { eh_f.h7f = 0; return 0; }
-    if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio) { eh_f.h7f = 0; lvfix_hp1f[14]++; return 0; }
+    if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || dh_engio) { eh_f.h7f = 0; lvfix_hp1f[14]++; return 0; }
     switch (regs[0]) {
     case 0xC0F42000u: case 0xC0F380F0u: case 0xC0F383D4u: case 0xC0F383DCu: lvfix_hp1f[13]++; return 0;   /* the LVF1 set (e2_hook / x5 window registers) */
     case 0xC0F2E02Cu: case 0xC0F38024u: case 0xC0F2E03Cu: case 0xC0F38070u: case 0xC0F42014u: case 0xC0F4204Cu: case 0xC0F38080u: case 0xC0F38094u:
@@ -11663,7 +11196,7 @@ static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = fil
 static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut; live state RAM only - REC / arming / mode change between STOPs => act 0 until the next STOP */
 {
     if (RECORDING) { eh_f.lvf1 = 0; return 0; }
-    if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio) { eh_f.lvf1 = 0; lvfix_lvf1[8]++; return 0; }
+    if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || dh_engio) { eh_f.lvf1 = 0; lvfix_lvf1[8]++; return 0; }
     const uint32_t r = regs[0]; lvfix_lvf1[4]++;
     if (r != 0xC0F42000u && r != 0xC0F380F0u && r != 0xC0F383D4u && r != 0xC0F383DCu) { lvfix_lvf1[5]++; return 1; }   /* pass C0F42000 / e2_hook / x5 window registers (same set as the REC prefilter) */
     lvfix_lvf1[6]++; return 0;
@@ -11700,17 +11233,11 @@ static void __attribute__((noinline)) engio_hook_m(uint32_t *regs, uint32_t *sta
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }
-    if (!eh_f.og2pf && !dh_engio && !x5d_trk && OG13_LV(8u)) {   /* OG13LV 8 (OG9PF in LV): outside the OG2PF window (x1 STOP -> C0F42000=1) only what engio_hook_b uses (with lvfix_on 0 it acts on nothing else) */
+    if (!eh_f.og2pf && !dh_engio && OG13_LV(8u)) {   /* OG13LV 8 (OG9PF in LV): outside the OG2PF window (x1 STOP -> C0F42000=1) only what engio_hook_b uses (with lvfix_on 0 it acts on nothing else) */
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }
     if (RECORDING && eh_f.og2pf && og2pf_filt(regs)) return;   /* OG2PF during REC (ES246); outside REC eh_pre */
-    if (x5d_trk) x5d_poll();   /* x5 tracking poll */
-    uint32_t xa;
-    if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_wm) >= 3270u && xa <= 3273u
-        && crop_preset_index == 3 && (uint32_t)crop_x5_w == xa) {   /* precomputed mode (m0_tick) + cheap live check (preset switch), not x5_act() ~470x/frame */   /* left/right tile window (crop_rec writes the left one); x5_wt */
-        uint32_t x1 = ((xa == 3270u) ? x5_win_tile() : x5_wt) ? 349u : 29u, x2 = x1 + 507u;
-        regs[1] = (regs[0] == 0xC0F383D4u) ? (0x822A8000u | x1) : (0x85428000u | x2); x5_wsub++; }
     if (RECORDING) { if (r5_keep || og2_rec) { r5_eng++; hk_calls[1]++; if (kd1_act) kd1_c[2]++;
             engio_hook_b(regs, stack, pc); if (regs[0] == 0xC0F42000u && regs[1] == 0x80000000u) a3x_note(0xA7u); }   /* A3X: end of our SSLT stop hook */
         return; }   /* during REC return at once (Canon window measured +130 us otherwise); r5: a1 hook also during REC (no m15; x5: lvfix_on 0 => no engio_fast) */
