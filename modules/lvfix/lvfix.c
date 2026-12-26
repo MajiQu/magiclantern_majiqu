@@ -6178,7 +6178,7 @@ static void t4_frame(uint32_t *stack)
 static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* per frame, in the VRAM path task: RAM only, no MMIO, no waiting (never block a Canon task) */
 {
     (void)pc;
-    if (t4_on) t4_frame(stack);
+    if (t4_on == 1u) t4_frame(stack);
     const uint32_t a = regs[0], add = hv8_add, p = a & ~0x40000000u;
     hv8_seen++; hv8_pre = a;
     if (a != hv8_a0 && a != hv8_a1) { hv8_a1 = hv8_a0; hv8_a0 = a; }   /* last 2 distinct inputs (develop A/B), recon */

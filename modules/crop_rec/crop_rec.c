@@ -3961,6 +3961,8 @@ static void cm_norm(void) { if (cm_fr != 4 && cm_fr != 2 && cm_fr != 5) cm_fr = 
  * the preview skips ~30 % of frames during REC. */
 static int cm_fs_preset(void) { return CM_P11.x5w == 1635 && CM_P11.w == 3264 && CM_P11.h == 1836; }
 /* 3 = Full = sharp K5, 5 = Full half = K9 1649. On HDMI K5 only without the zoom copy (T4: RD as short as on the LCD), otherwise K9. */
+/* 2K 16:9: 1 = Full (K5 1643), 0 = 1:1 (1641). On HDMI always 1:1 (canvas 1920x1080 without scaling and without the zoom copy), K5 only when lvfix refuses that canvas. */
+static int cm_2k_k5(void) { return (&lvfix_ext && lvfix_ext) ? !(&lvfix_t4_ok && lvfix_t4_ok(1641, (1920u << 16) | 1080u)) : !cm_2kp; }
 static int cm_fs_sharp(int fr) { return fr == 3 && (!(&lvfix_ext && lvfix_ext) || (&lvfix_t4_ok && lvfix_t4_ok(1643, (3264u << 16) | 1836u))); }
 static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
 /* Crop mood 1x3 and 1x1 force sensor timers for 23.976 (1x3 A 385 / B 2600, 1x1 A 472 / B 2121) and the whole FIRE timing
@@ -4073,8 +4075,7 @@ static void cm_sync(void)
         const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, zm = crop_zm && !pov;   /* override = Full, no magnifier */
         if (pw == 1635 && fr) pw = (fr == 4) ? 0 : (fr == 2) ? 1637 : (fr == 3 || fr == 5) ? 1643 : 1639;   /* 3 = Full REC (K5 1643); 5 = Full half (=> K9 below) */   /* 4 = Centre = native x5 centre (like 3.5K Centre) */
         if (pw == 1795) pw = (p35 == 3 || p35 == 5 || p35 == 2) ? 1803 : p35 ? 1795 : 0; if (pw == 1905 || pw == 1545 || pw == 2025) pw = !p35 ? 0 : (p35 == 5) ? pw + 4 : (p35 == 2) ? pw + 2 : pw; if (pw == 2025) pw = 2031;   /* 4K Preview Full = set "Full 3/4" 2031 (2025 is over budget during REC, measured) */   /* 4K 2025 / 2029 / 2027 */   /* 2 = Half (X0 1907 / 1547); 3.5K has no Half => Full 1803 (2 = Full (old) 1799 only from an old config, cm_norm converts it to 3) */   /* 3.5K Centre = native centre, Fast 1795, Full 1799; Full REC 1803 */
-        if (pw == 1641 && (pov || !cm_2kp || (&lvfix_ext && lvfix_ext))) pw = 1643;   /* 2K Full = K5 (preview during REC); player always K5; on HDMI always K5 (1641 = V 27/32 on lines 1620
-                       * => venetian-blind artefacts from column 1280; 2K Full with HDMI zoom 1620x918) */
+        if (pw == 1641 && (pov || cm_2k_k5())) pw = 1643;   /* player always K5 */
         if (pw == 1643 && crop_k9 && !pov && !cm_fs_sharp(fr) && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* K9 (RD step 9, smoother preview during REC) = "Full half" (5) and Full on HDMI with the zoom copy; Full = K5; player (pov) K5 */
         crop_x5_w_req = CM_11 ? (zm ? 0 : pw) : 0;   /* also the 1x1 override */
         crop_x5_rec_req = (crop_x5_w_req && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649 && crop_x5_w_req != 1637)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* + Half (default row 1637 is not 16:9 shaped => 16:9 also through x5rc) */   /* + K9 */   /* K5 also 16:9 through x5rc (LCD 31/56 => 405) */   /* preview crop = recording (3.3K 16:9 unchanged) */   /* + 1634/1635 (index 30/31, tester) */   /* + 1632 (index 29, tester) */
@@ -4635,6 +4636,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 1; entry->choices = cm_2kch; cm_pick2(entry, info, &cm_2kp);
         MENU_SET_VALUE("%s", cm_2kch[cm_2kp ? 1 : 0]);
         MENU_SET_ENABLED(1);
+        if (!cm_2kp && !cm_2k_k5()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: always the 1:1 preview.");
         MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper) - preview stays on while recording." : "Full: whole frame, every 5th row - preview stays on while recording.");
         return;
     }
@@ -5914,7 +5916,7 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
     int pw = p->x5w;
     if (pw == 1635 && fr) pw = (fr == 4) ? 0 : (fr == 2) ? 1637 : (fr == 3 || fr == 5) ? 1643 : 1639;   /* + Centre; 5 = Full half */
     if (pw == 1795) pw = (p35 == 3 || p35 == 5 || p35 == 2) ? 1803 : p35 ? 1795 : 0; if (pw == 1905 || pw == 1545 || pw == 2025) pw = !p35 ? 0 : (p35 == 5) ? pw + 4 : (p35 == 2) ? pw + 2 : pw; if (pw == 2025) pw = 2031;   /* 4K Preview Full = the "Full 3/4" set 2031 (2025 is over the budget during REC, measured) */
-    if (pw == 1641 && !cm_2kp) pw = 1643;   /* as cm_sync (the query = return to the original mode, not the player) */
+    if (pw == 1641 && cm_2k_k5()) pw = 1643;   /* as cm_sync (the query = return to the original mode, not the player) */
     if (pw == 1643 && crop_k9 && !cm_fs_sharp(fr) && p->w == 3264 && p->h == 1836) pw = 1649;   /* as cm_sync */
     *w = pw;
     *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649 && pw != 1637)) ? ((p->w << 16) | p->h) : 0;   /* identical to cm_sync (otherwise a needless restart after the player) */

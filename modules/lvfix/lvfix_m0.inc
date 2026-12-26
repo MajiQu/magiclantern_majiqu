@@ -404,7 +404,7 @@ static int x5z_want(uint32_t set, uint32_t rec) { return (!t4_has(set, rec) && x
  * rows (<= 1152 px = Canon native x5) and the 1280 px limit of X5HC does not apply. On HDMI nobody shows the TFT buffer, so the LCD output may be
  * wider than 720 px: the limit is its 720x480x2 B (start (480 - h) / 2 rows * 2W, ROM EEKO FUN_01e1827e). V <= 3.4 (Canon max 45/16).
  * Generated and checked by analysis_t4w/gen_t4.py (emulated 24/24, exact ratios only - a fractional LCD width shears the image: 0 asserts, TFT and HDMI buffers in range in every transition placement). */
-typedef struct { x5h_t g; uint16_t rw, rh, fn, fd, wx, wy, ww, wh; } t4_t;   /* canvas; LCD read w x h, LCD fraction, window in the LCD output */
+typedef struct { x5h_t g; uint16_t rw, rh, fn, fd, wx, wy, ww, wh, vn, vd; } t4_t;   /* canvas; LCD read w x h, LCD H fraction, window in the LCD output, LCD V magnification (0 = 1:1; sets with few rows, the LCD itself runs up to x2.11) */
 static const t4_t t4_tab[] = {
     { { 2031, 4096, 1510,   2,   1, 179,  53, 1920,  716,   0, 182 }, 3968, 224,  15,  62,   0,   0,  960, 212 },   /* 4K 2.71 Full: V x3.38, LCD 960x224 */
     { { 2029, 4096, 1510,  93,  64, 139,  41, 1488,  556, 216, 262 }, 3968, 176,   8,  31,   0,   0, 1024, 164 },   /* 4K 2.71 Full half: V x3.39, LCD 1024x176 */
@@ -415,7 +415,7 @@ static const t4_t t4_tab[] = {
     { { 1545, 3072, 1920,  29,  13,  54,  19, 1740, 1080,  90,   0 }, 3136, 384,  25,  98,   4,   0,  780, 380 },   /* 3K 1.60 Full: V x2.84, LCD 800x384 */
     { { 1549, 3072, 1920, 145, 117,  17,   5, 1160,  714, 380, 183 }, 3136, 224,  15,  49,   6,   0,  936, 210 },   /* 3K 1.60 Full half: V x3.40, LCD 960x224 */
     { { 1547, 3072, 1920, 144,  61,  60,  23, 1728, 1080,  96,   0 }, 2032, 432,  47, 127,  10,   9,  732, 414 },   /* 3K 1.60 Half: V x2.61, LCD 752x432 */
-    /* 1x1 Full (sets that otherwise run the X5HZ zoom copy of 5-7 MB per frame); 3.3K 16:9 Full = 1643 (crop_rec cm_fs_sharp); Full half 1649 has too few rows (201) and keeps the copy */
+    /* 1x1 Full (sets that otherwise run the X5HZ zoom copy of 5-7 MB per frame); 3.3K 16:9 Full = 1643 (crop_rec cm_fs_sharp); the copy is left for 2K 3:2 (too narrow a part of the row) and for the player in 2K 16:9 */
     { { 1643, 3264, 1836,  12,   5,  41,  14, 1920, 1066,   0,   7 }, 3264, 368,  25, 102,   0,   0,  800, 364 },   /* 3.3K 16:9 K5: V x2.93, LCD 800x368 */
     { { 1643, 3264, 1366,  12,   5, 115,  39, 1920,  805,   0, 137 }, 3264, 368,  25, 102,   0,  45,  800, 273 },   /* 3.3K 2.39: V x2.95, LCD 800x368 */
     { { 1643, 3264, 1388,  12,   5,  68,  23, 1920,  816,   0, 132 }, 3264, 368,  25, 102,   0,  43,  800, 276 },   /* 3.3K 2.35: V x2.96, LCD 800x368 */
@@ -425,12 +425,14 @@ static const t4_t t4_tab[] = {
     { { 1643, 2880, 1620, 119,  44, 216,  65, 1904, 1080,   8,   0 }, 3264, 368,  25, 102,  50,  20,  704, 325 },   /* 2.8K 16:9: V x3.32, LCD 800x368 */
     { { 1643, 2880, 1206,  30,  11,  73,  22, 1920,  803,   0, 138 }, 3264, 368,  25, 102,  50,  61,  704, 242 },   /* 2.8K 2.39: V x3.32, LCD 800x368 */
     { { 1643, 2880, 1226,  30,  11, 136,  41, 1920,  816,   0, 132 }, 3264, 368,  25, 102,  50,  59,  704, 246 },   /* 2.8K 2.35: V x3.32, LCD 800x368 */
-    { { 1643, 2560, 1440, 145,  52,  17,   5, 1740,  986,  90,  47 }, 3264, 368,  25, 102,  90,  38,  624, 290 },   /* 2.5K 16:9: V x3.40, LCD 800x368 */
-    { { 1643, 2560, 1072, 217,  78,  61,  18, 1736,  732,  92, 174 }, 3264, 368,  25, 102,  90,  75,  624, 216 },   /* 2.5K 2.39: V x3.39, LCD 800x368 */
-    { { 1643, 2560, 1090, 217,  78, 105,  31, 1736,  735,  92, 172 }, 3264, 368,  25, 102,  90,  73,  624, 217 },   /* 2.5K 2.35: V x3.39, LCD 800x368 */
+    { { 1643, 2560, 1440, 136,  41, 216,  71, 1904, 1080,   8,   0 }, 3264, 368,  23, 102,  84,  47,  574, 355, 113,  92 },   /* 2.5K 16:9: V x1.23 x3.04, LCD 736x452 */
+    { { 1643, 2560, 1072,  24,   7, 135,  46, 1920,  810,   0, 135 }, 3264, 368,  15,  68,  82,  97,  560, 276,  59,  46 },   /* 2.5K 2.39: V x1.28 x2.93, LCD 720x472 */
+    { { 1643, 2560, 1090,  24,   7,  91,  31, 1920,  819,   0, 130 }, 3264, 368,  15,  68,  82,  94,  560, 279,  59,  46 },   /* 2.5K 2.35: V x1.28 x2.94, LCD 720x472 */
     { { 1803, 3520, 1472, 106,  47, 197,  74, 1908,  788,   6, 146 }, 3584, 320,  27, 112,  12,  19,  846, 296 },   /* 3.5K 2.39: V x2.66, LCD 864x320 */
     { { 1803, 3520, 1498, 106,  47,   8,   3, 1908,  800,   6, 140 }, 3584, 320,  27, 112,  12,  17,  846, 300 },   /* 3.5K 2.35: V x2.67, LCD 864x320 */
     { { 1803, 3520, 1600, 106,  47, 213,  80, 1908,  852,   6, 114 }, 3584, 320,  27, 112,  12,   0,  846, 320 },   /* 3.5K 2.20: V x2.66, LCD 864x320 */
+    /* no LCD fraction = not from the LCD branch: the develop output of set 1641 goes to the canvas 1:1 (inst2 bypass in both directions, no V filter => no 1280 px limit) */
+    { { 1641, 1920, 1080,   1,   1,   1,   1, 1920, 1080,   0,   0 },    0,   0,   0,   0,   0,   0,    0,   0,   0,   0 },   /* 2K 16:9 */
 };
 static const t4_t *t4_row(uint32_t set, uint32_t rec) { for (int i = 0; i < (int)(sizeof(t4_tab) / sizeof(t4_tab[0])); i++) if (t4_tab[i].g.set == set && t4_tab[i].g.w == (rec >> 16) && t4_tab[i].g.h == (rec & 0xFFFFu)) return &t4_tab[i]; return 0; }
 static int t4_has(uint32_t set, uint32_t rec) { return !hv8_ret && !x5h_trip && t4_row(set, rec) != 0; }
@@ -548,15 +550,17 @@ static void t4_ssd(void)
     const uint32_t no = hv8_ret != 0 ? 1u : x5h_trip ? 2u : (!x5t_w || !x5h_wr || !x5hb_H || x5t_n != 1u || x5t_rw[0] != rw || lvfix_out_lcd() == 1) ? 3u : x5z_act ? 4u : !t ? 5u : 0u;
     lvfix_x5cv_n[X5F_T4R] = no;
     if (no) return;
-    const uint32_t v[sizeof(t4_off)] = { t->rh, 0u, 0u, t->rw, t->rh, 0u, 0u, t->fn, t->fd, 1u, 1u, t->g.hn, t->g.hd, t->g.vn, t->g.vd };
-    for (int k = 0; k < T4_NO; k++) { t4_sv[k] = MEM(rw + t4_off[k]); te2_w(rw + t4_off[k], v[k]); }
+    const uint32_t v[sizeof(t4_off)] = { t->rh, 0u, 0u, t->rw, t->rh, 0u, 0u, t->fn, t->fd, t->vn ? t->vn : 1u, t->vn ? t->vd : 1u, t->g.hn, t->g.hd, t->g.vn, t->g.vd };
+    for (int k = 0; k < T4_NO; k++) { t4_sv[k] = MEM(rw + t4_off[k]); if (t->fn || k >= T4_NO - 4) te2_w(rw + t4_off[k], v[k]); }   /* without an LCD fraction only the canvas ratios */
     t4_seq = x5t_set;
     te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 0u);   /* centred by x5h_ptick after the gate */
-    te2_w(rw + 0x58u, t->wx); te2_w(rw + 0x5Cu, t->wy); te2_w(rw + 0x60u, t->ww); te2_w(rw + 0x64u, t->wh);
-    te2_w(rw + 0xCCu, 1u); te2_w(rw + 0xD0u, 4u);
+    if (t->fn) {
+        te2_w(rw + 0x58u, t->wx); te2_w(rw + 0x5Cu, t->wy); te2_w(rw + 0x60u, t->ww); te2_w(rw + 0x64u, t->wh);
+        te2_w(rw + 0xCCu, 1u); te2_w(rw + 0xD0u, 4u);
+    }
     x5hb_W = t->g.W; x5hb_H = t->g.H; t4_hh = t->wh; t4_cur = t;
     lvfix_x5cv_n[X5F_ACT] = 8u; lvfix_x5cv_n[X5F_GATE] = (((uint32_t)t->g.H - 1u) << 16) | (2u * t->g.W); lvfix_x5cv_n[X5F_T4A]++;
-    t4_on = 1u;   /* last: the frame hook acts from now on */
+    t4_on = t->fn ? 1u : 2u;   /* last: the frame hook acts from now on (1 only) */
 }
 /* X5HC canvas placement (rl_task after x5_te2_tick, 10x/s): te2 (5,0) +0xE0/+0xDC = centre (x5h_tab) ONLY WHEN EEKO runs with the X5HC
  * canvas - gate C0F04010 = (H-1)<<16 | 2W from the last cmd2 (emulated). R3 invariant (as in h2y_tick, measured): an old canvas in flight

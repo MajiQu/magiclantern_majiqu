@@ -1314,7 +1314,7 @@ static const tstep_t t2p_ho[] = {
 /* z lupy x5: rozestup 1,0-2,4 s (REC se rozjizdi ~0,9 s, stisk behem rozjezdu lvfix spolkne = krok jen bez ukonceni klavesou) */
 #define T2_REZ(G) { "MS1 lupa x5 + REC + PLAY, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNPLAY, 3, G, 0) } } }, { "MS1 lupa x5 + REC + MENU, rozestup " #G "0 ms", { { A_MASH, MW(MS_ZRUNMENU, 3, G, 0) } } }
 #define T2_REZ8 T2_REZ(100), T2_REZ(113), T2_REZ(127), T2_REZ(141), T2_REZ(156), T2_REZ(172), T2_REZ(199), T2_REZ(240)
-/* T4 (26.12.2026): cast 52 „HDMI 1x1 REC“ — siroky nahled 1x1 na HDMI z vystupu LCD vetve (lvfix t4_tab, bez kopie; 2K 16:9 / 3:2 s kopii). Kazda sada Full: restart LV pres 1x3,
+/* T4 (26.12.2026): cast 52 „HDMI 1x1 REC“ — siroky nahled 1x1 na HDMI z vystupu LCD vetve (lvfix t4_tab, bez kopie; 2K 16:9 = sada 1641 1:1; s kopii uz jen 2K 3:2). Kazda sada Full: restart LV pres 1x3,
  * LV 8 s (radek X5F1: platno podle tabulky + brana), REC 20 s + kontrola (chyb komprese, neuplne, vynechane nahledy; radek X5F3 zapis). X0 = cast 27. Mereni A/B: git show t4w4 / hw1 / k5h1. */
 #define T2_HW(NM, P) { "1x1 " NM ": T4 1x3 + LV 8 s", { { A_MODE, 1 }, { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, { "1x1 " NM ": T4 REC 20 s", { { A_RECFULL, 20 }, { A_CHECK, 0 } } }
 #define T2_HWP(NM, S) { "1x1 " NM ": T4 prehrani + LV 8 s", { { A_PLAYNEW, S }, { A_LVMEAS, 8 } } }, { "1x1 " NM ": T4 ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } }
@@ -1322,7 +1322,7 @@ static const tstep_t t2p_re[] = {
     { "T4: zacatek (jen s HDMI; 12 b, Preview Full)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 }, { A_MODE, 1 }, { A_PREV, 3 } } }, { "T4: Preview Full i pro 3.5K", { { A_PREV, 0x103 } } },
     T2_HW("3.3K 16:9", 0), T2_HWP("3.3K 16:9", 1643), T2_HW("3.3K 2.39", 1), T2_HW("3.3K 2.35", 2), T2_HW("3.5K 2.39", 3), T2_HWP("3.5K 2.39", 1803),
     T2_HW("3.5K 2.35", 4), T2_HW("3.5K 2.20", 19), T2_HW("3K 16:9", 5), T2_HW("3K 2.39", 6), T2_HW("3K 2.35", 7), T2_HW("2.8K 16:9", 8), T2_HW("2.8K 2.39", 9), T2_HW("2.8K 2.35", 10),
-    T2_HW("2.5K 16:9", 11), T2_HW("2.5K 2.39", 12), T2_HW("2.5K 2.35", 13), T2_HW("2K 16:9", 14), T2_HW("2K 3:2", 18),
+    T2_HW("2.5K 16:9", 11), T2_HW("2.5K 2.39", 12), T2_HW("2.5K 2.35", 13), T2_HW("2K 16:9", 14), T2_HWP("2K 16:9", 1643), T2_HW("2K 3:2", 18),
     { "T4: konec - volby usera zpet", { { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* SL1 (22.12.2026, LR14): „Slot 14b ISO“ — adaptivni rezerva slotu 14 b v mlv_lite (slot_margin14: +15 % jen pri ISO > 3200 / Auto / Dual ISO / HDR,
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
