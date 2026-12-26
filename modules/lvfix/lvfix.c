@@ -5630,6 +5630,17 @@ static const h4s_t h8_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width with 
     { 3u,  93u, 640u,   8u,   0u, 1702u, 2138u, 32u, 32u, 79u, 184u, 1702u,  917u, 108u,  81u, 0x03940D4Cu },   /* 25p 16:9: s 288 (576 B), LCD crop 6 (height <= 920) */
 };
 static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 320u, 0u, 288u };   /* shift only where it adds width (2.39/2.20/25p 2.46 = h4_t) */   /* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
+/* The same crops on the full 1920 px. The stripe above ~1792 px was measured only with V ratios of a large numerator (15/46 ... 23/57); 2/6 and
+ * 2/4 are clean at 1920. Hypothesis: a small numerator (<= 8) is clean as well. Aspect error <= 0.4 %, whole recorded width shown; emulated:
+ * 0 asserts, LCD unchanged, every transition prefix safe. Not measured => used only with lvfix_w13_on (lvtest part "HDMI 1x3 width"). */
+volatile int __attribute__((used, section(".data"))) lvfix_w13_on = 0;
+static const h4s_t w13_t[H3_N] = {
+    [1] = { 3u,  85u, 640u, 8u, 0u, 1920u, 2266u, 32u, 32u, 8u, 17u, 1920u, 1066u, 0u,   7u, 0x04290F00u },   /* 16:9 */
+    [2] = { 3u, 113u, 640u, 6u, 0u, 1920u, 2266u, 32u, 32u, 6u, 17u, 1920u,  799u, 0u, 140u, 0x031E0F00u },   /* 2.39 / 2.35 */
+    [3] = { 3u, 107u, 640u, 6u, 0u, 1920u, 2266u, 32u, 32u, 3u,  8u, 1920u,  849u, 0u, 115u, 0x03500F00u },   /* 2.20 */
+    [4] = { 3u,  97u, 640u, 6u, 0u, 1920u, 2266u, 32u, 32u, 7u, 17u, 1920u,  933u, 0u,  73u, 0x03A40F00u },   /* 2:1 */
+};
+static const uint16_t w13_sh[H3_N] = { 0u, 272u, 48u, 96u, 176u, 0u, 0u, 0u };
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} (ROM1.BIN); I-cache idx 0x400, not shared with any other ROM patch */
 #define HV8_ORIG 0xE92D4FFFu
 #define H8B_US 40000u   /* time budget of the band per rl_task tick (us). Smaller budgets stretch the repaint: 2000 => ~5 s, 6000 => 1.0-3.0 s (30-100 MB/s)
@@ -5683,6 +5694,7 @@ static int hv8_use(uint32_t m)   /* shifted set for mode m (h2_canvas): the hook
 {
     return hv8_ret == 0 && m < H3_N && h8_sh[m];
 }
+static int w13_use(uint32_t m) { return lvfix_w13_on == 1 && hv8_ret == 0 && m < H3_N && w13_sh[m]; }   /* needs the input shift (hook) too */
 static volatile uint32_t h4_on = 0, h4_m = 0xFFu, h4_fb = 0;   /* Fill option captured in h2_tick together with h2_on; set (1,0); fallback without a set */
 static volatile uint32_t h4_req = 0, h4_live = 0;   /* requested Fill option (h2_tick) / number of live switches Same as LCD <-> Fill width (ctl_apply) */
 /* Fill-width write transaction: SAFE WRITE ORDER. te2 = 32-bit words (n and d separately) and cmd2 can arrive between any two writes
@@ -5788,8 +5800,8 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
         uint32_t tv[H4W_N]; h4_cur(rw, tv);   /* target words; inst1/VIN unchanged */
         if (j == 0u && h4_on) {   /* Fill width: row (1,0) from h4_t; fallback = inst1 120/119 x 640/640 (top 0 must not take the 2688 px inst1 output) */
             tv[W_I1HN] = 120u; tv[W_I1HD] = 119u; tv[W_I1VN] = 640u; tv[W_I1VD] = 640u;
-            if (m >= 0) { const int u = hv8_use((uint32_t)m); const h4s_t *f = u ? &h8_t[m] : &h4_t[m];   /* shifted set (hv8 switch + hook) */
-                if (u) sh = h8_sh[m];
+            if (m >= 0) { const int wd = w13_use((uint32_t)m), u = hv8_use((uint32_t)m); const h4s_t *f = wd ? &w13_t[m] : u ? &h8_t[m] : &h4_t[m];   /* shifted set (hv8 switch + hook) */
+                if (wd || u) sh = wd ? w13_sh[m] : h8_sh[m];
                 d0 = f->d0; tw[0] = f->wx; tw[1] = f->wy; tw[2] = f->ww; tw[3] = f->wh; wv = tw; hn = f->hn; hd = f->hd; vn = f->vn; vd = f->vd;
                 W = f->W; H = f->H; x = f->x; y = f->y; gate = f->gate; tv[W_I1HD] = f->i1hd; tv[W_I1VD] = f->i1vd; }
             else { wv = ow; h4_fb++; }
@@ -10586,6 +10598,7 @@ static void hv8_tick(void)   /* rl_task 10x/s, after h2y_tick: input shift = 2s 
     if (hv8_ret == 0 && lv && !LV_PAUSED) {
         const uint32_t g = (uint32_t)shamem_read(0xC0F04010u);   /* EDMAC0 canvas - EEKO writes it every frame from the last cmd2 (emulated) */
         for (uint32_t q = 1; q < H3_N; q++) if (h8_sh[q] && h8_t[q].gate == g && (g != C169H_GATE || (h4_on && h4_m == q && !c169h_own && lv_dispsize == 1))) { add = 2u * h8_sh[q]; m = q; break; }
+        if (!add && h4_on && h4_m < H3_N && lv_dispsize == 1 && !c169h_own && w13_sh[h4_m] && w13_t[h4_m].gate == g) { add = 2u * w13_sh[h4_m]; m = h4_m; }   /* by the running canvas, not by the lever; 1920x1066 is shared with an x5 set */
         if (!add) add = ch;   /* 1920x1080 is shared by UHD (h8_t), C169-H and the x5 sets => UHD also needs its own set prepared */
     }
     if (add == C169H_SHIFT || hv8_add == C169H_SHIFT) {   /* C169-H: atomic with the owner - c169h_off (ctl_task, higher priority) clears the shift before the VIN restore */

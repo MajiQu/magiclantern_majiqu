@@ -674,16 +674,19 @@ void set_movie_cropmarks(int x, int y, int w, int h)
     }
     else
     {
-        x = COERCE(x, os.x0+1, os.x_max-1);
-        w = COERCE(w, 0, os.x_max-2 - x);
+        x = COERCE(x, os.x0, os.x_max-1);
+        w = COERCE(w, 0, os.x_max-1 - x);
     }
-    y = COERCE(y, os.y0+2, os.y_max-2);
+    /* x + w and y + h are the last pixels inside. No margin: everything outside is painted black (or closed to zebras and peaking), which
+     * cut 1-3 px off the image on each side */
+    y = COERCE(y, os.y0, os.y_max-1);
+    h = COERCE(h, 0, os.y_max-1 - y);
     #else /* CONFIG_5D3_123 */
     x = COERCE(x, os.x0+1, os.x_max-1);
     y = COERCE(y, os.y0+2, os.y_max-2);
     w = COERCE(w, 0, os.x_max-2 - x);
-    #endif /* CONFIG_5D3_123 */
     h = COERCE(h, 0, os.y_max-4 - y);
+    #endif /* CONFIG_5D3_123 */
     cropmarks_x = (x << 16) | (x + w);
     cropmarks_y = (y << 16) | (y + h);
 }

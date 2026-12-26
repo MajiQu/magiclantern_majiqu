@@ -421,6 +421,7 @@ static uint32_t rl_len = 0;
 #define RL_BUF_SZ 65536u
 static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl_len + (uint32_t)n > RL_BUF_SZ) n = (int)(RL_BUF_SZ - rl_len); memcpy(rl_buf + rl_len, p, n); rl_len += (uint32_t)n; }
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
+extern volatile int __attribute__((weak)) lvfix_w13_on;           /* RC4H: 1x3 vyrezy na HDMI 1920 px (vychozi 0) */
 extern volatile int __attribute__((weak)) lvfix_hdog_on;          /* HDOG (02.12.): lvfix paka nahledu z RAM (5.8K / 5.7K 1.53) na HDMI 1080 */
 extern volatile uint32_t __attribute__((weak)) lvfix_hdog_n[4];    /* HDOG: povoleno / odmitnuto / sezeni OG2 s ext. vystupem / snimku bezici */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cv_n[7];   /* platno 1x1 na HDMI: indexy X5F_* v lvfix_api.h (0 kopii, 3 akt, 4 brana, 5 prevzeti, 6 DL) */
@@ -1712,10 +1713,10 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HV8 Fill posun vstupu hak %d @%x (ROM %x) posun %d B | pasy strop %d us lockstep"
                   " | HV9 strop sirky platna %d (posun jen 16:9 %d / 2:1 %d / UHD %d / 25p 16:9 %d px; 2.39 %d, 25p 2.46 %d px inst2 H %d/%d, %d/%d)"
-                  " | HB1 boot HDMI kontrola %d reinitu %d mrtvych kontrol %d",
+                  " | HB1 boot HDMI kontrola %d reinitu %d mrtvych kontrol %d | W13 1x3 1920 px paka %d",
                   (int)hv8_ret, (unsigned)HV8_ADDR, (unsigned)MEM(HV8_ADDR), (int)hv8_add, (int)H8B_US,
                   1770, (int)h8_t[1].W, (int)h8_t[4].W, (int)h8_t[5].W, (int)h8_t[7].W, (int)h3_t[2][0].W, (int)h3_t[6][0].W,
-                  (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd, 1, (int)bs_hdmi_n, (int)bs_hdmi_dead);
+                  (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd, 1, (int)bs_hdmi_n, (int)bs_hdmi_dead, &lvfix_w13_on ? lvfix_w13_on : -1);
     if (r > n - 1) r = n - 1;
     r += x5h_cfg(b + r, n - r);   /* X5HC */
     if (r > n - 1) r = n - 1;
