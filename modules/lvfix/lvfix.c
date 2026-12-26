@@ -5654,10 +5654,22 @@ static void t4_frame(uint32_t *stack)
     if (MEM(rw + 0xD0u) == 4u) { te2_w(rw + 0xD0u, 3u); lvfix_x5cv_n[X5F_T4D]++; }
     lvfix_x5cv_n[X5F_T4F]++;
 }
+/* Full-width 1x3 canvas (fw_tab), row (1,0): EEKO takes the histogram from the canvas stage of the CURRENT te2 +0xD0, while the running canvas
+ * still follows the last cmd2. Between the row write and the LV restart the two differ => the histogram would wait for a stage that does not run
+ * (EEKO finishes a frame only after it). The LCD branch runs in every state => histogram type 1, rows within the lowest LCD output (>= 280). */
+static volatile uint32_t fw_hist = 0u;   /* set with the first full-width set, kept for the session (the way back needs it too) */
+static void fw_frame(uint32_t *stack)
+{
+    const uint32_t p = stack[3], c = p - 0x278u;
+    if (p < 0x1000u || p >= 0x60000000u || (p & 3u) || MEM(c + 0x10u) != 1u || MEM(c + 0x14u) != 0u) return;
+    volatile uint32_t *hw = (volatile uint32_t *)p;
+    if (hw[0]) { hw[0] = 1u; hw[2] = 0u; hw[3] = 0u; hw[4] = 720u; hw[5] = 269u; }
+}
 static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* per frame, in the VRAM path task: RAM only, no MMIO, no waiting (never block a Canon task) */
 {
     (void)pc;
     if (t4_on == 1u) t4_frame(stack);
+    if (fw_hist) fw_frame(stack);
     const uint32_t a = regs[0], add = hv8_add, p = a & ~0x40000000u;
     hv8_seen++; hv8_pre = a;
     if (a != hv8_a0 && a != hv8_a1) { hv8_a1 = hv8_a0; hv8_a0 = a; }   /* last 2 distinct inputs (develop A/B), recon */
@@ -5787,7 +5799,7 @@ static void fw_set(uint32_t rw, uint32_t m)   /* row (1,0) in topology 0 with th
 {
     const fw_t *t = &fw_tab[m];
     for (uint32_t i = 0; i < 4u; i++) fw_lcd[i] = MEM(rw + (i < 2u ? 0x38u : 0x40u) + 4u * (i & 1u));
-    fw_act = m;
+    fw_act = m; fw_hist = 1u;   /* before +0xD0 */
     fw_frac(rw + 0x38u, t->lhn, t->lhd); fw_frac(rw + 0x40u, t->lvn, t->lvd);
     te2_w(rw + 0x58u, 0u); te2_w(rw + 0x5Cu, 0u); te2_w(rw + 0x60u, t->ww); te2_w(rw + 0x64u, t->wh);
     te2_w(rw + 0xD0u, 4u);
@@ -5836,7 +5848,7 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
             else { wv = ow; h4_fb++; }
             h4_m = m >= 0 ? (uint32_t)m : 0xFFu;
         }
-        const uint32_t fw = (j == 0u && h4_on && lvfix_fullw_on && m > 0 && fw_tab[m].H) ? (uint32_t)m : 0u;   /* full width from the LCD branch */
+        const uint32_t fw = (j == 0u && h4_on && lvfix_fullw_on && hv8_ret == 0 && m > 0 && fw_tab[m].H) ? (uint32_t)m : 0u;   /* full width from the LCD branch */
         if (fw) {   /* first the small canvas in topology 0, then fw_set; no input shift */
             sh = 0u; d0 = 0u; wv = ow; hn = 2u; hd = 8u; vn = 2u; vd = 16u; tv[W_I1HD] = 119u; tv[W_I1VD] = 640u;
             W = 1920u; H = fw_tab[m].H; x = 0u; y = (1080u - H) / 2u; gate = ((H - 1u) << 16) | (2u * W);
