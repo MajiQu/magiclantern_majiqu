@@ -3511,21 +3511,24 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
     }
     /* X5HC vypis (FX515 [M]: vypis 8 s po sade padl do ZIVE faze pred A1 ON ⇒ neslozeny buffer): Y 1920×1080 aktualniho bufferu (HDMI, nebo HD buffer na LCD s pakou kroku 1)
      * jen v ustalenem a1 — A po >= 120 snimcich a1 (~5 s), B >= 25 s po A (zivost: pohyb mezi A a B), ML/LOGS/X5HH_<sada>_<vyska zaznamu>A|B.RAW (+ BMP X5HB_ 960×540 u A na HDMI), jen s DBG_LOG (release nic);
-     * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 8 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
+     * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 16 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
     static uint32_t dkey = 0, dph = 0, dta = 0;
     const int hd = lvfix_out_lcd() != 1;
-    const uint32_t key = x5t_w ^ (x5t_rec * 7u);
+    /* T4W2: platno T4 (X5F_ACT 8) ma vlastni dvojici vypisu ..TA / TB; s testovaci pakou A (4) nic — misto a cas pro T4 */
+    const int t4 = &lvfix_x5hf_n[0] && lvfix_x5hf_n[6] == 8u;
+    const uint32_t key = x5t_w ^ (x5t_rec * 7u) ^ (t4 ? 0x80000000u : 0u);
+    if (&lvfix_x5hf_on && lvfix_x5hf_on == 4) return;
     if (key != dkey) { dkey = key; dph = 0; dta = 0; }
     /* FX528 (FX527): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
      * blokoval rl_task az 10 s [M FX527: radky 78,8 → 88,5 s] ⇒ OSD prehravace stalo (FX524–527 „obraz stoji“ = lista; obraz PB7/PZ7 [M] zivy) ⇒ v sezeni prehravace NE. */
-    if (DBG(DBG_LOG) && x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !(*lvdbg_lvd->ps).on && !(*lvdbg_lvd->ps).ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
+    if (DBG(DBG_LOG) && x5h_dump < 16u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !(*lvdbg_lvd->ps).on && !(*lvdbg_lvd->ps).ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
         && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && (*lvdbg_lvd->fio_ok)()) {
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
         const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;
         const uint32_t buf = xh ? e0r - x5h_endxy(xh, Xc, Yc) : 0u;   /* baze bufferu = konec EDMAC0 − konec sady (jen v klidu mezi snimky: zarovnani 2 KB) */
         if (!xh || Xc != (x5hc_pos ? xh->x : 150u) || Yc != (x5hc_pos ? xh->y : 0u) || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* umisteni usazene; jinak dalsi tik */
         x5h_dump++;
-        const char *ph = dph ? "B" : "A"; dph++; if (dph == 1u) dta = now | 1u;   /* ML snprintf bez %c */
+        const char *ph = t4 ? (dph ? "TB" : "TA") : dph ? "B" : "A"; dph++; if (dph == 1u) dta = now | 1u;   /* ML snprintf bez %c */
         const uint32_t Wc = xh->W, Hc = xh->H;
         uint8_t *row = malloc(1920u * 8u + 480u * 4u); uint32_t *cs = row ? (uint32_t *)(row + 1920u * 8u) : 0;   /* cs = soucty Y po 4 sloupcich v radcich platna */
         char fn[40]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d_%d%s.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu), ph);   /* + vyska zaznamu: 2K Full i 3.3K 16:9 = sada 1643 */
