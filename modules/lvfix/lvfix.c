@@ -6067,7 +6067,9 @@ static const h4s_t h4_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width: the 
  * 1794, 2.20 at 1770 clean, 2.39 at 1824 "teeth"; topology 0 2.46 at 1920 clean).
  * => ALL topology-3 sets (h3_t / h4_t / h8_t) are <= 1770 wide (emulated 0 asserts, LCD/TFT unchanged): shift only for 16:9 / 2:1 / UHD /
  * 25p 16:9; 2.39 and 25p 2.46 (crop > 1770 at 1:1) use inst2 H downscale 33/34 and 91/95 (native mechanism, Canon HDMI 27/32);
- * 2.20 = h4_t 1770 (measured). */
+ * 2.20 = h4_t 1770 (measured).
+ * Exception UHD 16:9: 2160 rows => 1080 is an integer V ratio, written as 2/4 so that the filter words have the shape of 2.46 (2/6 at 1920,
+ * measured clean); the cap belongs to the non-integer V filter. */
 static const h4s_t h8_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width with input shift; width cap 1770;
                                     * height <= 920: canvas in y 80..1000 between the ML bars (HDMI 12..75 / 1004..1067), so it does not cover ML overlays */
     { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },   /* 24p 2.46: no shift (h8_sh 0) */
@@ -6075,11 +6077,11 @@ static const h4s_t h8_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width with 
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.39/2.35: no shift => h4_t (inst2 H cap) */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.20: h4_t 1770 (measured clean) = same width => no shift */
     { 3u, 106u, 640u,   6u,   0u, 1758u, 2266u, 32u, 32u, 20u,  53u, 1758u,  855u,  80u, 112u, 0x03560DBCu },   /* 2:1: s 176 (352 B), LCD crop 6 */
-    { 3u,  94u, 640u,  18u,  84u, 1634u, 2160u, 32u, 32u, 20u,  47u, 1634u,  919u, 142u,  80u, 0x03960CC4u },   /* UHD: s 304 (608 B), LCD crop 14 (height <= 920) */
+    { 3u,  80u, 640u,   0u,  84u, 1920u, 2160u, 32u, 32u,  2u,   4u, 1920u, 1080u,   0u,   0u, 0x04370F00u },   /* UHD full screen: s 320 (640 B), inst1 120/80, inst2 V exactly 1/2 (see below) */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 25p 2.46: no shift => h4_t (inst2 H cap) */
     { 3u,  93u, 640u,   8u,   0u, 1702u, 2138u, 32u, 32u, 79u, 184u, 1702u,  917u, 108u,  81u, 0x03940D4Cu },   /* 25p 16:9: s 288 (576 B), LCD crop 6 (height <= 920) */
 };
-static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 304u, 0u, 288u };   /* shift only where it adds width (2.39/2.20/25p 2.46 = h4_t) */   /* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
+static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 320u, 0u, 288u };   /* shift only where it adds width (2.39/2.20/25p 2.46 = h4_t) */   /* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} (ROM1.BIN); I-cache idx 0x400, not shared with any other ROM patch */
 #define HV8_ORIG 0xE92D4FFFu
 #define H8B_US 40000u   /* time budget of the band per rl_task tick (us). Smaller budgets stretch the repaint: 2000 => ~5 s, 6000 => 1.0-3.0 s (30-100 MB/s)
@@ -6248,7 +6250,7 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
         tv[W_D0] = d0; tv[W_WX] = wv[0]; tv[W_WY] = wv[1]; tv[W_WW] = wv[2]; tv[W_WH] = wv[3];
         tv[W_I2HN] = hn; tv[W_I2HD] = hd; tv[W_I2VN] = vn; tv[W_I2VD] = vd;
         if (j == 0u) {   /* LCD crop (1,0) = logical x0 - shift (LCD/TFT branch only: x0 + w <= 1904 for both values => any write order is safe, emulated) */
-            const uint32_t want = kx >= sh ? kx - sh : kx;
+            const uint32_t want = kx > sh ? kx - sh : sh ? 2u : kx;   /* UHD: s 320 > x0 318; 0 would mean "no shift" in hv8_x0w */
             if ((uint32_t)MEM(rw + 0x20u) != want) te2_w(rw + 0x20u, want);
             hv8_x0w = sh ? want : 0u; hv8_x0l = kx; 
         }
@@ -11097,8 +11099,8 @@ static void hv8_tick(void)   /* rl_task 10x/s, after h2y_tick: input shift = 2s 
     else c169h_live = 0u;
     if (hv8_ret == 0 && lv && !LV_PAUSED) {
         const uint32_t g = (uint32_t)shamem_read(0xC0F04010u);   /* EDMAC0 canvas - EEKO writes it every frame from the last cmd2 (emulated) */
-        for (uint32_t q = 1; q < H3_N; q++) if (h8_sh[q] && h8_t[q].gate == g) { add = 2u * h8_sh[q]; m = q; break; }
-        if (!add) add = ch;   /* gates h8_t (1x3 Fill) and C169-H (04370F00) do not overlap */
+        for (uint32_t q = 1; q < H3_N; q++) if (h8_sh[q] && h8_t[q].gate == g && (g != C169H_GATE || (h4_on && h4_m == q && !c169h_own && lv_dispsize == 1))) { add = 2u * h8_sh[q]; m = q; break; }
+        if (!add) add = ch;   /* 1920x1080 is shared by UHD (h8_t), C169-H and the x5 sets => UHD also needs its own set prepared */
     }
     if (add == C169H_SHIFT || hv8_add == C169H_SHIFT) {   /* C169-H: atomic with the owner - c169h_off (ctl_task, higher priority) clears the shift before the VIN restore */
         const int o = cli(); if (add == C169H_SHIFT && c169h_own != 1u) add = 0u; if (add != hv8_add) { hv8_add = add; hv8_chg++; } sei(o);

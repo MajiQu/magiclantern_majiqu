@@ -1151,6 +1151,8 @@ static const tstep_t t2p_hdf[] = {
     { "HDF: paka HDOG 1 (vychozi)", { { A_HDOG, 1 } } },
     { "1x3 HDF: Preview Full (z RAM) jako volba usera", { { A_CMO, CMO(5, 1) } } },   /* U9: HDMI ji musi prevest na Full LL */
     T2_HDF13("5.7K 2.46", 0), T2_HDF13("5.4K 2.39", 1), T2_HDF13("5.4K 2.35", 2), T2_HDF13("5.1K 2.20", 3), T2_HDF13("4.7K 2:1", 4), T2_HDF13("4.1K 16:9", 5), T2_HDF13("UHD 16:9", 6),
+    { "1x3 UHD 16:9: HDF Full REC 10 s + LV 8 s", { { A_RECFULL, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },   /* E2E1 (26.12.): plne platno 1920x1080 za REC */
+    { "1x3 UHD 16:9: HDF prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },
     T2_HDF33("3:2 23.976", 0, 0), T2_HDF33("16:9 23.976", 1, 0), T2_HDF33("16:9 25", 1, 2), T2_HDF33("16:9 39", 1, 1),
     T2_HDFP("3.3K 16:9", 0, 3, "Full"),   /* reference [M]: od k5h1 na HDMI ostra K5 1643 pres T4 1920x1066 */
     T2_HDFM("3.3K 2.35", 2, "Full"), T2_HDFM("3K 2.39", 6, "Full"), T2_HDFM("3K 2.35", 7, "Full"), T2_HDFM("2.8K 16:9", 8, "Full"),
