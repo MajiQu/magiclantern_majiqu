@@ -3511,7 +3511,7 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
     }
     /* X5HC vypis (FX515 [M]: vypis 8 s po sade padl do ZIVE faze pred A1 ON ⇒ neslozeny buffer): Y 1920×1080 aktualniho bufferu (HDMI, nebo HD buffer na LCD s pakou kroku 1)
      * jen v ustalenem a1 — A po >= 120 snimcich a1 (~5 s), B >= 25 s po A (zivost: pohyb mezi A a B), ML/LOGS/X5HH_<sada>_<vyska zaznamu>A|B.RAW (+ BMP X5HB_ 960×540 u A na HDMI), jen s DBG_LOG (release nic);
-     * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 16 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
+     * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 24 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
     static uint32_t dkey = 0, dph = 0, dta = 0;
     const int hd = lvfix_out_lcd() != 1;
     /* T4W2: platno T4 (X5F_ACT 8) ma vlastni dvojici vypisu ..TA / TB; s testovaci pakou A (4) nic — misto a cas pro T4 */
@@ -3521,7 +3521,7 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
     if (key != dkey) { dkey = key; dph = 0; dta = 0; }
     /* FX528 (FX527): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
      * blokoval rl_task az 10 s [M FX527: radky 78,8 → 88,5 s] ⇒ OSD prehravace stalo (FX524–527 „obraz stoji“ = lista; obraz PB7/PZ7 [M] zivy) ⇒ v sezeni prehravace NE. */
-    if (DBG(DBG_LOG) && x5h_dump < 16u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !(*lvdbg_lvd->ps).on && !(*lvdbg_lvd->ps).ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
+    if (DBG(DBG_LOG) && x5h_dump < 24u && dph < (t4 ? 1u : 2u) && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !(*lvdbg_lvd->ps).on && !(*lvdbg_lvd->ps).ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
         && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && (*lvdbg_lvd->fio_ok)()) {
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
         const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;
