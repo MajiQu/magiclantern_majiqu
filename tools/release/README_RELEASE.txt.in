@@ -13,7 +13,8 @@ MODES (Movie -> Crop mood)
  - 1x3 anamorphic: 5.7K 2.46, 5.4K 2.39 / 2.35, 5.1K 2.20, 4.7K 2:1, 4.1K 16:9, UHD 16:9, with a full desqueezed
    preview, also while recording. 5.7K 1.53 (15 fps, full sensor height).
    Crop mood > Preview: Full (default) develops the whole recorded frame from RAM, one frame later (5.7K 2.46,
-   5.1K 2.20, 4.7K 2:1 and UHD, on the camera screen); Full LL is the live preview with the lowest latency.
+   5.1K 2.20, 4.7K 2:1 and UHD, on the camera screen); Full LL is the live preview with the lowest latency
+   (measured from the middle of the frame readout to the screen: Full about 0.15 s, Full LL about 0.11 s).
    Where Full cannot run (other ratios, HDMI, uncompressed 12 / 10 bit, RAW video OFF), Full LL runs and the menu says why.
  - 1x1: 3.3K / 3.5K / 3K / 2.8K / 2.5K / 2K, 4K 2.71, UHD 2.50, 3K 1.60, with preview Full / Centre
    (choices depend on the preset); 2K 16:9 also 1:1 (every sensor row, sharper), with the preview kept while recording.
@@ -57,8 +58,8 @@ KNOWN LIMITATIONS
  - Recording length is limited by card write speed; the Full preview while recording, an HDMI monitor and
    More hacks OFF make the cards write slower.
  - More hacks (default lvface + aewb): exposure and white balance are locked while recording.
- - HDMI: 1x3 runs the Full LL preview (Full from RAM is for the camera screen only). 1x3 crop presets are shown
-   at most about 1770 px wide. Connect the HDMI cable while the camera is off.
+ - HDMI: 1x3 runs the Full LL preview (Full from RAM is for the camera screen only), always 1920 px wide.
+   Connect the HDMI cable while the camera is off.
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 bit: smallest files, lowest quality - banding and colour steps in shadows. Use 10 bit or more for quality.
  - 8 / 9 / 10 bit: the colours of the preview can differ slightly from 14 bit; the recorded clip is not affected.

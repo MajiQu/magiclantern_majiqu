@@ -93,7 +93,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK, A_LAT };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
@@ -1164,15 +1164,7 @@ static const tstep_t t2p_hdf[] = {
     T2_HDFP("3.5K 2.35", 4, 0x103, "Full"), T2_HDFM("3.5K 2.20", 19, "Full"),
     { "HDF: konec - paka 1 (vychozi), HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDOG, 1 }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 /* Casti 33 „HDMI 1x1 width“ a 35 „HDMI 1x1 REC“ (X5HF, kopie do 1920 px): nahradilo je platno T4 a cast 52; puvodni kroky: git show rc3n:modules/lvtest/lvtest.c */
-/* LAT3 (26.12.2026, DOCASNE): cast 33 „Preview latency“ — zpozdeni nahledu 1x3 2.46 Full (z RAM) proti Full LL (zivy develop), ABAB, mimo REC.
- * Pohybliva scena, nic se neprepina. Kazdy snimek RAW (LV buffer i mlvl_fs0: Full z RAM je strida) a kazde prepnuti displeje: cas + jas pasu uprostred obrazu;
- * zpozdeni = posun o cele snimky s nejvyssi korelaci zmen jasu. LAT1 (skok ISO, RC4O) a LAT2 (1 radek, 1 buffer, RC4P) neplatily.
- * Puvodni kroky casti 33: git show rc4l:modules/lvtest/lvtest.c */
-#define T2_LAT(NM, ROW, RAM, ARM) T2_FR_SET(NM, ROW, RAM, RAM), { NM ": ustaleni 5 s + zpozdeni 3x 8 s", { { A_WAIT, 5 }, { A_LAT, 3 | ((ARM) << 8) } } }
-static const tstep_t t2p_x5f[] = {
-    { "podminky + 14-bit lossless + 14 b", { { A_R13, 2 }, { A_DFMT, 3 }, { A_BITS, 0 } } },
-    T2_LAT("2.46 Full", 0, 1, 1), T2_LAT("2.46 Full LL", 0, 0, 0), T2_LAT("2.46 Full (2)", 0, 1, 1), T2_LAT("2.46 Full LL (2)", 0, 0, 0),
-    { "LAT souhrn", { { A_LAT, 0 } } }, T2_BACK };
+static const tstep_t t2p_x5f[] = { T2_BACK };   /* PARK (26.12.2026): cast 33 „HDMI 1x3 width“ — sirka 1920 px z LCD vetve = konstanta lvfix; meri ji radek W13 v casti HDMI full; puvodni kroky: git show rc4l:modules/lvtest/lvtest.c */
 static const tstep_t t2p_x5r[] = { T2_BACK };
 /* HUF (05.12.): cast 36 „Smaller files ABAB“ — Huffman tabulka LJ92 (mlv_lite Smaller files, tabulka podle nahranych snimku). Vysledky FX899–FX904
  * nikdy vetsi nez Canon, proti pevnym tabulkam / Crop Mor3 0–26 % mensi. PARY po 8 s A = OFF / B = ON:
@@ -1335,7 +1327,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Stress keys 3x3 (MK1: 3x3 mix + MENU / PLAY / Q / REC / INFO / lupa, 1x3, 3.3K; Err70 regrese QREC1; ~15 min)", t2p_mk, (int)COUNT(t2p_mk) },   /* MK1 sekvence (FX1044 / FX1045 / FX1047 / FX1048) */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "HDMI full (HDF: 5.8K / 5.7K 1.53 nahled z RAM ABAB + REC + PLAY, 1x3 7 pomeru, 3x3, 1x1 sady Full; jen s HDMI)", t2p_hdf, (int)COUNT(t2p_hdf) },   /* HDF */
-    { "Preview latency (LAT4: zpozdeni 1x3 Full proti Full LL + casova osa LCD vetve; LCD, rezim M, POHYBLIVA svetla scena, ~3 min)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* LAT1 docasne */
+    { "HDMI 1x3 sirka (odlozeno)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* W13 */
     { "Crop mood presets (CMSTYLE1)", t2p_ps, (int)COUNT(t2p_ps) },   /* CMCAT2 */
     { "HDMI 1x1 REC A/B - NAHRAZENO casti 52", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB - ODLOZENO (PARK3)", t2p_huf, (int)COUNT(t2p_huf) },
@@ -1392,7 +1384,7 @@ static int t2_rng = 0, t2_rs = 0, t2_re = 0, t2_rlog = 0;   /* RNG1: beh s rozsa
 static int t2_zpre[4], t2_zpn = 0, t2_zpi = 0;   /* ZBR1: ZBS cast s rozsahem — pripravne kroky (indexy) pred t2_rs, jejich pocet, pozice; jinde t2_zpn 0 */
 static int t0_rounds = 1;   /* RND1: schvalne bez CONFIG — po zapnuti vzdy 1, zmena jen pro dany beh (jako t2_part); driv CONFIG_INT vychozi 2 */
 
-enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW, ST_ZBS, ST_R13, ST_ZM, ST_KEYW, ST_MASH, ST_LAT };   /* ZBS: zoom bounce stres (zbs_tick) */   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
+enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW, ST_ZBS, ST_R13, ST_ZM, ST_KEYW, ST_MASH };   /* ZBS: zoom bounce stres (zbs_tick) */   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
 static volatile int st = ST_OFF;
 static int sc = 0;                       /* scenar (SC) */
 static uint32_t st_t = 0, seg_t = 0, idle_since = 0, rec_t = 0, rec_dt = 0, rec_ms = REC_MS, rec_len = 0;   /* rec_len = zmerena delka posledniho REC (ms) */
@@ -3622,132 +3614,6 @@ static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap
  * (kumulativni, jen cteni); tail + lost nad CR_GATE100 / 100 za min v okne >= CR_MINFR snimku => CHYBA (F2_RAMSK). */
 #define CR_GATE100 30u   /* 0,30 za min */
 #define CR_MINFR 600u
-/* LAT3 (docasne): la_tick bezi v preruseni 1x za 2 ms, jen cteni RAM: kontrolni radek obou RAW bufferu (24 cteni) a ukazatel displeje; pas (128 cteni) jen 1x za novy
- * snimek RAW a 1x za prepnuti displeje. Nic neceka; po vypinaci se uz nezbroji. */
-extern volatile uint32_t __attribute__((weak)) mlvl_fs0;   /* mlv_lite fullsize_buffers[0] = 2. RAW buffer nahledu 2.46 z RAM */
-#define LA_EN 224        /* udalosti na okno (8 s = ~192 snimku) */
-#define LA_US 1000
-#define LA_MS 8000u
-typedef struct { uint32_t t, s; } la_e;   /* us od zacatku okna, soucet pasu */
-static la_e la_r[LA_EN], la_d[LA_EN];
-static volatile int la_rn = 0, la_dn = 0, la_on = 0, la_ovr = 0;
-static uint32_t la_t0 = 0, la_buf[2], la_can[2], la_pit = 0, la_ld = 0, la_wt = 0, la_nb[2];
-static int la_ph = 0, la_k = 0, la_cnt = 0, la_arm = 0;
-/* LAT4: casova osa po 1 ms, zaznam jen pri zmene: stav SsDevelop | stav VramStage << 4, buffer, ktery cte LCD vetev (VramStage +0x20, GetRead 0xD), kam pise develop
- * (job 0x46690 +0x1C, AllocateWrite 0xD), a displej. Rekne, zda LCD vetev bere vystup tehoz snimku a kolik ms Full chybi. Jen cteni RAM. */
-#define LA_PN 160
-typedef struct { uint32_t t, st, gr, aw, d; } la_p;
-static la_p la_pp[LA_PN]; static volatile int la_pn = 0;
-static uint32_t la_stg(uint32_t o) { if (o < 0x1000u || o >= 0x40000000u || (o & 3u)) return 15u; const uint32_t s = MEM(o + 8u); return s < 0x1000u || s >= 0x40000000u || (s & 3u) ? 15u : MEM(s + 0x1Cu) & 15u; }
-static void la_pipe(uint32_t t, uint32_t d)
-{
-    const uint32_t v = MEM(0x26430u); la_p e; int n = la_pn;
-    if (n >= LA_PN || v < 0x1000u || v >= 0x40000000u || (v & 3u)) return;
-    e.t = t; e.st = la_stg(MEM(0x26408u + 4u)) | (la_stg(v) << 4); e.gr = MEM(v + 0x20u); e.aw = MEM(0x46690u + 0x1Cu); e.d = d;
-    if (n && la_pp[n - 1].st == e.st && la_pp[n - 1].gr == e.gr && la_pp[n - 1].aw == e.aw && la_pp[n - 1].d == e.d) return;
-    la_pp[n] = e; la_pn = n + 1;
-}
-static uint32_t la_q[2][16]; static int la_qn[2];   /* rameno 0 = Full LL, 1 = Full: zpozdeni oken us */
-#define LA_ROW(j) (1140u + 26u * (j))   /* 8 radku RAW, stred obrazu 2.46 = radek 1230 (60 + 2340 / 2) */
-static uint32_t la_rband(uint32_t b)   /* zelena (2. pixel bloku 14 b), 8 radku x 16 sloupcu pres sirku obrazu (sloupce 154..2073) */
-{
-    uint32_t s = 0;
-    for (uint32_t j = 0; j < 8u; j++) for (uint32_t k = 0; k < 16u; k++) {
-        const volatile uint16_t *p = (const volatile uint16_t *)(b + LA_ROW(j) * la_pit + (214u + 120u * k) / 8u * 14u);
-        const uint32_t w = p[0]; s += ((w & 3u) << 12) | (p[1] >> 4); }
-    return s;
-}
-static uint32_t la_dband(uint32_t b)   /* stejna mista na LCD: 720 px = 1920 sloupcu, 293 radku = 2340 */
-{
-    uint32_t s = 0;
-    for (uint32_t j = 0; j < 8u; j++) for (uint32_t k = 0; k < 16u; k++) s += *(volatile uint8_t *)(b + (229u + 13u * j / 4u) * 1440u + (22u + 45u * k) * 2u + 1u);
-    return s;
-}
-static uint32_t la_canary(uint32_t b) { uint32_t s = 0; for (uint32_t k = 0; k < 12u; k++) s = s * 31u + *(volatile uint16_t *)(b + (LA_ROW(7u) + 2u) * la_pit + (214u + 150u * k) / 8u * 14u); return s; }
-static void la_over(int e, void *p) { (void)e; (void)p; la_ovr++; la_on = 0; }
-static void la_tick(int e, void *p)
-{
-    (void)e; (void)p;
-    const uint32_t t = (uint32_t)get_us_clock() - la_t0;
-    if (!la_on || t >= LA_MS * 1000u || (&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { la_on = 0; return; }
-    for (int j = 0; j < 2; j++) if (la_buf[j]) {   /* zmena kontrolniho radku pod pasem = pas noveho snimku je cely zapsany */
-        const uint32_t c = la_canary(la_buf[j]);
-        if (c != la_can[j]) { la_can[j] = c; la_nb[j]++; if (la_rn < LA_EN) { la_r[la_rn].t = t; la_r[la_rn].s = la_rband(la_buf[j]); la_rn++; } } }
-    const uint32_t d = disp_addr();
-    la_pipe(t, d);
-    if (d != la_ld && d >= 0x40000000u && d < 0x60000000u) { la_ld = d; if (la_dn < LA_EN) { la_d[la_dn].t = t; la_d[la_dn].s = la_dband(d); la_dn++; } }
-    if ((uint32_t)SetHPTimerAfterNow(LA_US, la_tick, la_over, 0) & 1u) la_on = 0;
-}
-static int la_start(void)
-{
-    if (!raw_info.buffer || raw_info.width != 2080 || raw_info.height != 2400 || raw_info.pitch != 3640) return 0;   /* jen cteni 1x3 2.46 ve 14 b */
-    la_pit = 3640u; la_buf[0] = (uint32_t)raw_info.buffer | 0x40000000u; la_buf[1] = &mlvl_fs0 && mlvl_fs0 ? mlvl_fs0 | 0x40000000u : 0u;
-    if (la_buf[1] == la_buf[0]) la_buf[1] = 0;
-    for (int j = 0; j < 2; j++) { la_can[j] = la_buf[j] ? la_canary(la_buf[j]) : 0u; la_nb[j] = 0; }
-    la_rn = la_dn = la_pn = 0; la_ld = disp_addr(); la_t0 = (uint32_t)get_us_clock(); la_on = 1;
-    if ((uint32_t)SetHPTimerAfterNow(LA_US, la_tick, la_over, 0) & 1u) { la_on = 0; return 0; }
-    return 1;
-}
-static uint32_t la_sqrt(uint32_t x) { uint32_t r = 0, b = 1u << 30; while (b > x) b >>= 2; while (b) { if (x >= r + b) { x -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return r; }
-static uint32_t la_med(uint32_t *a, int n, uint32_t *mn, uint32_t *mx)   /* median, a se prerovna */
-{
-    *mn = *mx = 0; if (n < 1) return 0;
-    for (int i = 1; i < n; i++) { const uint32_t v = a[i]; int j = i; for (; j > 0 && a[j - 1] > v; j--) a[j] = a[j - 1]; a[j] = v; }
-    *mn = a[0]; *mx = a[n - 1]; return a[n / 2];
-}
-static int la_lin(int i) { const uint32_t s = la_r[i].s, z = 128u * 2047u; return (int)la_sqrt(s > z ? (s - z) * 16u : 0u); }   /* odmocnina ~ gama displeje */
-static int la_corr(int lag, uint32_t *us)   /* korelace zmen jasu mezi snimky (promile); us = median casu displej - RAW */
-{
-    static uint32_t dt[LA_EN]; static int x[LA_EN], z[LA_EN];
-    int n = 0, d0 = 0, mx = 1, mz = 1;
-    for (int i = 1; i < la_rn; i++) {
-        while (d0 < la_dn && la_d[d0].t < la_r[i].t) d0++;
-        const int d = d0 + lag;
-        if (d >= la_dn) break;
-        if (d < 1) continue;
-        x[n] = la_lin(i) - la_lin(i - 1); z[n] = (int)la_d[d].s - (int)la_d[d - 1].s; dt[n] = la_d[d].t - la_r[i].t;
-        if (x[n] > mx) mx = x[n];
-        if (-x[n] > mx) mx = -x[n];
-        if (z[n] > mz) mz = z[n];
-        if (-z[n] > mz) mz = -z[n];
-        n++;
-    }
-    if (n < 60) return -1000;
-    int xy = 0; uint32_t xx = 0, zz = 0, a, b;
-    for (int i = 0; i < n; i++) { const int p = x[i] * 1024 / mx, q = z[i] * 1024 / mz; xy += p * q; xx += (uint32_t)(p * p); zz += (uint32_t)(q * q); }
-    const int m = (int)(la_sqrt(xx) * (la_sqrt(zz) / 16u) / 1000u);   /* / 16: soucin do 32 b */
-    *us = la_med(dt, n, &a, &b);
-    return m > 0 ? xy / 16 / m : 0;
-}
-static void la_eval(void)
-{
-    int c[8], p = 0, s2 = -1000; uint32_t us[8] = { 0 };
-    for (int l = 0; l < 8; l++) { c[l] = la_corr(l, &us[l]); if (c[l] > c[p]) p = l; }
-    for (int l = 0; l < 8; l++) if (l != p && c[l] > s2) s2 = c[l];
-    const int ok = c[p] >= 150 && c[p] * 10 >= s2 * 17;   /* RC4Q: 12/12 oken spravny posun, u Full LL vrchol jen 159-395 promile, ale vzdy >= 1,8x druhy */
-    t0_log("   LAT %d: zpozdeni %d us (posun %d) | korelace %d %d %d %d %d %d %d %d | snimku RAW %d (LV %d, druhy %d), displej %d => %s\n", la_k + 1, (int)us[p], p,
-           c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], la_rn, (int)la_nb[0], (int)la_nb[1], la_dn, ok ? "OK" : "NEPLATNE");   /* 16 konverzi = 16 argumentu */
-    if (ok && la_qn[la_arm] < 16) la_q[la_arm][la_qn[la_arm]++] = us[p];
-    for (int w = 0; w < 2; w++) {   /* vsechny snimky okna pro prepocet na PC: cas po 0,1 ms / soucet */
-        const la_e *e = w ? la_d : la_r; const int n = w ? la_dn : la_rn;
-        for (int i = 0; i + 7 < n; i += 8) t0_log("   LAT%s %d/%d %d/%d %d/%d %d/%d %d/%d %d/%d %d/%d %d/%d\n", w ? "D" : "R", (int)(e[i].t / 100u), (int)e[i].s, (int)(e[i + 1].t / 100u), (int)e[i + 1].s, (int)(e[i + 2].t / 100u), (int)e[i + 2].s,
-            (int)(e[i + 3].t / 100u), (int)e[i + 3].s, (int)(e[i + 4].t / 100u), (int)e[i + 4].s, (int)(e[i + 5].t / 100u), (int)e[i + 5].s, (int)(e[i + 6].t / 100u), (int)e[i + 6].s, (int)(e[i + 7].t / 100u), (int)e[i + 7].s); }   /* 17 = 17 */
-}
-static void la_pout(void)   /* 1. okno ramene: osa ~1 s, 4 zaznamy na radek: cas po 0,1 ms / stavy hex (VRAM, SsDev) / cte LCD / pise develop / displej */
-{
-    for (int i = 0; i + 3 < la_pn; i += 4) { const la_p *e = &la_pp[i];
-        t0_log("   LATP %d/%02x/%x/%x/%x %d/%02x/%x/%x/%x %d/%02x/%x/%x/%x %d/%02x/%x/%x/%x\n", (int)(e[0].t / 100u), (unsigned)e[0].st, (unsigned)e[0].gr, (unsigned)e[0].aw, (unsigned)e[0].d,
-            (int)(e[1].t / 100u), (unsigned)e[1].st, (unsigned)e[1].gr, (unsigned)e[1].aw, (unsigned)e[1].d, (int)(e[2].t / 100u), (unsigned)e[2].st, (unsigned)e[2].gr, (unsigned)e[2].aw, (unsigned)e[2].d,
-            (int)(e[3].t / 100u), (unsigned)e[3].st, (unsigned)e[3].gr, (unsigned)e[3].aw, (unsigned)e[3].d); }   /* 20 = 20 */
-}
-static int la_sum(void)   /* 1 = dost dat v obou ramenech */
-{
-    uint32_t m[2], a, b;
-    for (int f = 0; f < 2; f++) { m[f] = la_med(la_q[f], la_qn[f], &a, &b); t0_log("   LATS 2.46 %s: oken %d, RAW -> displej median %d us (%d..%d)\n", f ? "Full" : "Full LL", la_qn[f], (int)m[f], (int)a, (int)b); }
-    if (la_qn[0] < 3 || la_qn[1] < 3) { t0_log("   VERDIKT LAT: MALO DAT\n"); return 0; }
-    t0_log("   VERDIKT LAT: Full je o %d us pozdeji nez Full LL\n", (int)m[1] - (int)m[0]);
-    return 1;
-}
 static uint32_t cr_s0[3], cr_h0[32], cr_ag[5][5];   /* cr_ag: snimky, tail, lost, okna, okna nad branou */
 static const char *const cr_mn[5] = { "?", "2.20", "2:1", "UHD", "2.46" };
 static uint32_t cr_rate100(uint32_t ev, uint32_t fr) { return fr ? (ev * 143856u + fr / 2u) / fr : 0u; }   /* udalosti za min x 100 pri 23.976 (ev < 29 000) */
@@ -3787,7 +3653,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (T->sd_fix) T->sd_fix();
     if (CT) CT->restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
-    la_on = 0; mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
+    mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     rp_restore();   /* RP1 */
@@ -3888,7 +3754,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (CT) CT->restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
-    la_on = 0; mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
+    mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
     rp_restore();   /* RP1 */
@@ -4468,9 +4334,6 @@ static void act_run(uint32_t now)
                ok && rb == (int)a->c ? "" : " ⇒ NEPRESLO (krok CHYBA)", df_have ? df_user : -1);
         if (!ok || rb != (int)a->c) step_bad |= F_MODE;
         act_next(now); return; }
-    if (a->a == A_LAT) {   /* LAT3 (docasne): c = pocet oken | rameno << 8, 0 = souhrn */
-        if (!a->c) { if (!la_sum()) step_bad |= F_MODE; memset(la_qn, 0, sizeof(la_qn)); act_next(now); return; }
-        la_cnt = (int)(a->c & 0xFF); la_arm = (int)((a->c >> 8) & 1); la_k = 0; la_ph = 0; la_ovr = 0; go(ST_LAT, now); return; }
     if (a->a == A_RSK) {   /* RSK: ztraty zachytu nahledu z RAM po oknech */
         const uint32_t c = (uint32_t)a->c;
         if (!&lvfix_a3_stat || !&lvfix_a3_hist || !&lvfix_a3_ring) { t0_log("   RSK: lvfix bez A3 exportu => CHYBA\n"); step_bad |= F_MODE; act_next(now); return; }
@@ -4768,7 +4631,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_RECFULL ? "REC next (until buffer full)" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
-                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_R59 ? "timing probe" : a->a == A_TKW ? "TK2 window" : a->a == A_HDOG ? "RAM preview arm" : a->a == A_PL7 ? "720p player" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_HP1S ? "HP1 check" : a->a == A_LVRS ? "LV restart" : a->a == A_HD7 ? "HDMI 720p" : a->a == A_X5F ? "HDMI width arm" : a->a == A_PSM ? "Crop mood menu" : a->a == A_R13 ? "Full RAM check" : a->a == A_DFMT ? "data format" : a->a == A_ZM ? "zoom 10x and back" : a->a == A_MASH ? "button mash" : a->a == A_KEY ? "key press" : a->a == A_WAIT ? "watching transition" : a->a == A_LAT ? "latency - keep scene moving" : "playback";
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_R59 ? "timing probe" : a->a == A_TKW ? "TK2 window" : a->a == A_HDOG ? "RAM preview arm" : a->a == A_PL7 ? "720p player" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_HP1S ? "HP1 check" : a->a == A_LVRS ? "LV restart" : a->a == A_HD7 ? "HDMI 720p" : a->a == A_X5F ? "HDMI width arm" : a->a == A_PSM ? "Crop mood menu" : a->a == A_R13 ? "Full RAM check" : a->a == A_DFMT ? "data format" : a->a == A_ZM ? "zoom 10x and back" : a->a == A_MASH ? "button mash" : a->a == A_KEY ? "key press" : a->a == A_WAIT ? "watching transition" : "playback";
         snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
     }
     if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
@@ -5768,17 +5631,6 @@ static void t0_tick(uint32_t now)
         else if (lv && lv_dispsize != 1 && !zn) { set_lv_zoom(1); f = "lupa x1"; fc = 6; }
         if (f) { ms_ev(0xE0u | fc, s.on || s.req); ms_fix++; ms_t = now; t0_log("   MS1 oprava %d: %s (%s)\n", (int)ms_fix, f, why); }
         return; }
-    case ST_LAT: {   /* LAT3 (docasne): 0 start vzorku, 1 konec vzorku => vyhodnoceni */
-        if (!la_ph) {
-            if (!lv || LV_PAUSED || lv_dispsize != 1 || !la_start()) { step_bad |= F_MODE; t0_log("   LAT: LV / RAW neni pripraveny (lv %d ds %d) => CHYBA\n", lv ? 1 : 0, lv_dispsize); act_next(now); return; }
-            la_ph = 1; la_wt = now; return; }
-        if (la_on && now - la_wt < LA_MS + 1000u) return;
-        la_on = 0; la_ph = 0;
-        if (la_ovr) t0_log("   LAT %d: casovac pozde %d => NEPLATNE\n", la_k + 1, la_ovr); else { la_eval(); if (!la_k) la_pout(); }
-        la_ovr = 0;
-        if (++la_k < la_cnt) return;
-        t0_log("   LAT rameno %d: platnych celkem %d\n", la_arm, la_qn[la_arm]);
-        act_next(now); return; }
     case ST_KEYW: {   /* PR1 / PR2: A_KEY = pockat na volnou klavesnici (zamek overlaye, max 8 s), stisk, cekat; dalsi stisk, dokud lupa neni zpet na vychozim
                        * zoomu (>= 2 stisky) / Canon MENU neni zpet v LV (>= 2 stisky), max kw_n; A_WAIT = jen cekat */
         if (kw_key && !kw_ph) {
@@ -6444,7 +6296,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "Preview latency", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour (off)", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour (off)", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

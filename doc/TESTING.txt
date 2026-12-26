@@ -72,7 +72,8 @@ what was not checked. The results of the release you have are at the end.
  - One kind of scene; very bright, very dark or very detailed scenes change frame sizes and with them
    the recording length.
  - Temperature extremes, battery grip, external audio; firmware 1.1.3 (not supported by this build).
- - Recording longer than the test clips (the longest test clip is 120 s).
+ - Recording longer than the test clips (the longest automatic test clip is 120 s; by hand one 24-minute clip
+   in 5.8K 3:2 at 5 fps with both cards).
  Anything not listed in sections 2 and 3 was not checked automatically.
 
 5. RESULTS OF THIS RELEASE
