@@ -1328,7 +1328,7 @@ static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* gate C0F04010 of the z
  * larger), bit 2 = no X5HF at all (arm A of the REC A/B parts). Applies like the X5HZ choice: at the next te2 write that is not held
  * (set / recording change = LV restart; never during REC or in a running a1 of the same set). Counters (export, lvtest part 33 / kit), indices X5F_*
  * in lvfix_api.h; RAM only. */
-volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* 0 = verified rows only (default); TEST: bit 0 all 1x1 Full rows, bit 1 X0 rows, bit 2 none, bit 3 T4 canvas (t4_tab) */
+volatile int __attribute__((used, section(".data"))) lvfix_x5hf_on = 0;   /* 0 = T4 canvas (t4_tab), sets without a T4 row use the verified zoom rows (default); TEST: bit 0 all 1x1 Full zoom rows, bit 1 X0 zoom rows, bit 2 none, bit 3 T4 with any other bit */
 volatile uint32_t lvfix_x5hf_n[X5F_N] = { 0u };
 static volatile uint32_t x5z_f = 0;   /* the active copy geometry (taken over by x5z_tick) comes from an X5HF row */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
@@ -11315,7 +11315,7 @@ static void h2b_tick(void)   /* black bands outside the canvas rectangle (see h2
 static void hf1_tick(void)
 {
     if (fx_pwr_ev) return;
-    if (hv3_hdmi_active() >= 0 || (c169h_live && lv_dispsize == 1 && hdmi_code >= 5)) {   /* C169-H: image across the full HDMI width */
+    if (hv3_hdmi_active() >= 0 || (c169h_live && lv_dispsize == 1 && hdmi_code >= 5) || (x5hb_H && x5hb_W > 1620u && lv_dispsize == 5 && hdmi_code >= 5)) {   /* C169-H, x5 canvas (T4): image wider than the ML os of 1620 px */
         hf1_off_tk = 0;
         if (hv3_live_row() < 0) hf2_tr++;   /* set transition (te2 x/y not at target yet): keep HF1 on, only count */
         if (!hf1_state) { hf1_state = 1; hf1_on_n++; kib_hdmi_full_set(1); }

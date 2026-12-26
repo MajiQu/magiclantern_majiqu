@@ -280,7 +280,7 @@ enum { HD7_SEEN = 0, HD7_ON, HD7_KEYMISS, HD7_OFF, HD7_GEO, HD7_XW, HD7_YW, HD7_
        HD7_HBJ, HD7_HBF, HD7_HBP,   /* 24..26: develop jobs seen by the histogram window hook with row (2,0) armed, windows corrected there, Canon's window before (w << 16 | h) */
        HD7_N };
 
-/* X5HF: 1x1 Full / X0 Full canvas on HDMI up to 1920 px - verified rows by default, test switch lvfix_x5hf_on (bit 0 all 1x1 Full, bit 1 X0, bit 2 none, bit 3 T4) + export lvfix_x5hf_n[X5F_N]
+/* X5HF: 1x1 Full / X0 Full canvas on HDMI up to 1920 px - T4 canvas by default, test switch lvfix_x5hf_on (bit 0 all 1x1 Full zoom rows, bit 1 X0, bit 2 none, bit 3 T4) + export lvfix_x5hf_n[X5F_N]
  * (lvfix.c at x5z_gate, lvtest part 33). Cumulative unless noted. */
 enum { X5F_ARM = 0,   /* te2 writes with an X5HF canvas */
        X5F_REF,       /* te2 writes on HDMI with X5HF allowed for a set with an X5HF row that did not arm it (Z-test, player, channel lock, mismatch => X5HZ / X5HC) */

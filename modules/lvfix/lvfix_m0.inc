@@ -494,7 +494,8 @@ static const t4_t t4_tab[] = {
     { { 1803, 3520, 1600, 106,  47, 213,  80, 1908,  852,   6, 114 }, 3584, 320,  27, 112,  12,   0,  846, 320 },   /* 3.5K 2.20: V x2.66, LCD 864x320 */
 };
 static const t4_t *t4_row(uint32_t set, uint32_t rec) { for (int i = 0; i < (int)(sizeof(t4_tab) / sizeof(t4_tab[0])); i++) if (t4_tab[i].g.set == set && t4_tab[i].g.w == (rec >> 16) && t4_tab[i].g.h == (rec & 0xFFFFu)) return &t4_tab[i]; return 0; }
-static int t4_has(uint32_t set, uint32_t rec) { return (lvfix_x5hf_on & 8) && !hv8_ret && !x5h_trip && t4_row(set, rec) != 0; }
+static int t4_allow(void) { return (lvfix_x5hf_on & 8) || !(lvfix_x5hf_on & 7); }   /* default; the old canvases (X5HC / X5HZ / X5HF) only with test bits 0-2 alone */
+static int t4_has(uint32_t set, uint32_t rec) { return t4_allow() && !hv8_ret && !x5h_trip && t4_row(set, rec) != 0; }
 static const t4_t *t4_cur = 0;   /* row set up at the last LV init */
 static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { if (t4_on && t4_cur && t4_cur->g.set == set && t4_cur->g.w == (rec >> 16) && t4_cur->g.h == (rec & 0xFFFFu)) return &t4_cur->g; return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want(set, rec)); }   /* canvas geometry of the ACTIVE te2 write */
 static int x5h_hdmi_ver(void)   /* HDMI 1080 verified: HPD HDMI 1, AV 0, Evf path 3, last confirmed te2 row = x1 (1,0) or x5 (5,0) (not INFO / mirroring) */
@@ -606,7 +607,7 @@ static void t4_ssd(void)
         }
         t4_cur = 0;
     }
-    if (!(lvfix_x5hf_on & 8)) return;
+    if (!t4_allow()) return;
     const t4_t *t = t4_row(x5t_w, rec);
     const uint32_t no = hv8_ret != 0 ? 1u : x5h_trip ? 2u : (!x5t_w || !x5h_wr || !x5hb_H || x5t_n != 1u || x5t_rw[0] != rw || lvfix_out_lcd() == 1) ? 3u : x5z_act ? 4u : !t ? 5u : 0u;
     lvfix_x5hf_n[X5F_T4R] = no;
@@ -757,8 +758,8 @@ static void x5h_tick(uint32_t now)
 static void m0_tick(uint32_t now)   /* rl_task 10x/s */
 {
     x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* x5t0_on: 3.3K selected; + 3.5K (passive record) */
+    if (x5t0_on && t4_allow()) hv8_ensure();   /* T4 needs the frame hook (installed once, HDMI only) BEFORE te2 picks the canvas, otherwise the first LV after power-on runs the zoom copy */
     x5_te2_tick();   /* before the M0 gates: runs even without debug recording */
-    if ((lvfix_x5hf_on & 8) && x5h_wr && lv && !LV_PAUSED) hv8_ensure();   /* T4 needs the frame hook (installed once, HDMI only) */
     x5h_ptick();     /* X5HC: HDMI canvas placement after the gate */
     x5z_ztest();     /* X5HZ: one-shot EDMAC Z-test (before arming the tripling) */
     x5z_tick();      /* X5HZ: copy geometry at the restart boundary */
