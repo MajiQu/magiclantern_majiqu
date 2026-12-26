@@ -72,17 +72,17 @@ PINNED = {
         }""",
     "cm_ogc": "static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }",
     "cm_ari": "static int cm_ari(void) { return (unsigned)cm_ar < (unsigned)CM_AR_N ? (int)cm_ar : 0; }",
-    "cm_norm": "static void cm_norm(void) { if (cm_fr != 4 && cm_fr != 2 && cm_fr != 5) cm_fr = 3;"
-               " if (cm_35p != 0 && cm_35p != 5 && cm_35p != 2) cm_35p = 3; }",
+    "cm_norm": "static void cm_norm(void) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; }",
     "cm_fr_row": "static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }",
     "cm_fr_cfg": "static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }",
     "cm_33h": "static int cm_33h(void) { const cm_fr_t * r = cm_fr_req(); return (cm_p33 == 1 && !r->cp7 && r->h > 1080) ? 1080 : r->h; }",
-    "cm_czf": "static inline int cm_czf(int x5w) { return x5w == 1795 || x5w == 1905 || x5w == 1545 || x5w == 2025; }",
+    "cm_czf": "static inline int cm_czf(int x5w) { return x5w == 1803 || cz_x0set(x5w); }",
+    "cz_x0set": "static inline int cz_x0set(int w) { return w == 1905 || w == 1545 || w == 2031; }",
 }
-CM_FR_VALID = (2, 3, 4, 5)    # cm_norm: other cm_fr values => 3
-CM_35P_VALID = (0, 2, 3, 5)   # cm_norm: other cm_35p values => 3
-CZF_X5W = (1795, 1905, 1545, 2025)   # cm_czf: CENTER_Z rows => Preview key cm_35p
-FR_X5W = 1635                 # 3.3K / 3K / 2.8K / 2.5K rows => Preview key cm_fr (cm_prv select)
+CM_FR_VALID = (3, 4)    # cm_norm: other cm_fr values => 3
+CM_35P_VALID = (0, 3)   # cm_norm: other cm_35p values => 3
+CZF_X5W = (1803, 1905, 1545, 2031)   # cm_czf: CENTER_Z rows => Preview key cm_35p
+FR_X5W = 1643                 # 3.3K / 3K / 2.8K / 2.5K rows => Preview key cm_fr (cm_prv select)
 
 
 def die(msg):
