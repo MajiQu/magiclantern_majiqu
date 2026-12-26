@@ -1011,20 +1011,7 @@ static const tstep_t t2p_px5[] = { T2_BACK };   /* PARK12 (22.12.2026): tabulka 
     { "1x1 " NM ": HDMI X0 " PN " 12 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_XHP(NM, S) { "1x1 " NM ": HDMI prehrani noveho klipu (P5 -> " #S ") + LV 8 s", { { A_PLAYNEW, S }, { A_LVMEAS, 8 } } }
 #define T2_XHG(NM, P, PV, PN) { "1x1 " NM ": HDMI regrese " PN " 1x3 + Preview + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, PV }, { A_MODE, W11(P) }, { A_LVMEAS, 10 } } }
-static const tstep_t t2p_x0h[] = {
-    { "HDMI X0: zacatek (12 b; jen s HDMI)", { { A_BLK, BLK_HDMI | 1 }, { A_BITS, 4 } } },
-    T2_XH("3K 1.60", 17, 0x102, "Half"), T2_XH("UHD 2.50", 16, 0x102, "Half"), T2_XH("4K 2.71", 15, 0x102, "Half"),   /* trida I: 1547 / 1907 / 2027 (H 20/31 = Half 1637 [M]) */
-    T2_XH("3K 1.60", 17, 0x103, "Full"), T2_XHP("3K 1.60", 1545),   /* trida I: 1545 (vstup 3072, H 20/48) */
-    T2_XH("3K 1.60", 17, 0x105, "Full half"),   /* trida II: 1549 (H 20/64) */
-    T2_XH("UHD 2.50", 16, 0x103, "Full"), T2_XHP("UHD 2.50", 1905),   /* trida III: 1905 (vstup 3840, H 20/60) */
-    T2_XH("4K 2.71", 15, 0x103, "Full"),   /* trida III: 2031 (vstup 3968, H 20/62) */
-    { "1x1 4K 2.71: HDMI X0 Full 12 b REC 30 s + kontrola + LV po REC 8 s", { { A_RECFULL, 30 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
-    { "1x1 4K 2.71: HDMI X0 Full 12 b REC 30 s + kontrola + LV po REC 8 s", { { A_RECFULL, 30 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } },
-    T2_XHP("4K 2.71", 2031),
-    T2_XH("UHD 2.50", 16, 0x105, "Full half"), T2_XH("4K 2.71", 15, 0x105, "Full half"),   /* trida III: 1909 / 2029 (H 20/64) */
-    { "1x1 UHD 2.50: HDMI X0 Centre 1x3 + Preview + rezim + LV 10 s", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) }, { A_LVMEAS, 10 } } },
-    T2_XHG("3.3K 2.39", 1, 3, "Full"), T2_XHG("3.3K 16:9", 0, 2, "Half"), T2_XHG("3.5K 2.39", 3, 0x103, "Full"),   /* regrese: X5HZ / X5HC jako FX555 / FX706 [M] */
-    { "HDMI X0: konec bloku", { { A_BLK, BLK_HDMI } } }, T2_BACK };
+static const tstep_t t2p_x0h[] = { T2_BACK };   /* PARK19 (26.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli T4W3; K-H1x hotovo 24.11., sady X0 na HDMI meri cast 52); puvodni kroky: git show t4w3:modules/lvtest/lvtest.c */
 /* ZBS (24.11.2026; 24.11.: x5 hybrid VYRESIT do v1.0): zoom bounce stres — popis u zbs_tick. Cast 28 „ZBS0“ = beh 0 (jen rameno A, pasivni overeni sondy ZB2:
  * 100× 3x3 39 + 50× 1x3 24p + 20× prepnuti Crop mood, ~12 min), cast 29 „ZBS ABAB“ (S1 3x3 16:9 39 24 bloku po 50 lvg bounce A/B, S2 1x3 5.7K 24p 12 × 50,
  * S3 prepnuti Crop mood 3x3 39 ↔ 1x3 8 bloku po 26 A/B; ~3 h 25 min [M fx741: blok A 366–461 s vc. obnov ZB4 ~7 s/hybrid, blok B 179 s, krok S3 6–7 s]).
@@ -1355,7 +1342,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "3x3 720p HFR", t2p_v720, (int)COUNT(t2p_v720) },   /* MX2; HFRC 02.12. (cista oprava HP1 B) */
     { "40p stres 8 b (K4) - ODLOZENO (PARK1)", t2p_k40, (int)COUNT(t2p_k40) },   /* UK40: 40p stres (K4) */
     { "40p stres HE1 (E40) - ODLOZENO (PARK1)", t2p_e40, (int)COUNT(t2p_e40) },   /* HE1 (FX711; FX709 40p stres E40) */
-    { "X0 na HDMI (K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) },   /* K-H1x */
+    { "X0 na HDMI - ODLOZENO (PARK19; K-H1x: I Half x3 + 3K Full, II 3K Full half, III UHD / 4K Full + Full half; REC 12 b, PLAY, regrese)", t2p_x0h, (int)COUNT(t2p_x0h) },   /* K-H1x */
     { "ZBS0 zoom bounce sonda (rameno A: 100x 3x3 39 + 50x 1x3 24p + 20x Crop mood, ~12 min)", t2p_zb0, (int)COUNT(t2p_zb0) },   /* ZBS beh 0 */
     { "Stress ISO (ST1: ISO 100 - H2, 3.3K 16:9 / 1x3 RAM / 5.8K / 3x3 14 b, REC 120 s pres 4 GiB, REC + kontrola + prehrani; ~25 min)", t2p_st, (int)COUNT(t2p_st) },   /* ST1 (misto ZBS ABAB, archiv_kodu) */
     { "Stress keys 3x3 (MK1: 3x3 mix + MENU / PLAY / Q / REC / INFO / lupa, 1x3, 3.3K; Err70 regrese QREC1; ~15 min)", t2p_mk, (int)COUNT(t2p_mk) },   /* MK1 sekvence (FX1044 / FX1045 / FX1047 / FX1048) */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
