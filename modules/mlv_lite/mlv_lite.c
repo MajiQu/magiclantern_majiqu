@@ -3106,14 +3106,13 @@ static void cprio_restore(void)   /* lossless_started_hook: right after TTL_Star
  * [3..6] end SW - HW (mlvl_ttl[2] - lossless_cbr_t) for all compressions during REC: n, sum us, max us, > 1 ms. */
 volatile uint32_t mlvl_cpk[7] = { 0 };
 static uint32_t cprio_val = 0;
-extern volatile int mlvl_split;
 static const void * volatile huf_buf = 0;   /* recorded frame still to be sampled for Smaller files (0 = nothing), compress_task only */
 static void huf_sample(void);
 static void cprio_started(void)   /* lossless_started_hook: right after TTL_Start */
 {
     const int keep = cprio_up && lvfix_ttl_keep();   /* compression tail above Evf */
     if (keep) mlvl_cpk[0]++; else cprio_restore();
-    if (!huf_buf || (mlvl_split & 4)) return;
+    if (!huf_buf) return;
     /* Smaller files: the CPU part runs while the encoder works (~31 ms), at the normal priority */
     if (keep) cprio_ctp(mlvl_cprio);
     huf_sample();
@@ -3125,7 +3124,7 @@ static void cprio_started(void)   /* lossless_started_hook: right after TTL_Star
  *        encoder configuration is left after the read; done at the normal priority, Evf goes first;
  * bit 1: the compression counts as finished (mlvl_ttl, priority) when the encoder is stopped; the resources are released after that, below Evf.
  * mlvl_splt: [0] locks ahead, [1] sum us, [2] max us, [3] refused, [4] late releases, [5] sum us, [6] max us, [7] end of the encoder stop (us). */
-volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), + 4 = Smaller files sampled after the compression (as before), not saved */
+volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), not saved */
 volatile uint32_t mlvl_splt[8] = { 0 };
 void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_compress_raw_rectangle always follows */
 {
@@ -3797,7 +3796,8 @@ static void huf_apply(void)
  * Preview Full lost one preview frame at the REC start [M RC1, 2 x RC2L]. 16 rows alone fit, a decision with 2 rows fits, 16 rows + the
  * decision do not (start 8.0 ms) [M RC2M] => rows and the first decision never in the same frame.
  * T4W6 [M]: even the 2 rows, done after the compression, spilled over the STOP when it ended > 40.4 ms after its own STOP (the next one started
- * ~1.2 ms late in 59 of 83 such frames, with the option OFF in 0 of 43) = 7 % skipped 4K previews => sampled while the encoder works. */
+ * ~1.2 ms late in 59 of 83 such frames, with the option OFF in 0 of 43) => sampled while the encoder works.
+ * Skipped 4K previews [M HW1]: after the compression 213 / 2182, while the encoder works 20 / 2260, option OFF 7 / 1089. */
 static void huf_sample(void)
 {
     const void *buf = huf_buf;
@@ -3831,7 +3831,6 @@ static void huf_rec_adapt(int size)
         huf_ad = 0; huf_pend = 0; huf_buf = 0;
         return;
     }
-    if (huf_buf) huf_sample();   /* not sampled at the start of the compression (test lever) */
     huf_apply();
 }
 
