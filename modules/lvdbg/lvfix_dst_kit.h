@@ -456,7 +456,6 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define hk_calls (*lvdbg_lvd->hk_calls)
 #define hk_cnt (*lvdbg_lvd->hk_cnt)
 #define hk_cur (*lvdbg_lvd->hk_cur)
-#define hl_off (*lvdbg_lvd->hl_off)
 #define hm_ks (*lvdbg_lvd->hm_ks)
 #define hm_kt (*lvdbg_lvd->hm_kt)
 #define hm_lk (*lvdbg_lvd->hm_lk)

@@ -43,13 +43,11 @@ static inline int init_gate(void)
 {
     return lv && IS13V((uint32_t)shamem_read(0xC0F06804u));
 }
-static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : (w == 2027u) ? HL_C4K : HL_C; }
 static inline int x0_r0(uint32_t w)   /* a1 r0 base of the X0 sets (DEV row 0 <-> RAW row without the OB shift; a1a_begin subtracts crop_x0_top_ap) */
 {
-    return (w == 2025u) ? -157 : (w == 2029u) ? -329 : (w == 2027u) ? 105   /* 4K (OB 58 => DEV 0 <-> buffer 10 / 18 / 182: neighbour d2 in the image) */
-         : (w == 2031u) ? -243                                          /* 4K Full 3/4, step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
-         : (w == 1907u) ? 117 : (w == 1547u) ? 237                       /* X0 Half, step 3 (DEV 0 <-> sensor 252 / 372) */
-         : (o4p_of(w)->st == 9u) ? -335 : -159;                         /* X0 Full half step 9 (= K9) / X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
+    return (w == 2025u) ? -157      /* 4K (OB 58 => DEV 0 <-> buffer 10: neighbour d2 in the image) */
+         : (w == 2031u) ? -243      /* 4K Full 3/4, step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
+         : -159;                    /* X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
 }
 static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed the output (LCD hang) */
 {
@@ -59,7 +57,7 @@ static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram
     if (x5t_out_run && x5t_out_run < o) o = x5t_out_run;
     return o;
 }
-static inline uint32_t x5_full(uint32_t a) { return (a == 1635u || a == 1636u || a == 1637u || a == 1639u || a == 1641u || a == 1643u || a == 1649u || a == 1795u || a == 1799u || a == 1803u || X5_X0(a) || X5_X0H(a)) ? 1u : 0u; }
+static inline uint32_t x5_full(uint32_t a) { return (a == 1635u || a == 1636u || a == 1639u || a == 1641u || a == 1643u || a == 1649u || a == 1795u || a == 1799u || a == 1803u || X5_X0(a)) ? 1u : 0u; }
 static inline int decl_gate(void)
 {
     return lv && lv_dispsize == 1 && IS13V((uint32_t)shamem_read(0xC0F06804u));

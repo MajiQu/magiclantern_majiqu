@@ -663,7 +663,7 @@ static int crop_c35t = 0, crop_c35t_req = 0;   /* applied / requested (1 = 3.5K 
 const int crop_czw_ina = 1;   /* 1 = IN-A + window coherent with the readout width; 0 = native IN-A 3744 (preview skew, comparison only) */
 extern int crop_x5_w, crop_x5_w_req, crop_x5_rec, crop_x5_rec_req;   /* defined at reg_override_zoom_fps_33k */
 static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req; }   /* readout set / crop / variant waits for the LV restart; also the 3.5K 2.20 readout */
-static inline int cz_x0set(int w) { return w == 1905 || w == 1909 || w == 1907 || w == 1545 || w == 1549 || w == 1547 || w == 2025 || w == 2029 || w == 2027 || w == 2031; }   /* lvfix CENTER_Z sets Full / Full half / Half / 4K / 4K Full 3/4 (applied crop_x5_w) */
+static inline int cz_x0set(int w) { return w == 1905 || w == 1545 || w == 2025 || w == 2031; }   /* lvfix CENTER_Z sets Full / 4K / 4K Full 3/4 (applied crop_x5_w) */
 static inline const czw_t *czw_cur(void) { return (crop_czw >= 1 && crop_czw <= 3 && video_mode_fps == 24) ? &czw_tab[crop_czw] : 0; }
 /* AD0 (FX938): width of the Canon x5 black / gain block 37AB8 = readout width (IN-A) in the 1x1 modes whose readout != 3744.
  * [M FX934-FX937]: the native x5 init list sets C0F37AD0 = 0x056303A7 (W 3744) in ALL
@@ -1772,7 +1772,7 @@ static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_
 /* Preview brightness during REC = the four channel gains of the preview path, C0F4273C / C0F42740 (10 fractional bits, white balance).
  * The same Canon list subtracts the black level per channel right before them (C0F42734 / 38 = 0x800) => scaling them keeps the blacks, and
  * the recorded raw is taken before this block. Two parts, multiplied:
- *   pv_tap - 1x1 Full / Half: outside REC the preview reads raw behind Canon's digital gain, during REC in front of it (the same raw goes
+ *   pv_tap - 1x1 Full: outside REC the preview reads raw behind Canon's digital gain, during REC in front of it (the same raw goes
  *            to the file); lvfix reports the missing gain for every frame (crop_pv_set, synchronously in its engio / STOP hooks),
  *   pv_bit - analog bit depths: remainder of the whole-stop push above (measured), only during RECORDING like the push.
  * The block takes the registers over when it starts (a value written between its start and the next STOP has no effect, measured), so lvfix
@@ -2579,7 +2579,6 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 
 int crop_x5_w = 0, crop_x5_w_req = 0;
-volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* Half 1637 in 3.3K 16:9 (crop_x5_rec_req = 3264x1836 only for the x5rc framing; k5_cut 0) => OB50 (also outside REC: without it mosaic, measured) + lvfix REC without preview; _req = requested, without _req = applied */
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* exact previews: w<<16 | h of the recording of 1x1 presets (lvfix crops the LCD te2 to the recording), 0 = unchanged (3.3K 16:9 Fast 1635 / Full 1639); _req = requested, without _req = applied before the LV restart */   /* applied / requested 3.3K develop width (0 = native), read by lvfix - see Crop mood */
 /* The window writes 383D4/383DC/38024 do not depend on the pair, but ran FOR EVERY PAIR of every list (3 x EngDrvOutLV,
  * each also through the lvfix trampoline) => ~228 calls in the STOP->START window; measured +1.3 us each (code layout)
@@ -2644,7 +2643,6 @@ static int cm_x5_commit(void)
     const int ok = (o > 0 && !(&lvfix_ext && lvfix_ext)) || cm_x5h();   /* or a verified HDMI 1080 output with an HDMI-capable set */
     {   static int ref = 0; const int r = !ok && crop_x5_w_req; if (r && !ref) crop_hp_centre++; ref = r; }   /* rejection episodes (not every poll) */
     crop_x5_w = ok ? crop_x5_w_req : 0; crop_x5_rec = ok ? crop_x5_rec_req : 0; crop_p25 = crop_p25_req; crop_czw = crop_czw_req; crop_c35t = crop_c35t_req;   /* readout also in Centre / on HDMI (recording framing) */
-    crop_x5_h169 = (ok && crop_x5_w == 1637) ? crop_x5_h169_req : 0;   /* 3.3K 16:9 Half only with set 1637 */
     return o;
 }
 static int cm_lvd_menu = 0;   /* lv_dirty was set by the open ML menu (not by an LV start) */
@@ -2685,24 +2683,20 @@ static void x5_win_write(void)
         if (ws == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* right tile via the window (349..856 *4 px = columns 1396..3424) */
         if (ws >= 3270 && ws <= 3273) { x1 = 29; x2 = 29 + (1984 + 44) / 4; }     /* left tile (the lvfix engio hook alternates it with the right one) */
         if (ws == 1632) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* set 1632: window x 56..1732 IN-A px (with G8 = RAW 160..3415, without G8 = RAW 80..1711) */
-        if (ws == 1637 || ws == 1641) { x1 = 186; x2 = 705; }
-        if (ws == 1907) { x1 = 258; x2 = 777; }   /* UHD Half: IN-A W 4000 => RAW 1032..3107, output DEV 1054..3085 = center of the recording 152..3991 (-2 px) */
-        if (ws == 1547) { x1 = 162; x2 = 681; }   /* 3K 1.60 Half: RAW 648..2723, DEV 670..2701 (recording 152..3223) */
-        if (ws == 2027) { x1 = 290; x2 = 809; }   /* 4K Half without lean (hl_off fallback): IN-A W 4256 => DEV 1182..3213, cut cx 24 = RAW 1206..3189 (recording 152..4247, -2 px) */
-        if ((ws == 1637 || ws == 1907 || ws == 1547 || ws == 2027) && (uint32_t)c8024 == 0x0563021Fu) { x1 = 18; x2 = 537; }   /* + Half of the CENTER_Z variants (lvfix hl_c: RD start +960 / +576 px => same RAW columns); + 4K Half (+1088 px) */   /* lvfix: IN-A input from RAW column 672 => window 672 px to the left = same RAW columns 744..2819 */   /* 2K (1641) = Half width */   /* Half: recording center (output = window + 22 px => columns 766..2797, 2032 + 44) */
+        if (ws == 1641) { x1 = 186; x2 = 705; }
         if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1639 || ws == 1643 || ws == 1649) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* + 1643; + 1649 */
-        if (ws == 1905 || ws == 1909) { x1 = 13; x2 = 13 + (1952 + 44) / 4; }   /* UHD Full: IN-A 52..2048 */
-        if (ws == 1545 || ws == 1549) { x1 = 13; x2 = 13 + (1568 + 44) / 4; }   /* 3K 1.60 Full: IN-A 52..1664 */
-        if (ws == 2025 || ws == 2029 || ws == 2031) { x1 = 32; x2 = 32 + (1984 + 44) / 4; }   /* + 2031 (horizontally = 2025) */   /* 4K Full / Full half: IN-A 128..2156, DEV <-> RAW 214..4181 (recording center -2 px) */
+        if (ws == 1905) { x1 = 13; x2 = 13 + (1952 + 44) / 4; }   /* UHD Full: IN-A 52..2048 */
+        if (ws == 1545) { x1 = 13; x2 = 13 + (1568 + 44) / 4; }   /* 3K 1.60 Full: IN-A 52..1664 */
+        if (ws == 2025 || ws == 2031) { x1 = 32; x2 = 32 + (1984 + 44) / 4; }   /* + 2031 (horizontally = 2025) */   /* 4K Full: IN-A 128..2156, DEV <-> RAW 214..4181 (recording center -2 px) */
         if (ws == 1795 || ws == 1799 || ws == 1803) { x1 = 13; x2 = 13 + (1792 + 44) / 4; }   /* + 1803 */   /* 1799 = window of 1795 (as 1639 = 1635) */   /* 3.5K (CENTER_Z): IN-A 52..1888 = G8 part 1872 px + 16 <= pad 22 (as set 1635: 1732 vs 1712) */   /* 1639 = window of 1636 */   /* 1636 = window of 1635 */   /* height sets = width 1632 (window x as set 1632) */
         int yh1 = 0x822A, yh2 = 0x8542;   /* y 554..1346 */
         /* window y 30..30+h+8 (V608 30..646 = 0x801E/0x8286, V624 30..662 = 0x801E/0x8296) already at init; live preview = top band
          * 1:1, a1 (RD step 3 from RAM, r0 -49 / -69) = window row 0 <-> RAW 50 / 30 => the whole recording. Sensor 1:1 in prepro
          * 0..1379 => window inside; 38024 unchanged (switch crop_x5_8024 above). */
-        if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1637 || ws == 1639 || ws == 1641 || ws == 1643 || ws == 1649 || ws == 1795 || ws == 1799 || ws == 1803 || cz_x0set(ws)) {   /* + CENTER_Z variants Full / Full half / Half (h 400 / 448) / 4K (h 672 / 416 / 400) */   /* + 1649 (h 480, live y1 520) */   /* 1803: 3.5K Full REC, h 704 (live y1 554 -> end 1266) */   /* 1643: h 800, live y1 520 (outside the SMO FIFO zone) */   /* 1799: 3.5K Full, h 1216 (live y1 44 as 1639 -> end 1268 < HEAD4 1336) */   /* 1795: 3.5K, h 592 (live y1 554 -> end 1154 < HEAD4 1336) */   /* 1641: 2K, h 1184 */   /* 1636 = height 1635; 1637: h 400; 1639: h 1280 */
+        if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1639 || ws == 1641 || ws == 1643 || ws == 1649 || ws == 1795 || ws == 1799 || ws == 1803 || cz_x0set(ws)) {   /* + CENTER_Z variants Full / 4K */   /* + 1649 (h 480, live y1 520) */   /* 1803: 3.5K Full REC, h 704 (live y1 554 -> end 1266) */   /* 1643: h 800, live y1 520 (outside the SMO FIFO zone) */   /* 1799: 3.5K Full, h 1216 (live y1 44 as 1639 -> end 1268 < HEAD4 1336) */   /* 1795: 3.5K, h 592 (live y1 554 -> end 1154 < HEAD4 1336) */   /* 1641: 2K, h 1184 */   /* 1636 = height 1635; 1639: h 1280 */
             /* 1639: hh 1288 -> a1 rows 30..1318 (< HEAD4 1336); live y1 44 (554 + 1288 > IN-A 1380; end 1332 < HEAD4).
              * The live phase lies in the SMO FIFO zone (y1 60 / 120 measured ~24 fps, LV keeps running). */
-            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1643 ? 800 : ws == 1649 ? 480 : ws == 1795 ? 592 : ws == 1799 ? 1216 : ws == 1803 ? 704 : ws == 1905 ? 704 : ws == 1545 ? 832 : ws == 1909 ? 416 : ws == 1549 ? 512 : ws == 1907 ? 400 : ws == 1547 ? 448 : ws == 2025 ? 672 : ws == 2031 ? 512 : ws == 2029 ? 416 : ws == 2027 ? 400 : 624) + 8, y1 = (crop_x5_a1win && (!RECORDING || crop_x5_a1rec)) ? 30 : ((ws == 1639 || ws == 1799) ? 44 : (ws == 1643 || ws == 1649) ? 520 : ws == 1641 ? 144 : ws == 1545 ? 488 : 554);   /* 2K (1641): live y1 144 (end 1336 = HEAD4) */   /* a1 window: y1 30 (lvfix); live preview: y1 554 */
+            int hh = (ws == 1634 ? 608 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1643 ? 800 : ws == 1649 ? 480 : ws == 1795 ? 592 : ws == 1799 ? 1216 : ws == 1803 ? 704 : ws == 1905 ? 704 : ws == 1545 ? 832 : ws == 2025 ? 672 : ws == 2031 ? 512 : 624) + 8, y1 = (crop_x5_a1win && (!RECORDING || crop_x5_a1rec)) ? 30 : ((ws == 1639 || ws == 1799) ? 44 : (ws == 1643 || ws == 1649) ? 520 : ws == 1641 ? 144 : ws == 1545 ? 488 : 554);   /* 2K (1641): live y1 144 (end 1336 = HEAD4) */   /* a1 window: y1 30 (lvfix); live preview: y1 554 */
             yh1 = 0x8000 + y1; yh2 = yh1 + hh;
         }
             x5w_out(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (native 3.3K 16:9 window) */
@@ -2761,7 +2755,7 @@ static int h1_want = -1;   /* this engio list: -1 = no 6800 write, otherwise the
  * data gap after HEAD3 is UHD 232 rows x 22.8 us = 5.29 ms, 3K 252 x 18.7 = 4.70 ms, both < 5.37 ms (ML slurp during REC)
  * => move the capture start (6800 hi) N rows of the top OB lower (native X0 0x00010017, measured), HEAD1 = N,
  * raw_info skip_top 60 - N (raw_info_update_cbr), lvfix a1 r0 -N (crop_x0_top_ap); the recording stays on the same sensor rows.
- * N 50 => UHD 6.43 ms, 3K 5.64 ms. Only X0 sets (cz_x0set: Full / Full half / Half), Centre = native. Own variables
+ * N 50 => UHD 6.43 ms, 3K 5.64 ms. Only X0 sets (cz_x0set: Full), Centre = native. Own variables
  * (crop_33k_top_ap is read by the 3.3K player). N = CROP_X0_TOP (even, <= 58 = 60 OB - 2).
  * lvfix / lvdbg only log it; the same macro exists in lvfix.c, keep both values equal. */
 #define CROP_X0_TOP 50
@@ -2819,14 +2813,14 @@ volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black valu
 /* 8 bit preview during REC: black level C0F42734 (blue << 16 | red) / 38 (green << 16 | green) subtracted right before the channel gains, Canon 0x800 each;
  * it acts in every preview path (the lift registers above only in 1x1 Centre), one unit = Y +1..+9, U / V 1..12 in the preview; the recorded raw is not touched.
  * [M RC2T, still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
- *   1x1 Full / Full half / Half (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
+ *   1x1 Full (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
  *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
  *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [M RC2W], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 %
  *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
  * 3x3 has no analog reduction, its digital one is corrected in mlv_lite (dg_black). How to compute a new preview: tools/grey_cal_fit.py. */
 static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x08000800 },   /* Canon: no Crop mood, Canon preview of 5.8K on HDMI */
-    { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full / Full half / Half */
+    { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full */
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
     { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
@@ -2870,7 +2864,7 @@ static const int crop_169_cut3k = 50, crop_169_cut28 = 96, crop_169_cut25 = 120;
 static inline int k5_cut(void)
 {
     if (crop_p25 == 3) return 0x76A - P25_33K_HI;   /* 1x1 25p reads 1712 rows in every set (Centre too): blanking (2000 - 1712) x 20 us = 5.76 ms */
-    if ((crop_x5_w != 1643 && crop_x5_w != 1637 && crop_x5_w != 1641) || !crop_x5_rec) return 0;   /* Half too (same recording => same read-out limit; Half reads RAW only up to ~row 1420); + 2K 1:1 (1641) */
+    if ((crop_x5_w != 1643 && crop_x5_w != 1641) || !crop_x5_rec) return 0;   /* + 2K 1:1 (1641) */
     const int h = crop_x5_rec & 0xFFFF;
     const int c = (h <= 1400) ? crop_33k_cut : (h == 1728) ? MIN(crop_169_cut3k, 50) : (h == 1620) ? MIN(crop_169_cut28, 96) : (h == 1440) ? MIN(crop_169_cut25, 186) : 0;   /* 3.3K 16:9 (1836): no cut */
     return (c > 0 && c <= 400) ? (c & ~1) : 0;
@@ -2892,7 +2886,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06800: {   /* capture start N rows of the top OB lower (3.3K 16:9 Full only) */
-            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && (((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) || (crop_x5_w == 1637 && crop_x5_h169)) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
+            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && ((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
             crop_33k_top_ap = n;
             h1_want = crop_33k_h1 ? n : 0;   /* HEAD1 follows the OB shift */
             if (n) return old_val + ((uint32_t)n << 16);
@@ -3709,9 +3703,8 @@ static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (the only ver
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* 1x1 preset (index into cm_p11t) */
 static CONFIG_INT("crop.cm_p33",    cm_p33,    0);   /* 3x3 preset 0 = 1080p 3:2 (1920x1280), 1 = 1080p 16:9 (1920x1080)
                                                       * - same native Canon 1080p read-out (crop_rec OFF / Frame rate row), only the mlv_lite aspect ratio 16:9 (centred vertical crop) */
-static CONFIG_INT("crop.cm_fr",     cm_fr,     3);   /* default Full */   /* 3.3K 16:9 Preview: 3 Full (set 1643), 5 Full half (set 1649), 2 Half (1637), 4 Centre; old values 0 / 1 -> 3 (cm_norm) */
-/* Preview of the CENTER_Z family (3.5K, X0): 3 Full (3.5K: set 1799 = 2 x 1792, as 3.3K Full 1639), 5 Full half (X0),
- * 2 Half (X0; 3.5K treats it as Full), 0 Centre (native x5 centre); invalid values -> 3 (cm_norm). */
+static CONFIG_INT("crop.cm_fr",     cm_fr,     3);   /* default Full */   /* 1x1 Preview: 3 Full, 4 Centre; anything else -> 3 (cm_norm) */
+/* Preview of the CENTER_Z family (3.5K, X0): 3 Full, 0 Centre (native x5 centre); anything else -> 3 (cm_norm). */
 static CONFIG_INT("crop.cm_35p",    cm_35p,    3);   /* default Full */
 /* Preview 2K: 0 Full = set 1643 with 2K framing (x5rc in lvfix, preview also DURING REC),
  * 1 = 1:1 = set 1641 (every row, sharper; preview also during REC, as 3.3K 16:9 Full). The player always plays 2K clips via set 1643. */
@@ -3826,28 +3819,28 @@ typedef struct { const char * name; int ai; const char * as; int h; int x5w; int
 /* 3.3K and 3K = read-out of 3.3K x5 (crop_rec 33K), recording = centred mlv_lite crop (width + ratio);
  * 2K = same read-out + set 1641 (full 1:1 preview, every row); 3.5K = CENTER_Z x5. Height = mlv_lite calc_res_y (width*den/num + 1, even). */
 static const cm_p11_t cm_p11t[] = {   /* order = CHOICES of the 1x1 Preset item (index = saved cm_p11; 0 = 3.3K 16:9 unchanged) */
-    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "Full / Full half / Half / Centre" },   /* pv = Preview choices only; the help text must fit 700 px */
-    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "Full / Half / Centre" },
-    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "Full / Half / Centre" },
+    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "Full / Centre" },   /* pv = Preview choices only; the help text must fit 700 px */
+    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "Full / Centre" },
+    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "Full / Centre" },
     { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "Full / Centre" },   /* set 1795 / 1799 by Preview (cm_35p) */
     { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "Full / Centre" },
-    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "Full / Half / Centre" },
-    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "Full / Half / Centre" },
-    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "Full / Half / Centre" },
-    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "Full / Half / Centre" },
-    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "Full / Half / Centre" },
-    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "Full / Half / Centre" },
-    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
-    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
-    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
+    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "Full / Centre" },
+    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "Full / Centre" },
+    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "Full / Centre" },
+    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "Full / Centre" },
+    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "Full / Centre" },
+    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "Full / Centre" },
+    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "Full / Centre" },
+    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "Full / Centre" },
+    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "Full / Centre" },
     { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "Full / 1:1" },   /* Full = set 1643, 1:1 = set 1641 (cm_2kp) */
-    /* X0: wider / taller CENTER_Z (czw_tab); preview Full / Full half / Half / Centre (x5w = Full set);
+    /* X0: wider / taller CENTER_Z (czw_tab); preview Full / Centre (x5w = Full set);
      * the player uses the X0 Full set of the clip's preset (cm_p5x0_ok: only when the output accepts the set: LCD, and HDMI 1080
      * = X0 rows in lvfix x5h_tab). Appended at the end of the table (saved cm_p11 indices unchanged; the Resolution list is sorted
      * by width in cm_lists). Height = calc_res_y clipped to max_res_y (hi - 62). */
-    { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "Full / Full half / Half / Centre", 2 },   /* Full = set 2025, Full half 2029, Half 2027 (lvfix) */   /* 4096x1510 (2.67 => 1537 > max 1510) */
-    { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "Full / Full half / Half / Centre", 1 },   /* Full = set 1905 (lvfix), Centre = native x5 centre */   /* replaces UHD 2.39 3840x1604 (data gap only 3.72 ms) at the same index => read-out 0x63E; saved configs now show UHD 2.50 */
-    { "3K 1.60", 12, "3:2", 1920, 1545, 3072, 8, "3072", 5, "Full / Full half / Half / Centre", 3 },   /* Full = set 1545 */     /* 3072x1920 (3:2 => 2049 > max 1920) */
+    { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "Full / Centre", 2 },   /* Full = set 2031 (lvfix) */   /* 4096x1510 (2.67 => 1537 > max 1510) */
+    { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "Full / Centre", 1 },   /* Full = set 1905 (lvfix), Centre = native x5 centre */   /* replaces UHD 2.39 3840x1604 (data gap only 3.72 ms) at the same index => read-out 0x63E; saved configs now show UHD 2.50 */
+    { "3K 1.60", 12, "3:2", 1920, 1545, 3072, 8, "3072", 5, "Full / Centre", 3 },   /* Full = set 1545 */     /* 3072x1920 (3:2 => 2049 > max 1920) */
     /* 2K 3:2 (1920x1280 open gate in 1:1): read-out of 3.3K x5 (33K) as 2K 16:9, recording 1920x1280 (3:2 => 1281 => 1280)
      * @ RAW 824..2743 x 338..1617; preview only Full = set 1643 (set 1641 covers 1184 rows < 1280) with x5rc framing => LCD 720x480
      * (emulated). Appended at the end of the table (saved cm_p11 indices and lvtest T2 indices unchanged). */
@@ -3951,16 +3944,16 @@ volatile int crop_cm_norec = 0;   /* 1x1 Crop mood => lvfix blocks REC */
 /* Crop mood 3x3 = crop_rec without a preset => the analog reduction (ADTG 888x during REC) is not applied; Bit depth is met here
  * with mlv_lite digital gain (branch 0x12 + SHAD 08030, like ML "12-bit lossless"; measured white level 5586). Value = target bits (0 = 14). */
 volatile int crop_cm_ldbits = 0;
-/* Preview choices: Full / Half / Centre (3.5K: Full / Centre). Full = the RD set that also runs during REC (K5 1643, 3.5K 1803).
+/* Preview choices: Full / Centre. Full = the RD set that also runs during REC (K5 1643, 3.5K 1803).
  * Fast is not offered: during REC our preview develops RAW from RAM and Fast (RD 23-31 ms) does not fit the ~8.9 ms window next to
  * compression (measured write CF+SD 120-123 MiB/s with Full K9 vs 126-128 without our preview). The old Full (1639 / 3.5K 1799)
  * and Fast sets remain in code outside the menu cycle; a stored value outside the menu is remapped to Full (cm_norm). */
-static void cm_norm(void) { if (cm_fr != 4 && cm_fr != 2 && cm_fr != 5) cm_fr = 3; if (cm_35p != 0 && cm_35p != 5 && cm_35p != 2) cm_35p = 3; }   /* 2 = Half (X0; 3.5K treats it as Full) */   /* 5 = Full half (X0) */   /* stored value outside the menu (old config 0 Fast / 1 Full (old), 3.5K 1 Fast / 2 Full (old)) => Full; 2 = Half */
+static void cm_norm(void) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; }   /* also the removed choices Half (2) and Full half (5) of older configs */
 /* Full (value 3) = the sharp K5 1643 set, also in 3.3K 16:9; Full half (5) = K9 1649 (softer). On HDMI K5 with the zoom copy
  * gives Compression error -2/-3 during REC (measured) => there Full uses K9. During REC no HW compression gate is needed (lvfix);
  * the preview skips ~30 % of frames during REC. */
 static int cm_fs_preset(void) { return CM_P11.x5w == 1635 && CM_P11.w == 3264 && CM_P11.h == 1836; }
-/* 3 = Full = sharp K5, 5 = Full half = K9 1649. On HDMI K5 only without the zoom copy (T4: RD as short as on the LCD), otherwise K9. */
+/* 3 = Full = sharp K5. On HDMI K5 only without the zoom copy (T4: RD as short as on the LCD), otherwise K9. */
 /* 2K 16:9: 1 = Full (K5 1643), 0 = 1:1 (1641). On HDMI always 1:1 (canvas 1920x1080 without scaling and without the zoom copy), K5 only when lvfix refuses that canvas. */
 static int cm_2k_k5(void) { return (&lvfix_ext && lvfix_ext) ? !(&lvfix_t4_ok && lvfix_t4_ok(1641, (1920u << 16) | 1080u)) : !cm_2kp; }
 static int cm_fs_sharp(int fr) { return fr == 3 && (!(&lvfix_ext && lvfix_ext) || (&lvfix_t4_ok && lvfix_t4_ok(1643, (3264u << 16) | 1836u))); }
@@ -4073,19 +4066,18 @@ static void cm_sync(void)
         crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }   /* also the 3x3 override as config */
     {   int pw = CM_P11.x5w;   /* preset preview set (CM_P11.x5w) */
         const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, zm = crop_zm && !pov;   /* override = Full, no magnifier */
-        if (pw == 1635 && fr) pw = (fr == 4) ? 0 : (fr == 2) ? 1637 : (fr == 3 || fr == 5) ? 1643 : 1639;   /* 3 = Full REC (K5 1643); 5 = Full half (=> K9 below) */   /* 4 = Centre = native x5 centre (like 3.5K Centre) */
-        if (pw == 1795) pw = (p35 == 3 || p35 == 5 || p35 == 2) ? 1803 : p35 ? 1795 : 0; if (pw == 1905 || pw == 1545 || pw == 2025) pw = !p35 ? 0 : (p35 == 5) ? pw + 4 : (p35 == 2) ? pw + 2 : pw; if (pw == 2025) pw = 2031;   /* 4K Preview Full = set "Full 3/4" 2031 (2025 is over budget during REC, measured) */   /* 4K 2025 / 2029 / 2027 */   /* 2 = Half (X0 1907 / 1547); 3.5K has no Half => Full 1803 (2 = Full (old) 1799 only from an old config, cm_norm converts it to 3) */   /* 3.5K Centre = native centre, Fast 1795, Full 1799; Full REC 1803 */
+        if (pw == 1635 && fr) pw = (fr == 4) ? 0 : 1643;   /* 3 = Full REC (K5 1643) */   /* 4 = Centre = native x5 centre (like 3.5K Centre) */
+        if (pw == 1795) pw = p35 ? 1803 : 0; if (pw == 1905 || pw == 1545 || pw == 2025) pw = p35 ? pw : 0; if (pw == 2025) pw = 2031;   /* 4K Preview Full = set "Full 3/4" 2031 (2025 is over budget during REC, measured) */      /* 3.5K Centre = native centre, Fast 1795, Full 1799; Full REC 1803 */
         if (pw == 1641 && (pov || cm_2k_k5())) pw = 1643;   /* player always K5 */
-        if (pw == 1643 && crop_k9 && !pov && !cm_fs_sharp(fr) && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* K9 (RD step 9, smoother preview during REC) = "Full half" (5) and Full on HDMI with the zoom copy; Full = K5; player (pov) K5 */
+        if (pw == 1643 && crop_k9 && !pov && !cm_fs_sharp(fr) && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* K9 (RD step 9) = fallback for Full on HDMI when lvfix has to use the zoom copy; Full = K5; player (pov) K5 */
         crop_x5_w_req = CM_11 ? (zm ? 0 : pw) : 0;   /* also the 1x1 override */
-        crop_x5_rec_req = (crop_x5_w_req && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649 && crop_x5_w_req != 1637)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* + Half (default row 1637 is not 16:9 shaped => 16:9 also through x5rc) */   /* + K9 */   /* K5 also 16:9 through x5rc (LCD 31/56 => 405) */   /* preview crop = recording (3.3K 16:9 unchanged) */   /* + 1634/1635 (index 30/31, tester) */   /* + 1632 (index 29, tester) */
+        crop_x5_rec_req = (crop_x5_w_req && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }      /* + K9 */   /* K5 also 16:9 through x5rc (LCD 31/56 => 405) */   /* preview crop = recording (3.3K 16:9 unchanged) */   /* + 1634/1635 (index 30/31, tester) */   /* + 1632 (index 29, tester) */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: CENTER_Z readout variant (UHD / 4K / 3K tall) - also with HDMI (readout and REC unchanged) */
     crop_c35t_req = (CM_11 && CM_P11.x5w == 1795 && CM_P11.h > C35_HCEN) ? 1 : 0;   /* 3.5K 2.20 (1600 lines) => readout 1803 in the whole 3.5K family; 2.39 / 2.35 (<= 1530) unchanged */
     /* K9 1649 on HDMI only with the HDMI zoom set; without it NO fallback to K5 (zoom OFF => K5 => Compression error -2/-3 =>
      * data corruption, measured) => the set is not allowed on HDMI => cm_x5_commit Centre (REC works, native x5 preview). */
     cm_x5_rej = (&lvfix_ext && lvfix_ext && crop_x5_w_req && !cm_x5h()) ? 1 : 0;   /* the set was REJECTED by the output (not the user's Centre choice) */
-    if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }
-    crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* 3.3K 16:9 Half => lvfix OB50 / Half-lean (also on HDMI 1080 - Half X5HC; Centre only on an unverified output => 0) */   /* external output => 1x1 preview Centre = native x5 (like Preview Centre / magnifier crop_zm); with an HDMI x5 set (cm_x5h): HDMI Full;
+    if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* external output without an HDMI x5 set (cm_x5h) => 1x1 preview Centre = native x5;
                                                                              * the X5T1/a1/O4 sets are LCD only; mode, sensor readout and REC unchanged */
     if (cm_play_ovr == 4) {   /* player of a 1x1 clip = its preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -4454,7 +4446,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1080p 23.976 - now native video.");
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");
-    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, crop_x5_w_req == 1637 ? "HDMI: 1x1 Half preview." : "HDMI: 1x1 Full preview.");   /* Half = X5HC 1280 (lvfix x5h_tab); also the X0 sets (X0 rows in x5h_tab) */
+    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview.");   /* also the X0 sets (X0 rows in x5h_tab) */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, REC OK. Full preview on the camera LCD.");
     if (cm_ogc()) { cm_og_main(entry, info); return; }
     /* submenu only for the mode (like EOSM); visibility of Preset = cm_ui_vis */
@@ -4566,7 +4558,7 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
-static MENU_SELECT_FUNC(cm_fr_select)   /* Preview (Full / Half / Centre, 3.5K Full / Centre, 2K Full / 1:1); a set change => LV restart after the menu closes (crop_x5_w != crop_x5_w_req, like a preset) */
+static MENU_SELECT_FUNC(cm_fr_select)   /* Preview (Full / Centre, 2K Full / 1:1); a set change => LV restart after the menu closes (crop_x5_w != crop_x5_w_req, like a preset) */
 {
     (void)priv; (void)delta;
     cm_norm();
@@ -4574,25 +4566,18 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* Preview (Full / Half / Centre, 3.5K F
     if (cm_prv_none()) return;   /* nothing to choose (3x3, OFF, 5.7K 1.53, 2K 3:2): a key press must not silently change the 1x1 choice */
     if (cm_mode == 1) { cm_prv13 = !cm_prv13; return; }   /* 1x3 Full <-> Full LL: the LV restart at menu close applies it (cm_change_pending) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* 2K Full / 1:1 */
-    if (cm_mode == 3 && cm_czf(CM_P11.x5w)) { static const int s35x0[4] = { 3, 5, 2, 0 }; cm_35p = CM_P11.czw ? cm_step(cm_35p, delta, s35x0, 4) : cm_35p ? 0 : 3; cm_sync(); return; }   /* X0 Full / Full half / Half / Centre */   /* 3.5K: Full <-> Centre */
-    static const int sfr1[3] = { 3, 2, 4 };   /* v1.0 Full / Half / Centre */
-    static const int sfr4[4] = { 3, 5, 2, 4 };   /* 3.3K 16:9 Full (K5) / Full half (K9) / Half / Centre */
-    if (cm_fs_preset()) cm_fr = cm_step(cm_fr, delta, sfr4, 4);
-    else cm_fr = cm_step(cm_fr == 5 ? 3 : cm_fr, delta, sfr1, 3);   /* Full <-> Half <-> Centre */
+    if (cm_mode == 3 && cm_czf(CM_P11.x5w)) cm_35p = cm_35p ? 0 : 3;   /* CENTER_Z family */
+    else cm_fr = cm_fr == 4 ? 3 : 4;   /* 3.3K / 3K / 2.8K / 2.5K */
     cm_sync();
 }
 static const char * cm_2kch[2] = { "Full", "1:1" };
-static const char * cm_prv1[2] = { "Full", "Centre" };   /* 3.5K, 5.8K */
-static const char * cm_prv3[3] = { "Full", "Half", "Centre" };
-static const char * cm_prv4[4] = { "Full", "Full half", "Half", "Centre" };   /* 3.3K 16:9; + UHD 2.50 / 3K 1.60 (cm_35p) */   /* 3.3K / 3K / 2.8K / 2.5K */
+static const char * cm_prv1[2] = { "Full", "Centre" };
 static int cm_ui_prv = 0;   /* index into cm_prv1, display only (changed by cm_fr_select) */
 static const char * cm_pv11(void)   /* chosen 1x1 preview = value of the Preview item (same logic as cm_fr_update, read only) */
 {
     if (!CM_P11.x5w || cm_x5_rej) return "Centre";   /* Centre only; or the output (HDMI) rejected the set */
     if (CM_P11.x5w == 1641) return cm_2kch[cm_2kp ? 1 : 0];
-    if (cm_czf(CM_P11.x5w)) return CM_P11.czw ? cm_prv4[cm_35p == 5 ? 1 : cm_35p == 2 ? 2 : cm_35p == 0 ? 3 : 0] : cm_prv1[cm_35p == 0];
-    const int fs = cm_fs_preset(), i = cm_fr == 4 ? (fs ? 3 : 2) : cm_fr == 2 ? (fs ? 2 : 1) : (cm_fr == 5 && fs) ? 1 : 0;
-    return fs ? cm_prv4[i] : cm_prv3[i];
+    return cm_prv1[cm_czf(CM_P11.x5w) ? cm_35p == 0 : cm_fr == 4];
 }
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
@@ -4640,36 +4625,11 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper) - preview stays on while recording." : "Full: whole frame, every 5th row - preview stays on while recording.");
         return;
     }
-    if (cm_mode == 3 && cm_czf(CM_P11.x5w)) {   /* + UHD / 3K 1.60 */   /* 3.5K = Full / Centre (2 choices => toggle via cm_pick2, cm_35p) */
-        if (CM_P11.czw) {   /* Full / Full half / Centre; + Half (cm_35p 2) */
-            cm_ui_prv = cm_35p == 5 ? 1 : cm_35p == 2 ? 2 : cm_35p == 0 ? 3 : 0;
-            entry->max = 3; entry->choices = cm_prv4; cm_pick2(entry, info, &cm_ui_prv);
-            MENU_SET_VALUE("%s", cm_prv4[cm_ui_prv]);
-            MENU_SET_HELP("%s", cm_ui_prv == 3 ? "Centre: centre 1:1 (focus check), live in REC - longest clips."
-                              : cm_ui_prv == 2 ? "Half: frame centre, full detail (sharp focus) - live in REC."
-                              : cm_ui_prv == 1 ? "Full half: whole frame, half vertical detail (softer) - longer clips."
-                                               : "Full: whole frame with full detail - preview stays on while recording.");
-        } else {
-        cm_ui_prv = cm_35p == 0;
-        entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
-        MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
-        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording."
-                                      : "Full: whole frame - preview stays on while recording.");
-        }
-    }
-    else {   /* 3.3K / 3K / 2.8K / 2.5K (cm_fr) = Full / Half / Centre (list via cm_pick2) */
-        const int fs = cm_fs_preset();   /* 3.3K 16:9 = Full (K5) / Full half (K9) / Half / Centre */
-        cm_ui_prv = cm_fr == 4 ? (fs ? 3 : 2) : cm_fr == 2 ? (fs ? 2 : 1) : (cm_fr == 5 && fs) ? 1 : 0;
-        entry->max = fs ? 3 : 2; entry->choices = fs ? cm_prv4 : cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
-        MENU_SET_VALUE("%s", fs ? cm_prv4[cm_ui_prv] : cm_prv3[cm_ui_prv]);
-        const int hi = !fs ? cm_ui_prv : cm_ui_prv == 0 ? 3 : cm_ui_prv == 1 ? 0 : cm_ui_prv - 1;   /* 0 Full (K9 / other preset), 1 Half, 2 Centre, 3 sharp Full 3.3K 16:9 */
-        MENU_SET_HELP("%s", hi == 3 ? "Full: whole frame with full detail (sharp) - smooth while recording."   /* no skipped frames during REC (measured) */
-                          : (fs && hi == 0) ? "Full half: whole frame, half vertical detail (softer) - smooth in REC."
-                          : hi == 2 ? "Centre: centre 1:1 (focus check) in REC - longest 3.3K 16:9 clips."
-                          : hi == 1 ? "Half: frame centre, full detail (sharp focus) - live in REC."   /* also 3.3K 16:9 */
-                                    : "Full: whole frame - preview stays on while recording.");
-        if (hi == 3 && !cm_fs_sharp(3)) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full records with the Full half preview.");   /* K9 on HDMI (cm_fs_sharp) */
-    }
+    cm_ui_prv = cm_czf(CM_P11.x5w) ? cm_35p == 0 : cm_fr == 4;   /* Full / Centre (2 choices, list via cm_pick2) */
+    entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
+    MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
+    MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording." : "Full: whole frame - preview stays on while recording.");
+    if (cm_mode == 3 && !cm_ui_prv && cm_fs_preset() && !cm_fs_sharp(3)) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full with fewer rows (softer).");   /* K9 fallback (cm_fs_sharp) */
     if (cm_mode != 3) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1."); return; }
     if (!CM_P11.x5w) { MENU_SET_VALUE("Centre"); MENU_SET_HELP("Centre: centre 1:1 (focus check)."); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only."); return; }   /* 4K / UHD / 3K 1.60 (x5w 0, X0) */
     MENU_SET_ENABLED(1);
@@ -4877,10 +4837,10 @@ static int pblk8_path(void)
 }
 static int cm_nb13(void) { return cm_mode == 1 && crop_ram13_lv && hdmi_code < 5; }
 int crop_menu_close_relv(void);   /* (after lv_dirty) */
-static void crop_mood_prevset(int fr)   /* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Half / Centre (cm_fr 3 / 2 / 4); the set applies from the next LV restart (cm_x5_pend) */
+static void crop_mood_prevset(int fr)   /* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Centre (cm_fr 3 / 4); the set applies from the next LV restart (cm_x5_pend) */
 {
-    if (fr == 0x100 || fr == 0x102 || fr == 0x103 || fr == 0x105) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }   /* Preview CENTER_Z (3.5K / UHD / 3K 1.60) Centre / Full like the menu (cm_35p); + 0x105 Full half, + 0x102 Half */
-    if (fr != 2 && fr != 3 && fr != 4 && fr != 5) return;   /* + 5 = Full half (like the menu) */
+    if (fr == 0x100 || fr == 0x103) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }   /* Preview CENTER_Z (3.5K / UHD / 4K / 3K 1.60) Centre / Full like the menu (cm_35p) */
+    if (fr != 3 && fr != 4) return;
     if (cm_t2_fr0 < 0) cm_t2_fr0 = cm_fr;
     cm_fr = fr; cm_sync();
 }
@@ -5256,7 +5216,7 @@ static struct menu_entry cm_menu[] =
               .help = "Dual ISO in alternating row pairs. Clean preview: dual only in REC.",
               .help2 = "Recovery ISO and 3x3 options: Expo > Dual ISO." },
             { .name = "Preview",      .priv = &cm_ui_prv, .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
-              .choices = cm_prv1,   /* the update function sets the choices per preset (cm_2kch for 2K, cm_prv1 for 3.5K / 5.8K, cm_prv3 with Half) */
+              .choices = cm_prv1,   /* the update function sets the choices per preset (cm_2kch for 2K, cm_prv1 otherwise) */
               .help = "Full: whole frame, preview stays on while recording.",
               .help2 = "Centre: centre 1:1 (focus check) in REC - longest 3.3K 16:9 clips." },
             { .name = "Sound",        .priv = &cm_hk_snd, .max = 1, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_BOOL,
@@ -5914,12 +5874,12 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
 {
     const cm_p11_t *p = &cm_p11t[(unsigned)pi < (unsigned)CM_P11_N ? pi : 0];
     int pw = p->x5w;
-    if (pw == 1635 && fr) pw = (fr == 4) ? 0 : (fr == 2) ? 1637 : (fr == 3 || fr == 5) ? 1643 : 1639;   /* + Centre; 5 = Full half */
-    if (pw == 1795) pw = (p35 == 3 || p35 == 5 || p35 == 2) ? 1803 : p35 ? 1795 : 0; if (pw == 1905 || pw == 1545 || pw == 2025) pw = !p35 ? 0 : (p35 == 5) ? pw + 4 : (p35 == 2) ? pw + 2 : pw; if (pw == 2025) pw = 2031;   /* 4K Preview Full = the "Full 3/4" set 2031 (2025 is over the budget during REC, measured) */
+    if (pw == 1635 && fr) pw = (fr == 4) ? 0 : 1643;   /* + Centre */
+    if (pw == 1795) pw = p35 ? 1803 : 0; if (pw == 1905 || pw == 1545 || pw == 2025) pw = p35 ? pw : 0; if (pw == 2025) pw = 2031;   /* 4K Preview Full = the "Full 3/4" set 2031 (2025 is over the budget during REC, measured) */
     if (pw == 1641 && cm_2k_k5()) pw = 1643;   /* as cm_sync (the query = return to the original mode, not the player) */
     if (pw == 1643 && crop_k9 && !cm_fs_sharp(fr) && p->w == 3264 && p->h == 1836) pw = 1649;   /* as cm_sync */
     *w = pw;
-    *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649 && pw != 1637)) ? ((p->w << 16) | p->h) : 0;   /* identical to cm_sync (otherwise a needless restart after the player) */
+    *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649)) ? ((p->w << 16) | p->h) : 0;   /* identical to cm_sync (otherwise a needless restart after the player) */
 }
 /* The player may switch an X0 preset (czw) only to the X0 Full set (cm_sync pov: UHD 1905, 3K 1545, 4K Full 3/4 2031)
  * that the output accepts; same condition as cm_sync (LCD; an external output only with a set in lvfix x5h_tab, which

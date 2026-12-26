@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0xe1db3ea0u
-#define LVFIX_DST_N 1250
+#define LVFIX_DST_HASH 0xc2cc8535u
+#define LVFIX_DST_N 1249
 struct lvfix_dst {
     uint32_t (*a1a_alloc)(void);
     uint32_t (*a1a_hp);
@@ -464,7 +464,6 @@ struct lvfix_dst {
     volatile uint32_t (*hk_calls)[14];
     volatile uint32_t (*hk_cnt);
     volatile uint32_t (*hk_cur)[14];
-    volatile uint32_t (*hl_off);
     volatile uint32_t (*hm_ks);
     volatile uint32_t (*hm_kt);
     volatile uint32_t (*hm_lk);
@@ -716,7 +715,7 @@ struct lvfix_dst {
     uint32_t (*o4l_ts);
     volatile uint32_t (*o4l_unf);
     volatile uint32_t (*o4l_unfend);
-    const o4p_t (*o4p_tab)[12];
+    const o4p_t (*o4p_tab)[9];
     const o4p_t *volatile (*o4q);
     int (*ob_mean)(int y0, int y1, int x0, int x1, int dx);
     const int32_t (*og2_c0);
@@ -1170,7 +1169,7 @@ struct lvfix_dst {
     int (*x5h_hdmi_ver)(void);
     volatile uint32_t (*x5h_logq);
     volatile uint32_t (*x5h_set);
-    const x5h_t (*x5h_tab)[41];
+    const x5h_t (*x5h_tab)[23];
     volatile uint32_t (*x5h_trip);
     volatile uint32_t (*x5h_trip_dt);
     volatile uint32_t (*x5h_wn);
@@ -1209,7 +1208,7 @@ struct lvfix_dst {
     uint32_t (*x5r_ptr)(uint32_t s);
     volatile uint32_t (*x5rc_miss);
     volatile uint32_t (*x5rc_n);
-    const x5rc_t (*x5rc_tab)[69];
+    const x5rc_t (*x5rc_tab)[51];
     volatile uint32_t (*x5t0_on);
     volatile uint32_t (*x5t_n);
     volatile uint32_t (*x5t_out);
@@ -1224,7 +1223,7 @@ struct lvfix_dst {
     volatile uint32_t (*x5ta_rest);
     volatile uint32_t (*x5ta_set);
     volatile uint32_t (*x5ta_sv)[2];
-    const x5w_t (*x5wt)[50];
+    const x5w_t (*x5wt)[43];
     volatile uint32_t (*x5z_H);
     volatile uint32_t (*x5z_act);
     volatile uint32_t (*x5z_apn);

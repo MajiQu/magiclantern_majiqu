@@ -35,7 +35,6 @@ static void x5ta_restore(void) { if (!x5ta_on) return; MEM(X5TA_TAB) = x5ta_sv[0
 static const uint16_t face1_tab[][8] = {   /* develop output W (+0x15C), H (+0x164) -> fractions H large, small, V large, small, decim H, decim V
                                             * (emulated: C0F11410 = 0x011D01AB 428x286, C0F04610 = 0x011D0282 642 B x 286) */
     { 1632u,  608u, 136u, 107u, 152u, 143u, 2u, 1u },   /* 1635 Fast */
-    { 2032u,  384u, 127u, 107u, 192u, 143u, 3u, 0u },   /* 1637 Half (ROM 754x143); also 1907 UHD Half (same output 2032x384) and 2027 4K Half (emulated) */
     { 1632u, 1264u, 136u, 107u, 158u, 143u, 2u, 3u },   /* 1639 O4 */
     { 2032u, 1168u, 127u, 107u, 146u, 143u, 3u, 3u },   /* 1641 2K 1:1 */
     { 1632u,  784u, 136u, 107u, 196u, 143u, 2u, 1u },   /* 1643 K5 Full */
@@ -45,11 +44,7 @@ static const uint16_t face1_tab[][8] = {   /* develop output W (+0x15C), H (+0x1
     { 1792u,  688u, 112u, 107u, 172u, 143u, 3u, 1u },   /* 1803 3.5K Full REC */
     { 1952u,  688u, 122u, 107u, 172u, 143u, 3u, 1u },   /* 1905 UHD Full (decim = 1803, emulated) */
     { 1568u,  816u, 196u, 107u, 204u, 143u, 1u, 1u },   /* 1545 3K 1.60 Full (decim = ROM native, emulated) */
-    { 1952u,  400u, 122u, 107u, 200u, 143u, 3u, 0u },   /* 1909 UHD Full half (emulated) */
-    { 1568u,  496u, 196u, 107u, 248u, 143u, 1u, 0u },   /* 1549 3K 1.60 Full half (emulated) */
-    { 2032u,  432u, 127u, 107u, 216u, 143u, 3u, 0u },   /* 1547 3K 1.60 Half (decim = 1637 measured; emulated) */
     { 1984u,  656u, 124u, 107u, 164u, 143u, 3u, 1u },   /* 2025 4K Full (decim = 1803/1905 measured; ROM would give 737x244; emulated) */
-    { 1984u,  400u, 124u, 107u, 200u, 143u, 3u, 0u },   /* 2029 4K Full half (decim = 1909 measured; ROM 737x148; emulated) */
     { 1984u,  496u, 124u, 107u, 248u, 143u, 3u, 0u },   /* 2031 4K Full 3/4 (H decim = 2025, V 248/143 = 1549, both measured; ROM would give 737x184; emulated) */
 };
 static const uint32_t face1_rom[6] = { 144u, 107u, 192u, 143u, 1u, 1u };   /* ROM row 5 +0x20..+0x34 (eeko_main.bin 0x01E4C3BC = 0x01E4C284 + 5*0x38 + 0x20) */
@@ -308,33 +303,14 @@ static const x5h_t x5h_tab[] = {
     { 1803, 3520, 1498,   4,  11,  16,   9, 1280,  533, 320, 273 },   /* 3.5K 2.35 Full (W 1280, V x1.78, end +3094400) */
     { 1639, 3264, 1366,  20,  51,  32,  27, 1280,  540, 320, 270 },   /* 3.3K 2.39 Full(old) O4 (W 1280, V x1.19, end +3109760) */
     { 1799, 3520, 1472,   4,  11,  37,  34, 1280,  533, 320, 273 },   /* 3.5K 2.39 Full(old) (W 1280, V x1.09, end +3094400) */
-    /* X5HC Half (same emulation, input x5rc Half set; generated, do not edit by hand): one block without copy => X5HC only (W <= 1280) */
-    { 1637, 3264, 1836,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3.3K 16:9 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 3264, 1366,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3.3K 2.39 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 3264, 1388,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3.3K 2.35 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 3072, 1728,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3K 16:9 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 3072, 1286,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3K 2.39 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 3072, 1308,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3K 2.35 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 2880, 1620,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.8K 16:9 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 2880, 1206,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.8K 2.39 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 2880, 1226,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.8K 2.35 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 2560, 1440,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.5K 16:9 Half (W 1280, V x1.94, end +3497600) */
-    { 1637, 2560, 1072,  20,  31,  29,  15, 1280,  688, 320, 196 },   /* 2.5K 2.39 Half (W 1280, V x1.93, end +3393920) */
-    { 1637, 2560, 1090,  20,  31,  60,  31, 1280,  700, 320, 190 },   /* 2.5K 2.35 Half (W 1280, V x1.94, end +3416960) */
     { 1803, 3520, 1600,   4,  11,  73,  41, 1280,  569, 320, 255 },   /* 3.5K 2.20 Full (W 1280, V x1.78, end +3163520); emulated 3/3 OK, 2.39/2.35 = table; at the end of the table (kit) */
     /* X0 sets (emulated): X5HC W <= 1280, V <= 45/16, H numerator 20 (coefficient = measured 20/51);
      * x/y = centre, written only after gate C0F04010 (R3);
      * at the end of the table (indices of the first 32 rows unchanged; the kit = header [41] from kitgen gen, a kit with a different
      * LVFIX_DST_HASH does not attach) - generated, do not edit by hand */
     { 2031, 4096, 1510,  20,  62,  61,  27, 1280,  478, 320, 301 },   /* 4K 2.71 Full (W 1280, n 20, H x0.323 input 3968, V x2.26, end +2990720) */
-    { 2029, 4096, 1510,  20,  64,  45,  16, 1240,  461, 340, 309 },   /* 4K 2.71 Full half (V 45/16 cap, n 20, H x0.312 input 3968, V x2.81, end +2956120) */
-    { 2027, 4096, 1510,  20,  31,  29,  15, 1280,  471, 320, 304 },   /* 4K 2.71 Half (W 1280, n 20, H x0.645 input 1984, V x1.93, end +2975360) */
     { 1905, 3840, 1536,  20,  60, 132,  79, 1280,  507, 320, 286 },   /* UHD 2.50 Full (W 1280, n 20, H x0.333 input 3840, V x1.67, end +3044480) */
-    { 1909, 3840, 1536,  20,  64,  45,  16, 1200,  472, 360, 304 },   /* UHD 2.50 Full half (V 45/16 cap, n 20, H x0.312 input 3840, V x2.81, end +2979120) */
-    { 1907, 3840, 1536,  20,  31,  29,  15, 1280,  510, 320, 285 },   /* UHD 2.50 Half (W 1280, n 20, H x0.645 input 1984, V x1.93, end +3052160) */
     { 1545, 3072, 1920,  20,  48,  25,  12, 1280,  793, 320, 143 },   /* 3K 1.60 Full (W 1280, n 20, H x0.417 input 3072, V x2.08, end +3593600) */
-    { 1549, 3072, 1920,  20,  64,  45,  16,  960,  593, 480, 243 },   /* 3K 1.60 Full half (V 45/16 cap, n 20 (W +4), H x0.312 input 3072, V x2.81, end +3209280) */
-    { 1547, 3072, 1920,  20,  31,  29,  15, 1280,  800, 320, 140 },   /* 3K 1.60 Half (W 1280, n 20, H x0.645 input 1984, V x1.93, end +3608960) */
 };
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))
 /* X5HZ: HDMI canvas 1620 px. Measured: the V filter inst2 works only up to column 1280 (also when downscaling) => V stage 1:1 and the
@@ -407,14 +383,8 @@ static int x5z_want(uint32_t set, uint32_t rec) { return (!t4_has(set, rec) && x
 typedef struct { x5h_t g; uint16_t rw, rh, fn, fd, wx, wy, ww, wh, vn, vd; } t4_t;   /* canvas; LCD read w x h, LCD H fraction, window in the LCD output, LCD V magnification (0 = 1:1; sets with few rows, the LCD itself runs up to x2.11) */
 static const t4_t t4_tab[] = {
     { { 2031, 4096, 1510,   2,   1, 179,  53, 1920,  716,   0, 182 }, 3968, 224,  15,  62,   0,   0,  960, 212 },   /* 4K 2.71 Full: V x3.38, LCD 960x224 */
-    { { 2029, 4096, 1510,  93,  64, 139,  41, 1488,  556, 216, 262 }, 3968, 176,   8,  31,   0,   0, 1024, 164 },   /* 4K 2.71 Full half: V x3.39, LCD 1024x176 */
-    { { 2027, 4096, 1510,  32,  13, 176,  61, 1920,  704,   0, 188 }, 2032, 384,  50, 127,  10,  70,  780, 244 },   /* 4K 2.71 Half: V x2.89, LCD 800x384 */
     { { 1905, 3840, 1536,  77,  34,   5,   2, 1920,  760,   0, 160 }, 3904, 320,  27, 122,   4,   0,  848, 304 },   /* UHD 2.50 Full: V x2.50, LCD 864x320 */
-    { { 1909, 3840, 1536, 181, 125,  95,  28, 1448,  570, 236, 255 }, 3904, 176,  16,  61,   4,   0, 1000, 168 },   /* UHD 2.50 Full half: V x3.39, LCD 1024x176 */
-    { { 1907, 3840, 1536,  32,  13, 255,  88, 1920,  765,   0, 157 }, 2032, 384,  50, 127,  10,  60,  780, 264 },   /* UHD 2.50 Half: V x2.90, LCD 800x384 */
     { { 1545, 3072, 1920,  29,  13,  54,  19, 1740, 1080,  90,   0 }, 3136, 384,  25,  98,   4,   0,  780, 380 },   /* 3K 1.60 Full: V x2.84, LCD 800x384 */
-    { { 1549, 3072, 1920, 145, 117,  17,   5, 1160,  714, 380, 183 }, 3136, 224,  15,  49,   6,   0,  936, 210 },   /* 3K 1.60 Full half: V x3.40, LCD 960x224 */
-    { { 1547, 3072, 1920, 144,  61,  60,  23, 1728, 1080,  96,   0 }, 2032, 432,  47, 127,  10,   9,  732, 414 },   /* 3K 1.60 Half: V x2.61, LCD 752x432 */
     /* 1x1 Full (sets that otherwise run the X5HZ zoom copy of 5-7 MB per frame); 3.3K 16:9 Full = 1643 (crop_rec cm_fs_sharp); the copy is left for 2K 3:2 (too narrow a part of the row) and for the player in 2K 16:9 */
     { { 1643, 3264, 1836,  12,   5,  41,  14, 1920, 1066,   0,   7 }, 3264, 368,  25, 102,   0,   0,  800, 364 },   /* 3.3K 16:9 K5: V x2.93, LCD 800x368 */
     { { 1643, 3264, 1366,  12,   5, 115,  39, 1920,  805,   0, 137 }, 3264, 368,  25, 102,   0,  45,  800, 273 },   /* 3.3K 2.39: V x2.95, LCD 800x368 */
@@ -487,7 +457,7 @@ static void x5_te2_tick(void)
             for (int k = 0; k < X5T_NO; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* the LCD reads the whole X row */
               te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw);    /* input + crop width */
-              if (ee && ee->cx) { te2_w(rw + 0x20u, ee->cx); te2_w(rw + 0x28u, sw - 2u * ee->cx); } }   /* LCD column crop without chroma (1637); +0x20 is in x5t_off => restoring native restores it */
+              if (ee && ee->cx) { te2_w(rw + 0x20u, ee->cx); te2_w(rw + 0x28u, sw - 2u * ee->cx); } }   /* LCD column crop without chroma; +0x20 is in x5t_off => restoring native restores it */
             const x5w_t *e = x5w_find(want);   /* H decimation (0 /1, 1 /2, 3 /4) + fraction => 720; V the same scale (V decimation only when the width after H decimation <= 1024) */
             te2_w(rw + 0x30u, e->hd); te2_w(rw + 0x38u, e->hn); te2_w(rw + 0x3Cu, e->hdn);
             te2_w(rw + 0x34u, e->vd); te2_w(rw + 0x40u, e->vn); te2_w(rw + 0x44u, e->vdn);

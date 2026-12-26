@@ -369,7 +369,6 @@ static volatile int r0_en = 1;                /* switch: 0 = REC in 1x1 blocked 
 static volatile uint32_t r0_cbr = 0;          /* PREPARING/STOPPED callback registered */
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec: how many rows shorter the readout is at the BOTTOM (0 = full readout) */
-extern volatile int __attribute__((weak)) crop_x5_h169;   /* crop_rec: Half 1637 in 3.3K 16:9 (OB50), applied at LV init */
 extern volatile int __attribute__((weak)) crop_x0_top_ap;   /* crop_rec OB shift of X0 Full (applied) */
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;   /* crop_rec shift of the 3.3K 16:9 capture start (switch / applied) */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* mlv_lite TTL running / start / end / count */
@@ -509,7 +508,7 @@ volatile uint32_t lvfix_te2w = 0;     /* mirror of x5t_w for crop_rec (the trans
  * Crop +0x20 x0 / +0x24 y0 / +0x28 w / +0x2C h = native crop block of the x5 LCD path (C0F11930 = y0<<16|x0, C0F11934 = y1<<16|x1),
  * H decimation + fraction to 720 px, V fraction with the same scale per RAW row => 2.39/2.35 letterbox (bars x5_bars_fill),
  * 3K/2.8K/2.5K recording width only. Key = set x recording width x height (crop_rec crop_x5_rec_req = w<<16 | h; 0 = unchanged).
- * Table generated offline: 25 rows (+ 12 rows for 1637), LCD chain emulation 0 asserts, output 720, height = out.
+ * Table generated offline: 25 rows, LCD chain emulation 0 asserts, output 720, height = out.
  * SSLT/pyramid/develop/RD UNCHANGED. */
 typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
 static const x5rc_t x5rc_tab[] = {
@@ -535,23 +534,6 @@ static const x5rc_t x5rc_tab[] = {
     { 1639u, 2560u, 1072u,  362u,  126u, 2560u,  356u, 1u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 x 444..1511, recording 504..3063 x 442..1513 (emulated: 0 asserts, 720x300) */
     { 1635u, 2560u, 1090u,  172u,  122u, 1280u,  364u, 0u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 x 432..1523, recording 504..3063 x 432..1521 (emulated: 0 asserts, 720x307) */
     { 1639u, 2560u, 1090u,  362u,  122u, 2560u,  364u, 1u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 x 432..1523, recording 504..3063 x 432..1521 (emulated: 0 asserts, 720x307) */
-    /* Half = true crop of the centre, no artificial letterbox: 1984 RAW columns (x0 24, /2 * 45/62 = 720; the width is limited
-     * by develop ~2048 px) x the whole 1152 RAW row window (DEV 0..383 = RAW 402..1553), square pixel V 135/124 => 720x418
-     * (measured: registers match the prediction, no freeze). Crop only where the recording really ends inside the window
-     * (2.5K 2.39 / 2.35: 1072 / 1090 rows < 1152) => 720x387 / 720x394. Never crop rows that are recorded.
-     * Emulated: out = floor(ch * 135/124), 720 px wide, 0 asserts. */
-    { 1637u, 3264u, 1836u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 3.3K 16:9: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 3264u, 1366u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 3.3K 2.39: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 3264u, 1388u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 3.3K 2.35: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 3072u, 1728u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 3K 16:9: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 3072u, 1286u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 3K 2.39: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 3072u, 1308u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 3K 2.35: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 2880u, 1620u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 2.8K 16:9: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 2880u, 1206u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 2.8K 2.39: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 2880u, 1226u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 2.8K 2.35: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 2560u, 1440u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* 2.5K 16:9: whole Half window RAW 790..2773 x 402..1553 (recording is larger) [emulated, 720x418] */
-    { 1637u, 2560u, 1072u,   24u,   14u, 1984u,  356u, 1u,  45u,  62u, 0u, 135u, 124u, 387u },   /* 2.5K 2.39: recording ends inside the window => real edge, RAW 790..2773 x 444..1511 [emulated, 720x387] */
-    { 1637u, 2560u, 1090u,   24u,   10u, 1984u,  362u, 1u,  45u,  62u, 0u, 135u, 124u, 394u },   /* 2.5K 2.35: recording ends inside the window => real edge, RAW 790..2773 x 432..1517 [emulated, 720x394] */
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 x 438..1517, recording 824..2743 x 438..1517 [emulated, 720x405] */
     /* 3.5K (CENTER_Z, set 1795, DEV 1792x576 <-> RAW 152 + 2c, 60 + 3r, r0 -75): H /2 * 9/11, V 27/44 = 3 * 720/3520 (square pixel) */
     /* crop_rec reads 1730 rows in 3.5K Fast/Full (crop_cz_cut 60) => at most 1670 recorded rows => recording 2.39 rows 158..1629,
@@ -598,19 +580,11 @@ static const x5rc_t x5rc_tab[] = {
     /* X0 Full: DEV column c <-> RAW 138 + c (B0 64 + window x1 13 * 4 + 22), DEV row r <-> RAW 66 + 5r; X0 recording starts at column 152, row 60 (measured) */
     { 1905u, 3840u, 1536u,   14u,    0u, 3840u,  304u, 3u,   3u,   4u, 0u,  15u,  16u, 285u },   /* UHD 2.50 Full: RAW 152..3991 x 66..1585 (recording 60..1595, 98.96 %) [emulated, 720x285, +-0.0 %] */
     { 1545u, 3072u, 1920u,   14u,    0u, 3072u,  381u, 3u,  15u,  16u, 0u,  75u,  64u, 446u },   /* 3K 1.60 Full: RAW 152..3223 x 66..1970 (99.22 %), V magnification 75/64 without code 9 (= k5_lcdv 4, measured) [emulated, 720x446, -0.1 %] */
-    { 1909u, 3840u, 1536u,   14u,    0u, 3840u,  168u, 3u,   3u,   4u, 0u,  27u,  16u, 283u },   /* UHD Full half: RAW 152..3991 x 70..1581 (98.4 %), V magnification 27/16 without code 9 [emulated, 720x283, -0.2 %] */
-    { 1549u, 3072u, 1920u,   14u,    0u, 3072u,  211u, 3u,  15u,  16u, 0u, 135u,  64u, 445u },   /* 3K Full half: RAW 152..3223 x 70..1968 (98.9 %), V 135/64 (x2.11 > K9 x1.99, measured) [emulated, 720x445] */
-    /* X0 Half: DEV column c <-> RAW RX + c (RX = C + 4 * 18 + 22: UHD 1054, 3K 670), DEV row r <-> RAW 252 / 372 + 3r;
-     * 1984 px window (cx 24) centred on the recording with the same aspect, square pixel V 135/124 as set 1637 (measured) */
-    { 1907u, 3840u, 1536u,   24u,   60u, 1984u,  264u, 1u,  45u,  62u, 0u, 135u, 124u, 287u },   /* UHD 2.50 Half: RAW 1078..3061 x 432..1223 (1984 x 792, aspect 2.505) [emulated, 720x287] */
-    { 1547u, 3072u, 1920u,   24u,    9u, 1984u,  414u, 1u,  45u,  62u, 0u, 135u, 124u, 450u },   /* 3K 1.60 Half: RAW 694..2677 x 399..1640 (1984 x 1242, aspect 1.597) [emulated, 720x450] */
-    /* 4K 2.71: recording 4096 x 1510 = RAW columns 152..4247 x buffer rows 2..1511 (OB offset 58); Full / Full half
-     * DEV column c <-> RAW 214 + c (RX = B0 64 px + 4 * 32 + 22), DEV row r <-> buffer 10 + 5r / 18 + 9r; Half RX 1182, DEV row r <-> 182 + 3r
+    /* 4K 2.71: recording 4096 x 1510 = RAW columns 152..4247 x buffer rows 2..1511 (OB offset 58); Full
+     * DEV column c <-> RAW 214 + c (RX = B0 64 px + 4 * 32 + 22), DEV row r <-> buffer 10 + 5r
      * [emulated, width 720] */
     { 2025u, 4096u, 1510u,    0u,    0u, 3968u,  299u, 3u,  45u,  62u, 0u, 225u, 248u, 271u },   /* 4K Full: RAW 214..4181 (96.9 %) x buffer 10..1504 (99.0 %), V 225/248 = 5 * 720/3968 [emulated, 720x271, -0.1 %] */
-    { 2029u, 4096u, 1510u,    0u,    0u, 3968u,  164u, 3u,  45u,  62u, 0u,  49u,  30u, 267u },   /* 4K Full half: RAW 214..4181 x 18..1493 (97.7 %), V magnification 49/30 (x1.63 < K9 x1.99, measured) without code 9 [emulated, 720x267, -0.3 %] */
     { 2031u, 4096u, 1510u,    0u,    0u, 3968u,  212u, 3u,  45u,  62u, 0u,  47u,  37u, 269u },   /* 4K Full 3/4: RAW 214..4181 x buffer 14..1497 (98.3 %), V 47/37 ~ 7 * 720/3968 (x1.27, 2029 x1.63, measured) without code 9 [emulated, 720x269, -0.1 %] */
-    { 2027u, 4096u, 1510u,   24u,   70u, 1984u,  244u, 1u,  45u,  62u, 0u, 135u, 124u, 265u },   /* 4K Half: RAW 1206..3189 x 392..1123 (1984 x 732 = 2.710, recording 2.713), V 135/124 as the Half rows above [emulated, 720x265, -0.2 %] */
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
@@ -656,7 +630,7 @@ static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram
 /* sw = width of SSLT/pyramid/LCD (whole row), wd = width of the develop pass (slot +0x13C/+0x15C), wp = output pitch (slot +0x150/+0x170),
  * tile = 0 single pass, 1 right tile only (fixed), 2 tiles alternating per frame. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;   /* cx = LCD crop of cx develop columns on each side (te2 +0x20 = cx, +0x28 = sw - 2*cx), default path only (no x5rc row) */   /* at = time tiles L/R from RAW (tile 0!) */   /* h = SSLT/L0 height of the height set (0 = native 784) */   /* l1b = develop from pyramid L1 (1 = +0x178 L2, 2 = +0x178 unchanged) */   /* ab = stream B L0/L1 at A+0xB80 */   /* lw = row width for the LCD (0 = sw); rz = inst1 H 2:1 */
-#define X5WT_N 50   /* K9 1649, X0 UHD 1905, 3K 1545, Full half 1909, 1549, Half 1907, 1547, 4K 2025, 2029, 2027, 4K Full 3/4 2031 */
+#define X5WT_N 43
 static const x5w_t x5wt[X5WT_N] = {
     /* 2048 = HW width of one develop pass on the 5D3 (measured: data only in columns 0..2047; EOSM 2868). Pads = native x5,
      * l1 = lvlW1 1044 - 12; LCD H /2 -> 1024 * 45/64 -> 720, V /1 * 45/128 -> 270; canvas 15/16 (1920x720); develop 3.1 MB without
@@ -759,10 +733,6 @@ static const x5w_t x5wt[X5WT_N] = {
      * 3264 row (lw), H /4*15/17, V /1*2/3 -> 405, canvas 10/17 (like 3273); tile 0 (tile >= 12 = two-job matrix, other tiles overwrite the job),
      * at 1 = a1 reads the RAW L/R half alternately, the other half is copied (x5cp). Emulated: LCD + cmd2 0 asserts. */
     { 1636u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 0u,   2u,   3u, 10u, 17u, 405u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 624u, 1u },   /* a1 alternating halves */
-    /* Half: centre 2032 px (< core limit ~2037) 1:1 without G8, vertical step 3 (h 400 => DEV 2032x384 = 1152 RAW rows),
-     * pads/l1 from the pyramid emulator Ws 2048 (= row 1904, l1 1024), LCD H /2*2/3 -> 677, V /1 bypass -> 384 (exact ratio 1.764),
-     * no relocation (native sel 0xD 1.56 MB). Emulated: LCD + cmd2 0 asserts. */
-    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  45u,  62u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u, 24u },   /* Half: DEV columns 0..17 have no chroma (green stripe on the left, measured) => LCD crop 24|1984|24, /2*45/62 => 720x372; V 31/32 (VRAM is always 720/row) */
     /* O4: = 1636 (width 1632, wp 3264, LCD 3264, H /4*15/17, V /1*2/3, canvas 10/17) + height h 1280 => develop 1632 x 1264
      * = L half (DEV 0..607) + border 2 x 24 + R half (DEV 656..1263) stacked; at 2 = a1 reads both blocks in 1 frame, R copied to the
      * upper right; LCD V = O4_H (608), not h - 16. Emulated: SSLT / EEKO cmd2..kick2 / LCD 0 asserts (h 1248..1344); pyramid in native
@@ -776,7 +746,7 @@ static const x5w_t x5wt[X5WT_N] = {
      * emulated sslt 0 asserts: 38070 0x01E701A2, 3844C 0x01DF01A1; cmd2 0 asserts: 1A00C 0x01CF065F, 04A10 0x01D00CC0, 3ADB4 0x00F00346.
      * LCD V code 9 is replaced by variant 4 (k5_lcdv). */
     { 1649u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 9u, 135u, 136u, 10u, 17u, 412u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 480u, 2u },   /* K9 */
-    /* 2K 16:9: 1 block 2032 px (= 1637 Half: pads/l1 Ws 2048, window x 186..705) STEP 1 (every row), h 1184 => develop 2032x1168
+    /* 2K 16:9: 1 block 2032 px (pads/l1 Ws 2048, window x 186..705) STEP 1 (every row), h 1184 => develop 2032x1168
      * (emulated cmd2 0 asserts: 1A00C 048F07EF, 04A10 04900FE0), LCD H /2*90/127, V /2*25/36 -> 720x405 (emulated LCD 0 asserts:
      * 11308 000A1924, 11314 024702CF, 1192C 048F07EF); native output buffers sel 0xD (4 750 816 <= 4 857 856 B), pyramid in the FIRE
      * slots (L1 3.57 MB > 2.62 MB), no copy and no RAW2 (RD always before ch4). */
@@ -801,21 +771,10 @@ static const x5w_t x5wt[X5WT_N] = {
      * LCD H /4*45/61 / /4*45/49, V 1:1 (default without x5rc), canvas 1920/lw (emulated sslt/cmd2/lcd 0 asserts) */
     { 1905u,  984u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  45u,  61u, 0u,   1u,   1u, 30u, 61u, 320u, 1952u, 1952u, 3904u, 0u, 3904u, 0u, 0u, 0u, 704u, 2u },   /* X0 UHD 2.50 Full */
     { 1545u,  792u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  45u,  49u, 0u,   1u,   1u, 30u, 49u, 384u, 1568u, 1568u, 3136u, 0u, 3136u, 0u, 0u, 0u, 832u, 2u },   /* X0 3K 1.60 Full */
-    /* X0 Full half: = Full with the block width, RD step 9 (like K9 1649), block 176 / 224 rows, SSLT h 416 / 512 (emulated sslt/cmd2/lcd 0 asserts) */
-    { 1909u,  984u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  45u,  61u, 0u,   1u,   1u, 30u, 61u, 176u, 1952u, 1952u, 3904u, 0u, 3904u, 0u, 0u, 0u, 416u, 2u },   /* X0 UHD 2.50 Full half */
-    { 1549u,  792u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  45u,  49u, 0u,   1u,   1u, 30u, 49u, 224u, 1568u, 1568u, 3136u, 0u, 3136u, 0u, 0u, 0u, 512u, 2u },   /* X0 3K 1.60 Full half */
-    /* X0 Half: = row 1637 (2032 px 1 pass, pads/l1 Ws 2048, LCD cx 24 /2*45/62, V 31/32 = fallback without x5rc); UHD h 400 = 1637
-     * (h < 400 at width 2032 = EEKO assert EekoOhyearKiPrm.c:167 in emulation), 3K h 448 (DEV 432 covers the 1242-row crop)
-     * (emulated sslt/cmd2/lcd 0 asserts) */
-    { 1907u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  45u,  62u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u, 24u },   /* X0 UHD 2.50 Half */
-    { 1547u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  45u,  62u, 0u,  31u,  32u,  1u,  1u, 418u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 448u, 0u, 24u },   /* X0 3K 1.60 Half */
-    /* X0 4K 2.71: Full / Full half = O4 two blocks of 1984 (not 2016: chroma limit L0 lvlW + pad <= 2048, measured with tile 1984) - pads/l1
-     * = tile 1984 (measured), LCD H /4*45/62, V 1:1, canvas 15/31 (3968*15/31 = 1920), SSLT h 672 / 416; Half 2027 = row 1637
-     * (h 400 = lowest without assert EekoOhyearKiPrm.c:167, emulated + measured) (emulated sslt/cmd2/lcd 0 asserts; cmd2 of 2027 bit-identical to 1637) */
+    /* X0 4K 2.71: Full = O4 two blocks of 1984 (not 2016: chroma limit L0 lvlW + pad <= 2048, measured with tile 1984) - pads/l1
+     * = tile 1984 (measured), LCD H /4*45/62, V 1:1, canvas 15/31 (3968*15/31 = 1920), SSLT h 672 (emulated sslt/cmd2/lcd 0 asserts) */
     { 2025u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  62u, 0u,   1u,   1u, 15u, 31u, 304u, 1984u, 1984u, 3968u, 0u, 3968u, 0u, 0u, 0u, 672u, 2u },   /* X0 4K Full */
-    { 2029u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  62u, 0u,   1u,   1u, 15u, 31u, 176u, 1984u, 1984u, 3968u, 0u, 3968u, 0u, 0u, 0u, 416u, 2u },   /* X0 4K Full half */
     { 2031u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  45u,  62u, 0u,   1u,   1u, 15u, 31u, 224u, 1984u, 1984u, 3968u, 0u, 3968u, 0u, 0u, 0u, 512u, 2u },   /* 4K Full 3/4: width = 2025, h 512 = 1549 (measured; SSLT 38070 0x020701FA, cmd2 0 new writes in emulation) */
-    { 2027u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  45u,  62u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u, 24u },   /* X0 4K Half (= 1637) */
 };
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* tile clock */
@@ -901,7 +860,7 @@ static void ecs_scan(void)
  * xb = RAW pitch, db = sB - sA = (rB - rA)*xb + R half in RAW (wd*14/8); rB - rA = 3*(nb - h - 2m) = 63 in both;
  * cpw = copy / half of the output (wd*2 B), wpb = output pitch (wp*2 B). */
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;   /* st = RD step (vertical) */
-static const o4p_t o4p_tab[12] = {
+static const o4p_t o4p_tab[9] = {
     { 1639u, 608u, 24u, 677u, 5992u, 63u * 5992u + 2856u, 3264u, 6528u, 3u },   /* rA -69 / rB -6, R1 off2b 0xFF4C4A78 (measured) */
     { 1799u, 576u, 24u, 645u, 6552u, 63u * 6552u + 3136u, 3584u, 7168u, 3u },   /* rA -75 / rB -12, R1 off2b 0xFF4517F0 (geometry) */
     { 1643u, 368u, 24u, 437u, 5992u, 105u * 5992u + 2856u, 3264u, 6528u, 5u },   /* K5: rA -159 / rB -54 (rB - rA = 5*(nb - h - 2m) = 105), lean off2b 0xFF424728 (emulated) */
@@ -909,10 +868,7 @@ static const o4p_t o4p_tab[12] = {
     { 1649u, 208u, 24u, 277u, 5992u, 189u * 5992u + 2856u, 3264u, 6528u, 9u },   /* K9: rA -339 / rB -150 (rB - rA = 9*(nb - h - 2m) = 189), RD 554 rows 1.63 MB, lean off1 50848 off2b 0xFF2E29C8 (emulated) */
     { 1905u, 320u, 24u, 389u, 7000u, 105u * 7000u + 3416u, 3904u, 7808u, 5u },   /* X0 UHD Full: rA -159 / rB -54 (= K5), lean (3640 B) off1 31360, off2b 0xFF3BFF58 (emulated) */
     { 1545u, 384u, 24u, 453u, 5656u, 105u * 5656u + 2744u, 3136u, 6272u, 5u },   /* X0 3K Full: rA -159 / rB -54, lean (2968 B) off1 25312, off2b 0xFF460318 */
-    { 1909u, 176u, 24u, 245u, 7000u, 189u * 7000u + 3416u, 3904u, 7808u, 9u },   /* X0 UHD Full half: rA -335 / rB -146 (= K9), lean off1 59360, off2b 0xFF29A038, RD 490 x 3640 B */
-    { 1549u, 224u, 24u, 293u, 5656u, 189u * 5656u + 2744u, 3136u, 6272u, 9u },   /* X0 3K Full half: rA -335 / rB -146, lean off1 47936, off2b 0xFF2D8078, RD 586 x 2968 B */
     { 2025u, 304u, 24u, 373u, 7448u, 105u * 7448u + 3472u, 3968u, 7936u, 5u },   /* X0 4K Full: rA -215 / rB -110 (OB 58; base -157), lean (3864 B) off1 33376, off2b 0xFF388AF0, RD 746 x 3864 B */
-    { 2029u, 176u, 24u, 245u, 7448u, 189u * 7448u + 3472u, 3968u, 7936u, 9u },   /* X0 4K Full half: rA -387 / rB -198 (OB 58; base -329), lean off1 63168, off2b 0xFF1BE750, RD 490 x 3864 B */
     { 2031u, 224u, 24u, 293u, 7448u, 147u * 7448u + 3472u, 3968u, 7936u, 7u },   /* X0 4K Full 3/4: rA -301 / rB -154 (OB 58; base -243), step 7, lean off1 48272 off2b 0xFF2867A0, RD 586 x 3864 B = 2.16 MiB (3.6-3.9 ms) */
 };
 static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 1; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }   /* table lookup; unknown set => entry 0 (1639 parameters) */
@@ -921,58 +877,32 @@ static const o4p_t *volatile o4q = &o4p_tab[0];   /* O4 set of the running a1 se
  * 1905 = UHD 2.50 (RAW 4000 x 1596, pitch 7000, measured), 1545 = 3K 1.60 (3232 x 1980, pitch 5656, measured).
  * Preview during REC needs the OB shift in CENTER_Z (crop_rec CROP_X0_TOP): without it the data gap after HEAD3 (UHD 5.29 / 3K 4.70 ms,
  * estimated) is below the 5.37 ms needed. On HDMI 1080 these sets use X5HC (X0 rows at the end of x5h_tab, lvfix_m0.inc). */
-#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u || (w) == 2025u || (w) == 2029u || (w) == 2031u)   /* X0 sets: Full (step 5), Full half (step 9), 4K Full / Full half, 4K Full 3/4 */
-/* X0 Preview Half = pattern of 1637 (centre of the recording 1:1, one develop pass 2032, RD step 3, Half-lean, FACE1, preview also during REC
- * with the OB shift): 1907 UHD 2.50 (h 400 = 1637 => SSLT/develop/LCD/FACE same as the measured 1637), 1547 3K 1.60 (h 448).
- * 1984 px crop at the centre of the recording, aspect = recording (x5rc). Half-lean: IN-A W 2176 / window 18..537 / row 3808 B as 1637,
- * RD start +C (UHD 960 px, 3K 576 px => hl_c). */
-#define X5_X0H(w) ((w) == 1907u || (w) == 1547u || (w) == 2027u)   /* X0 Half sets: UHD, 3K, 4K */
-#define X5_HALF(w) ((w) == 1637u || X5_X0H(w))   /* Half sets (one block without the R copy, Half-lean, common fallback hl_off) */
-/* X0 4K 2.71 (czw 2, RAW 4256 x 1512 with an OB shift of 58 rows, pitch 7448 B): Full 2025 / Full half 2029 = O4 like X0 Full,
- * block 1984 (96.88 % coverage); Half 2027 = 1637 with Half-lean from RAW column 1088 (HL_C4K). OB shift 58 (crop_rec CROP_X0_TOP4K;
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 2025u || (w) == 2031u)   /* X0 sets: Full (step 5), 4K Full, 4K Full 3/4 (step 7) */
+/* X0 4K 2.71 (czw 2, RAW 4256 x 1512 with an OB shift of 58 rows, pitch 7448 B): Full 2025 = O4 like X0 Full,
+ * block 1984 (96.88 % coverage). OB shift 58 (crop_rec CROP_X0_TOP4K;
  * UHD/3K 50, CROP_X0_TOP) => data gap after HEAD3 3.92 -> 5.31 ms (estimated); r0 has its own base (x0_r0). Full during REC exceeds
  * the budget (RD + T_c typ. 39.1 > 38.7 ms, estimated) => FS6 skips a1 in the latch and the recording stays clean. */
 /* 2025 during REC is over budget (measured RD 4.85-5.5 + T_c 34 ms => compression runs past STOP, FS5 tail => Canon START late => DeadLine
  * => incomplete frames). 2031 "Full 3/4" = 2025 unchanged horizontally, vertically RD step 7 and block H 224 (= 1549, measured) => RD 586 rows
- * (2.16 MiB, 3.6-3.9 ms) => median budget margin -0.8 (14 bit) / -1.1 (12 bit) ms (estimated from 2029 measurements); develop 212 rows
+ * (2.16 MiB, 3.6-3.9 ms) => median budget margin -0.8 (14 bit) / -1.1 (12 bit) ms (estimated); develop 212 rows
  * (71 % of Full). Preview Full in 4K = 2031; 2025 is not reachable from the menu. */
-#define X5_4K(w) ((w) == 2025u || (w) == 2029u || (w) == 2027u || (w) == 2031u)
+#define X5_4K(w) ((w) == 2025u || (w) == 2031u)
 static inline int x0_r0(uint32_t w)   /* a1 r0 base of the X0 sets (DEV row 0 <-> RAW row without the OB shift; a1a_begin subtracts crop_x0_top_ap) */
 {
-    return (w == 2025u) ? -157 : (w == 2029u) ? -329 : (w == 2027u) ? 105   /* 4K (OB 58 => DEV 0 <-> buffer 10 / 18 / 182: neighbour d2 in the image) */
-         : (w == 2031u) ? -243                                          /* 4K Full 3/4, step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
-         : (w == 1907u) ? 117 : (w == 1547u) ? 237                       /* X0 Half, step 3 (DEV 0 <-> sensor 252 / 372) */
-         : (o4p_of(w)->st == 9u) ? -335 : -159;                         /* X0 Full half step 9 (= K9) / X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
+    return (w == 2025u) ? -157      /* 4K (OB 58 => DEV 0 <-> buffer 10: neighbour d2 in the image) */
+         : (w == 2031u) ? -243      /* 4K Full 3/4, step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
+         : -159;                    /* X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
 }
 static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }   /* O4 sets: Full 1639, 3.5K 1799, 3.5K Full REC 1803, K5 1643, K9 1649, X0 Full */
-#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_HALF(w) && !hl_off))   /* O4-lean sets: 1639/K5/K9 W 1760 (row 3080 B), 1803 W 1920 (3360 B), X0 Full (lean as 1803), Half 1637 + X0 Half (W 2176) until fallback hl_off */
-#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w) || X5_X0H(w))   /* CENTER_Z sets: 3.5K 1795/1799/1803, X0 Full and X0 Half (CENTER_Z readout, A1H_N35) */
+#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w))   /* O4-lean sets: 1639/K5/K9 W 1760 (row 3080 B), 1803 W 1920 (3360 B), X0 Full (lean as 1803) */
+#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w))   /* CENTER_Z sets: 3.5K 1795/1799/1803, X0 Full (CENTER_Z readout, A1H_N35) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets with the LCD V variant k5_lcdv (RD step from o4p) */
-/* Half 1637 (1 block, no R copy) is a REC set with preview: same R5 path as Full (budget/ES2, keep, RD source r5_done, OB50,
- * shortened readout). Always on (KONFIG logs HALF1 1). */
-/* Half in 3.3K 16:9 with full-row RD does not work during REC (measured: RD of whole rows + compression: T_c mean 42-84 ms, TTL at STOP
- * 75-78 % (Full K9 0 %), Compression error -2/-3, ASSERT slots[].size) => without Half-lean (after fallback hl_off) REC there runs without
- * preview (longest clips); 2.39/2.35/3K/2.8K/2.5K with preview (measured clean).
- * OB50 (crop_rec 6800 + a1 r0 -ap) must stay on for Half in 3.3K 16:9 also outside REC: without it a1 V1 covers 1/263, V end 1733 => mosaic/noise. */
-/* Half-lean = O4-lean for set 1637, so Half keeps a preview also during REC in 3.3K 16:9: IN-A W 2176 (HL_W), window x 18..537 (crop_rec),
- * RD of the crop columns only (start +HL_C, row HL_RL) => RD 2.83 -> ~1.80 MB/frame (during REC ~2.9 ms, like K9 2.83 ms; full Half RD 4.58 ms
- * => compression ends at 40.4-40.8 ms, TTL at STOP 75 %, measured). Same geometry outside and during REC (develop gets the same RAW columns 766..2797).
- * Measured with lean: RD 100 %, RD 2.8-3.0 ms, TTL at STOP 0. Fallback state hl_off (0 -> 1 at most once per power-on): after 12 unfinished
- * lean RDs in a 1637 session (o4l_stl) hl_off = 1 => next Half sessions without lean, and 3.3K 16:9 Half during REC is covered without preview
- * (instead of full RD, which cascades into compression failures). */
-static volatile uint32_t hl_barm = 0, hl_off = 0;
-#define HL_W  0x0563021Fu   /* IN-A W 2176 (multiple of 32 px => row 3808 B = 68 x 56 B) */
-#define HL_RL 3808u
-#define HL_C  1176u         /* RD start +RAW column 672 (x 14 bit / 8 B): IN-A window shifted 672 px left => the same RAW columns */
-#define HL_X1 18u
-#define HL_C4K 1904u        /* 4K Half 2027: RD start +RAW column 1088 (IN-A window 18..537 as 1637) => DEV <-> RAW 1182.. (recording centre -2 px) */
-static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : (w == 2027u) ? HL_C4K : HL_C; }   /* Half-lean RD start per set: X0 UHD +960 px, 3K +576 px (window 18 => RAW 1032 / 648 = recording centre; start = 0 mod 8) */
 /* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; until fx1017 it read the full 1896 rows
  * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
  * [M FX1005: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
  * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [M FX1005]); the black level is fixed (lvfix_raw_partial: at the
  * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [M FX998]). */
-#define R5_SET(w) ((w) == 1643u || (w) == 1641u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_X0H(w) && !hl_off) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* REC with preview: K5 1643, 2K 1:1 1641, 3.5K Full REC 1803, K9 1649, X0 Full; X0 Half and 3.3K 16:9 Half only until fallback hl_off (then r0_rec_no) */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
+#define R5_SET(w) ((w) == 1643u || (w) == 1641u || (w) == 1803u || (w) == 1649u || X5_X0(w))   /* REC with preview: K5 1643, 2K 1:1 1641, 3.5K Full REC 1803, K9 1649, X0 Full */   /* Full 1639 is not in the set: during REC it is the heavy O4 without shortened readout (measured) */
 /* K5 LCD vertical (368 -> 404/405) variants: 0 = V code 9 (x2) + fraction, 1 = fraction only (magnification x2*vn/vdn),
  * 2 = no V scaling 720x368, 3 = no code 9, V 1:1 (bypass 11308/11310/11314 = 0, as Half) for ALL 1643 rows. Code 9 froze the display (measured).
  * Downscaling is impossible everywhere: DEV crop rows = recording/5, LCD target = recording*720/width (3.3K 0.2206*recording) => always
@@ -1009,10 +939,10 @@ static const uint32_t o4_rd = 1, o4_pyr = 1;   /* R1 permanently (R1 = R2, measu
 #define O4L_RLUHD 3640u
 #define O4L_W3K   0x056301A7u   /* 3K 1.60 Full (1545) W 1696 = end of window 13..416 (1664) + 32 px; row 2968 B = 106 x 28 B */
 #define O4L_RL3K  2968u
-#define O4L_W4K   0x05630227u   /* 4K Full / Full half / Full 3/4 (2025 / 2029 / 2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
+#define O4L_W4K   0x05630227u   /* 4K Full / Full 3/4 (2025 / 2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
 #define O4L_RL4K  3864u
-static inline uint32_t o4l_w(uint32_t w) { return (w == 1803u) ? O4L_W35 : (w == 1905u || w == 1909u) ? O4L_WUHD : (w == 1545u || w == 1549u) ? O4L_W3K : (w == 2025u || w == 2029u || w == 2031u) ? O4L_W4K : X5_HALF(w) ? HL_W : O4L_W; }   /* lean IN-A W per set */
-static inline uint32_t o4l_rl(uint32_t w) { return (w == 1803u) ? O4L_RL35 : (w == 1905u || w == 1909u) ? O4L_RLUHD : (w == 1545u || w == 1549u) ? O4L_RL3K : (w == 2025u || w == 2029u || w == 2031u) ? O4L_RL4K : X5_HALF(w) ? HL_RL : O4L_RL; }
+static inline uint32_t o4l_w(uint32_t w) { return (w == 1803u) ? O4L_W35 : (w == 1905u) ? O4L_WUHD : (w == 1545u) ? O4L_W3K : X5_4K(w) ? O4L_W4K : O4L_W; }   /* lean IN-A W per set */
+static inline uint32_t o4l_rl(uint32_t w) { return (w == 1803u) ? O4L_RL35 : (w == 1905u) ? O4L_RLUHD : (w == 1545u) ? O4L_RL3K : X5_4K(w) ? O4L_RL4K : O4L_RL; }
 static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_bad = 0, o4l_rdn = 0, o4l_rdsum = 0, o4l_rdmin = 0xFFFFFFFFu, o4l_rdmax = 0, o4l_rbf = 0xFFFFFFFFu, o4l_rbq = 0, o4l_rb[4];
 /* A lean RD that does not finish before STOP is NOT counted in o4_unf (that switches the rest of the power-on to R2 via STOP 0x800 + o4_r1bad):
  * own counter, after 12 unfinished in a session back to full readout (o4l_stl). o4l_end = end of lean RD data (C0F30A08 pointer at rollback => o4l_unfend). */
@@ -1504,7 +1434,7 @@ static const uint32_t hpk_on = 1;
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 static volatile uint32_t hpk_ovr[4], hpk_err[4], hpk_now[4], hpk_last = 0;
-static const uint32_t r0_np = 1;   /* REC without preview (3.3K 16:9 Full REC and 2K 1:1 without ES2, Half after hl_off); see r0_rec_no */
+static const uint32_t r0_np = 1;   /* REC without preview (3.3K 16:9 Full REC and 2K 1:1 without ES2); see r0_rec_no */
 static volatile uint32_t r0_np_now = 0, r0_np_n = 0;
 /* REC WITHOUT preview (r0_np, a1 down from PREPARING): the LCD shows the Canon output of set K5 without a1 = garbage (mosaic,
  * pink noise, irregular jumps) => for the duration of the clip cover the image with black BMP (band y 32..447; top/bottom bar left
@@ -1563,7 +1493,7 @@ static inline uint32_t x5_act(void)
     if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* sets 1795/1799/1803 only in CENTER_Z (3.5K), 33K sets only in 3.3K */
     return (x5w_find(w) && w == x5t_w) ? w : 0u;
 }
-static inline uint32_t x5_full(uint32_t a) { return (a == 1635u || a == 1636u || a == 1637u || a == 1639u || a == 1641u || a == 1643u || a == 1649u || a == 1795u || a == 1799u || a == 1803u || X5_X0(a) || X5_X0H(a)) ? 1u : 0u; }   /* sets: 3.3K full (1635), full sharp (1636 a1T), Half, O4, 2K, K9, 3.5K Fast/Full, X0 Full/Half */
+static inline uint32_t x5_full(uint32_t a) { return (a == 1635u || a == 1636u || a == 1639u || a == 1641u || a == 1643u || a == 1649u || a == 1795u || a == 1799u || a == 1803u || X5_X0(a)) ? 1u : 0u; }   /* sets: 3.3K full (1635), full sharp (1636 a1T), O4, 2K, K9, 3.5K Fast/Full, X0 Full */
 static uint32_t __attribute__((aligned(32))) x5_S[0x120 / 4], x5_M[0x60 / 4];
 /* counters + readback of the height set: SSLT shadow (x5_sslt), SSDEV slot (x5_ssd_hook), te2 rows (x5_te2_tick) */
 static volatile uint32_t x5hh_sl = 0, x5hh_sd = 0, x5hh_te2 = 0, x5hh_rb[4];
@@ -1826,7 +1756,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_h = 0;
                           * crop ends at row 1670, REC does not use a1). */
 #define A1H_NUHD 1705u   /* UHD 1905: stream 0x12 = whole RAW 7000 x 1596 = 11 172 000 B / 6552 (like 3.3K, n = RAW, measured) */
 #define A1H_N3K  1709u   /* 3K 1.60 1545: 5656 x 1980 / 6552 (1700 would leave RAW rows >= 1969 not refreshed in a1) */
-#define A1H_N4K  1784u   /* 4K (2025/2029/2027): 7448 x 1570 / 6552 (RAW not shifted, like OB50 UHD/3K; OB 58 66 units past data) => P 0x06F703A7, 08184 0x6F7 */
+#define A1H_N4K  1784u   /* 4K (2025/2031): 7448 x 1570 / 6552 (RAW not shifted, like OB50 UHD/3K; OB 58 66 units past data) => P 0x06F703A7, 08184 0x6F7 */
 #define A1H_NMAX 1789u   /* alloc size / upper bound of n = max(3.3K 1733, 3.5K 1789); not A1H_N35 (1700): a1h_prep(1733) would fail => 3.3K without P+H */
 static volatile uint32_t a1h_n = A1H_N;   /* rows of our own V-table / HIV (1733 3.3K, 3.5K A1H_N35 = 1700); changed only by a1h_prep (a1h_on 0) */
 #define A1H_DESC 0x000329D8u   /* desc of V-table ch 0x18 (ROM literal FF494960); H1st/H2nd use 0x329AC => untouched */
@@ -8804,7 +8734,6 @@ static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n+
     { uint32_t d = e2_rd_t - e2_t0; if (d < a0_rdmin) a0_rdmin = d; if (d > a0_rdmax) a0_rdmax = d; }   /* A0: RD duration per phase */
     if (O4L_SET(x5a1_wt)) { uint32_t d = e2_rd_t - e2_t0; o4l_rdn++; o4l_rdsum += d; if (d < o4l_rdmin) o4l_rdmin = d; if (d > o4l_rdmax) o4l_rdmax = d; }   /* O4L: RD duration per phase */
     if (o4_barm) o4_cbr();   /* O4 */
-    hl_barm = 0u;   /* HL1: lean RD finished */
     if (d4_n < 48u) { d8_mid13[d4_n] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31); d8_mid14[d4_n] = (MEM(0xC0F26408u) & 0x3FFFFFFFu) | ((MEM(0xC0F26400u) & 1u) << 31); } }
 /* Memory path (Canon EEKO RshdShrek/RawToSsraw set): memory (port 2 = UNPACK24 08070) goes to INPUT B
  * (38804/38860, route 3881C=0x22, config block B = block A +0x800); output A (ch 0x13/0x14) reads input B via 38120=2 (+38018=1).
@@ -9146,7 +9075,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     if (src && hg == &hg_x5) {   /* x5: row = full RAW row (38024 x 14 b = RAW pitch), IN-A crops the window itself; step/shift only in the read descriptor (0 CPU, RAW unchanged) */
         uint32_t st = x5a1_step ? x5a1_step : 1u, xb = x5a1_xb, rows = inf.yb + 1u, ks = 0u;   /* no K in this path (ks = 0) */
         if (pa_x5 && ps.on && ps.show) { src = 0x40000000u | ps.show; pa_n++; ps.shown_n++; if (ps.show != ps.show_last) { ps.show_last = ps.show; ps.show_new++; } }   /* player 1x1: slot = RAW replica (row 0 = ps.show), x5 shifts unchanged */
-        else if ((x5_o4(x5_wm) || X5_HALF(x5_wm)) && r5_rm) { if (r5_done) { src = 0x40000000u | r5_done; r5_srcn++; } else r5_srcno++; }   /* REC mode: frame N in the target of the last slurp (mlv_lite) */
+        else if (x5_o4(x5_wm) && r5_rm) { if (r5_done) { src = 0x40000000u | r5_done; r5_srcn++; } else r5_srcno++; }   /* REC mode: frame N in the target of the last slurp (mlv_lite) */
         else if (x5_o4(x5_wm) && r2_act && r2_done == 1u && (r2_ok & 2u)) { src = 0x40000000u | r2_fs; r2_rd[1]++; }   /* RAW2: finished frame N is in RAW2 */
         else if (x5_o4(x5_wm)) r2_rd[0]++;
         uint32_t s2 = (uint32_t)((int32_t)src + x5a1_r0 * (int32_t)xb) - ks, span = ((rows - 1u) * st + 1u) * xb, g8 = (a1_g8 && (xb == 5992u || xb == 6552u)) ? 1u : 0u;   /* + 3.5K (RAW 3744 px) */
@@ -9195,13 +9124,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
                 inf.off2b = (uint32_t)((int32_t)o4_sb - (int32_t)(s2 + (O4_NB - 1u) * st * xb + rl));   /* -11 777 416 = 0xFF4C4A78 (rl = xb); O4L rl 3038 => 0xFF4C5602 (emulated o4_lean_geom) */
                 o4_barm = 4u;
             } else if (o4) { o4l_cur = 0u; inf.yb = O4_NB - 1u; o4_bsrc = o4_sb; o4_bfr = e3_done; o4_barm = 1u; }   /* R2: block A now, block B from the CBR (o4_btick) */
-            else if (X5_HALF(x5_wm) && !hl_off && !g8) {   /* + X0 Half (start +hl_c) */   /* HL1 Half-lean: lean RD ONLY when the readback of IN-A W and window x of this frame = lean (W and window from one crop_rec write) */
-                const uint32_t i24 = (uint32_t)shamem_read(0xC0F38024u) & 0xFFFFu, w1 = (uint32_t)shamem_read(0xC0F383D4u) & 0x7FFFu;
-                if (o4l_rbf == 0xFFFFFFFFu) o4l_rbf = (uint32_t)shamem_read(0xC0F38024u);
-                if (i24 == (HL_W & 0xFFFFu) && w1 == HL_X1) { src = s2 + hl_c(x5_wm); e2_src = src; inf.xb = HL_RL; inf.off1b = xb * st - HL_RL; o4l_nl++; o4l_cur = 1u; hl_barm = 1u;
-                                                              o4l_end = (src + (rows - 1u) * st * xb + HL_RL) & 0x1FFFFFFFu; }
-                else { o4l_cur = 0u; if (o4l_req) o4l_mis++; if (i24 == (HL_W & 0xFFFFu)) o4l_bad++; }
-            }
         } else { x5a1_rd_bad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* outside RAM => 1 empty frame + normal cleanup */
     }
     if (src && ps.on && hg == &hg_nat && hr_step > 1u) {   /* 1x3 clip in native: reader only; Shrek/develop geometry native */
@@ -9262,7 +9184,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     } else og2c_pend = 0u;
     if (o4_barm && o4_rbn < 3u) { static const uint8_t ro[7] = { 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x28 }; o4_rbn++;   /* O4 readback, 3 frames per session */
         for (int k = 0; k < 7; k++) o4_rb[k] = (uint32_t)shamem_read(E18_BASE + ro[k]); }
-    if (o4l_rbq && (o4_barm || hl_barm) && --o4l_rbq == 0u) { o4l_rb[0] = shamem_read(E18_BASE + 0x10u); o4l_rb[1] = shamem_read(E18_BASE + 0x14u); o4l_rb[2] = shamem_read(E18_BASE + 0x18u); o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu); }   /* O4L readback */
+    if (o4l_rbq && o4_barm && --o4l_rbq == 0u) { o4l_rb[0] = shamem_read(E18_BASE + 0x10u); o4l_rb[1] = shamem_read(E18_BASE + 0x14u); o4l_rb[2] = shamem_read(E18_BASE + 0x18u); o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu); }   /* O4L readback */
     /* +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = effectively 0 (StartEDmac overwrites b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC; a3d_mark(0, e11_t);   /* e11 chain counters */
     e2_state = 2;   /* BEFORE arming (ROM FF9F79D8): on 0x15 the ROM calls e11_tick synchronously; with e2_state 0 the chain ended silently */
@@ -9327,7 +9249,6 @@ static void e2_rollback(void)   /* STOP list of every test frame */
             if (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) { ser_mb[i][0] = MEM(S + 0xCCu); ser_mb[i][1] = MEM(S + 0xD0u); ser_mb[i][2] = MEM(S + 0x54u); }
             else ser_mb[i][0] = ser_mb[i][1] = ser_mb[i][2] = 0xDEADu; } }
         else d4_int[i] = 0u; }   /* a1_fast: no reads */
-    if (hl_barm) { o4l_unf++; if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++; hl_barm = 0u; }   /* HL1: lean RD Half did not finish by STOP */
     if (o4_barm) { if (x5_o4(x5_wm)) o4_evcap(); if (o4l_cur) { o4l_unf++; if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++; } else o4_unf++; o4_barm = 0u; }   /* lean did not finish => own counter (not counted as a bad R1) */   /* RD O4 did not finish before STOP (R1 or block B) */
     if (MEM(E18_BASE) & 1u) { AbortEDmac(E18_CH); e2_rdab++; }   /* ch 0x08 base C0F04800; abort counter */
     og2_rdrun = 0u;   /* OG5: RD of this frame finished / cancelled */
@@ -9359,7 +9280,7 @@ static void e2_finish(void)   /* end of the test (STOP list of the last frame; a
 {
         {
             if (x5a1_on) { if (a1_p1s && &crop_x5_a1win) { crop_x5_a1win = 0; a1s_end = 1u; } }   /* P1S: live window from the next frame */
-            if (&crop_x5_8024 && (crop_x5_8024 == (int)O4L_W || crop_x5_8024 == (int)O4L_W35 || crop_x5_8024 == (int)O4L_WUHD || crop_x5_8024 == (int)O4L_W3K || crop_x5_8024 == (int)O4L_W4K || crop_x5_8024 == (int)HL_W)) crop_x5_8024 = 0;   /* + HL_W, X0, 4K */   /* O4L: live frames back to W 3424 */
+            if (&crop_x5_8024 && (crop_x5_8024 == (int)O4L_W || crop_x5_8024 == (int)O4L_W35 || crop_x5_8024 == (int)O4L_WUHD || crop_x5_8024 == (int)O4L_W3K || crop_x5_8024 == (int)O4L_W4K)) crop_x5_8024 = 0;   /* + X0, 4K */   /* O4L: live frames back to W 3424 */
             e3_left = 0;
             W(0xC0F38120u, 0); W(0xC0F38018u, 0); W(0xC0F3881Cu, 0);   /* end: routing back BEFORE the next latch */
             if (e3_p_saved) { MEM(0x0002D324u + 0x24u) = e3_p1; MEM(0x0002D324u + 0x28u) = e3_p2; e3_p_saved = 0; }   /* SSLT p1/p2 restored */
@@ -9790,15 +9711,15 @@ static void a1a_begin(uint32_t now)
     o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
     o4_rch[0] = o4_rch[1] = 0; o4_rsm[0] = o4_rsm[1] = 0;
     r2_act = 0; r2_tgt = 0; r2_done = 0; r2_wr = 0; r2_ok = 1u; r2_n[0] = r2_n[1] = 0; r2_rd[0] = r2_rd[1] = 0; r2_skip = 0; r2_inv = 0; o4_c4x[0] = o4_c4x[1] = 0;
-    o4_barm = 0; hl_barm = 0; o4_rbn = 0; o4_nfr = 0; o4_nA = 0; o4_nB = 0; o4_nBd = 0; o4_bskip = 0; o4_unf = 0; o4_geo_bad = 0; o4_cpdv = 0; o4_bgap = 0;
+    o4_barm = 0; o4_rbn = 0; o4_nfr = 0; o4_nA = 0; o4_nB = 0; o4_nBd = 0; o4_bskip = 0; o4_unf = 0; o4_geo_bad = 0; o4_cpdv = 0; o4_bgap = 0;
     for (int q = 0; q < 6; q++) o4_c4[q / 3][q % 3] = 0;
     for (int q = 0; q < 4; q++) o4_c4n[q / 2][q % 2] = 0;
     for (int q = 0; q < 7; q++) o4_rb[q] = 0;
     x5_cur_t = 2u; x5cp_n = 0; x5cp_to = 0; x5cp_skip = 0; x5cp_fail = 0; x5cp_stale = 0; x5cp_min = 0xFFFFFFFFu; x5cp_max = 0; x5cp_last = 0; x5cp_lk_max = 0;
     a1a_s8180n = 0;
-    int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u || x5a1_wt == 1909u || x5a1_wt == 1907u) ? A1H_NUHD : (x5a1_wt == 1545u || x5a1_wt == 1549u || x5a1_wt == 1547u) ? A1H_N3K : X5_4K(x5a1_wt) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* + X0 */   /* own V table H (1733 rows / 3.5K 1789 rows) only while the sed hook is not using it */
+    int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u) ? A1H_NUHD : (x5a1_wt == 1545u) ? A1H_N3K : X5_4K(x5a1_wt) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* + X0 */   /* own V table H (1733 rows / 3.5K 1789 rows) only while the sed hook is not using it */
     a1a_hp = (uint32_t)hp; a1a_jok = hp == 0 ? 1u : 0u;
-    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : X5_X0(x5a1_wt) ? o4p_of(x5a1_wt)->st : (x5a1_wt == 1643u || x5a1_wt == 1803u) ? 5u : (x5a1_wt == 1649u) ? 9u : 3u; c.r0 = (x5a1_wt == 1637u) ? 267 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : (X5_X0(x5a1_wt) || X5_X0H(x5a1_wt)) ? x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0) : (x5a1_wt == 1795u || x5a1_wt == 1799u) ? -75 : -69;   /* X0 r0 = base x0_r0 (4K own: 2025 -157, 2029 -329, 2027 105) - OB shift */   /* X0 Half r0 117 / 237 (step 3, DEV 0 <-> sensor 252 / 372 = DEV block centred on the recording) */   /* 2K step 1, r0 349 (DEV 0 <-> RAW 394); 3.5K -75 (DEV 0 <-> RAW 60 = r0 + 45*3) */ c.v1 = 1u; c.g8 = (x5a1_wt == 1636u || X5_HALF(x5a1_wt) || x5_o4(x5a1_wt) || x5a1_wt == 1641u) ? 0u : 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* prepro area 3744 x a1h_n: 3.3K 0x06C403A7, 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
+    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : X5_X0(x5a1_wt) ? o4p_of(x5a1_wt)->st : (x5a1_wt == 1643u || x5a1_wt == 1803u) ? 5u : (x5a1_wt == 1649u) ? 9u : 3u; c.r0 = (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : X5_X0(x5a1_wt) ? x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0) : (x5a1_wt == 1795u || x5a1_wt == 1799u) ? -75 : -69;   /* X0 r0 = base x0_r0 (4K own: 2025 -157, 2031 -243) - OB shift */   /* 2K step 1, r0 349 (DEV 0 <-> RAW 394); 3.5K -75 (DEV 0 <-> RAW 60 = r0 + 45*3) */ c.v1 = 1u; c.g8 = (x5a1_wt == 1636u || x5_o4(x5a1_wt) || x5a1_wt == 1641u) ? 0u : 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* prepro area 3744 x a1h_n: 3.3K 0x06C403A7, 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
     a1s_reset(); a1h_reset(); a1p_bad = 0;
     a1a_al0 = a1a_alloc();
     if (&crop_a1_live) crop_a1_live = 1;   /* BEFORE arming: crop_rec waits for 0 before an LV restart */
@@ -9825,8 +9746,8 @@ static void o4l_snap(uint32_t now)
 #define o4l_log(now, end) DIAG_LOG(LVFIX_LOG_O4L, (now), (end), 0)   /* the line is formatted by the kit (o4l_log_k), the product only taps */
 static void o4l_tick(uint32_t now)   /* a1a_tick in ON: lean read from the 1st tick (phase 7); after 12 unfinished lean RDs per session back to full read (o4l_stl) */
 {
-    if (O4L_SET(x5a1_wt) && (o4_cur == 1u || !x5_o4(x5a1_wt)) && !o4l_ph) { o4l_ph = 7u; o4l_snap(now); }   /* Half has no R1/R2 mode */
-    if (o4l_ph == 7u && !o4l_stl && o4l_unf - o4l_s[10] >= 12u) { o4l_stl = 1u; if (X5_HALF(x5a1_wt) && !hl_off) hl_off = 1u; }   /* + X0 Half (shared fallback) */   /* fallback: lean keeps not finishing => next clips without lean (cover), not a full RD during REC */
+    if (O4L_SET(x5a1_wt) && (o4_cur == 1u || !x5_o4(x5a1_wt)) && !o4l_ph) { o4l_ph = 7u; o4l_snap(now); }
+    if (o4l_ph == 7u && !o4l_stl && o4l_unf - o4l_s[10] >= 12u) o4l_stl = 1u;   /* fallback: lean keeps not finishing => next clips without lean (cover), not a full RD during REC */
     o4l_req = (o4l_ph == 7u && O4L_SET(x5a1_wt) && (o4_cur == 1u || !x5_o4(x5a1_wt)) && (!RECORDING || r5_keep) && !o4l_stl) ? 1u : 0u;
 }
 static void a1a_end(uint32_t now, uint32_t kill)   /* from a task: after the hook finished (kill 0) / after the emergency cleanup (kill 1) */
@@ -9868,7 +9789,7 @@ static void a1t_clear_r(void)   /* right half of the output (live phase writes o
     a1t_nclr++;
 }
 /* === R0: 1x1 REC allowed, with passive measurement ===
- * Allowed only: sets with a safe live window 1635 (Fast) / 1637 (Half) in presets reading 3.3K and 3.5K Centre (native CENTER_Z,
+ * Allowed only: sets with a safe live window 1635 (Fast) in presets reading 3.3K and 3.5K Centre (native CENTER_Z,
  * without a1); Full 1639 (live window y1 44 = SMO FIFO), 3.5K Fast/Full, 2K and zoom stay blocked. Only CF or spanning CF+SD,
  * never SD alone (protects the SD card).
  * PREPARING (raw_rec_task, may wait): a1 down BEFORE raw_update_params of mlv_lite (black from OB with tap 0x10, P/H back;
@@ -10069,9 +9990,9 @@ static int gd1_yrow(int y, int x0, int w)   /* mean Y of 16 samples of one row o
     for (int k = 0; k < 16; k++) sum += *(volatile uint8_t *)(b + (uint32_t)y * 1440u + (uint32_t)(x0 + k * w / 16) * 2u + 1u);
     return (int)(sum / 16u);
 }
-/* Where REC with preview is not possible, record WITHOUT preview (a1 down in PREPARING, as for Fast/Half - verified path):
+/* Where REC with preview is not possible, record WITHOUT preview (a1 down in PREPARING, as for Fast - verified path):
  * 3.3K 16:9 Full REC (full readout of 1896 rows, blanking 4.4 ms measured) and 2K 1:1 (set 1641, ES2 path) - when ES2 is not available
- * (es_ok 0), X0 Half and 3.3K 16:9 Half after the hl_off safeguard. Constant r0_np = 0 => refuse with a message instead. */
+ * (es_ok 0). Constant r0_np = 0 => refuse with a message instead. */
 static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the message (UI text in English) */
 {
     r0_np_now = 0u; es2_now = 0u;
@@ -10079,15 +10000,13 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
     const int c33 = (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;   /* 3.3K Centre (not the crop_zm magnifier) (Preview Centre = native x5 centre, without a1 - as 3.5K Centre) */
-    if (r0_np && X5_X0H(a) && hl_off) { if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* X0 Half after the hl_off safeguard = REC without preview (full UHD RD 3.2 MB ~5.3-5.8 ms during REC not verified) */
-    if (a != 1635u && a != 1637u && !c35 && !c33 && !R5_SET(a)) return "1x1 REC: use Preview Full, Half or Centre";   /* allowed: sets 1635 / 1637, 3.5K / 3.3K Centre, R5 sets (Full REC) */
+    if (a != 1635u && !c35 && !c33 && !R5_SET(a)) return "1x1 REC: use Preview Full or Centre";   /* allowed: set 1635, 3.5K / 3.3K Centre, R5 sets (Full REC) */
     if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)";
-    if (r0_np && a == 1637u && &crop_x5_h169 && crop_x5_h169 && hl_off) { r0_np_now = 1u; return 0; }   /* cover only after the hl_off safeguard */   /* Half 3.3K 16:9 = REC without preview (measured) => cover with text; without it the LCD shows native x5 through the te2 Half rows after a1 goes down (stretched) */
     if (R5_SET(a)) {   /* Full REC (K5 1643 / 3.5K 1803): REC with preview is decided by the compression budget, not by the aspect ratio (not only h*100 <= w*45 = 2.39/2.35) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c model (measured: 2.39 25.2 / 3.5K 29.0 / 16:9 32.8 ms) */
-        const uint32_t shortr = a != 1641u /* 2K 1:1 keeps the ES2 path (verified with preview during REC) */ && (a == 1803u || rh <= 1400u || ((a == 1643u || a == 1637u) && crop_rec_ycut() > 0)) ? 1u : 0u;   /* HALF1: + Half */   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
+        const uint32_t shortr = a != 1641u /* 2K 1:1 keeps the ES2 path (verified with preview during REC) */ && (a == 1803u || rh <= 1400u || (a == 1643u && crop_rec_ycut() > 0)) ? 1u : 0u;   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
         const uint32_t rde = shortr ? 8400u : 9000u;   /* end of RD: with shortened readout <= 8.4 ms, full readout <= 8.9 ms (measured, 16:9) */
         if (!rw || !rh) return "1x1 REC: recording size unknown - reopen LiveView";
         const int es169 = es_ok;   /* ES2 arms ch4 in the ISR => 3.3K 16:9 (full readout, blanking 4.42 ms) with preview */
@@ -10114,8 +10033,8 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
         const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) { r0_np_n++; lvfix_tev[LT_NOPRV]++; }   /* REC without preview */
-        r0_npcur = np ? (x5_act() == 1641u ? 2u : x5_act() == 1637u ? 3u : X5_X0H(x5_act()) ? 5u : X5_X0(x5_act()) ? 4u : 1u) : 0u;   /* 1 = K5 without preview (black BMP), 2 = 2K, 3 = Half 3.3K 16:9, 4 = X0 Full, 5 = X0 Half (hl_off) */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
-        const uint32_t keep = (!np && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && (!x5_o4(x5a1_wt) || o4_cur == 1u) && x5a1_on) ? 1u : 0u;   /* only Full REC; o4_cur only for O4 (Half has no R1/R2 mode) */
+        r0_npcur = np ? (x5_act() == 1641u ? 2u : X5_X0(x5_act()) ? 4u : 1u) : 0u;   /* 1 = K5 without preview (black BMP), 2 = 2K, 4 = X0 Full */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
+        const uint32_t keep = (!np && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && (!x5_o4(x5a1_wt) || o4_cur == 1u) && x5a1_on) ? 1u : 0u;   /* only Full REC; o4_cur only for O4 */
         if (r0_logp) { r0_lost++; r0_lostm = r0_keepm; }   /* the summary of the previous clip is not written yet (rr_busy) and is overwritten now */
         r0_keepm = (np ? 1u : 0u) | (a1a_st == A1A_ON ? 0u : 4u) | (R5_SET(x5a1_wt) ? 0u : 8u) | (x5_act() == x5a1_wt ? 0u : 16u) | ((!x5_o4(x5a1_wt) || o4_cur == 1u) ? 0u : 32u) | (x5a1_on ? 0u : 64u) | (keep ? 0x100u : 0u);
         r0_ka1 = (a1a_st == A1A_ON) ? (int32_t)(t0 - a1a_t0) : -1;   /* ms from A1 ON at PREPARING */
@@ -10187,8 +10106,8 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
                 /* Once, with the cover, tell what the preview does during REC (plain black is not usable); text y 176..227 avoids the
                  * check points (y 150 / 240) */
                 const uint32_t fc = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER;
-                bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : r0_npcur == 3u ? "No preview while recording (3.3K 16:9 Half)" : r0_npcur == 4u ? "No preview while recording (Full)" : r0_npcur == 5u ? "No preview while recording (Half)" : "No preview while recording (3.3K 16:9 Full)");
-                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : (r0_npcur == 3u || r0_npcur == 5u) ? "Preview Full or Centre: live view while recording" : "Preview Centre: live view while recording"); }
+                bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : r0_npcur == 4u ? "No preview while recording (Full)" : "No preview while recording (3.3K 16:9 Full)");
+                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording"); }
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
             const int take = (a1c_on && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* a1c in the same tick (a1_ticks: a1a_tick -> a1c_tick) keeps covering */
             if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bs_fill(COLOR_EMPTY); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* the area of the fill above */
@@ -10727,7 +10646,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
         zc_req(3u); return 0;   /* flags only (no blocking in the key hook); under the black cover crop_rec does 10x -> 5x in its polling (ZC1) */
     }
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; prod_note(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* 5x/10x */
-    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* 1x1; test REC only with Fast/Half + 3.5K Centre, CF only */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* 1x1; test REC only with Fast + 3.5K Centre, CF only */
         const char *no = r0_rec_no();
         if (no) { a1a_nrec++; r0_nno++; prod_note(3000, no); return 0; }
         r0_nok++; hm_key(key); return 1;   /* mlv_lite starts the clip; a1 goes down in PREPARING (r0_rec_cbr) */

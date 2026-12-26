@@ -459,7 +459,6 @@ static const struct lvfix_dst lvfix_dst = {
     .hk_calls = &hk_calls,
     .hk_cnt = &hk_cnt,
     .hk_cur = &hk_cur,
-    .hl_off = &hl_off,
     .hm_ks = &hm_ks,
     .hm_kt = &hm_kt,
     .hm_lk = &hm_lk,
