@@ -3106,10 +3106,18 @@ static void cprio_restore(void)   /* lossless_started_hook: right after TTL_Star
  * [3..6] end SW - HW (mlvl_ttl[2] - lossless_cbr_t) for all compressions during REC: n, sum us, max us, > 1 ms. */
 volatile uint32_t mlvl_cpk[7] = { 0 };
 static uint32_t cprio_val = 0;
+extern volatile int mlvl_split;
+static const void * volatile huf_buf = 0;   /* recorded frame still to be sampled for Smaller files (0 = nothing), compress_task only */
+static void huf_sample(void);
 static void cprio_started(void)   /* lossless_started_hook: right after TTL_Start */
 {
-    if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[0]++; return; }   /* compression tail above Evf */
-    cprio_restore();
+    const int keep = cprio_up && lvfix_ttl_keep();   /* compression tail above Evf */
+    if (keep) mlvl_cpk[0]++; else cprio_restore();
+    if (!huf_buf || (mlvl_split & 4)) return;
+    /* Smaller files: the CPU part runs while the encoder works (~31 ms), at the normal priority */
+    if (keep) cprio_ctp(mlvl_cprio);
+    huf_sample();
+    if (keep) cprio_ctp((int)cprio_val);
 }
 /* Compression split in a REC clip with preview (only while lvfix raised our priority = 1x1 with preview). Measured in 4K 2.71 on HDMI with both cards
  * writing: every skipped preview frame had the encoder finished before STOP, only our release of the engine resources (~0.4 ms) was not.
@@ -3117,7 +3125,7 @@ static void cprio_started(void)   /* lossless_started_hook: right after TTL_Star
  *        encoder configuration is left after the read; done at the normal priority, Evf goes first;
  * bit 1: the compression counts as finished (mlvl_ttl, priority) when the encoder is stopped; the resources are released after that, below Evf.
  * mlvl_splt: [0] locks ahead, [1] sum us, [2] max us, [3] refused, [4] late releases, [5] sum us, [6] max us, [7] end of the encoder stop (us). */
-volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), not saved */
+volatile int __attribute__((used, section(".data"))) mlvl_split = 3;   /* lever: 3 = product, 0 = as before (lvtest arm A), + 4 = Smaller files sampled after the compression (as before), not saved */
 volatile uint32_t mlvl_splt[8] = { 0 };
 void mlvl_prelock(void)   /* lvfix_ttl_wait, compress_task context; lossless_compress_raw_rectangle always follows */
 {
@@ -3585,6 +3593,9 @@ static uint8_t huf_Lcur[LJH_NSYM];       /* code lengths of the table in RAM */
 static int huf_kind = 0;                 /* table in RAM: 0 Canon's, 1 fitted, 2 fixed */
 static const ljh_table_t *huf_fx = 0;    /* fixed table of the clip's bit depth (8-12 bit) or 0 */
 static uint32_t huf_ah[16], huf_afr = 0, huf_arow = 0;   /* histogram collected over the recorded frames, frames, next row */
+static int huf_pend = 0, huf_pkind = 0;  /* decided table waiting for the end of the running compression (huf_decide -> huf_apply), its kind */
+static const ljh_table_t *huf_ptab = 0;  /* 0 = Canon's */
+static uint8_t huf_pL[LJH_NSYM];
 
 /* bit depth reduction of the clip: digital gain (mlv_lite) or analog (crop_rec Bit depth with a Crop mood preset) */
 static void huf_path(int *path, int *depth)
@@ -3654,7 +3665,7 @@ static void huf_rec_start(void)
         else memcpy(huf_Lcur, Lc, LJH_NSYM);
         huf_kind = huf_active ? kind : 0;
         huf_fx = (path && depth >= 8 && depth <= 12) ? ljh_fixed_for(path, depth) : 0;
-        memset(huf_ah, 0, sizeof(huf_ah)); huf_afr = 0; huf_arow = 0;
+        memset(huf_ah, 0, sizeof(huf_ah)); huf_afr = 0; huf_arow = 0; huf_pend = 0;
         mlvl_huf[21] = 1u << huf_kind; mlvl_huf[23] = (uint32_t)huf_kind;
         huf_ad = 1;
     }
@@ -3751,21 +3762,31 @@ static void huf_decide(void)
     {
         kind = 0; cn = c5; Ln = huf_Lc; tn = 0;
     }
-    if (memcmp(Ln, huf_Lcur, LJH_NSYM) && (cn * 100u <= cc * 98u || cc > c5) && huf_put(tn))
+    if (memcmp(Ln, huf_Lcur, LJH_NSYM) && (cn * 100u <= cc * 98u || cc > c5))
     {
-        huf_kind = kind;
-        memcpy(huf_Lcur, Ln, LJH_NSYM);
+        huf_ptab = tn; huf_pkind = kind; huf_pend = 1;
+        memcpy(huf_pL, Ln, LJH_NSYM);
         cc = cn;
-        mlvl_huf[18]++;
-        mlvl_huf[21] |= 1u << kind;
     }
     mlvl_huf[4] = c5 ? (uint32_t)(cc * 1000u / c5) : 0;
     mlvl_huf[5] = (uint32_t)(cc * 100u / n);
-    mlvl_huf[23] = (uint32_t)huf_kind;
     memset(huf_ah, 0, sizeof(huf_ah));
 }
 
-/* compress_task after every recorded frame (priority already back to normal): 2 rows of the frame just compressed into the
+/* between two compressions: the decided table goes to Canon's RAM copy (never while the encoder runs) */
+static void huf_apply(void)
+{
+    if (!huf_pend) return;
+    huf_pend = 0;
+    if (!huf_put(huf_ptab)) return;
+    huf_kind = huf_pkind;
+    memcpy(huf_Lcur, huf_pL, LJH_NSYM);
+    mlvl_huf[18]++;
+    mlvl_huf[21] |= 1u << huf_kind;
+    mlvl_huf[23] = (uint32_t)huf_kind;
+}
+
+/* compress_task for every recorded frame, right after TTL_Start (cprio_started): 2 rows of the frame being compressed into the
  * histogram, a decision every HUF_AD_N frames. The first HUF_AD_FIRST frames of the clip give 32 rows together and the first decision
  * comes after the next frame, so the clip leaves the start table after 3 frames instead of 16 (FX903 [M]: the clip average = 16 frames of the start table
  * + the rest of the chosen one, e.g. 8 bit (16 x 574 + 189 x 432) / 205 = 443 vs 441 measured, ISO 6400 1010 vs 1010 - larger than Canon's
@@ -3774,19 +3795,16 @@ static void huf_decide(void)
  * H2F: this work must end before the next STOP; what is left waits behind Evf and delays the next compression. All 32 rows of the 1st frame
  * + the decision took 10.6-10.9 ms, the next compression started 7.8-8.3 ms after the STOP and ended just at the following one: 4K 2.71
  * Preview Full lost one preview frame at the REC start [M RC1, 2 x RC2L]. 16 rows alone fit, a decision with 2 rows fits, 16 rows + the
- * decision do not (start 8.0 ms) [M RC2M] => rows and the first decision never in the same frame. */
-static void huf_rec_adapt(const void *buf, int size)
+ * decision do not (start 8.0 ms) [M RC2M] => rows and the first decision never in the same frame.
+ * T4W6 [M]: even the 2 rows, done after the compression, spilled over the STOP when it ended > 40.4 ms after its own STOP (the next one started
+ * ~1.2 ms late in 59 of 83 such frames, with the option OFF in 0 of 43) = 7 % skipped 4K previews => sampled while the encoder works. */
+static void huf_sample(void)
 {
+    const void *buf = huf_buf;
+    huf_buf = 0;
     if (!huf_ad) return;
     if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { huf_ad = 0; return; }   /* nothing after the power switch */
     const uint32_t t0 = (uint32_t)get_us_clock();
-    if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size_base * 7u)   /* K163: base slot (the 14-bit margin does not move the threshold) */
-    {
-        if (huf_put(0)) { huf_kind = 0; memcpy(huf_Lcur, huf_Lc, LJH_NSYM); mlvl_huf[23] = 0; }
-        mlvl_huf[19]++;
-        huf_ad = 0;
-        return;
-    }
     const int x0 = mlvl_sx, y0 = mlvl_sy, W = mlvl_rx, H = mlvl_ry;
     if (!buf || W < 64 || H < 64 || raw_info.pitch <= 0 || x0 < 0 || y0 < 0 || x0 + W > raw_info.width || y0 + H > raw_info.height) return;
     const uint8_t *b = (const uint8_t *)UNCACHEABLE(buf);
@@ -3800,6 +3818,21 @@ static void huf_rec_adapt(const void *buf, int size)
     if (huf_afr == HUF_AD_FIRST + 1 || huf_afr % HUF_AD_N == 0) huf_decide();
     const uint32_t dt = (uint32_t)get_us_clock() - t0;
     if (dt > mlvl_huf[20]) mlvl_huf[20] = dt;
+}
+/* compress_task after the compression of a recorded frame: only the size check and a table change */
+static void huf_rec_adapt(int size)
+{
+    if (!huf_ad) { huf_buf = 0; return; }
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { huf_ad = 0; huf_buf = 0; return; }   /* nothing after the power switch */
+    if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size_base * 7u)   /* K163: base slot (the 14-bit margin does not move the threshold) */
+    {
+        if (huf_put(0)) { huf_kind = 0; memcpy(huf_Lcur, huf_Lc, LJH_NSYM); mlvl_huf[23] = 0; }
+        mlvl_huf[19]++;
+        huf_ad = 0; huf_pend = 0; huf_buf = 0;
+        return;
+    }
+    if (huf_buf) huf_sample();   /* not sampled at the start of the compression (test lever) */
+    huf_apply();
 }
 
 /* end of a clip (thread 0, cleanup): Canon's table back */
@@ -3902,6 +3935,7 @@ static void compress_task()
             }
             uint32_t tc0 = (uint32_t)get_us_clock();   /* T_c start */
             { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* from now on read connection 1 belongs to TTL (the lvfix RD does not attach) */
+            huf_buf = RAW_IS_IDLE ? 0 : fullSizeBuffer;   /* sampled right after TTL_Start */
             int compressed_size = lossless_compress_raw_rectangle(
                 outSuite, fullSizeBuffer,
                 raw_info.width, (skip_x + 7) & ~7, skip_y & ~1,
@@ -3912,11 +3946,12 @@ static void compress_task()
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* compression end: software return minus hardware completion (lossless_cbr_t) */
             mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* T_c up to the end of compression, taken before cprio_restore: restoring the priority lets Evf run and the measurement would include it (36.2 vs 33.3 ms measured) */
             if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* buffer telemetry: largest frame of the clip */
+            if (compressed_size <= 0) huf_buf = 0;
             if (!RAW_IS_IDLE && compressed_size > 0)   /* Smaller files telemetry (also with the option OFF = comparison) */
             {
                 mlvl_huf[9]++; mlvl_huf[10] += (uint32_t)compressed_size >> 10;
                 if ((uint32_t)compressed_size > mlvl_huf[11]) mlvl_huf[11] = (uint32_t)compressed_size;
-                huf_rec_adapt(fullSizeBuffer, compressed_size);   /* Smaller files: the table follows the recorded frames */
+                huf_rec_adapt(compressed_size);   /* Smaller files: the table follows the recorded frames */
             }
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix: TTL vs STOP timing measurement */
 
