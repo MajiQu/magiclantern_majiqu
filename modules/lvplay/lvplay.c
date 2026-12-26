@@ -2792,7 +2792,7 @@ extern int lvfix_rh_hold(int on) __attribute__((weak));   /* lvfix RH (FX1104): 
 static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 stops (not a fixed 4 s + 1 s); on => no waiting */
 {
     int rh = -2, c4 = -1;   /* RH: ms until ch4 idle under the hold (-1 lever 0 / not idle within 200 ms, -2 no lvfix); ch4 running at the moment of RAW off (1 = the stuck-ch4 precondition) */
-    if (!on) { ph_hold(1); pl_raw_off = 1;   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
+    if (!on) { pl_raw_off = 1; ph_hold(1);   /* pl_raw_off first: the poll must not drop the hold while RAW is still on. BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
                if (lvfix_rh_hold) rh = lvfix_rh_hold(1);
                c4 = (int)(MEM(0xC0F04400u) & 1u); }
     else if (lvfix_rh_hold) lvfix_rh_hold(0);   /* before RAW on: ML slurps again */
@@ -3246,8 +3246,10 @@ static void pl_step(uint32_t now)
     {   static uint32_t idle_n = 0;   /* the RAW exception must never persist (REC/LV would stay blocked): RAW ON again => clear now; player idle 3 s => clear */
         if (PH_HOLD) {
             const int idle = !pl_on && !xs_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0 && !pl_raw_after && !pl_raw_carry;
-            if (menu_get_value_from_script("Movie", "RAW video") > 0) { ph_hold(0); idle_n = 0; }
-            else if (idle && ++idle_n >= 30u) { ph_hold(0); idle_n = 0; pl_wlog("PH3 RAW exception dropped (idle 3 s, RAW OFF)"); }
+            /* RAW still on with pl_raw_off set = pl_raw(0) has raised the hold and waits for ch4 before switching RAW off. Dropping the hold here
+             * left the HDMI crop set without the exception => lvfix switched the 1x3 preview off and playback never started */
+            if (!pl_raw_off && menu_get_value_from_script("Movie", "RAW video") > 0) { ph_hold(0); idle_n = 0; }
+            else if (idle && ++idle_n >= 30u) { ph_hold(0); idle_n = 0; pl_wlog("PH3 RAW exception dropped (idle 3 s)"); }
             else if (!idle) idle_n = 0;
         } else idle_n = 0; }
     if (!pl_req || pl_on) { ok_since = 0; req_t = 0; if (!pl_req) { pl_req_key = 0; pl_xm_checked = 0; } return; }
