@@ -5613,22 +5613,22 @@ static const h4s_t h4_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width: the 
  * Width cap: a "blinds" stripe on the right is caused by the CANVAS WIDTH, not by the shift (the hook shifts every frame, sub = seen):
  * topology 3 + non-integer inst2 V => valid canvas row ~1792 px (measured: c1744-1762 clean / c1824-1836 stripe in 3 sets, stripe from
  * 1794, 2.20 at 1770 clean, 2.39 at 1824 "teeth"; topology 0 2.46 at 1920 clean).
- * => ALL topology-3 sets (h3_t / h4_t / h8_t) are <= 1770 wide (emulated 0 asserts, LCD/TFT unchanged): shift only for 16:9 / 2:1 / UHD /
- * 25p 16:9; 2.39 and 25p 2.46 (crop > 1770 at 1:1) use inst2 H downscale 33/34 and 91/95 (native mechanism, Canon HDMI 27/32);
+ * => ALL topology-3 sets (h3_t / h4_t / h8_t) are <= 1770 wide (emulated 0 asserts, LCD/TFT unchanged): shift only for UHD /
+ * 25p 16:9 (24p 16:9 / 2.39 / 2.20 / 2:1 use the full-width sets fw_tab; their h4_t sets serve only without the hook); 2.39 and 25p 2.46 (crop > 1770 at 1:1) use inst2 H downscale 33/34 and 91/95 (native mechanism, Canon HDMI 27/32);
  * 2.20 = h4_t 1770 (measured).
  * Exception UHD 16:9: 2160 rows => 1080 is an integer V ratio, written as 2/4 so that the filter words have the shape of 2.46 (2/6 at 1920,
  * measured clean); the cap belongs to the non-integer V filter, also with small numerators (8/17, 7/17, 3/8 at 1920 px: measured stripe). */
 static const h4s_t h8_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width with input shift; width cap 1770 */
     { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },   /* 24p 2.46: no shift (h8_sh 0) */
-    { 3u,  93u, 640u,   8u,   0u, 1754u, 2266u, 32u, 32u, 76u, 177u, 1754u,  972u,  82u,  54u, 0x03CB0DB4u },   /* 16:9: s 272 (544 B), LCD crop 6 */
-    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.39/2.35: no shift => h4_t (inst2 H cap) */
-    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.20: h4_t 1770 (measured clean) = same width => no shift */
-    { 3u, 106u, 640u,   6u,   0u, 1758u, 2266u, 32u, 32u, 20u,  53u, 1758u,  855u,  80u, 112u, 0x03560DBCu },   /* 2:1: s 176 (352 B), LCD crop 6 */
+    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 24p 16:9: full width from the LCD branch (fw_tab) */
+    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.39/2.35: fw_tab */
+    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.20: fw_tab */
+    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2:1: fw_tab */
     { 3u,  80u, 640u,   0u,  84u, 1920u, 2160u, 32u, 32u,  2u,   4u, 1920u, 1080u,   0u,   0u, 0x04370F00u },   /* UHD full screen: s 320 (640 B), inst1 120/80, inst2 V exactly 1/2 (see below) */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 25p 2.46: no shift => h4_t (inst2 H cap) */
     { 3u,  90u, 640u,   8u,   0u, 1760u, 2138u, 32u, 32u, 51u, 115u, 1760u,  948u,  80u,  66u, 0x03B30DC0u },   /* 25p 16:9: s 288 (576 B), LCD crop 6 */
 };
-static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 320u, 0u, 288u };   /* shift only where it adds width (2.39/2.20/25p 2.46 = h4_t) */   /* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
+static const uint16_t h8_sh[H3_N] = { 0u, 0u, 0u, 0u, 0u, 320u, 0u, 288u };   /* shift only where it adds width and fw_tab has no set */   /* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} (ROM1.BIN); I-cache idx 0x400, not shared with any other ROM patch */
 #define HV8_ORIG 0xE92D4FFFu
 #define H8B_US 40000u   /* time budget of the band per rl_task tick (us). Smaller budgets stretch the repaint: 2000 => ~5 s, 6000 => 1.0-3.0 s (30-100 MB/s)
@@ -5764,12 +5764,12 @@ static void h4_tx2(uint32_t rw, const uint32_t *t)   /* topology 0 -> 3: first D
     h4_tx(rw, t);
 }
 /* end of the Fill-width write transaction */
-/* 1x3 crops across the full 1920 px of HDMI (lvfix_fullw_on, default 0). The sharp sets above cannot be wider than ~1770 (stripe), so here the
+/* 1x3 crops across the full 1920 px of HDMI. The topology-3 sets above cannot be wider than ~1770 (stripe), so here the
  * canvas is the LCD branch output (te2 +0xD0 4 = window + inst2 behind the LCD fraction) magnified in both directions: no 1792 px limit, but
  * fewer real pixels (768x412 / 784x399 instead of 1770x738). On HDMI nobody shows the TFT buffer, so the LCD output may be wider than 720 px;
  * limit W * (480 + h) <= 691200. LCD crop and decimation stay as in te2_geom, only the fractions change. All ratios are exact (a fractional
- * width shears the image). Emulated (analysis_t4x): 4/4 sets, 0 asserts, block starts identical to the sharp sets, histogram on the canvas. */
-volatile int lvfix_fullw_on = 0;
+ * width shears the image). Emulated (analysis_t4x): 4/4 sets, 0 asserts, block starts identical to the sharp sets, histogram on the canvas.
+ * Measured (4 sets, LV / ML menu / REC / playback): canvas 1920 px, no stripe on the right, no dropped or repeated frames. */
 typedef struct { uint8_t lhn, lhd, lvn, lvd; uint16_t ww, wh; uint8_t hn, hd, vn, vd; uint16_t H; } fw_t;
 static const fw_t fw_tab[H3_N] = {   /* [mode as h3_t]; canvas 1920 x H, centred */
     [1] = { 49u,  85u, 3u, 17u, 784u, 399u, 120u, 49u,   8u,   3u, 1064u },   /* 16:9 */
@@ -5848,7 +5848,7 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
             else { wv = ow; h4_fb++; }
             h4_m = m >= 0 ? (uint32_t)m : 0xFFu;
         }
-        const uint32_t fw = (j == 0u && h4_on && lvfix_fullw_on && hv8_ret == 0 && m > 0 && fw_tab[m].H) ? (uint32_t)m : 0u;   /* full width from the LCD branch */
+        const uint32_t fw = (j == 0u && h4_on && hv8_ret == 0 && m > 0 && fw_tab[m].H) ? (uint32_t)m : 0u;   /* full width from the LCD branch */
         if (fw) {   /* first the small canvas in topology 0, then fw_set; no input shift */
             sh = 0u; d0 = 0u; wv = ow; hn = 2u; hd = 8u; vn = 2u; vd = 16u; tv[W_I1HD] = 119u; tv[W_I1VD] = 640u;
             W = 1920u; H = fw_tab[m].H; x = 0u; y = (1080u - H) / 2u; gate = ((H - 1u) << 16) | (2u * W);
@@ -6241,10 +6241,6 @@ static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)   
         if (h4_req != h4_on && !RECORDING) {   /* live switch Same as LCD <-> Fill width (menu open; cmd2 only with the crop_rec bounce after the menu closes) */
             if (h2_n && te2p_n && te2_geo != -2) h4_switch();
             else if (!h2_n) { h4_on = h4_req; h4_m = 0xFFu; }
-        }
-        {   static int fw_last = 0;   /* full-width lever: rewrite row (1,0) of the current crop; EEKO takes it over at the next cmd2 (LV restart) */
-            const int q = lvfix_fullw_on;
-            if (q != fw_last && !RECORDING) { fw_last = q; if (h2_n && te2p_n && te2_geo != -2) for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) == 0u) h2_canvas(h2_rw[k]); }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !c169_own) {   /* KD1: the LCD row (1,4) only after C169 released it (same ctl_task tick, c169_tick runs first) */
             /* Key 640/637/1274 is present in ALL x1 rows (1, 0..4), but the LCD reads only (1, 4) (measured 100/100).

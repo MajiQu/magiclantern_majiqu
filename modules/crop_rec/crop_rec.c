@@ -1644,12 +1644,14 @@ static uint32_t ac_use[AC_N], ac_tick = 0;   /* LRU stamps (outside REC) */
  * STOP->START window outside REC: the 1x3 preview needs ~2.65 ms against a threshold of ~2.7 ms; this hook takes ~446 us in
  * it vs ~107 us with the cache => during REC there is margin, outside REC there is not => after REC a little extra load
  * (SD, AE/WB after the mlv_lite unhack) is enough and every 2nd frame drops (lag until the next REC).
- * The output also depends on state OUTSIDE the input list (preset, zoom, auto ISO) => a change = empty cache; ML menu open
+ * The output also depends on state OUTSIDE the input list (preset, zoom, auto ISO, and the readout end C0F06804 + timers A / B, from which
+ * the power-save and readout timing are computed: they settle a moment after a mode change) => a change = empty cache; ML menu open
  * = always a full computation; gap > 300 ms between calls (LV restart, Canon menu, zoom) = empty cache; transition
  * REC <-> outside REC = empty cache.
  * Check: every 128th hit outside REC does a full computation and compares it with the stored output (ac_mism = mismatches
  * => lvfix log); only with the debug kit (mism was always 0 in measurements; without the check fewer full computations in the window). */
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
+volatile uint32_t crop_ac_mmv[2] = { 0 };   /* last check mismatch (kit only): stored / recomputed ADTG word */
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING && !ac_live) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
@@ -1658,6 +1660,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (!RECORDING) {
         uint32_t now_ms = get_ms_clock(), gap = now_ms - ac_last_ms; ac_last_ms = now_ms;
         uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24);
+        sig ^= (shamem_read(0xC0F06804) >> 16) * 2654435761u ^ (shamem_read(0xC0F06014) & 0xFFFFu) * 40503u ^ (shamem_read(0xC0F06008) & 0xFFFFu) * 2246822519u;
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* new REC => empty cache */
@@ -1685,7 +1688,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         uint32_t *out = (uint32_t *)regs[1], m = 0;
         if (out != in && n < AC_W) {
             while (m < AC_W - 1 && out[m] != 0xFFFFFFFF) m++;
-            if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) d = 1; if (d) ac_mism++; }
+            if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) { d = 1; crop_ac_mmv[0] = ac_out[vk][i]; crop_ac_mmv[1] = out[i]; } if (d) ac_mism++; }
             if (m == n) {
                 if (k < 0 && ac_used < cap) k = (int)ac_used++;
                 else if (k < 0 && !RECORDING && ac_used) {   /* LRU: replace the least recently used slot */
