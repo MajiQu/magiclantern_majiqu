@@ -1,6 +1,6 @@
 /* lvfix_og.inc - full-resolution preview from RAM for the open gate (Crop mood 5.8K) and anamorphic full-res (5.7K 1.53) modes.
  * Included by lvfix.c; the og2_tick state machine runs from rl_task (m0_tick) 10x/s.
- * Request og2_req() = og2_en (constant 0 = Auto: the Crop mood selection via crop_mood_og(1); 1 Full = whole frame at 1/3,
+ * Request og2_req() = the Crop mood selection via crop_mood_og(1) (1 Full = whole frame at 1/3,
  * 2 Centre = open gate centre 1:1 with a flat RD (anamorphic full-res: 2 = 1), 3 = forced off), latched per session in og2_pv.
  * Mechanism: the player HW path in native mode (LVM_NAT: TB port 2 -> IN-A, Canon native 1080p set; crop_rec FULLRES /
  * anamorph_fullres change only 6800/6804/timers/HEAD3/4, not 38xxx) with the live source raw_info.buffer (SRM), like a1 in x5
@@ -153,7 +153,7 @@ int lvfix_og_run(int stop)
 }
 /* Preview-from-RAM state for the LV transition cover: 0 = will not run, 1 = will run, first frame not yet, 2 = first OG2 frame done
  * (e3_done = frames completed in the STOP hook, e2_rollback) or FAULT (do not block). The target follows the REQUEST (Crop mood 5.8K
- * on LCD = crop_mood_og(1), og2_en not OFF, RAW video ON), not og2_mode(): after switching from another mode raw_info stays
+ * on LCD = crop_mood_og(1), RAW video ON), not og2_mode(): after switching from another mode raw_info stays
  * inconsistent until the RAW buffer setup / raw_update finish (measured: 5936x3930 pitch 3640 still 4 s after the cover started,
  * RAW buffer +3 s, OG2 start +5.8 s; a cover with the wrong target uncovered at 3.2 s => ~2 s of pink noise). Read-only (rl_task). */
 static int og2_kryt(void)
@@ -219,7 +219,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
     og2_db_tick();
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT until the next LV start */
-        const uint32_t k = og2_req() ? og2_mode() : 0u;   /* og2_en or the Crop mood 5.8K / 5.7K 1.53 selection */
+        const uint32_t k = og2_req() ? og2_mode() : 0u;   /* the Crop mood 5.8K / 5.7K 1.53 selection */
         og2_nogeo(now, k);   /* clear message when the preview from RAM cannot start */
         if (og2_st == OG2_FAULT || !k || ser_on || og2_on) { og2_tc = 0; return; }
         og2_k = k;   /* og2_why_now compares the mode with og2_k */

@@ -38,7 +38,7 @@ extern int crop_mood_og(int cfg) __attribute__((weak));
 extern volatile int __attribute__((weak)) crop_ram13_lv;
 extern int __attribute__((weak)) crop_menu_close_relv(void);
 #define RAM13 (&crop_ram13_lv && crop_ram13_lv && !lvfix_ext)
-#define RAM13_RUN (RAM13 && video_mode_fps == 24)   /* RAM13 in Canon 1080p 23.976: in other movie modes Crop mood runs native (crop_rec
+#define RAM13_RUN (RAM13 && video_mode_fps == 24)
 #define OG2_A3_YN   408u
 #define OG2_A3_T    282u    /* 1st image IN-A row = 28 + (1288 - 780) / 2; even = Bayer phase of RAW 61 (as IN-A 28 today) */
 #define OG2_A3_R0   61u     /* 1st image RAW row (= top edge on the LCD today) */
@@ -71,7 +71,7 @@ enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);
 extern volatile int __attribute__((weak)) crop_x0_top_ap;
-extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;
+extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];
@@ -120,7 +120,7 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 2031u)   /* X0 sets: UHD, 3K (step 5), 4K (step 7) */
 #define O4L_SET(w) (x5_o4(w))   /* shortened RD rows: every stacked set */
 #define X5_35(w) ((w) == 1803u || X5_X0(w))   /* CENTER_Z sets (CENTER_Z readout, A1H_N35) */
-#define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets with the LCD V variant k5_lcdv (RD step from o4p) */
+#define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets whose LCD V magnification comes from k5_vfrac (RD step from o4p) */
 #define R5_SET(w) ((w) == 1641u || x5_o4(w))   /* sets with preview during REC = all sets */
 #define O4_H  ((uint32_t)o4q->h)
 #define O4_M  ((uint32_t)o4q->m)
@@ -170,10 +170,10 @@ extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_
 #define A1F() (x5a1_on || og2_on)   /* also open gate preview (TB, live RAW): no e38/e7/e32 diagnostics, e12 from 4th frame; F1-F4 always in a1; a1_fast only logged */
 #define A1H_N0   1380u
 #define A1H_N    1733u
-#define A1H_N35  1700u   /* 3.5K: stream 0x12 3744 x 1700 = 11 138 400 B (89 rows before the end of RAW). Measured with 1789 rows (margin ~2 rows
+#define A1H_N35  1700u
 #define A1H_NUHD 1705u   /* UHD 1905: stream 0x12 = whole RAW 7000 x 1596 = 11 172 000 B / 6552 (like 3.3K, n = RAW, measured) */
 #define A1H_N3K  1709u   /* 3K 1.60 1545: 5656 x 1980 / 6552 (1700 would leave RAW rows >= 1969 not refreshed in a1) */
-#define A1H_N4K  1784u   /* 4K (2025/2031): 7448 x 1570 / 6552 (RAW not shifted, like OB50 UHD/3K; OB 58 66 units past data) => P 0x06F703A7, 08184 0x6F7 */
+#define A1H_N4K  1784u   /* 4K (2031): 7448 x 1570 / 6552 (RAW not shifted, like OB50 UHD/3K; OB 58 66 units past data) => P 0x06F703A7, 08184 0x6F7 */
 #define A1H_NMAX 1789u   /* alloc size / upper bound of n = max(3.3K 1733, 3.5K 1789); not A1H_N35 (1700): a1h_prep(1733) would fail => 3.3K without P+H */
 #define A1H_DESC 0x000329D8u   /* desc of V-table ch 0x18 (ROM literal FF494960); H1st/H2nd use 0x329AC => untouched */
 #define A1A_SETTLE 400u
@@ -198,7 +198,7 @@ extern volatile int kib_pwr_off __attribute__((weak));
 #define EDO_HOOK_ADDR 0xFF290DA4
 #define EDO_HOOK_ORIG 0xE92D47FC
 #define TE2R_RUN_INIT 1   /* ON, but the te2 row is written only BEFORE init (TE2_PREINIT), not at runtime */
-#define E24_RUN_INIT 1   /* ON. Measured: capture ch 0x04 = 2399, prepro ch 0x17
+#define E24_RUN_INIT 1
 #define E24_ON  (e24_run)
 #define PROD_RUN_INIT    1
 #define PROD_ON          prod_run
@@ -276,7 +276,7 @@ typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3
 #define lvfix_es246 1u   /* decided (constant) */   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
 #define lvfix_og2db 1u   /* decided (constant) */
 #define lvfix_a3off 1u   /* decided (constant) */   /* default: product set */
-#define A3X_N    32u     /* lists per frame (+ marks of our hooks: 0xA0 end of our x1 STOP hook, 0xA1 / 0xA2 latch hook e2_hookA start / end, 0xA3 end of our START hook;
+#define A3X_N    32u
 #define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 #define SLW_WAIT_US 150u
@@ -340,7 +340,7 @@ enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, P
 #define TE2R_BASE 0x01E4C52Cu
 #define TE2_LCD_I 1u   /* te2 row of the LCD at x1 = (mi1 1, mi2 4), measured; other j = HDMI / AV outputs (see ctl_apply) */
 #define TE2_LCD_J 4u
-#define TE2_ZOOM_LCD_J 0u   /* in zoom the LCD reads (5,0) at x5 / (6,0) at x10 (measured; VramType 0 => mi2 0 in zoom);
+#define TE2_ZOOM_LCD_J 0u
 #define TE2R_VIN  (lm_te2->dev_v)   /* height of the develop output of the mode the te2 row is written for (the selected target) */          /* +0x08 = resizer input (native 1274) */
 #define TE2_SZ 0x1FB8u   /* 6*0x488 + 4*0xE8 + 0xE8 */
 #define MEM1_LOW 0x01E00000u   /* physical addresses below the EEKO regions = heap / AllocateMemory; above = Canon image memory (shoot / SRM) */
@@ -388,36 +388,24 @@ typedef struct { uint16_t kx0, ky0, kw, kh, kvin; uint8_t d0; uint16_t wx, wy, w
 typedef struct { uint8_t d0; uint16_t i1hd, i1vd, wx, wy, ww, wh; uint8_t hn, hd, vn, vd; uint16_t W, H, x, y; uint32_t gate; } h4s_t;
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} (ROM1.BIN); I-cache idx 0x400, not shared with any other ROM patch */
 #define HV8_ORIG 0xE92D4FFFu
-#define H8B_US 40000u   /* time budget of the band per rl_task tick (us). Smaller budgets stretch the repaint: 2000 => ~5 s, 6000 => 1.0-3.0 s (30-100 MB/s)
+#define H8B_US 40000u
 #define H4W_N 14u
 enum { W_I2VN, W_I2VD, W_I2HN, W_I2HD, W_I1HD, W_I1HN, W_I1VN, W_I1VD, W_VIN, W_D0, W_WX, W_WW, W_WY, W_WH };
-#define FX17_D0 0   /* 0 = canvas topology stays native; 1 = +0xD0 = 0 as in Canon x10 */
-#define FX19_I1 0   /* 0 = inst1 stays active: in x1 the canvas takes its input from inst1 (topology 3, block 0x20); with inst1 bypassed it got no data */
-#define FX8_SRC 0   /* 0 = Canon crop source 0x10 (= input EDMAC, not inst2); 1 = source 6 (inst1 H output) */
 #define EEKO_CROP_A (0x01E176B8u | 0x40000000u)   /* uncached alias */
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
-#define EEKO_SRC_A (0x01E176BCu | 0x40000000u)   /* uncached alias */
+#define EEKO_SRC_A (0x01E176BCu | 0x40000000u)   /* crop source word (0x10), only checked for a clean state */
 #define EEKO_SRC_ORG  0x2010D108u
-#define EEKO_SRC_NEW  0x2006D108u
 extern int __attribute__((weak)) crop_rec_ratio(void);
 #define FX7_X0 278u   /* = recorded RAW x 432 - 154; aligning to 288 (multiple of 32) did not help a stalled LCD, so alignment is not the cause */
 #define FX7_SCALE 1   /* 1 = 16:9 crop + scaling to 720x399; 0 = crop only, scaling as for the other ratios */
 struct c13x { uint16_t x0, y0, w, h, hdec, hn, hd, vdec, vn, vd; };
-#define EEKO_REL_A1 (0x01E17A28u | 0x40000000u)   /* uncached alias */
-#define EEKO_REL_O1   0xD0012805u
-#define EEKO_REL_N1   0xD2012805u
-#define EEKO_REL_A2   (0x01E17A2Cu | 0x40000000u)   /* uncached alias */
-#define EEKO_REL_O2   0xD1252806u
-#define EEKO_REL_N2   0xD1252801u
-#define FX21_REL 0   /* 0: canvas release needs +0xD0 = 0; the canvas then writes its 1920 px output over the LCD (pink stripes) */
 #define EEKO_L1_A (0x01E18B08u | 0x40000000u)   /* uncached alias */
 #define EEKO_L1_O 0x2806D001u
 #define EEKO_L1_N 0x2801D201u
 #define EEKO_L2_A (0x01E18B10u | 0x40000000u)   /* uncached alias */
 #define EEKO_L2_O 0xD1092800u
 #define EEKO_L2_N 0xBF002800u
-#define FX25_LREL 1   /* 1 = crop release in the LCD branch */
 #define TL_N 900u
 #define GAP_BASE 0x4C580000u   /* rest of the free area of pool A after the new pyramid */   /* candidate for L0 of set A (inside pool A) */
 #define GAP_END  0x4CE00000u

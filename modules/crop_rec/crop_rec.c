@@ -655,12 +655,11 @@ int crop_czw = 0, crop_czw_req = 0;   /* applied / requested CENTER_Z variant (r
  * 2047 in 5/5, LCD neutral. This changes a sensor input only; readout / timers unchanged.
  * 3K 1.60 (0x348) and 3.5K (0x309, not tested with light) are unchanged. */
 /* 3.5K 2.20: a 3.5K recording taller than C35_HCEN does not fit CENTERED into the Centre area (rows 60..1729) and at the
- * same time into the end of the Full REC 1803 readout (row 1659) => the whole 3.5K family (Centre / Fast / Full / Full REC)
+ * same time into the end of the 1803 readout (row 1659) => the whole 3.5K family (Centre / Full)
  * reads as 1803 (c35_cut) => mlv_lite max 1600 rows, recording always rows 60..1659 regardless of Preview.
  * No new readout set: 6804 0x067E01EB + HEAD3 0x67E = readout 1803 (measured). Applied before the LV restart (like crop_czw). */
 #define C35_HCEN 1530   /* = 2 * (1659 - 894.5) + 1: center of the Centre area 60..1729, end of the 1803 readout at row 1659 */
 static int crop_c35t = 0, crop_c35t_req = 0;   /* applied / requested (1 = 3.5K taller than C35_HCEN) */
-const int crop_czw_ina = 1;   /* 1 = IN-A + window coherent with the readout width; 0 = native IN-A 3744 (preview skew, comparison only) */
 extern int crop_x5_w, crop_x5_w_req, crop_x5_rec, crop_x5_rec_req;   /* defined at reg_override_zoom_fps_33k */
 static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req; }   /* readout set / crop / variant waits for the LV restart; also the 3.5K 2.20 readout */
 static inline int cz_x0set(int w) { return w == 1905 || w == 1545 || w == 2031; }   /* lvfix CENTER_Z sets UHD / 3K / 4K Full (applied crop_x5_w) */
@@ -681,7 +680,7 @@ static inline uint32_t ad0_tgt(void)   /* 37AD0 target, 0 = native */
 {
     if (!is_5D3 || lv_dispsize != 5 || crop_x5_w) return 0;
     if (crop_preset == CROP_PRESET_33K) return 0x05630357u;
-    if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw_ina) { const czw_t *c = czw_cur(); if (c) return (0x563u << 16) | c->ina; }   /* czw_cur: variants 1-3 only (3.5K = 0) */
+    if (crop_preset == CROP_PRESET_CENTER_Z) { const czw_t *c = czw_cur(); if (c) return (0x563u << 16) | c->ina; }   /* czw_cur: variants 1-3 only (3.5K = 0) */
     return 0;
 }
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
@@ -1219,19 +1218,6 @@ static uint32_t nrzi_decode( uint32_t in_val )
         val |= old_bit ^ (in_val & 1<<(30-num));
     }
     return val;
-}
-
-static int FAST adtg_lookup(uint32_t* data_buf, int reg_needle)
-{
-    while(*data_buf != 0xFFFFFFFF)
-    {
-        int reg = (*data_buf) >> 16;
-        if (reg == reg_needle)
-        {
-            return *(uint16_t*)data_buf;
-        }
-    }
-    return -1;
 }
 
 /* adapted from fps_override_shutter_blanking in fps-engio.c */
@@ -2532,7 +2518,7 @@ static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86
 static void czw_win_write(void)   /* only from engio_write_hook (synchronous with the mode list; live HW inputs are written only there); reads nothing from HW */
 {
     const czw_t *c = czw_cur();
-    if (!c || !crop_czw_ina || (crop_x5_w && lv_dispsize != 10)) return;   /* with the Full set (x5) IN-A (lean) + window are written by x5_win_write */
+    if (!c || (crop_x5_w && lv_dispsize != 10)) return;   /* with the Full set (x5) IN-A (lean) + window are written by x5_win_write */
     EngDrvOutLV(0xC0F38024, (0x563u << 16) | c->ina);   /* IN-A = W x 1380 (prepro height native 08184 0x563) */
     if (lv_dispsize == 5) {   /* x5 only; in x10 (magnifier) Canon's window stays (our window in x10 = pink image) */
         EngDrvOutLV(0xc0f383d4, ((0x8000u + c->wy1) << 16) | (0x8000u + c->wx1));
@@ -2597,9 +2583,8 @@ volatile int crop_x5_8024 = 0;
 volatile int crop_x5_a1win = 0, crop_a1_hold = 1, crop_a1_live = 0;
 volatile int crop_x5_a1rec = 0;   /* lvfix: a1 runs also during REC => a1 window (y 30) also during REC */
 /* crop_zm = zoom mode from the full frame (native Canon 5x / 10x, set 0, zoom indicator visible): from the magnifier in the
- * full frame (lvfix crop_zm_req) until the return via x1. crop_menu_run = constant 1 (read by lvfix, weak): a1 runs also under
+ * full frame (lvfix crop_zm_req) until the return via x1. a1 runs also under
  * the ML menu (no hold when opening) and closing the menu in 1x1 without a change does no zoom bounce (as in 1x3). */
-const int crop_menu_run = 1;
 volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_done = 0, crop_zm_xreq = 0;   /* crop_zm_xreq = magnifier in 10x (lvfix) => directly 10x -> 5x; 2 = from native 5x (half-shutter 5x released) */
 /* 720p presets (3x3_1X 45p..60p, mv720p): closing the ML menu without a change does no bounce. */
 extern volatile int kib_menu_hdmi_fit;   /* ML core (menu.c), 5D3_123.sym */
@@ -2654,11 +2639,10 @@ static void cm_a1_off(void)   /* stop a1 (lvfix) before an LV restart / zoom: ho
 /* In x10 the whole path is Canon's native x10 (DSET 38070 0x0317012a, mcfg 1196x792, SSLT 1168x784, develop 1152x768,
  * measured = native x10), but x5_win_write used to write the set's window
  * => pink noise.
- * crop_f10 1 (default) = at lv_dispsize 10 the native window (x 297..596, y 554..1346 = native "3.3K 16:9", matches the x10
+ * At lv_dispsize 10 the native window (x 297..596, y 554..1346 = native "3.3K 16:9", matches the x10
  * DSET); everything else (x5, transition ds 1 -> 5 at init) unchanged (gate "== 10", not "!= 5": the x5 init must not get the
- * native window if prop lv_dispsize arrives only after the 1st list). 0 = original behaviour.
+ * native window if prop lv_dispsize arrives only after the 1st list).
  * Counter: crop_x5_wn10 = hooks in x10 with the set suppressed (expected: all 33K hooks in x10, i.e. delta wn10 == delta crop_edo_n1 > 0). */
-const int crop_f10 = 1;   /* constant */
 volatile int crop_x5_wn10 = 0;
 /* The window writes in the hook cost window time: x5_win_write runs at EVERY engio list (~400 per frame) and does
  * 3x EngDrvOutLV = MMIO read C0400008 + write + the lvfix _EngDrvOut hook trampoline. ISO 2000 adds ~42 lists per frame
@@ -2674,7 +2658,7 @@ static void x5_win_write(void)
 {
     const int c8024 = crop_x5_8024;   /* IN-A W and window x from one read (lvfix changes crop_x5_8024 in STOP) */
     int ws = crop_x5_w;   /* set width for the window (0 = native window) */
-    if (ws && crop_f10 && lv_dispsize == 10) { ws = 0; crop_x5_wn10++; }
+    if (ws && lv_dispsize == 10) { ws = 0; crop_x5_wn10++; }
     {   /* window: x = x1 .. x1 + (wd + 44) / 4 (Canon x5: 1152 + 44 = 1196 = 299*4), y = y1 .. y1 + h + 8 (wd, h of the set in lvfix x5wt).
          * Already at init; live preview = y1 of the table (below the SMO FIFO zone, end <= HEAD4 1336), a1 (RAW from RAM) = y1 30. */
         static const struct { short set, x1, wd, h, y1; } wt[] = {
@@ -2716,9 +2700,7 @@ static const int crop_33k_cut = 120;
 const int crop_33k_top = 50;   /* exported for the lvfix / debug kit log */
 /* 3.3K 16:9 Preview Full = set 1649 (RD step 9, block 208 rows, SSLT h 480) instead of set 1643 => preview RD ~37 % shorter
  * => the compression (T_c ~34.5 ms) finishes before the next STOP => a1 during REC on almost every frame. The preview is softer
- * vertically (204 DEV rows instead of 366), also outside REC (the set is chosen only at LV init). The clip player keeps set 1643.
- * crop_k9 = 0 => set 1643. */
-const int crop_k9 = 1;
+ * vertically (204 DEV rows instead of 366), also outside REC (the set is chosen only at LV init). The clip player keeps set 1643. */
 volatile int crop_33k_top_ap = 0;
 /* HEAD1 = VD (interrupt 0x6A, ISR FF4FA08C, VD CBR FF33F818). Canon sets it only in SDRV_StartupDevice
  * (FF340020 -> RegisterHead1InterruptHandler FF4FA0B4, only caller FF340060, row 0; list 0x33BB8 via engio_write);
@@ -2727,8 +2709,7 @@ volatile int crop_33k_top_ap = 0;
  * exactly at VD stalls for up to ~16 ms => the next frame arrives rows late = pink frames in the recording (measured, 440 samples).
  * Coherent with 6800: HEAD1 = N (VD again ~1 row before the data, as native). Written synchronously in the engio hook together
  * with the x5 mode list where N is applied; other mode / x1 / preset OFF => back to 0 (= Canon). Nothing after the power switch
- * event (lvfix_pwr_ev). crop_33k_h1 = 0 => off. */
-const int crop_33k_h1 = 1;
+ * event (lvfix_pwr_ev). */
 volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 0;
 /* 1x3: AABB frame pattern = 2-cycle DeadLine: VD CBR FF16AB00 sets ctx+0x3C when evfReadOutDone is still running => the next
  * frame skips the allocation of the pyramid set => shorter => the next one allocates again (~0.25-0.3 ms longer) => ...
@@ -2761,7 +2742,7 @@ static uint32_t x0_top_6800(uint32_t old_val)   /* called from reg_override_zoom
     const int t = (crop_czw == 2) ? CROP_X0_TOP4K : CROP_X0_TOP;   /* 4K (czw 2) has its own shift */
     const int n = (cz_x0set(crop_x5_w) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? t : 0;   /* the constants are even 1..58 => no range check needed */
     crop_x0_top_ap = n;
-    h1_want = crop_33k_h1 ? n : 0;   /* HEAD1: VD ~1 row before the data, as native */
+    h1_want = n;   /* HEAD1: VD ~1 row before the data, as native */
     return n ? old_val + ((uint32_t)n << 16) : 0u;
 }
 /* Top-OB shift N of the LIVE set, used by lvplay to place a clip into the running set. X0 uses crop_x0_top_ap, 3.3K uses
@@ -2880,7 +2861,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
         case 0xC0F06800: {   /* capture start N rows of the top OB lower (3.3K 16:9 Full only) */
             const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && ((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
             crop_33k_top_ap = n;
-            h1_want = crop_33k_h1 ? n : 0;   /* HEAD1 follows the OB shift */
+            h1_want = n;   /* HEAD1 follows the OB shift */
             if (n) return old_val + ((uint32_t)n << 16);
             break;
         }
@@ -3937,18 +3918,15 @@ volatile int crop_cm_norec = 0;   /* 1x1 Crop mood => lvfix blocks REC */
 /* Crop mood 3x3 = crop_rec without a preset => the analog reduction (ADTG 888x during REC) is not applied; Bit depth is met here
  * with mlv_lite digital gain (branch 0x12 + SHAD 08030, like ML "12-bit lossless"; measured white level 5586). Value = target bits (0 = 14). */
 volatile int crop_cm_ldbits = 0;
-/* Preview choices: Full / Centre. Full = the RD set that also runs during REC (K5 1643, 3.5K 1803).
- * Fast is not offered: during REC our preview develops RAW from RAM and Fast (RD 23-31 ms) does not fit the ~8.9 ms window next to
- * compression (measured write CF+SD 120-123 MiB/s with Full K9 vs 126-128 without our preview). The old Full (1639 / 3.5K 1799)
- * and Fast sets remain in code outside the menu cycle; a stored value outside the menu is remapped to Full (cm_norm). */
-static void cm_norm(void) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; }   /* also the removed choices Half (2) and Full half (5) of older configs */
-/* Full (value 3) = the sharp K5 1643 set, also in 3.3K 16:9; Full half (5) = K9 1649 (softer). On HDMI K5 with the zoom copy
- * gives Compression error -2/-3 during REC (measured) => there Full uses K9. During REC no HW compression gate is needed (lvfix);
- * the preview skips ~30 % of frames during REC. */
+/* Preview choices: Full / Centre. Full = the RD set that also runs during REC (K5 1643, 3.5K 1803). A stored value of a removed
+ * choice (older configs) becomes Full (cm_norm). */
+static void cm_norm(void) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; }
+/* 3.3K 16:9 Full = the sharp K5 1643 set. On HDMI K5 with the zoom copy gives Compression error -2/-3 during REC (measured) => when
+ * lvfix has to use that copy, Full falls back to K9 1649 (softer, cm_x5set). */
 static int cm_fs_preset(void) { return CM_P11.x5w == 1643 && CM_P11.w == 3264 && CM_P11.h == 1836; }
-/* 3 = Full = sharp K5. On HDMI K5 only without the zoom copy (T4: RD as short as on the LCD), otherwise K9. */
 /* 2K 16:9: 1 = Full (K5 1643), 0 = 1:1 (1641). On HDMI always 1:1 (canvas 1920x1080 without scaling and without the zoom copy), K5 only when lvfix refuses that canvas. */
 static int cm_2k_k5(void) { return (&lvfix_ext && lvfix_ext) ? !(&lvfix_t4_ok && lvfix_t4_ok(1641, (1920u << 16) | 1080u)) : !cm_2kp; }
+/* 3 = Full = sharp K5. On HDMI K5 only without the zoom copy (T4: RD as short as on the LCD), otherwise K9. */
 static int cm_fs_sharp(int fr) { return fr == 3 && (!(&lvfix_ext && lvfix_ext) || (&lvfix_t4_ok && lvfix_t4_ok(1643, (3264u << 16) | 1836u))); }
 static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
 /* Crop mood 1x3 and 1x1 force sensor timers for 23.976 (1x3 A 385 / B 2600, 1x1 A 472 / B 2121) and the whole FIRE timing
@@ -4054,7 +4032,7 @@ static int cm_x5set(const cm_p11_t *p, int fr, int p35, int pov)
     int s = p->x5w;
     if ((cm_33f(p) && fr == 4) || (cm_czf(s) && !p35)) return 0;
     if (s == 1641 && (pov || cm_2k_k5())) s = 1643;   /* player always K5 */
-    if (s == 1643 && crop_k9 && !pov && !cm_fs_sharp(fr) && p->w == 3264 && p->h == 1836) s = 1649;   /* RD step 9 = fallback for Full on HDMI when lvfix has to use the zoom copy */
+    if (s == 1643 && !pov && !cm_fs_sharp(fr) && p->w == 3264 && p->h == 1836) s = 1649;   /* RD step 9 = fallback for Full on HDMI when lvfix has to use the zoom copy */
     return s;
 }
 static void cm_sync(void)
@@ -6306,9 +6284,6 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                                * stayed pending and ran at the 1st movie LV: 1x1 went to x5 by set_lv_zoom(5) without cm_x5_commit (read-out native, te2 of the set
                                * => noise until the next LV restart [measured: crop_x5_w 0, te2 1643]); the other modes got a zoom bounce on top of the lvfix
                                * re-init. The return from photo mode applies the choice itself: 1x1 by the x5 entry below (commit + te2 wait), the rest by the lvfix re-init */
-    {   static int og_rec = 0; const int r = RECORDING ? 1 : 0;   /* the RAM preview runs only outside REC; during REC the Canon preview continues (never black) */
-        /* by design no message at REC start in 5.8K / 5.7K 1.53; the behaviour is described in the Crop mood help */
-        og_rec = r; }
     if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* after dual ISO is off: no Timer B adjustment / isoaverage block / "active" */
     if (patch_active == 3 && !crop_h1_cur && !up_busy) update_patch();   /* HEAD1 restored => temporary engio hook off */
     if (!CROP_PRESET_MENU && patch_active != 1 && !up_busy && !crop_diso_hkerr && (int)get_ms_clock() - up_t > 1000 && (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0)) update_patch();   /* Dual ISO switched on/off in 3x3 / OFF (preset hooks never from polling) */
@@ -6319,8 +6294,8 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (!lv) { cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169(); }   /* LV start uses the current ratio */
     if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* Canon MENU / PLAY => end of the zoom mode */
     if (!lv) cm_x5_commit();
-    /* Half -> Centre in the menu on HDMI: committing Centre immediately in the open menu left cm_change_pending 0 at close
-     * => NO LV restart => EEKO ran 28 s with the old Half canvas (gate 02E60A00) at x 150 (stuck preview top left, a second
+    /* Full -> Centre in the menu on HDMI: committing Centre immediately in the open menu left cm_change_pending 0 at close
+     * => NO LV restart => EEKO ran 28 s with the old canvas (gate 02E60A00) at x 150 (stuck preview top left, a second
      * one behind it) until a zoom re-initialized it (measured).
      * Commit immediately only a REJECTION by the output outside the menu (hot-plug: Canon OUTPUT_CHANGE reinits LV itself);
      * a user choice (Centre = request 0) and anything in the menu waits for the restart at menu close / quick menu
@@ -6501,7 +6476,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         if (lv && crop_zm && lv_dispsize == 10 && cm_mode == 3 && !cm_play_ovr && !RECORDING)
         {
             int t0 = get_ms_clock();
-            crop_zm = 0; zi_go = 1; zi_go_t = t0; cm_sync();   /* req = target set (Fast/Full), zi patch => "x5" hidden already on entering x5 */
+            crop_zm = 0; zi_go = 1; zi_go_t = t0; cm_sync();   /* req = target set, zi patch => "x5" hidden already on entering x5 */
             cm_x5_commit();
             for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* te2 rows of the target set before the x5 init */
             info_led_on();

@@ -136,7 +136,7 @@ static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { retu
  * s opakovanym ctenim i zapornym offsetem OK. 1× za zapnuti, rl_task (m0_tick): HDMI, LV bezi mimo REC/prehravac/menu, hned po startu LV; po vypinaci nic (pravidlo 1).
  * Hotovy test za bezicim rezimem zoom neozbroji hned (hold v x5_te2_tick) — az pri dalsi zmene sady / zaznamu. Bez fio_malloc / zamku ⇒ zok 3 (X5HC).
  * PH5 (07.11.): 3. vzor 2 → 5 na ML kanalech 0x19 → 0x11 pod edmac_memcpy_res_lock = presne cesta kopie za prehravani 1x1
- * (pa_cpml, x5cp_task pml) — vzory s opakovanym ctenim / zapornym off1 na techto kanalech dosud nikdy nebezely [K]. Vysledek jen x5z_zml (zok = vlastni kanaly beze zmeny).
+ * (x5cp_task pml) — vzory s opakovanym ctenim / zapornym off1 na techto kanalech dosud nikdy nebezely [K]. Vysledek jen x5z_zml (zok = vlastni kanaly beze zmeny).
  * Ne v sezeni prehravace (ps.on): dekoder drzi WR 0x21 = R5_WCH (FX273 [K]). */
 static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) */
 /* ═══ HD1 (28.10.2026, R10 A5) — PASIVNI RECON EXTERNIHO VYSTUPU pro pozdejsi test s monitorem: radek HDMI1 do BOOTFIX ═══════════════════
@@ -151,9 +151,8 @@ extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
 extern volatile int __attribute__((weak)) crop_hp_rearm;
 #define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
 #define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
-extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;   /* FX319 H1: HEAD1 (VD) = posun OB (paka, aktualni, zapisu, navratu, vynechano po vypinaci) */
+extern volatile int __attribute__((weak)) crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;   /* FX319 H1: HEAD1 (VD) = posun OB (paka, aktualni, zapisu, navratu, vynechano po vypinaci) */
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
-extern volatile int crop_czw_ina __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
 static uint32_t fx297_nlog = 0, e2f_epl = 0, e2f_fire = 0, e2f_th = 0, e2f_done = 0;
 /* ═══ OG0 (29.10.2026, dev/og) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
  * 6804 0x0F5C02FE, 7,40 fps, RAW 5936×3930) a „anamorphic fullres“ (13, 0x0EEE011B, 15,00 fps, RAW 2080×3820) — v archivu logu 0 mereni.
@@ -188,7 +187,7 @@ static volatile uint32_t hw_bad_t = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t x5r_key = 0xFFFFFFFFu, x5r_t0 = 0, x5r_last = 0;   /* UK8: z rozdelene deklarace lvfix */
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];      /* OG1 (29.10.): mlv_lite uvolnil SRM pro RAW open gate / anam. fullres — popis u deklarace v mlv_lite */
 extern volatile int __attribute__((weak)) crop_edo_n1;
-extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;
+extern volatile int __attribute__((weak)) crop_x5_wn10;
 /* FX168 I1: 1 radek stavu na LV sezeni v 3.3K x5 (BOOTFIX, 3 s po startu sezeni; max 20 na zapnuti) — boot test „3.3K full“ (R6 I1): sada, okno, L1, alloc/s.
  * Jen cteni + 1 append pres fio_append (fio_ok, DBG_LOG; po vypinaci ani za REC nic). */
 static uint32_t x5ss_t = 0, x5ss_st = 0, x5ss_n = 0, x5ss_a0 = 0;
@@ -1097,7 +1096,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
         snprintf(c5, sizeof(c5), "t=%d FX191 2K sada 1641: pyramida FIRE AW+GR L0 %d L1 %d L2 %d L3 %d L4 %d mimo %d | cerny druh %d | snimku %d\n",
                  (int)get_ms_clock(), (int)o4_pyn[0], (int)o4_pyn[1], (int)o4_pyn[2], (int)o4_pyn[3], (int)o4_pyn[4], (int)o4_pyskip, (int)a1t_blk_kind, (int)e3_done);
         a1a_put(c5); }
-    if (x5_o4(x5a1_wt)) {   /* c3[1200]: KS1 */   /* FX185 O4: RD (R1/R2), sonda trhliny ch4, readback deskriptoru, kopie; CZ3: + 1799 */
+    if (x5_o4(x5a1_wt)) {   /* c3[1200]: KS1 */   /* FX185 O4: RD (R1/R2), sonda trhliny ch4, readback deskriptoru, kopie */
         snprintf(c3, sizeof(c3), "t=%d FX185 O4 %s (R1 vadne %d): snimku O4 %d geo bad %d | RD A %d B start %d hotovo %d skip %d nedojelo %d mezera A->B max %d us | ch4 konec A: posl %d min %d max %d n %d necinny %d | ch4 konec RD: posl %d min %d max %d n %d necinny %d | RAW %x | rb 0C %x 10 %x 14 %x 18 %x 1C %x 20 %x 28 %x | kopie: dev bezi %d | dump %d | KONTROLA SADY h %d te2 V %d dev V %d (slot +44 %x +144 %d, haky sl %d sd %d te2 %d) | FX186 pyramida FIRE %d: AW+GR L0 %d L1 %d L2 %d L3 %d L4 %d mimo %d | job %x %x %x %x %x | VERDIKT %s\n",
                  (int)get_ms_clock(), o4_cur == 1u ? "R1" : "R2", (int)o4_r1bad, (int)o4_nfr, (int)o4_geo_bad, (int)o4_nA, (int)o4_nB, (int)o4_nBd, (int)o4_bskip, (int)o4_unf, (int)o4_bgap,
                  (int)o4_c4[0][0], (int)o4_c4[0][1], (int)o4_c4[0][2], (int)o4_c4n[0][0], (int)o4_c4n[0][1], (int)o4_c4[1][0], (int)o4_c4[1][1], (int)o4_c4[1][2], (int)o4_c4n[1][0], (int)o4_c4n[1][1],
@@ -1108,7 +1107,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
                  (o4_nfr && !o4_geo_bad && (!o4_pyr || (o4_pyn[1] + 8u >= o4_nfr && !o4_pyskip)) && o4_unf <= 3u && !o4_bskip && !x5cp_to && !x5cp_fail && x5cp_n + 3u >= o4_nfr && x5w_find(x5a1_wt) && x5hh_rb[2] == x5w_find(x5a1_wt)->h - 16u) ? "OK" : "VADA");   /* CZ3: vystup V = h − 16 (1264 / 1200) */
         a1a_put(c3);
         snprintf(c3, sizeof(c3), "t=%d FX187 RAW2 on %d aktivni %d: fs0 %x sz %d gen %d (mlv_lite %d) | slurp RAW1 %d RAW2 %d mimo %d novy fs0 %d | RD z RAW1 %d RAW2 %d | ch4 pri konci RD: v ctenem %d jinde %d (konec A %d/%d) | V1 cely %d 6336 %d jiny %d\n",
-                 (int)get_ms_clock(), (int)raw2_on, (int)r2_act, (unsigned)r2_fs, &mlvl_fs0_sz ? (int)mlvl_fs0_sz : -1, (int)r2_gen, &mlvl_fs0 ? 1 : 0, (int)r2_n[0], (int)r2_n[1], (int)r2_skip, (int)r2_inv,
+                 (int)get_ms_clock(), 1, (int)r2_act, (unsigned)r2_fs, &mlvl_fs0_sz ? (int)mlvl_fs0_sz : -1, (int)r2_gen, &mlvl_fs0 ? 1 : 0, (int)r2_n[0], (int)r2_n[1], (int)r2_skip, (int)r2_inv,
                  (int)r2_rd[0], (int)r2_rd[1], (int)o4_c4n[1][0], (int)o4_c4x[1], (int)o4_c4n[0][0], (int)o4_c4x[0], (int)v1_cnt[0], (int)v1_cnt[1], (int)v1_cnt[2]);
         a1a_put(c3);
         snprintf(c3, sizeof(c3), "t=%d FX188 kopie %s: start po AW %d..%d us, rezerva konec kopie->LCD %d..%d us, zavod %d, LCD bez cerstve kopie %d | casna: kopii %d, cekani max %d tiku, timeout %d | RAW zdroj behem RD zmenen/stejny: RAW1 %d/%d RAW2 %d/%d | snimku %d | FX190 vadnych %d, rewind %d (pri nedojetem RD %d, posl. %d us po e2_hook, RD bezel %d), HP chyba %d, e11 ok %d timeout %d\n",
@@ -1120,7 +1119,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             int m = snprintf(c5b, sizeof(c5b), "t=%d FX252 KOPIE R: kopii %d | probuzeni max %d (>5 ms %d) | zamek max %d | EDMAC max %d (>5 ms %d) | CBR->uloha max %d (>5 ms %d) | zavod pravy %d / pozdni probuzeni %d | bez kopie zadana %d / nezadana %d (vynech. develop bezi %d, skip %d) | nejhorsi [t ms wake/lock/edma/post kick-po-AW fl]:",
                              (int)get_ms_clock(), (int)cpx_n, (int)cpx_wmax, (int)cpx_w5, (int)cpx_lmax, (int)cpx_emax, (int)cpx_e5, (int)cpx_pmax, (int)cpx_p5, (int)o4_race_t, (int)o4_race_l, (int)o4_nocp_k, (int)o4_nocp_s, (int)o4_cpdv, (int)x5cp_skip);
             if (m < (int)sizeof(c5b) - 260) m += snprintf(c5b + m, sizeof(c5b) - m, " | FX253 HP casovace (kumul., paka %d): OVERRUN e11 %d kopie %d e38 %d cz10 %d | chyba %d %d %d %d | hned %d %d %d %d | posl %x |",
-                          (int)hpk_on, (int)hpk_ovr[0], (int)hpk_ovr[1], (int)hpk_ovr[2], (int)hpk_ovr[3], (int)hpk_err[0], (int)hpk_err[1], (int)hpk_err[2], (int)hpk_err[3],
+                          1, (int)hpk_ovr[0], (int)hpk_ovr[1], (int)hpk_ovr[2], (int)hpk_ovr[3], (int)hpk_err[0], (int)hpk_err[1], (int)hpk_err[2], (int)hpk_err[3],
                           (int)hpk_now[0], (int)hpk_now[1], (int)hpk_now[2], (int)hpk_now[3], (unsigned)hpk_last);
             if (m < (int)sizeof(c5b) - 260) m += snprintf(c5b + m, sizeof(c5b) - m, " FX254 priorita kopie %x (sezeni %d, restartu %d) | kumul. %x: kopii %d >5 ms %d max %d zavod %d bez %d | %x: kopii %d >5 ms %d max %d zavod %d bez %d |",
                           (unsigned)kp_cur, (int)kp_nses, (int)kp_rst, (unsigned)kp_lo, (int)kp_n[0], (int)kp_w5[0], (int)kp_wmax[0], (int)kp_rt[0], (int)kp_nc[0],
@@ -1149,7 +1148,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             m += snprintf(c6 + m, sizeof(c6) - m, " | FX261 JAS (pasivne): klip %d g_reg x1000 %d stin 42748 %x | Y x10 pred %d za %d (n %d) tma pred %d za %d | FX260 ziva faze LCD: n %d adr %x vel %x (max %x) pool %x | DEV ukazatel max ziva %x a1 %x | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
                           (int)jas_klip, (int)jas_g, (unsigned)jas_rb, (int)jy_ps, jy_rk ? (int)(jy_rs / jy_rk) : -1, (int)jy_rk, (int)jy_pt, jy_rk ? (int)(jy_rt / jy_rk) : -1,
                           (int)lgr_n, (unsigned)lgr_a, (unsigned)lgr_sz, (unsigned)lgr_szmax, (unsigned)lgr_pool, (unsigned)lgr_dmax[0], (unsigned)lgr_dmax[1],
-                          (int)o4_estale, (int)o4_eto, (int)pk_on, (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
+                          (int)o4_estale, (int)o4_eto, 1, (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
             for (uint32_t j = 0; j < 12u && j < sm_jn && m < (int)sizeof(c6) - 64; j++) { const smj_t *q = &sm_j[(sm_jn - 1u - j) % 12u];
                 m += snprintf(c6 + m, sizeof(c6) - m, " [%d %d %d %d %d/%d %d %d]", (int)q->t, (int)q->rec, (int)q->kaw, (int)q->pre, (int)q->seam, (int)q->base, (int)q->sh - 3, (int)q->n); }
             if (m < (int)sizeof(c6) - 200) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX267 Y x10 po 0,5 s pred REC:");
@@ -1161,7 +1160,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
                 m += snprintf(c6 + m, sizeof(c6) - m, " za:");
                 for (int i = 0; i < 16 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", jt_rn[i] ? (int)(jb_racc[i] / jt_rn[i]) : -1);
                 m += snprintf(c6 + m, sizeof(c6) - m, " | REC rezim pred RECORDING %d ms", (jrm_t && jrec_t) ? (int)(jrec_t - jrm_t) : -9999); }
-            if (m < (int)sizeof(c6) - 260) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX269 vlasek paka %d zacerneno %d (radek %d) vynech %d | FX270 REC bez nahledu %d (paka %d) | FX268 EDMAC v DEV (sken %d) [ch st adr +C +10 +14 +18]:", (int)vl_on, (int)vl_n, (int)vl_r, (int)vl_skip, (int)r0_np_n, (int)r0_np, (int)ecs_done);
+            if (m < (int)sizeof(c6) - 260) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX269 vlasek paka %d zacerneno %d (radek %d) vynech %d | FX270 REC bez nahledu %d (paka %d) | FX268 EDMAC v DEV (sken %d) [ch st adr +C +10 +14 +18]:", 1, (int)vl_n, (int)vl_r, (int)vl_skip, (int)r0_np_n, 1, (int)ecs_done);
                 for (uint32_t j = 0; j < ecs_n && j < 4u && m < (int)sizeof(c6) - 64; j++) m += snprintf(c6 + m, sizeof(c6) - m, " [%x %x %x %x %x %x %x]", (unsigned)ecs_r[j][0], (unsigned)ecs_r[j][1], (unsigned)ecs_r[j][2], (unsigned)ecs_r[j][3], (unsigned)ecs_r[j][4], (unsigned)ecs_r[j][5], (unsigned)ecs_r[j][6]); }
             if (m < (int)sizeof(c6) - 300) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX266 VRAM spodni hrana out %d bot %d (n %d) [b0 L r-6..r+1 Y.U.V | b0 R]:", (int)vr_out, (int)vr_bot, (int)vr_n);
                 for (int b = 0; b < 2; b++) for (int i = 0; i < 8 && m < (int)sizeof(c6) - 20; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %x.%x.%x", (unsigned)vr_y[b][i], (unsigned)vr_u[b][i], (unsigned)vr_v[b][i]); }
@@ -1266,7 +1265,7 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
     n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP n %d %d..%d us pozde %d ch4 bezi %d | T_c klip n %d prum %d min %d max %d nad 41,7 ms %d | prum %d kB | snimku %d buffer_full %d chyb %d | T_c menu n %d posl %d min %d max %d vynech a1 %d | hold to %d | FX276 cerna BMP bez nahledu %d (kresleni %d, znovu %d, paka %d, FX299 predano a1c %d) | R4b1 v2 fiktivni RD: arm %d give %d hpbad %d | komprese cekala n %d prum %d max %d us bez cekani %d termin %d\n",
                   (int)r0_sln, r0_slmin == 0xFFFFFFFFu ? -1 : (int)r0_slmin, (int)r0_slmax, (int)r0_sllate, (int)r0_slb,
                   (int)tn, tn ? (int)(t[5] / tn) : 0, (int)t[6], (int)t[7], (int)t[8], tn ? (int)(t[9] / tn) : 0, (int)t[11], (int)t[12], (int)t[14],
-                  (int)t[0], (int)t[1], (int)t[2], (int)t[3], (int)t[10], (int)r0_nhto, (int)r0_npcur, (int)r0_blk_n, (int)r0_blk_re, (int)r0_npblk, (int)r0_hand,
+                  (int)t[0], (int)t[1], (int)t[2], (int)t[3], (int)t[10], (int)r0_nhto, (int)r0_npcur, (int)r0_blk_n, (int)r0_blk_re, 2, (int)r0_hand,
                   (int)r4b_arm, (int)r4b_give, (int)r4b_hpbad, (int)r4b_n, r4b_n ? (int)(r4b_sum / r4b_n) : 0, (int)r4b_max, (int)r4b_nw, (int)r4b_to);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) { r0_nfail++; return; }   /* RS1: driv tise ztraceno */
@@ -1610,7 +1609,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     {   const int pv = &crop_mood_prev ? crop_mood_prev() : -1;
         r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | X0 UHD/4K/3K vys. czw %d req %d (0 3.5K 1 UHD 2 4K 3 3K) IN-A+okno %d hak %d sonda X0 1", &crop_czw ? crop_czw : -1, &crop_czw_req ? crop_czw_req : -1, &crop_czw_ina ? (int)crop_czw_ina : -1, -1);
+    r += snprintf(b + r, n - r, " | X0 UHD/4K/3K vys. czw %d req %d (0 3.5K 1 UHD 2 4K 3 3K) IN-A+okno %d hak %d sonda X0 1", &crop_czw ? crop_czw : -1, &crop_czw_req ? crop_czw_req : -1, 1, -1);
     if (r > n - 1) r = n - 1;
     {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
         r += snprintf(b + r, n - r, " | FPS1 3x3 Frame rate id %d (0 23.976, 1 39, 2 25) cil %d fps x1000 (0 = Canon) bezi A %d B %d HEAD3 0x%x HEAD4 0x%x (0 = nativ) zachyceni %d SK_MODE 3x3 HFR",
@@ -1633,7 +1632,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | OG3 Crop mood full-res %d (1 5.8K, 2 5.7K 1.53) cfg %d | fps x1000 %d B %d (hak reg %d) | nahled OG2 pozadavek %d (paka %d)",
                   &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
-                  &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
+                  &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), 0);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), 5.8K nahled z RAM (konstanta od UK40), OG5RZ rezerva deadline 2.46 za REC 1,5 ms (konstanta od FX1022)");
     if (r > n - 1) r = n - 1;
@@ -1649,25 +1648,25 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | BUF1 paka %d (konstanta 1 = vzdy pri kompresi, UK14; readback init %d) | mlv_lite Small hacks %d More hacks %d (readback 0 0 0 = init mlv_lite jeste neprobehl, plati radek BUF1 klipu)",
                   &mlvl_bst[0] ? 1 : -1, &mlvl_bst[0] ? (int)(mlvl_bst[1] & 0xFFu) : -1, &mlvl_bst[0] ? (int)((mlvl_bst[1] >> 8) & 0xFFu) : -1, &mlvl_bst[0] ? (int)((mlvl_bst[1] >> 16) & 0xFFu) : -1);   /* 4 konverze = 4 argumenty */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d RC4 settle 400 konst %d", 1, (int)A1A_SETTLE, 2, (int)a1c_on, (int)a1k_play, 1);
+    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d RC4 settle 400 konst %d", 1, (int)A1A_SETTLE, 2, 1, 1, 1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX171 F10 crop_f10 %d (crop_rec %d)", &crop_f10 ? crop_f10 : -1, &crop_f10 ? 1 : 0);
+    r += snprintf(b + r, n - r, " | FX171 F10 crop_f10 %d (crop_rec %d)", 1, 1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX175 cerny start %d", (int)a1t_blank);
+    r += snprintf(b + r, n - r, " | FX175 cerny start %d", 1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX177 x5 indikator ret %d (ROM %x)", &crop_zi_ret ? crop_zi_ret : -1, (unsigned)MEM(0xFF637D74u));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX178 a1 pod menu %d", 1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 rd %d", (int)o4_rd);
-    r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1, 4 V frakce zvetseni krok*720/cw) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax) | FX311 K9 sada 1649 %d (krok RD %d, blok %d r., x5rc %d) crop_k9 %d | 2K32 2K 3:2 x5rc K5 %d (LCD 720x480)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv,
-                  x5w_find(1649u) ? 1 : 0, (int)o4p_of(1649u)->st, (int)o4p_of(1649u)->h, (int)(x5rc_find(1649u, (3264u << 16) | 1836u) ? 1 : 0), &crop_k9 ? crop_k9 : -1, (int)(x5rc_find(1643u, (1920u << 16) | 1280u) ? 1 : 0));
+    r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1, 4 V frakce zvetseni krok*720/cw) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax) | FX311 K9 sada 1649 %d (krok RD %d, blok %d r., x5rc %d) crop_k9 %d | 2K32 2K 3:2 x5rc K5 %d (LCD 720x480)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), 4,
+                  x5w_find(1649u) ? 1 : 0, (int)o4p_of(1649u)->st, (int)o4p_of(1649u)->h, (int)(x5rc_find(1649u, (3264u << 16) | 1836u) ? 1 : 0), 1, (int)(x5rc_find(1643u, (1920u << 16) | 1280u) ? 1 : 0));
     r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp) | FX265 16:9 cteni -%d/-%d/-%d r. (3K/2.8K/2.5K, 3.3K plne)", &crop_33k_cut ? (int)crop_33k_cut : -1,
                   &crop_169_cut3k ? (int)crop_169_cut3k : -1, &crop_169_cut28 ? (int)crop_169_cut28 : -1, &crop_169_cut25 ? (int)crop_169_cut25 : -1);
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)R5_DLB);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us) | FX247 REC s nahledem jen Full REC (1643/1803) | FX249 r5_ttlmax %d us", 1, (int)es_ok, es_ret, (unsigned)es_site, (int)R5_DLMIN, (int)R5_TTLMAX);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 %d (FX251 konstanta), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R %x (pocatecni 1a do 1. sezeni O4; rameno logu kp_lo %x) | FX259 kick po developu %d | FX261 jas za REC: jen pasivni mereni (FX275, zapis 42748 odstranen)", 1, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on);
+    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 %d (FX251 konstanta), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R %x (pocatecni 1a do 1. sezeni O4; rameno logu kp_lo %x) | FX259 kick po developu %d | FX261 jas za REC: jen pasivni mereni (FX275, zapis 42748 odstranen)", 1, (int)CM_PH_S, &crop_aclive ? 1 : 0, 1, (unsigned)HPT_MASK, (unsigned)kp_hi, (unsigned)kp_lo, 1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | X0F1 Full X0: UHD 1905 %d (blok %d r. krok %d, x5rc %d, lean %x / %d B) 3K 1545 %d (blok %d r., x5rc %d, lean %x / %d B) za REC s nahledem (R5), OB posun %d aplikovano %d",
                   x5w_find(1905u) ? 1 : 0, (int)o4p_of(1905u)->h, (int)o4p_of(1905u)->st, x5rc_find(1905u, (3840u << 16) | 1536u) ? 1 : 0, (unsigned)O4L_WUHD, (int)O4L_RLUHD,
@@ -1683,7 +1682,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &mlvl_lvf[0] ? 1 : 0, &mlvl_aws_c[0] ? 1 : 0);
     if (r > n - 1) r = n - 1;
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX187 RAW2 %d (mlv_lite export %d, fs0 %x)", (int)raw2_on, &mlvl_fs0 ? 1 : 0, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u);
+    r += snprintf(b + r, n - r, " | FX187 RAW2 %d (mlv_lite export %d, fs0 %x)", 1, &mlvl_fs0 ? 1 : 0, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX188 kopie O4 casna (B) | FX190 zaznam vadnych snimku");
     if (r > n - 1) r = n - 1;
@@ -1701,7 +1700,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   lm_te2->name, (int)lvfix_te2m, (int)p25x_te2n,
                   (int)lm_te2->c246_x0, (int)lm_te2->c246_w, (int)lm_te2->c246_hn, (int)lm_te2->c246_hd, (int)lm_te2->c246_vn, (int)lm_te2->c246_vd, (int)te2_lcd_h(lm_te2, 0));
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
+    r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, 1, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)lvdbg_conlog);   /* FX199 (+ ID buildu v KONFIG) */
     if (r > n - 1) r = n - 1;
@@ -1716,7 +1715,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   " | HB1 boot HDMI kontrola %d reinitu %d mrtvych kontrol %d",
                   (int)hv8_ret, (unsigned)HV8_ADDR, (unsigned)MEM(HV8_ADDR), (int)hv8_add, (int)H8B_US,
                   1770, (int)h8_t[1].W, (int)h8_t[4].W, (int)h8_t[5].W, (int)h8_t[7].W, (int)h3_t[2][0].W, (int)h3_t[6][0].W,
-                  (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd, (int)bs_hdmi_chk, (int)bs_hdmi_n, (int)bs_hdmi_dead);
+                  (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd, 1, (int)bs_hdmi_n, (int)bs_hdmi_dead);
     if (r > n - 1) r = n - 1;
     r += x5h_cfg(b + r, n - r);   /* X5HC */
     if (r > n - 1) r = n - 1;
@@ -1733,15 +1732,15 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | R4b1 v2 fiktivni RD za REC 1x1 STOP+2,9..8,9 ms (rezervace ve STOP x5), komprese ceka max 8 ms: on %d", 0);
     if (r > n - 1) r = n - 1;
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d | FX279 PL37 DMA straz on %d ret %d (DG1 jen nase kanaly 04 11 19 1D 21 2A 2B, 06 jen s pa_wr6)", (int)pa_en, (int)LVFIX_API_VER, 0, (int)pa_cpml, dg_state(0), dg_state(1));
+    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d | FX279 PL37 DMA straz on %d ret %d (DG1 jen nase kanaly 04 11 19 1D 21 2A 2B, 06 jen s pa_wr6)", 1, (int)LVFIX_API_VER, 0, 1, dg_state(0), dg_state(1));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Centre / Full, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d | FX276 cerna BMP za REC bez nahledu %d", (int)r0_en, (int)r0_cbr,
-                  (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0, (int)r0_npblk);
+                  (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0, 2);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX299 GD1 hradlo %d rect %d msk %d (mlv_lite %d) | FX299 2K Preview cm_2kp %d (0 Full K5 / 1 1:1) | FX299 kryt od PREPARING + predani a1c | FX301 ES2 (3.3K 16:9 Full REC s nahledem %d) | FX302 R4 topskip paka %d (crop_rec %d) | FX308 mlv_lite prisunuti CAPTURING %d | FX310 priorita komprese %x | FX316 aw7_dl (prah %d0 us)",
                   (int)gd1_on, (int)gd1_rect, (int)gd1_msk, &mlvl_gd[0] != 0 ? 1 : 0, &crop_cm_2kp_v ? crop_cm_2kp_v : -1, (int)es_ok, &crop_33k_top ? crop_33k_top : -1, &crop_33k_top ? 1 : 0, &mlvl_linkcap ? (int)mlvl_linkcap : -1, &mlvl_cprio ? (unsigned)mlvl_cprio : 0u, (int)AW7_HMIN);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX319 HEAD1 (VD) = posun OB v 3.3K 16:9 x5: paka %d", &crop_33k_h1 ? crop_33k_h1 : -1);   /* FX319: 1 konverze = 1 argument */
+    r += snprintf(b + r, n - r, " | FX319 HEAD1 (VD) = posun OB v 3.3K 16:9 x5: paka %d", 1);   /* FX319: 1 konverze = 1 argument */
     if (r > n - 1) r = n - 1;
     r += lvg_konfig(b + r, n - r);   /* LVG1 */
     if (r > n - 1) r = n - 1;
@@ -2175,7 +2174,7 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
 {
     const x5h_t *a = x5h_find(1643u, (3264u << 16) | 1836u), *c = x5h_find(1643u, (1920u << 16) | 1080u), *d = x5h_find(1641u, (1920u << 16) | 1080u), *e = x5h_find(1803u, (3520u << 16) | 1472u);
     const int n0 = snprintf(b, (size_t)n, " | X5HC paka %d cv %d sad %d V radek max 1280 stred %d: 16:9 %dx%d@%d,%d 3.5K %dx%d@%d,%d 2KF %dx%d@%d,%d 2K11 %dx%d@%d,%d vypis A/B v a1",
-                    x5h_hdmi, x5h_cv, X5H_N, x5hc_pos, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
+                    x5h_hdmi, x5h_cv, X5H_N, 1, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
                     c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0);
     if (n0 >= n - 1) return n0;
     const x5h_t *g = x5h_find(2031u, (4096u << 16) | 1510u), *u = x5h_find(1905u, (3840u << 16) | 1536u), *k = x5h_find(1545u, (3072u << 16) | 1920u);   /* K-H1x (24.11.): X0 Full na HDMI = radky X0 na konci x5h_tab */
@@ -2183,8 +2182,8 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
                     g ? g->W : 0, g ? g->H : 0, g ? g->x : 0, g ? g->y : 0, u ? u->W : 0, u ? u->H : 0, u ? u->x : 0, u ? u->y : 0,
                     k ? k->W : 0, k ? k->H : 0, k ? k->x : 0, k ? k->y : 0);
     if (n1 >= n - 1) return n1;
-    return n1 + snprintf(b + n1, (size_t)(n - n1), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
-                         x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
+    return n1 + snprintf(b + n1, (size_t)(n - n1), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", 1, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
+                         1, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
 }
 /* KIB HG1 / KEY1 (28.10.): pasivni zapis citacu jadra, nic nemeni.
  * HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
@@ -2733,7 +2732,7 @@ static void x5_sess_log(uint32_t now)
         n = snprintf(b, sizeof(b), "t=%d FX193 RAMOVANI sada %d zaznam %x (apl %x, te2 %x) out %d/%d hist y1 %d | LCD 11930 %x 11934 %x 112C8 %x 11308 %x 118B0 %x 11304 %x 11310 %x | K5 V var %d vup %d nd %x | mlv_lite %dx%d @ %d,%d | tab %d miss %d\n",
                      (int)now, (int)x5t_w, &crop_x5_rec_req ? (unsigned)crop_x5_rec_req : 0u, &crop_x5_rec ? (unsigned)crop_x5_rec : 0u, (unsigned)x5t_rec, (int)x5t_out, (int)x5_out_eff(), (int)hy,
                      (unsigned)shamem_read(0xC0F11930u), (unsigned)shamem_read(0xC0F11934u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F118B0u),
-                     (unsigned)shamem_read(0xC0F11304u), (unsigned)shamem_read(0xC0F11310u), (int)k5_lcdv, (int)k5_vup_n, (unsigned)k5_vup_nd,
+                     (unsigned)shamem_read(0xC0F11304u), (unsigned)shamem_read(0xC0F11310u), 4, (int)k5_vup_n, (unsigned)k5_vup_nd,
                      &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1, (int)x5rc_n, (int)x5rc_miss);
         n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
     FIO_CloseFile(f);
@@ -2776,7 +2775,7 @@ static void f10_tick(uint32_t now)
     f10_done = 1; f10_n++;
     /* b[280]: KS1 */
     snprintf(b, sizeof(b), "t=%d FX171 F10 x10 #%d: 383D4 %x 383DC %x (X5C1 822a8129/85428254) | crop_f10 %d | haky za %d ms: wn10 %d edo %d\n",
-             (int)now, (int)f10_n, (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu), &crop_f10 ? crop_f10 : -1, (int)(now - f10_t), (int)(w - f10_w0), (int)(e - f10_e0));
+             (int)now, (int)f10_n, (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu), 1, (int)(now - f10_t), (int)(w - f10_w0), (int)(e - f10_e0));
     a1a_put(b);
 }
 #undef b
@@ -2988,7 +2987,7 @@ static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
 static void lvg2_tick(uint32_t now)   /* LVG2: viz komentar u deklarace (log-only) */
 {
     static uint32_t t_last = 0, hash_last = 0, addr_last = 0, since = 0;
-    if (!lvg2_on || !lvfix_dbgkit) return;   /* UK0 (AUDIT 11.11.): sonda jen s debug kitem (vystup jen do logu kitu) */
+    if (!lvfix_dbgkit) return;   /* UK0 (AUDIT 11.11.): sonda jen s debug kitem (vystup jen do logu kitu) */
     if (!lv || LV_PAUSED || fx_pwr_ev || gui_menu_shown()) { since = 0; t_last = 0; return; }   /* menu / pauza / vypinac = nehodnotit */
     if (t_last && (uint32_t)(now - t_last) < 100u) return;
     t_last = now ? now : 1u;
@@ -3064,8 +3063,8 @@ static void ob_tick(uint32_t now)
     if (op >= 0x1000u && op < 0x20000000u && !(op & 1u)) for (int k = 0; k < 6; k++) oi[k] = *(volatile uint16_t *)(op + 2u * (uint32_t)k);
     /* b[560]: KS1 */   /* FX319: + HEAD1 */
     int n = snprintf(b, sizeof(b), "t=%d FX302 R4 OB %s: topskip paka %d aplikovano %d | 6800 %x 6804 %x | FX319 HEAD1 paka %d akt %d 7050 %x (zapsano %d zpet %d vynech %d) | RAW %dx%d active y1 %d x1 %d y2 %d | cerna ML %d levy OB %d | RAW r. 0..9 %d obraz %d | ObInteg %d %d %d %d %d %d (priznak %x) | a1 r0 %d | mlv_lite zaznam %dx%d @ %d,%d\n",
-                     (int)now, LVFIX_BUILD, x0 ? (&crop_x0_top_ap ? (X5_4K(x5_act()) ? CROP_X0_TOP4K : CROP_X0_TOP) : -1) : &crop_33k_top ? crop_33k_top : -1, x0 ? (&crop_x0_top_ap ? crop_x0_top_ap : -1) : &crop_33k_top_ap ? crop_33k_top_ap : -1, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
-                     &crop_33k_h1 ? crop_33k_h1 : -1, &crop_h1_cur ? crop_h1_cur : -1, (unsigned)shamem_read(0xC0F07050u), &crop_h1_set ? crop_h1_set : -1, &crop_h1_back ? crop_h1_back : -1, &crop_h1_skip ? crop_h1_skip : -1,
+                     (int)now, LVFIX_BUILD, x0 ? (&crop_x0_top_ap ? (x5_act() == 2031u ? CROP_X0_TOP4K : CROP_X0_TOP) : -1) : &crop_33k_top ? crop_33k_top : -1, x0 ? (&crop_x0_top_ap ? crop_x0_top_ap : -1) : &crop_33k_top_ap ? crop_33k_top_ap : -1, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
+                     1, &crop_h1_cur ? crop_h1_cur : -1, (unsigned)shamem_read(0xC0F07050u), &crop_h1_set ? crop_h1_set : -1, &crop_h1_back ? crop_h1_back : -1, &crop_h1_skip ? crop_h1_skip : -1,
                      raw_info.width, raw_info.height, ay1, ax1, raw_info.active_area.y2, raw_info.black_level, lob, top, img,
                      (int)oi[0], (int)oi[1], (int)oi[2], (int)oi[3], (int)oi[4], (int)oi[5], (unsigned)*(volatile uint32_t *)0x2D1C8u, (int)x5a1_r0,
                      &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1);
@@ -3171,7 +3170,7 @@ static void x0_tick(uint32_t now)   /* rl_task (m0_tick) */
     static const char *const vnm[4] = { "-", "UHD", "4K", "3K vys." };
     const int fps100 = (dt && fr < 40000u) ? (int)(fr * 100000u / dt) : -1;   /* 32 b (bez __aeabi_uldivmod) */
     n = snprintf(b, sizeof(b), "t=%d X0 %s (%s) czw %d req %d ina %d hak %d | geo 6800 %x 6804 %x 6008 %x 6014 %x 713C %x 7150 %x 08184 %x 38024 %x 383D4 %x 383DC %x | raw %dx%d pitch %d akt %d,%d..%d,%d buf %x | ch4 04410 %x | mlv_lite %dx%d @ %d,%d | fps x100 %d (%d sn / %d ms)\n",
-                 (int)now, vnm[var & 3], LVFIX_BUILD, var, &crop_czw_req ? crop_czw_req : -1, &crop_czw_ina ? (int)crop_czw_ina : -1, (int)(x0_hn[1] - x0_hn[0]),
+                 (int)now, vnm[var & 3], LVFIX_BUILD, var, &crop_czw_req ? crop_czw_req : -1, 1, (int)(x0_hn[1] - x0_hn[0]),
                  (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F0713Cu),
                  (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu),
                  (int)w, (int)h, (int)pitch, (int)raw_info.active_area.x1, (int)raw_info.active_area.y1, (int)raw_info.active_area.x2, (int)raw_info.active_area.y2, (unsigned)base, (unsigned)MEM(0xC0F04410u),
@@ -3368,7 +3367,7 @@ static void x5z_zlog(uint32_t now)   /* kit: radek vysledku Z-testu (x5z_zres / 
 {
     /* zb[200]: KS1 */
     snprintf(zb, sizeof(zb), "t=%d X5HZ Z-test %s | zok %d res %x chybnych slov 2->5 %d 4->9 %d | PH5 ML 0x19/0x11 2->5 %d zml %d | %d us | paka %d\n", (int)now,
-             x5z_zok == 1u ? "OK (p->q, V 1:1)" : "SELHAL ⇒ X5HC 1280", (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zbad[0], (int)x5z_zbad[1], (int)x5z_zbad[2], (int)x5z_zml, (int)x5z_zt, x5hz_on);
+             x5z_zok == 1u ? "OK (p->q, V 1:1)" : "SELHAL ⇒ X5HC 1280", (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zbad[0], (int)x5z_zbad[1], (int)x5z_zbad[2], (int)x5z_zml, (int)x5z_zt, 1);
     x5h_put(zb);
 }
 #undef zb
@@ -3398,7 +3397,7 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         const uint32_t tx = rw ? MEM(rw + 0xDCu) : 150u, ty = rw ? MEM(rw + 0xE0u) : 0u;
         n += snprintf(b + n, sizeof(b) - n, " | platno %dx%d @%d,%d cil %d,%d p%d z%d c%d n%d konec +%d buf %x brana %x/%x | okno %d,%d,%d,%d",
-                      xh ? xh->W : 0, xh ? xh->H : 0, (int)tx, (int)ty, xh ? xh->x : 0, xh ? xh->y : 0, x5hc_pos, (int)x5hp_n, (int)x5hp_wait, (int)x5hp_back,
+                      xh ? xh->W : 0, xh ? xh->H : 0, (int)tx, (int)ty, xh ? xh->x : 0, xh ? xh->y : 0, 1, (int)x5hp_n, (int)x5hp_wait, (int)x5hp_back,
                       xh ? (int)x5h_endxy(xh, tx, ty) : 0, xh ? (unsigned)(e0r - x5h_endxy(xh, tx, ty)) : 0u,
                       (unsigned)shamem_read(0xC0F04010u), xh ? (unsigned)((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) : 0u,
                       cok ? (int)MEM(c + 0xA0u) : -1, cok ? (int)MEM(c + 0xA4u) : -1, cok ? (int)MEM(c + 0xA8u) : -1, cok ? (int)MEM(c + 0xACu) : -1);
@@ -3430,7 +3429,7 @@ static void x5h_log(uint32_t now)   /* kit (z x5h_tick, rl_task, po vypinaci se 
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
         const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;
         const uint32_t buf = xh ? e0r - x5h_endxy(xh, Xc, Yc) : 0u;   /* baze bufferu = konec EDMAC0 − konec sady (jen v klidu mezi snimky: zarovnani 2 KB) */
-        if (!xh || Xc != (x5hc_pos ? xh->x : 150u) || Yc != (x5hc_pos ? xh->y : 0u) || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* umisteni usazene; jinak dalsi tik */
+        if (!xh || Xc != xh->x || Yc != xh->y || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* umisteni usazene; jinak dalsi tik */
         x5h_dump++;
         const char *ph = t4 ? (dph ? "TB" : "TA") : dph ? "B" : "A"; dph++; if (dph == 1u) dta = now | 1u;   /* ML snprintf bez %c */
         const uint32_t Wc = xh->W, Hc = xh->H;
@@ -3943,7 +3942,7 @@ static void sp_log_k(int k, uint32_t a0, uint32_t a1, uint32_t a2)   /* kit: sou
     case 15: {
         if (pa_x5) SP("PLAY1 a1 ODPOJENO po %d ms: snimku a1 ze slotu %d (a1 celkem %d) | a1 mimo ON %d x | dekod x5: STOP x5 podvrzen %d, list bez PACK32 %d / s C0F08090 %d | RD O4 nedojel %d, RD mimo RAM %d, a1 kill %d | FX273 WR dekodu 0x06 %d / 0x21 %d (paka %d) | FX274 kopie R pres ML memcpy %d (paka %d) | PH5 X5HZ %d->%d: kopii pml %d ok %d chyb %d (kod %d) jina brana %d bad %d | t max %d us, > 25 ms %d\n",
                       (int)((uint32_t)get_ms_clock() - pa_t0), (int)pa_n, (int)(e3_done - pa_s[0]), (int)pa_off_n, (int)dec_x5n[0], (int)dec_x5n[1], (int)dec_x5n[2],
-                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], 0, (int)pa_cpmln, (int)pa_cpml,
+                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], 0, (int)pa_cpmln, 1,
                       (int)x5z_p, (int)x5z_q, (int)pz_pml, (int)(x5z_n - pz_s[0]), (int)(x5z_fail - pz_s[1]), (int)pz_err, (int)(x5z_gmis - pz_s[2]), (int)(x5z_bad - pz_s[3]), (int)pz_tmax, (int)pz_slow);
         } break;
     case 16: {
@@ -3952,7 +3951,7 @@ static void sp_log_k(int k, uint32_t a0, uint32_t a1, uint32_t a2)   /* kit: sou
     case 17: {
         const uint32_t *g = (const uint32_t *)a0;
         SP("PLAY1 a1 PRIPOJENO: sada %d krok %d r0 %d radku RD %d O4 %d (nb %d db %d) | RAW %dx%d roztec %d | slot: nad radkem 0 %d r., od radku 0 %d r. | B0 %d | a1 snimku %d | FX297 PLAY bez stopu a1 %d (paka %d), a1 startu %d | PH5 X5HZ kopie %d->%d (q 0 = bez zoomu) brana %x C0F04010 %x\n",
-           (int)x5a1_wt, (int)x5a1_step, (int)x5a1_r0, (int)x5a1_rows, (int)x5_o4(x5a1_wt), (int)o4q->nb, (int)o4q->db, (int)g[2], (int)g[1], (int)g[0], (int)g[3], (int)g[4], (int)a1t_b0, (int)e3_done, (int)a1k_pn, (int)a1k_play, (int)a1a_non,
+           (int)x5a1_wt, (int)x5a1_step, (int)x5a1_r0, (int)x5a1_rows, (int)x5_o4(x5a1_wt), (int)o4q->nb, (int)o4q->db, (int)g[2], (int)g[1], (int)g[0], (int)g[3], (int)g[4], (int)a1t_b0, (int)e3_done, (int)a1k_pn, 1, (int)a1a_non,
            (int)x5z_p, (int)x5z_q, (unsigned)x5z_gate, (unsigned)shamem_read(0xC0F04010u));
         } break;
     default: break;

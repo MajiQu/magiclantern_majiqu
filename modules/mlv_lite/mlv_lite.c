@@ -622,7 +622,6 @@ static int menu_res(int *w, int *h) { *w = res_x; *h = res_y; return crop_mood_r
 extern WEAK_FUNC(ret_0) const char * crop_mood_ar(int ai);   /* crop_rec: real ratio of the Crop mood recording while it drives this index (display only) */
 extern int get_global_draw_setting(void);
 static volatile uint32_t mlvl_gd[6] = { 0 };   /* for the lvfix log: [0] should_preview queries, [1] returned 0 by the gate, [2] Framing drawn, [3] cropmarks from lvfix, [4] GD killed during REC, [5] Frozen LV skipped */
-static const int gd1_kill = 1;   /* overlays off during REC (0 = overlays stay during REC, kill_gd only from the menu) */
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix: TTL vs STOP timing measurement (variable reads only, task context) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
 extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix: REC clip with preview (lvfix policy) => do not restore the priority after TTL_Start */
@@ -2803,7 +2802,7 @@ int AeWbTask_Disabled()
  * (BMP_LOCK 8-25 ms in task 0x18 above the lvfix tasks).
  * Same idle_globaldraw counter and same condition as hack_liveview; balanced also on an error before hack_liveview (cleanup). */
 static int gd_early = 0;
-static int gd1_kill_now(void) { return kill_gd || (gd1_kill && get_global_draw_setting() && lvfix_native_preview()); }
+static int gd1_kill_now(void) { return kill_gd || (get_global_draw_setting() && lvfix_native_preview()); }
 
 static REQUIRES(RawRecTask)
 void hack_liveview(int unhack)

@@ -21,7 +21,6 @@ a1a_tlv
 a1c_last
 a1c_n
 a1c_ncap
-a1c_on
 a1c_rd
 a1e_fail
 a1e_nbeg
@@ -30,7 +29,6 @@ a1e_nkill
 a1f_e12skip
 a1h_notab
 a1h_vsub
-a1k_play
 a1k_pn
 a1p_bad
 a1p_on
@@ -39,7 +37,6 @@ a1s_rb0
 a1s_rb1
 a1s_wmiss
 a1t_b0
-a1t_blank
 a1t_blk_kind
 a1t_dq
 a1t_dtmax
@@ -80,7 +77,6 @@ be_ret
 be_t
 bp_init_end
 bs_active
-bs_hdmi_chk
 bs_hdmi_dead
 bs_hdmi_n
 bs_ogw
@@ -478,7 +474,6 @@ hp_n
 hpk_err
 hpk_last
 hpk_now
-hpk_on
 hpk_ovr
 hpt_d0
 hpw_bad
@@ -541,7 +536,6 @@ jy_pt
 jy_rk
 jy_rs
 jy_rt
-k5_lcdv
 k5_vup_n
 k5_vup_nd
 kb_arm
@@ -597,7 +591,6 @@ lb_n
 lb_ph
 lcd_out
 lck_ret
-ld_fire_on
 lgr_a
 lgr_dmax
 lgr_n
@@ -631,7 +624,6 @@ lvg2_last_w
 lvg2_max
 lvg2_n
 lvg2_noaddr
-lvg2_on
 lvg_konfig
 lvg_mode
 lvg_n
@@ -709,7 +701,6 @@ ob_mean
 og2_c0
 og2_c4s
 og2_clr
-og2_en
 og2_hchg
 og2_hn
 og2_k
@@ -746,9 +737,7 @@ p25_pred
 p25x_te2n
 p84_seen
 p84_sub
-pa_cpml
 pa_cpmln
-pa_en
 pa_n
 pa_off_n
 pa_rawrel
@@ -762,7 +751,6 @@ pf_base_pre
 pf_have
 pf_mid
 pf_pre
-pk_on
 ply_arm
 ply_calls
 ply_msg
@@ -829,9 +817,7 @@ r0_nhto
 r0_nlog
 r0_nno
 r0_nok
-r0_np
 r0_np_n
-r0_npblk
 r0_npcur
 r0_npre
 r0_nto
@@ -939,7 +925,6 @@ r5s_c
 r5s_x
 r5w
 r5w_n
-raw2_on
 rb_e2
 rb_ehk
 rb_emax
@@ -1041,7 +1026,6 @@ v1_so
 v1_son
 v1_srun
 vl_n
-vl_on
 vl_r
 vl_skip
 vr_bot
@@ -1116,7 +1100,6 @@ x5hb_H
 x5hb_fix
 x5hb_jn
 x5hb_pre
-x5hc_pos
 x5hh_rb
 x5hh_sd
 x5hh_sl
@@ -1124,8 +1107,6 @@ x5hh_te2
 x5hp_back
 x5hp_n
 x5hp_wait
-x5hz_on
-x5hz_pl
 x5j_all
 x5j_ret
 x5r

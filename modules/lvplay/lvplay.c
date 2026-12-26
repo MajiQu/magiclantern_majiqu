@@ -769,25 +769,22 @@ static int pl_p25x(void) { return &crop_p25 && crop_p25 == 1; }
  * 1x1 preset of the clip with Preview Full (crop_rec override in RAM only). A clip with another target than the running mode =>
  * switch like other mode switches (selection + crop_rec zoom bounce; for a 1x1 target then polling crop_rec x1 -> x5 and the a1
  * state machine), back after playback. 1x1 clip = LJ92, not taller than wide, RAW >= 3000 px (RAWI; 3.3K x5 3424 / 3.5K 3744) and
- * recording size = preset (cm_p11t w x h). Switch pl_p5 (.data) 0 = no 1x1 playback (a 1x1 clip gets a message). */
+ * recording size = preset (cm_p11t w x h). */
 extern int __attribute__((weak)) crop_mood_p11_find(int w, int h, int rw);
 extern int __attribute__((weak)) crop_mood_p11_now(void);
 extern int __attribute__((weak)) crop_mood_is11(void);
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);
-static const uint32_t pl_p5 = 1;
 static volatile uint32_t pl_p5_sw = 0, pl_p5_rel = 0, pl_p5_ret = 0, pl_p5_skip3 = 0, pl_p5_loop = 0;
 /* A session restart carries RAW OFF over (pl_raw_carry, for 1x3 <-> 3x3), but the a1 state machine does not start without live RAW
  * => for a 1x1 target RAW goes back ON before the switch. */
 static volatile int pl_rl_tgt = 0; static volatile uint32_t pl_p5_rawfix = 0;
 /* The switch into 1x1 ALWAYS happens with RAW OFF: the RAW buffer 0x4D31A000..0x4DD795A0 overlaps the ExMem1 U1 heap head 0x4D600000,
  * and with RAW ON the switch ended in ERR70 (RscMgr Memory.c:568, corrupted heap header). With RAW OFF the ch4 slurp does not run
- * while the FIRE LV is torn down or x5 is entered; RAW ON only in the target 1x1 (a1 needs live RAW).
- * Switch pl_p5rw (.data) 0 = no RAW OFF before the switch. */
-static const uint32_t pl_p5rw = 1;
+ * while the FIRE LV is torn down or x5 is entered; RAW ON only in the target 1x1 (a1 needs live RAW). */
 static volatile uint32_t pl_p5_roff = 0, pl_p5_ron = 0;
 static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* last target switched into (guard: an unconfirmed target is not retried in a loop, 20 s) */
 static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* switch into 1x1 / session restart for a target / return from the 1x1 override / clip played without the mlv_lite frame */
-static int pl_p5_ok(void) { return pl_p5 && (!pl_ext() || (pl_hd_ok() && &lvfix_x5h && lvfix_x5h)) && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* not on an external output (crop_rec 1x1 => Centre, a1 does not run), except HDMI 1080 with 1x1 Full (lvfix_x5h) */
+static int pl_p5_ok(void) { return (!pl_ext() || (pl_hd_ok() && &lvfix_x5h && lvfix_x5h)) && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* not on an external output (crop_rec 1x1 => Centre, a1 does not run), except HDMI 1080 with 1x1 Full (lvfix_x5h) */
 static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* after pl_head(m) */
 static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_tgt13(pl_geo_of(m)); if (k == LVM_NAT) return 2;   /* 1 | g << 16 for the 1x3 crop keys */ const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
 static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_tgt13(pl_geo_now())) : c == LVM_NAT ? 2 : 0; }   /* 25p: 0x13 = 1x3 25p matches no target => switch; 0x23 = 1x3 crop => switch; 1x3 crop LV on LCD = 1 | g << 16 */
@@ -1363,9 +1360,8 @@ static void pl_reader_task(void *arg)
 /* GALLERY ALWAYS IN 3x3 (native 1080p): the image covers the whole LCD 720x480 (mapping measured at 60 points:
  * x 0->160, 720->2063, row 0->37, 480->1310); in 1x3 only the 2.46 band (BMP 96..384) would be used.
  * Grid 3x3 / Q 4x4 (in 1x3: 3x2 / 4x3), tiles 228x126 (1.63 thumbnail cropped vertically to the centre) / 174x91,
- * bottom bar with info on the selected clip. gal_full 0 = gallery in the running 1x3 / 3x3 mode. */
-static const uint32_t gal_full = 1;
-static int gal_fh(void) { return gal_full && lg->kind == LVM_NAT; }
+ * bottom bar with info on the selected clip. */
+static int gal_fh(void) { return lg->kind == LVM_NAT; }
 #define GAL_FH_Y0 42
 static uint32_t pu_hb_get(void);   /* forward declaration for the summary (pu_hb_val is defined later, at the OSD) */
 #define GT_QW 150u
@@ -1740,13 +1736,12 @@ static int gal_fit(ser_mlv_t *m)   /* decodable into the slot at the player posi
  * (D_PITCH*(D_ROWS+64) = 8 757 840 B; 3.3K/3K 2.39/2.35, 2.8K, 2.5K), otherwise into a temporary allocation
  * (3.3K 16:9, 3K 16:9, 3.5K; freed at once); first frame > PL_SBSZ => temporary source buffer. After the decode
  * the slot is filled black (gal_nat_clear, DMA) => no leftovers at the 1x3 edges. Thumbnail = centre crop with
- * the correct aspect (sx 1, no desqueeze) as for 3x3. gal11_on 0 = gray field for these clips. */
-static const uint32_t gal11_on = 1;
+ * the correct aspect (sx 1, no desqueeze) as for 3x3. */
 static volatile uint32_t gal11_n = 0, gal11_slot = 0, gal11_tmp = 0, gal11_nomem = 0, gal11_fail = 0;
 static volatile uint32_t gg1_n = 0;   /* gallery start in native mode without a warm-up frame (no clip into the 1x3 slot: width <= 1928 px / first frame <= PL_SBSZ) */
 /* + 5.7K 1.53 (pl_af: height 3760 > 1x3 slot => gal_fit 0; thumbnail with desqueeze sx 3) and 5.8K (pl_og: target
  * 39 MB = 1 SRM block like the 5.8K playback slot; measured HW decode 226-228 ms, 0 errors). */
-static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && !(m->xr & 7u) && m->yr >= 64u && pl_inf.v0sz
+static int gal_is11(ser_mlv_t *m) { return lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && !(m->xr & 7u) && m->yr >= 64u && pl_inf.v0sz
                                            && ((m->xr > 2080u && !pl_tall(m) && !pl_fullres(m)) || pl_af(m) || pl_og(m)); }
 static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* thumbnail of a 1x1 / 5.7K 1.53 / 5.8K clip into gal_stg (after pl_head(m)); 1 OK, 0 gray */
 {
@@ -2259,7 +2254,7 @@ static void pl_dec_loop(void)
             pl9_tick(tn); rly_tick(tn);
             tlast = tn; }
         au_tick();
-        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* the cover only says "Loading gallery" */ SP(54, gal_full ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
+        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* the cover only says "Loading gallery" */ SP(54, "FX288 do 3x3"); }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* delete clip(s): stop the readers, close files, delete, rescan; -2 = all marked */
             int c = pl_del_req; pl_del_req = -1;
             pl_del_stop = 0; pl_del_cov = 1; if (!xs_on) { xs_start(c == -2 ? "Deleting clips" : "Deleting clip"); xs_keep = 1; }   /* cover right away (keys are locked under it) */
@@ -2406,7 +2401,7 @@ static int pl_nobnc_ok(void)   /* a mode switch to a different non-1x3 mode foll
     if (pl_shut || RECORDING || !lv) return 0;   /* after the power switch (pl_pwr_ev, declared below) no bounce either: nothing may run after power-off */
     if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return 0;   /* end of session => bounce in stream_end (no Pause/Resume) */
     int t;   /* target class: 1 = 1x3, 2 = 3x3, 4 = 1x1 */
-    if (pl_relaunch_gal) t = gal_full ? 2 : 1;
+    if (pl_relaunch_gal) t = 2;
     else if (pl_rl_tgt) t = (pl_rl_tgt & 0xFF) == 4 ? 4 : (pl_rl_tgt & 0xFF) == 2 ? 2 : 1;
     else t = pl_kind_of(&ser_mlv[pl_relaunch]) == LVM_13 ? 1 : 2;
     const int cur = lg->kind == LVM_13 ? 1 : lg->kind == LVM_X5 ? 4 : 2;
@@ -2681,10 +2676,10 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
             SP(89, (int)pm, (int)pl_play_shown,
                (int)(pl_play_shown * 1000u / pm), (int)((pl_play_shown * 10000u / pm) % 10u), (int)(f100 / 100u), (int)(f100 % 100u), (int)((uint64_t)pl_play_shown * 10000000u / ((uint64_t)pm * (f100 ? f100 : 1u))), (int)pl_play_gap, (int)pl_toobig, (int)pl_early, (int)pl_ahead[0], (int)pl_ahead[1]);
  }
-        SP(91, (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail, (int)gal11_on,
+        SP(91, (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail, 1,
            0, 3, 2, 4, 3, (int)GT_W, (int)GT_H, (int)GT3_W, (int)GT3_H, 0, 0, 0);
         SP(92, (int)gg1_n);
-        SP(93, (int)gal_full, pl_nat ? "nat 3x3" : "1x3 / 1x1", gal_cols(), gal_per() / gal_cols(), (int)pl_gal_grid, 0,
+        SP(93, 1, pl_nat ? "nat 3x3" : "1x3 / 1x1", gal_cols(), gal_per() / gal_cols(), (int)pl_gal_grid, 0,
            (int)gal_cwp(), gn_src ? "ML" : "meas. GL4", (unsigned)pu_hb_get());
         SP(94, 0, pl_gui_grab ? "yes" : "no", 0, 0);
         SP(95); SP(97, (int)pl_nkeys, (int)pl_kl_n);
@@ -2889,7 +2884,7 @@ static void pl_task(void *unused)
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW path for the session, HW path logs go into this summary */
     SP(107, LVPLAY_BUILD,
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NAT 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "real time" : "all frames", menu_get_value_from_script("Movie", "SD Overclock") ? "96" : "Canon", pl_loop, pl_osd, pl_warm,
-       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, 0, menu_get_value_from_script("Movie", "SD Overclock"),
+       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, 1, 0, menu_get_value_from_script("Movie", "SD Overclock"),
        pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), (int)(&lvfix_x5h ? lvfix_x5h : 0u), pl_p5_ok(), pl_hd_ses, (int)PH_HOLD,
        pl_w169s, &lvfix_c169h ? (int)lvfix_c169h : -1, pl_hd169(), gal_cols(), gal_per() / gal_cols(), (int)pl_end_n);
     SP(108);
@@ -2905,7 +2900,7 @@ static void pl_task(void *unused)
        pl_geo_now(), pl_g13_req);   /* crop_rec key of the running LV and key of the last switch (-1 = no switch) */
     if (pl_g13_key(pl_g13_req) && pl_geo_now() != pl_g13_req) pl_g13_miss("sess start", pl_g13_req, pl_geo_now());   /* crop_rec key did not confirm */
     pl_g13_req = -1;
-    if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP(112, i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, 0, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, (int)pl_p5rw); }
+    if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP(112, i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, 1, 0, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, 1); }
     SP(113, (int)pl_og_take, &crop_mood_og ? crop_mood_og(0) : -1);
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* restore data in case of a power-off during playback */
     if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) pl_raw_ok = 1; PL_TW("raw off");
@@ -3027,7 +3022,7 @@ static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* after the power switch NOTHING */
     for (int i = 0; i < 20 && &lvfix_og_run && lvfix_og_run(0); i++) msleep(10);   /* the preview from RAM finishes its frame before the switch */
     if (!w) { xs_start("Loading live view"); pl_xm_dark = 1; }   /* return under the cover (not a blanked display); if the cover already runs (session end), only the subtitle */
-    const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;
+    const int to11 = (w & 0xFF) == 4; int roff = 0;
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
         if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW OFF before switch to 1x1"); } }
     const uint32_t tps7 = (uint32_t)get_ms_clock();
@@ -3085,7 +3080,7 @@ static void pl_rescan(void)
     if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
 static char pl_why[64] = "";
-static volatile uint32_t pl_c2_take = 0;   /* read by the kit via tapi .c2_take: how many times PLAY was taken in 1x1 without our preview running (Centre / Half on HDMI) */
+static volatile uint32_t pl_c2_take = 0;   /* read by the kit via tapi .c2_take: how many times PLAY was taken in 1x1 without our preview running (Centre) */
 static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with a REASON (pl_why) */
 {
     if (pl_ext() && !pl_hd_ok()) { snprintf(pl_why, sizeof(pl_why), "%s", !pl_hdmi ? "HDMI: player is LCD only" : "AV / HDMI 480p: player is LCD only"); return 0; }   /* HDMI: PLAY in LV => Canon playback; HDMI 1080 allowed with the pl_hdmi switch */
@@ -3098,8 +3093,8 @@ static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with
      * during playback restores the original mode) and the pl_p5_ok() branch in pl_xm decides "target != running" also from
      * 1x1. So it is enough to take the key. Only for Preview Centre (cm_fr 4 / 0) - "waiting for Full" during preview
      * start-up behaves as before. */
-    /* The ACTUAL state decides, not the setting: a test of "Preview = Centre" failed with Preview = Half, because on HDMI
-     * Half only BEHAVES like Centre (known limit: HDMI while running in 1x1 => Centre). Condition: we are in 1x1 (ds 5),
+    /* The ACTUAL state decides, not the setting: on HDMI a Full setting may still run as Centre
+     * (output not verified yet, HDMI connected while running in 1x1). Condition: we are in 1x1 (ds 5),
      * our develop does not run (pl_x5_live above did not match) and nothing prevents it => take the key; the session sets
      * Full itself. */
     /* The take-over also applied AFTER our own switch to Full (pl_xm_state 2, pl_xm_active) before a1 came up => pl_x5_live 0
@@ -3277,7 +3272,7 @@ static void pl_step(uint32_t now)
         int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* wt = target (crop_mood_play code); c169x = from the crop to native 3:2 (gallery / 3:2 clip),
                                                                  * to169 = 3x3 16:9 clip => 3x3 with crop (band outside the clip black, not stale VRAM - measured) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-        if (pl_gal_start && gal_full) { const int g169 = pl_hd169();   /* on HDMI the gallery in a 16:9 band across the whole screen */
+        if (pl_gal_start) { const int g169 = pl_hd169();   /* on HDMI the gallery in a 16:9 band across the whole screen */
             c169x = lv_mode_of(r6) == LVM_NAT && pl_c169() && !g169; to169 = g169 && !(lv_mode_of(r6) == LVM_NAT && pl_c169());
             want = (lv_mode_of(r6) == LVM_NAT && !c169x && !to169) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* gallery always in 3x3 (full LCD height) */
         else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() != 0 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* from 1x3 25p => 1x3 24p */   /* gallery in the running mode (1x3 / 3x3), otherwise 1x3; from 1x3 16:9 => 1x3 2.46; from 1x1 => 1x3 */
@@ -3534,11 +3529,6 @@ static void gal_info_text(char *o, int n, const ser_mlv_t *m)   /* one line: dat
     if (m->inf_fps1k) gal_fps_str(p[np++], 24, m->inf_fps1k);
     if (m->inf_bpp) snprintf(p[np++], 24, "%d-bit", (int)m->inf_bpp);
     for (int i = 0; i < np; i++) { const int k = strlen(o); if (k >= n - 1) break; snprintf(o + k, n - k, "%s%s", i ? "     " : "", p[i]); }
-}
-static int __attribute__((unused)) pu_hk(int x, int y, const char *k, const char *a, int fg, int dim)   /* key + action; returns x after the segment (currently unused) */
-{
-    if (k && k[0]) { bmp_printf(FONT(FONT_SMALL, fg, TB), x, y, "%s", k); x += bmp_string_width(FONT(FONT_SMALL, fg, TB), k) + 5; }
-    bmp_printf(FONT(FONT_SMALL, dim, TB), x, y, "%s", a); return x + bmp_string_width(FONT(FONT_SMALL, dim, TB), a) + 11;
 }
 /* Background of the help / legend block = own palette index 27 (27-37 are free) with higher opacity than the bars
  * (bars 0x00000000; 0x03000000 = solid black), so the text is easier to read. The palette entry is set when the block
@@ -3960,7 +3950,7 @@ static unsigned int pl_keypress(unsigned int key)
         pl_gal_sel = c; return 0;
     }
     if (key == MODULE_KEY_PRESS_ZOOMIN) { if (lg == &lg_720) { lvplay_pl7[3]++; PL_MSG(PL7_GAL_TXT); return 0; }   /* PL720 */
-        if (gal_full && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
+        if (lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* 1x1 session: gallery -> 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery only in 2.46 (also from the cropped 1x3 modes) */
         if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in native 3:2 (cut off in the 16:9 crop); on HDMI the gallery fits in the band */
@@ -4020,7 +4010,7 @@ static void tmenu_gallery(void)
 {
     if (pl_on || !lf) return;
     if (pl7_720()) { lvplay_pl7[3]++; snprintf(pl_stat, sizeof(pl_stat), "%s", PL7_GAL_TXT); return; }   /* PL720 (any Canon 720p mode) */
-    if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(gal_full ? 2 : 1)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
+    if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(2)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
     pl_gal_start = 1; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }

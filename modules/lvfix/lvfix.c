@@ -199,16 +199,15 @@ static volatile uint32_t x5a1_wt = 0u;   /* set of the running a1 session */
 static volatile uint32_t x5a1_xb = 0, x5a1_rows = 0, x5a1_step = 1, x5a1_stop = 0, x5a1_rd_bad = 0;
 static volatile int32_t x5a1_r0 = 0;
 /* Open gate / anamorphic full-res preview from RAM (state machine in lvfix_og.inc).
- * og2_en = switch, 0 = Auto by Crop mood (see og2_req). og2_r0 = RAW line for IN-A input line 0 (native active line 28 <-> RAW 61 = 3*28 - 23;
+ * Requested by Crop mood (see og2_req). og2_r0 = RAW line for IN-A input line 0 (native active line 28 <-> RAW 61 = 3*28 - 23;
  * with r0 -24 ("even = parity") a pink cast over the whole image was measured = vertical Bayer phase off by 1 line -- R/B positions carried G,
  * after WB R x1.9 purple; 1 line lower the colours are natural => -23; Centre line 1323 for the same reason),
  * og2_c0 = byte offset of the line start, open gate only (-296 px = -37 tiles of 14 B: native column 146 <-> RAW 138). Outside a session
  * (og2_on 0) nothing changes. */
-static const int og2_en = 0;   /* fixed: 0 = Auto by Crop mood */
 static const int32_t og2_r0 = -23;   /* Bayer phase, see og2_r0 above */
 static const int32_t og2_c0 = -518;
 static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (tiles 8 of 24 px), 2 = anamorphic full-res (full lines, step 3), 3 = 5.7K 2.46 test (step 3 + black tail) */
-/* Preview request = og2_en (1 Full, 2 Centre, 3 OFF = force off), otherwise (0 Auto) the Crop mood choice 5.8K / 5.7K 1.53
+/* Preview request = the Crop mood choice 5.8K / 5.7K 1.53
  * (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood does not want the preview -- incl. old Presets 12/13).
  * og2_pv = request CAPTURED at session start (og2_begin) -- the RD hook reads it every frame, a menu change applies from the next session
  * (the menu stops the session).
@@ -259,7 +258,7 @@ static volatile uint32_t og5_i0 = 0, og5_pp = 0;   /* this REC RD: address of im
 static volatile uint32_t og5_sv[12];   /* clip counters (og2_rclip), described at og5_sv_note (lvfix_og.inc) */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
                                        * [4..7] readback of the 1st centred descriptor: +0x0C (xn/ya? as written), +0x10, +0x14, +0x24 (off2a) */
-static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }   /* 1x3 Full from RAM (LCD only, RAM13) */
+static inline uint32_t og2_req(void) { return RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }   /* 1x3 Full from RAM (LCD only, RAM13) */
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
 /* === HDOG: preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 ===
@@ -295,8 +294,7 @@ static void og2_nstop(void);
 static void og2_rddone(void);
 /* Player 1x1 inside the running a1 path (Full / Full REC / 2K sets). With pa_x5 the a1 RD source is ps.show (the slot is
  * a replica of the RAW buffer, clip image at cropPos) instead of the live RAW; everything else (window, O4, copy, pyramid, LCD)
- * is unchanged. pa_en 0 = off. */
-static const uint32_t pa_en = 1;
+ * is unchanged. */
 static volatile uint32_t pa_keep = 0;   /* the player holds a1 (session start, source still live); ps.on is not reason 32 */
 static volatile uint32_t pa_set = 0, pa_rawrel = 0; static uint32_t pa_g[5];   /* a1 geometry at reservation (RAW is then off => raw_info.buffer 0); RAW state machine request released by the player */
 static volatile uint32_t pa_x5 = 0, pa_n = 0, pa_t0 = 0, pa_off_t = 0, pa_off_n = 0, pa_s[6];
@@ -305,10 +303,8 @@ static volatile uint32_t dec_x5 = 0, dec_x5n[3];   /* decode in x5: substituted 
  * the same channel as the R copy (R5_WCH). Moving the decoder to WR 0x06 (free per edmac-memcpy.c 5D3: write 0x06 0x11 0x21;
  * 0x11 = ML memcpy) made the clip stutter and playback froze after ~9 s, so the decoder stays on WR 0x21.
  * Instead, during 1x1 playback the R copy goes through ML memcpy 0x19 -> 0x11
- * (RAW is off, TTL does not run, no gallery in 1x1) => no shared resource with the decoder (WR 0x21 + RD 0x2B).
- * pa_cpml 0 = own channels 0x1D/0x21. */
+ * (RAW is off, TTL does not run, no gallery in 1x1) => no shared resource with the decoder (WR 0x21 + RD 0x2B). */
 static volatile uint32_t pa_wr6n[2];   /* decodes with WR 0x06 (always 0 now) / with 0x21 */
-static const uint32_t pa_cpml = 1;
 static volatile uint32_t pa_cpmln = 0;   /* R copies through ML memcpy during playback */
 static uint32_t hg_x5_yb(uint32_t yb) { (void)yb; return x5a1_rows ? x5a1_rows - 1u : 0u; }
 static const struct hw_geo hg_x5 = { LVM_X5, hg_nat_pad, hg_x5_yb };
@@ -366,7 +362,7 @@ static volatile uint32_t r0_cbr = 0;          /* PREPARING/STOPPED callback regi
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec: how many rows shorter the readout is at the BOTTOM (0 = full readout) */
 extern volatile int __attribute__((weak)) crop_x0_top_ap;   /* crop_rec OB shift of X0 Full (applied) */
-extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;   /* crop_rec shift of the 3.3K 16:9 capture start (switch / applied) */
+extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap;   /* crop_rec shift of the 3.3K 16:9 capture start (switch / applied) */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* mlv_lite TTL running / start / end / count */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* mlv_lite FS5 counters (hook readback without return per clip) */
 extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];   /* compression steps (lossless.c), card write in progress (mlv_lite) */
@@ -509,11 +505,8 @@ volatile uint32_t lvfix_te2w = 0;     /* mirror of x5t_w for crop_rec (the trans
 typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
 static const x5rc_t x5rc_tab[] = {
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 x 438..1517, recording 824..2743 x 438..1517 [emulated, 720x405] */
-    /* 3.5K (CENTER_Z, set 1795, DEV 1792x576 <-> RAW 152 + 2c, 60 + 3r, r0 -75): H /2 * 9/11, V 27/44 = 3 * 720/3520 (square pixel) */
-    /* crop_rec reads 1730 rows in 3.5K Fast/Full (crop_cz_cut 60) => at most 1670 recorded rows => recording 2.39 rows 158..1629,
-     * 2.35 rows 146..1643 => y0 43 -> 33, 39 -> 29 [emulated, 720x300 / 720x305] */
-    /* 3.5K Full (set 1799, LCD 3584 x 576 <-> RAW 138 + c, 60 + 3r): H /4 * 9/11, V 27/44 */
-    /* 3.5K Full REC (set 1803 = 1799 with step 5, DEV 3584 x 320 <-> RAW 138 + c, 60 + 5r): H /4 * 9/11, V 1:1 (no code 9, measured) */
+    /* 3.5K Full (set 1803, DEV 3584 x 320 <-> RAW 138 + c, 60 + 5r): H /4 * 9/11, V 1:1 (no code 9, measured). crop_rec reads 1730 rows
+     * (crop_cz_cut 60) => at most 1670 recorded rows => recording 2.39 rows 158..1629, 2.35 rows 146..1643 */
     { 1803u, 3520u, 1472u,   46u,   19u, 3520u,  296u, 3u,   9u,  11u, 0u,   1u,   1u, 296u },   /* 3.5K 2.39: RAW 184..3703 x 155..1634, recording 184..3703 x 158..1629 [emulated, 720x296, -1.7 %] */
     { 1803u, 3520u, 1498u,   46u,   17u, 3520u,  300u, 3u,   9u,  11u, 0u,   1u,   1u, 300u },   /* 3.5K 2.35: RAW 184..3703 x 145..1644, recording 184..3703 x 146..1643 [emulated, 720x300, -2.0 %] */
     /* K5: set 1643 = O4 with step 5 (block 368 rows), LCD V code 9 (x2) + fraction [emulated] */
@@ -538,16 +531,16 @@ static const x5rc_t x5rc_tab[] = {
     { 1643u, 2560u, 1072u,  364u,   75u, 2556u,  216u, 2u,  60u,  71u, 9u,   7u,  10u, 302u },   /* K5 2.5K 2.39: RAW 504..3063 x 441..1520, recording 504..3063 x 442..1513 [emulated, 720x302] */
     { 1643u, 2560u, 1090u,  364u,   73u, 2556u,  218u, 2u,  60u,  71u, 9u,  12u,  17u, 307u },   /* K5 2.5K 2.35: RAW 504..3063 x 431..1520, recording 504..3063 x 432..1521 [emulated, 720x307] */
     { 1643u, 1920u, 1080u,  682u,   74u, 1920u,  218u, 1u,   3u,   4u, 9u,  27u,  29u, 405u },   /* K5 2K 16:9 (Preview Full): RAW 824..2743 x 436..1525, recording 824..2743 x 438..1517 [emulated, 720x405; V4 15/8 -> 408] */
-    /* 2K 3:2: ch 256 = 1280/5 => V4 (k5_lcdv 4) 256 * 15/8 = 480 exactly (covering 258 => 483 > 480); code 9 2 * 256 * 15/16 = 480 [emulated] */
+    /* 2K 3:2: ch 256 = 1280/5 => V fraction 256 * 15/8 = 480 exactly (covering 258 => 483 > 480); code 9 2 * 256 * 15/16 = 480 [emulated] */
     { 1643u, 1920u, 1280u,  682u,   54u, 1920u,  256u, 1u,   3u,   4u, 9u,  15u,  16u, 480u },   /* K5 2K 3:2: RAW 824..2743 x 336..1615, recording 824..2743 x 338..1617 [emulated, 720x480] */
     /* 3.5K 2.20: kept at the end of the table so that a debug kit with an older header still sees the first 56 rows unchanged.
      * Recording 3520x1600 = rows 60..1659 in every Preview (crop_rec C35_HCEN => readout 1803 for the whole family);
-     * preview RAW only up to row 1659 (end of readout; red-grey line below) => 1795/1799 ch 532 (rows 60..1655),
-     * 1803 ch 320 (rows 60..1659) [emulated] */
+     * preview RAW only up to row 1659 (end of readout; red-grey line below) => ch 320
+     * (rows 60..1659) [emulated] */
     { 1803u, 3520u, 1600u,   46u,    0u, 3520u,  320u, 3u,   9u,  11u, 0u,   1u,   1u, 320u },   /* 3.5K 2.20 Full REC: RAW 184..3703 x 60..1659 = recording [emulated, 720x320, -2.1 %] */
     /* X0 Full: DEV column c <-> RAW 138 + c (B0 64 + window x1 13 * 4 + 22), DEV row r <-> RAW 66 + 5r; X0 recording starts at column 152, row 60 (measured) */
     { 1905u, 3840u, 1536u,   14u,    0u, 3840u,  304u, 3u,   3u,   4u, 0u,  15u,  16u, 285u },   /* UHD 2.50 Full: RAW 152..3991 x 66..1585 (recording 60..1595, 98.96 %) [emulated, 720x285, +-0.0 %] */
-    { 1545u, 3072u, 1920u,   14u,    0u, 3072u,  381u, 3u,  15u,  16u, 0u,  75u,  64u, 446u },   /* 3K 1.60 Full: RAW 152..3223 x 66..1970 (99.22 %), V magnification 75/64 without code 9 (= k5_lcdv 4, measured) [emulated, 720x446, -0.1 %] */
+    { 1545u, 3072u, 1920u,   14u,    0u, 3072u,  381u, 3u,  15u,  16u, 0u,  75u,  64u, 446u },   /* 3K 1.60 Full: RAW 152..3223 x 66..1970 (99.22 %), V magnification 75/64 without code 9 (measured) [emulated, 720x446, -0.1 %] */
     /* 4K 2.71: recording 4096 x 1510 = RAW columns 152..4247 x buffer rows 2..1511 (OB offset 58); Full
      * DEV column c <-> RAW 214 + c (RX = B0 64 px + 4 * 32 + 22), DEV row r <-> buffer 10 + 5r
      * [emulated, width 720] */
@@ -560,8 +553,8 @@ extern int __attribute__((weak)) crop_x5_rec;       /* crop_rec: applied just be
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* recording geometry in the te2 rows, height of the LCD output (te2 rows / running LV) */
 volatile uint32_t lvfix_pwr_ev = 0;   /* mirror of fx_pwr_ev for crop_rec: no card write after the power switch */
 static volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* event counters for lvtest (lvfix_api.h LT_*), only incremented */
-/* Probe for a frozen LCD after a Half -> Half switch - see HZ_* in lvfix_api.h. Active only with the debug kit (without the kit nothing).
- * lvtest writes the log; it is the freeze detector of the T2 part "Half switch fast". Events go only through the DIAG_EV2 tap
+/* Probe for a frozen LCD after switching between 1x1 sets - see HZ_* in lvfix_api.h. Active only with the debug kit (without the kit nothing).
+ * lvtest writes the log. Events go only through the DIAG_EV2 tap
  * (ring buffer and timing live in lvtest). */
 extern volatile int lvfix_dbgkit;
 static volatile uint32_t lvfix_hz[HZ_NL] = { 0 };   /* hook counters only; samples K1..K4 and DS/LV edges are taken by lvtest (hooks.tick) */
@@ -575,11 +568,11 @@ static void hz_ev(uint32_t code, uint32_t arg)   /* called from hooks and tasks:
  * 0x01E4C284 (+0x20 fraction H large/small, V large/small, +0x30 decim H, +0x34 decim V) into the FaceYuv image for lvface.
  * Canon sets them for native x1 (1904x1274) and x5 (1152x768) so that the result is EXACTLY 428x286 = 183 612 B
  * (= W * H * 3/2 of the lvface buffer with 0x0BADFACE markers).
- * Our x5 sets deliver a different develop size (measured) => Half 1637 754x143 = 161 590 B (end not overwritten => lvface "Bad Face"
- * forever => ALO_TARGET hangs => Half freezes, measured: markers + 0/69 detections in x5); Full/Fast/3.5K 205..490 kB (write PAST the buffer).
+ * Our x5 sets deliver a different develop size (measured): an output smaller than the buffer leaves its end markers => lvface "Bad Face"
+ * forever => ALO_TARGET hangs => the image freezes; the Full sets give 205..490 kB = a write PAST the buffer.
  * This is an input of the EEKO derivation: at init of our set (x5_ssd_hook) FACE row 5 = values that give the native 428x286 for the
  * develop output of the set [emulated 9/9, FACE registers only]; native / unknown size => ROM values. */
-/* Always on (measured: Half switch fast 0/72 freezes, All 100/100 + 30/30). */
+/* Always on (measured: 0/72 freezes when switching sets, detections 100/100 + 30/30). */
 static volatile uint32_t face1_set = 0, face1_rest = 0, face1_bad = 0, face1_miss = 0, face1_cur = 0, face1_rb = 0, face1_rb2 = 0;
 volatile uint32_t lvfix_te2rec = 0;   /* mirror of x5t_rec for crop_rec (waits before the x5 init like lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed the output (LCD hang) */
@@ -601,7 +594,7 @@ static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, lw, h, at; } x5w_t;
 #define X5WT_N 7
 static const x5w_t x5wt[X5WT_N] = {
-    { 1643u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 11u, 20u, 10u, 17u, 404u, 1632u, 1632u, 3264u, 3264u, 800u, 2u },   /* 3.3K / 3K / 2.8K / 2.5K / 2K 3:2 Full: 2 x (368 + border 24) rows, RD step 5; LCD V see k5_lcdv */
+    { 1643u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 11u, 20u, 10u, 17u, 404u, 1632u, 1632u, 3264u, 3264u, 800u, 2u },   /* 3.3K / 3K / 2.8K / 2.5K / 2K 3:2 Full: 2 x (368 + border 24) rows, RD step 5; LCD V see k5_vfrac */
     { 1649u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 135u, 136u, 10u, 17u, 412u, 1632u, 1632u, 3264u, 3264u, 480u, 2u },   /* 3.3K 16:9 Full on HDMI without the wide canvas: = 1643 with RD step 9 (2 x (208 + 24) rows) */
     { 1641u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u, 90u, 127u, 1u, 25u, 36u, 1u, 1u, 405u, 2032u, 2032u, 2032u, 0u, 1184u, 0u },   /* 2K 1:1: one block 2032 px, every row; output in the native buffers, pyramid in the FIRE slots (L1 3.57 MB > 2.62 MB), no copy */
     { 1803u, 904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 56u, 0u, 1u, 1u, 15u, 28u, 320u, 1792u, 1792u, 3584u, 3584u, 704u, 2u },   /* 3.5K Full: 2 x (320 + 24) rows, RD step 5, LCD V 1:1 */
@@ -646,10 +639,9 @@ static volatile uint32_t a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t
 /* By design no image switching at the start: in the live x5 phase of set 1641 and in the zoom transition the LCD reads a BLACK frame (before a1 delivers
  * frames) - GetRead sel 0xD redirected to A1T_BLK (UYVY black 0x3DC000 B; DEVA + 0x4A4000 = after the relocated x1 (+0x4A26C0),
  * before pyramid A 0x4CE00000). Safety: at most 8 s from the
- * start of the x5 live phase / closing the ML menu (a1 does not start => live image). Switch a1t_blank. */
+ * start of the x5 live phase / closing the ML menu (a1 does not start => live image). */
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
-static const uint32_t a1t_blank = 1;
 static volatile uint32_t a1t_blk_kind = 0;   /* 0 = A1T_BLK (4 MB), 1 = 2K (DEVA + 0x2000, 4.75 MB) */
 static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t_nblk = 0, a1t_nfill = 0, a1t_ninv = 0;
 /* Recon (the O4 sets have no black start: A1T_BLK collides with the O4 output): in the O4 live phase (a1 not running)
@@ -705,19 +697,15 @@ static inline int x0_r0(uint32_t w)   /* a1 r0 base of the X0 sets (DEV row 0 <-
 static inline uint32_t x5_o4(uint32_t w) { return (w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }   /* sets stacked in two blocks (at = 2) */
 #define O4L_SET(w) (x5_o4(w))   /* shortened RD rows: every stacked set */
 #define X5_35(w) ((w) == 1803u || X5_X0(w))   /* CENTER_Z sets (CENTER_Z readout, A1H_N35) */
-#define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets with the LCD V variant k5_lcdv (RD step from o4p) */
+#define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets whose LCD V magnification comes from k5_vfrac (RD step from o4p) */
 /* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; until fx1017 it read the full 1896 rows
  * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
  * [M FX1005: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
  * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [M FX1005]); the black level is fixed (lvfix_raw_partial: at the
  * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [M FX998]). */
 #define R5_SET(w) ((w) == 1641u || x5_o4(w))   /* sets with preview during REC = all sets */
-/* K5 LCD vertical (368 -> 404/405) variants: 0 = V code 9 (x2) + fraction, 1 = fraction only (magnification x2*vn/vdn),
- * 2 = no V scaling 720x368, 3 = no code 9, V 1:1 (bypass 11308/11310/11314 = 0, as Half) for ALL 1643 rows. Code 9 froze the display (measured).
- * Downscaling is impossible everywhere: DEV crop rows = recording/5, LCD target = recording*720/width (3.3K 0.2206*recording) => always
- * magnification x1.10+ => variant 2 = 720 x crop (aspect 3.3K -9 %, 3K -14 %, 2.8K -20 %, 2.5K -29 %; emulated 13 rows, 118B0 = 720 x crop).
- * 3 = 2 + x5t_out (bars/histogram) = real height. */
-static const uint32_t k5_lcdv = 4;   /* 4 = V fraction magnification (no code 9); 3 = V 1:1 (vertically squashed) */
+/* K5 / K9 LCD vertical: the DEV crop has recording / st rows, the LCD needs recording * 720 / width => always a magnification
+ * (x1.10 .. x1.41). Canon's V code 9 (x2) + fraction froze the display (measured) => only the fraction magnifies (k5_vfrac). */
 static volatile uint32_t k5_vup_n = 0, k5_vup_nd = 0;
 /* Aspect: V 1:1 with RD step 5 squashes the preview vertically by 5*720/cw (2.5K -29 % ... 3.3K -10 %, measured).
  * Code 9 (V x2) froze the LCD (measured). H stays a downscale to exactly 720 and only the V fraction magnifies:
@@ -756,7 +744,7 @@ static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_b
 /* A lean RD that does not finish before STOP is NOT counted in o4_unf (that switches the rest of the power-on to R2 via STOP 0x800 + o4_r1bad):
  * own counter, after 12 unfinished in a session back to full readout (o4l_stl). o4l_end = end of lean RD data (C0F30A08 pointer at rollback => o4l_unfend). */
 static volatile uint32_t o4l_ph = 0, o4l_cur = 0, o4l_unf = 0, o4l_unfend = 0, o4l_stl = 0, o4l_end = 0;
-/* R5: O4 (Full 1639, lean) also during REC. REC is allowed also in Full; in PREPARING a1 is NOT stopped, only the RAW side goes into
+/* R5: O4 (lean) also during REC; in PREPARING a1 is NOT stopped, only the RAW side goes into
  * "REC mode" (r5_rm: neither branch 0x12 nor P/H/RAW2 are written => native RAW 0x10 for mlv_lite raw detect and the recording), RD source = target
  * of the last slurp (mlv_lite alternates buffers), protocol "RD first" (reservation in STOP x5, compression waits for the end of RD, deadline
  * relative to STOP (R5_DLB) => the recording has priority), a1 window also during REC (crop_rec crop_x5_a1rec), copy of the R block on own
@@ -793,8 +781,8 @@ static volatile uint32_t r5_skipn = 0, r5_lskip = 0, r5_rbskip = 0, r5_ttlstop =
  *   (3) FS6: if compression of the previous frame is still running at STOP, the latch decides about a1 (e2_hookA, ~STOP + 2.4 ms; r5_ltdp):
  *       TTL finished => a1 normally (RD after the tail), not finished => no a1 and the compression reservation is released at once
  *       (measured: no frames without preview, a1 in latch 11/11).
- *   Do not release a1 at the HW end of compression + input stop (C0F371F0/C0F375A0): it hung in K5 (Compression error + ASSERT) and was risky
- *   elsewhere (Half 3/111, K9 incomplete after release x4.8). */
+ *   Do not release a1 at the HW end of compression + input stop (C0F371F0/C0F375A0): it hung in K5 (Compression error + ASSERT) and K9
+ *   was incomplete after the release (x4.8). */
 #define R5_DLMAX 45u      /* ms: postpone the compression deadline while RD runs (in practice until STOP, which resets the postponement) */
 #define R5_CPRIO 0x0E     /* compress_task priority from waiting for RD until TTL_Start (Evf 0x0F, mlvl_cprio 0x10) */
 #define R5_DLSTK 10000u   /* us: compression deadline during REC at most STOP + 10 ms (normal RD ends by ~7.7 ms, max 10.1 ms, measured) */
@@ -902,11 +890,10 @@ static volatile int32_t o4_c4[2][3];      /* ch4 (ML slurp of frame N+1) at the 
 static volatile uint32_t o4_c4n[2][2];    /* number of samples (ch4 running), ch4 idle */
 static volatile uint32_t o4_pyn[5], o4_pyskip = 0, o4_job[5];   /* redirect of sel 7..B (AW + GR) to a level, outside the pool; job[0..4] of the develop at AW sel 0xD (readback) */
 /* RAW2: second RAW buffer = mlv_lite fullsize_buffers[0] (passive export, 11 372 816 B at 3.3K 14 bit; idle outside REC).
- * v1_stop (STOP x5): r2_done = target of the last slurp (finished frame N); slr_hook: slurp N+1 into r2_done ^ 1 (only from the default RAW1, !REC, a1, 1639);
+ * v1_stop (STOP x5): r2_done = target of the last slurp (finished frame N); slr_hook: slurp N+1 into r2_done ^ 1 (only from the default RAW1, !REC, a1, O4 sets);
  * e2_hook_in: RD from r2_done. Independent of the order slurp x e2_hook_in (0.3-0.7 ms, not guaranteed). RAW2 is valid only after the 1st complete write
- * (r2_ok bit 1). Switch raw2_on. */
+ * (r2_ok bit 1). */
 extern volatile uint32_t __attribute__((weak)) mlvl_fs0, mlvl_fs0_sz, mlvl_fs0_gen;
-static const uint32_t raw2_on = 1;
 static volatile uint32_t r2_act = 0, r2_fs = 0, r2_gen = 0, r2_tgt = 0, r2_done = 0, r2_wr = 0, r2_ok = 1, r2_n[2], r2_skip = 0, r2_inv = 0, r2_rd[2];
 static volatile uint32_t o4_c4x[2];   /* ch4 at the RD CBR outside the buffer being read (= RAW2 works) */
 /* R copy timing: LATE copy (A, from e2_hook_in of frame k+1) vs EARLY copy (B, HP timer after AW sel 0xD of develop k, right after the write ends);
@@ -921,7 +908,7 @@ static volatile uint32_t o4_h0 = 0, o4_hsrc = 0, o4_rch[2], o4_rsm[2];
 typedef struct { uint32_t t, fr, age, st, rds, rdp, src, c13, c14, to, hpr, sl, cpb, rw, tk, t1, xs, old, dd, hb; } o4ev_t;   /* + e11 ticks / 1st tick / silent / stale, HPTimer dropped in the frame, bits */
 static o4ev_t o4_ev[12];
 static volatile uint32_t o4_evn = 0, o4_evp = 0, o4_thk = 0, o4_hpr = 0, o4_sl0 = 0, o4_rwn = 0, o4_rwunf = 0, o4_rwage = 0, o4_rwrd = 0, o4_hpbad = 0;
-static void o4_rwnote(void)   /* e6_rewind in 1639 (ch13/14 running at SSLT stop) - when and whether RD was running */
+static void o4_rwnote(void)   /* e6_rewind in O4 sets (ch13/14 running at SSLT stop) - when and whether RD was running */
 {
     o4_rwn++; o4_rwage = (uint32_t)get_us_clock() - o4_thk; o4_rwrd = MEM(0xC0F30A00u) & 1u; if (o4_barm) o4_rwunf++;
 }
@@ -951,8 +938,7 @@ static uint32_t jb_pfz[6], jb_racc[16];   /* same for the bottom half of block A
 static volatile uint32_t jrm_t = 0, jrec_t = 0;   /* time of the first REC mode (r5_rm) and of the first frame in RECORDING => offset */
 /* Measured: in REC 37 R copy kicks came 1 ms after AW, all 37 "premature", and they caused ALL 7 L/R seam jumps.
  * The 1st o4_etick check passes because the ch 0x0A pointer STANDS at the end of buffer b from the develop 2 frames earlier (develop k has not started yet).
- * Now: if the pointer has not moved since AW and the develop was not seen running, keep waiting (develop k must run). Switch pk_on: 0 = original condition. */
-static const uint32_t pk_on = 1;
+ * Now: if the pointer has not moved since AW and the develop was not seen running, keep waiting (develop k must run). */
 static volatile uint32_t o4_ep0 = 0, o4_estf = 0, o4_estale = 0;
 static volatile uint32_t sm_n[2], sm_pre[2], sm_jmp[2], sm_sh[2], sm_k3[2], sm_k8[2], sm_tex[2], sm_jn = 0;
 typedef struct { uint32_t t, kaw, seam, base; uint8_t rec, pre, sh, n; } smj_t;
@@ -960,12 +946,11 @@ static smj_t sm_j[12];
 /* Hair line: the last line the LCD writes into VRAM = (last crop line + zero line)/2 computed per byte WITHOUT sign (measured in VRAM 24/24: Y, U, V = half
  * of the line above) => negative U chroma (0xEE) -> 0x77 = a coloured hair line at the bottom edge of the letterbox.
  * Fixed only via an input (develop buffer; outputs of the EEKO derivation are not forced): after the R copy blacken the last LCD crop line
- * (y0 + ch - 1, columns x0..x0+cw) => blending 0 with 0 = black. Loses 1 image line (~0.3 %). Switch vl_on: 0 = unchanged. */
-static const uint32_t vl_on = 1;
+ * (y0 + ch - 1, columns x0..x0+cw) => blending 0 with 0 = black. Loses 1 image line (~0.3 %). */
 static volatile uint32_t vl_n = 0, vl_r = 0, vl_skip = 0;
 static void vl_black(uint32_t b, uint32_t pitch, uint32_t h, uint32_t zbot)   /* zbot > 0 = bottom of the crop after scaling in the copy (X5HZ), otherwise y0 + ch */
 {
-    if (!vl_on || !b || x5t_w != x5_wm) return;
+    if (!b || x5t_w != x5_wm) return;
     const x5rc_t *q = x5rc_find(x5t_w, x5t_rec);
     if (!q || !q->ch || (q->x0 & 1u) || (q->cw & 1u)) { vl_skip++; return; }
     if (zbot) h = zbot + 1u;
@@ -1144,7 +1129,7 @@ static void x5cp_task(void)
         if (take_semaphore(x5cp_sem, 0) != 0) continue;   /* no timeout: no activity after the power switch (the job hook checks fx_pwr_ev) */
         if (x5cp_quit) { x5cp_alive = 0; return; }   /* end of the task (m0_tick, outside the O4 sets for >= 2 s, no copy in progress) */
         uint32_t t0 = (uint32_t)get_us_clock();
-        const uint32_t pml = (pa_cpml && pa_x5 && !RECORDING) ? 1u : 0u;   /* in 1x1 playback use ML memcpy (WR 0x21 is held by the decoder) */
+        const uint32_t pml = (pa_x5 && !RECORDING) ? 1u : 0u;   /* in 1x1 playback use ML memcpy (WR 0x21 is held by the decoder) */
         const uint32_t own = (r5cp_lk && !pml) ? 1u : 0u;   /* own channels 0x1D/0x21 (channel lock + connection 6) - outside the TTL channels */
         if (pml) pa_cpmln++;
         if (own) { if (LockEngineResources(r5cp_lk) & 1u) { r5cp_lkfail++; x5cp_busy = 0; continue; } }
@@ -1212,22 +1197,19 @@ static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* buffer po + AW time of
 /* HP timers of the preview chain WITH a return-code check. Measured: "RD did not start" in 0.3 % of frames outside REC / 2.2 % during
  * REC = bottom of the right half one frame old (the right side lags, horizontal jerk to the right). Return 0x15 = OVERRUN (src/timer.h);
  * chain e11 is re-armed up to ~74x per frame from interrupt context and the return code was not checked => one OVERRUN = RD of that
- * frame never starts. On error retry with +100 us, then run the handler RIGHT AWAY (the time has already passed). hpk_on 0 = old
- * behaviour. Cumulative counters: [0] e11 RD, [1] o4_etick copy R, [2] e38, [3] cz10. */
-static const uint32_t hpk_on = 1;
+ * frame never starts. On error retry with +100 us, then run the handler RIGHT AWAY (the time has already passed).
+ * Cumulative counters: [0] e11 RD, [1] o4_etick copy R, [2] e38, [3] cz10. */
 /* DryOS HPTimer structure in RAM (base 0x24CC0 = ROM literal FF9F7A5C): -8 dropped interrupts of a non-head channel,
  * -4 their bits, -0x14 channel mask */
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 static volatile uint32_t hpk_ovr[4], hpk_err[4], hpk_now[4], hpk_last = 0;
-static const uint32_t r0_np = 1;   /* REC without preview (3.3K 16:9 Full REC and 2K 1:1 without ES2); see r0_rec_no */
 static volatile uint32_t r0_np_now = 0, r0_np_n = 0;
-/* REC WITHOUT preview (r0_np, a1 down from PREPARING): the LCD shows the Canon output of set K5 without a1 = garbage (mosaic,
+/* REC WITHOUT preview (a1 down from PREPARING): the LCD shows the Canon output of set K5 without a1 = garbage (mosaic,
  * pink noise, irregular jumps) => for the duration of the clip cover the image with black BMP (band y 32..447; top/bottom bar left
  * free for the ML indicators), check 6 points 10x per second, redraw if erased. Uncover (COLOR_EMPTY) once after REC ends; nothing
- * after the power switch. r0_npblk: 0 nothing, 1 only K5 (1643/1803) without preview, 2 all clips without preview (also 2K). */
+ * after the power switch. All clips without preview (also 2K). */
 uint8_t bmp_getpixel(int x, int y);
-static const uint32_t r0_npblk = 2;   /* 2 = also 2K 1:1 (1641) black during REC (1 = only K5) */
 static volatile uint32_t r0_npcur = 0, r0_blk_on = 0, r0_blk_n = 0, r0_blk_re = 0, r0_hand = 0;   /* r0_hand = cover handed over to a1c without uncovering */
 static volatile uint32_t vr_out = 0, vr_n = 0, vr_bot = 0; static uint8_t vr_y[2][8], vr_u[2][8], vr_v[2][8];   /* recon of the VRAM bottom edge (filled by x5_vram_probe in lvfix_m0.inc) */
 static volatile int hpk_depth = 0;
@@ -1236,7 +1218,6 @@ static volatile int hpk_depth = 0;
  * (0x05 memory, 0x17), when cb does not run. */
 static void hpk_arm(int us, timerCbr_t cb, int k, void *pv)
 {
-    if (!hpk_on) { SetHPTimerAfterNow(us, cb, cb, pv); return; }
     for (int i = 0; i < 3; i++) {
         const uint32_t r = (uint32_t)SetHPTimerAfterNow(us, cb, cb, pv);
         if (!(r & 1u)) return;
@@ -1253,11 +1234,11 @@ static void hpk_arm(int us, timerCbr_t cb, int k, void *pv)
 static void o4_etick(int last_expiry, void *priv)
 {
     (void)last_expiry; (void)priv;
-    if (fx_pwr_ev || !x5a1_on || !x5_o4(x5_wm) || (RECORDING && !r5_keep)) return;   /* also 1799; during REC only with R5 (r5_keep) */
+    if (fx_pwr_ev || !x5a1_on || !x5_o4(x5_wm) || (RECORDING && !r5_keep)) return;   /* during REC only with R5 (r5_keep) */
     uint32_t b = ((o4_epo & 1u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, run = MEM(0xC0F04A00u) & 1u, p = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
     if (run) o4_erun = 1u;
-    const uint32_t inend = (p >= b + (2u * O4_H + 2u * O4_M - 64u) * o4q->wpb && p < b + 0x880000u) ? 1u : 0u;   /* end of output - 64 rows (1639: 1200 rows x 6528) */
-    const uint32_t stale = (pk_on && !o4_erun && inend && p == o4_ep0) ? 1u : 0u;   /* pointer has not moved since AW (end of b from develop k-2) => develop k has not run yet */
+    const uint32_t inend = (p >= b + (2u * O4_H + 2u * O4_M - 64u) * o4q->wpb && p < b + 0x880000u) ? 1u : 0u;   /* end of output - 64 rows */
+    const uint32_t stale = (!o4_erun && inend && p == o4_ep0) ? 1u : 0u;   /* pointer has not moved since AW (end of b from develop k-2) => develop k has not run yet */
     if (stale && !o4_estf) { o4_estf = 1u; o4_estale++; }
     if (run || stale || !(o4_erun || inend)) {
         if (++o4_etry < 60u) { hpk_arm(300, o4_etick, 1, 0); return; }
@@ -1299,7 +1280,7 @@ static void x5_sslt(uint32_t *regs, uint32_t *stack)
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* crop_rec requests a1 stop / lvfix reports a1 running */
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
-/* Preview brightness of 1x1 Full / Half / 2K during REC. Outside REC a1 reads raw from tap 0x12 (behind Canon's digital gain C0F08030 x C0F37AE4),
+/* Preview brightness of 1x1 Full / 2K during REC. Outside REC a1 reads raw from tap 0x12 (behind Canon's digital gain C0F08030 x C0F37AE4),
  * in REC mode (r5_rm) from tap 0x10 (in front of it, the recording needs it) => the preview lost that gain (measured Y 0.75 at gain 1.44,
  * 0.87 at 1.11, 1.00 at 0.90). crop_rec multiplies the preview by it (crop_pv_set): decided at every STOP for the frame that just finished
  * (pvg_sl = it was captured with tap 0x10, noted at the slurp) and that a1 develops next; the block takes the gains over when it starts, a write
@@ -1378,7 +1359,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_h = 0;
                           * crop ends at row 1670, REC does not use a1). */
 #define A1H_NUHD 1705u   /* UHD 1905: stream 0x12 = whole RAW 7000 x 1596 = 11 172 000 B / 6552 (like 3.3K, n = RAW, measured) */
 #define A1H_N3K  1709u   /* 3K 1.60 1545: 5656 x 1980 / 6552 (1700 would leave RAW rows >= 1969 not refreshed in a1) */
-#define A1H_N4K  1784u   /* 4K (2025/2031): 7448 x 1570 / 6552 (RAW not shifted, like OB50 UHD/3K; OB 58 66 units past data) => P 0x06F703A7, 08184 0x6F7 */
+#define A1H_N4K  1784u   /* 4K (2031): 7448 x 1570 / 6552 (RAW not shifted, like OB50 UHD/3K; OB 58 66 units past data) => P 0x06F703A7, 08184 0x6F7 */
 #define A1H_NMAX 1789u   /* alloc size / upper bound of n = max(3.3K 1733, 3.5K 1789); not A1H_N35 (1700): a1h_prep(1733) would fail => 3.3K without P+H */
 static volatile uint32_t a1h_n = A1H_N;   /* rows of our own V-table / HIV (1733 3.3K, 3.5K A1H_N35 = 1700); changed only by a1h_prep (a1h_on 0) */
 #define A1H_DESC 0x000329D8u   /* desc of V-table ch 0x18 (ROM literal FF494960); H1st/H2nd use 0x329AC => untouched */
@@ -1398,8 +1379,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_p1s = 0, a1_
  * this member of the g_raw gate is valid (bit 0x10000 in the WAIT block). Quiet is counted from LV x5 IN PARALLEL with the RAW
  * preparation; RAW only gates the start (after settle wait for a1a_rawok, quiet is not reset) => start = max(settle, RAW). */
 /* A PLAY press taken by lvplay (lvplay_takes_play: player start / cancel, under the Loading cover): Canon does not end LV for it and the player
- * attaches to the running a1 (a1k_pn counts them). a1k_play is a constant read by the kit log line. */
-static const uint32_t a1k_play = 1;
+ * attaches to the running a1 (a1k_pn counts them). */
 static volatile uint32_t a1a_sset = 1000;   /* settle time used for the last start (log line A1 ON) */
 static volatile uint32_t a1k_pn = 0;   /* PLAY taken over by lvplay without stopping a1 */
 extern int __attribute__((weak)) lvplay_takes_play(void);
@@ -1568,7 +1548,6 @@ volatile int lvfix_a1cover = 0;   /* cover active => lvplay / bs_end do not clea
 volatile int lvfix_nobnc = 0;   /* set by lvplay (weak) before stream_end when a playback phase or a restart into a non-1x3 mode follows => ser_var_end without lv_bounce (ser_var_end clears it) */
 volatile uint32_t lvfix_ctl_n = 0;   /* crop_rec (weak): copy of ctl_loops - handshake "ctl_task has processed the new crop_lv_target" instead of a fixed 300 ms before the restart */
 static uint32_t fx298_nbn = 0;   /* count of stream_end without bounce */
-static const uint32_t a1c_on = 1;   /* 1 = black cover of the live phase until a1 starts (a1c_tick) */
 static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* episode, cap, counters, duration of the last cover */
 /* ZC1: zoom transition in 1x1 (magnifier full frame -> 5x, 10x -> full frame, half-shutter 10x). Measured FX783: the image froze and broke up
  * before the reconfiguration (a1 stops, crop_rec releases our set while LV still runs; the FX179 black of the LCD read did not trigger in
@@ -2240,7 +2219,6 @@ static volatile uint32_t r5_rdrun = 0, r5_dldefer = 0, r5_dlre = 0, r5_dlforce =
  * 14 bit unchanged. */
 static volatile uint32_t sw_pitch4 = 0xE38u, sw_p4n = 0, sw_p4clip = 0;
 volatile int lvfix_ld_ok = 0;   /* export for mlv_lite - 1x3 FIRE with the full prepro set (digital gain 0x12 covers the full height) */
-static const uint32_t ld_fire_on = 1;   /* switch: 0 = old mlv_lite heuristic (LD silently 14 bit in FIRE) */
 extern void AbortEDmac(unsigned int channel);
 static inline uint32_t sw_rows(void)
 {
@@ -3158,7 +3136,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* actual slurp target (after the mlv_lite redirect during REC) */
     if (og2_rec) { og2_slr = regs[0] & 0x1FFFFFFFu; og2_sln++; }   /* og2 slurp target (double buffer redirected by mlv_lite during REC) */
     if (RECORDING) { r5t_t *e = r5_trc(); if (e && !e->sl && r0_tstop) e->sl = r5_t10(t0, r0_tstop); }   /* time axis: slurp after STOP */
-    if (raw2_on && x5a1_on && x5_o4(x5_wm) && !RECORDING && !r5_rm && &mlvl_fs0) {   /* RAW2: slurp target = the buffer RD is not reading (r2_done ^ 1) */
+    if (x5a1_on && x5_o4(x5_wm) && !RECORDING && !r5_rm && &mlvl_fs0) {   /* RAW2: slurp target = the buffer RD is not reading (r2_done ^ 1) */
         uint32_t fs = mlvl_fs0 & 0x1FFFFFFFu, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, fsz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u, d = regs[0] & 0x1FFFFFFFu, r1 = v1_rb;
         if (fs && r1 && fs != r1 && v1_full4 && fsz >= v1_full4 && d == r1) {   /* only from the default RAW1 (never override the mlv_lite redirect) */
             if (g != r2_gen || fs != r2_fs) { r2_gen = g; r2_fs = fs; r2_ok = 1u; r2_inv++; if (r2_done) r2_done = 0; }   /* new fs0 => RAW2 invalid until the 1st write */
@@ -3302,8 +3280,7 @@ static int lvg_konfig(char *b, int n);   /* KONFIG / LVR segment (defined at the
  * and the MMIO set (wd_reg), not from what is visible. This probe measures exactly that: every ~100 ms a fingerprint of 64 samples
  * + the buffer address; no change = frozen.
  * NO INTERVENTION (automatic action only after the natural behaviour has been measured) - only counters in the guard line of KONFIG/LVR.
- * Cost: 64 uncached 4-byte reads / 100 ms outside the window (ctl_task), during and outside REC. lvg2_on is a constant. */
-static const int lvg2_on = 1;
+ * Cost: 64 uncached 4-byte reads / 100 ms outside the window (ctl_task), during and outside REC. */
 static volatile uint32_t lvg2_n = 0, lvg2_ge1s = 0, lvg2_max = 0, lvg2_last_ms = 0, lvg2_last_t = 0, lvg2_last_w = 0, lvg2_last_rec = 0, lvg2_noaddr = 0;
 static volatile uint32_t wd_test_n = 0, wd_inj_until = 0;   /* watchdog test - injection D1 (diag API v3 inject, triggered by the kit) */
 static volatile uint32_t ply_arm, ply_n;   /* forward declaration (player) */
@@ -4930,7 +4907,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
         if (d > lgr_dmax[on]) lgr_dmax[on] = d;
         if (!on) { lgr_n++; if (lgr_n == 10u) ecs_scan(); lgr_a = *(volatile uint32_t *)regs[0]; lgr_sz = *(volatile uint32_t *)regs[1]; if (lgr_sz > lgr_szmax) lgr_szmax = lgr_sz; lgr_pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); }
     }
-    if (cnt == &pya_gr_n && !lvfix_on && sel == 0xDu && a1t_blank && a1t_blk_ok && lv_dispsize == 5 && regs[0] && regs[1] && !RECORDING && !r0_hold   /* never black during PREPARING/REC (live image) */
+    if (cnt == &pya_gr_n && !lvfix_on && sel == 0xDu && a1t_blk_ok && lv_dispsize == 5 && regs[0] && regs[1] && !RECORDING && !r0_hold   /* never black during PREPARING/REC (live image) */
         && ((xe && x5_full(xe->w) && !a1t_full_ok && (int32_t)(a1t_blk_until - (uint32_t)get_ms_clock()) > 0) || a1t_zb)) {   /* + transition to 5x (also the native set) */   /* live phase of 3.3K 16:9 => LCD reads a black frame (click and load) */
         uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
         if (pool == 0x4AE00000u || pool == 0x50000000u) {
@@ -5912,21 +5889,13 @@ static void h2_restore(void)   /* full restores (LV fix OFF, native, power switc
 /* Frame start FUN_01e188b8 zeroes +0x2C (started blocks) and calls the LCD branch (+0x18 => FUN_01e187f6, topology +0xCC)
  * and the canvas (+0x1C => FUN_01e186ac, topology +0xD0). Canon x10 (crop path): +0xD0 = 0 => the canvas starts the CROP
  * (FUN_01e0617e) and inst2 (FUN_01e1866a). x1 FIRE: +0xD0 = 3 => the canvas starts only block 0x20 (FUN_01e060ec).
- * +0xD0 is the only field in the x1/x10 dump comparison that selects the crop path (+0x04/+0x0C/+0xE4 are HDMI branches only)
- * => optional x1 rows +0xD0 = 0 as in Canon x10. Crop source = Canon 0x10 (source patch FX8_SRC off). */
-#define FX17_D0 0   /* 0 = canvas topology stays native; 1 = +0xD0 = 0 as in Canon x10 */
-#define FX19_I1 0   /* 0 = inst1 stays active: in x1 the canvas takes its input from inst1 (topology 3, block 0x20); with inst1 bypassed it got no data */
-#define FX8_SRC 0   /* 0 = Canon crop source 0x10 (= input EDMAC, not inst2); 1 = source 6 (inst1 H output) */
+ * +0xD0 is the only field in the x1/x10 dump comparison that selects the crop path (+0x04/+0x0C/+0xE4 are HDMI branches only);
+ * the canvas topology and the crop source (0x10) stay native. */
 #define EEKO_CROP_A (0x01E176B8u | 0x40000000u)   /* uncached alias */
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
-/* Optional source patch (FX8_SRC): with the crop patch the EEKO mask stayed at 8 (ch5 not finished) even with a full-image crop,
- * so the source of the crop branch was suspected: 0x01E176BE `movs r0,#16` (source 0x10); the normal x1 path takes source 6/7
- * (inst1 H, 0x01E176E6/EA; +0x14 119 < +0x10 120 => 6) => word 0x01E176BC 0x2010D108 -> 0x2006D108 (`movs r0,#6`).
- * It applies to x5/x10 too => outside x1 the patch is removed at once (fx8_step). */
-#define EEKO_SRC_A (0x01E176BCu | 0x40000000u)   /* uncached alias */
+#define EEKO_SRC_A (0x01E176BCu | 0x40000000u)   /* crop source word (0x10), only checked for a clean state */
 #define EEKO_SRC_ORG  0x2010D108u
-#define EEKO_SRC_NEW  0x2006D108u
 static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0, eeko_src_was = 0;
 static volatile uint32_t c169_own = 0;   /* 1 = the EEKO patch was enabled by c169_tick (3x3 16:9) => the FIRE paths (off_tick, native_tick, fx8 safety net) leave it alone */
 /* LCD geometry by aspect ratio (derived: develop column = RAW - 154, desqueeze 3:1). 16:9 (crop_rec ratio 3) crops the recorded
@@ -5975,12 +5944,10 @@ static uint32_t lcd_h_run(void) { return te2_lcd_h(LM, te2_geo); }
 static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
 static void te2_geom(uint32_t rw, int r)
 {
-    if (FX17_D0) te2_w(rw + 0xD0u, 0u);   /* canvas topology as Canon x10 */
     /* FUN_01e17758 + M0 shadow: te2 +0x10/+0x14 (H) and +0x18/+0x1C (V) configure inst1; inst1 input = source 0x10 = input EDMAC.
      * Canon crop modes x5/x10: +0x10..+0x1C = 0 => 11508 and 11548 = 0x80000000 (inst1 bypass), the crop takes source 0x10 directly.
      * x1 FIRE: 11508 = 0x2001 (inst1 H active) => with the crop that is a combination Canon never uses => optional inst1 bypass
-     * as in x5/x10 (FX19_I1). */
-    if (FX19_I1) { te2_w(rw + 0x10u, 0u); te2_w(rw + 0x14u, 0u); te2_w(rw + 0x18u, 0u); te2_w(rw + 0x1Cu, 0u); }
+     * as in x5/x10. */
     if (r == 3 && FX7_SCALE && fit169) {   /* 1360 => 720x399, no decimators (as Canon x5/720p); 25p: from the mode descriptor (1320 => 720x388, emulated) */
         const struct lvfix_mode *m = lm_te2;
         te2_w(rw + 0x20u, m->c169_x0); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, m->c169_w); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
@@ -6029,13 +5996,6 @@ static void te2_geom(uint32_t rw, int r)
  * Traced: x10 writes 11920/11924 = 0/1 134x (every frame), x1 only 5x => in x1 the crop starts but is never released => it stalls
  * after the 1st frame => ch5 (mask 8). Patch like the start: 0x01E17A28 0xD0012805 -> 0xD2012805 (bcs) and
  * 0x01E17A2C 0xD1252806 -> 0xD1252801 (cmp #1) => release for mi1 >= 5 and == 1. */
-#define EEKO_REL_A1 (0x01E17A28u | 0x40000000u)   /* uncached alias */
-#define EEKO_REL_O1   0xD0012805u
-#define EEKO_REL_N1   0xD2012805u
-#define EEKO_REL_A2   (0x01E17A2Cu | 0x40000000u)   /* uncached alias */
-#define EEKO_REL_O2   0xD1252806u
-#define EEKO_REL_N2   0xD1252801u
-#define FX21_REL 0   /* 0: canvas release needs +0xD0 = 0; the canvas then writes its 1920 px output over the LCD (pink stripes) */
 /* Crop release in the LCD branch FUN_01e18aa8 (+0xCC 0): @0x01E18B06 `cmp #5; beq; cmp #6; bne ret` and @0x01E18B0E
  * `ldr +0x1C; cmp #0; bne ret` (only when the canvas is not active). In x1 the canvas is active => 0x01E18B08 0x2806D001 ->
  * 0x2801D201 (bcs; cmp #1) and 0x01E18B10 0xD1092800 -> 0xBF002800 (nop) => release for mi1 >= 5 / == 1 even with the canvas.
@@ -6046,7 +6006,6 @@ static void te2_geom(uint32_t rw, int r)
 #define EEKO_L2_A (0x01E18B10u | 0x40000000u)   /* uncached alias */
 #define EEKO_L2_O 0xD1092800u
 #define EEKO_L2_N 0xBF002800u
-#define FX25_LREL 1   /* 1 = crop release in the LCD branch */
 /* Every disable of the patch also restores te2 (coherent pair) and records the reason in fx40_why (1 off_tick, 2 native_tick,
  * 3 power switch, 4 zoom/shutdown fx8_step, 5 safety net). Patch off with the te2 crop geometry left in place gave an overlaid
  * image + a strip and an 18 fps LCD. */
@@ -6056,13 +6015,10 @@ static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
     if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;   /* source always checked (clean state) */
-        if (FX21_REL && (MEM(EEKO_REL_A1) != EEKO_REL_O1 || MEM(EEKO_REL_A2) != EEKO_REL_O2)) return;
-        if (FX21_REL) { MEM(EEKO_REL_A1) = EEKO_REL_N1; MEM(EEKO_REL_A2) = EEKO_REL_N2; }   /* crop release also for x1 */
-        if (FX25_LREL && (MEM(EEKO_L1_A) != EEKO_L1_O || MEM(EEKO_L2_A) != EEKO_L2_O)) return;
-        if (FX25_LREL) { MEM(EEKO_L1_A) = EEKO_L1_N; MEM(EEKO_L2_A) = EEKO_L2_N; }   /* LCD branch release */
-        if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
-    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG;
-        if (MEM(EEKO_REL_A1) == EEKO_REL_N1) MEM(EEKO_REL_A1) = EEKO_REL_O1; if (MEM(EEKO_REL_A2) == EEKO_REL_N2) MEM(EEKO_REL_A2) = EEKO_REL_O2;   /* canvas release back */
+        if (MEM(EEKO_L1_A) != EEKO_L1_O || MEM(EEKO_L2_A) != EEKO_L2_O) return;
+        MEM(EEKO_L1_A) = EEKO_L1_N; MEM(EEKO_L2_A) = EEKO_L2_N;   /* LCD branch release */
+        MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
+    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG;
         if (MEM(EEKO_L1_A) == EEKO_L1_N) MEM(EEKO_L1_A) = EEKO_L1_O; if (MEM(EEKO_L2_A) == EEKO_L2_N) MEM(EEKO_L2_A) = EEKO_L2_O;   /* LCD branch release back */
         sync_caches(); eeko_crop_on = 0;
         fx40_t = (uint32_t)get_ms_clock(); fx40_n++; fx40_geo = (uint32_t)te2_geo;
@@ -7348,7 +7304,7 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
                      (int)lvfix_tev[LT_LVG], (int)lvfix_tev[LT_LVG_OK], (int)lvg_bad, (int)lvfix_tev[LT_LVG_DENY], (int)lvfix_tev[LT_LVG_DET], (int)lvfix_tev[LT_LVG_GIVEUP], (int)lvg_relearn, (int)wd_test_n);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | LVG2 display liveness (log-only, lever %d): samples %d, stalls >= 1 s %d (last %d ms), max %d ms (set %d, in REC %d, t %d), no address %d",
-                  (int)lvg2_on, (int)lvg2_n, (int)lvg2_ge1s, (int)lvg2_last_ms, (int)lvg2_max, (int)lvg2_last_w, (int)lvg2_last_rec, (int)lvg2_last_t, (int)lvg2_noaddr);
+                  1, (int)lvg2_n, (int)lvg2_ge1s, (int)lvg2_last_ms, (int)lvg2_max, (int)lvg2_last_w, (int)lvg2_last_rec, (int)lvg2_last_t, (int)lvg2_noaddr);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | src BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d ref %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
@@ -7442,7 +7398,6 @@ static int fg_safe(uint32_t ins) { return (ins & 0xFFFF0000u) == 0xE92D0000u || 
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
 static volatile uint32_t apo_seen = 0, apo_last = 0xFFFFFFFFu, apo_zero = 0, apo_93 = 0;   /* auto power off counters (described at fx_pwr_enter) */
 /* HDMI stall check (described at bs_hdmi_stall): switch and counters (here because of KONFIG) */
-static const uint32_t bs_hdmi_chk = 1;
 static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;   /* changes of the EDMAC0 end (ho1_tick, never reset); reinits because of HDMI; checks with dead HDMI */
 /* CARD GATE: after the power switch ML must not touch the card. Measured: Auto cleaning Disable (Canon closes the card right
  * after the power switch) + a card write (FIOGRD within 200 ms + HP timer) = 6/6 failures (card LED hang / next boot only top LCD),
@@ -7638,9 +7593,9 @@ static void fx8_step(uint32_t now)
     if (fx8_offt) { fx8_offt = 0u; same = 0; lvfix_tev[LT_OFF_ON]++; if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u)); }   /* counted: LAD-OFF episode closed (lvtest pending) */   /* nothing after the power switch */
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
-    if (ml_shutdown_requested || (FX8_SRC && lv_dispsize != 1)) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }
+    if (ml_shutdown_requested) { if (eeko_crop_on) fx40_why = 6u; eeko_crop_patch(0); same = 0; return; }
     /* In zoom keep the patch and te2: both patches only widen Canon's condition mi1 == 5/6 (x5/x10) to >= 1, so x5/x10 behave unchanged
-     * (the "off outside x1" rule applies to the source patch FX8_SRC). By design, returning to 4.1K 16:9 always gives the fixed variant.
+     * By design, returning to 4.1K 16:9 always gives the fixed variant.
      * crop_rec applies a preset by zooming x1 -> x5 -> x1, so the x1 init (command 2) loads the crop + patch as at boot.
      * In zoom only without the fallback. */
     if (lv_dispsize != 1) { same = 0; return; }   /* also while powering off */
@@ -8055,12 +8010,12 @@ static void bs_end(void) {
 /* With HDMI (H2), after the 1st LV start at boot the HDMI path can STALL even when FIRE is healthy (measured: hook FF512C14 3 calls and
  * EDMAC0 canvas 1 change / 74 ticks from ~4 s until the reinit at 32 s; it did not recover by itself in 26 s) => the boot screen takes HDMI
  * into account: canvas H2 dead (in 1 s < 3 EDMAC0 end changes and < 5 hook calls) = unhealthy => the same reinit (Pause/Resume, max 2x).
- * Switch bs_hdmi_chk (.data): 0 = disabled; counter bs_hdmi_n. */
+ * Counter bs_hdmi_n. */
 static int bs_hdmi_stall(void)   /* 1x/s from bootscr_step: H2 on HDMI 1080 and the canvas is not rewritten */
 {
     static uint32_t c0 = 0, s0 = 0;
     const uint32_t c = hv2_live, sn = hv8_seen;
-    const int dead = bs_hdmi_chk && lvfix_h2 && h2_n == H2_NROW && hdmi_code >= 5 && (c - c0) < 3u && (sn - s0) < 5u;
+    const int dead = lvfix_h2 && h2_n == H2_NROW && hdmi_code >= 5 && (c - c0) < 3u && (sn - s0) < 5u;
     c0 = c; s0 = sn;
     if (dead) bs_hdmi_dead++;
     return dead;
@@ -8725,7 +8680,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC; a3d_mark(0, e11_t);   /* e11 chain counters */
     e2_state = 2;   /* BEFORE arming (ROM FF9F79D8): on 0x15 the ROM calls e11_tick synchronously; with e2_state 0 the chain ended silently */
     if ((lvfix_og5rs && og2_cpend && og2_k == 3u) || OG13_LV(1u)) { og5rs_pend = e11_gen; og5rs_c[0]++; }   /* OG5RS: the chain starts from the START list */
-    else { o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen); if (o4_hpr & 1u) { o4_hpbad++; if (hpk_on) { if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)e11_gen); } } } }   /* 0x15 = callback already ran, do not repeat */   /* return value (DryOS error = bit 0) */   /* start only after Canon's StartEDmac(0x13) (EEKO order 1ad9a) */
+    else { o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen); if (o4_hpr & 1u) { o4_hpbad++; if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)e11_gen); } } }   /* 0x15 = callback already ran, do not repeat */   /* return value (DryOS error = bit 0) */   /* start only after Canon's StartEDmac(0x13) (EEKO order 1ad9a) */
     e2_state = 2;
     if (!A1F()) e7_regs(e7_st, d4_n);   /* a1_fast: no diagnostic MMIO reads */
     if (d4_n == 10u && !A1F()) e7_block(2);
@@ -8741,7 +8696,7 @@ static void og5rs_go(void)   /* OG5RS: START list (rov hook, Canon task): the e1
     if (g != e11_gen || e2_state != 2u) { og5rs_c[2]++; return; }   /* stale tag / chain already ended */
     og5rs_c[1]++;
     o4_hpr = (uint32_t)SetHPTimerAfterNow(OG5RS_US, e11_tick, e11_tick, (void *)g);
-    if (o4_hpr & 1u) { o4_hpbad++; og5rs_c[3]++; if (hpk_on) { if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)g); } } }
+    if (o4_hpr & 1u) { o4_hpbad++; og5rs_c[3]++; if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)g); } }
 }
 static uint32_t ser_mb[D4_N][3];
 static void o4_evcap(void)   /* from e2_rollback (STOP) only in a bad O4 frame: a few MMIO reads */
@@ -9199,8 +9154,8 @@ static void a1e_end(void)   /* cleanup from the task after a1e_poll == 1 (WITHOU
     x5a1_on = 0; a1_fast = 0; a1_v1 = 0; hg = &hg_13; ser_on = 0;
     a1e_on = 0; a1e_nend++;
 }
-/* === a1 automaton in the "3.3K full 16:9" preset ===
- * rl_task 10x/s (a1_ticks). OFF -> WAIT (x5_act 1635: raw_lv_request + slw_x5) -> after A1A_SETTLE ms of calm (LV x5 without
+/* === a1 automaton of the 1x1 Full sets ===
+ * rl_task 10x/s (a1_ticks). OFF -> WAIT (x5_act = a set: raw_lv_request + slw_x5) -> after A1A_SETTLE ms of calm (LV x5 without
  * pause and REC, no ML menu, crop_a1_hold 0, no player and tester, no MENU/PLAY/zoom key) a1e_begin: luma 0x12 + P + H
  * (without table H 0x10), P1S = a1 window and start in the STOP x5 hook -> ON (endless stream) -> STOP (a1e_stop_req repeated;
  * the hook finishes the frame, restores routing, P/H and the window) -> a1e_end WITHOUT Pause/Resume (H_NOREINIT, measured)
@@ -9324,8 +9279,7 @@ static void a1t_clear_r(void)   /* right half of the output of both buffers */
     a1t_nclr++;
 }
 /* === R0: 1x1 REC allowed, with passive measurement ===
- * Allowed only: sets with a safe live window 1635 (Fast) in presets reading 3.3K and 3.5K Centre (native CENTER_Z,
- * without a1); Full 1639 (live window y1 44 = SMO FIFO), 3.5K Fast/Full, 2K and zoom stay blocked. Only CF or spanning CF+SD,
+ * Full sets with a1 (r5_keep) and Centre (native CENTER_Z, without a1); zoom stays blocked. Only CF or spanning CF+SD,
  * never SD alone (protects the SD card).
  * PREPARING (raw_rec_task, may wait): a1 down BEFORE raw_update_params of mlv_lite (black from OB with tap 0x10, P/H back;
  * wait <= 1.5 s), kept down until STOPPED; lvfix writes nothing the whole time (fio_ok). During REC passive STOP x5 (ch4) +
@@ -9527,7 +9481,7 @@ static int gd1_yrow(int y, int x0, int w)   /* mean Y of 16 samples of one row o
 }
 /* Where REC with preview is not possible, record WITHOUT preview (a1 down in PREPARING, as for Fast - verified path):
  * 3.3K 16:9 Full REC (full readout of 1896 rows, blanking 4.4 ms measured) and 2K 1:1 (set 1641, ES2 path) - when ES2 is not available
- * (es_ok 0). Constant r0_np = 0 => refuse with a message instead. */
+ * (es_ok 0). */
 static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the message (UI text in English) */
 {
     r0_np_now = 0u; es2_now = 0u;
@@ -9546,7 +9500,7 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
         if (!rw || !rh) return "1x1 REC: recording size unknown - reopen LiveView";
         const int es169 = es_ok;   /* ES2 arms ch4 in the ISR => 3.3K 16:9 (full readout, blanking 4.42 ms) with preview */
         es2_now = (!shortr && es169) ? 1u : 0u;   /* ES2 only where needed (other Full REC unchanged = ES in STOP) */
-        if (!shortr && !es169) { if (r0_np) { r0_np_now = 1u; return 0; } return "1x1 REC: this size cannot record with live preview.\nUse Preview Centre."; }   /* 3.3K 16:9 without preview */   /* measured: 2.8K 16:9 117 errors (model 35.7 ms), 3K 16:9 18 errors - full readout 1896 rows (not shortened like 2.39/2.35/3.5K) => without ES2 only 2.39/2.35 */
+        if (!shortr && !es169) { r0_np_now = 1u; return 0; }   /* 3.3K 16:9 without preview */   /* measured: 2.8K 16:9 117 errors (model 35.7 ms), 3K 16:9 18 errors - full readout 1896 rows (not shortened like 2.39/2.35/3.5K) => without ES2 only 2.39/2.35 */
         if (rde + tc + tc / 32u > R5_TTLMAX - p25_dt() && !es169) return "1x1 REC: this size is too large to record with preview.\nUse Preview Centre.";   /* 3.3K 16:9 (42.8 ms) */
     }
     return 0;
@@ -9630,7 +9584,7 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
     }
     /* Cover from PREPARING (a1 goes down before REC starts) through FINISHING up to STOPPED (r0_hold); with RECORDING only, the
      * mosaic was visible before the 1st REC tick and after STOP. At the end the a1c cover takes over (no uncover => no flash between covers). */
-    {   const uint32_t want = ((RECORDING || r0_hold) && r0_npcur && r0_npblk && (r0_npblk >= 2u || r0_npcur == 1u) && lv && !gui_menu_shown()) ? 1u : 0u;
+    {   const uint32_t want = ((RECORDING || r0_hold) && r0_npcur && lv && !gui_menu_shown()) ? 1u : 0u;
         if (want) {
             static const uint16_t px[6][2] = { { 100, 100 }, { 360, 240 }, { 620, 380 }, { 200, 300 }, { 520, 150 }, { 360, 420 } };
             int bad = r0_blk_on ? 0 : 1;
@@ -9644,7 +9598,7 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
                 bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : r0_npcur == 4u ? "No preview while recording (Full)" : "No preview while recording (3.3K 16:9 Full)");
                 bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording"); }
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
-            const int take = (a1c_on && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* a1c in the same tick (a1_ticks: a1a_tick -> a1c_tick) keeps covering */
+            const int take = (x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* a1c in the same tick (a1_ticks: a1a_tick -> a1c_tick) keeps covering */
             if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bs_fill(COLOR_EMPTY); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* the area of the fill above */
             r0_blk_on = 0u;
         }
@@ -9675,7 +9629,7 @@ static void a1a_tick(uint32_t now)
         if (!in33 || !lvrun) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }
         else if (x5_o4(x5_wm)) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }   /* O4 output (DEV row 744+) overwrites the black frame at DEVA + 0x4A4000 => no black start in the O4 sets */
         else if (a1t_blk_ok && a1t_blk_kind != (x5_wm == 1641u ? 1u : 0u)) { a1t_ninv++; a1t_blk_ok = 0; }   /* different kind of black => refill */
-        else if (!a1t_blk_ok && a1t_blank) { a1t_blk_kind = (x5_wm == 1641u) ? 1u : 0u; a1t_fill_blk(); a1t_blk_ok = 1; }
+        else if (!a1t_blk_ok) { a1t_blk_kind = (x5_wm == 1641u) ? 1u : 0u; a1t_fill_blk(); a1t_blk_ok = 1; }
         {   static uint32_t on5p = 2u;   /* 2 = unknown (1st tick) - at camera start the first tick comes only in the live x5 phase (measured) */
             const uint32_t on5 = (lv && !LV_PAUSED && lv_dispsize == 5) ? 1u : 0u;   /* without !RECORDING: during REC the black-start window is NOT renewed (measured: black for the whole clip) */
             if (!on5 || on5p != 1u) a1t_blk_until = now + 8000u;   /* 8 s window from the start of the live x5 phase (also the 1st tick inside it) */
@@ -9747,7 +9701,7 @@ static void a1a_tick(uint32_t now)
  * a flash, then the whole image. A black start in DEV memory is not possible (the LCD reads ch 0x15 up to the end of the O4 output
  * => >= 4.9 MB, ~3.4 MB free). Only in a1 mode (Full), not in REC / PREPARING, player (ps.on - lvplay draws), tester, FAULT;
  * the ML menu and boot screen are not covered (they cover themselves); nothing after the power switch; at most 5 s per episode
- * (a1 did not start => uncover, again only after a new LV / live a1). Switch a1c_on = 0 disables it. */
+ * (a1 did not start => uncover, again only after a new LV / live a1). */
 static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the deferred zoom to crop_rec; cov 1 = our KRYT2 cover is up, 2 = another cover, 0 = none */
 {
     const uint32_t k = zc_pend;
@@ -9765,7 +9719,7 @@ static void a1c_tick(uint32_t now)
     const int lvrun = lv && !LV_PAUSED ? 1 : 0;
     const int a1live = (a1a_st == A1A_ON && !ky_hold(KT_C11A)) ? 1 : 0;
     if (!lvrun || a1live) a1c_cap = 0;
-    const int want = a1c_on && is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
+    const int want = is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
                      && !ps.on && !ps.ui_lock && a1a_st != A1A_FAULT && !a1live && !a1c_cap;   /* ui_lock = the black Loading screen of the player (xs) covers itself */
     if (want && !a1c_t0) { a1c_t0 = now ? now : 1u; a1c_n++; }
     if (want && (int32_t)(now - a1c_t0) > 5000) { a1c_cap = 1; a1c_ncap++; }   /* limit: a1 did not start */
@@ -10194,7 +10148,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
             zc_req(1u);   /* ZC1: black cover first (a1c_tick), then crop_zm_req + a1 stop */
             return 0;
         }
-        if (key == MODULE_KEY_PLAY && a1k_play && &lvplay_takes_play && lvplay_takes_play()) a1k_pn++;   /* lvplay swallows PLAY => LV keeps running, the player attaches to the running a1 */
+        if (key == MODULE_KEY_PLAY && &lvplay_takes_play && lvplay_takes_play()) a1k_pn++;   /* lvplay swallows PLAY => LV keeps running, the player attaches to the running a1 */
     }
     hm_key(key);
     return 1;
@@ -10305,7 +10259,7 @@ static void api_dec_diag(uint32_t *o, int n)   /* last decode; see lvfix_api.h *
  * nb rows), block B from r0 + db/xb (O4) (e2_hook_in). */
 static uint32_t api_x5_geo(uint32_t *o, int n)
 {
-    if (!pa_en || a1a_st != A1A_ON || !a1e_on || hg != &hg_x5 || e3_done < 2u || !x5a1_xb || fx_pwr_ev) return 0;
+    if (a1a_st != A1A_ON || !a1e_on || hg != &hg_x5 || e3_done < 2u || !x5a1_xb || fx_pwr_ev) return 0;
     if (pa_keep && pa_set) { for (int i = 0; o && i < n && i < 5; i++) o[i] = pa_g[i]; return pa_set; }   /* during a session: frame from the reservation (RAW OFF) */
     const int32_t r0 = x5a1_r0, st = (int32_t)(x5a1_step ? x5a1_step : 1u), xb = (int32_t)x5a1_xb;
     int32_t hi;
@@ -10469,8 +10423,7 @@ static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
 static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "on39", &lvfix_cfg, 1 }, { "eekocrop", &eekocrop_cfg, 1 }, { "fit169", &fit169, 1 }, { "reclines", &rl_on, 1 }, { "cbars", &cbars_mode, 1 },
     { "bootscr", &bs_on, 1 },
-    { "vl", (const volatile int *)&vl_on, 0 },
-    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
+    { "kit", &lvfix_dbgkit, 0 },
     { "lvg_stress", &lvfix_lvg_stress, 0 },   /* ZBS test-only (default 0) */
 };
  

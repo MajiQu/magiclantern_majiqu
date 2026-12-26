@@ -192,7 +192,7 @@ static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0;
  * with a smaller canvas (W 1280 / V cap 45/16).
  * Switches (Debug -> 1x3 debug, not saved => OFF after camera restart): x5h_cv = STEP 1 on LCD (canvas into HD buffer 0x0B152000,
  * LCD display unchanged), x5h_hdmi = STEPS 2..4 on HDMI 1080 (crop_rec lvfix_x5h_ok => set instead of Centre; lvplay lvfix_x5h =>
- * player 1x1). X5HC: centring after the gate (x5h_ptick, switch x5hc_pos). */
+ * player 1x1). X5HC: centring after the gate (x5h_ptick). */
 /* X5HC: photo + 2 dumps (measured): the X5H-A canvas of 1620 px is DARK from column 1280 (HDMI x 1430, Y ~1.6, exactly 1279/1280)
  * in steady a1 and in the transition. Cause (measured + emulated + ROM): topology 0 in x5 => inst2 takes the 3264 px crop, SHRINKS H
  * (H before V, var 0) and MAGNIFIES V on rows of canvas width; when magnifying, the V stage of inst2 processes only 1280 px of a row
@@ -265,24 +265,20 @@ static const x5z_t x5z_tab[] = {
     { { 1803, 3520, 1600,  29,  63,   1,   1, 1620,  720, 150, 180 }, 4,  9,  720,   0, 320,   4,   9, 320 },   /* 3.5K 2.20 Full: gate 02CF0CA8 end +3455700, error 0.0 %, copy 6.02 MB */
 };
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
-static const int x5hz_on = 1;   /* X5HZ arming (by design ON; never arms without a passing Z-test) */
 static volatile uint32_t x5z_zok = 0, x5z_zres = 0, x5z_zt = 0, x5z_act = 0, x5z_zbad[3];   /* Z-test: 0 not run, 1 = OK, 3 = failed => X5HC; act = te2 with zoom */
 static volatile uint32_t x5z_zml = 0;   /* Z-test also on the ML channels 0x19/0x11 (copy during 1x1 playback = pml): 0 not run, 1 OK, 3 failed (then the player uses X5HC) */
 /* The 1x1 player on HDMI copies through the ML channels 0x19/0x11 (pml); zoom had not run on them, hence the separate Z-test.
- * x5hz_pl: 0 = player sets (crop_rec override 4) without zoom = X5HC 1280 (copy R = path verified on LCD, measured);
- * 1 = zoom in the player too, only when the ML channel Z-test passed (x5z_zml 1). Applies when te2 is written before an LV restart
+ * Zoom in the player only when the ML channel Z-test passed (x5z_zml 1). Applies when te2 is written before an LV restart
  * (switching through the player always restarts); playback in the SAME set as the live preview has no restart => the live preview
  * zoom stays (hold). */
-static const int x5hz_pl = 1;   /* by design the player on HDMI also uses 1620 */
 extern int __attribute__((weak)) crop_mood_play_now(void);   /* crop_rec: 4 = 1x1 player override */
 static volatile uint32_t x5z_plb = 0, x5z_plbn = 0;   /* last te2 choice for the player blocked the zoom / number of such te2 writes */
-static inline int x5z_plblk(void) { return &crop_mood_play_now && crop_mood_play_now() == 4 && (!x5hz_pl || x5z_zml != 1u); }
+static inline int x5z_plblk(void) { return &crop_mood_play_now && crop_mood_play_now() == 4 && x5z_zml != 1u; }
 /* The copy geometry switches only at the restart boundary (a1 not running - cm_a1_off before every crop_rec re-init), not when te2 is
  * written (EEKO reads te2 only in cmd2 = path init); the copy also triples only when gate C0F04010 = canvas of the set (lvfix.c
  * x5cp_task, x5z_gate). Measured: writing te2 without a restart => EEKO ran 70 s with the old canvas. */
 static volatile uint32_t x5z_pend = 0, x5z_pp = 0, x5z_pq = 0, x5z_py0 = 0, x5z_pch = 0, x5z_pgate = 0, x5z_apn = 0, x5z_hold = 0;
 static const int x5h_cv = 0, x5h_hdmi = 1;   /* decided switches: X5H on HDMI on by default (fallback => Centre) */
-static const int x5hc_pos = 1;   /* X5HC: 1 = centre the canvas after the gate (x5h_ptick), 0 = 150,0 */
 static volatile uint32_t x5h_wr = 0, x5h_wn = 0, x5h_trip = 0, x5h_set_t = 0, x5h_logq = 0, x5h_trip_dt = 0;   /* trip_dt = ms since entering x5 */
 volatile uint32_t lvfix_x5h = 0;   /* export (lvplay weak): 1 = HDMI switch on, no fallback trip, HDMI 1080 verified => the 1x1 player may use HDMI */
 static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t rec, uint32_t z)   /* z: 0 X5HC, 1 X5HZ rows first */
@@ -294,7 +290,7 @@ static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t
 }
 static const x5z_t *x5z_of(const x5h_t *xh) { return (xh && xh >= &x5z_tab[0].g && xh <= &x5z_tab[X5Z_N - 1].g) ? (const x5z_t *)xh : 0; }   /* X5HZ row */
 static int t4_has(uint32_t set, uint32_t rec);   /* T4 row exists and T4 is allowed => no zoom copy */
-static int x5z_want(uint32_t set, uint32_t rec) { return (!t4_has(set, rec) && x5hz_on && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5cp_lk && !x5z_plblk()) ? 1 : 0; }   /* HDMI + Z-test OK + own channels; the player only with the switch and the ML Z-test */
+static int x5z_want(uint32_t set, uint32_t rec) { return (!t4_has(set, rec) && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5cp_lk && !x5z_plblk()) ? 1 : 0; }   /* HDMI + Z-test OK + own channels; the player only with the switch and the ML Z-test */
 /* T4: wide X0 canvas on HDMI without any extra EDMAC copy. The canvas is made from the LCD branch output (te2 +0xCC 1, +0xD0 4): LCD fraction
  * -> TFT buffer -> window -> inst2 magnifying both H and V. When both magnify, EEKO runs V before H (var 1), so the V stage works on the narrow
  * rows (<= 1152 px = Canon native x5) and the 1280 px limit of X5HC does not apply. On HDMI nobody shows the TFT buffer, so the LCD output may be
@@ -385,10 +381,9 @@ static void x5_te2_tick(void)
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* crop to the recording (input +0x00/+0x08 unchanged = full develop output) */
                 if (q) { te2_w(rw + 0x20u, q->x0); te2_w(rw + 0x24u, q->y0); te2_w(rw + 0x28u, q->cw); te2_w(rw + 0x2Cu, q->ch);
                          te2_w(rw + 0x30u, q->hd); te2_w(rw + 0x38u, q->hn); te2_w(rw + 0x3Cu, q->hdn); te2_w(rw + 0x34u, q->vd); te2_w(rw + 0x40u, q->vn); te2_w(rw + 0x44u, q->vdn); } }
-            if (K5_LCD(want) && k5_lcdv && MEM(rw + 0x34u) == 9u) {   /* + K9 */   /* K5 fallback: 1 = same scale without code 9 (fraction x2*vn/vdn = upscale), 2/3 = no V scaling (default 3) */
+            if (K5_LCD(want) && MEM(rw + 0x34u) == 9u) {   /* table code 9 => fraction magnification; no valid fraction => V 1:1 */
                 uint32_t vn = 0, vd = 0;
-                if (k5_lcdv == 1u) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 2u * MEM(rw + 0x40u)); }
-                else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, vn); te2_w(rw + 0x44u, vd); k5_vup_n++; k5_vup_nd = vn << 16 | vd; }
+                if (k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, vn); te2_w(rw + 0x44u, vd); k5_vup_n++; k5_vup_nd = vn << 16 | vd; }
                 else { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 1u); te2_w(rw + 0x44u, 1u); }
                 }   /* O4: the LCD reads only the upper block (608 rows) - decoupled from the develop height 1264 (measured + emulated cmd2/LCD) */   /* V input = develop output (emu_lcd: 720x405 / 720x394) */
             if (zz) { te2_w(rw + 0x24u, zz->y0); te2_w(rw + 0x08u, zz->rows); te2_w(rw + 0x0Cu, zz->rows); te2_w(rw + 0x2Cu, zz->g.H);   /* X5HZ: crop y0'/H, read y0' + H */
@@ -399,8 +394,8 @@ static void x5_te2_tick(void)
     {   const x5rc_t *q = x5rc_find(want, wrec); const x5w_t *e0 = x5w_find(want);
         if (wrec && !q) x5rc_miss++; else if (q) x5rc_n++;
         x5t_out = q ? q->out : e0 ? e0->out : 0u;
-        if (K5_LCD(want) && k5_lcdv >= 2u) { uint32_t vn = 0, vd = 0; const uint32_t ch = q ? q->ch : (uint32_t)o4p_of(want)->h, cw = q ? q->cw : 3264u;   /* + K9 */
-            x5t_out = (k5_lcdv == 4u && k5_vfrac(cw, o4p_of(want)->st, &vn, &vd)) ? ch * vn / vd : ch; } }   /* V 1:1 => LCD height = crop; V upscale => floor(ch*n/d) (emulated) */   /* V 1:1 => LCD height = crop (bars and histogram window) */
+        if (K5_LCD(want)) { uint32_t vn = 0, vd = 0; const uint32_t ch = q ? q->ch : (uint32_t)o4p_of(want)->h, cw = q ? q->cw : 3264u;   /* + K9 */
+            x5t_out = (k5_vfrac(cw, o4p_of(want)->st, &vn, &vd)) ? ch * vn / vd : ch; } }   /* V 1:1 => LCD height = crop; V upscale => floor(ch*n/d) (emulated) */   /* V 1:1 => LCD height = crop (bars and histogram window) */
     x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5z_act = zw;   /* X5HZ: te2 canvas geometry (x5h_find, placement, histogram window); the copy only at the restart boundary (x5z_tick) */
     x5z_plb = (xw && lvfix_out_lcd() != 1 && x5z_plblk()) ? 1u : 0u; if (x5z_plb) x5z_plbn++;   /* player blocked the zoom (x5z_plblk) */
@@ -453,7 +448,7 @@ static void t4_ssd(void)
  * canvas - gate C0F04010 = (H-1)<<16 | 2W from the last cmd2 (emulated). R3 invariant (as in h2y_tick, measured): an old canvas in flight
  * (native 1620x1080, up to 1920 wide) + new x/y would write past the row / past the buffer. Restore y 0 / x 150 = first field of x5t_off
  * (restored in x5_te2_tick BEFORE the ratios). Writing from the tick is allowed: 1 word = atomic, EEKO reads it at frame start and the gate
- * guarantees that every combination (old/new x, y) with the running canvas stays within 1920x1080. x5hc_pos 0 = 150,0.
+ * guarantees that every combination (old/new x, y) with the running canvas stays within 1920x1080.
  * Nothing after the power switch. */
 static volatile uint32_t x5hp_n = 0, x5hp_wait = 0, x5hp_back = 0;
 static void x5h_ptick(void)
@@ -461,7 +456,7 @@ static void x5h_ptick(void)
     if (fx_pwr_ev || !x5h_wr || !x5t_n) return;
     const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
     if (!xh) return;
-    const uint32_t rw = x5t_rw[0], tx = x5hc_pos ? xh->x : 150u, ty = x5hc_pos ? xh->y : 0u;
+    const uint32_t rw = x5t_rw[0], tx = xh->x, ty = xh->y;
     if (MEM(rw + 0xDCu) == tx && MEM(rw + 0xE0u) == ty) return;
     if (tx == 150u && ty == 0u) { te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 150u); x5hp_back++; return; }   /* like the restore: always in range */
     if ((uint32_t)shamem_read(0xC0F04010u) != ((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) || tx + xh->W > 1920u || ty + xh->H > 1080u) { x5hp_wait++; return; }
@@ -489,7 +484,7 @@ static uint32_t x5z_check(uint32_t b, uint32_t P, uint32_t W, uint32_t rb0, uint
 }
 static void x5z_ztest(void)
 {
-    if (x5z_zok || !x5hz_on || fx_pwr_ev || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
+    if (x5z_zok || fx_pwr_ev || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
         || x5cp_busy || pa_x5 || ps.on) return;   /* + the whole player session */
     r5cp_lock_get();
     if (!r5cp_lk) return;   /* right after LV start (before the 1st te2 write of the set); also during O4: lock r5cp_lk serializes with the frame copy (< 1 ms) */
@@ -592,7 +587,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10x/s */
     x5z_tick();      /* X5HZ: copy geometry at the restart boundary */
     x5h_tick(now);   /* X5H: HDMI fallback, log, canvas dump (step 1) */
     lvfix_te2w = x5t_w;
-    lvfix_ld_ok = (ld_fire_on && lvfix_on && pset_armed && lv_dispsize == 1 && !LV_PAUSED) ? 1 : 0;   /* full FIRE prepro set; switch ld_fire_on */
+    lvfix_ld_ok = (lvfix_on && pset_armed && lv_dispsize == 1 && !LV_PAUSED) ? 1 : 0;   /* full FIRE prepro set */
     lvfix_te2rec = x5t_rec;
     x5_wm = x5_act();   /* mode for the engio hook and the copy (10x/s) */
     a1_ticks();         /* a1 state machine, a1c cover, GD1, KIB, R4 */
@@ -610,7 +605,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10x/s */
     x5_bars_tick(now);   /* black bars */
     DIAG_EV(LVFIX_EV_X5R, now);   /* transition timeline (kit) */
     DIAG_EV(LVFIX_EV_CZ0, now);   /* CZ0: passive 3.5K recon (CENTER_Z, kit) */
-    og2_tick(now);       /* open gate / anamorphic full-res preview (switch og2_en, lvfix_og.inc) */
+    og2_tick(now);       /* open gate / anamorphic full-res preview (lvfix_og.inc) */
     DIAG_EV(LVFIX_EV_OG0, now);   /* OG0: passive open gate / anamorphic full-res recon (kit) */
     DIAG_EV(LVFIX_EV_ZB1, now);   /* ZB1: passive recon log on zoom change (kit) */
     DIAG_EV(LVFIX_EV_CZ5, now);   /* CZ5: RAW noise sampler (3.3K and 3.5K, native and a1; kit) */

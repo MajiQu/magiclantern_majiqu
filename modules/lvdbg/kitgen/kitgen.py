@@ -417,7 +417,9 @@ def gen_decl(S):
                     continue
                 if re.match(r'#\s*include\s+"lvfix_dst', raw.strip()):
                     continue
-                out.append((subst(raw, d['clean'][it['so']:it['eo']], read_subst()) if re.match(r'#\s*define', cl) else raw).rstrip() + '\n')
+                ln = (subst(raw, d['clean'][it['so']:it['eo']], read_subst()) if re.match(r'#\s*define', cl) else raw).rstrip()
+                if ln.rfind('/*') > ln.rfind('*/'): ln = ln[:ln.rfind('/*')].rstrip()   # viceradkovy komentar za makrem: bez konce by spolkl dalsi definice
+                out.append(ln + '\n')
             elif it['kind'] in ('data', 'decl'):
                 if re.match(r'(typedef\b|(struct|union|enum)\s+\w*\s*\{|enum\s*\{)', cl):
                     if re.match(r'(struct|union|enum)\s+\w*\s*\{', cl) and not re.search(r'\}\s*;\s*$', cl):
