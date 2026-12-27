@@ -7,6 +7,7 @@ INSTALL
     ML-SETUP.FIR is needed only for a first-time install. When updating from another Magic Lantern build,
     start with clean settings: rename or remove the old ML/SETTINGS folder.
  3. Movie mode, Canon movie size 1920x1080 23.976 (ALL-I or IPB), open the ML menu: Movie -> Crop mood.
+    Set Canon's image quality to RAW as well (needed for photo features such as Dual ISO photos).
     (3x3 45 / 48 / 50 / 59.94 fps need Canon 1280x720 50/60.) Crop mood starts OFF on a clean install.
 
 MODES (Movie -> Crop mood)
@@ -69,7 +70,7 @@ KNOWN LIMITATIONS
    (those 3 frames stay empty in the clip).
  - Canon Auto power off does not turn the camera off while the gallery or the player is open.
  - Gallery delete removes a clip with up to 10 continuation files (.M00-.M09); delete any further ones on a computer.
- - In-camera player: 5.8K clips at very high ISO (frames over about 23 MB) do not open; copy them to a computer.
+ - In-camera player: 5.8K clips at very high ISO (frames over about 31 MB) do not open; copy them to a computer.
  - Rarely, after a mode change LiveView can stay in a wrong state; restart the camera.
  - Photo -> movie mode: Canon's photo preview (with the AF frame) stays for about 1 s and briefly freezes
    while Canon switches to movie mode, then the "Loading live view" cover follows;
