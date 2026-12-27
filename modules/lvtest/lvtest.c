@@ -5672,7 +5672,7 @@ static void t0_tick(uint32_t now)
         if (zm_cv0 && kl != 1 && !zm_cv1) zm_cv1 = now | 1u;
         if (ds == 1 && k == 1 && kl != 1) zm_nk++;   /* nahled z RAM ma bezet, jeste nebezi a overlay neni => na LCD nativni obraz Canonu */
         if (ds == 1 && k == 2 && !zm_ram) zm_ram = now | 1u;
-        const int done = zm_want ? (zm_ram && (zm_cv1 || (!zm_cv0 && (int32_t)(now - zm_ram) > 1000))) : (zm_t1 && now - zm_t1 >= 3000u);
+        const int done = zm_want ? (zm_ram && (zm_cv1 || (!zm_cv0 && (int32_t)(now - zm_ram) > 1000))) : (zm_t1 && (int32_t)(now - zm_t1) >= 3000);   /* znamenkove: zm_t1 = now | 1 je v sude ms o 1 vetsi nez now (RC5B krok 22: konec hned, falesna CHYBA) */
         if (!done && now - zm_tr < ZM_TO) return;
         const int bad = zm_want ? (!zm_ram || !zm_cv0 || !zm_cv1 || zm_nk > 2u) : ((zm_cv0 && (!zm_cv1 || zm_cv1 - zm_cv0 > 1500u)) || !zm_t1);   /* PY1: Full LL — AUTO overlay BL1 (hrana 4 zoom zpet, FX1011+) do 1,5 s je zamer */
         t0_log("   ZOOM (ZR1): 10x (ds max %d) %d ms, zpet na x1 za %d ms | overlay od +%d do +%d ms, 1. snimek z RAM +%d ms, tiku bez overlaye i bez RAM %d | ceka %s ⇒ %s\n",
