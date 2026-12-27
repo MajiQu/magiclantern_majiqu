@@ -596,13 +596,16 @@ static int pl_af_geo(ser_mlv_t *m, uint32_t H, int *top, int *r0)
  *  when only 1 slot was obtained. */
 static int pl_og_ses = 0;   /* session has the 5.8K slot / resources / pitch and the compact buffers */
 /* VS2: largest VIDF payload mlv_lite writes for the clip (mlv_lite max_frame_size: uncompressed 14-bit frame, 85 % above 10 MiB);
- * 5.8K at ISO 25600 = 30.6 MB, the fixed 23 MiB refused the first frame [M FX1041]. 5.8K sources = that size (at least 23 MiB);
- * if tmp_malloc has no room for them, the session falls back to 23 MiB. */
+ * 5.8K at ISO 25600 = 30.6 MB, the fixed 23 MiB refused the first frame [M FX1041]. 5.8K sources = that size, 23 to 31 MiB:
+ * the core reports a constant 31.5 MiB of free shoot memory, so tmp_malloc never even tries a request above 32 766 975 B
+ * (31.5 MiB - 256 kB - 1 kB); the full 33.2 MB were refused in 60 of 61 sessions and every clip with a frame over 23 MiB
+ * did not start [M RC4S]. If the sources and compact buffers have no room, the session falls back to 23 MiB. */
+#define PL_SBSZ_OGMAX (31u * 1024u * 1024u)
 static uint32_t pl_og_sbsz(const ser_mlv_t *m)
 {
     uint32_t p = (64u + (uint32_t)m->xr * m->yr / 8u * 14u + 4u + 511u) & ~511u;
     p = (p > 10u * 1024u * 1024u ? p / 100u * 85u : p) & ~4095u;
-    return p > (23552u * 1024u) ? p : (23552u * 1024u);
+    return p < (23552u * 1024u) ? (23552u * 1024u) : p > PL_SBSZ_OGMAX ? PL_SBSZ_OGMAX : p;
 }
 static int pl_og(ser_mlv_t *m) { return lf && !pl_tall(m) && pl_inf.v0sz && pl_inf.bpp == 14u && m->xr > 4096u && m->xr <= 6144u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && m->yr >= 1000u && m->yr <= 4096u; }   /* after pl_head(m) */
 #define PL_OG_R0 (-23)    /* = lvfix og2_r0 (measured Bayer phase): RAW row for IN-A row 0 - change only together with lvfix */
@@ -1280,7 +1283,7 @@ static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0;
  * other 2 => the decoder (50 ms) never waits. Memory +4.25 MB (3 x 4.75 MB instead of 2 x 5 MB). */
 #define PL_NSB 3
 #define PL_SBSZ_13 (4864u * 1024u)
-#define PL_SBSZ_OG (23552u * 1024u)   /* 23 MiB - a 5.8K frame is 20.6-22.9 MB (measured, first VIDF 21 376 960 B); larger = "too big" (skipped) */
+#define PL_SBSZ_OG (23552u * 1024u)   /* 23 MiB - a 5.8K frame is 20.6-22.9 MB (measured, first VIDF 21 376 960 B); larger = "too big" (skipped); fallback size, see pl_og_sbsz */
 /* VS1: sources of every non-5.8K session try 11 MiB first: mlv_lite writes a compressed frame up to its uncompressed size (85 % above
  * 10 MiB), e.g. 3.3K 16:9 14-bit up to 8.9 MB and 1x3 5.7K 2.46 14-bit up to 7.9 MB; a bright detailed scene at ISO 12800 gave 3.3K frames
  * of 7.8-7.9 MB, which the 7.25 MB sources refused ("cannot read first frame"). 3 x 11 MiB sources + 2 RAW slots were measured to fit.
@@ -2463,14 +2466,19 @@ static void pl_session(void)
     if (sb_big) pl_sbsz = PL_SBSZ_BIG;
 mem_again:
     if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* the big slot from SRM FIRST (the decoder can write to SRM, measured), then the sources from shoot */
-    hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : og ? tmp_malloc(PL_SBSZ + 0x1000u) : malloc(PL_SBSZ + 0x1000u);
-    if (og && pl_sbsz > PL_SBSZ_OG && (!sbraw[0] || !sbraw[1])) {   /* VS2: clip-sized 5.8K sources do not fit => 23 MiB as before (larger frames are skipped) */
+    hraw = malloc(8192u + 64u);
+    if (!og) for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : malloc(PL_SBSZ + 0x1000u);
+    else for (;;) {   /* VS2: sources first (the largest blocks), then the compact buffers (RD displays them); all or nothing, then once more with 23 MiB (larger frames are skipped) */
+        for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : tmp_malloc(PL_SBSZ + 0x1000u);
+        for (int c = 0; c < 2; c++) ogc_raw[c] = malloc(pl_ogc_rows * D_PITCH + 64u);
+        if ((sbraw[0] && sbraw[1] && ogc_raw[0] && ogc_raw[1]) || pl_sbsz <= PL_SBSZ_OG) break;
         for (int b = 0; b < PL_NSB; b++) if (sbraw[b]) { free(sbraw[b]); sbraw[b] = 0; }
-        pl_sbsz = PL_SBSZ_OG; for (int b = 0; b < 2; b++) sbraw[b] = tmp_malloc(PL_SBSZ + 0x1000u);
+        for (int c = 0; c < 2; c++) if (ogc_raw[c]) { free(ogc_raw[c]); ogc_raw[c] = 0; }
+        pl_sbsz = PL_SBSZ_OG;
     }
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* uncached alias => direct reads from the card */
     csrc_raw = sbraw[0]; csrc_raw2 = sbraw[1];
-    if (og) for (int c = 0; c < 2; c++) { ogc_raw[c] = malloc(pl_ogc_rows * D_PITCH + 64u); if (ogc_raw[c]) pl_ogc[c] = (uint8_t *)((((uint32_t)ogc_raw[c] + 63u) & ~63u) | 0x40000000u); }   /* 5.8K compact buffers (RD displays them) */
+    if (og) for (int c = 0; c < 2; c++) { if (ogc_raw[c]) pl_ogc[c] = (uint8_t *)((((uint32_t)ogc_raw[c] + 63u) & ~63u) | 0x40000000u); }
     else while (nb < NBW) { uint8_t *p = malloc(RB + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
     SP(64, (unsigned)hraw, (unsigned)sbraw[0], (unsigned)sbraw[1], (unsigned)sbraw[2], (int)PL_SBSZ, (int)nb, (int)RB,
        (int)((pl_nsb * (PL_SBSZ + 0x1000u) + nb * (RB + ral + 1u)) >> 10));
