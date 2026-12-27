@@ -7067,6 +7067,26 @@ static volatile uint32_t photo_close_n = 0, photo_open_n = 0, pg_t_close = 0, pg
  * [M]: "a broken piece flashes, then the cover"); 3 s safety release in movie (kryt_tick). RAM only. */
 volatile int lvfix_ph_hold = 0;
 static void face3_tick(void);   /* lvfix_m0.inc */
+/* The gate stays closed after photo mode until LiveView really runs (PG_LV_MS). Power-on in PHOTO mode without LV, then the lever to movie: the
+ * loops used to start at the mode change, before the first LV start since power-on => camera frozen, battery out [M RC4Y 27.12.2026]; in all
+ * 84 returns recorded in December LV was already on (START/STOP pressed in photo mode). The loops without a running LV after photo mode are the
+ * same state that froze the stills mode on 05.12. LV time is counted in photo mode too => with LV on the gate opens at the mode change as before. */
+#define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms (RC3J) */
+static volatile uint32_t pg_wait = 0, pg_lvt = 0, pg_mvt = 0, pg_wait_ms = 0;   /* 1 = was in photo mode, not opened yet; LV on since; movie mode since; last wait for LV */
+static int photo_gate_closed(void)   /* rl_task and ctl_task, every loop; RAM only */
+{
+    if (!lvfix_photo_gate) return 0;
+    const int movie = is_movie_mode();
+    if (movie && !pg_wait) return 0;
+    const uint32_t now = (uint32_t)get_ms_clock() | 1u;
+    if (!lv || LV_PAUSED) pg_lvt = 0; else if (!pg_lvt) pg_lvt = now;
+    if (!movie) { pg_wait = 1; pg_mvt = 0; return 1; }
+    if (!pg_mvt) pg_mvt = now;
+    const uint32_t t = pg_lvt;
+    if (!t || (int32_t)(now - t) < (int32_t)PG_LV_MS) return 1;
+    pg_wait_ms = now - pg_mvt; pg_wait = 0;
+    return 0;
+}
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -7079,7 +7099,7 @@ static void ctl_task(void *unused)
          * until SHUT_REQ (~2.2 s; hist_win_tick, bars_tick, mask_tick, lvfix_off/native_tick, hm_lv_step) while Canon stops LV and turns
          * off the display made the card LED hang (camera hang) more likely, the more activity after the switch (measured 18/18). */
         if (fx_pwr_ev) { msleep(50); continue; }
-        if (lvfix_photo_gate && !is_movie_mode()) { photo_skip_ctl++; ctl_photo = 1; msleep(50); continue; }   /* photo mode: our LV work is for movie mode only (see lvfix_photo_gate) */
+        if (photo_gate_closed()) { photo_skip_ctl++; ctl_photo = 1; msleep(50); continue; }   /* photo mode: our LV work is for movie mode only (see lvfix_photo_gate) */
         if (ctl_photo) { ctl_photo = 0; since = 0; }   /* back in movie mode: the 1x3 session timing starts again, as after an LV stop */
         lm_sync();      /* refresh the current mode table (LM) */
         DIAG_EV(LVFIX_EV_LVG2, now);   /* LVG2 (kit): log-only liveness of the displayed buffer (after the fx_pwr_ev guard above => never called after the power switch) */
@@ -10982,6 +11002,8 @@ static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line 
                      (int)pg_t_close, (int)pg_t_open, (int)dg_pstop);   /* 21 conversions = 21 arguments */
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         FIO_WriteFile(f, b, n); }
+    n = snprintf(b, sizeof(b), "t=%d PH6 hradlo FOTO cekalo ve videu na LV %d ms\n", (int)now, (int)pg_wait_ms);
+    FIO_WriteFile(f, b, n);
     FIO_CloseFile(f);
     pg_log = 0;
 }
@@ -10994,7 +11016,7 @@ static void rl_task(void *unused)
         /* After the power switch rl_task ONLY sleeps (no FIRE health check / lv_bounce / watchdogs / lvplay client / logs / hook install);
          * the only exception: close the card gate once REC ends (power switch during REC). */
         if (fx_pwr_ev) { if (!kg_on && !RECORDING) kg_on = 1; continue; }
-        if (lvfix_photo_gate && !is_movie_mode()) {   /* photo mode (lvfix_photo_gate): only the intro end and the lock file */
+        if (photo_gate_closed()) {   /* photo mode / no LV yet after it (photo_gate_closed): only the intro end and the lock file */
             const uint32_t t = (uint32_t)get_ms_clock();
             photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); }
             /* NO og2_tick here: stopping the preview from RAM (5.8K / 5.7K 1.53) in photo mode writes HW (api_hw_fast_stop / ser_emergency,
