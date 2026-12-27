@@ -574,6 +574,8 @@ static void hz_ev(uint32_t code, uint32_t arg)   /* called from hooks and tasks:
  * develop output of the set [emulated 9/9, FACE registers only]; native / unknown size => ROM values. */
 /* Always on (measured: 0/72 freezes when switching sets, detections 100/100 + 30/30). */
 static volatile uint32_t face1_set = 0, face1_rest = 0, face1_bad = 0, face1_miss = 0, face1_cur = 0, face1_rb = 0, face1_rb2 = 0;
+volatile uint32_t lvfix_face3[FACE3_N] = { 0u };   /* export (lvtest), indices FACE3_* in lvfix_api.h */
+volatile uint32_t lvfix_face3_prov = 0;             /* TEST lever (lvtest "Short face image"), remove before STABLE */
 volatile uint32_t lvfix_te2rec = 0;   /* mirror of x5t_rec for crop_rec (waits before the x5 init like lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed the output (LCD hang) */
 {
@@ -7065,6 +7067,7 @@ static volatile uint32_t photo_close_n = 0, photo_open_n = 0, pg_t_close = 0, pg
  * native meanwhile, so Canon's first movie LV frames after the return are not composed with the 1x1 set before the cover draws (FX913 06.12.
  * [M]: "a broken piece flashes, then the cover"); 3 s safety release in movie (kryt_tick). RAM only. */
 volatile int lvfix_ph_hold = 0;
+static void face3_tick(void);   /* lvfix_m0.inc */
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -7102,6 +7105,7 @@ static void ctl_task(void *unused)
         bars_tick(now);
         nat_bars_tick(now);   /* C169 / HFR60 */
         mask_tick(now);
+        face3_tick();     /* FACE3: release lvface after a short FaceYuv image (stale EEKO table) */
         hm_lv_step(now);
         (void)last_flush;   /* FIO only from the poll: doing it in this task stalled it for 7.8 s (presumably FIO) */
         msleep(50);
@@ -7394,8 +7398,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K + 1x1 33K FX933, 12-8 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
                   (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x",
-                  (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2);
+    r += snprintf(b + r, n - r, " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x | FACE3 out %x short %d released %d prov %d",
+                  (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2,
+                  (unsigned)lvfix_face3[FACE3_OUT], (int)lvfix_face3[FACE3_SHORT], (int)lvfix_face3[FACE3_REL], (int)lvfix_face3_prov);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | ZB3 gate x1 (lvg_stress %d): calls %d used %d ok %d cap %d aborted %d addr mismatch %d (mask %x) | last %d ms result %d max %d ms | stress seen %d cancelled %d | bounce %d timeouts %d last x5 %d/%d ms x1 %d/%d ms",
                   (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],

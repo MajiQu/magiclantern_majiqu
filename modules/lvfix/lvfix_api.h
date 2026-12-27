@@ -280,6 +280,12 @@ enum { HD7_SEEN = 0, HD7_ON, HD7_KEYMISS, HD7_OFF, HD7_GEO, HD7_XW, HD7_YW, HD7_
        HD7_HBJ, HD7_HBF, HD7_HBP,   /* 24..26: develop jobs seen by the histogram window hook with row (2,0) armed, windows corrected there, Canon's window before (w << 16 | h) */
        HD7_N };
 
+/* FACE3: export lvfix_face3[FACE3_N] (lvfix_m0.inc face3_tick, lvtest). Cumulative unless noted. */
+enum { FACE3_OUT = 0,   /* now: C0F11410, FaceYuv size (h-1 << 16 | w-1), right = 0x011D01AB */
+       FACE3_SHORT,     /* ctl_task ticks with a short image */
+       FACE3_REL,       /* end markers cleared (lvface released) */
+       FACE3_N };
+
 /* 1x1 canvas on HDMI: export lvfix_x5cv_n[X5F_N] (lvtest, kit). Cumulative unless noted. */
 enum { X5F_ZN = 0,    /* zoom copies (frames) */
        X5F_ZUS,       /* sum of the zoom copy times [us] (wraps) */

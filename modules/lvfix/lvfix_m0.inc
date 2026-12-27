@@ -57,7 +57,30 @@ static void face1_apply(uint32_t d)   /* d = mode-5 slot of our set AFTER x5_ssd
     if (!t) { face1_miss++; face1_restore(); return; }
     if (!face1_live) for (uint32_t k = 0; k < 6u; k++) if (MEM(FACE1_ROW + 4u * k) != face1_rom[k]) { face1_bad++; face1_rbk(); return; }   /* unexpected content => do not touch */
     for (uint32_t k = 0; k < 6u; k++) MEM(FACE1_ROW + 4u * k) = t[2u + k];
+    if (lvfix_face3_prov && H == 688u && W == 1792u) MEM(FACE1_ROW) = 136u;   /* test only: the stale value measured in RC4U => 352x286 every time */
     face1_live = 1; face1_cur = (W << 16) | H; face1_set++; face1_rbk();
+}
+/* FACE3: the EEKO reads row 5 through its own D-cache and Canon never invalidates it (the table is constant for Canon). After a switch
+ * between our sets one or both cache lines of the row (split between +0x20 and +0x24) may still hold the previous set => FaceYuv of a
+ * wrong size [measured RC4U: 352x286 = 151008 B]. We cannot invalidate that cache from the ARM. A short image leaves Canon's end marker
+ * 0x0BADFACE in the lvface buffer => "Bad Face" retried forever => ALO_TARGET is never answered => a mode change hangs (LCD frozen).
+ * Here: image arrived (first marker overwritten) and it is short (C0F11410) => clear the end marker, lvface then accepts the image; the
+ * rows after it keep older pixels, only face detection sees them. ctl_task (never after the power switch), RAM write only. */
+#define FACE3_MARK 0x0BADFACEu
+#define FACE3_LEN  (428u * 286u * 3u / 2u)
+static void face3_tick(void)
+{
+    if (!lv || LV_PAUSED || !x5_act()) return;
+    const uint32_t o = (uint32_t)shamem_read(0xC0F11410u);
+    lvfix_face3[FACE3_OUT] = o;
+    if (!o || ((o & 0xFFFFu) + 1u) * ((o >> 16) + 1u) * 3u / 2u >= FACE3_LEN) return;
+    lvfix_face3[FACE3_SHORT]++;
+    const uint32_t L = MEM(0x240F4u);   /* lvface object */
+    if (L < 0x1000u || L >= 0x20000000u || (L & 3u) || MEM(L) != MEM(0xFF7A2F90u)) return;
+    const uint32_t b = MEM(L + 0x2Cu), e = b + FACE3_LEN - 4u;
+    if ((b & ~0x40000000u) < 0x1000u || (b & ~0x40000000u) >= 0x1FF00000u || (b & 3u)) return;
+    if (MEM(b) == FACE3_MARK || MEM(e) != FACE3_MARK) return;   /* image not here yet / already complete or released */
+    MEM(e) = 0u; lvfix_face3[FACE3_REL]++;
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk passes only modes 1..3 => search the x5 slot (word0 5) directly */
 {

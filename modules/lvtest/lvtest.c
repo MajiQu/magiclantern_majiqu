@@ -1070,6 +1070,8 @@ static const uint8_t ms_mix[10][8] = {
     { MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_LV, MODULE_KEY_MENU },
     { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_LV, MODULE_KEY_PLAY }, { MODULE_KEY_PRESS_ZOOMIN, MODULE_KEY_LV, MODULE_KEY_MENU } };
 static uint32_t ms_c, ms_np, ms_t, ms_t0, ms_ok, ms_fix, ms_recn, ms_nolv; static int ms_rec0;
+extern volatile uint32_t __attribute__((weak)) lvfix_face3[FACE3_N];   /* lvfix: kratky obraz FaceYuv (FACE3_*) */
+extern volatile uint32_t __attribute__((weak)) lvfix_face3_prov;       /* lvfix: provokace kratkeho obrazu v 3.5K */
 extern volatile int __attribute__((weak)) crop_zm;   /* crop_rec: nativni lupa z 1x1 */
 static int ms_info = 0, ms_dm0 = 0, ms_inf = 0;   /* OZ1: klikani macklo INFO (do navratu displeje), lv_disp_mode pred nim, navratovych stisku */
 extern volatile uint32_t __attribute__((weak)) crop_lz_n;   /* crop_rec: seznam x1 prepsany, kdyz lv_dispsize jeste hlasil lupu (OZ1) */
@@ -1997,6 +1999,12 @@ static void hz_log(uint32_t len_ms)
     n += snprintf(b + n, sizeof(b) - n, " | GR/s 0xD %d (vse %d) | cerny x5 %d x1 %d | vypln posl %d us\n", (int)((lvfix_hz[HZ_GR + 13] - hzW[HZ_GR + 13]) * 1000u / len_ms),
                   (int)(gr * 1000u / len_ms), (int)(lvfix_hz[HZ_BLK5] - hzW[HZ_BLK5]), (int)(lvfix_hz[HZ_BLK1] - hzW[HZ_BLK1]), (int)lvfix_hz[HZ_FILL_US]);
     t0_log("%s", b);
+    if (&lvfix_face3[0]) {   /* FACE3 (RC4V): kratky obraz FaceYuv => lvfix uvolni lvface; st5 = detekce ve vzorcich 10x/s, konec = znacka na konci bufferu nepsana */
+        static uint32_t p[4]; const uint32_t c[4] = { lvfix_face3[FACE3_SHORT], lvfix_face3[FACE3_REL], lt_hz[HZ_K4 + 35], lt_hz[HZ_K4 + 40] };
+        t0_log("   FACE3 (od minuleho radku): 11410 %x%s | tiku s kratkym obrazem %d | uvolneno %d | lvface st5 %d | konec nepsan %d | provokace %d\n", (unsigned)lvfix_face3[FACE3_OUT],
+               lvfix_face3[FACE3_OUT] == 0x011D01ABu ? "" : " JINA VELIKOST", (int)(c[0] - p[0]), (int)(c[1] - p[1]), (int)(c[2] - p[2]), (int)(c[3] - p[3]), &lvfix_face3_prov ? (int)lvfix_face3_prov : -1);
+        for (int i = 0; i < 4; i++) p[i] = c[i];
+    }
     {   /* EVF1 (FX611): K4 — preskok prideleni sad v evfReadOutDone za okno (popcount ctx+0x2C po vzorcich 10×/s); posl = HZ_K1L (popcount | 3C<<8 | 38<<9 | stav 30<<12) */
         const uint32_t kn = lt_hz[HZ_K1N] - hzW[HZ_K1N], kf = lt_hz[HZ_K1F] - hzW[HZ_K1F], kp = lt_hz[HZ_K1P] - hzW[HZ_K1P], kc = lt_hz[HZ_K1C] - hzW[HZ_K1C],
                        kx = lt_hz[HZ_K1X] - hzW[HZ_K1X], kl = lt_hz[HZ_K1L];
@@ -6280,6 +6288,8 @@ static MENU_UPDATE_FUNC(t0_upd)
     if (!t0_attach()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs lvplay + lvfix modules.");
     MENU_SET_RINFO("%s", t0_stat);
 }
+static void f3_sel(void *priv, int delta) { (void)priv; (void)delta; if (&lvfix_face3_prov) lvfix_face3_prov = !lvfix_face3_prov; }
+static MENU_UPDATE_FUNC(f3_upd) { MENU_SET_VALUE(&lvfix_face3_prov && lvfix_face3_prov ? "ON" : "OFF"); MENU_SET_ENABLED(&lvfix_face3_prov && lvfix_face3_prov); }
 static struct menu_entry lvtest_menu[] = {
     { .name = "LV autotest", .select = menu_open_submenu, .update = t0_upd,
       .help = "Automatic tests: T0 player, T1 REC + playback, T2 STABLE (all LV modes), T3 SD quick. Log: ML/LOGS/TnSUM.TXT (T2 parts: T2Pnn.TXT). Ends with SAFE TO POWER OFF.",
@@ -6317,6 +6327,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Canon path log", .priv = &m15_menu, .max = 2, .choices = CHOICES("OFF", "Photo (LV off)", "LV 720p HFR set"), .update = m15_upd,
           .help = "Photo: ON in LV, turn LV off, multiple exposure, 2 photos. LV 720p: 40 s in LV (zoom x5, x10, x1, MENU and back).",
           .help2 = "Log ML/LOGS/LVMnn.TXT. Read only. LV 720p records only the preview register set of the 3x3 45-59.94 fps presets." },
+        { .name = "Short face image", .select = f3_sel, .update = f3_upd,
+          .help = "Test of the preview freeze fix: 1x1 3.5K gets a short face detection image.",
+          .help2 = "Turn ON, then run T2. OFF at power on." },
         { .name = "T2 from step", .priv = &t2_from, .select = t2_from_sel, .update = t2_from_upd,
           .help = "Run part of T2. By 10, whole blocks (Zoom bounce: by 1, exact).",
           .help2 = "First block starting at/after it (see ->). Resets at power on." },
