@@ -1988,6 +1988,15 @@ static void hz_tick(void)   /* FL2: driv a1a_tick lvfix — hrany ds / LV bezi (
 static uint32_t hz_alloc(void) { const uint32_t S = *(volatile uint32_t *)0x25E50u; return (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) ? *(volatile uint32_t *)(S + 0xCCu) : 0u; }   /* MEMNAVI alloc (jako lvfix a1a_alloc) */
 static void hz_snap(uint32_t *d) { for (int i = 0; i < HZ_N; i++) d[i] = i >= HZ_NL ? lt_hz[i] : &lvfix_hz[0] ? lvfix_hz[i] : 0u; d[HZ_EVN_L] = hz_evn; }
 static void t0_log(const char *fmt, ...);
+static void face3_log(void)   /* RC4W: kazde okno LV (drive jen v hz_log = jen stojici LCD => uspesna oprava nebyla v logu videt) */
+{
+    if (&lvfix_face3[0]) {   /* FACE3 (RC4V): kratky obraz FaceYuv => lvfix uvolni lvface; st5 = detekce ve vzorcich 10x/s, konec = znacka na konci bufferu nepsana */
+        static uint32_t p[4]; const uint32_t c[4] = { lvfix_face3[FACE3_SHORT], lvfix_face3[FACE3_REL], lt_hz[HZ_K4 + 35], lt_hz[HZ_K4 + 40] };
+        t0_log("   FACE3 (od minuleho radku): 11410 %x%s | tiku s kratkym obrazem %d | uvolneno %d | lvface st5 %d | konec nepsan %d | provokace %d\n", (unsigned)lvfix_face3[FACE3_OUT],
+               lvfix_face3[FACE3_OUT] == 0x011D01ABu ? "" : " JINA VELIKOST", (int)(c[0] - p[0]), (int)(c[1] - p[1]), (int)(c[2] - p[2]), (int)(c[3] - p[3]), &lvfix_face3_prov ? (int)lvfix_face3_prov : -1);
+        for (int i = 0; i < 4; i++) p[i] = c[i];
+    }
+}
 static void hz_log(uint32_t len_ms)
 {
     if (!&lvfix_hz[0] || !len_ms) return;
@@ -1999,12 +2008,6 @@ static void hz_log(uint32_t len_ms)
     n += snprintf(b + n, sizeof(b) - n, " | GR/s 0xD %d (vse %d) | cerny x5 %d x1 %d | vypln posl %d us\n", (int)((lvfix_hz[HZ_GR + 13] - hzW[HZ_GR + 13]) * 1000u / len_ms),
                   (int)(gr * 1000u / len_ms), (int)(lvfix_hz[HZ_BLK5] - hzW[HZ_BLK5]), (int)(lvfix_hz[HZ_BLK1] - hzW[HZ_BLK1]), (int)lvfix_hz[HZ_FILL_US]);
     t0_log("%s", b);
-    if (&lvfix_face3[0]) {   /* FACE3 (RC4V): kratky obraz FaceYuv => lvfix uvolni lvface; st5 = detekce ve vzorcich 10x/s, konec = znacka na konci bufferu nepsana */
-        static uint32_t p[4]; const uint32_t c[4] = { lvfix_face3[FACE3_SHORT], lvfix_face3[FACE3_REL], lt_hz[HZ_K4 + 35], lt_hz[HZ_K4 + 40] };
-        t0_log("   FACE3 (od minuleho radku): 11410 %x%s | tiku s kratkym obrazem %d | uvolneno %d | lvface st5 %d | konec nepsan %d | provokace %d\n", (unsigned)lvfix_face3[FACE3_OUT],
-               lvfix_face3[FACE3_OUT] == 0x011D01ABu ? "" : " JINA VELIKOST", (int)(c[0] - p[0]), (int)(c[1] - p[1]), (int)(c[2] - p[2]), (int)(c[3] - p[3]), &lvfix_face3_prov ? (int)lvfix_face3_prov : -1);
-        for (int i = 0; i < 4; i++) p[i] = c[i];
-    }
     {   /* EVF1 (FX611): K4 — preskok prideleni sad v evfReadOutDone za okno (popcount ctx+0x2C po vzorcich 10×/s); posl = HZ_K1L (popcount | 3C<<8 | 38<<9 | stav 30<<12) */
         const uint32_t kn = lt_hz[HZ_K1N] - hzW[HZ_K1N], kf = lt_hz[HZ_K1F] - hzW[HZ_K1F], kp = lt_hz[HZ_K1P] - hzW[HZ_K1P], kc = lt_hz[HZ_K1C] - hzW[HZ_K1C],
                        kx = lt_hz[HZ_K1X] - hzW[HZ_K1X], kl = lt_hz[HZ_K1L];
@@ -5528,6 +5531,7 @@ static void t0_tick(uint32_t now)
         t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x | EEKO radek mi %d/%d p5 %d | 11588 %x 118B0 %x 11314 %x 04010 %x 11410 %x maska %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
                (int)*(volatile uint32_t *)0x41E8054Cu, (int)*(volatile uint32_t *)0x41E80550u, (int)*(volatile uint32_t *)0x41E805CCu,
                (unsigned)shamem_read(0xC0F11588u), (unsigned)shamem_read(0xC0F118B0u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F04010u), (unsigned)shamem_read(0xC0F11410u), (unsigned)*(volatile uint32_t *)0x41E80548u);   /* FX812: vystup LCD + FACE + maska EEKO (0x01E80548, ceka na IRQ histogramu bit 0x80) */   /* FX811: stav EEKO 0x01E8053C +0x10 mi1, +0x14 mi2, +0x90 p5 (FUN_01e17834: vstup W = row[p5], H = row[p5 + 2]) — necache alias, jen cteni */   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
+        if (sc == 2) face3_log();   /* FACE3: citace opravy kratkeho obrazu FaceYuv */
         if (!T2P_IS_HZ(t2_run) || bad) pp_log();   /* PIPE1 (FX813) */
         if (pp_hp1 || bad) pe_log();   /* PIPE2/PIPE3 (FX814): jen ramena HP1 a CHYBA */
         if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
