@@ -1315,6 +1315,25 @@ static uint32_t pl_clock_k(uint32_t lead)   /* frame index by the clock (real ti
 }
 static int pl_card_cnt(int fi) { int n = 0; for (int b = 0; b < PL_NSB; b++) if (pl_bfi[b] == fi && (pl_bst[b] == 1u || pl_bst[b] == 2u)) n++; return n; }
 static void pl_flush_stale(uint32_t g) { for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bg[b] != g) pl_bst[b] = 0; }
+/* The card belongs to everybody: the two readers (0x1e) loading ~24 MB frames kept every task of lower priority away from the card
+ * driver (rl_task waited > 6 s for one log write, twice in a 46 s session). Before each frame both readers let a waiting rl_task or
+ * GUI task finish; at most PL_GAP_MAX ms per frame, so that a stuck task cannot stop the playback. */
+#define PL_GAP_RL 400u    /* rl_task has not finished a pass for this long (ms) */
+#define PL_GAP_GUI 150u   /* the GUI task has waited for one lock this long (ms) */
+#define PL_GAP_MAX 1000u
+void * volatile lvplay_gui_tsk = 0;   /* Canon GUI task (set in the key handler); also read by lvdbg */
+static volatile uint32_t pl_gui_ms = 0, pl_gui_max = 0, pl_gui_n = 0, pl_gap_n = 0, pl_gap_ms = 0;   /* GUI task: current / longest wait for one lock, sessions ended by it; reader pauses */
+static int pl_card_wanted(uint32_t now)
+{
+    if (pl_gui_ms >= PL_GAP_GUI) return 1;
+    return &lvfix_rl_ph[0] && lvfix_rl_ph[0] && (int32_t)(now - lvfix_rl_ph[1]) > (int32_t)PL_GAP_RL;
+}
+static void pl_card_gap(void)
+{
+    const uint32_t t0 = (uint32_t)get_ms_clock(); uint32_t t = t0;
+    while (!pr_stop && !pl_quit && !pl_shut && t - t0 < PL_GAP_MAX && pl_card_wanted(t)) { msleep(10); t = (uint32_t)get_ms_clock(); }
+    if (t != t0) { pl_gap_n++; pl_gap_ms += t - t0; }
+}
 static void pl_reader_task(void *arg)
 {
     int fi = (int)arg; uint32_t lg = 0;
@@ -1340,6 +1359,7 @@ static void pl_reader_task(void *arg)
         if (b < 0) { rd_idle[fi] = 1; rd_wait++; msleep(3); continue; }
         rd_idle[fi] = 0;
         if (pv_sz[base] > PL_SBSZ) { pl_toobig++; pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }
+        pl_card_gap();
         uint32_t t0 = (uint32_t)get_ms_clock();
         int ok = pl_read(fi, pv_off[base], pl_sb[b], pv_sz[base]);
         uint32_t dt = (uint32_t)get_ms_clock() - t0;
@@ -2219,6 +2239,22 @@ static void __attribute__((noinline)) pl9_tick(uint32_t tn)
     const int age = &lvfix_rl_ph[0] && lvfix_rl_ph[1] ? (int)(tn - lvfix_rl_ph[1]) : -1, ph = &lvfix_rl_ph[0] ? (int)lvfix_rl_ph[0] : -1;
     PW(9, (int)d, age, ph, (int)pl_tick_ph, lv, (int)ser_shown_n, (int)pr_ok);   /* 7 conversions = 7 arguments */
 }
+/* The keys AND the power switch are both handled by Canon's GUI task. When it stands on a semaphore / mutex, nothing can be pressed and
+ * the camera cannot be switched off, while the video keeps playing. So the session ends by itself after PL_GUI_STUCK ms: the readers
+ * stop, the card and the memory are free again. Idle, the GUI task waits for a message (sleepReason 4), not for a lock (1 / 5). RAM reads only. */
+#define PL_GUI_STUCK 1500u
+static void __attribute__((noinline)) pl_gui_tick(uint32_t tn)
+{
+    static uint32_t obj = 0, t0 = 0;
+    const struct task *g = (const struct task *)lvplay_gui_tsk;
+    const uint32_t why = g ? g->sleepReason : 0u, o = g ? g->waitObjId : 0u;
+    if (!pl_streaming || pl_quit || pl_shut || pl_pwr_ev || (why != 1u && why != 5u)) { t0 = 0; pl_gui_ms = 0; return; }
+    if (!t0 || o != obj) { obj = o; t0 = tn | 1u; }
+    const uint32_t d = (int32_t)(tn - t0) > 0 ? tn - t0 : 0u;
+    pl_gui_ms = d; if (d > pl_gui_max) pl_gui_max = d;
+    if (d < PL_GUI_STUCK) return;
+    pl_gui_n++; pl_quit = 1; pl_gui_ms = 0; t0 = 0;
+}
 /* The decoder runs in the session task (no task of its own): the DryOS task table is full from boot (101/104), so the
  * player uses 3 tasks (lvplay + 2 readers). The HW path stream (lvfix stream_poll) is polled here at the start of every
  * round (every >= 20 ms, immediately on pr_stop) - end of stream = end of the loop. The stall watch runs from rl_task
@@ -2254,7 +2290,7 @@ static void pl_dec_loop(void)
                 if ((int32_t)(tn - tq) < 250) { msleep(10); continue; } }
             if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop only with quit/shut => poll ends soon; x5: end of a1 / quit */
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
-            pl9_tick(tn); rly_tick(tn);
+            pl9_tick(tn); rly_tick(tn); pl_gui_tick(tn);
             tlast = tn; }
         au_tick();
         if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* the cover only says "Loading gallery" */ SP(54, "FX288 do 3x3"); }
@@ -2691,6 +2727,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
            (int)gal_cwp(), gn_src ? "ML" : "meas. GL4", (unsigned)pu_hb_get());
         SP(94, 0, pl_gui_grab ? "yes" : "no", 0, 0);
         SP(95); SP(97, (int)pl_nkeys, (int)pl_kl_n);
+        SP(133, lvplay_gui_tsk ? 1 : 0, (int)pl_gui_max, (int)pl_gui_n, (int)pl_gap_n, (int)pl_gap_ms);
         SP(98); SP(100, (int)pl_nrawk, 0, pl_mute);
         sd_regs_sp("end"); SP(101, (int)sd_clr);
         if (pl_nat) lf->nat_report();   /* register set log (STOP = c13 => Shrek set; DEV = develop L0 message => which set, substitution) */
@@ -2885,7 +2922,7 @@ static void pl_mem_early(uint32_t now)   /* rl_task (pl_step), never during a se
 static void pl_task(void *unused)
 {
     pl_mem_once();
-    pl_tq0 = (uint32_t)get_ms_clock(); pl_kl_n = 0; pl_nkeys = 0; pl_nrawk = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0;
+    pl_tq0 = (uint32_t)get_ms_clock(); pl_kl_n = 0; pl_nkeys = 0; pl_gui_ms = pl_gui_max = pl_gap_n = pl_gap_ms = 0; pl_nrawk = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0;
     gal_ms = gal_t_clear = gal_t_load = gal_t_blit = gal_t_gen = 0; gal_dma_n = 0;   /* per session (otherwise the previous session's times would be reported) */
     ser_sn = 0;
     if (lvplay_dl) ser_idx = lvplay_dl->next_idx();   /* PnnSUM summary number only for the kit log */
@@ -3860,6 +3897,7 @@ static void pl_slow_set(int on)   /* high frame rate clip: real time with sound 
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
     struct event *e = (struct event *)raw;
+    lvplay_gui_tsk = current_task;
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_nrawk++;
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) { pl_slow_set(!(pl_slow_req ? pl_slow_req == 1 : pl_slow)); return 0; }   /* SLOW2: 2 presses within one decode */   /* high frame rate clip: real time / slow motion */

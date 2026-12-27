@@ -2486,10 +2486,10 @@ extern volatile uint32_t lvfix_rl_ph[] __attribute__((weak));
 extern int kryt_active(void) __attribute__((weak));
 static struct task *rst_tsk = 0;   /* rl_task (HDLOG = jeho uloha) */
 static char rst_b[700];
-static int rst_bt(char *o, int n)   /* navratove adresy rl_task od ulozeneho kontextu nahoru */
+static int rst_bt(const struct task *tk, char *o, int n)   /* navratove adresy ulohy od ulozeneho kontextu nahoru */
 {
-    const uint32_t *t = (const uint32_t *)rst_tsk; if (!t) return 0;
-    const uint32_t lo = rst_tsk->stackStartAddr, hi = lo + rst_tsk->stackSize; uint32_t sp = 0;
+    const uint32_t *t = (const uint32_t *)tk; if (!t) return 0;
+    const uint32_t lo = tk->stackStartAddr, hi = lo + tk->stackSize; uint32_t sp = 0;
     if (lo < 0x1000u || hi > 0x20000000u || hi <= lo) return snprintf(o, n, " zasobnik ? %x %x", (unsigned)lo, (unsigned)hi);
     for (int k = 16; k < 24 && !sp; k++) if (t[k] > lo && t[k] < hi && !(t[k] & 3u)) sp = t[k];   /* task->context (kolem +0x50) */
     int m = snprintf(o, n, " zasobnik %x..%x ctx %x:", (unsigned)lo, (unsigned)hi, (unsigned)sp), c = 0;
@@ -2516,7 +2516,7 @@ static void rst_step(uint32_t now)   /* ctl_task, 20x/s */
                      (int)now, LVFIX_BUILD, (int)(now - t0), (int)lvfix_rl_ph[0], lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, display_is_on() ? 1 : 0, gui_menu_shown() ? 1 : 0, (int)MEM(0x26574u),
                      &kryt_active ? kryt_active() : -1, (int)ky_ke, (int)(now - ky_t0), (int)og2_st, (int)e3_done, rst_tsk ? (unsigned)rst_tsk->waitObjId : 0u, rst_tsk ? (int)rst_tsk->sleepReason : -1);   /* 17 konverzi = 17 argumentu */
     if (m > (int)sizeof(rst_b) - 1) m = (int)sizeof(rst_b) - 1;
-    m += rst_bt(rst_b + m, (int)sizeof(rst_b) - 2 - m);
+    m += rst_bt(rst_tsk, rst_b + m, (int)sizeof(rst_b) - 2 - m);
     if (m > (int)sizeof(rst_b) - 2) m = (int)sizeof(rst_b) - 2;
     rst_b[m++] = '\n'; FIO_WriteFile(f, rst_b, (size_t)m);
     m = snprintf(rst_b, sizeof(rst_b), "RLS1 ulohy na semaforu / mutexu (jmeno:stav/ceka):");
@@ -2525,6 +2525,30 @@ static void rst_step(uint32_t now)   /* ctl_task, 20x/s */
         if (m > (int)sizeof(rst_b) - 48) { FIO_WriteFile(f, rst_b, (size_t)m); m = 0; }
         m += snprintf(rst_b + m, sizeof(rst_b) - m, " %s:%d/%d", a.name ? a.name : "?", (int)a.state, (int)a.wait_id);
     }
+    rst_b[m++] = '\n'; FIO_WriteFile(f, rst_b, (size_t)m); FIO_CloseFile(f);
+}
+/* GU1 (27.12.2026): v sezeni prehravace nesly klavesy ani vypinac (RC4T, 5.8K) a video hralo dal => stoji GUI uloha Canonu? Z ctl_task: radek 1x za 10 s
+ * sezeni (stav GUI ulohy, pocet GUI udalosti) a hned pri cekani na jeden zamek >= 700 ms (zasobnik). Jen cteni RAM + fio_append; po vypinaci se nevola. */
+extern void * volatile lvplay_gui_tsk __attribute__((weak));
+extern volatile uint32_t kib_evn;
+static void gu1_step(uint32_t now)
+{
+    static uint32_t obj = 0, t0 = 0, tl = 0, n = 0, ns = 0; static int st_done = 0;
+    if (!lvfix_dbgkit || !&lvplay_gui_tsk || !lvplay_gui_tsk || !(*lvdbg_lvd->ps).on) { t0 = 0; st_done = 0; tl = now; return; }
+    const struct task *g = (const struct task *)lvplay_gui_tsk;
+    const uint32_t why = g->sleepReason, o = g->waitObjId;
+    if (why != 1u && why != 5u) { t0 = 0; st_done = 0; } else if (!t0 || o != obj) { obj = o; t0 = now | 1u; st_done = 0; }
+    const int d = t0 ? (int)(now - t0) : 0, stuck = d >= 700 && !st_done && ns < 6u;
+    if (!stuck && (n >= 40u || (int32_t)(now - tl) < 10000)) return;
+    tl = now;
+    if (stuck) { st_done = 1; ns++; } else n++;
+    FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    int m = snprintf(rst_b, sizeof(rst_b), "t=%d GU1 %s: GUI uloha %s | stav %d duvod %d obj %x (1 semafor 4 zprava 5 mutex) ceka %d ms | GUI udalosti %d | konec %d vypinac %x | rl_task faze %d stari %d ms |",
+                     (int)now, LVFIX_BUILD, stuck ? "STOJI" : "ok", (int)g->currentState, (int)why, (unsigned)o, d, (int)kib_evn, (int)(*lvdbg_lvd->ps).quit, (unsigned)fx_pwr_ev,
+                     &lvfix_rl_ph[0] ? (int)lvfix_rl_ph[0] : -1, &lvfix_rl_ph[0] ? (int)(now - lvfix_rl_ph[1]) : -1);   /* 12 konverzi = 12 argumentu */
+    if (m > (int)sizeof(rst_b) - 2) m = (int)sizeof(rst_b) - 2;
+    if (stuck) m += rst_bt(g, rst_b + m, (int)sizeof(rst_b) - 2 - m);
+    if (m > (int)sizeof(rst_b) - 2) m = (int)sizeof(rst_b) - 2;
     rst_b[m++] = '\n'; FIO_WriteFile(f, rst_b, (size_t)m); FIO_CloseFile(f);
 }
 static void dbgk_ev(int ev, uint32_t now)
@@ -2552,7 +2576,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_APO:     apo_tick(now); break;
     case LVFIX_EV_HEAPW:   heapwatch_step(now); break;
     case LVFIX_EV_HM:      hm_draw(now); break;
-    case LVFIX_EV_LVG2:    rst_step(now); lvg2_tick(now); break;          /* ctl_task (po fx_pwr_ev guardu) */
+    case LVFIX_EV_LVG2:    rst_step(now); gu1_step(now); lvg2_tick(now); break;          /* ctl_task (po fx_pwr_ev guardu) */
     case LVFIX_EV_X5R:     x5r_tick(now); break;
     case LVFIX_EV_CZ0:     cz0_tick(now); break;
     case LVFIX_EV_OG0:     og0_tick(now); break;

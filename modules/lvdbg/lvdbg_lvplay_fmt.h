@@ -1,6 +1,6 @@
 /* GENEROVANO d5_lvplay_gen.py (FW1 24.11.2026) z lvplay.c — formaty radku souhrnu PnnSUM (SP) a PLWAIT (PW) DOSLOVA.
  * Index = id ve volani SP(id, …) / PW(id, …) v lvplay.c (poradi vyskytu). Zmena radku = zmenit format tady a argumenty v lvplay.c. */
-#define PLD_N 133
+#define PLD_N 134
 static const char *const pld_fmt[PLD_N] = {
     /*   0 ser_mlv_scan */ "C: A:/DCIM nelze cist\n",
     /*   1 ser_wb_restore */ "WB fotaku obnoveno: mode %d kelvin %d (chteno %d / %d)\n",
@@ -135,6 +135,7 @@ static const char *const pld_fmt[PLD_N] = {
     /* 130 ph1_end */ "PH1 po sezeni: AEWB stav %d => %s\n",
     /* 131 pl_load */ "PH1 klip s jinym Kelvinem %d (sezeni %d) - WB se pri zastavenem AEWB neprepocita => %s\n",
     /* 132 pl_session */ "DEK1 doba dekodu: < 30 ms %d, 30-50 %d, 50-80 %d, >= 80 %d | max %d us | PH1 aktivni %d\n",
+    /* 133 pl_session */ "GU1 GUI uloha zname %d | nejdelsi cekani na zamek %d ms, konec sezeni kvuli zaseku %d (od zapnuti) | ctecky pustily kartu %d x, celkem %d ms\n",
 };
 #define PWD_N 13
 static const struct { int sz; const char *fmt; } pwd_fmt[PWD_N] = {   /* sz = buffer t[] v lvplay (stejne oriznuti) */
