@@ -57,7 +57,6 @@ static void face1_apply(uint32_t d)   /* d = mode-5 slot of our set AFTER x5_ssd
     if (!t) { face1_miss++; face1_restore(); return; }
     if (!face1_live) for (uint32_t k = 0; k < 6u; k++) if (MEM(FACE1_ROW + 4u * k) != face1_rom[k]) { face1_bad++; face1_rbk(); return; }   /* unexpected content => do not touch */
     for (uint32_t k = 0; k < 6u; k++) MEM(FACE1_ROW + 4u * k) = t[2u + k];
-    if (lvfix_face3_prov && H == 688u && W == 1792u) MEM(FACE1_ROW) = 136u;   /* test only: the stale value measured in RC4U => 352x286 every time */
     face1_live = 1; face1_cur = (W << 16) | H; face1_set++; face1_rbk();
 }
 /* FACE3: the EEKO reads row 5 through its own D-cache and Canon never invalidates it (the table is constant for Canon). After a switch
