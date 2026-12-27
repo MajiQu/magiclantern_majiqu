@@ -4019,6 +4019,9 @@ static void act_run(uint32_t now)
             uint32_t g[12] = { 0 }; if (&lvfix_og5_last) lvfix_og5_last(g);   /* T_c max a deadline klipu (dlouhy klip: T_c > 26,2 ms posune deadline drive) */
             if (q[0]) { t0_log("   OG5SV kontrola klipu: RD stred ukonceno %d, zruseno V OBRAZE (sev) %d, max neprectenych %d (z 780), min radku ocasu %d (pod 32: %d), nejpomalejsi RD %d us / 1000 r. | T_c max %d us, deadline %d us\n",
                                (int)q[0], (int)q[3], (int)q[5], q[8] == 0xFFFFFFFFu ? -1 : (int)q[8], (int)q[10], (int)q[11], (int)g[5], (int)g[6]);   /* 8 konverzi = 8 argumentu */
+                if (&lvfix_og5_x) { uint32_t x[22]; lvfix_og5_x(x);
+                    t0_log("   OG5E prodlouzeno snimku %d, max %d us | min rezerva TTL konec -> STOP %d us | pri STOP komprese bezela %d, cekala %d | timeout %d, HP chyba %d\n",
+                           (int)x[16], (int)x[17], (int)x[9], (int)x[1], (int)x[2], (int)x[18], (int)x[20]); }   /* 7 konverzi = 7 argumentu */
                 if (q[0] >= 50u && 100u * q[3] > q[0]) step_bad2 |= F2_SEV; } }   /* sev ve > 1 % snimku klipu = CHYBA */
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
         chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0; chk_blk = -1;   /* MX2; CERNA (FX822) */

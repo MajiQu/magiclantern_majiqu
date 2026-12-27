@@ -255,6 +255,7 @@ static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard:
 /* OG5SV (passive): seam of the preview from RAM during REC (2.46 centred shape). The RD reads IN-A T .. T + 779 = RAW R0 + 3k, then the
  * black tail; the RD pointer at its cancel (deadline before the compression) gives k => 780 - k bottom image rows stay from an older frame. */
 static volatile uint32_t og5_i0 = 0, og5_pp = 0;   /* this REC RD: address of image row 0 (RAW R0, & 0x1FFFFFFF) and the pitch; 0 = not a centred REC RD */
+static volatile uint32_t og5e_k = 0, og5e_us = 0, og5e_n = 0, og5e_max = 0;   /* OG5E (og5e_more): this frame: postponements, their sum us; clip: frames, longest us */
 static volatile uint32_t og5_sv[12];   /* clip counters (og2_rclip), described at og5_sv_note (lvfix_og.inc) */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
                                        * [4..7] readback of the 1st centred descriptor: +0x0C (xn/ya? as written), +0x10, +0x14, +0x24 (off2a) */
