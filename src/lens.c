@@ -326,6 +326,13 @@ char* get_shootmode_name_short(int shooting_mode)
                                                 "?"  ;
 }
 
+/* Gap between the ML bars and the screen edge in the default layout: none on the 5D3, 2 px elsewhere (as upstream) */
+#ifdef CONFIG_5D3_123
+#define ML_BAR_GAP 0
+#else
+#define ML_BAR_GAP 2
+#endif
+
 int FAST get_ml_topbar_pos()
 {
     const int bar_height = 32;
@@ -333,13 +340,13 @@ int FAST get_ml_topbar_pos()
 
     if (gui_menu_shown())
     {
-        return (hdmi_code >= 5) ? 40 : 2; // force it at the top of menu
+        return (hdmi_code >= 5) ? 40 : ML_BAR_GAP; // force it at the top of menu
     }
     #ifdef CONFIG_5D3_123
     else if (kib_hdmi_bars_edge())   /* any LV mode on HDMI 1080 */
     {
         /* top bar at the very top of the screen: above a 2.46 image there is a black band (image from HDMI line 162),
-         * with Fill 16:9 / UHD it covers less of the image than the default layout. LCD unchanged. */
+         * with Fill 16:9 / UHD it covers less of the image than the default layout. */
         return BMP_H_MINUS;   /* HDMI lines 0..63 */
     }
     #endif
@@ -362,7 +369,7 @@ int FAST get_ml_topbar_pos()
                 return MIN(os.y_max - os.off_169 + 4, bmp_ymax - 2*bar_height);
 
             default:
-                return os.y0 + 2; // just above the 16:9 frame
+                return os.y0 + ML_BAR_GAP; // just above the 16:9 frame
         }
     }
 }
@@ -398,7 +405,7 @@ int FAST get_ml_bottombar_pos()
                 return get_ml_topbar_pos() + bar_height;
 
             default:
-                return os.y_max - bar_height - 2; // just above the 16:9 frame
+                return os.y_max - bar_height - ML_BAR_GAP; // just above the 16:9 frame
         }
     }
 }
