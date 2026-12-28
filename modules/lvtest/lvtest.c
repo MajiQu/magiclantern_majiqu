@@ -1244,15 +1244,15 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
 #define GCR(NM) { "grey: " NM " REC", { { A_REC, 3 } } }
 /* GC18 (28.12.2026, RC5L): overeni barvy a jasu zivych nahledu 8 b za REC podle ISO (crop_rec pblk_c / pblk_l) proti LV pred REC (BARVA2): 1x1 Centre a 1x3 live x ISO 100-12800
  * + dalsi rezimy tychz dvou cest pri ISO 400 / 3200 / 12800. Kalibrace, ze ktere hodnoty jsou: git show rc5k:modules/lvtest/lvtest.c. */
-#define GCS(NM, I, S) { NM " 8 b ISO " #I, { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 7 }, { A_REC, 3 } } }
+#define GCS(NM, I, S) { NM " 8 b ISO " #I, { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 8 }, { A_REC, 3 } } }
 #define GCS9(NM) GCS(NM, 72, -16), GCS(NM, 80, -16), GCS(NM, 88, -16), GCS(NM, 96, -8), GCS(NM, 104, -8), GCS(NM, 112, 0), GCS(NM, 120, 8), GCS(NM, 123, 8), GCS(NM, 128, 16)
 #define GCS3(NM) GCS(NM, 88, -16), GCS(NM, 112, 0), GCS(NM, 128, 16)
 #define GC1(NM, F, P) { NM ": rezim", { { A_MODE, 1 }, { A_PREV, F }, { A_MODE, W11(P) } } }
 #define GC3(NM, R) { NM ": rezim", { { A_CMS, CMS(1, R) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } }
 static const tstep_t t2p_cc[] = {
     { "8 bit", { { A_BITS, 1 } } },
-    GC1("1x1 UHD 2.50 Centre", 0x100, 16), GCS9("1x1 UHD 2.50 Centre"), GC1("1x1 3.3K 16:9 Centre", 4, 0), GCS3("1x1 3.3K 16:9 Centre"),
-    GC1("1x1 3.5K 2.39 Centre", 0x100, 3), GCS3("1x1 3.5K 2.39 Centre"),
+    GC1("1x1 UHD 2.50: Centre", 0x100, 16), GCS9("1x1 UHD 2.50: Centre"), GC1("1x1 3.3K 16:9: Centre", 4, 0), GCS3("1x1 3.3K 16:9: Centre"),
+    GC1("1x1 3.5K 2.39: Centre", 0x100, 3), GCS3("1x1 3.5K 2.39: Centre"),
     GC3("1x3 5.7K 2.46 LL", 0), GCS9("1x3 5.7K 2.46 LL"), GC3("1x3 2.39 live", 1), GCS3("1x3 2.39 live"),
     { "CC: ISO, cas a Crop mood usera zpet", { { A_HUF, HUF_ISO(0) }, { A_HUF, HUF_SHUT(0) }, { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena

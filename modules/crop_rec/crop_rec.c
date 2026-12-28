@@ -2805,10 +2805,10 @@ static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
     { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
-/* The two live paths at 8 bit also depend on the analog ISO (the paths developed from the RAW and 3x3 do not) [M RC5H-RC5K, still grey gradient, the same shift in
+/* The two live paths at 8 bit also depend on the analog ISO (the paths developed from the RAW and 3x3 do not) [M RC5H-RC5L, still grey gradient, the same shift in
  * repeated runs]: without this Centre was red and +70 Y at ISO 400, +30 Y at 1600 / 3200, almost black at 12800; 1x3 live +75..110 Y at 100-400, red at 3200-8000, black at
- * 12800. Now Centre |dY| <= 17, |dU| |dV| <= 7; 1x3 live the same in bright areas, areas close to black stay 10..30 Y brighter and reddish. Added to the values above; the
- * recorded raw is not touched. Rows = ISO 100, 200 ... 12800. */
+ * 12800. Now [M RC5L, UHD / 3.3K / 3.5K Centre the same]: Centre middle and bright thirds |dY| <= 15, |dU| <= 5, |dV| <= 10, dark third |dY| <= 23; 1x3 live bright areas
+ * |dY| <= 19 (12800: -32), areas close to black stay up to 44 Y brighter and reddish. Added to the values above; the recorded raw is not touched. Rows = ISO 100, 200 ... 12800. */
 static const signed char pblk_c[8][4] = {   /* 1x1 Centre: lifts 7AE0, 7AEC, 7AF8, 7B04 */
     { -9, -9, -10, -9 }, { -9, -10, -9, -10 }, { -11, -12, -11, -11 }, { -1, 0, 0, 0 }, { -8, -6, -4, -5 }, { -8, -7, -6, -6 }, { -1, -3, 0, -2 }, { 19, 20, 15, 15 } };
 static const signed char pblk_l[8][3] = {   /* 1x3 live: black blue, red, green */
