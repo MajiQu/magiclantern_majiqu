@@ -2805,6 +2805,19 @@ static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
     { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
+/* The two live paths at 8 bit also depend on the analog ISO (the paths developed from the RAW and 3x3 do not) [M RC5H-RC5J, still grey gradient, same shift in
+ * repeated runs]: Centre was red and +70 Y at ISO 400, +30 at 1600 / 3200, almost black at 12800; 1x3 live red at 3200-8000, black at 12800. Added to the values above;
+ * the recorded raw is not touched. Rows = ISO 100, 200 ... 12800; 1x3 live at ISO 100-400 not measured. */
+static const signed char pblk_c[8][4] = {   /* 1x1 Centre: lifts 7AE0, 7AEC, 7AF8, 7B04 */
+    { -9, -9, -10, -9 }, { -9, -9, -9, -9 }, { -10, -11, -10, -10 }, { 0, 0, 0, 0 }, { -8, -4, -4, -5 }, { -8, -7, -6, -6 }, { -1, -3, 0, -2 }, { 17, 18, 13, 13 } };
+static const signed char pblk_l[8][3] = {   /* 1x3 live: black blue, red, green */
+    { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { -2, -1, -1 }, { -1, 2, 1 }, { 1, 5, 3 }, { -5, 1, -2 }, { -13, -13, -14 } };
+static int pblk_iso(void)   /* row by the analog ISO: Canon makes the steps between by digital gain (2500 -> 3200, 8000 -> 6400) */
+{
+    const int i = lens_info.raw_iso ? (int)lens_info.raw_iso : (int)lens_info.raw_iso_auto;   /* 0 = Auto ISO */
+    const int k = (i + 3) / 8 - 9;
+    return k < 0 ? 0 : k > 7 ? 7 : k;
+}
 volatile int crop_pblk_d[10] = { 0 };   /* TEMPORARY, lvtest calibration by ISO: [0] on, added to production: [1..4] 7AE0 / 7AEC / 7AF8 / 7B04, [5] [6] 42734 / 38, [7] C0F08034, [8] SHAD gain C0F08030 x2, [9] Hivshd gain 7AE4 / 7AF0 / 7AFC / 7B08 x2 */
 static uint32_t pblk_sv[3] = { 0 };   /* native C0F08034 / 08030 / 37AE4 while the calibration changes them (never 0) => written back at its end */
 static void pblk_cal(int k, uint32_t reg, uint32_t v, int on)   /* on: native value kept, v(native) written; off: native value back */
@@ -2830,11 +2843,15 @@ static void FAST crop_pblk(void)
     const uint32_t vr = (uint32_t)(0x7800 + (act ? PBLK_G * rsc / 100 : 0));   /* red never gets the Centre step (8 bit: 6 with and without it) */
     const uint32_t v2 = v + (act && crop_pblk_x5c && bitdepth == 1 ? 1u : 0u);   /* Centre at 8 bit: 7AEC and 7B04 one more step */
     const volatile int *t = crop_pblk_d; const int tst = act && t[0];
-    lz_out(0xC0F37AE0, vr + (tst ? t[1] : 0)); lz_out(0xC0F37AEC, v2 + (tst ? t[2] : 0)); lz_out(0xC0F37AF8, v + (tst ? t[3] : 0)); lz_out(0xC0F37B04, v2 + (tst ? t[4] : 0));   /* lazy writes: only when the shadow value differs */
-    const uint32_t *bk = pblk8[act && bitdepth == 1 ? pblk8_path() : 0];
+    const int path = act && bitdepth == 1 ? pblk8_path() : 0; static const signed char z[4] = { 0 };
+    const signed char *c = path == 2 ? pblk_c[pblk_iso()] : z, *l = path == 4 ? pblk_l[pblk_iso()] : z;
+    const uint32_t g = v + c[2];
+    lz_out(0xC0F37AE0, vr + c[0] + (tst ? t[1] : 0)); lz_out(0xC0F37AEC, v2 + c[1] + (tst ? t[2] : 0));   /* lazy writes: only when the shadow value differs */
+    lz_out(0xC0F37AF8, g + (tst ? t[3] : 0)); lz_out(0xC0F37B04, v2 + c[3] + (tst ? t[4] : 0));
+    const uint32_t bk[2] = { pblk8[path][0] + (uint32_t)(l[0] * 65536 + l[1]), pblk8[path][1] + (uint32_t)(l[2] * 65537) };
     pblk_cal(0, 0xC0F08034, (uint32_t)t[7], tst && t[7]); pblk_cal(1, 0xC0F08030, 0, tst && t[8]); pblk_cal(2, 0xC0F37AE4, 0, tst && t[9]);
     lz_out(0xC0F42734, bk[0] + (tst ? t[5] : 0)); lz_out(0xC0F42738, bk[1] + (tst ? t[6] : 0)); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
-    if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
+    if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = g; crop_pblk_rv = vr + c[0]; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
 {
