@@ -1245,26 +1245,16 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
 /* GC15 (28.12.2026): korekce nahledu 8 b za REC podle ISO. [M RC5F / RC5H]: Centre ISO 400 Y 43 -> 156, 1600-3200 +30, 12800 183 -> 17; Full a 1x3 +15..24 do ISO 3200;
  * RAW ma pri ISO 400-12800 stejny posun (+0,5..0,7 kodu) => vznika v ceste nahledu za odbockou 0x10. Kalibrace RC5H neplatna (crop_rec cernou prepisoval) => paka crop_pblk_d.
  * „calib C“ = zdvih 7AE0.. (jen Centre), „calib B“ = cerna 42734 / 38 (ostatni cesty), obe + posun C0F08034; registry podle ISO = radky GCREG. Pak prehled 5.8K, 3x3 a 9 / 10 b. */
-#define GCX(NM, T, I, S) { NM " ISO " #I " LV", { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 5 } } }, { "calib " T ": 8 b", { { A_REC, 25 } } }
-#define GCS(NM, B, I, S) { NM " " B " ISO " #I, { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 3 }, { A_REC, 3 } } }
-#define GCSB(NM, B) { NM ": bity", { { A_BITS, B } } }
-#define GCS9(NM) GCSB(NM, 2), GCS(NM, "9 b", 112, 0), GCSB(NM, 3), GCS(NM, "10 b", 112, 0), GCSB(NM, 1)
-#define GCS7(NM) GCS(NM, "8 b", 88, -16), GCS(NM, "8 b", 104, -8), GCS(NM, "8 b", 112, 0), GCS(NM, "8 b", 123, 8), GCS(NM, "8 b", 128, 16), GCS9(NM)
+/* GC16 (28.12.2026, RC5J) po RC5I [M]: 3x3, 5.8K, 5.7K Full a 9 / 10 b barva v poradku; vadne jen zive nahledy (Centre, 1x3 Full LL). Zmeri primo 12 kandidatu na kazde ISO
+ * (gc_tb, spocitane z RC5I); ISO 12800 = chybejici dvojnasobny zisk, ISO 100 / 200 poprve. */
+#define GCX(NM, T, I, S) { NM " ISO " #I " LV", { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 8 } } }, { "calib " T ": 8 b", { { A_REC, 25 } } }
 #define GCN "1x1 UHD 2.50: Centre"
-#define GFN "1x1 UHD 2.50: Full"
-#define GRN "1x3 5.7K 2.46: Full"
 #define GLN "1x3 5.7K 2.46: Full LL"
 static const tstep_t t2p_cc[] = {
     { "1x1 UHD 2.50: 8 b + Preview Centre + rezim", { { A_BITS, 1 }, { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) } } },
-    GCX(GCN, "C", 88, -16), GCX(GCN, "C", 96, -8), GCX(GCN, "C", 104, -8), GCX(GCN, "C", 112, 0), GCX(GCN, "C", 120, 8), GCX(GCN, "C", 123, 8), GCX(GCN, "C", 128, 16),
-    { "1x1 UHD 2.50: Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } },
-    GCX(GFN, "B", 88, -16), GCX(GFN, "B", 104, -8), GCX(GFN, "B", 112, 0), GCX(GFN, "B", 123, 8), GCX(GFN, "B", 128, 16),
-    { "1x3 5.7K 2.46: Full + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG } } },
-    GCX(GRN, "B", 104, -8), GCX(GRN, "B", 112, 0), GCX(GRN, "B", 123, 8), GCX(GRN, "B", 128, 16), GCS9("1x3 5.7K 2.46 Full"),
+    GCX(GCN, "C", 72, -16), GCX(GCN, "C", 80, -16), GCX(GCN, "C", 88, -16), GCX(GCN, "C", 96, -8), GCX(GCN, "C", 104, -8), GCX(GCN, "C", 112, 0), GCX(GCN, "C", 120, 8), GCX(GCN, "C", 123, 8), GCX(GCN, "C", 128, 16),
     { "1x3 5.7K 2.46: Full LL + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } },
-    GCX(GLN, "B", 96, -8), GCX(GLN, "B", 104, -8), GCX(GLN, "B", 112, 0), GCX(GLN, "B", 123, 8), GCX(GLN, "B", 128, 16), GCS9("1x3 5.7K 2.46 LL"),
-    { "1x1 5.8K 3:2: Full + rezim", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, GCS7("1x1 5.8K 3:2"),
-    { "3x3 1080p: rezim", { { A_CMS, CMS(2, 0) }, { A_MODE, W_CFG } } }, GCS7("3x3 1080p"),
+    GCX(GLN, "B", 96, -8), GCX(GLN, "B", 104, -8), GCX(GLN, "B", 112, 0), GCX(GLN, "B", 123, 8), GCX(GLN, "B", 128, 16),
     { "CC: ISO, cas a Crop mood usera zpet", { { A_HUF, HUF_ISO(0) }, { A_HUF, HUF_SHUT(0) }, { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
@@ -1364,7 +1354,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC15: 8 b podle ISO 400-12800, 1x1 Centre / Full, 1x3 Full / Full LL, prehled 5.8K / 3x3 / 9 / 10 b; LCD, nehybny sedy gradient, ~25 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC16: 8 b, 12 kandidatu na ISO 100-12800, 1x1 Centre a 1x3 Full LL; LCD, nehybny sedy gradient, ~13 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -1511,13 +1501,13 @@ static int hf_iso_have = 0, hf_iso_user = 0;   /* HUF: ISO usera pred HUF_ISO (v
 static int hf_sh_have = 0, hf_sh_user = 0;     /* HUF (FX901): cas usera pred HUF_SHUT (vrati se HUF_SHUT(0) / na konci / pri preruseni) */
 static void t0_log(const char *fmt, ...);   /* RD3: hf_restore loguje readback ISO */
 extern void EngDrvOutLV(uint32_t reg, uint32_t val);
-extern volatile int __attribute__((weak)) crop_pblk_d[8];   /* crop_rec: calibration added to the production values during REC */
+extern volatile int __attribute__((weak)) crop_pblk_d[10];   /* crop_rec: calibration added to the production values during REC */
 static void gc_black(const signed char *d)   /* d = lifts 7AE0 / 7AEC / 7AF8 / 7B04, 42734 blue / red, 42738 both greens, C0F08034; 0 = production */
 {
     if (!&crop_pblk_d[0] || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;
     if (!d) { crop_pblk_d[0] = 0; return; }
     for (int k = 0; k < 4; k++) crop_pblk_d[1 + k] = d[k];
-    crop_pblk_d[5] = d[4] * 65536 + d[5]; crop_pblk_d[6] = d[6] * 65537; crop_pblk_d[7] = d[7]; crop_pblk_d[0] = 1;
+    crop_pblk_d[5] = d[4] * 65536 + d[5]; crop_pblk_d[6] = d[6] * 65537; crop_pblk_d[7] = d[7]; crop_pblk_d[8] = d[8]; crop_pblk_d[9] = d[9]; crop_pblk_d[0] = 1;
 }
 static void hf_restore(void) { gc_black(0); if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
                                if (hf_iso_have) { lens_set_rawiso(hf_iso_user); hf_iso_have = 0; t0_log("   ISO usera zpet: raw %d, readback %d%s\n", hf_iso_user, (int)lens_info.raw_iso, (int)lens_info.raw_iso == hf_iso_user ? "" : " ⇒ NEVRACENO (readback muze byt o tik pozde)"); }
@@ -2577,11 +2567,28 @@ static void gc_note(const int *q)   /* q = BARVA2: Y before, Y during, dU, dV pe
 }
 /* Calibration: from 1.5 s of REC every 1.6 s one row, the first 0.9 s not measured (5.8K at 5-7 fps needs it); first and last row = production */
 #define GC_NR 14
-static const signed char gc_tb[2][GC_NR][8] = {
-    { { 0 }, { 0, 0, 0, 0, 1, 1, 1, 0 }, { 0, 0, 0, 0, 2, 2, 2, 0 }, { 0, 0, 0, 0, 3, 3, 3, 0 }, { 0, 0, 0, 0, 4, 4, 4, 0 }, { 0, 0, 0, 0, 6, 6, 6, 0 }, { 0, 0, 0, 0, -1, -1, -1, 0 },
-      { 0, 0, 0, 0, -2, -2, -2, 0 }, { 0, 0, 0, 0, -4, -4, -4, 0 }, { 0, 0, 0, 0, 2, 0, 0, 0 }, { 0, 0, 0, 0, 0, 2, 0, 0 }, { 0, 0, 0, 0, 0, 0, 2, 0 }, { 0, 0, 0, 0, 0, 0, 0, 1 }, { 0 } },
-    { { 0 }, { -16, -16, -16, -16, 0, 0, 0, 0 }, { -8, -8, -8, -8, 0, 0, 0, 0 }, { -4, -4, -4, -4, 0, 0, 0, 0 }, { 4, 4, 4, 4, 0, 0, 0, 0 }, { 8, 8, 8, 8, 0, 0, 0, 0 }, { 3, 0, 0, 0, 0, 0, 0, 0 },
-      { 0, 3, 0, 0, 0, 0, 0, 0 }, { 0, 0, 3, 0, 0, 0, 0, 0 }, { 0, 0, 0, 3, 0, 0, 0, 0 }, { 0, 0, 0, 0, 2, 2, 2, 0 }, { 0, 0, 0, 0, 0, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0, 0, -1 }, { 0 } } };
+static const struct { signed char kind; unsigned char iso; signed char d[GC_NR][10]; } gc_tb[] = {   /* kind 0 = black (1x3 live), 1 = lift (1x1 Centre); d: 7AE0 / 7AEC / 7AF8 / 7B04, 42734 blue / red, 42738, C0F08034, SHAD gain x2, Hivshd gain x2 */
+    { 1, 88, { { 0 }, { -14, -7, -9, -7 }, { -11, -8, -9, -7 }, { -14, -8, -10, -9 }, { -11, -9, -10, -9 }, { -13, -9, -9, -8 }, { -13, -10, -10, -11 }, { -15, -8, -8, -8 }, { -8, -9, -9, -7 }, { -12, -7, -10, -8 }, { -10, -10, -9, -8 }, { -8, -10, -10, -9 }, { -10, -11, -10, -11 }, { 0 } } },
+    { 1, 96, { { 0 }, { 2, -3, 3, -2 }, { 1, -1, 2, -1 }, { -1, -1, 0, -1 }, { 1, 1, 1, 0 }, { -1, -3, 2, -2 }, { 3, -1, 3, 0 }, { 4, -2, 4, -1 }, { -2, 1, -1, 0 }, { 0, -5, 2, -3 }, { 0, 2, 0, 1 }, { 3, 1, 2, 1 }, { -2, 3, -2, 1 }, { 0 } } },
+    { 1, 104, { { 0 }, { -7, -5, -3, -5 }, { -9, -2, -2, -3 }, { -5, -6, -2, -5 }, { -8, -4, -2, -4 }, { -6, -3, -3, -4 }, { -6, -7, -3, -6 }, { -6, -5, -1, -4 }, { -7, -3, -1, -3 }, { -4, -4, -2, -4 }, { -3, -7, -1, -5 }, { -7, -1, -3, -3 }, { -5, -2, -2, -3 }, { 0 } } },
+    { 1, 112, { { 0 }, { -8, -7, -5, -7 }, { -6, -8, -4, -7 }, { -9, -5, -5, -6 }, { -7, -9, -5, -8 }, { -7, -6, -4, -6 }, { -4, -9, -3, -7 }, { -9, -8, -6, -8 }, { -10, -4, -4, -5 }, { -5, -7, -3, -6 }, { -8, -5, -3, -5 }, { -8, -3, -5, -5 }, { -9, -2, -4, -4 }, { 0 } } },
+    { 1, 120, { { 0 }, { -2, -1, 0, -1 }, { 0, -2, 1, -1 }, { -3, 1, 0, 0 }, { 1, -4, 1, -2 }, { -1, 0, 1, 0 }, { -1, -3, 0, -2 }, { -5, 2, -1, 0 }, { -4, 0, -1, -1 }, { 2, -3, 2, -1 }, { 3, -5, 3, -2 }, { -3, -2, -1, -2 }, { 1, -1, 2, 0 }, { 0 } } },
+    { 1, 123, { { 0 }, { 0, -2, 1, -1 }, { -1, 0, 1, 0 }, { -2, -1, 0, -1 }, { 1, -1, 2, 0 }, { 1, -4, 2, -2 }, { -3, 1, -1, 0 }, { -1, -3, 0, -2 }, { -2, 2, 0, 1 }, { 3, -2, 2, -1 }, { 3, -5, 3, -2 }, { -4, 4, -2, 1 }, { 1, 2, 1, 1 }, { 0 } } },
+    { 0, 96, { { 0 }, { 0, 0, 0, 0, -4, -1, -1 }, { 0, 0, 0, 0, -4, -2, -2 }, { 0, 0, 0, 0, -3, 0, 0 }, { 0, 0, 0, 0, -4, -3, -4 }, { 0, 0, 0, 0, -5, -2, -3 }, { 0, 0, 0, 0, -3, -1, -2 }, { 0, 0, 0, 0, -3, -2, -3 }, { 0, 0, 0, 0, -5, -1, -2 }, { 0, 0, 0, 0, -6, -3, -4 }, { 0, 0, 0, 0, -5, -4, -4 }, { 0, 0, 0, 0, -2, 0, 1 }, { 0, 0, 0, 0, -2, -1, -1 }, { 0 } } },
+    { 0, 104, { { 0 }, { 0, 0, 0, 0, 1, 2, 3 }, { 0, 0, 0, 0, 0, 1, 1 }, { 0, 0, 0, 0, 1, 1, 2 }, { 0, 0, 0, 0, 2, 3, 5 }, { 0, 0, 0, 0, 1, 3, 4 }, { 0, 0, 0, 0, 0, 2, 2 }, { 0, 0, 0, 0, 2, 2, 4 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, -1, 0, -1 }, { 0, 0, 0, 0, 1, 3, 2 }, { 0, 0, 0, 0, 1, 2, 1 }, { 0, 0, 0, 0, -1, 1, 0 }, { 0 } } },
+    { 0, 112, { { 0 }, { 0, 0, 0, 0, 1, 6, 4 }, { 0, 0, 0, 0, 2, 7, 5 }, { 0, 0, 0, 0, 1, 5, 3 }, { 0, 0, 0, 0, 0, 5, 2 }, { 0, 0, 0, 0, 0, 6, 3 }, { 0, 0, 0, 0, 0, 4, 1 }, { 0, 0, 0, 0, 1, 4, 2 }, { 0, 0, 0, 0, 2, 6, 3 }, { 0, 0, 0, 0, 2, 5, 4 }, { 0, 0, 0, 0, 0, 4, 3 }, { 0, 0, 0, 0, 1, 4, 4 }, { 0, 0, 0, 0, 0, 3, 0 }, { 0 } } },
+    { 0, 123, { { 0 }, { 0, 0, 0, 0, -5, 1, -2 }, { 0, 0, 0, 0, -6, 0, -3 }, { 0, 0, 0, 0, -6, -1, -4 }, { 0, 0, 0, 0, -4, 2, -1 }, { 0, 0, 0, 0, -7, -2, -4 }, { 0, 0, 0, 0, -5, -1, -3 }, { 0, 0, 0, 0, -3, 3, 0 }, { 0, 0, 0, 0, -6, -2, -3 }, { 0, 0, 0, 0, -4, 0, -2 }, { 0, 0, 0, 0, -5, -2, -4 }, { 0, 0, 0, 0, -6, -3, -4 }, { 0, 0, 0, 0, -3, 1, 0 }, { 0 } } },
+    { 1, 128, { { 0 }, { 12, 12, 12, 12 }, { 16, 16, 16, 16 }, { 20, 20, 20, 20 }, { 24, 24, 24, 24 }, { 28, 28, 28, 28 }, { 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }, { 8, 8, 8, 8, 0, 0, 0, 0, 1, 0 }, { 16, 16, 16, 16, 0, 0, 0, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, { 8, 8, 8, 8, 0, 0, 0, 0, 0, 1 }, { 16, 16, 16, 16, 0, 0, 0, 0, 0, 1 }, { 6, 0, 0, 0, 0, 0, 0, 0, 1 }, { 0 } } },
+    { 0, 128, { { 0 }, { 0, 0, 0, 0, -4, -4, -4, 0, 0, 0 }, { 0, 0, 0, 0, -8, -8, -8, 0, 0, 0 }, { 0, 0, 0, 0, -14, -14, -14, 0, 0, 0 }, { 0, 0, 0, 0, -4, -4, -4, 0, 1, 0 }, { 0, 0, 0, 0, -8, -8, -8, 0, 1, 0 }, { 0, 0, 0, 0, -14, -14, -14, 0, 1, 0 }, { 0, 0, 0, 0, -4, -4, -4, 0, 0, 1 }, { 0, 0, 0, 0, -8, -8, -8, 0, 0, 1 }, { 0, 0, 0, 0, -14, -14, -14, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }, { 0, 0, 0, 0, -2, -2, -2, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, { 0 } } },
+    { 1, 72, { { 0 }, { -24, -24, -24, -24 }, { -20, -20, -20, -20 }, { -16, -16, -16, -16 }, { -12, -12, -12, -12 }, { -8, -8, -8, -8 }, { -4, -4, -4, -4 }, { 4, 4, 4, 4 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 }, { 3, 0, 0, 0 }, { 0, 3, 0, 3 }, { 0, 0, 3, 0 }, { 0 } } },
+    { 1, 80, { { 0 }, { -24, -24, -24, -24 }, { -20, -20, -20, -20 }, { -16, -16, -16, -16 }, { -12, -12, -12, -12 }, { -8, -8, -8, -8 }, { -4, -4, -4, -4 }, { 4, 4, 4, 4 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 }, { 3, 0, 0, 0 }, { 0, 3, 0, 3 }, { 0, 0, 3, 0 }, { 0 } } },
+};
+static const signed char (*gc_rows(void))[10]   /* rows for this preview and ISO; 0 = none (production only) */
+{
+    const int k = SC[sc].st[step_i].name[6] == 'C';
+    for (unsigned i = 0; i < COUNT(gc_tb); i++) if (gc_tb[i].kind == k && gc_tb[i].iso == lens_info.raw_iso) return gc_tb[i].d;
+    return 0;
+}
 static int gc_v = -1, gc_m = 0;
 static int gc_cal(void) { return sc == 2 && t2_run == T2P_CC && SC[sc].st[step_i].name[0] == 'c'; }
 static void gc_regs(const char *w)   /* registers of the preview path that Canon may set by ISO (shadow reads) */
@@ -2594,13 +2601,14 @@ static void gc_regs(const char *w)   /* registers of the preview path that Canon
 static void gc_tick(uint32_t t)   /* t = ms since REC start */
 {
     if (t < 1500u) { gc_v = -1; return; }
-    const int v = (int)((t - 1500u) / 1600u); const signed char (*tb)[8] = gc_tb[SC[sc].st[step_i].name[6] == 'C'];
+    const int v = (int)((t - 1500u) / 1600u); const signed char (*tb)[10] = gc_rows();
+    if (!tb) return;
     if (v != gc_v) {
         if (gc_v >= 0 && gc_v < GC_NR && bb_ok && bb_zn[0] && bb_zn[1] && bb_zn[2]) {
             int q[9]; for (int k = 0; k < 3; k++) { q[3 * k] = bv_rdiv(bb_zy[k] * 5, bb_zn[k]); q[3 * k + 1] = bv_rdiv(bb_zu[k] * 10, bb_zn[k]); q[3 * k + 2] = bv_rdiv(bb_zv[k] * 10, bb_zn[k]); }
             const signed char *d = tb[gc_v];
-            t0_log("   KAL R%d d %d %d %d %d / %d %d %d / %d | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_v, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);   /* 18 konverzi = 18 argumentu */
-            t0_log("   KAL R%d rb %x %x %x %x / %x %x / %x\n", gc_v, GR(0x37AE0u), GR(0x37AECu), GR(0x37AF8u), GR(0x37B04u), GR(0x42734u), GR(0x42738u), GR(0x08034u));   /* readback = proof the row was applied; 8 */
+            t0_log("   KAL R%d d %d %d %d %d / %d %d %d / %d %d %d | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_v, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);   /* 20 konverzi = 20 argumentu */
+            t0_log("   KAL R%d rb %x %x %x %x / %x %x / %x %x %x\n", gc_v, GR(0x37AE0u), GR(0x37AECu), GR(0x37AF8u), GR(0x37B04u), GR(0x42734u), GR(0x42738u), GR(0x08034u), GR(0x08030u), GR(0x37AE4u));   /* readback = proof the row was applied; 8 */
             if (!gc_v) gc_regs("REC"); }
         gc_v = v; gc_m = 0; gc_black(v < GC_NR ? tb[v] : 0); }
     if (!gc_m && (t - 1500u) % 1600u >= 900u) { gc_m = 1; for (int k = 0; k < 3; k++) bb_zu[k] = bb_zv[k] = bb_zy[k] = bb_zn[k] = 0; }
