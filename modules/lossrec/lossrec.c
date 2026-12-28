@@ -54,6 +54,9 @@ extern void lvfix_a3_stat(uint32_t *o) __attribute__((weak));       /* lvfix: A3
 extern uint32_t lvfix_a3_ring(uint16_t *o) __attribute__((weak));   /* lvfix: A3 ring 64 x 8 u16; returns the number of x1 STOPs written */
 extern void lvfix_og14_stat(uint32_t *o) __attribute__((weak));     /* lvfix: PACK32 in our START hook, 10 words */
 extern void lvfix_og12_stat(uint32_t *o) __attribute__((weak));     /* lvfix: START list times x loss, 78 words */
+extern volatile uint32_t lvfix_bl1[10] __attribute__((weak));       /* lvfix: raw LV on screen without a cover ([0] ticks [1] episodes [2] longest [3] cause [4] causes) */
+extern volatile uint32_t lvfix_mc1[4] __attribute__((weak));        /* lvfix: menu closed under the cover */
+extern volatile uint32_t lvfix_zr2[4] __attribute__((weak));        /* lvfix: zoom return under the cover */
 extern volatile uint32_t lvfix_og2dbc[12] __attribute__((weak));    /* lvfix: D2 double buffer counters */
 extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));        /* mlv_lite QREC1: REC blocked outside plain LV ([0] count [1] state [2] ms) */
 extern volatile uint32_t mlvl_qlv[3] __attribute__((weak));         /* mlv_lite QLV1: START/STOP passed with Canon's LV off ([0] count [1] state [2] ms) */
@@ -363,6 +366,10 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     if (&lvfix_og14_stat) { lvfix_og14_stat(lr_q14); lr_words("LVFIX og14", lr_q14, 10); }
     if (&lvfix_og12_stat) { lvfix_og12_stat(lr_q12); lr_words("LVFIX og12_l", lr_q12 + 8, 4); lr_words("LVFIX og12_hs", lr_q12 + 45, 16); lr_words("LVFIX og12_hsl", lr_q12 + 61, 16); }
     if (&lvfix_og2dbc[0]) { uint32_t d[12]; for (int i = 0; i < 12; i++) d[i] = lvfix_og2dbc[i]; lr_words("LVFIX og2dbc", d, 12); }
+    if (&lvfix_bl1[0]) { uint32_t d[10]; for (int i = 0; i < 10; i++) d[i] = lvfix_bl1[i]; lr_words("LVFIX bl1", d, 10); }
+    if (&lvfix_mc1[0]) { uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = lvfix_mc1[i]; lr_words("LVFIX mc1", d, 4); }
+    if (&lvfix_zr2[0]) { uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = lvfix_zr2[i]; lr_words("LVFIX zr2", d, 4); }
+    { uint32_t d[4]; d[0] = (uint32_t)shamem_read(0xC0F06804u); d[1] = (uint32_t)shamem_read(0xC0F0713Cu); d[2] = (uint32_t)shamem_read(0xC0F07150u); d[3] = (uint32_t)shamem_read(0xC0F06014u); lr_words("REG 6804 713C 7150 6014", d, 4); }
     if (tsw_fz) {   /* TSW dump: entries of the last TSW_WIN us before the freeze, oldest first; tokens dt.id.row (row = (ch4 address & 0x0FFFFFFF) / 3640) */
         const uint32_t ni = tsw_fi < TSW_N ? tsw_fi : TSW_N, t1 = tsw[2u * ((tsw_fi - 1u) & (TSW_N - 1u))] & 0xFFFFFu;
         uint32_t k0 = tsw_fi - ni;

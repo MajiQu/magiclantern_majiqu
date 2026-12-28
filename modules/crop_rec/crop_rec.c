@@ -2357,6 +2357,17 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
+/* 1x3 2.46 at 23.976 with the preview from RAM: HEAD3 (= ReadOutDone -> STOP list) 8 rows earlier (0x94A -> 0x942, 8 x 16.04 = 128 us).
+ * ch4 for the next frame must run before the sensor stream starts, ~2.95 ms after the STOP; Canon's START list came up to ~50-100 us too
+ * late whenever the LCD VD interrupt (its phase to the sensor is random per LV start) and the 10 ms tick fell into that window => the frame
+ * lost its first rows (10 rows = jump, odd = pink). Measured reserve at the other end: the capture completes >= 194 us before the
+ * next STOP in LV (2138 frames) and >= 111 us during REC, where the STOP hook waits for the last rows (c4_stop_abort).
+ * Not for the live 1x3 preview (HEAD3 comes from lvfix, keyed by 0x94A). 0 = original. */
+extern volatile int crop_ram13_lv;
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;
+static volatile int __attribute__((used, section(".data"))) crop_h3_ram13 = -8;
+static inline int h3_ram13(void) { return (crop_ram13_lv && !(&lvfix_ext && lvfix_ext)) ? crop_h3_ram13 : 0; }
+
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
     
@@ -2370,7 +2381,7 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
         case 0xC0F0713c:
             return (set_25fps && ratios) ? 0x8d6 + reg_713c:
         (set_25fps && !ratios) ? 0x8f8 + reg_713c:
-        (!set_25fps && !ratios) ? 0x94a + reg_713c:
+        (!set_25fps && !ratios) ? 0x94a + h3_ram13() + reg_713c:
         0x93a + reg_713c;
             
         case 0xC0F06014:

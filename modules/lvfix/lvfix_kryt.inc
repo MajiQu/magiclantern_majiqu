@@ -91,6 +91,14 @@ static int kl_unpress(unsigned int k)
  * lvfix_mc1: [0] requests [1] closes under the cover [2] closes without need (image composed) [3] dropped (menu already closed / REC / LV). */
 static volatile uint32_t mc_pend = 0, ky_mc = 0;
 volatile uint32_t lvfix_mc1[4] = { 0 };
+/* ZR2: the ZR1 cover started at the first tick after Canon was back at x1 => ~200 ms of Canon's squeezed 1x3 image [measured 28.12.: x1 at
+ * 46490 / 53260 ms, cover at 46690 / 53464 ms]. Now the magnifier key in 10x (swallowed, flag only) and the release of the half-shutter zoom
+ * only request the return; the tick covers first and then switches to x1. Only when the x1 preview comes from RAM (zr_og).
+ * lvfix_zr2: [0] requests [1] returns under our cover [2] returns without it (another cover) [3] dropped. */
+static volatile uint32_t zr_pend = 0, ky_zr2 = 0;   /* ky_zr2 1 = the cover started in the zoom, Canon is not at x1 yet */
+volatile uint32_t lvfix_zr2[4] = { 0 };
+static inline int zr_og(void) { return og2_kryt() == 1; }
+static inline void zr_req(void) { zr_pend = (uint32_t)get_ms_clock() | 1u; lvfix_zr2[0]++; }
 /* BL1 (12.12., passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = seen as a
  * blink of raw LV. Counted per tick (10x/s) in movie mode outside REC; episode = consecutive ticks; cause = last transition edge before it
  * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 6 another cover ended, 7 preview from RAM restarts, 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
@@ -365,6 +373,17 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
             gui_stop_menu();
         } else { gui_stop_menu(); lvfix_mc1[2]++; }
     }
+    if (zr_pend) {   /* ZR2: back to x1 from a Canon zoom with the preview from RAM - cover first, then the switch */
+        const uint32_t tq = zr_pend; zr_pend = 0;
+        if (!lv || LV_PAUSED || !is_movie_mode() || RECORDING || gui_menu_shown() || lv_dispsize == 1 || (int32_t)(now - tq) > 1000) lvfix_zr2[3]++;
+        else {
+            const int own = !ky_st && !ky_foreign();
+            if (own) { ky_begin(KE_ZRAM, now); ky_zr2 = 1; }
+            lvfix_zr2[own ? 1 : 2]++;
+            int z = 1; prop_request_change(PROP_LV_DISPSIZE, &z, 4);   /* without waiting: the ticks must go on and keep the palette of the cover */
+            return;
+        }
+    }
     if (zc_pend) {   /* ZC1: zoom request from the key hook / hz_step - cover first, then crop_rec */
         if (!lv || !is_movie_mode() || RECORDING || gui_menu_shown() || FATAL_UP) zc_pend = 0;   /* drop (no hand-over) */
         else if (ky_st || ky_foreign()) zc_go(now, 2u);   /* already covered (another episode / another owner) */
@@ -397,7 +416,8 @@ static void kryt_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard (10
     if (gui_menu_shown()) { if (ky_mc && (int32_t)(now - ky_t0) < 1500) { ky_keep(); return; }   /* MC1: the menu is closing under the black */
                             ky_end("MENU", now, 0); return; }   /* the ML menu must be visible */
     ky_mc = 0;   /* MC1: menu closed => normal palette rules again */
-    if (ky_ke == KE_ZRAM && lv_dispsize != 1) { ky_end("ZOOM", now, 0); return; }   /* ZR1: zoomed in again under the cover => show the zoom; new episode on the way back */
+    if (ky_ke != KE_ZRAM || lv_dispsize == 1 || (int32_t)(now - ky_t0) > 1000) ky_zr2 = 0;   /* ZR2: at most 1 s for the switch to x1 */
+    if (ky_ke == KE_ZRAM && lv_dispsize != 1 && !ky_zr2) { ky_end("ZOOM", now, 0); return; }   /* ZR1: zoomed in again under the cover => show the zoom; new episode on the way back */
     if (bs_hd() != ky_hd) { ky_end("VIDEO", now, 0); return; }   /* HDMI connected / disconnected */
     if (e_lv || e_pz || lb_ph) ky_tp = now | 1u;      /* new reconfiguration trigger => cap counted from it */
     ky_keep();

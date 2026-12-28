@@ -10221,6 +10221,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* 10x + magnifier key => straight to the whole frame */
         zc_req(3u); return 0;   /* flags only (no blocking in the key hook); under the black cover crop_rec does 10x -> 5x in its polling (ZC1) */
     }
+    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !LV_PAUSED && lv_dispsize == 10 && !gui_menu_shown() && is_movie_mode() && !RECORDING && !x5_act() && !ky_st && zr_og()) { zr_req(); return 0; }   /* ZR2: 10x -> x1 under the cover (kryt_tick) */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; prod_note(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* 5x/10x */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* 1x1; test REC only with Fast + 3.5K Centre, CF only */
         const char *no = r0_rec_no();
@@ -10888,7 +10889,7 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
         if (!lv || RECORDING) { hz_mode = 0; hz_ndrop++; return; }
         const int in = lv_dispsize == (int)hz_zt && (hz_mode == 1u || (&crop_zm && crop_zm && &crop_zm_done && (int32_t)((uint32_t)crop_zm_done - hz_t) >= 0));
         if (!in) { if (now - hz_t > 3000u) { hz_mode = 0; hz_ndrop++; } return; }   /* target not reached / crop_rec still busy */
-        if (hz_mode == 1u) set_lv_zoom(1);
+        if (hz_mode == 1u) { if (zr_og()) zr_req(); else set_lv_zoom(1); }   /* ZR2 */
         else if (&crop_zm_xreq) zc_req(hz_zt == 10u ? 3u : 4u);   /* ZC1: 10x -> full frame; HZ5: native 5x -> full frame */
         hz_mode = 0; hz_nback++;
         return;
