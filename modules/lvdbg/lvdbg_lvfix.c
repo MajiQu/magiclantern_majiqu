@@ -2414,6 +2414,40 @@ static void rls_step(int rec, uint32_t now)
         if (!rec && !t_recend) t_recend = now;
     }
 }
+/* IF1: kdy a kde vznikl neuplny snimek zaznamu 1x1. Radek R0 je jen u prvnich 30 klipu od zapnuti a nerika, ktery snimek to byl [M 28.12. RC5C krok 180:
+ * 2 neuplne, klip 90, bez podrobnosti]. rl_task ~10x/s jen cte citace lvfix (r0_b, s nahledem es2_ab_n) a mlv_lite (mlvl_tc[4] = zkomprimovanych snimku
+ * klipu) => cislo snimku +- 3. 1 radek na klip 3 s po REC, i kdyz je klip v poradku (dukaz, ze hlidac bezel). */
+#define IF1_N 6u
+static uint32_t if1_ev[IF1_N][5];   /* [0] ms od PREPARING [1] snimku zkomprimovanych [2] STOP c. [3] novych neuplnych [4] nejmene radku v klipu dosud */
+static uint32_t if1_clip = 0, if1_t0 = 0, if1_tend = 0, if1_n = 0, if1_sum = 0, if1_open = 0, if1_lost = 0, if1_tick_n = 0;
+static char if1_b[640];
+static void if1_step(int rec, uint32_t now)
+{
+    if (fx_pwr_ev) return;
+    if (r0_npre != if1_clip) {   /* novy klip: lvfix citace vynuloval v PREPARING pred r0_npre++ */
+        if (if1_open) if1_lost++;
+        if1_clip = r0_npre; if1_t0 = now; if1_tend = 0; if1_n = 0; if1_sum = 0; if1_tick_n = 0; if1_open = 1;
+    }
+    if (!if1_open) return;
+    const uint32_t bad = es2_act ? es2_ab_n : r0_b[1] + r0_b[2] + r0_b[3], fr = (&mlvl_tc[0] != 0) ? mlvl_tc[4] : 0u;
+    if1_tick_n++;
+    if (bad > if1_sum) {
+        if (if1_n < IF1_N) { uint32_t *e = if1_ev[if1_n]; e[0] = now - if1_t0; e[1] = fr; e[2] = r0_n; e[3] = bad - if1_sum; e[4] = r0_rmin; }
+        if1_n++; if1_sum = bad;
+    }
+    if (rec || r0_hold) { if1_tend = 0; return; }
+    if (!if1_tend) { if1_tend = now | 1u; return; }
+    if ((int32_t)(now - if1_tend) < 3000 || pr_state || gui_menu_shown()) return;   /* zapis jako LVR: nikdy za REC, az po obnove nahledu */
+    int n = snprintf(if1_b, sizeof(if1_b), "t=%d IF1 klip %d %dx%d nahled za REC %d: neuplnych %d | STOPu %d snimku %d | radky %d..%d (RAW %d), chybi 3-31 r. %d, 32-255 r. %d, 256+ r. %d | tiku %d, nezapsanych klipu %d",
+                     (int)now, (int)if1_clip, &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, es2_act ? 1 : 0, (int)bad, (int)r0_n, (int)fr,
+                     r0_rmin == 0xFFFFFFFFu ? -1 : (int)r0_rmin, (int)r0_rmax, (int)raw_info.height, (int)r0_b[1], (int)r0_b[2], (int)r0_b[3], (int)if1_tick_n, (int)if1_lost);
+    for (uint32_t k = 0; k < if1_n && k < IF1_N && n < (int)sizeof(if1_b) - 80; k++)
+        n += snprintf(if1_b + n, sizeof(if1_b) - n, " | +%d ms snimek ~%d STOP %d: %d ks, min r. %d", (int)if1_ev[k][0], (int)if1_ev[k][1], (int)if1_ev[k][2], (int)if1_ev[k][3], (int)if1_ev[k][4]);
+    if (n > (int)sizeof(if1_b) - 2) n = (int)sizeof(if1_b) - 2;
+    if1_b[n++] = '\n';
+    FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;   /* zapis ted nesmi => zkusi se pristi tik */
+    FIO_WriteFile(f, if1_b, (size_t)n); FIO_CloseFile(f); if1_open = 0;
+}
 /* UK8 C3: dalsi logy / OSD lvfix pro kit (udalosti DIAG_EV >= LVFIX_EV_BOOTEND); tela = drivejsi kod lvfix beze zmeny */
 static void x5_sess_log(uint32_t now); static void f10_tick(uint32_t now); static void apo_tick(uint32_t now); static void heapwatch_step(uint32_t now);   /* FL1 D3 (definice nize) */
 static void hm_draw(uint32_t now); static void lvg2_tick(uint32_t now); static void x5r_tick(uint32_t now);
@@ -2581,7 +2615,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_CZ0:     cz0_tick(now); break;
     case LVFIX_EV_OG0:     og0_tick(now); break;
     case LVFIX_EV_CZ5:     cz5_tick(now); break;
-    case LVFIX_EV_RLS:     rls_step((ev & LVFIX_EV_F_REC) ? 1 : 0, now); break;
+    case LVFIX_EV_RLS:     rls_step((ev & LVFIX_EV_F_REC) ? 1 : 0, now); if1_step((ev & LVFIX_EV_F_REC) ? 1 : 0, now); break;
     case LVFIX_EV_X0:      x0_tick(now); break;            /* FL1 D7: recon X0 / OB / E2 / ZB1 (m0_tick, a1_ticks) */
     case LVFIX_EV_OB:      ob_tick(now); break;
     case LVFIX_EV_FX297:   fx297_tick(now); break;
