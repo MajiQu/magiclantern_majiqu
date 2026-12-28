@@ -64,6 +64,8 @@ KNOWN LIMITATIONS
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 bit: smallest files, lowest quality - banding and colour steps in shadows. Use 10 bit or more for quality.
  - 8 / 9 / 10 bit: the colours of the preview can differ slightly from 14 bit; the recorded clip is not affected.
+   8 bit in the live 1x3 preview (Full LL, 5.4K, 4.1K 16:9, HDMI): while recording, areas close to black look brighter and reddish,
+   at ISO 12800 the bright areas a little darker.
  - 14 bit at the highest ISO (12800) in bright, detailed scenes: lossless compression can make a frame larger
    than an uncompressed one; 14-bit modes have 15 % room above that (5.8K / 5.7K 1.53: 85 % of uncompressed),
    and if 3 frames still do not fit, recording stops with "Frames too large: lower Bit depth or ISO"
