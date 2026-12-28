@@ -1246,11 +1246,22 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
  * je pri vsech ISO stejny (+0,45 kodu) => rozdil dela zisk nahledu (8 b push na maximu, chybejici digitalni zisk ISO). 4 cesty x ISO 1600 / 3200 / 6400 / 8000 (dve posledni s casem o 1 EV kratsim). */
 #define GCI(NM, I, S) { NM " ISO " #I " LV", { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 5 } } }, GCR("8 b"), { "calib B: 8 b", { { A_REC, 21 } } }
 #define GCI4(NM) GCI(NM, 104, 0), GCI(NM, 112, 0), GCI(NM, 120, 8), GCI(NM, 123, 8)
+/* GC14: prehled produktu po kalibraci: vsech 6 cest nahledu x 8 b ISO 400-12800 + 9 / 10 b ISO 800 / 3200 (BARVA2 / BARVA4, REC 3 s); po oprave tatez tabulka = overeni */
+#define GCS(NM, B, I, S) { NM " " B " ISO " #I, { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 3 }, { A_REC, 3 } } }
+#define GCSB(NM, B) { NM ": bity", { { A_BITS, B } } }
+#define GCS10(NM) GCSB(NM, 1), GCS(NM, "8 b", 88, 0), GCS(NM, "8 b", 96, 0), GCS(NM, "8 b", 104, 0), GCS(NM, "8 b", 112, 0), GCS(NM, "8 b", 123, 8), GCS(NM, "8 b", 128, 16), \
+    GCSB(NM, 2), GCS(NM, "9 b", 96, 0), GCS(NM, "9 b", 112, 0), GCSB(NM, 3), GCS(NM, "10 b", 96, 0), GCS(NM, "10 b", 112, 0)
 static const tstep_t t2p_cc[] = {
     { "1x1 UHD 2.50: 8 b + Preview Centre + rezim", { { A_BITS, 1 }, { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) } } }, GCI4("1x1 UHD 2.50: Centre"),
     { "1x1 UHD 2.50: Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } }, GCI4("1x1 UHD 2.50: Full"),
     { "1x3 5.7K 2.46: Full + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG } } }, GCI4("1x3 5.7K 2.46: Full"),
     { "1x3 5.7K 2.46: Full LL + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } }, GCI4("1x3 5.7K 2.46: Full LL"),
+    { "1x1 UHD 2.50: Preview Centre + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) } } }, GCS10("1x1 UHD 2.50 Centre"),
+    { "1x1 UHD 2.50: Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } }, GCS10("1x1 UHD 2.50 Full"),
+    { "1x3 5.7K 2.46: Full + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG } } }, GCS10("1x3 5.7K 2.46 Full"),
+    { "1x3 5.7K 2.46: Full LL + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } }, GCS10("1x3 5.7K 2.46 LL"),
+    { "1x1 5.8K 3:2: Full + rezim", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, GCS10("1x1 5.8K 3:2"),
+    { "3x3 1080p: rezim", { { A_CMS, CMS(2, 0) }, { A_MODE, W_CFG } } }, GCS10("3x3 1080p"),
     { "CC: ISO, cas a Crop mood usera zpet", { { A_HUF, HUF_ISO(0) }, { A_HUF, HUF_SHUT(0) }, { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
@@ -1350,7 +1361,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC13: 8 b podle ISO, 1x1 Centre / Full, 1x3 Full / Full LL x ISO 1600-8000; LCD, nehybny sedy gradient, ~15 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC13: 8 b podle ISO, 1x1 Centre / Full, 1x3 Full / Full LL x ISO 1600-8000; LCD, nehybny sedy gradient; pak prehled 6 cest x ISO 400-12800 x 8 / 9 / 10 b; ~40 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -6326,7 +6337,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour (off)", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
