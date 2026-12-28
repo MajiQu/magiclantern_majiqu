@@ -1242,26 +1242,29 @@ static const tstep_t t2p_kc[] = { T2_BACK };   /* PARK10 (22.12.2026): tabulka o
 #define GCM(M, R, K, V) { A_CMS, CMS(M, R) }, { A_CMO, CMO(K, V) }, { A_MODE, W_CFG }
 #define GCL(NM, B) { "3x3 " NM " LV", { { A_BITS, B }, { A_WAIT, 2 }, { A_LVMEAS, 7 } } }
 #define GCR(NM) { "grey: " NM " REC", { { A_REC, 3 } } }
-/* GC13 (28.12.2026): cerna 42734 / 38 podle ISO. RC5F [M]: 8 b za REC pri ISO 1600-3200 svetlejsi o 19-36 Y (Centre i do cervena), pri 8000 v poradku; posun RAW 8 b proti 10 b
- * je pri vsech ISO stejny (+0,45 kodu) => rozdil dela zisk nahledu (8 b push na maximu, chybejici digitalni zisk ISO). 4 cesty x ISO 1600 / 3200 / 6400 / 8000 (dve posledni s casem o 1 EV kratsim). */
-#define GCI(NM, I, S) { NM " ISO " #I " LV", { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 5 } } }, GCR("8 b"), { "calib B: 8 b", { { A_REC, 21 } } }
-#define GCI4(NM) GCI(NM, 104, 0), GCI(NM, 112, 0), GCI(NM, 120, 8), GCI(NM, 123, 8)
-/* GC14: prehled produktu po kalibraci: vsech 6 cest nahledu x 8 b ISO 400-12800 + 9 / 10 b ISO 800 / 3200 (BARVA2 / BARVA4, REC 3 s); po oprave tatez tabulka = overeni */
+/* GC15 (28.12.2026): korekce nahledu 8 b za REC podle ISO. [M RC5F / RC5H]: Centre ISO 400 Y 43 -> 156, 1600-3200 +30, 12800 183 -> 17; Full a 1x3 +15..24 do ISO 3200;
+ * RAW ma pri ISO 400-12800 stejny posun (+0,5..0,7 kodu) => vznika v ceste nahledu za odbockou 0x10. Kalibrace RC5H neplatna (crop_rec cernou prepisoval) => paka crop_pblk_d.
+ * „calib C“ = zdvih 7AE0.. (jen Centre), „calib B“ = cerna 42734 / 38 (ostatni cesty), obe + posun C0F08034; registry podle ISO = radky GCREG. Pak prehled 5.8K, 3x3 a 9 / 10 b. */
+#define GCX(NM, T, I, S) { NM " ISO " #I " LV", { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 5 } } }, { "calib " T ": 8 b", { { A_REC, 25 } } }
 #define GCS(NM, B, I, S) { NM " " B " ISO " #I, { { A_HUF, HUF_ISO(I) }, { A_HUF, HUF_SHUT(S) }, { A_LVMEAS, 3 }, { A_REC, 3 } } }
 #define GCSB(NM, B) { NM ": bity", { { A_BITS, B } } }
-#define GCS10(NM) GCSB(NM, 1), GCS(NM, "8 b", 88, 0), GCS(NM, "8 b", 96, 0), GCS(NM, "8 b", 104, 0), GCS(NM, "8 b", 112, 0), GCS(NM, "8 b", 123, 8), GCS(NM, "8 b", 128, 16), \
-    GCSB(NM, 2), GCS(NM, "9 b", 96, 0), GCS(NM, "9 b", 112, 0), GCSB(NM, 3), GCS(NM, "10 b", 96, 0), GCS(NM, "10 b", 112, 0)
+#define GCS9(NM) GCSB(NM, 2), GCS(NM, "9 b", 112, 0), GCSB(NM, 3), GCS(NM, "10 b", 112, 0), GCSB(NM, 1)
+#define GCS7(NM) GCS(NM, "8 b", 88, -16), GCS(NM, "8 b", 104, -8), GCS(NM, "8 b", 112, 0), GCS(NM, "8 b", 123, 8), GCS(NM, "8 b", 128, 16), GCS9(NM)
+#define GCN "1x1 UHD 2.50: Centre"
+#define GFN "1x1 UHD 2.50: Full"
+#define GRN "1x3 5.7K 2.46: Full"
+#define GLN "1x3 5.7K 2.46: Full LL"
 static const tstep_t t2p_cc[] = {
-    { "1x1 UHD 2.50: 8 b + Preview Centre + rezim", { { A_BITS, 1 }, { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) } } }, GCI4("1x1 UHD 2.50: Centre"),
-    { "1x1 UHD 2.50: Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } }, GCI4("1x1 UHD 2.50: Full"),
-    { "1x3 5.7K 2.46: Full + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG } } }, GCI4("1x3 5.7K 2.46: Full"),
-    { "1x3 5.7K 2.46: Full LL + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } }, GCI4("1x3 5.7K 2.46: Full LL"),
-    { "1x1 UHD 2.50: Preview Centre + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) } } }, GCS10("1x1 UHD 2.50 Centre"),
-    { "1x1 UHD 2.50: Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } }, GCS10("1x1 UHD 2.50 Full"),
-    { "1x3 5.7K 2.46: Full + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG } } }, GCS10("1x3 5.7K 2.46 Full"),
-    { "1x3 5.7K 2.46: Full LL + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } }, GCS10("1x3 5.7K 2.46 LL"),
-    { "1x1 5.8K 3:2: Full + rezim", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, GCS10("1x1 5.8K 3:2"),
-    { "3x3 1080p: rezim", { { A_CMS, CMS(2, 0) }, { A_MODE, W_CFG } } }, GCS10("3x3 1080p"),
+    { "1x1 UHD 2.50: 8 b + Preview Centre + rezim", { { A_BITS, 1 }, { A_MODE, 1 }, { A_PREV, 0x100 }, { A_MODE, W11(16) } } },
+    GCX(GCN, "C", 88, -16), GCX(GCN, "C", 96, -8), GCX(GCN, "C", 104, -8), GCX(GCN, "C", 112, 0), GCX(GCN, "C", 120, 8), GCX(GCN, "C", 123, 8), GCX(GCN, "C", 128, 16),
+    { "1x1 UHD 2.50: Preview Full + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_MODE, W11(16) } } },
+    GCX(GFN, "B", 88, -16), GCX(GFN, "B", 104, -8), GCX(GFN, "B", 112, 0), GCX(GFN, "B", 123, 8), GCX(GFN, "B", 128, 16),
+    { "1x3 5.7K 2.46: Full + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG } } },
+    GCX(GRN, "B", 104, -8), GCX(GRN, "B", 112, 0), GCX(GRN, "B", 123, 8), GCX(GRN, "B", 128, 16), GCS9("1x3 5.7K 2.46 Full"),
+    { "1x3 5.7K 2.46: Full LL + rezim", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MODE, W_CFG } } },
+    GCX(GLN, "B", 96, -8), GCX(GLN, "B", 104, -8), GCX(GLN, "B", 112, 0), GCX(GLN, "B", 123, 8), GCX(GLN, "B", 128, 16), GCS9("1x3 5.7K 2.46 LL"),
+    { "1x1 5.8K 3:2: Full + rezim", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, GCS7("1x1 5.8K 3:2"),
+    { "3x3 1080p: rezim", { { A_CMS, CMS(2, 0) }, { A_MODE, W_CFG } } }, GCS7("3x3 1080p"),
     { "CC: ISO, cas a Crop mood usera zpet", { { A_HUF, HUF_ISO(0) }, { A_HUF, HUF_SHUT(0) }, { A_CMS, -1 } } }, T2_BACK };
 /* FM1 (19.12.2026, K163): rezerva slotu mlv_lite pro prave 14 b (+15 %, FX1109). FX1106 All krok 163: 1x1 2.8K 2.35 Centre 14 b ISO 8000, svetla scena
  * => snimky 118-120 vetsi nez RAW (Canon tabulka T5: |d| 512-1023 = 15 b/px) => 3x Compression -3 => REC stop „Frames too large“.
@@ -1361,7 +1364,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview brightness (PV3: jas nahledu za REC, 1x1 3.3K Full / Half + UHD, 1x3 5.7K, bity; nehybna scena, ~8 min)", t2p_pv, (int)COUNT(t2p_pv) },
     { "Keys check (KC1: lupa 1x ve 2.46 / UHD RAM / Full LL, klikani, REC + PLAY / MENU, 5.8K + 3x3 mix; ~6 min)", t2p_kc, (int)COUNT(t2p_kc) },
     { "5.8K zoom + REC (RZ1 + RG1: lupa 10x + REC, 8x lupa / REC / lupa / REC po 200 ms, 2x mix, REC 3 s; ~4 min)", t2p_k8, (int)COUNT(t2p_k8) },
-    { "Grey colour (GC13: 8 b podle ISO, 1x1 Centre / Full, 1x3 Full / Full LL x ISO 1600-8000; LCD, nehybny sedy gradient; pak prehled 6 cest x ISO 400-12800 x 8 / 9 / 10 b; ~40 min)", t2p_cc, (int)COUNT(t2p_cc) },
+    { "Grey colour (GC15: 8 b podle ISO 400-12800, 1x1 Centre / Full, 1x3 Full / Full LL, prehled 5.8K / 3x3 / 9 / 10 b; LCD, nehybny sedy gradient, ~25 min)", t2p_cc, (int)COUNT(t2p_cc) },
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
@@ -1508,13 +1511,13 @@ static int hf_iso_have = 0, hf_iso_user = 0;   /* HUF: ISO usera pred HUF_ISO (v
 static int hf_sh_have = 0, hf_sh_user = 0;     /* HUF (FX901): cas usera pred HUF_SHUT (vrati se HUF_SHUT(0) / na konci / pri preruseni) */
 static void t0_log(const char *fmt, ...);   /* RD3: hf_restore loguje readback ISO */
 extern void EngDrvOutLV(uint32_t reg, uint32_t val);
-static int gc_dir = 0;   /* black level written directly (3x3) => Canon value back */
-static void gc_black(const signed char *d)   /* calibration of 3x3: black level (blue, red, green, green), 0 = Canon; nothing after the power switch */
+extern volatile int __attribute__((weak)) crop_pblk_d[8];   /* crop_rec: calibration added to the production values during REC */
+static void gc_black(const signed char *d)   /* d = lifts 7AE0 / 7AEC / 7AF8 / 7B04, 42734 blue / red, 42738 both greens, C0F08034; 0 = production */
 {
-    if ((!d && !gc_dir) || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;
-    gc_dir = d != 0;
-    EngDrvOutLV(0xC0F42734u, 0x08000800u + (d ? (uint32_t)((int)d[0] * 65536 + d[1]) : 0u));
-    EngDrvOutLV(0xC0F42738u, 0x08000800u + (d ? (uint32_t)((int)d[2] * 65536 + d[3]) : 0u));
+    if (!&crop_pblk_d[0] || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;
+    if (!d) { crop_pblk_d[0] = 0; return; }
+    for (int k = 0; k < 4; k++) crop_pblk_d[1 + k] = d[k];
+    crop_pblk_d[5] = d[4] * 65536 + d[5]; crop_pblk_d[6] = d[6] * 65537; crop_pblk_d[7] = d[7]; crop_pblk_d[0] = 1;
 }
 static void hf_restore(void) { gc_black(0); if (hf_have) { menu_set_value_from_script("RAW video", "Smaller files", hf_user); hf_have = 0; }
                                if (hf_iso_have) { lens_set_rawiso(hf_iso_user); hf_iso_have = 0; t0_log("   ISO usera zpet: raw %d, readback %d%s\n", hf_iso_user, (int)lens_info.raw_iso, (int)lens_info.raw_iso == hf_iso_user ? "" : " ⇒ NEVRACENO (readback muze byt o tik pozde)"); }
@@ -2572,21 +2575,34 @@ static void gc_note(const int *q)   /* q = BARVA2: Y before, Y during, dU, dV pe
         const int e = v <= -GC_LIM || (u <= -GC_LIM && v < 0) ? 1 : v >= GC_LIM ? 2 : (u >= GC_LIM || u <= -GC_LIM) ? 3 : 0; if (e && (!c || e < c)) c = e; }
     gc_c[c]++; t0_log("   BARVA4 za REC: %s\n", c == 1 ? "ZELENA" : c == 2 ? "CERVENA" : c == 3 ? "MODRA / ZLUTA" : "OK");
 }
-/* Calibration: from 1.5 s of REC every 1.6 s one row, the first 0.9 s not measured (5.8K at 5-7 fps needs it); rows 0 and 11 = Canon 0x800 */
-static const signed char gc_tbk[12][4] = { { 0, 0, 0, 0 }, { 1, 1, 1, 1 }, { 2, 2, 2, 2 }, { 3, 3, 3, 3 }, { -1, -1, -1, -1 }, { 2, 0, 0, 0 }, { 0, 2, 0, 0 },
-    { 0, 0, 2, 0 }, { 0, 0, 0, 2 }, { 1, 0, 1, 1 }, { 0, 1, 0, 0 }, { 0, 0, 0, 0 } };   /* 42734 hi (blue), lo (red), 42738 hi, lo (greens) */
+/* Calibration: from 1.5 s of REC every 1.6 s one row, the first 0.9 s not measured (5.8K at 5-7 fps needs it); first and last row = production */
+#define GC_NR 14
+static const signed char gc_tb[2][GC_NR][8] = {
+    { { 0 }, { 0, 0, 0, 0, 1, 1, 1, 0 }, { 0, 0, 0, 0, 2, 2, 2, 0 }, { 0, 0, 0, 0, 3, 3, 3, 0 }, { 0, 0, 0, 0, 4, 4, 4, 0 }, { 0, 0, 0, 0, 6, 6, 6, 0 }, { 0, 0, 0, 0, -1, -1, -1, 0 },
+      { 0, 0, 0, 0, -2, -2, -2, 0 }, { 0, 0, 0, 0, -4, -4, -4, 0 }, { 0, 0, 0, 0, 2, 0, 0, 0 }, { 0, 0, 0, 0, 0, 2, 0, 0 }, { 0, 0, 0, 0, 0, 0, 2, 0 }, { 0, 0, 0, 0, 0, 0, 0, 1 }, { 0 } },
+    { { 0 }, { -16, -16, -16, -16, 0, 0, 0, 0 }, { -8, -8, -8, -8, 0, 0, 0, 0 }, { -4, -4, -4, -4, 0, 0, 0, 0 }, { 4, 4, 4, 4, 0, 0, 0, 0 }, { 8, 8, 8, 8, 0, 0, 0, 0 }, { 3, 0, 0, 0, 0, 0, 0, 0 },
+      { 0, 3, 0, 0, 0, 0, 0, 0 }, { 0, 0, 3, 0, 0, 0, 0, 0 }, { 0, 0, 0, 3, 0, 0, 0, 0 }, { 0, 0, 0, 0, 2, 2, 2, 0 }, { 0, 0, 0, 0, 0, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0, 0, -1 }, { 0 } } };
 static int gc_v = -1, gc_m = 0;
 static int gc_cal(void) { return sc == 2 && t2_run == T2P_CC && SC[sc].st[step_i].name[0] == 'c'; }
+static void gc_regs(const char *w)   /* registers of the preview path that Canon may set by ISO (shadow reads) */
+{
+#define GR(a) (unsigned)shamem_read(0xC0F00000u + (a))
+    t0_log("   GCREG %s ISO %d: 08020 %x 24 %x 28 %x 2C %x 30 %x 34 %x 38 %x 3C %x\n", w, (int)lens_info.raw_iso, GR(0x08020u), GR(0x08024u), GR(0x08028u), GR(0x0802Cu), GR(0x08030u), GR(0x08034u), GR(0x08038u), GR(0x0803Cu));   /* 10 */
+    t0_log("   GCREG %s 37014 %x 37AD0 %x | zdvih / zisk %x %x | %x %x | %x %x | %x %x\n", w, GR(0x37014u), GR(0x37AD0u), GR(0x37AE0u), GR(0x37AE4u), GR(0x37AECu), GR(0x37AF0u), GR(0x37AF8u), GR(0x37AFCu), GR(0x37B04u), GR(0x37B08u));   /* 11 */
+    t0_log("   GCREG %s 08560 %x 0815C %x | 42734 %x 38 %x 3C %x 40 %x 44 %x\n", w, GR(0x08560u), GR(0x0815Cu), GR(0x42734u), GR(0x42738u), GR(0x4273Cu), GR(0x42740u), GR(0x42744u));   /* 8 */
+}
 static void gc_tick(uint32_t t)   /* t = ms since REC start */
 {
     if (t < 1500u) { gc_v = -1; return; }
-    const int v = (int)((t - 1500u) / 1600u);
+    const int v = (int)((t - 1500u) / 1600u); const signed char (*tb)[8] = gc_tb[SC[sc].st[step_i].name[6] == 'C'];
     if (v != gc_v) {
-        if (gc_v >= 0 && gc_v < 12 && bb_ok && bb_zn[0] && bb_zn[1] && bb_zn[2]) {
+        if (gc_v >= 0 && gc_v < GC_NR && bb_ok && bb_zn[0] && bb_zn[1] && bb_zn[2]) {
             int q[9]; for (int k = 0; k < 3; k++) { q[3 * k] = bv_rdiv(bb_zy[k] * 5, bb_zn[k]); q[3 * k + 1] = bv_rdiv(bb_zu[k] * 10, bb_zn[k]); q[3 * k + 2] = bv_rdiv(bb_zv[k] * 10, bb_zn[k]); }
-            const signed char *d = gc_tbk[gc_v];
-            t0_log("   KAL B%d %d %d %d %d (42734 %x 38 %x) | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_v, d[0], d[1], d[2], d[3], (unsigned)shamem_read(0xC0F42734u), (unsigned)shamem_read(0xC0F42738u), q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]); }   /* 16 konverzi = 16 argumentu; readback of the registers */
-        gc_v = v; gc_m = 0; gc_black(v < 12 ? gc_tbk[v] : 0); }
+            const signed char *d = tb[gc_v];
+            t0_log("   KAL R%d d %d %d %d %d / %d %d %d / %d | x10 tma Y %d U %d V %d | stred Y %d U %d V %d | svetlo Y %d U %d V %d\n", gc_v, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);   /* 18 konverzi = 18 argumentu */
+            t0_log("   KAL R%d rb %x %x %x %x / %x %x / %x\n", gc_v, GR(0x37AE0u), GR(0x37AECu), GR(0x37AF8u), GR(0x37B04u), GR(0x42734u), GR(0x42738u), GR(0x08034u));   /* readback = proof the row was applied; 8 */
+            if (!gc_v) gc_regs("REC"); }
+        gc_v = v; gc_m = 0; gc_black(v < GC_NR ? tb[v] : 0); }
     if (!gc_m && (t - 1500u) % 1600u >= 900u) { gc_m = 1; for (int k = 0; k < 3; k++) bb_zu[k] = bb_zv[k] = bb_zy[k] = bb_zn[k] = 0; }
 }
 static int cc_verdict(int bad, int want)   /* bad = kroky CHYBA, want = REC v casti; 0 zmereno, 2 NEROZHODNUTO (jas hodnoti PC) */
@@ -5461,7 +5477,7 @@ static void t0_tick(uint32_t now)
             t0_log("   obraz LCD: stal max %d ms (rozjezd %d s: %d ms, INFO), tma (nehodnoceno) %d z %d ms%s | Y %d U %d V %d dH %d.%d%s (ref Y %d U %d V %d dH %d.%d) ⇒ %s\n", (int)frz, (int)MEAS_GRACE, (int)lw_gmax, (int)lw_dark, (int)lw_evms, dk ? " = ZIVOST NEHODNOCENA (tmava scena)" : "",
                    m.y, m.u, m.v, m.dh / 10, m.dh % 10, have ? (ref ? " = reference rezimu" : "") : " (bez snimku)", im_ref.y, im_ref.u, im_ref.v, im_ref.dh / 10, im_ref.dh % 10,
                    frz >= LCDF_MS ? "CHYBA: LCD stal" : dev ? "INFO: odchylka obrazu" : "OK");
-            if (sc == 2 && t2_run == T2P_CC) t0_log("   CERNA LV: 42734 %x 38 %x | zisk 08030 %x push 42744 %x\n", (unsigned)shamem_read(0xC0F42734u), (unsigned)shamem_read(0xC0F42738u), (unsigned)shamem_read(0xC0F08030u), (unsigned)shamem_read(0xC0F42744u));   /* 4 konverze = 4 argumenty */
+            if (sc == 2 && t2_run == T2P_CC) gc_regs("LV");
             if (lw_yn) t0_log("   BARVA1 LV: Y %d U %d V %d (n %d) %s ISO %d\n", (int)(lw_ysum / lw_yn), bv_rdiv(lw_usum, 192 * (int32_t)lw_yn),
                               bv_rdiv(lw_vsum, 192 * (int32_t)lw_yn), (int)lw_yn, bv_gn[bv_grp(SC[sc].st[step_i].name)], (int)lens_info.raw_iso);   /* 6 konverzi = 6 argumentu */
             lw_glog();
@@ -5751,7 +5767,7 @@ static void t0_tick(uint32_t now)
                 if (sc == 2 && t2_run == T2P_CC) t0_log("   CERNA po REC: 42734 %x 38 %x\n", (unsigned)shamem_read(0xC0F42734u), (unsigned)shamem_read(0xC0F42738u));   /* 2 konverze = 2 argumenty */
                 if (gc_cal()) cc_n++;
                 else if (sc == 2 && t2_run == T2P_CC) { cc_note(SC[sc].st[step_i].name, use, pb, pyv, pu, pvv, yr, zu - pu, zv - pvv);   /* CC1 */
-                    if (cc_drk || (cc_lit && !cc_n) || (cc_mv && cc_n <= 4)) { t0_abort(cc_drk || cc_lit ? "Picture dark / bright (monitor asleep?) - fix, run again" : "Scene moves - use a still picture", now); return; } }
+                    if (cc_mv && cc_n <= 4) { t0_abort("Scene moves - use a still picture", now); return; }   /* dark picture = only a log line (low ISO), the run goes on */ }
                 if (sc == 2 && t2_run == T2P_PV && use && pb != 7 && (yr < PV_LO || yr > PV_HI || zu - pu > BV_UV || pu - zu > BV_UV || zv - pvv > BV_UV || pvv - zv > BV_UV)) {
                     pv_bad++; t0_log("   PV3: jas / barva za REC jina nez pred REC (%d promile, OK %d–%d) ⇒ CHYBA\n", yr, PV_LO, PV_HI); }   /* 3 konverze = 3 argumenty */
             }

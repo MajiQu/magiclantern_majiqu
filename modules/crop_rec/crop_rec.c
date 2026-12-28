@@ -2805,6 +2805,9 @@ static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
     { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
+volatile int crop_pblk_d[8] = { 0 };   /* TEMPORARY, lvtest calibration by ISO: [0] on, added to production: [1..4] 7AE0 / 7AEC / 7AF8 / 7B04, [5] [6] 42734 / 38, [7] C0F08034 */
+static int pblk_pre = 0;   /* C0F08034 changed by the calibration => native value back */
+static uint32_t pblk_pre0 = 0;
 static int pblk8_path(void);   /* the running preview path = row of pblk8 (needs the Crop mood state below) */
 static void FAST crop_pblk(void)
 {
@@ -2819,9 +2822,12 @@ static void FAST crop_pblk(void)
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + (act ? PBLK_G * rsc / 100 : 0));   /* red never gets the Centre step (8 bit: 6 with and without it) */
     const uint32_t v2 = v + (act && crop_pblk_x5c && bitdepth == 1 ? 1u : 0u);   /* Centre at 8 bit: 7AEC and 7B04 one more step */
-    lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v2); lz_out(0xC0F37AF8, v); lz_out(0xC0F37B04, v2);   /* lazy writes: only when the shadow value differs */
+    const volatile int *t = crop_pblk_d; const int tst = act && t[0];
+    lz_out(0xC0F37AE0, vr + (tst ? t[1] : 0)); lz_out(0xC0F37AEC, v2 + (tst ? t[2] : 0)); lz_out(0xC0F37AF8, v + (tst ? t[3] : 0)); lz_out(0xC0F37B04, v2 + (tst ? t[4] : 0));   /* lazy writes: only when the shadow value differs */
     const uint32_t *bk = pblk8[act && bitdepth == 1 ? pblk8_path() : 0];
-    lz_out(0xC0F42734, bk[0]); lz_out(0xC0F42738, bk[1]); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
+    if (tst && t[7]) { if (!pblk_pre) { pblk_pre0 = shamem_read(0xC0F08034); pblk_pre = 1; } lz_out(0xC0F08034, (pblk_pre0 + t[7]) & 0x1FFF); }
+    else if (pblk_pre) { lz_out(0xC0F08034, pblk_pre0); pblk_pre = 0; }
+    lz_out(0xC0F42734, bk[0] + (tst ? t[5] : 0)); lz_out(0xC0F42738, bk[1] + (tst ? t[6] : 0)); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = v; crop_pblk_rv = vr; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
