@@ -4,8 +4,12 @@ Build: @BUILD_ID@
 INSTALL
  1. Camera firmware must be 1.2.3.
  2. Copy autoexec.bin and the ML folder to the root of the card the camera boots Magic Lantern from (CF or SD).
-    ML-SETUP.FIR is needed only for a first-time install. When updating from another Magic Lantern build,
-    start with clean settings: rename or remove the old ML/SETTINGS folder.
+    For a first-time install and after every format of the card, copy ML-SETUP.FIR as well and run Canon's firmware update.
+    When it says "Please restart your camera", restart within a minute; waiting longer uninstalls Magic Lantern again.
+    Switching from another Magic Lantern build: back up the card, format it in the camera and install as for the first time.
+    Uninstalling from the camera is not needed. Updating this build: copy the files over the old ones, settings are kept
+    (except the presets in ML/SETTINGS/CM1-CM8: leave these folders out if you changed them).
+    The project page can do all this in Chrome or Edge (section Install), except the format and the firmware update.
  3. Movie mode, Canon movie size 1920x1080 23.976 (ALL-I or IPB), open the ML menu: Movie -> Crop mood.
     Set Canon's image quality to RAW as well (needed for photo features such as Dual ISO photos).
     (3x3 45 / 48 / 50 / 59.94 fps need Canon 1280x720 50/60.) Crop mood starts OFF on a clean install.

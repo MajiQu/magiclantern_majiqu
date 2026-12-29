@@ -103,6 +103,7 @@ cp "$TOP/doc/README.user" "$STAGE/ML/README"
 cp "$TOP/COPYING" "$STAGE/ML/doc/COPYING"
 cp "$TOP/doc/TESTING.txt" "$STAGE/ML/doc/TESTING.txt"   # how the release was tested (method, criteria, results)
 cp "$TOP/NOTICE" "$STAGE/ML/doc/NOTICE"            # GPL v2 2(a): changed files, period, credits
+echo "$VERSION ($BUILD_ID)" > "$STAGE/ML/VERSION.TXT"   # read by the card installer on the project page (docs/install.js)
 touch "$STAGE/ML/SETTINGS/.keep" "$STAGE/ML/LOGS/.keep"
 # default config presets (Movie > Custom modes): data only, generated + checked against the source by presets_gen.py;
 # no CURRENT.SET => the camera starts with the root config, a preset is used only after the user picks it (restart)
