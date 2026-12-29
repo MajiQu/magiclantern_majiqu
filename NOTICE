@@ -114,6 +114,6 @@ Credits
   5D Mark III fork: Arnaud Sintes (asintes) - the base of this fork, focus_sq and many 5D3 fixes.
   Danne (dannephoto) - the 5D Mark III crop_rec branch (including the 1x3 presets) the asintes fork builds on.
   Bilal Fakhouri - the EOS M crop_rec (Crop mood) method the 5D3 preview work follows, and the SD overclock presets of sd_uhs.
-  Ozcan Celik (Crop Mor3) - the idea of a bit-depth-tuned LJ92 Huffman table; the adaptive table of Smaller files
-  (mlv_lite) is our own implementation, no code was taken from Crop Mor3.
+  Ozcan Celik (Crop Mor3) - showed that a custom LJ92 Huffman table works on the 5D Mark III. The adaptive table of
+  Smaller files (mlv_lite) is our own design and implementation, no code was taken from Crop Mor3.
   Thanks to the whole Magic Lantern community.

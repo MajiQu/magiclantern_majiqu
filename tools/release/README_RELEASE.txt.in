@@ -96,7 +96,7 @@ SOURCE AND LICENSE
  in the comments of the source code; more details on request.
 
 Built on the work of the Magic Lantern developers. Special thanks to everyone in the ML community.
-Special thanks to Ozcan Celik (Crop Mor3) - the idea of a bit-depth-tuned LJ92 Huffman table for the 5D3 encoder;
- our version adapts the table to the recorded frames.
+Special thanks to Ozcan Celik (Crop Mor3) - showed that a custom compression table works on the 5D Mark III;
+ the table of Smaller files, adapted to the recorded frames, is our own.
 Built on their work by MajiQu & Claude Opus.
 NO WARRANTIES. Use at your own risk (see ML/README).

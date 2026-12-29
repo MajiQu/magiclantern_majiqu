@@ -7911,7 +7911,7 @@ static void bs_draw(uint32_t now)
 #define INTRO_MIN_MS    3000
 /* Special thanks: block 1 = people who worked on the 5D3 (git + Mercurial ML archive + forum, 5D3 projects), ordered by how much they did for
  * the 5D3 (5D3 commits / platform 5D3 / crop_rec / raw.c, our base branches first, MLV App tools last); block 2 = other ML developers (git, CREDITS.txt).
- * Ozcan Celik (Crop Mor3): the idea of a bit-depth-tuned LJ92 Huffman table (Smaller files; table and algorithm are our own) - ranked like the
+ * Ozcan Celik (Crop Mor3): showed that a custom LJ92 Huffman table works on the 5D3 (the table and algorithm of Smaller files are our own) - ranked like the
  * 5D3 contributors with a single feature-sized share. Layout checked against the RBF font widths and the watchdog check points - recheck when the text changes. */
 #define IS " \x87 "   /* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
 static const char *const intro_names1[] = { "a1ex" IS "g3gg0" IS "Danne" IS "Arnaud Sintes" IS "Bilal Fakhouri",
