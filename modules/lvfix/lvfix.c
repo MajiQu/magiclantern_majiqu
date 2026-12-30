@@ -7088,6 +7088,7 @@ static int photo_gate_closed(void)   /* rl_task and ctl_task, every loop; RAM on
     pg_wait_ms = now - pg_mvt; pg_wait = 0;
     return 0;
 }
+static void hf_tick(void);
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -7125,6 +7126,7 @@ static void ctl_task(void *unused)
         bars_tick(now);
         nat_bars_tick(now);   /* C169 / HFR60 */
         mask_tick(now);
+        hf_tick();        /* flat Hivshd H tables requested by the SetEDmac hook */
         face3_tick();     /* FACE3: release lvface after a short FaceYuv image (stale EEKO table) */
         hm_lv_step(now);
         (void)last_flush;   /* FIO only from the poll: doing it in this task stalled it for 7.8 s (presumably FIO) */
@@ -11341,6 +11343,12 @@ static volatile uint32_t hf_nsl = 0;
 static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
 static inline uint16_t *hf_slot(uint32_t k) { return hf_buf + k * (hf_kind == 5u ? HF_N5 : HF_N); }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
 static uint16_t hf_tmp[HF_N5 / 2u];
+/* The build takes ~5.5 ms per table (uncached reads + sort). Inside the SetEDmac hook it ran in Canon's Evf task between the STOP and START lists: the
+ * first ISO change with new tables (H1st + H2nd) delayed START by ~11.5 ms and one LV frame lost ~700 rows (torn / pink) [M RC5N_LR2, RC5N_LR3].
+ * The hook therefore only posts a request; ctl_task (hf_tick) builds one table per pass and publishes it (hf_rdy). Until then Canon's table is used. */
+static volatile struct { uint32_t on, sa, sig, kind; } hf_rq[2];   /* H1st + H2nd; written by the hook while on == 0, by hf_tick while on == 1 */
+volatile uint32_t lvfix_hfb[4];   /* flat H tables: [0] requests of the hook [1] built in ctl_task [2] longest build us [3] refused during REC (lossrec) */
+static volatile uint32_t hf_rdy[HF_SL], hf_rr = 0;   /* slot valid; next slot to replace when all are used */
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
@@ -11362,6 +11370,44 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t n)   /* n = table length 
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
 }
+static uint32_t hf_sigof(uint32_t sa)   /* content key of an H table (8 samples) */
+{
+    volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
+    return s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
+}
+static void hf_post(uint32_t sa, uint32_t sig, uint32_t kind)   /* hook: request a flat table */
+{
+    for (int i = 0; i < 2; i++) if (hf_rq[i].on && hf_rq[i].sig == sig && hf_rq[i].kind == kind) return;
+    for (int i = 0; i < 2; i++) if (!hf_rq[i].on) { hf_rq[i].sa = sa; hf_rq[i].sig = sig; hf_rq[i].kind = kind; hf_rq[i].on = 1u; lvfix_hfb[0]++; return; }
+}
+static void hf_tick(void)   /* ctl_task: at most one build per pass */
+{
+    for (int i = 0; i < 2; i++) {
+        if (!hf_rq[i].on) continue;
+        const uint32_t sa = hf_rq[i].sa, sig = hf_rq[i].sig, kind = hf_rq[i].kind;
+        const uint32_t n = kind == 5u ? HF_N5 : HF_N, nsl = kind == 5u ? 2u : HF_SL;
+        hf_rq[i].on = 0u;
+        if (hf_sigof(sa) != sig) continue;   /* the source changed meanwhile, the hook asks again */
+        if (kind != hf_kind) {   /* shared buffer => a different kind rebuilds the slots */
+            for (uint32_t k = 0; k < HF_SL; k++) hf_rdy[k] = 0u;
+            hf_nsl = 0; hf_rr = 0; hf_kind = kind;
+        }
+        uint32_t k = 0; while (k < hf_nsl && !(hf_rdy[k] && hf_sig[k] == sig)) k++;
+        if (k < hf_nsl) continue;   /* built meanwhile */
+        if (hf_nsl < nsl) k = hf_nsl;
+        else if (RECORDING) { hf_bad++; lvfix_hfb[3]++; continue; }   /* a slot may be in use by the EDMAC during REC */
+        else { k = hf_rr; hf_rr = (hf_rr + 1u) % nsl; if (kind == 5u) hf5_reset++; }
+        hf_rdy[k] = 0u;
+        const uint32_t t0 = (uint32_t)get_us_clock();
+        hf_build(k, sa, n); hf_sig[k] = sig;
+        const uint32_t dt = (uint32_t)get_us_clock() - t0;
+        lvfix_hfb[1]++; if (dt > lvfix_hfb[2]) lvfix_hfb[2] = dt;
+        if (k == hf_nsl) hf_nsl = k + 1u;
+        asm volatile("" ::: "memory");   /* the slot and its statistics are complete before it is published */
+        hf_rdy[k] = 1u; hf_chg++;
+        return;
+    }
+}
 static int lvfix_hflat_sub(void) { return (int)(hf_sub + hf5_sub); }   /* number of substitutions (lvtest, tel), x1 + x5 */
 static void hflat_sed(uint32_t *regs)
 {
@@ -11373,19 +11419,14 @@ static void hflat_sed(uint32_t *regs)
     const int pi = &crop_preset_index ? crop_preset_index : -1;
     if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1) return;   /* FX933: x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
                                                                 * during REC at 10/9/8 bit had the 30.10. stripes (Canon H table x push) [M STABLE_14 + FX928] */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
-    if (kind != hf_kind) { hf_kind = kind; hf_nsl = 0; }   /* shared buffer => a different kind rebuilds the slots */
-    const uint32_t n = kind == 5u ? HF_N5 : HF_N, nsl = kind == 5u ? 2u : HF_SL;
-    const uint32_t sa = regs[1] & ~0x40000000u;
-    volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
-    const uint32_t sig = s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
+    const uint32_t sa = regs[1] & ~0x40000000u, sig = hf_sigof(sa);
     /* x5 (1x1 33K presets and 3.5K): Flat. Measured in the 3.3K 2.35 Centre preview during REC (ISO 8000, 4 pictures): with the Smooth or the Canon
      * x5 table the horizontal LCD row stripes at 8 bit are 3-4x those with Flat (row metric 360-494 vs 92-126, 14 bit reference 48-99), also at
      * 9 / 10 bit (1.4-2.3x); 3.5K shows no difference. Hypothesis (not verified): the 33K read-out width 3424 differs from the x5 table length 3744,
      * so a table with structure lands shifted on every row; Flat (one value per Bayer phase, shift 320 = even) does not. The colour shift is
      * handled by the black lift in crop_rec, not by the table. x1 (1x3): Flat too (Smooth measured worse there). */
-    uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
-    if (k == hf_nsl && hf_nsl >= nsl && kind == 5u && !RECORDING) { hf_nsl = 0; k = 0; hf5_reset++; }   /* x5 has only 2 slots => new content outside REC rebuilds the slots */
-    if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* new table (content) => own slot */
+    uint32_t k = 0; while (k < hf_nsl && !(hf_rdy[k] && hf_sig[k] == sig)) k++;
+    if (kind != hf_kind || k == hf_nsl) { hf_post(sa, sig, kind); return; }
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
         && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset already checked above */
     if (!act) return;

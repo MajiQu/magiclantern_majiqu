@@ -29,6 +29,12 @@
  * block is appended 3 s after the last entry (at most 10 per power-on), also with LiveView off.
  * LR8 (21.12.2026): core SSC1 (tskmon stack scan max 128 words per dispatch); TSW baseline dumps also every 5 min without an event,
  * so the IRQ-off gaps before livev_loprio_task / livev_hiprio_task can be counted without TAIL.
+ * LR10 (29.12.2026, AUTO): once per power-on the module runs its own test, 20 s after the 1x3 preview from RAM is up and steady: 15 min
+ * of LiveView at rest, 120 ISO changes (PROP_ISO, +-1 EV and larger, ~2 s apart, none within 3 s after a card write of this module),
+ * one 10 s REC, the user's ISO back, a summary block. Leaving plain LV (menu, zoom, REC) restarts the running phase.
+ * LR11 (30.12.2026): LR10 passed at rest (21 576 frames, 0 lost, 0 TAIL), but the 1st of 120 ISO changes lost one frame (START 13.9 ms late, 676 rows
+ * missing; the same signature as on 28.12.) and the TSW ring was then held by a baseline dump. AUTO now starts with the ISO phase (400 changes, since RC5O 120, more
+ * 800 -> 3200 steps) and the baseline dumps are off, so the task / interrupt ring is always recording when a frame is lost.
  * No other hook, no patch, no write to HW. Blocks are appended to ML/LOGS/LOSSREC.TXT through the lvfix card-write gate (not
  * during REC, nothing after a power-switch event): a summary 2 min after the start and then every 5 min (short green note for 5 s),
  * and a loss block 2 s after a detected loss (at most one per 20 s, no note), so the camera can be switched off at any time and
@@ -48,6 +54,7 @@
 #include <string.h>
 #include <raw.h>
 #include <lens.h>
+#include <shoot.h>
 #include "../lvfix/lvfix_api.h"
 
 extern void lvfix_a3_stat(uint32_t *o) __attribute__((weak));       /* lvfix: A3 counters, 20 words, cumulative since power-on */
@@ -56,6 +63,7 @@ extern void lvfix_og14_stat(uint32_t *o) __attribute__((weak));     /* lvfix: PA
 extern void lvfix_og12_stat(uint32_t *o) __attribute__((weak));     /* lvfix: START list times x loss, 78 words */
 extern volatile uint32_t lvfix_bl1[10] __attribute__((weak));       /* lvfix: raw LV on screen without a cover ([0] ticks [1] episodes [2] longest [3] cause [4] causes) */
 extern volatile uint32_t lvfix_mc1[4] __attribute__((weak));        /* lvfix: menu closed under the cover */
+extern volatile uint32_t lvfix_hfb[4] __attribute__((weak));   /* flat H tables: requests, builds in ctl_task, longest build us, refused during REC */
 extern volatile uint32_t lvfix_zr2[4] __attribute__((weak));        /* lvfix: zoom return under the cover */
 extern volatile uint32_t lvfix_og2dbc[12] __attribute__((weak));    /* lvfix: D2 double buffer counters */
 extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));        /* mlv_lite QREC1: REC blocked outside plain LV ([0] count [1] state [2] ms) */
@@ -304,6 +312,19 @@ static void lr_words(const char *name, const uint32_t *v, int n)   /* one line: 
     lr_line(l);
 }
 
+/* LR10 AUTO: phases and results */
+enum { AU_WAIT, AU_REST, AU_ISO, AU_RSTART, AU_REC, AU_AFTER, AU_DONE };
+#define LR_BASEDUMP 0          /* 1 = TSW baseline dumps (2 min after the start, then every 5 min) */
+#define AU_STEADY 20000u      /* ms of plain LV with the preview from RAM before a phase starts */
+#define AU_TREST  900000u     /* ms at rest */
+#define AU_NISO   120         /* ISO changes */
+#define AU_TISO   2000u       /* ms between ISO changes */
+#define AU_TREC   10000u      /* ms of REC */
+static int au_ph = AU_WAIT, au_next = AU_ISO, au_iso0 = -1, au_want = -1, au_n = 0, au_ok = 0, au_brk = 0;
+static uint32_t au_t = 0, au_ts = 0, au_s[3], au_r[2][3];   /* phase start, last ISO change; frames / lost / tail at the phase start; results of rest and ISO */
+static char au_msg[64];
+static int au_col = COLOR_YELLOW;   /* color of the status text */
+
 static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss block); 1 = block written */
 {
     if (lr_pwr() || !lr_lf || !lr_lf->fio_ok()) return 0;
@@ -320,7 +341,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     }
     for (char *c = mode; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v8 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v9 | block %d of %d %s | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d..%d ms, 1st RAM frame %d ms | lvfix %d crop_rec %d ===\n",
              lr_blk + 1, LR_NB, sum ? "summary" : "loss", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(lr_tb0 - lr_t0), (int)(now - lr_t0), (int)lr_tram1, &lvfix_a3_ring ? 1 : 0, &crop_preset_index ? 1 : 0);   /* 15 conversions = 15 arguments */
     lr_line(l);
@@ -333,6 +354,9 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     lr_line(l);
     snprintf(l, sizeof(l), "SUMMARY block frames %d lost %d tail %d | all blocks frames %d lost %d tail %d | loss events kept %d dropped %d | magenta episodes %d kept %d | exposure changes %d kept %d | ring resets %d\n",
              (int)lr_bfr, (int)lr_blost, (int)lr_btail, (int)lr_tot_fr, (int)lr_tot_lost, (int)lr_tot_tail, lr_nl, lr_nl_drop, lr_nm_all, lr_nm, lr_nx_all, lr_nx, (int)lr_rset);   /* 13 conversions = 13 arguments */
+    lr_line(l);
+    snprintf(l, sizeof(l), "AUTO phase %d next %d breaks %d | rest frames %d lost %d tail %d | iso changes %d accepted %d frames %d lost %d tail %d | user iso %d\n",
+             au_ph, au_next, au_brk, (int)au_r[0][0], (int)au_r[0][1], (int)au_r[0][2], au_n, au_ok, (int)au_r[1][0], (int)au_r[1][1], (int)au_r[1][2], au_iso0);   /* 12 conversions = 12 arguments */
     lr_line(l);
     lr_line("MIN t_ms frames lost tin_max n_ge2500 n_ge2700 no_in no_arm exp_changes magenta_samples menu_ticks display_off_ticks rec_ticks ring_overrun efic tail\n");
     for (int i = 0; i < lr_nmn; i++) {
@@ -368,6 +392,7 @@ static int lr_write(uint32_t now, int sum)   /* sum: summary block (else loss bl
     if (&lvfix_og2dbc[0]) { uint32_t d[12]; for (int i = 0; i < 12; i++) d[i] = lvfix_og2dbc[i]; lr_words("LVFIX og2dbc", d, 12); }
     if (&lvfix_bl1[0]) { uint32_t d[10]; for (int i = 0; i < 10; i++) d[i] = lvfix_bl1[i]; lr_words("LVFIX bl1", d, 10); }
     if (&lvfix_mc1[0]) { uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = lvfix_mc1[i]; lr_words("LVFIX mc1", d, 4); }
+    if (&lvfix_hfb[0]) { uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = lvfix_hfb[i]; lr_words("LVFIX hfb", d, 4); }
     if (&lvfix_zr2[0]) { uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = lvfix_zr2[i]; lr_words("LVFIX zr2", d, 4); }
     { uint32_t d[4]; d[0] = (uint32_t)shamem_read(0xC0F06804u); d[1] = (uint32_t)shamem_read(0xC0F0713Cu); d[2] = (uint32_t)shamem_read(0xC0F07150u); d[3] = (uint32_t)shamem_read(0xC0F06014u); lr_words("REG 6804 713C 7150 6014", d, 4); }
     if (tsw_fz) {   /* TSW dump: entries of the last TSW_WIN us before the freeze, oldest first; tokens dt.id.row (row = (ch4 address & 0x0FFFFFFF) / 3640) */
@@ -465,7 +490,7 @@ static int lk_write(uint32_t now)   /* KEYS block: the entries since the last on
     char l[200];
     const uint32_t n = lk_i, d = n - lk_d > LK_N ? n - LK_N : lk_d;
     struct tm tm; LoadCalendarFromRTC(&tm);
-    snprintf(l, sizeof(l), "=== LOSSREC v8 KEYS | block %d of %d | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d ms | entries %d..%d, lost %d ===\n",
+    snprintf(l, sizeof(l), "=== LOSSREC v9 KEYS | block %d of %d | RTC %02d.%02d. %02d:%02d:%02d | %s %s | t %d ms | entries %d..%d, lost %d ===\n",
              (int)lk_nd + 1, LK_DMAX, tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min, tm.tm_sec, build_version, build_id,
              (int)(now - lr_t0), (int)d, (int)n, (int)(d - lk_d));   /* 12 conversions = 12 arguments */
     lr_line(l);
@@ -496,6 +521,72 @@ static void lr_note(const char *s)   /* green note top left for 5 s (only in LV 
     lr_tnote = (uint32_t)get_ms_clock() | 1u;
 }
 
+static void au_draw(int color)   /* the test status, 2nd text line of LV */
+{
+    au_col = color;
+    if (lr_pwr() || !lv || gui_menu_shown() || RECORDING || !au_msg[0]) return;
+    bmp_printf(FONT(FONT_MED, color, COLOR_BLACK), 10, 95, "%s", au_msg);
+}
+static void au_iso(int iso) { const uint32_t v = (uint32_t)iso; prop_request_change(PROP_ISO, &v, 4); }
+static void au_snap(void) { au_s[0] = lr_tot_fr; au_s[1] = lr_tot_lost; au_s[2] = lr_tot_tail; }
+static void au_res(int i) { au_r[i][0] = lr_tot_fr - au_s[0]; au_r[i][1] = lr_tot_lost - au_s[1]; au_r[i][2] = lr_tot_tail - au_s[2]; }
+static void au_tick(uint32_t now)   /* LR10 AUTO: lr_task, every 40 ms; never waits */
+{
+    static const uint8_t isos[] = { 112, 120, 96, 112, 104, 120, 112, 96 };   /* 3200 6400 800 3200 1600 6400 3200 800 */
+    static uint32_t steady = 0;
+    if (au_ph == AU_DONE || lr_pwr()) return;
+    const int plain = lv && !LV_PAUSED && is_movie_mode() && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && lr_tram1 && &crop_ram13_lv && crop_ram13_lv;
+    if (au_ph == AU_WAIT) {
+        if (!plain) { steady = 0; return; }
+        if (!steady) { steady = now | 1u; snprintf(au_msg, sizeof(au_msg), "AUTO TEST starts in 20 s, hands off  "); au_draw(COLOR_YELLOW); }
+        if (now - steady < AU_STEADY) return;
+        steady = 0; au_t = now; au_ts = now; au_ph = au_next; au_snap();
+        if (au_ph == AU_REST) snprintf(au_msg, sizeof(au_msg), "AUTO 1/3: at rest, 15 min, hands off ");
+        else if (au_ph == AU_ISO) { au_iso0 = (int)lens_info.raw_iso; au_n = au_ok = 0; au_want = -1; snprintf(au_msg, sizeof(au_msg), "AUTO 2/3: ISO changes 0/%d           ", AU_NISO); }
+        au_draw(COLOR_YELLOW);
+        return;
+    }
+    if (au_ph == AU_REST || au_ph == AU_ISO) {
+        if (!plain) { au_brk++; if (au_ph == AU_ISO) au_iso(au_iso0); au_ph = AU_WAIT; return; }   /* the user left plain LV: the phase starts again */
+        if (au_ph == AU_REST) {
+            au_res(0);
+            if (now - au_t >= AU_TREST) { au_next = AU_ISO; au_ph = AU_WAIT; }
+            return;
+        }
+        au_res(1);
+        if (now - au_ts < AU_TISO || (lr_twr && now - lr_twr < 3000u)) return;
+        if (lr_nl > 0 && (!lr_twr || now - lr_twr >= LR_LGAP)) return;   /* a loss block is about to be written */
+        if (au_want >= 0 && (int)lens_info.raw_iso == au_want) au_ok++;
+        au_ts = now;
+        if (au_n < AU_NISO) {
+            au_want = isos[au_n % (int)COUNT(isos)]; au_iso(au_want); au_n++;
+            if (au_n % 20 == 0) { snprintf(au_msg, sizeof(au_msg), "AUTO 2/3: ISO changes %d/%d           ", au_n, AU_NISO); au_draw(COLOR_YELLOW); }
+            return;
+        }
+        au_iso(au_iso0);
+        au_ph = AU_RSTART; au_t = now; snprintf(au_msg, sizeof(au_msg), "AUTO 3/3: REC 10 s                   "); au_draw(COLOR_YELLOW);
+        return;
+    }
+    if (au_ph == AU_RSTART) {
+        static int req = 0;
+        if (RECORDING) { au_ph = AU_REC; au_t = now; return; }
+        if (!req && now - au_t >= 3000u) { req = 1; au_t = now; schedule_movie_start(); }
+        else if (req && now - au_t >= 10000u) { au_ph = AU_DONE; lr_tsum = now - LR_PERIOD; snprintf(au_msg, sizeof(au_msg), "AUTO STOP: REC did not start         "); au_draw(COLOR_RED); }
+        return;
+    }
+    if (au_ph == AU_REC) {
+        static int req = 0;
+        if (!RECORDING) { au_ph = AU_AFTER; au_t = now; }
+        else if (!req && now - au_t >= AU_TREC) { req = 1; schedule_movie_end(); }
+        return;
+    }
+    if (now - au_t < 6000u) return;   /* AU_AFTER: the buffer is flushed */
+    au_ph = AU_DONE; lr_tsum = now - LR_PERIOD;   /* summary block now */
+    const int bad = au_r[0][1] + au_r[0][2] > 1u || au_r[1][1] + au_r[1][2] > 0u;
+    snprintf(au_msg, sizeof(au_msg), "AUTO DONE: rest %d, ISO %d lost frames ", (int)(au_r[0][1] + au_r[0][2]), (int)(au_r[1][1] + au_r[1][2]));   /* 2 = 2 */
+    au_draw(bad ? COLOR_RED : COLOR_GREEN1);
+}
+
 static void lr_task(void *unused)
 {
     lr_t0 = lr_tb0 = lr_tm0 = lr_tsum = (uint32_t)get_ms_clock();
@@ -506,19 +597,20 @@ static void lr_task(void *unused)
         const uint32_t now = (uint32_t)get_ms_clock();
         if (tsw && lv && lr_tram1 && tsw_nd < TSW_ND && !tsw_inst) { tsw_i = 0; tsw_hook(1); if (tsw_inst && !tsw_fz) tsw_on = 1; }   /* TSW: preview from RAM running */
         else if (tsw_inst && (!lv || tsw_nd >= TSW_ND)) tsw_hook(0);
-        if (tsw_on && lr_tram1 && tsw_i >= TSW_N && (!tsw_base ? now - lr_t0 >= lr_tram1 + 100000u : now - tsw_tfz >= 300000u)) { tsw_base++; tsw_freeze(now, lr_ri, 0u); }   /* LR8: then every 5 min after the last dump (SSC1 check needs scans outside TAIL) */   /* TSW baseline ~100 s after the 1st RAM frame (in the next block) */
+        if (LR_BASEDUMP && tsw_on && lr_tram1 && tsw_i >= TSW_N && (!tsw_base ? now - lr_t0 >= lr_tram1 + 100000u : now - tsw_tfz >= 300000u)) { tsw_base++; tsw_freeze(now, lr_ri, 0u); }   /* LR8: then every 5 min after the last dump (SSC1 check needs scans outside TAIL) */   /* TSW baseline ~100 s after the 1st RAM frame (in the next block) */
         lr_tick(now);
         lk_tick();
-        if (lk_i != lk_d && lk_nd < (uint32_t)LK_DMAX && lk_tl && now - lk_tl >= LK_QUIET && !RECORDING) { if (!lk_write(now)) lk_tl = now | 1u; }   /* LR7: refused => again in 3 s */
+        au_tick(now);
+        if (lk_i != lk_d && lk_nd < (uint32_t)LK_DMAX && lk_tl && now - lk_tl >= LK_QUIET && !RECORDING && au_ph != AU_RSTART && au_ph != AU_REC) { if (!lk_write(now)) lk_tl = now | 1u; }   /* LR7: refused => again in 3 s */
         {   static uint32_t qlv_seen = 0; const uint32_t q = &mlvl_qlv[0] ? mlvl_qlv[0] : 0u;
             if (q != qlv_seen) { qlv_seen = q; if (lr_nsum) lr_tsum = now - LR_PERIOD + 30000u; } }   /* QLV1: summary ~30 s after START/STOP restarted LV */
         if (++tk % LR_RING == 0u) lr_ring(now);
         if (now - lr_tm0 >= 60000u) lr_minute(now);
         if (!lr_hello && lr_tram1 && now - lr_t0 >= lr_tram1 + 3000u) { lr_hello = 1; lr_note("LOSSREC on - leave LiveView running"); }
-        if (lr_tnote && now - lr_tnote >= 5000u) { lr_tnote = 0; if (!lr_pwr() && lv && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 10, 60, 700, 32); }
+        if (lr_tnote && now - lr_tnote >= 5000u) { lr_tnote = 0; if (!lr_pwr() && lv && !gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 10, 60, 700, 32); au_draw(au_col); } }
         const int sum = now - lr_tsum >= (lr_nsum ? LR_PERIOD : LR_FIRST) && (lr_bfr || !lr_nsum);   /* no empty summaries once LV stopped (Canon ends LV after 30 min idle) */
         const int los = lr_nl > 0 && lr_tloss && now - lr_tloss >= LR_LDELAY && (!lr_twr || now - lr_twr >= LR_LGAP);
-        if ((sum || los) && !RECORDING && now - lr_twr >= 1000u) {
+        if ((sum || los) && !RECORDING && au_ph != AU_RSTART && au_ph != AU_REC && now - lr_twr >= 1000u) {
             lr_minute(now);
             if (lr_write(now, sum)) {
                 char s[120];
