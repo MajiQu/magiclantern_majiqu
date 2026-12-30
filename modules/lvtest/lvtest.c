@@ -3868,7 +3868,7 @@ static int pl7_eval2(void)
     if (&lvplay_slow3[0]) t0_log("   PL720 SLOW3 (INFO, od zapnuti): prepnuti na zpomaleni %d, z nacteneho snimku %d, z cteneho (SLOW4) %d, posledni skok o %d sn.\n", (int)lvplay_slow3[0], (int)lvplay_slow3[1], (int)lvplay_slow3[3], (int)lvplay_slow3[2]);   /* 4 konverze = 4 argumenty */
     if (T->menu && T->menu->gallery && T->menu->state && video_mode_resolution == 1) {   /* galerie z menu prehravace (jako Movie > 1x3 MLV player > Gallery) */
         const uint32_t g0 = lvplay_pl7[3]; T->menu->gallery(); const char *st = T->menu->state();
-        const int ok_g = lvplay_pl7[3] == g0 + 1u && st && !strcmp(st, "gallery: needs Movie rec. size 1920x1080");
+        const int ok_g = lvplay_pl7[3] == g0 + 1u && st && !strcmp(st, "Gallery: needs Movie rec. size 1920x1080");
         struct lvplay_tstat ss; T->stat(&ss);
         t0_log("   PL720 galerie v 720p: \"%s\" | odmitnuto +%d | sezeni %d pozadavek %d ⇒ %s\n", st ? st : "-", (int)(lvplay_pl7[3] - g0), ss.on, ss.req, ok_g && !ss.on && !ss.req ? "OK" : "CHYBA");   /* 5 konverzi = 5 argumentu */
         if (!(ok_g && !ss.on && !ss.req)) bad = 1;

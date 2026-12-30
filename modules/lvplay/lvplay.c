@@ -128,13 +128,13 @@ static const struct lv_geo * volatile lg = &lg_13;
 #define pl_nat (lg->kind == LVM_NAT)
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
-/* -- clip list on CF (dynamic, capacity doubles, 88 B per clip) --
+/* -- clip list on CF (dynamic, capacity doubles, 96 B per clip) --
  * CLM1 (18.12.2026): the entry carried 260 B of fields nothing used (first-frame offsets / sizes, frame count, video class), 352 B per
  * clip, and every doubling left the old block allocated. With 571 clips that held 698 kB of AllocateMemory (5 blocks, measured),
  * and crossing 512 clips during recording took another 360 kB at once; together with the frame index this starved the player
- * ("not enough memory"). Now 88 B per clip, and a replaced block is freed at the next rescan outside a session (the GUI task may
+ * ("not enough memory"). Now 96 B per clip, and a replaced block is freed at the next rescan outside a session (the GUI task may
  * still be reading the block that was current a moment ago, never one replaced a whole rescan earlier). */
-typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; uint8_t inf_sy; } ser_mlv_t;   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */   /* inf_sy = vertical sampling of the readout from RAWC (binning_y + skipping_y: 3 = 3x3, 5 = Canon 720p 3x5, 1 = 1x1 / 1x3; 0 = unknown) */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi, inf_diso; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k, inf_nfx, inf_mb; uint8_t inf_sy, inf_sp; } ser_mlv_t;   /* inf_sp 1 = the SD part is known: inf_nfx = its frames, inf_mb = MB of both files (gal_parts) */   /* DI1: inf_diso 0 = unknown, 1 = one ISO, 2 = Dual ISO (gallery tile "DI") */   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */   /* inf_sy = vertical sampling of the readout from RAWC (binning_y + skipping_y: 3 = 3x3, 5 = Canon 720p 3x5, 1 = 1x1 / 1x3; 0 = unknown) */
 #define SER_MLV_N 4096   /* safety limit only */
 static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = all .MLV files on the card */
 static void *ser_mlv_old[8]; static int ser_mlv_nold = 0;   /* blocks replaced by ser_mlv_grow, freed by ser_mlv_free_old (64 .. 4096 = at most 6) */
@@ -171,7 +171,7 @@ static void ser_mlv_scan(void)
             else { for (int i = 0; i < ser_nmlv; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
             if (slot < 0) continue;
             snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
-            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0; ser_mlv[slot].inf_diso = 0; ser_mlv[slot].inf_sy = 0;
+            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0; ser_mlv[slot].inf_diso = 0; ser_mlv[slot].inf_sy = 0; ser_mlv[slot].inf_sp = 0; ser_mlv[slot].inf_nfx = ser_mlv[slot].inf_mb = 0;
         } while (FIO_FindNextEx(e, &ff) == 0);
         FIO_FindClose(e);
     } while (FIO_FindNextEx(d, &fd) == 0);
@@ -533,6 +533,23 @@ static int pl_head(ser_mlv_t *m)
     m->inf_diso = !pl_inf.diso ? 1u : (pl_inf.disov >= 0 && pl_inf.disov <= 6 && pl_inf.iso == (100u << pl_inf.disov)) ? 1u : 2u;
     return 1;
 }
+/* Every file of a clip counts only its own frames (mlv_lite finish_chunk), so a clip recorded to CF + SD showed the length and MB of the
+ * CF file alone. Called once per selected clip from the gallery loop: inside the session, like the .M00 access of pl_load. The CF size
+ * comes from the open file, the 32-bit size of the directory entry wraps above 4 GiB. */
+static void gal_parts(ser_mlv_t *m)
+{
+    char p[64]; uint32_t sz = 0, nx = 0; int64_t tot = 0;
+    FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC);
+    if (f) { tot = FIO_SeekSkipFile(f, 0, SEEK_END); FIO_CloseFile(f); }
+    if (tot < (int64_t)m->size) tot = m->size;
+    snprintf(p, sizeof(p), "%s", m->path); { const int l = strlen(p); p[0] = 'B'; p[l - 3] = 'M'; p[l - 2] = '0'; p[l - 1] = '0'; }
+    m->span = (FIO_GetFileSize(p, &sz) == 0) ? sz : 0;
+    if (m->span >= 64u && (f = FIO_OpenFile(p, O_RDONLY | O_SYNC))) {
+        if (FIO_ReadFile(f, pl_hbuf, 64) == 64 && !memcmp(pl_hbuf, "MLVI", 4)) nx = *(uint32_t *)(pl_hbuf + 36);   /* videoFrameCount */
+        FIO_CloseFile(f);
+    }
+    m->inf_nfx = nx; m->inf_mb = (uint32_t)((tot + m->span) >> 20); m->inf_sp = 1;
+}
 /* ML printf has no %-Ns / %-Nd alignment (prints "-14s" literally) => pad with spaces here */
 static const char *pl_pad(const char *src, int w) { static char rb[6][72]; static int ri = 0; char *o = rb[ri++ % 6]; int n = 0; while (src[n] && n < 70) { o[n] = src[n]; n++; } while (n < w && n < 70) o[n++] = ' '; o[n] = 0; return o; }
 static const char *pl_base(const char *p) { const char *b = p; for (const char *q = p; *q; q++) if (*q == '/') b = q + 1; return b; }
@@ -715,7 +732,7 @@ volatile uint32_t lvplay_ps7[10];
 static volatile int pl_ps7_ses = 0;   /* the active mode switch is a PS7 one (the return is counted) */
 static int pl7_sw(void) { return &crop_mood_h7 && pl7_720() && !pl_ext() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59 && crop_mood_h7(PS7_PI) > 0; }   /* non-blocking (GUI hook) */
 static int pl7_ok(void) { return pl7_on() || pl7_sw(); }   /* PLAY is taken in this 720p LV (in place or via PS7) */
-#define PL7_GAL_TXT "gallery: needs Movie rec. size 1920x1080"
+#define PL7_GAL_TXT "Gallery: needs Movie rec. size 1920x1080"
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
 /* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
  * cropped (nothing outside the band is visible); the gallery and 3:2 clips would be cut => switch to native 3:2 (crop_mood_play 2:
@@ -1962,6 +1979,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* from the decoder: draw / update th
         return;
     }
     if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; const uint8_t b0 = m->inf_bpp; if (!pl_head(m)) m->inf_ok = 2; if (m->inf_bpp != b0) gal_cver++; return; }   /* bit depth => labels again; info on the selected clip (8 kB header; not in the .THM cache) */
+    if (!pl_shut && !pl_quit && pl_mode == 1 && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_sp) { gal_parts(&ser_mlv[pl_gal_sel]); return; }   /* length and MB with the SD part */
     if (!pl_shut && !pl_quit && pl_mode == 1) {   /* bit depth for the top label: page cells without it (old .THM cache) => 1 header per pass */
         const int bp = gal_per(), b0 = pl_gal_sel / bp * bp;
         for (int i = b0; i < b0 + bp && i < n; i++) { ser_mlv_t *mb = &ser_mlv[i];
@@ -2529,11 +2547,11 @@ mem_again:
             if ((a0 < 0x0CE00000u && a0 + sz > 0x0B600000u) || (a0 < 0x11F00000u && a0 + sz > 0x10700000u)) { bad++; SP(67, (int)k, (unsigned)a0); }
         }
         if (bad && sb_big) goto mem_small;
-        if (bad) { PL_MSG("memory conflict - playback cancelled"); goto out; }
+        if (bad) { PL_MSG("Memory conflict - playback cancelled"); goto out; }
     }
     if (!hraw || !sbraw[0] || !sbraw[1] || (pl_nsb > 2u && !sbraw[2]) || nb < NBW || (og && (!pl_ogc[0] || !pl_ogc[1])) || !gt_buf || !pv_off) {
         if (sb_big) goto mem_small;
-        PL_MSG("not enough memory - restart camera"); goto out; }
+        PL_MSG("Not enough memory - restart camera"); goto out; }
     if (0) {
 mem_small:   /* the sources did not fit: free everything of this attempt (never og) and allocate again one size smaller (VS1) */
         for (uint32_t k = 0; k < nb; k++) { free(raw_bufs[k]); raw_bufs[k] = 0; }
@@ -2573,8 +2591,8 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         }
         snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
-        if ((big || rr != 1) && (x5 || pl_og_ses)) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* 1x1 and 5.8K: no gallery (a 5.8K session has 2 sources and 1 slot: the gallery black tile pl_sb[2] and slots 1/2 are 0 => it wrote to address 0, ERR80 [M FX1041]) */
-        if ((big || rr != 1) && lg == &lg_720) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* PL720: no gallery */
+        if ((big || rr != 1) && (x5 || pl_og_ses)) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("Cannot read first frame"); goto out; }   /* 1x1 and 5.8K: no gallery (a 5.8K session has 2 sources and 1 slot: the gallery black tile pl_sb[2] and slots 1/2 are 0 => it wrote to address 0, ERR80 [M FX1041]) */
+        if ((big || rr != 1) && lg == &lg_720) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("Cannot read first frame"); goto out; }   /* PL720: no gallery */
         if (big || rr != 1) {   /* broken clip => open the gallery (cursor on it, can be deleted) instead of quitting the player */
             pl_badclip = pl_cur_clip;
             SP(72, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr);
@@ -2592,7 +2610,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
             if (f) { ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pr_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz; FIO_CloseFile(f); }
             if (ok) c = i; else SP(73, m->path);
         }
-        if (c < 0 && (lg->calib || !nh)) { PL_MSG("%s", ser_nmlv ? "no clip with readable first frame" : PE1_TEXT); goto out; }   /* 1x3 (warm-up = pr_xoff calibration) and no readable header: unchanged behaviour */
+        if (c < 0 && (lg->calib || !nh)) { PL_MSG("%s", ser_nmlv ? "No clip with readable first frame" : PE1_TEXT); goto out; }   /* 1x3 (warm-up = pr_xoff calibration) and no readable header: unchanged behaviour */
         if (c < 0) {   /* no warm-up clip (e.g. a single 1x1 3.3K clip; gal_fit only accepts widths <= 1928 px): in native (calib 0) the 1st frame
                         * is only a decoder test and the first gallery draw overwrites it with the canvas in slot 1; 1x1 thumbnails
                         * are made by gal_make11 itself => start without warm-up. */
@@ -2679,7 +2697,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         SP(83, (unsigned)ta, (unsigned)tb, (int)xs_run);
         const int rd_ok = (uint32_t)ta >= 0x10000u && (uint32_t)tb >= 0x10000u;
-        if (!rd_ok) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
+        if (!rd_ok) { pl_tasks_dump(); PL_MSG("Cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
         for (int k = 0; k < 7; k++) lvplay_rly[k] = 0;   /* RLY1: per stream */
         pl_ph[0] = 0; PL_T("stream on"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* PB7/PZ7 counters per session */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* black overlay until the stream runs */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (rd_ok && !PL_FOTO() && (x5 ? lf->x5_attach(1) : lf->stream_begin("PLAYER", 200000u))) {   /* without the readers no stream (nothing to show); HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
@@ -3314,7 +3332,7 @@ static void pl_step(uint32_t now)
             pl_xm_want = 5 | (PS7_PI << 16); pl_xm_state = 1; ok_since = 0; lvplay_ps7[0]++;
             pl_wlog("PS7 59.94 -> 50p: switch request");
             if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {
-                pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("cannot start player tasks - restart camera"); }
+                pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("Cannot start player tasks - restart camera"); }
             return; }
         int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* wt = target (crop_mood_play code); c169x = from the crop to native 3:2 (gallery / 3:2 clip),
                                                                  * to169 = 3x3 16:9 clip => 3x3 with crop (band outside the clip black, not stale VRAM - measured) */
@@ -3350,7 +3368,7 @@ static void pl_step(uint32_t now)
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
             pl_g13_req = (wm & 0xFFFF) == 1 ? (wm >> 16) & 0xFF : (wm & 0xFFFF) == 3 ? 3 : -1;   /* key that crop_rec must report after the switch (checked at session start) */
             if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {   /* task not created (task table full) -> do not stay under "Opening player" */
-                pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("cannot start player tasks - restart camera"); }
+                pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("Cannot start player tasks - restart camera"); }
             return; }
     }
     if (!req_t) { req_t = now ? now : 1u; pl_wlog("PLAY request"); }   /* not now + 1: then now - req_t = -1 (unsigned) and the 60 s timeout would cancel at once */
@@ -3365,7 +3383,7 @@ static void pl_step(uint32_t now)
             char sub[64]; snprintf(sub, sizeof(sub), "Please wait");   /* the reason w goes only to the log; the cover shows animated dots (PLAY still cancels) */
             if (!xs_on) { xs_start(sub); pw_cov = 1; pw_n++; { PW(8, (int)pw_n, w); } }
             else if (strcmp(xs_sub, sub)) snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
-            if ((int32_t)(now - req_t) > 12000) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); snprintf(pw_txt, sizeof(pw_txt), "%s", w); pw_msg = 1;
+            if ((int32_t)(now - req_t) > 12000) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); snprintf(pw_txt, sizeof(pw_txt), "%s", w); if (pw_txt[0] >= 'a' && pw_txt[0] <= 'z') pw_txt[0] -= 32; pw_msg = 1;
                                                    pl_wlog("KRYT2 P3 Waiting 12 s ⇒ CANCEL (reason in LV on reveal)"); } }
         return; }
     if (pw_cov) { pw_cov = 0; xs_sub[0] = 0; }   /* ready under the cover -> the session continues under the same Loading cover, without the reason text */
@@ -3398,7 +3416,7 @@ static void pl_step(uint32_t now)
         pl_on = 0; pl_tfail++;
         if (lg->kind == LVM_X5) lf->x5_attach(0);   /* release the a1 reservation (x5_attach(2) above) */
         if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1);
-        PL_MSG("cannot start player tasks - restart camera");
+        PL_MSG("Cannot start player tasks - restart camera");
     }
 }
 /* -- OSD in the black bars (LCD image ~ rows 98..381) -- */
@@ -3499,7 +3517,7 @@ static void pl_gal_badges_img(void)   /* tile labels (mode in the centre, resolu
             {   int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);   /* also in the 4x3 grid */
                 bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - rw) / 2, by + ch - fontspec_height(FONT_SMALL) - (pl_gal_grid ? 3 : 6), "%s", rs); }
         } else if (st == 2) {
-            const char *t = "no preview"; int tw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_GRAY(35)), t);
+            const char *t = "No preview"; int tw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_GRAY(35)), t);
             bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(80), COLOR_GRAY(35)), bx + (cw - tw) / 2, by + (ch - fontspec_height(FONT_SMALL)) / 2, "%s", t);
         }
         if (pl_gal_selm) {
@@ -3572,7 +3590,7 @@ static void gal_info_text(char *o, int n, const ser_mlv_t *m)   /* one line: dat
     o[0] = 0; if (!m || m->inf_ok != 1) return;
     char p[4][24]; int np = 0;
     if (m->inf_y >= 2000u) snprintf(p[np++], 24, "%d.%d.%d  %02d:%02d", (int)m->inf_d, (int)m->inf_mo, (int)m->inf_y, (int)m->inf_h, (int)m->inf_mi);
-    if (m->inf_nfr && m->inf_fps1k) { const uint32_t sec = (uint32_t)((uint64_t)m->inf_nfr * 1000u / m->inf_fps1k); snprintf(p[np++], 24, "%d:%02d", (int)(sec / 60u), (int)(sec % 60u)); }
+    if (m->inf_sp && m->inf_nfr && m->inf_fps1k) { const uint32_t sec = (uint32_t)((uint64_t)(m->inf_nfr + m->inf_nfx) * 1000u / m->inf_fps1k); snprintf(p[np++], 24, "%d:%02d", (int)(sec / 60u), (int)(sec % 60u)); }
     if (m->inf_fps1k) gal_fps_str(p[np++], 24, m->inf_fps1k);
     if (m->inf_bpp) snprintf(p[np++], 24, "%d-bit", (int)m->inf_bpp);
     for (int i = 0; i < np; i++) { const int k = strlen(o); if (k >= n - 1) break; snprintf(o + k, n - k, "%s%s", i ? "     " : "", p[i]); }
@@ -3681,7 +3699,7 @@ static void pl_draw(uint32_t now)
                 was = 1;
                 int n = ser_nmlv, c = pl_mode == 1 ? pl_gal_sel : pl_cur_clip; char t1[48], t2[48];
                 if (pl_del_cnt > 0) { snprintf(t1, sizeof(t1), pl_del_cnt >= n ? "Delete ALL %d clips?" : "Delete %d clip%s?", pl_del_cnt, pl_del_cnt == 1 ? "" : "s");
-                                      snprintf(t2, sizeof(t2), "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD"); }
+                                      snprintf(t2, sizeof(t2), "%s", pl_del_all ? "Whole card, CF + SD" : "Marked clips, CF + SD"); }
                 else { snprintf(t1, sizeof(t1), "Delete clip?"); snprintf(t2, sizeof(t2), "%s", c >= 0 && c < n ? pl_base(ser_mlv[c].path) : "-"); }
                 bmp_printf(FONT(FONT_MED, FG, PU_HB), 360 - bmp_string_width(FONT(FONT_MED, FG, PU_HB), t1) / 2, DY + 18, "%s", t1);
                 bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), 360 - bmp_string_width(FONT(FONT_SMALL, DIM, PU_HB), t2) / 2, DY + 54, "%s", t2);
@@ -3704,9 +3722,10 @@ static void pl_draw(uint32_t now)
         if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); if (gal_fh()) pu_fill_holes(0, 480 - PU_TOP_H, 720, PU_TOP_H); if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h, PU_HB); } }
         int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
         if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* preset / K label */
-            if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
-            else snprintf(ib, sizeof(ib), "%d MB%s", (int)(m->size >> 20), m->span ? " +SD" : ""); }
-        else snprintf(ib, sizeof(ib), "no clips");
+            char mb[24]; mb[0] = 0; if (m->inf_sp) snprintf(mb, sizeof(mb), "%d MB%s", (int)m->inf_mb, m->span ? " +SD" : "");   /* only once both files are known */
+            if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %s", (int)m->xr * sx, (int)m->yr, ar, mb);
+            else snprintf(ib, sizeof(ib), "%s", mb); }
+        else snprintf(ib, sizeof(ib), "No clips");
         snprintf(nb, sizeof(nb), "%s %d/%d%s", n ? pl_base(ser_mlv[sel].path) : "-", n ? sel + 1 : 0, n, ser_mlv_total > n ? "+" : "");   /* "+" = the card has more clips than the list */
         snprintf(k, sizeof(k), "%s|%s|%d", ib, nb, pl_gal_selm);
         int chg = strcmp(k, lk) != 0;
@@ -3729,10 +3748,10 @@ static void pl_draw(uint32_t now)
         {   const uint32_t bk = pl_badge_key; pl_gal_badges();   /* tile labels redrawn -> draw the legend on top again */
             static int hsel = -1;
             if (pl_gal_help && !pl_del_dlg) {   /* INFO only shows / hides the legend, like in playback; Q switches the preview size */
-                static const char * const hk[11] = { "SET", "", "", "top dial", "rear dial", "Q", "RATE", "trash", "zoom", "INFO", "MENU, PLAY" };
-                static const char * const ha[11] = { "play clip", "previous / next clip", "row up / down", "page", "previous / next clip", "small / large previews", "select clips", "delete clip", "play clip", "legend on / off", "exit" };
-                static const char * const sk[6] = { "SET", "Q", "trash", "RATE", "zoom", "INFO" };
-                static const char * const sa[6] = { "mark / unmark", "all / none", "delete marked", "done (end select)", "play clip", "legend on / off" };
+                static const char * const hk[11] = { "SET", "", "", "Top dial", "Rear dial", "Q", "RATE", "Trash", "Zoom", "INFO", "MENU, PLAY" };
+                static const char * const ha[11] = { "Play clip", "Previous / next clip", "Row up / down", "Page", "Previous / next clip", "Small / large previews", "Select clips", "Delete clip", "Play clip", "Legend on / off", "Exit" };
+                static const char * const sk[6] = { "SET", "Q", "Trash", "RATE", "Zoom", "INFO" };
+                static const char * const sa[6] = { "Mark / unmark", "All / none", "Delete marked", "Done (end select)", "Play clip", "Legend on / off" };
                 static uint32_t lht = 0;
                 const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12, full = !pu_help_on || hsel != pl_gal_selm || bk != pl_badge_key;
                 const int nr = pl_gal_selm ? 6 : 11, hh = 16 * nr + 20;   /* 12 px above the first and below the last row (FONT_SMALL 12 px, step 16) - 196 / 116 px instead of 220 */
@@ -3792,16 +3811,16 @@ static void pl_draw(uint32_t now)
         bmp_printf(FONT(FONT_SMALL, fg, TB), 704 - bmp_string_width(FONT(FONT_SMALL, fg, TB), nb), 10, "%s", nb);
     }
     if (vis == 2 && !pl_del_dlg) {   /* help (controls + current speed / loop) and developer data in one transparent block in the centre */
-        static const char * const hk[11] = { "SET", "", "    top dial", "rear dial",   /* arrows are drawn (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
-        static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
+        static const char * const hk[11] = { "SET", "", "    Top dial", "Rear dial",   /* arrows are drawn (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "Zoom", "Trash", "MENU, PLAY" };
+        static const char * const ha[11] = { "Pause / play", "Frame (hold = fast)", "Previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "Gallery", "Delete clip", "Exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
         static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2) | (pl_slow << 3) | (pl_hfr() << 4), full = 0;   /* + high frame rate clip state */
         if (!pu_help_on) { pu_help_on = 1; pu_hlp_h = PU_HLP_H; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* more opaque background */
         if (full || key != lkey || now - lt >= 1000u) {   /* static text: only on change / once per second (in case something erased it) */
             lkey = key; lt = now;
             for (int i = 0; i < 11; i++) {
-                const char *t = ha[i] ? ha[i] : i == 4 ? (pl_slow_on() ? "speed: slow motion" : pl_rt ? "speed: real time" : "speed: all frames") : i == 5 ? (pl_loop ? "loop: ON" : "loop: OFF")
-                              : (pl_rt && pl_hfr()) ? (pl_slow ? "slow motion: ON" : "slow motion: OFF") : (pl_mute ? "mute: ON" : "mute: OFF");   /* high frame rate clip: slow motion row instead of mute */
+                const char *t = ha[i] ? ha[i] : i == 4 ? (pl_slow_on() ? "Speed: slow motion" : pl_rt ? "Speed: real time" : "Speed: all frames") : i == 5 ? (pl_loop ? "Loop: ON" : "Loop: OFF")
+                              : (pl_rt && pl_hfr()) ? (pl_slow ? "Slow motion: ON" : "Slow motion: OFF") : (pl_mute ? "Sound: OFF" : "Sound: ON");   /* high frame rate clip: slow motion row instead of sound */
                 bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + i * 16, "%s", hk[i]);
                 bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
             }
@@ -3892,7 +3911,7 @@ static void pl_stall_check(uint32_t now)
 static void pl_slow_set(int on)   /* high frame rate clip: real time with sound <-> slow motion 23.976 fps without sound (SLOW2: request; the control loop rebases the clock, no seek) */
 {
     pl_slow_req = on ? 1 : 2; pl_key_t = (uint32_t)get_ms_clock();   /* SLOW2: applied by the control loop within one decode */
-    PL_MSG("%s", on ? "slow motion 23.976 fps (no sound)" : "real time");
+    PL_MSG("%s", on ? "Slow motion 23.976 fps (no sound)" : "Real time");
 }
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
@@ -3903,7 +3922,7 @@ static unsigned int pl_keypress_raw(unsigned int raw)
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) { pl_slow_set(!(pl_slow_req ? pl_slow_req == 1 : pl_slow)); return 0; }   /* SLOW2: 2 presses within one decode */   /* high frame rate clip: real time / slow motion */
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute on / off, stays until unmuted */
         pl_mute = !pl_mute; pl_key_t = (uint32_t)get_ms_clock();
-        PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0; }
+        PL_MSG("Sound: %s", pl_mute ? "OFF" : !pl_snd ? "OFF in menu" : !au_clip_ok() ? "ON (clip has no sound)" : "ON"); return 0; }
     return 1;
 }
 /* Exported (weak in lvfix): pl_keypress SWALLOWS the PLAY key outside a session (under Loading, cancelling a wait, starting
@@ -3999,7 +4018,7 @@ static unsigned int pl_keypress(unsigned int key)
     }
     if (key == MODULE_KEY_PRESS_ZOOMIN) { if (lg == &lg_720) { lvplay_pl7[3]++; PL_MSG(PL7_GAL_TXT); return 0; }   /* PL720 */
         if (lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
-        if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* 1x1 session: gallery -> 1x3 */
+        if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("Gallery: 1x3 / 1080p only"); return 0; }   /* 1x1 session: gallery -> 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery only in 2.46 (also from the cropped 1x3 modes) */
         if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in native 3:2 (cut off in the 16:9 crop); on HDMI the gallery fits in the band */
         if (lg->kind == LVM_NAT && (pl_af_ses || pl_og_ses)) { pl_gal_relaunch_req = 1; return 0; }   /* AF / 5.8K sessions use 1-2 slots of another pitch; the gallery needs 3 slots of D_PITCH -> restart the session into the gallery */
@@ -4019,7 +4038,7 @@ static unsigned int pl_keypress(unsigned int key)
             f = key == MODULE_KEY_WHEEL_DOWN ? f + d : (f > d ? f - d : 0);
             pl_eof = 0; pl_seek((int32_t)pl_find_fr(f), pl_pause); return 0; }
         case MODULE_KEY_PRESS_UP: case MODULE_KEY_PRESS_DOWN: case MODULE_KEY_WHEEL_LEFT: case MODULE_KEY_WHEEL_RIGHT: {   /* up / down and top dial = clip */
-            if (ser_nmlv < 2) { PL_MSG("only one clip"); return 0; }
+            if (ser_nmlv < 2) { PL_MSG("Only one clip"); return 0; }
             int c = pl_cur_clip + ((key == MODULE_KEY_PRESS_DOWN || key == MODULE_KEY_WHEEL_RIGHT) ? 1 : -1);
             if (c < 0) c = ser_nmlv - 1;
             if (c >= ser_nmlv) c = 0;
@@ -4027,9 +4046,9 @@ static unsigned int pl_keypress(unsigned int key)
         case MODULE_KEY_INFO: {   /* INFO = help on / off, back to the previous OSD mode */
             static int prev = 0; if (pl_osd == 2) pl_osd = prev; else { prev = pl_osd; pl_osd = 2; } return 0; }
         case MODULE_KEY_Q:
-            pl_rt = !pl_rt; pl_seek((int32_t)pl_cur_k, pl_pause); PL_MSG("speed: %s", pl_rt ? "real time" : "all frames (slow)"); return 0;
+            pl_rt = !pl_rt; pl_seek((int32_t)pl_cur_k, pl_pause); PL_MSG("Speed: %s", pl_rt ? "real time" : "all frames (slow)"); return 0;
         case MODULE_KEY_RATE:
-            pl_loop = !pl_loop; PL_MSG("loop %s", pl_loop ? "on" : "off"); return 0;
+            pl_loop = !pl_loop; PL_MSG("Loop: %s", pl_loop ? "ON" : "OFF"); return 0;
     }
     return 0;   /* in GUI mode 86 pass nothing to Canon */
 }
