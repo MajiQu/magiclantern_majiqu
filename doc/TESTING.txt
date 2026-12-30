@@ -86,42 +86,42 @@ what was not checked. The results of the release you have are at the end.
 
 5. RESULTS OF THIS RELEASE
 --------------------------
- Release v1.0 (build rc5m). Gate run 26-28 December 2026. Steps are counted as OK / all steps of the part. The
- gate ran on the builds named below; the differences to the release are listed at the end.
+ Release v1.0 (build [DOPLNIT build]). Gate run 30-31 December 2026. Steps are counted as OK / all steps of the part.
+ The parts ran on the builds named below; the differences to the release are listed at the end.
 
  Camera screen
- - A  All (STABLE), build rc5c: 402 / 403 in 3 h 8 min, 233 recordings and 47 steps with playback.
-      The one error: a 10 s clip in 1x1 4K 2.71, Preview Centre, 12 bit (step 180) had 2 incomplete frames
-      (pink part). The cause was not found. It did not come back in 45 more clips: 18 clips in the same mode
-      (4560 frames) and steps 174-180 nine times (27 clips), all with 0 incomplete frames.
-      The same part on build rc4v the day before: 403 / 403.
- - A' 3x3 720p high frame rate (Canon 1280x720 60), build rc4y: 80 / 80.
- - S  Stress keys 3x3, build rc4y: 34 / 34, no Err 70.
- - F  Full RAM matrix, build rc5b: 54 / 55, 0 seams in 3425 preview frames while recording. The one error was
-      in the autotest itself (a time comparison), not in the camera.
- -    Release extras with Canon factory settings (only image quality RAW and movie size 1080p 24 changed),
-      build rc5c: 28 / 28.
+ - A  All (STABLE), build rc5q: 403 / 403, 218 recordings, no incomplete, repeated or missing frame. The live picture never
+      stood still for more than 129 ms.
+ -    Release extras in the same run: 28 / 28 on the camera screen (35 HDMI steps skipped, no monitor connected).
+ - S  Stress ISO, build rc5p: 45 / 45.
+ - F  Full RAM matrix, build rc5p: 55 / 55, 0 seams in the preview while recording.
+ -    Stress keys 3x3, build rc5q: 34 / 34, no Err 70.
+ - A' 3x3 720p high frame rate (Canon 1280x720 60), build rc5q: 76 / 80. All 4 errors are the smoothness of the live picture at
+      48 fps: 983-987 of 1000 frames were new, the limit is 990. The recorded clips are complete.
+      HFR smoothness, run twice after it: 21 / 21 and 21 / 21, but at 48 fps 6-7 of 1000 preview frames were still dropped
+      (build rc4y: 4). 48 fps has the smallest time reserve of the 720p modes. The cause of the difference was not found.
+      [DOPLNIT srovnani 48 fps]
  - G  Grey colour, build rc5l: 31 / 35. The 4 errors were in the autotest (three step names, one measuring
       window too short); all 27 measured clips are complete. 1x1 Centre: middle and bright areas within
       15 of 255 in brightness, 10 in colour. 1x3 live preview: bright areas within 19 (ISO 12800: 32 darker); areas
       close to black are up to 44 brighter and reddish (see KNOWN LIMITATIONS in the README).
- - P, M by hand, build rc5l: five power-ons, one of them in photo mode without live view and then movie mode.
-      Power switch during 5.8K playback, build rc4y: the camera turned off by itself.
+ - P, M by hand: [DOPLNIT rucni cast]
 
  HDMI monitor (1920x1080)
- - H  HDMI full, build rc5l: 54 / 55. The one error, "preview black while recording", was a false alarm: the video
-      in front of the camera cut to a dark forest during the clip; at the measured points the recorded
-      frames got 16 times darker and the preview 15 times.
+ - H  HDMI full: [DOPLNIT HDMI full]
+      Earlier build rc5l: 54 / 55; the one error, "preview black while recording", was a false alarm (the scene in front of the
+      camera got dark during the clip).
       1x1 recording on HDMI, all Full presets, build rc4c: 44 / 44.
       3x3 720p high frame rate on HDMI, build rc4n: 29 / 29.
 
+ Clean installation from the release package: [DOPLNIT test C]
+
  Not repeated on the final build
- - rc5l to rc5m: only this file, the README and the build id; no code change in the camera modules.
- - rc5c to rc5l: in the release modules only the 8-bit correction of the live previews by ISO (part G).
-   The full part A was not run again after it.
- - rc4y to rc5c: the start in photo mode without live view, and the deadline of the preview from RAM while
-   recording (part F).
- - rc4n / rc4c to rc5c: also the player for large 5.8K frames, a cache fix for short 3.5K / 3K images and the ML bars
-   on the camera screen; HDMI full ran again after them, the other two HDMI parts did not.
- - The part Stress ISO was not run in this gate.
+ - rc5q to the release: only this file, NOTICE and the build id; no code change.
+ - rc5p to rc5q: only the player module (gallery length and size of a whole clip, texts).
+ - rc5l to rc5p (part G): the tables of the 8-12 bit preview are built outside the frame hook, 1x3 Full from RAM ends the
+   readout 8 rows earlier, a cover for the zoom return, Smaller files is saved.
+ - rc4n / rc4c to rc5p (two HDMI parts): also the start in photo mode without live view, the deadline of the preview from RAM
+   while recording, the 8-bit correction by ISO, the player for large 5.8K frames, a cache fix for short 3.5K / 3K images and the
+   ML bars on the camera screen.
  - In the listed parts: no Err 70 / Err 80, no Canon assert, no crash log.

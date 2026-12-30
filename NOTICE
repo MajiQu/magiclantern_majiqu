@@ -87,6 +87,7 @@ Modified ML core (every code change below is guarded by CONFIG_5D3_123, except t
   src/vectorscope.c      button assignment hook (Q / M-Fn / LIGHT / Creative photo)
   src/vram.c, vram.h     HDMI full-width canvas, bars to the edge
   src/zebra.c            overlays limited to the recorded frame, fatal message handling
+  platform/5D3.123/stubs.S   one more Canon function address (FIO_GetCardInfo)
   New files: src/boot_screen.c, src/boot_screen.h, src/boot_logo.h   (boot screen "THE KING IS BACK")
 
 Build system and tools
