@@ -15,8 +15,10 @@
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 static uint32_t og2_st = OG2_OFF, og2_tc = 0, og2_t0 = 0, og2_tsr = 0, og2_why = 0, og2_nses = 0, og2_nfail = 0, og2_logon = 0;
 static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0;
-static volatile uint32_t og2_c4s = 0;   /* session STOPs with ch4 still running (frame unfinished at STOP, the slurp re-arms it live); also gates 7.4 fps in REC */
-static volatile uint32_t og2_c4k = 0, og2_pvs = 0;   /* c4k: 7.4 fps guard (2x ch4 running at STOP in REC => no preview to clip end); pvs: request saved before REC */
+/* session STOPs with ch4 still running (frame unfinished at STOP, the slurp re-arms it live); also gates 7.4 fps in REC */
+static volatile uint32_t og2_c4s = 0;
+/* c4k: 7.4 fps guard (2x ch4 running at STOP in REC => no preview to clip end); pvs: request saved before REC */
+static volatile uint32_t og2_c4k = 0, og2_pvs = 0;
 static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED of a clip (r0_rec_cbr) */
 /* Fast restart after the ML menu: when the session ended only because of the ML menu (reason 1, possibly + 2 crop_rec hold) and
  * LV has not stopped or zoomed since (og2_lvg), with the same RAW buffer and 6804 (LV was not reconfigured), wait OG2_CALM_MENU
@@ -25,13 +27,15 @@ static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED of a clip (r0_rec
  * The MENU cover (lvfix_overlay.inc) hides the rest until the first frame. */
 #define OG2_CALM_MENU 300
 static uint32_t og2_fast = 0, og2_fbuf = 0, og2_f6804 = 0, og2_lvg = 0, og2_flvg = 0, og2_lastfast = 0, og2_nfast = 0;
-static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anamorphic full-res, 3 = 5.7K 2.46 test, 0 = other mode (RAW geometry and the 6804 shadow must match exactly) */
+/* 1 = open gate, 2 = anamorphic full-res, 3 = 5.7K 2.46 test, 0 = other mode (RAW geometry and the 6804 shadow must match exactly) */
+static uint32_t og2_mode(void)
 {
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
     const uint32_t r6804 = (uint32_t)shamem_read(0xC0F06804u), w = (uint32_t)raw_info.width, h = (uint32_t)raw_info.height, p = (uint32_t)raw_info.pitch;
     if (cpi == 12 && r6804 == 0x0F5C02FEu && w == 5936u && h == 3930u && p == 10388u) return 1u;
     if (cpi == 13 && r6804 == 0x0EEE011Bu && w == 2080u && h == 3820u && p == 3640u) return 2u;
-    if (cpi == 1 && RAM13 && r6804 == 0x0962011Bu && w == 2080u && h == 2400u && p == 3640u) return 3u;   /* 1x3 readout 2.46 23.976, Preview Full from RAM (live preview off) */
+    /* 1x3 readout 2.46 23.976, Preview Full from RAM (live preview off) */
+    if (cpi == 1 && RAM13 && r6804 == 0x0962011Bu && w == 2080u && h == 2400u && p == 3640u) return 3u;
     return 0u;
 }
 /* MO1: the ML menu stopped the preview from RAM at once (next tick), while the menu draws a moment later => Canon's native
@@ -39,15 +43,25 @@ static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anamorphic full-res, 3 = 
  * being shown (the menu is on the screen by then); a1 (1x1) does not stop under the ML menu at all. rl_task only (og2_tick). */
 #define MO1_MS 400u
 static uint32_t mo1_t = 0;
-static int mo1_menu(void) { if (!gui_menu_shown()) { mo1_t = 0; return 0; } const uint32_t n = (uint32_t)get_ms_clock(); if (!mo1_t) mo1_t = n | 1u; return n - mo1_t >= MO1_MS; }
-static uint32_t og2_why_now(const uint8_t *src)   /* why the preview must not run (bits as in a1a_why: 1 menu, 2 crop_rec hold, 4 key, 8 mode, 16 tester, 32 player,
-                                                       * 64 LV, 128 REC, 8192 PREPARING, 0x4000 7.4 fps Centre guard during REC) */
+static int mo1_menu(void)
+{
+    if (!gui_menu_shown()) {
+        mo1_t = 0;
+        return 0;
+    }
+    const uint32_t n = (uint32_t)get_ms_clock();
+    if (!mo1_t) mo1_t = n | 1u;
+    return n - mo1_t >= MO1_MS;
+}
+static uint32_t og2_why_now(const uint8_t *src)   /* why the preview must not run (bits as in a1a_why: 1 menu, 2 crop_rec hold, 4 key, 8 mode, 16 tester, 32
+                                                 * player, 64 LV, 128 REC, 8192 PREPARING, 0x4000 7.4 fps Centre guard during REC) */
 {
     uint32_t w = 0;
     if (mo1_menu()) w |= 1u;   /* MO1 */
     if (&crop_a1_hold && crop_a1_hold) w |= 2u;
     if (og2_kreq) w |= 4u;
-    if (!og2_req() || !is_movie_mode() || og2_mode() != og2_k || !raw_info.buffer || (!og2_rec && (const uint8_t *)raw_info.buffer != src)) w |= 8u;   /* request (og2_req) or Crop mood; during REC the source is the mlv_lite double buffer */
+    /* request (og2_req) or Crop mood; during REC the source is the mlv_lite double buffer */
+    if (!og2_req() || !is_movie_mode() || og2_mode() != og2_k || !raw_info.buffer || (!og2_rec && (const uint8_t *)raw_info.buffer != src)) w |= 8u;
     if (a1e_on) w |= 16u;
     if (ps.on) w |= 32u;
     if (!lv || LV_PAUSED || lv_dispsize != 1) w |= 64u;
@@ -84,13 +98,15 @@ static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the fra
     og2_t3ok = 0;
     const uint32_t b = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
     if (!b || (b - 0x0D31A000u) < 0x00CE6000u) return;   /* only our own SRM allocation from raw.c (0x2727000 B), never Canon's default buffer */
-    og_fill_black((uint8_t *)(0x40000000u | (b + 3820u * 3640u)), (4025u - 3820u) * 3640u);   /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819).
-                                     * Black 2047, not 0: 0 is below black and the develop drew the bottom LCD rows (~470..479) sometimes black, sometimes
-                                     * pink / grey (5 snapshot rows Y 77 V +21); same class as lvplay PH4 / .THM staging */
+    og_fill_black((uint8_t *)(0x40000000u | (b + 3820u * 3640u)),
+        (4025u - 3820u) * 3640u); /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819).
+                                   * Black 2047, not 0: 0 is below black and the develop drew the bottom LCD rows (~470..479) sometimes black, sometimes
+                                   * pink / grey (5 snapshot rows Y 77 V +21); same class as lvplay PH4 / .THM staging */
     og2_clr++; og2_t3ok = 1u;   /* the centred shape reads its top band from here */
 }
-static void og2_clear_tail3(void)   /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAST (read by the RD tail / the centred top band) => black 2047; only inside the
-                                     * Canon default RAW buffer 0x0D31A000 + 13.5 MB (= raw.c DEFAULT_RAW_BUFFER_SIZE, the whole area belongs to the ML LV RAW buffer) */
+static void og2_clear_tail3(
+    void) /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAST (read by the RD tail / the centred top band) => black 2047; only inside the
+           * Canon default RAW buffer 0x0D31A000 + 13.5 MB (= raw.c DEFAULT_RAW_BUFFER_SIZE, the whole area belongs to the ML LV RAW buffer) */
 {
     og2_t3ok = 0;
     const uint32_t b = (uint32_t)raw_info.buffer & 0x1FFFFFFFu, p = (uint32_t)raw_info.pitch, h = (uint32_t)raw_info.height, e = (OG2_A3_LAST + 1u) * p;
@@ -100,10 +116,15 @@ static void og2_clear_tail3(void)   /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAS
 }
 static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not native 1080p, -3 no RAW */
 {
-    pn_80 = (uint32_t)shamem_read(0xC0F38080u); pn_88 = (uint32_t)shamem_read(0xC0F38088u); pn_90 = (uint32_t)shamem_read(0xC0F38090u); pn_94 = (uint32_t)shamem_read(0xC0F38094u);
+    pn_80 = (uint32_t)shamem_read(0xC0F38080u);
+    pn_88 = (uint32_t)shamem_read(0xC0F38088u);
+    pn_90 = (uint32_t)shamem_read(0xC0F38090u);
+    pn_94 = (uint32_t)shamem_read(0xC0F38094u);
     const uint32_t H = PN_H();
-    if (H < 1000u || H > 1400u || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) return -2;   /* relation differs from native (api_nat_enter) => do not touch LV */
-    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_learn = 0; pn_stuck = 0; pn_lo = 0;   /* no pyramid set substitution (native alternates the sets) */
+    /* relation differs from native (api_nat_enter) => do not touch LV */
+    if (H < 1000u || H > 1400u || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) return -2;
+    /* no pyramid set substitution (native alternates the sets) */
+    pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_learn = 0; pn_stuck = 0; pn_lo = 0;
     uint8_t *src = (uint8_t *)raw_info.buffer;
     if (!src) return -3;
     og2_k = k; og2_pitch = (uint32_t)raw_info.pitch; og2_pv = og2_req();   /* Full / Centre for the whole session */
@@ -112,7 +133,8 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not na
     og2_dbf = 0; og2_dbl = 0; og2_dbd = 0; og2_rdb = 0;   /* D2: the first frames into the LV buffer, fs0 validated by og2_db_tick */
     sp_cl = 0; ser_xreg = 0; ser_xl = 0; e13_saved = 0; e21_saved = 0; e3_p_saved = 0;
     e2_kick = 0; e12_sub = 0; e12_n = 0; e6_rw = 0; e6_rw_fail = 0; e42_msg = 0; a1f_e12skip = 0;
-    hg = &hg_nat; hr_step = 1; og2_on = 1; ser_on = 1;   /* A1F() = x5a1_on || og2_on => no e38, no e7/e32 diagnostics, e12 from the 4th frame, no A->B copy, no B fall-through in TB */
+    /* A1F() = x5a1_on || og2_on => no e38, no e7/e32 diagnostics, e12 from the 4th frame, no A->B copy, no B fall-through in TB */
+    hg = &hg_nat; hr_step = 1; og2_on = 1; ser_on = 1;
     memset(jr_a, 0, sizeof(jr_a)); jr_n = 0; jr_full = 0;
     ser_fl = SV_NO_870 | SV_TB | SV_LIVE | SV_NO_CH4AB; ser_r38870 = 0; ser_r3887C = 0; ser_xreg = 0; ser_xval = 0; ser_xl = 0;
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0; cap_have = 0;
@@ -130,7 +152,8 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not na
     return 1;
 }
 #define og2_log_stop(now, kill) DIAG_LOG(LVFIX_LOG_OG2 | (0 << 8), (now), (kill), 0)
-static void og2_end(uint32_t now, uint32_t kill)   /* cleanup from the task after completion (e2_finish in the STOP hook) or after KILL, WITHOUT LV reinit (like a1e_end, H_NOREINIT) */
+/* cleanup from the task after completion (e2_finish in the STOP hook) or after KILL, WITHOUT LV reinit (like a1e_end, H_NOREINIT) */
+static void og2_end(uint32_t now, uint32_t kill)
 {
     UnregisterEDmacCompleteCBR(E18_CH); e38_cont = 0;
     e2_state = 0; e2_arm = 0; e39_buf = 0; e6_bounce_req = 0; pf_have = 0; ser_fl = 0; ser_xreg = 0; ser_xl = 0; e12_n = 0; e12_sub = 0; cap_have = 0;
@@ -139,11 +162,13 @@ static void og2_end(uint32_t now, uint32_t kill)   /* cleanup from the task afte
         og2_rc[OG5_WHY] = og2_why | (kill ? 0x80000000u : 0u) | (RECORDING ? 0x40000000u : 0u);
         uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); } if (g) { give_semaphore(r4b_sem); r4b_give++; } }
     og2_rec = 0; og2_skipn = 0; og2_rdrun = 0; og2_cpend = 0; og2_fpend = 0;   /* session ended => next start only outside REC (og2_prep until STOPPED) */
-    og2_c4k = 0; if (og2_pvs) { og2_pv = og2_pvs; og2_pvs = 0; }   /* guard only until the session end; restore the Full / Centre request (7.4 fps during REC = Centre) */
+    /* guard only until the session end; restore the Full / Centre request (7.4 fps during REC = Centre) */
+    og2_c4k = 0; if (og2_pvs) { og2_pv = og2_pvs; og2_pvs = 0; }
     if (&crop_a1_live) crop_a1_live = 0;
     og2_log_stop(now, kill);   /* kit line OG2 STOP */
     og2_kreq = 0;
-    og2_fast = (!kill && (og2_why & 1u) && !(og2_why & ~3u)) ? 1u : 0u;   /* ended only because of the menu (+ crop_rec hold) => fast start after closing, if LV stays unchanged */
+    /* ended only because of the menu (+ crop_rec hold) => fast start after closing, if LV stays unchanged */
+    og2_fast = (!kill && (og2_why & 1u) && !(og2_why & ~3u)) ? 1u : 0u;
     if (og2_fast) { og2_fbuf = (uint32_t)raw_info.buffer; og2_f6804 = (uint32_t)shamem_read(0xC0F06804u); og2_flvg = og2_lvg; }
 }
 /* Export (lvplay weak): 1 = the preview from RAM runs; stop = 1 ends it like a key (flags only, the STOP hook finishes the frame). */
@@ -184,10 +209,15 @@ static void og2_nogeo(uint32_t now, uint32_t k)
 {
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
     if (!lv || LV_PAUSED) { og2_ng_t = 0; og2_ng_done = 0; og2_ng_tr = 0; return; }
-    if (k || og2_ng_done || !og2_req() || (cpi != 12 && cpi != 13 && cpi != 1) || lv_dispsize != 1 || RECORDING || gui_menu_shown() || !is_movie_mode()) { og2_ng_t = 0; return; }
+    if (k || og2_ng_done || !og2_req() || (cpi != 12 && cpi != 13 && cpi != 1) || lv_dispsize != 1 || RECORDING || gui_menu_shown() || !is_movie_mode()) {
+        og2_ng_t = 0;
+        return;
+    }
     const int raw = h3_raw();
-    const uint32_t rb = (uint32_t)raw_info.buffer, rw = (uint32_t)raw_info.width, rh = (uint32_t)raw_info.height, rp = (uint32_t)raw_info.pitch, bpp = (uint32_t)raw_info.bits_per_pixel;
-    if (raw && (!rb || !rw || !bpp || rp != rw * bpp / 8u)) { og2_ng_t = 0; og2_ng_tr++; return; }   /* transient: RAW buffer setup / mlv_lite raw_update not finished yet */
+    const uint32_t rb = (uint32_t)raw_info.buffer, rw = (uint32_t)raw_info.width, rh = (uint32_t)raw_info.height, rp = (uint32_t)raw_info.pitch,
+                   bpp = (uint32_t)raw_info.bits_per_pixel;
+    /* transient: RAW buffer setup / mlv_lite raw_update not finished yet */
+    if (raw && (!rb || !rw || !bpp || rp != rw * bpp / 8u)) { og2_ng_t = 0; og2_ng_tr++; return; }
     const uint32_t sig = raw ? (rb ^ (rw << 16) ^ rh ^ (rp << 4) ^ (bpp << 28)) | 1u : 2u;
     if (!og2_ng_t || sig != og2_ng_sig) { og2_ng_t = now | 1u; og2_ng_sig = sig; return; }
     if ((int32_t)(now - og2_ng_t) < 4000) return;   /* 4 s unchanged */
@@ -201,8 +231,8 @@ static void og2_db_tick(void)   /* D2 (rl_task): mlv_lite fullsize_buffers[0] as
 {
     const uint32_t f = &mlvl_fs0 ? mlvl_fs0 & 0x1FFFFFFFu : 0u, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, sz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u;
     const uint32_t p = (uint32_t)raw_info.pitch, e = (OG2_A3_LAST + 1u) * p, lb = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
-    const uint32_t ok = og2_on && og2_k == 3u && !RECORDING && !og2_prep && !og2_rec && !r5_rm && f && lb && f != lb
-                        && p == 3640u && sz >= e && sz - e < 64u;   /* sized by lvfix_og_rdspan for 2.46 => mlv_lite filled the tail past the frame with black 2047 */
+    const uint32_t ok = og2_on && og2_k == 3u && !RECORDING && !og2_prep && !og2_rec && !r5_rm && f && lb && f != lb && p == 3640u && sz >= e &&
+                        sz - e < 64u; /* sized by lvfix_og_rdspan for 2.46 => mlv_lite filled the tail past the frame with black 2047 */
     if (!ok) { if (og2_dbf) { og2_dbf = 0; lvfix_og2dbc[5]++; } return; }
     if (og2_dbf != f || og2_dbg != g) { og2_dbf = 0; og2_dbg = g; og2_dbf = f; lvfix_og2dbc[4]++; }
 }
@@ -210,10 +240,14 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch */
     if (!lv || LV_PAUSED || lv_dispsize != 1) og2_lvg++;   /* LV stopped / zoom => fast start after the menu does not apply */
-    {   const uint32_t m = og2_mode(); og2_slw = (lv && !LV_PAUSED && !ps.on && m) ? (m == 3u ? 2u : 1u) : 0u; }   /* clean ch4 re-arm (abort of the live ch4) in slr_hook:
-                                     * 5.8K / 5.7K 1.53 always, 5.7K 2.46 test outside REC only = as the 1x3 live preview (slr_hook lvfix_on); in 2.46 it does not remove
-                                     * the mosaic of the preview from RAM (see A3 in lvfix.c) */
-    {   const int cpi = &crop_preset_index ? crop_preset_index : -1;   /* A3 timeline: 2.46 23.976 with the Canon preview, the 1x3 live preview or the preview from RAM */
+    {
+        const uint32_t m = og2_mode();
+        og2_slw = (lv && !LV_PAUSED && !ps.on && m) ? (m == 3u ? 2u : 1u) : 0u;
+    } /* clean ch4 re-arm (abort of the live ch4) in slr_hook:
+       * 5.8K / 5.7K 1.53 always, 5.7K 2.46 test outside REC only = as the 1x3 live preview (slr_hook lvfix_on); in 2.46 it does not remove
+       * the mosaic of the preview from RAM (see A3 in lvfix.c) */
+    /* A3 timeline: 2.46 23.976 with the Canon preview, the 1x3 live preview or the preview from RAM */
+    {   const int cpi = &crop_preset_index ? crop_preset_index : -1;
         a3_on = (cpi == 1 && lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
                  && raw_info.width == 2080 && raw_info.height == 2400 && raw_info.pitch == 3640) ? 1u : 0u;
         if (!a3_on) a3_dst = 0; }   /* LV stopped / other mode: the next ML slurp gives the target again */
@@ -225,15 +259,19 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         if (og2_st == OG2_FAULT || !k || ser_on || og2_on) { og2_tc = 0; return; }
         og2_k = k;   /* og2_why_now compares the mode with og2_k */
         if (!raw_info.buffer) { og2_tc = 0; return; }
-        if (gui_menu_shown() || og2_why_now((const uint8_t *)raw_info.buffer)) { og2_tc = 0; return; }   /* start: the menu counts at once (MO1 delays only the stop) */
+        /* start: the menu counts at once (MO1 delays only the stop) */
+        if (gui_menu_shown() || og2_why_now((const uint8_t *)raw_info.buffer)) { og2_tc = 0; return; }
         if (!og2_tc) { og2_tc = now | 1u; return; }
-        const uint32_t fast = og2_fast && og2_flvg == og2_lvg && (uint32_t)raw_info.buffer == og2_fbuf && (uint32_t)shamem_read(0xC0F06804u) == og2_f6804;   /* fast start after the menu */
-        if ((int32_t)(now - og2_tc) < (fast ? OG2_CALM_MENU : 1500)) return;   /* 1.5 s of calm (LV settled, RAW buffer ready); after a menu-only stop OG2_CALM_MENU */
+        /* fast start after the menu */
+        const uint32_t fast = og2_fast && og2_flvg == og2_lvg && (uint32_t)raw_info.buffer == og2_fbuf && (uint32_t)shamem_read(0xC0F06804u) == og2_f6804;
+        /* 1.5 s of calm (LV settled, RAW buffer ready); after a menu-only stop OG2_CALM_MENU */
+        if ((int32_t)(now - og2_tc) < (fast ? OG2_CALM_MENU : 1500)) return;
         og2_tc = 0; og2_why = 0; og2_lastfast = fast; og2_fast = 0; if (fast) og2_nfast++;
         const int r = og2_begin(now, k);
         if (r <= 0) {
             og2_log_snelze(now, k, r);   /* kit line OG2 START NELZE */
-            if (++og2_nfail >= 3u) { og2_st = OG2_FAULT; if (!RECORDING && !gui_menu_shown()) NotifyBox(4000, "Full-res preview failed - Canon preview"); }   /* clear message */
+            /* clear message */
+            if (++og2_nfail >= 3u) { og2_st = OG2_FAULT; if (!RECORDING && !gui_menu_shown()) NotifyBox(4000, "Full-res preview failed - Canon preview"); }
             return;
         }
         og2_st = OG2_ON;
@@ -241,11 +279,16 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         return;
     }
     /* ON / STOP */
-    if (!og2_on) { og2_why |= 64u; og2_end(now, 1u); og2_st = OG2_OFF; return; }   /* engine already stopped by the LV-end hook (dg_hook, e.g. VIDEO -> FOTO) => cleanup only */
+    /* engine already stopped by the LV-end hook (dg_hook, e.g. VIDEO -> FOTO) => cleanup only */
+    if (!og2_on) { og2_why |= 64u; og2_end(now, 1u); og2_st = OG2_OFF; return; }
     if (e2_state == 3u && !e3_left) { og2_end(now, 0u); og2_st = OG2_OFF; return; }   /* hook finished (e2_finish: routing restored) */
     const uint32_t lvok = (lv && !LV_PAUSED && lv_dispsize == 1 && (!RECORDING || og2_rec)) ? 1u : 0u;   /* during REC only a session held since PREPARING */
-    uint32_t kill = !lvok ? (RECORDING ? 128u : 64u) : (og2_st == OG2_STOP && now - og2_tsr > 1000u) ? 256u : (og2_st == OG2_ON && !e3_done && now - og2_t0 > 4000u) ? 512u : 0u;
-    if (kill && lvok && og2_rec && RECORDING && r5_ttl_on()) { og2_rc[OG5_KDEF]++; return; }   /* H_LATCH: ser_emergency writes C0F37/C0F08 => only in a tick without TTL */
+    uint32_t kill = !lvok                                                    ? (RECORDING ? 128u : 64u)
+                    : (og2_st == OG2_STOP && now - og2_tsr > 1000u)          ? 256u
+                    : (og2_st == OG2_ON && !e3_done && now - og2_t0 > 4000u) ? 512u
+                                                                             : 0u;
+    /* H_LATCH: ser_emergency writes C0F37/C0F08 => only in a tick without TTL */
+    if (kill && lvok && og2_rec && RECORDING && r5_ttl_on()) { og2_rc[OG5_KDEF]++; return; }
     if (kill) {
         og2_why |= kill;
         if (!lvok) api_hw_fast_stop(); else ser_emergency();   /* LV going away => register writes only; LV running => ser_emergency (+ RD abort) */
@@ -258,7 +301,8 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
         if (lvfix_ext) lvfix_hdog_n[3] = e3_done;   /* HDOG: frames of the running session on the external output */
         const uint32_t w = og2_why_now(e39_buf);
         if (w) { og2_why = w; og2_tsr = now; if (e3_left > 1u) e3_left = 1u; og2_st = OG2_STOP; return; }   /* let it finish: the STOP hook does e2_finish */
-        if (!og2_rec || !RECORDING) {   const uint32_t h = cz0_hash(0x40000000u | ((uint32_t)e39_buf & 0x1FFFFFFFu), og2_pitch * (uint32_t)raw_info.height);   /* RAW liveness (ch4 keeps writing); not during REC (the slurp goes to the double buffer) */
+        /* RAW liveness (ch4 keeps writing); not during REC (the slurp goes to the double buffer) */
+        if (!og2_rec || !RECORDING) {   const uint32_t h = cz0_hash(0x40000000u | ((uint32_t)e39_buf & 0x1FFFFFFFu), og2_pitch * (uint32_t)raw_info.height);
             og2_hn++; if (h != og2_h0) og2_hchg++; og2_h0 = h; }
         if (!og2_logon && e3_done && now - og2_t0 > 2000u) {
             og2_logon = 1;
@@ -324,12 +368,15 @@ void lvfix_og5_last(uint32_t *o)
 }
 /* A3 for lvtest (2.46 timeline, see lvfix.c): reset, 20 counters, ring of A3_RN entries x 8 u16 (r0 rsl tin trd trde tsl tc fl | nc << 8)
  * in ring order; lvfix_a3_ring returns the number of x1 STOPs since the reset (entry k = STOP k % A3_RN). */
-void lvfix_og5sv(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = og5_sv[k]; o[9] = og2_rc[OG5_TEAR]; }   /* last clip, 12 words: OG5SV (og5_sv_note), [9] slurp into the buffer the RD read */
-void lvfix_og5_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = og5_htc[k]; o[16 + k] = og5_hts[k]; } }   /* last clip: T_c / compression start histograms (32 words) */
-void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL running at STOP [2] compression waiting at STOP [3] released by RD end [4] by deadline
-                                 * [5] no wait [6] waits [7] wait sum us [8] wait max us [9] min margin TTL end -> STOP us [10] finished compressions [11] ch4 running at STOP
-                                 * [12] RD skipped in e11 [13] latch without a1 [14] ser_emergency deferred [15] RD starts [16] frames with a postponed deadline (OG5E) [17] longest postponement us
-                                 * [18] waits ended by the timeout [19] of them before the deadline [20] HP deadline not armed [21] lever og5to */
+/* last clip, 12 words: OG5SV (og5_sv_note), [9] slurp into the buffer the RD read */
+void lvfix_og5sv(uint32_t *o) { for (int k = 0; k < 12; k++) o[k] = og5_sv[k]; o[9] = og2_rc[OG5_TEAR]; }
+/* last clip: T_c / compression start histograms (32 words) */
+void lvfix_og5_hist(uint32_t *o) { for (int k = 0; k < 16; k++) { o[k] = og5_htc[k]; o[16 + k] = og5_hts[k]; } }
+void lvfix_og5_x(
+    uint32_t *o) /* last clip, 22 words: [0] reservations [1] TTL running at STOP [2] compression waiting at STOP [3] released by RD end [4] by deadline
+                  * [5] no wait [6] waits [7] wait sum us [8] wait max us [9] min margin TTL end -> STOP us [10] finished compressions [11] ch4 running at STOP
+                  * [12] RD skipped in e11 [13] latch without a1 [14] ser_emergency deferred [15] RD starts [16] frames with a postponed deadline (OG5E) [17]
+                  * longest postponement us [18] waits ended by the timeout [19] of them before the deadline [20] HP deadline not armed [21] lever og5to */
 {
     o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
     o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
@@ -366,10 +413,12 @@ static void og2_rclip(void)
 /* OG5E: the deadline is postponed only for a frame whose RD would be cancelled inside the image (= seam in the preview). It uses T_c_max = 26 ms, the
  * clip's measured maximum is 25.1..25.4 ms (UHD 16.4 ms), and the reserve is 1.5 ms => there is time to read the missing rows. Measured
  * (REC right after REC): 7 of 101 frames up to 87 rows short (~1 ms), RD 11.3 us per row instead of 9.7. The hard limit is
- * STOP + period - (T_c_max of this clip + OG5E_TC) - OG5E_REZ; before the first compression of the clip T_c is OG5_TC_A3. Returns the us to wait, 0 = release. */
+ * STOP + period - (T_c_max of this clip + OG5E_TC) - OG5E_REZ; before the first compression of the clip T_c is OG5_TC_A3. Returns the us to wait, 0 = release.
+ */
 #define OG5E_TC     200u   /* us: added to the measured T_c_max */
-#define OG5E_REZ    900u   /* us: + OG5E_TC = 1.1 ms from the computed compression end to the next STOP; the wakeup + RD cancel take 0.2..0.65 ms of it
-                            * (225 clips, once 1.05). A compression still running at the STOP = the next frame without preview (og2_skipn; not seen in 2.46 so far) */
+#define OG5E_REZ                                                                                                                      \
+    900u /* us: + OG5E_TC = 1.1 ms from the computed compression end to the next STOP; the wakeup + RD cancel take 0.2..0.65 ms of it \
+          * (225 clips, once 1.05). A compression still running at the STOP = the next frame without preview (og2_skipn; not seen in 2.46 so far) */
 #define OG5E_TAIL    32u   /* black tail rows after the image (the develop outputs the last image rows later than the RD reads them) */
 static uint32_t og5e_more(void)
 {
@@ -413,8 +462,12 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     if (og2_fpend && !r5_ttl_on()) { og2_fpend = 0; e2_finish(); e2_state = 3; }   /* session end deferred in e2_rollback (TTL was running), now without TTL */
     if (MEM(0xC0F04400u) & 1u) {   /* ch4 did not finish its frame by STOP (one EDMAC status read, not a locked block); ES246P waiting = not counted */
         og2_c4s++;
-        if (og2_rec && RECORDING) { og2_rc[OG5_C4STOP]++; if (og2_k == 1u && og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u; }   /* kit LVR OG5 line; 7.4 fps Centre guard
-                                     * during REC (5.8K only: in 2.46, period 41.7 ms, ch4 running at a REC STOP is handled by ES246 abort; the guard ended the preview after 10-15 frames) */
+        if (og2_rec && RECORDING) {
+            og2_rc[OG5_C4STOP]++;
+            if (og2_k == 1u && og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u;
+        } /* kit LVR OG5 line; 7.4 fps Centre guard
+           * during REC (5.8K only: in 2.46, period 41.7 ms, ch4 running at a REC STOP is handled by ES246 abort; the guard ended the preview after 10-15
+           * frames) */
     }
     if (!og2_rec || !RECORDING) return;
     og2_rc[OG5_STOPS]++; og2_rc[OG5_PER] = og2_per;
@@ -428,15 +481,18 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
         if (tp) { const int32_t ts = (int32_t)(mlvl_ttl[1] - tp); og5_hts[ts < 1000 ? 0 : ts >= 15000 ? 15 : ts / 1000]++; }
     }
     const uint32_t ttl = r5_ttl_on();
-    if (ttl || r4b_wait) {   /* compression still running / waiting => next frame without a1 (latch writes nothing to C0F37/C0F08), release a waiting compression */
+    /* compression still running / waiting => next frame without a1 (latch writes nothing to C0F37/C0F08), release a waiting compression */
+    if (ttl || r4b_wait) {
         og2_skipn = 1u; og2_rc[ttl ? OG5_SKTTL : OG5_SKWAIT]++;
         uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); }
         if (g) { give_semaphore(r4b_sem); r4b_give++; }
         return;
     }
     if (e3_left <= 1u || og2_fpend || !r4b_sem) return;   /* session ending => no reservation */
-    const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : og2_k == 3u ? OG5_TC_A3 : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;   /* 5.7K 1.53 T_c 40 ms */
-    const uint32_t dmin = og2_k == 3u ? 1000u : OG5_DLMIN;   /* 2.46 test: no minimum RD window - a deadline before the RD start = frame without preview, compression on time */
+    /* 5.7K 1.53 T_c 40 ms */
+    const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : og2_k == 3u ? OG5_TC_A3 : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;
+    /* 2.46 test: no minimum RD window - a deadline before the RD start = frame without preview, compression on time */
+    const uint32_t dmin = og2_k == 3u ? 1000u : OG5_DLMIN;
     const uint32_t rez = og2_k == 3u ? OG5_REZ_A3 : OG5_REZ;   /* OG5RZ (lvfix.c): the centred RD reaches the image end */
     const uint32_t dl = (og2_per > tc + rez + dmin) ? og2_per - tc - rez : dmin;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
@@ -446,7 +502,8 @@ static void og2_nstop(void)   /* native STOP list (sw_stop_wait, right after e2_
     og5e_k = 0u; og5e_us = 0u;
     const uint32_t gen = ++og2_dlgen;
     const uint32_t hr = (uint32_t)SetHPTimerAfterNow((int)dl, og2_dltick, og2_dltick, (void *)gen);
-    if ((hr & 1u) && hr != 0x15u) og2_rc[OG5_HPBAD]++; else og2_dlok = 1u;   /* no HP deadline: fallback = semaphore timeout in og2_ttl_wait (same deadline in ms) */
+    /* no HP deadline: fallback = semaphore timeout in og2_ttl_wait (same deadline in ms) */
+    if ((hr & 1u) && hr != 0x15u) og2_rc[OG5_HPBAD]++; else og2_dlok = 1u;
 }
 /* OG5SV: where the centred REC RD ended (done = finished; a = RD pointer & 0x1FFFFFFF at the cancel, el = us since the RD start). Clip counters:
  * [0] centred REC RDs ended [1] finished [2] cancelled in the black tail (image complete) [3] cancelled inside the image = SEAM
@@ -466,10 +523,12 @@ static void og5_sv_note(uint32_t done, uint32_t a, uint32_t el)
     if (k >= OG2_A3_IMG) { og5_sv[2]++; if (k - OG2_A3_IMG < og5_sv[8]) og5_sv[8] = k - OG2_A3_IMG; if (k - OG2_A3_IMG < 32u) og5_sv[10]++; return; }
     const uint32_t u = OG2_A3_IMG - k; og5_sv[3]++; og5_sv[6] += u; og5_sv[7] = u; if (u > og5_sv[5]) og5_sv[5] = u;
 }
-static void og2_rddone(void)   /* e2_rd_done (RD end CBR): during REC stop 08060/37270 at once, else part of the compressor stream on read conn 1 leaks into our path */
+/* e2_rd_done (RD end CBR): during REC stop 08060/37270 at once, else part of the compressor stream on read conn 1 leaks into our path */
+static void og2_rddone(void)
 {
     const uint32_t was = og2_rdrun; og2_rdrun = 0u;
-    if (!was || !RECORDING || fx_pwr_ev) return;   /* only an RD started during REC (e11 og2_cpend); the CBR after an abort in og2_ttl_wait does nothing (the abort did the writes) */
+    /* only an RD started during REC (e11 og2_cpend); the CBR after an abort in og2_ttl_wait does nothing (the abort did the writes) */
+    if (!was || !RECORDING || fx_pwr_ev) return;
     og5_sv_note(1u, 0u, 0u);   /* OG5SV: whole frame read */
     *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u;
     const uint32_t d = e2_rd_t - e2_t0; og2_rc[OG5_RDD]++; og2_rc[OG5_RDSUM] += d; if (d > og2_rc[OG5_RDMAX]) og2_rc[OG5_RDMAX] = d;
@@ -477,7 +536,8 @@ static void og2_rddone(void)   /* e2_rd_done (RD end CBR): during REC stop 08060
     uint32_t g = 0; { const int o = cli(); if (r4b_pend) { r4b_pend = 0; og2_rc[OG5_GRD]++; } if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); }
     if (g) { give_semaphore(r4b_sem); r4b_give++; }
 }
-static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless): wait for RD end or the deadline; RD still running => abort before TTL. 0 = no wait / RD done, 1 = deadline */
+/* lvfix_ttl_wait (compress_task before lossless): wait for RD end or the deadline; RD still running => abort before TTL. 0 = no wait / RD done, 1 = deadline */
+static int og2_ttl_wait(void)
 {
     if (!r4b_sem || !RECORDING || fx_pwr_ev) return 0;
     const uint32_t t0 = (uint32_t)get_us_clock();
@@ -485,11 +545,14 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
     if (!r4b_pend && !og2_rdrun) { sei(o); og2_rc[OG5_NW]++; return 0; }
     r4b_wait = 1u; sei(o);
     const uint32_t ds = t0 - og2_tst, dl = og2_dl;
-    const int ms = ((dl > ds + 1000u) ? (int)((dl - ds) / 1000u) : 1) + (og2_dlok ? (og2_k == 3u ? 21 : 11) : 0);   /* DryOS counts the timeout in 10 ms ticks and ends it at a tick edge (up to
-                                     * 10 ms early); lever og5to: + 1 tick (2.46: + 2, OG5E may postpone the deadline) => the HP deadline (og2_dltick) decides; without the HP timer the exact-ms fallback */
+    const int ms = ((dl > ds + 1000u) ? (int)((dl - ds) / 1000u) : 1) +
+                   (og2_dlok ? (og2_k == 3u ? 21 : 11) : 0); /* DryOS counts the timeout in 10 ms ticks and ends it at a tick edge (up to
+                                                              * 10 ms early); lever og5to: + 1 tick (2.46: + 2, OG5E may postpone the deadline) => the HP
+                                                              * deadline (og2_dltick) decides; without the HP timer the exact-ms fallback */
     const int r = take_semaphore(r4b_sem, ms);
     if (r) { og5_tmo++; if ((uint32_t)get_us_clock() - og2_tst < dl) og5_tme++; }   /* ended by the timeout / before the deadline (RD then cut early) */
-    if (r) { o = cli(); const uint32_t late = r4b_wait ? 0u : 1u; r4b_wait = 0; sei(o); if (late) take_semaphore(r4b_sem, 10); }   /* give between the timeout and cli => consume it */
+    /* give between the timeout and cli => consume it */
+    if (r) { o = cli(); const uint32_t late = r4b_wait ? 0u : 1u; r4b_wait = 0; sei(o); if (late) take_semaphore(r4b_sem, 10); }
     if (fx_pwr_ev) return r ? 1 : 0;   /* no write after the power switch */
     o = cli();
     r4b_pend = 0u;
@@ -503,7 +566,8 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
         og2_rdrun = 0u; og2_rc[OG5_ABORT]++; ab = 1u;
     }
     sei(o);
-    if (ab && og2_k == 3u && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {   /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
+    /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
+    if (ab && og2_k == 3u && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {
         const uint32_t tr = (uint32_t)get_us_clock(), f0 = e6_rw_fail; e6_rewind();
         const uint32_t dr = (uint32_t)get_us_clock() - tr; og6rw_c[0]++; if (e6_rw_fail != f0) og6rw_c[1]++; if (dr > og6rw_c[2]) og6rw_c[2] = dr; }
     const uint32_t d = (uint32_t)get_us_clock() - t0; og2_rc[OG5_WN]++; og2_rc[OG5_WSUM] += d; if (d > og2_rc[OG5_WMAX]) og2_rc[OG5_WMAX] = d;
@@ -516,7 +580,20 @@ static void og2_rec_prep(uint32_t ev)
 {
     if (ev & (1u << 3)) {   /* STOPPED */
         og2_prep = 0;
-        if (og2_rec) { og2_rec = 0; uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); } if (g) give_semaphore(r4b_sem); }
+        if (og2_rec) {
+            og2_rec = 0;
+            uint32_t g = 0;
+            {
+                const int o = cli();
+                r4b_pend = 0;
+                if (r4b_wait) {
+                    r4b_wait = 0;
+                    g = 1u;
+                }
+                sei(o);
+            }
+            if (g) give_semaphore(r4b_sem);
+        }
         if (og2_pvs) { og2_pv = og2_pvs; og2_pvs = 0; }   /* after the clip back to the selected mode (7.4 fps Full) */
         return; }
     if (!(ev & (1u << 7))) return;
@@ -525,7 +602,8 @@ static void og2_rec_prep(uint32_t ev)
     if (!og2_on) { og2_rc[OG5_ACT] |= 0x100u; return; }
     {   const uint32_t p = og2_per;
         og2_rc[OG5_C4SES] = og2_c4s;
-        const uint32_t p74 = (og2_k == 1u && p >= OG5_PMINC && p < OG5_PMIN) ? 1u : 0u, c74 = (p74 && og2_c4s == 0u && e3_done >= OG5_C4N) ? 1u : 0u;   /* 7.4 fps during REC only Centre */
+        /* 7.4 fps during REC only Centre */
+        const uint32_t p74 = (og2_k == 1u && p >= OG5_PMINC && p < OG5_PMIN) ? 1u : 0u, c74 = (p74 && og2_c4s == 0u && e3_done >= OG5_C4N) ? 1u : 0u;
         const uint32_t pok = (og2_k == 1u && ((p >= OG5_PMIN && p <= OG5_PMAX) || c74)) || (og2_k == 2u && p >= OG5_PMIN_AF && p <= OG5_PMAX_AF)
                            || (og2_k == 3u && p >= OG5_PMIN_A3 && p <= OG5_PMAX_A3);   /* + 5.7K 1.53 15 fps, 2.46 test 23.976 */
         if (pok && og2_st == OG2_ON && r4b_sem) {   /* keep the session over REC */
@@ -536,9 +614,12 @@ static void og2_rec_prep(uint32_t ev)
             og2_rec = 1u;
             return;
         }
-        og2_rc[OG5_ACT] = 0x200u | ((og2_k != 1u && og2_k != 2u && og2_k != 3u) ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | (!pok && !p74 ? 8u : 0u) | (p74 && !c74 ? 0x10u : 0u);   /* 0x10 = 7.4 fps without preview (ch4 running at STOP / too few frames) */
+        /* 0x10 = 7.4 fps without preview (ch4 running at STOP / too few frames) */
+        og2_rc[OG5_ACT] = 0x200u | ((og2_k != 1u && og2_k != 2u && og2_k != 3u) ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | (!pok && !p74 ? 8u : 0u) |
+                          (p74 && !c74 ? 0x10u : 0u);
     }
     og2_why |= 8192u; og2_tsr = (uint32_t)get_ms_clock(); if (e3_left > 1u) e3_left = 1u; og2_st = OG2_STOP;
     const uint32_t t0 = (uint32_t)get_ms_clock();
-    while (og2_on && !(e2_state == 3u && !e3_left) && (uint32_t)get_ms_clock() - t0 < 500u && !fx_pwr_ev) msleep(20);   /* the STOP hook finishes the frame (OG 135 ms, AF 67 ms) */
+    /* the STOP hook finishes the frame (OG 135 ms, AF 67 ms) */
+    while (og2_on && !(e2_state == 3u && !e3_left) && (uint32_t)get_ms_clock() - t0 < 500u && !fx_pwr_ev) msleep(20);
 }

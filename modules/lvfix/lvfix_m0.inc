@@ -55,7 +55,8 @@ static void face1_apply(uint32_t d)   /* d = mode-5 slot of our set AFTER x5_ssd
     const uint16_t *t = 0;
     for (uint32_t i = 0; i < sizeof(face1_tab) / sizeof(face1_tab[0]); i++) if (face1_tab[i][0] == W && face1_tab[i][1] == H) { t = face1_tab[i]; break; }
     if (!t) { face1_miss++; face1_restore(); return; }
-    if (!face1_live) for (uint32_t k = 0; k < 6u; k++) if (MEM(FACE1_ROW + 4u * k) != face1_rom[k]) { face1_bad++; face1_rbk(); return; }   /* unexpected content => do not touch */
+    /* unexpected content => do not touch */
+    if (!face1_live) for (uint32_t k = 0; k < 6u; k++) if (MEM(FACE1_ROW + 4u * k) != face1_rom[k]) { face1_bad++; face1_rbk(); return; }
     for (uint32_t k = 0; k < 6u; k++) MEM(FACE1_ROW + 4u * k) = t[2u + k];
     face1_live = 1; face1_cur = (W << 16) | H; face1_set++; face1_rbk();
 }
@@ -84,7 +85,8 @@ static void face3_tick(void)
 static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk passes only modes 1..3 => search the x5 slot (word0 5) directly */
 {
     hz_ev(HZE_SSD, &crop_preset_index ? (uint32_t)crop_preset_index : 0xFFu);   /* SSDEV init event (pair of HZE_SSLT) */
-    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { face1_restore(); return; }   /* neither 3.3K nor 3.5K: native FACE row */
+    /* neither 3.3K nor 3.5K: native FACE row */
+    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { face1_restore(); return; }
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
     if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
@@ -113,7 +115,8 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk p
                 for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x44u + l * 0x34u) = ((e->h >> l) << 16) | (MEM(d + 0x44u + l * 0x34u) & 0xFFFFu);
                 MEM(d + 0x144u) = e->h - 16u; MEM(d + 0x164u) = e->h - 16u; MEM(d + 0x1E8u) = e->h - 16u;
                 MEM(d + 0x178u) = ((e->h >> 1) << 16) | (MEM(d + 0x178u) & 0xFFFFu);
-                x5hh_sd++; x5hh_rb[0] = MEM(d + 0x44u); x5hh_rb[1] = MEM(d + 0x114u); x5hh_rb[2] = MEM(d + 0x144u); x5hh_rb[3] = MEM(d + 0x178u);   /* readback */
+                /* readback */
+                x5hh_sd++; x5hh_rb[0] = MEM(d + 0x44u); x5hh_rb[1] = MEM(d + 0x114u); x5hh_rb[2] = MEM(d + 0x144u); x5hh_rb[3] = MEM(d + 0x178u);
             }
             x5_ssd_sub++;
         }
@@ -128,8 +131,10 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd hook (LV init, rare). ssd_chk p
 /* te2 x5 rows + histogram window: written AS SOON AS selected in the menu (the EEKO row is taken over only at init);
  * restored for native / outside 3.3K. */
 #define X5T_N 6
-#define X5T_NO 20   /* + V input/crop +0x08/+0x0C/+0x2C (L1 out 376 rows), crop x0/y0 +0x20/+0x24, canvas y/x +0xE0/+0xDC first (restored to y 0, x 150 before the ratios) */
-static const uint8_t x5t_off[X5T_NO] = { 0xE0, 0xDC, 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x20, 0x24 };
+/* + V input/crop +0x08/+0x0C/+0x2C (L1 out 376 rows), crop x0/y0 +0x20/+0x24, canvas y/x +0xE0/+0xDC first (restored to y 0, x 150 before the ratios) */
+#define X5T_NO 20
+static const uint8_t x5t_off[X5T_NO] = { 0xE0, 0xDC, 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x20,
+    0x24 };
 static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][X5T_NO];
 static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0;
 static volatile uint32_t x5h_ctx = 0, x5h_fix = 0;
@@ -170,7 +175,13 @@ static void x5_vram_probe(uint32_t out)
     const uint32_t bot = (480u - out) / 2u + out;
     for (int b = 0; b < 2; b++) for (int i = 0; i < 8; i++) {   /* b = 0 left / 1 right half of buffer 0 */
         const int r = (int)bot - 6 + i; uint32_t sy = 0, su = 0, sv = 0;
-        if (r >= 0 && r < 480) for (uint32_t k = 0; k < 16u; k++) { const volatile uint8_t *q = (const volatile uint8_t *)(db2[0] + (uint32_t)r * 1440u + ((uint32_t)b * 180u + 4u + k * 11u) * 4u); su += q[0]; sy += q[1]; sv += q[2]; }
+        if (r >= 0 && r < 480)
+            for (uint32_t k = 0; k < 16u; k++) {
+                const volatile uint8_t *q = (const volatile uint8_t *)(db2[0] + (uint32_t)r * 1440u + ((uint32_t)b * 180u + 4u + k * 11u) * 4u);
+                su += q[0];
+                sy += q[1];
+                sv += q[2];
+            }
         vr_y[b][i] = (uint8_t)(sy / 16u); vr_u[b][i] = (uint8_t)(su / 16u); vr_v[b][i] = (uint8_t)(sv / 16u);
     }
     vr_out = out; vr_bot = bot; vr_n++;
@@ -180,7 +191,8 @@ static void x5_bars_fill(uint32_t out)
     if (ho_ext) { ho_bars++; return; }   /* fixed LCD buffers: nothing on external output (as bars_fill) */
     if (out >= 480u) return;   /* image covers the whole LCD height (2K 3:2 720x480) => no bars (otherwise the edge rows become a black line) */
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
-    uint32_t top = (480u - out) / 2u + 1u, bot = top + out - 2u;   /* also the edge image row on both sides: presumably the row between image and bar is never rewritten (LCD rewrites its own rows every frame) */
+    /* also the edge image row on both sides: presumably the row between image and bar is never rewritten (LCD rewrites its own rows every frame) */
+    uint32_t top = (480u - out) / 2u + 1u, bot = top + out - 2u;
     for (int k = 0; k < 4; k++) {
         volatile uint32_t *p = (volatile uint32_t *)db[k];
         for (uint32_t y = 0; y < 480u; y++) { if (y >= top && y < bot) continue; for (uint32_t x = 0; x < 360u; x++) p[y * 360u + x] = 0u; }
@@ -195,8 +207,15 @@ static void x5_bars_tick(uint32_t now)
     pm = ms;
     if (!x5b_since) { x5b_since = now ? now : 1u; x5b_step = 0; return; }
     uint32_t dt = now - x5b_since;
-    if ((x5b_step == 0 && dt > 300u) || (x5b_step == 1 && dt > 1000u) || (x5b_step == 2 && dt > 3000u) || (x5b_step >= 3 && dt > 3000u + 2000u * (x5b_step - 2u)))
-        { const uint32_t o = (x5_act() == x5t_w && x5_out_eff()) ? x5_out_eff() : e->out; x5_bars_fill(o); x5b_step++; if (x5b_step == 4u) x5_vram_probe(o); }   /* letterbox by recording crop; VRAM probe once */
+    if ((x5b_step == 0 && dt > 300u) || (x5b_step == 1 && dt > 1000u) || (x5b_step == 2 && dt > 3000u) ||
+        (x5b_step >= 3 && dt > 3000u + 2000u * (x5b_step - 2u)))
+    /* letterbox by recording crop; VRAM probe once */
+    {
+        const uint32_t o = (x5_act() == x5t_w && x5_out_eff()) ? x5_out_eff() : e->out;
+        x5_bars_fill(o);
+        x5b_step++;
+        if (x5b_step == 4u) x5_vram_probe(o);
+    }
 }
 /* Transition axis: on every width change (applied/te2/act) and for 6 s after it, one row every 500 ms into a RAM ring buffer; M0
  * dumps it (to catch the freeze / "3D effect" at 2560/3264). Read only. */
@@ -224,7 +243,8 @@ static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0;
  * so "HDMI sees only 1 tile" is wrong. Fix: canvas = LCD image x 16/9 with W <= 1280 (V <= 45/16 => smaller W); sets with V shrink
  * (2K 1:1) stay at 1620. Placement = centre (x5h_ptick: te2 +0xDC/+0xE0 only when EEKO runs with the X5HC canvas, gate C0F04010,
  * as h2y_tick). Emulated 19/19. */
-typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;   /* X5HC: + target canvas position x/y (centre; written only after the gate, x5h_ptick) */
+/* X5HC: + target canvas position x/y (centre; written only after the gate, x5h_ptick) */
+typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
 static const x5h_t x5h_tab[] = {
     /* X5HC (generated by the te2 canvas emulation, do not edit by hand): V magnification only on rows <= 1280 px (measured),
      * V <= 45/16; x/y = centre, written only after gate C0F04010 */
@@ -245,7 +265,8 @@ static const x5h_t x5h_tab[] = {
     { 1641, 1920, 1080,  27,  32,  27,  32, 1620,  911, 150,  84 },   /* 2K 16:9 1:1 (V<=1 (1620), V x0.84, end +3820500) */
     { 1803, 3520, 1472,   4,  11,  16,   9, 1280,  526, 320, 277 },   /* 3.5K 2.39 Full (W 1280, V x1.78, end +3082880) */
     { 1803, 3520, 1498,   4,  11,  16,   9, 1280,  533, 320, 273 },   /* 3.5K 2.35 Full (W 1280, V x1.78, end +3094400) */
-    { 1803, 3520, 1600,   4,  11,  73,  41, 1280,  569, 320, 255 },   /* 3.5K 2.20 Full (W 1280, V x1.78, end +3163520); emulated 3/3 OK, 2.39/2.35 = table; at the end of the table (kit) */
+    /* 3.5K 2.20 Full (W 1280, V x1.78, end +3163520); emulated 3/3 OK, 2.39/2.35 = table; at the end of the table (kit) */
+    { 1803, 3520, 1600,   4,  11,  73,  41, 1280,  569, 320, 255 },
     /* X0 sets (emulated): X5HC W <= 1280, V <= 45/16, H numerator 20 (coefficient = measured 20/51);
      * x/y = centre, written only after gate C0F04010 (R3);
      * at the end of the table (indices of the first 32 rows unchanged; the kit = header [41] from kitgen gen, a kit with a different
@@ -266,29 +287,49 @@ static const x5h_t x5h_tab[] = {
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;   /* g = 1st member (x5h_find_z returns &g); H = g.H = ch*q/p */
 static const x5z_t x5z_tab[] = {
     /* { set, rec w, h, inst2 hn, hd, vn, vd, W, H, x, y }, p, q, read rows (y0' + H), y0', ch', LCD V n, d, LCD out */
-    { { 1649, 3264, 1836,  68, 137,   1,   1, 1620,  900, 150,  90 }, 2,  9,  900,   0, 200,  15,  34, 397 },   /* 3.3K 16:9 Full K9: gate 03830CA8 end +3801300, error 0.8 %, copy 6.23 MB */
-    { { 1643, 3264, 1836,  68, 137,   1,   1, 1620,  910, 150,  85 }, 2,  5,  910,   0, 364,  15,  34, 401 },   /* 3.3K 16:9 K5: gate 038D0CA8 end +3820500, error 0.9 %, copy 6.80 MB */
-    { { 1643, 3264, 1366,  68, 137,   1,   1, 1620,  685, 150, 197 }, 2,  5,  730,  45, 274,  15,  34, 302 },   /* 3.3K 2.39: gate 02AC0CA8 end +3386580, error 0.8 %, copy 5.12 MB */
-    { { 1643, 3264, 1388,  68, 137,   1,   1, 1620,  695, 150, 192 }, 2,  5,  738,  43, 278,  15,  34, 306 },   /* 3.3K 2.35: gate 02B60CA8 end +3405780, error 0.9 %, copy 5.19 MB */
-    { { 1643, 3072, 1728,  48,  91,   1,   1, 1620,  920, 150,  80 }, 3,  8,  929,   9, 345,  11,  25, 404 },   /* 3K 16:9: gate 03970CA8 end +3839700, error 1.3 %, copy 6.80 MB */
-    { { 1643, 3072, 1286,  48,  91,   1,   1, 1620,  688, 150, 196 }, 3,  8,  741,  53, 258,  11,  25, 302 },   /* 3K 2.39: gate 02AF0CA8 end +3394260, error 1.3 %, copy 5.09 MB */
-    { { 1643, 3072, 1308,  48,  91,   1,   1, 1620,  696, 150, 192 }, 3,  8,  747,  51, 261,  18,  41, 305 },   /* 3K 2.35: gate 02B70CA8 end +3409620, error 1.1 %, copy 5.15 MB */
-    { { 1643, 2880, 1620,   9,  16,   1,   1, 1620,  910, 150,  85 }, 5, 14,  930,  20, 325,  25,  56, 406 },   /* 2.8K 16:9: gate 038D0CA8 end +3820500, error 0.3 %, copy 6.68 MB */
-    { { 1643, 2880, 1206,   9,  16,   1,   1, 1620,  672, 150, 204 }, 5, 14,  734,  62, 240,  25,  56, 300 },   /* 2.8K 2.39: gate 029F0CA8 end +3363540, error 0.3 %, copy 4.93 MB */
-    { { 1643, 2880, 1226,   9,  16,   1,   1, 1620,  686, 150, 197 }, 5, 14,  745,  59, 245,  25,  56, 306 },   /* 2.8K 2.35: gate 02AD0CA8 end +3390420, error 0.3 %, copy 5.03 MB */
-    { { 1643, 2560, 1440,  26,  41,   1,   1, 1620,  928, 150,  76 }, 5, 16,  966,  38, 290,  11,  25, 408 },   /* 2.5K 16:9: gate 039F0CA8 end +3855060, error 1.1 %, copy 6.68 MB */
-    { { 1643, 2560, 1072,  26,  41,   1,   1, 1620,  688, 150, 196 }, 5, 16,  763,  75, 215,  11,  25, 302 },   /* 2.5K 2.39: gate 02AF0CA8 end +3394260, error 1.1 %, copy 4.95 MB */
-    { { 1643, 2560, 1090,  26,  41,   1,   1, 1620,  688, 150, 196 }, 5, 16,  762,  74, 215,  11,  25, 302 },   /* 2.5K 2.35: gate 02AF0CA8 end +3394260, error 1.0 %, copy 4.95 MB */
-    { { 1643, 1920, 1080,  79,  80,   1,   1, 1896, 1054,  12,  13 }, 7, 34, 1128,  74, 217,  22,  57, 406 },   /* 2K 16:9 Full: gate 041D0ED0 end +4097256, error 1.4 %, copy 7.24 MB; wider than the others, REC checked on the camera */
-    { { 1643, 1920, 1280,  27,  32,   1,   1, 1620, 1050, 150,  15 }, 6, 25, 1106,  56, 252,   9,  20, 472 },   /* 2K 3:2: gate 04190CA8 end +4089300, error 1.2 %, copy 7.32 MB */
-    { { 1803, 3520, 1472,  29,  63,   1,   1, 1620,  666, 150, 207 }, 4,  9,  685,  19, 296,   4,   9, 296 },   /* 3.5K 2.39 Full: gate 02990CA8 end +3352020, error 0.0 %, copy 5.56 MB */
-    { { 1803, 3520, 1498,  29,  63,   1,   1, 1620,  675, 150, 202 }, 4,  9,  692,  17, 300,   4,   9, 300 },   /* 3.5K 2.35 Full: gate 02A20CA8 end +3367380, error 0.0 %, copy 5.64 MB */
+    /* 3.3K 16:9 Full K9: gate 03830CA8 end +3801300, error 0.8 %, copy 6.23 MB */
+    { { 1649, 3264, 1836,  68, 137,   1,   1, 1620,  900, 150,  90 }, 2,  9,  900,   0, 200,  15,  34, 397 },
+    /* 3.3K 16:9 K5: gate 038D0CA8 end +3820500, error 0.9 %, copy 6.80 MB */
+    { { 1643, 3264, 1836,  68, 137,   1,   1, 1620,  910, 150,  85 }, 2,  5,  910,   0, 364,  15,  34, 401 },
+    /* 3.3K 2.39: gate 02AC0CA8 end +3386580, error 0.8 %, copy 5.12 MB */
+    { { 1643, 3264, 1366,  68, 137,   1,   1, 1620,  685, 150, 197 }, 2,  5,  730,  45, 274,  15,  34, 302 },
+    /* 3.3K 2.35: gate 02B60CA8 end +3405780, error 0.9 %, copy 5.19 MB */
+    { { 1643, 3264, 1388,  68, 137,   1,   1, 1620,  695, 150, 192 }, 2,  5,  738,  43, 278,  15,  34, 306 },
+    /* 3K 16:9: gate 03970CA8 end +3839700, error 1.3 %, copy 6.80 MB */
+    { { 1643, 3072, 1728,  48,  91,   1,   1, 1620,  920, 150,  80 }, 3,  8,  929,   9, 345,  11,  25, 404 },
+    /* 3K 2.39: gate 02AF0CA8 end +3394260, error 1.3 %, copy 5.09 MB */
+    { { 1643, 3072, 1286,  48,  91,   1,   1, 1620,  688, 150, 196 }, 3,  8,  741,  53, 258,  11,  25, 302 },
+    /* 3K 2.35: gate 02B70CA8 end +3409620, error 1.1 %, copy 5.15 MB */
+    { { 1643, 3072, 1308,  48,  91,   1,   1, 1620,  696, 150, 192 }, 3,  8,  747,  51, 261,  18,  41, 305 },
+    /* 2.8K 16:9: gate 038D0CA8 end +3820500, error 0.3 %, copy 6.68 MB */
+    { { 1643, 2880, 1620,   9,  16,   1,   1, 1620,  910, 150,  85 }, 5, 14,  930,  20, 325,  25,  56, 406 },
+    /* 2.8K 2.39: gate 029F0CA8 end +3363540, error 0.3 %, copy 4.93 MB */
+    { { 1643, 2880, 1206,   9,  16,   1,   1, 1620,  672, 150, 204 }, 5, 14,  734,  62, 240,  25,  56, 300 },
+    /* 2.8K 2.35: gate 02AD0CA8 end +3390420, error 0.3 %, copy 5.03 MB */
+    { { 1643, 2880, 1226,   9,  16,   1,   1, 1620,  686, 150, 197 }, 5, 14,  745,  59, 245,  25,  56, 306 },
+    /* 2.5K 16:9: gate 039F0CA8 end +3855060, error 1.1 %, copy 6.68 MB */
+    { { 1643, 2560, 1440,  26,  41,   1,   1, 1620,  928, 150,  76 }, 5, 16,  966,  38, 290,  11,  25, 408 },
+    /* 2.5K 2.39: gate 02AF0CA8 end +3394260, error 1.1 %, copy 4.95 MB */
+    { { 1643, 2560, 1072,  26,  41,   1,   1, 1620,  688, 150, 196 }, 5, 16,  763,  75, 215,  11,  25, 302 },
+    /* 2.5K 2.35: gate 02AF0CA8 end +3394260, error 1.0 %, copy 4.95 MB */
+    { { 1643, 2560, 1090,  26,  41,   1,   1, 1620,  688, 150, 196 }, 5, 16,  762,  74, 215,  11,  25, 302 },
+    /* 2K 16:9 Full: gate 041D0ED0 end +4097256, error 1.4 %, copy 7.24 MB; wider than the others, REC checked on the camera */
+    { { 1643, 1920, 1080,  79,  80,   1,   1, 1896, 1054,  12,  13 }, 7, 34, 1128,  74, 217,  22,  57, 406 },
+    /* 2K 3:2: gate 04190CA8 end +4089300, error 1.2 %, copy 7.32 MB */
+    { { 1643, 1920, 1280,  27,  32,   1,   1, 1620, 1050, 150,  15 }, 6, 25, 1106,  56, 252,   9,  20, 472 },
+    /* 3.5K 2.39 Full: gate 02990CA8 end +3352020, error 0.0 %, copy 5.56 MB */
+    { { 1803, 3520, 1472,  29,  63,   1,   1, 1620,  666, 150, 207 }, 4,  9,  685,  19, 296,   4,   9, 296 },
+    /* 3.5K 2.35 Full: gate 02A20CA8 end +3367380, error 0.0 %, copy 5.64 MB */
+    { { 1803, 3520, 1498,  29,  63,   1,   1, 1620,  675, 150, 202 }, 4,  9,  692,  17, 300,   4,   9, 300 },
     /* 3.5K 2.20 Full (appended; generator gen_x5hz.py reproduces the 17 rows above byte for byte, emulated, x5hf_check 18/18) */
-    { { 1803, 3520, 1600,  29,  63,   1,   1, 1620,  720, 150, 180 }, 4,  9,  720,   0, 320,   4,   9, 320 },   /* 3.5K 2.20 Full: gate 02CF0CA8 end +3455700, error 0.0 %, copy 6.02 MB */
+    /* 3.5K 2.20 Full: gate 02CF0CA8 end +3455700, error 0.0 %, copy 6.02 MB */
+    { { 1803, 3520, 1600,  29,  63,   1,   1, 1620,  720, 150, 180 }, 4,  9,  720,   0, 320,   4,   9, 320 },
 };
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
-static volatile uint32_t x5z_zok = 0, x5z_zres = 0, x5z_zt = 0, x5z_act = 0, x5z_zbad[3];   /* Z-test: 0 not run, 1 = OK, 3 = failed => X5HC; act = te2 with zoom */
-static volatile uint32_t x5z_zml = 0;   /* Z-test also on the ML channels 0x19/0x11 (copy during 1x1 playback = pml): 0 not run, 1 OK, 3 failed (then the player uses X5HC) */
+/* Z-test: 0 not run, 1 = OK, 3 = failed => X5HC; act = te2 with zoom */
+static volatile uint32_t x5z_zok = 0, x5z_zres = 0, x5z_zt = 0, x5z_act = 0, x5z_zbad[3];
+/* Z-test also on the ML channels 0x19/0x11 (copy during 1x1 playback = pml): 0 not run, 1 OK, 3 failed (then the player uses X5HC) */
+static volatile uint32_t x5z_zml = 0;
 /* The 1x1 player on HDMI copies through the ML channels 0x19/0x11 (pml); zoom had not run on them, hence the separate Z-test.
  * Zoom in the player only when the ML channel Z-test passed (x5z_zml 1). Applies when te2 is written before an LV restart
  * (switching through the player always restarts); playback in the SAME set as the live preview has no restart => the live preview
@@ -306,69 +347,96 @@ volatile uint32_t lvfix_x5h = 0;   /* export (lvplay weak): 1 = HDMI switch on, 
 static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t rec, uint32_t z)   /* z: 0 X5HC, 1 X5HZ rows first */
 {
     if (!rec) return 0;
-    if (z) for (int i = 0; i < X5Z_N; i++) if (x5z_tab[i].g.set == set && x5z_tab[i].g.w == (rec >> 16) && x5z_tab[i].g.h == (rec & 0xFFFFu)) return &x5z_tab[i].g;
+    if (z)
+        for (int i = 0; i < X5Z_N; i++)
+            if (x5z_tab[i].g.set == set && x5z_tab[i].g.w == (rec >> 16) && x5z_tab[i].g.h == (rec & 0xFFFFu)) return &x5z_tab[i].g;
     for (int i = 0; i < X5H_N; i++) if (x5h_tab[i].set == set && x5h_tab[i].w == (rec >> 16) && x5h_tab[i].h == (rec & 0xFFFFu)) return &x5h_tab[i];
     return 0;
 }
 static const x5z_t *x5z_of(const x5h_t *xh) { return (xh && xh >= &x5z_tab[0].g && xh <= &x5z_tab[X5Z_N - 1].g) ? (const x5z_t *)xh : 0; }   /* X5HZ row */
 static int t4_has(uint32_t set, uint32_t rec);   /* T4 row exists and T4 is allowed => no zoom copy */
-static int x5z_want(uint32_t set, uint32_t rec) { return (!t4_has(set, rec) && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5cp_lk && !x5z_plblk()) ? 1 : 0; }   /* HDMI + Z-test OK + own channels; the player only with the switch and the ML Z-test */
+/* HDMI + Z-test OK + own channels; the player only with the switch and the ML Z-test */
+static int x5z_want(uint32_t set, uint32_t rec) { return (!t4_has(set, rec) && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5cp_lk && !x5z_plblk()) ? 1 : 0; }
 /* T4: wide X0 canvas on HDMI without any extra EDMAC copy. The canvas is made from the LCD branch output (te2 +0xCC 1, +0xD0 4): LCD fraction
  * -> TFT buffer -> window -> inst2 magnifying both H and V. When both magnify, EEKO runs V before H (var 1), so the V stage works on the narrow
  * rows (<= 1152 px = Canon native x5) and the 1280 px limit of X5HC does not apply. On HDMI nobody shows the TFT buffer, so the LCD output may be
  * wider than 720 px: the limit is its 720x480x2 B (start (480 - h) / 2 rows * 2W, ROM EEKO FUN_01e1827e). V <= 3.4 (Canon max 45/16).
- * Generated and checked by analysis_t4w/gen_t4.py (emulated 24/24, exact ratios only - a fractional LCD width shears the image: 0 asserts, TFT and HDMI buffers in range in every transition placement). */
-typedef struct { x5h_t g; uint16_t rw, rh, fn, fd, wx, wy, ww, wh, vn, vd; } t4_t;   /* canvas; LCD read w x h, LCD H fraction, window in the LCD output, LCD V magnification (0 = 1:1; sets with few rows, the LCD itself runs up to x2.11) */
+ * Generated and checked by analysis_t4w/gen_t4.py (emulated 24/24, exact ratios only - a fractional LCD width shears the image: 0 asserts, TFT and HDMI buffers
+ * in range in every transition placement). */
+/* canvas; LCD read w x h, LCD H fraction, window in the LCD output, LCD V magnification (0 = 1:1; sets with few rows, the LCD itself runs up to x2.11) */
+typedef struct { x5h_t g; uint16_t rw, rh, fn, fd, wx, wy, ww, wh, vn, vd; } t4_t;
 static const t4_t t4_tab[] = {
-    { { 2031, 4096, 1510,   2,   1, 179,  53, 1920,  716,   0, 182 }, 3968, 224,  15,  62,   0,   0,  960, 212 },   /* 4K 2.71 Full: V x3.38, LCD 960x224 */
-    { { 1905, 3840, 1536,  77,  34,   5,   2, 1920,  760,   0, 160 }, 3904, 320,  27, 122,   4,   0,  848, 304 },   /* UHD 2.50 Full: V x2.50, LCD 864x320 */
-    { { 1545, 3072, 1920,  29,  13,  54,  19, 1740, 1080,  90,   0 }, 3136, 384,  25,  98,   4,   0,  780, 380 },   /* 3K 1.60 Full: V x2.84, LCD 800x384 */
-    /* 1x1 Full (sets that otherwise run the X5HZ zoom copy of 5-7 MB per frame); 3.3K 16:9 Full = 1643 (crop_rec cm_fs_sharp); the copy is left for 2K 3:2 (too narrow a part of the row) and for the player in 2K 16:9 */
-    { { 1643, 3264, 1836,  12,   5,  41,  14, 1920, 1066,   0,   7 }, 3264, 368,  25, 102,   0,   0,  800, 364 },   /* 3.3K 16:9 K5: V x2.93, LCD 800x368 */
-    { { 1643, 3264, 1366,  12,   5, 115,  39, 1920,  805,   0, 137 }, 3264, 368,  25, 102,   0,  45,  800, 273 },   /* 3.3K 2.39: V x2.95, LCD 800x368 */
-    { { 1643, 3264, 1388,  12,   5,  68,  23, 1920,  816,   0, 132 }, 3264, 368,  25, 102,   0,  43,  800, 276 },   /* 3.3K 2.35: V x2.96, LCD 800x368 */
-    { { 1643, 3072, 1728, 120,  47,  72,  23, 1920, 1080,   0,   0 }, 3264, 368,  25, 102,  26,   9,  752, 345 },   /* 3K 16:9: V x3.13, LCD 800x368 */
-    { { 1643, 3072, 1286, 120,  47, 134,  43, 1920,  804,   0, 138 }, 3264, 368,  25, 102,  26,  53,  752, 258 },   /* 3K 2.39: V x3.12, LCD 800x368 */
-    { { 1643, 3072, 1308, 120,  47,  91,  29, 1920,  819,   0, 130 }, 3264, 368,  25, 102,  26,  51,  752, 261 },   /* 3K 2.35: V x3.14, LCD 800x368 */
-    { { 1643, 2880, 1620, 119,  44, 216,  65, 1904, 1080,   8,   0 }, 3264, 368,  25, 102,  50,  20,  704, 325 },   /* 2.8K 16:9: V x3.32, LCD 800x368 */
-    { { 1643, 2880, 1206,  30,  11,  73,  22, 1920,  803,   0, 138 }, 3264, 368,  25, 102,  50,  61,  704, 242 },   /* 2.8K 2.39: V x3.32, LCD 800x368 */
-    { { 1643, 2880, 1226,  30,  11, 136,  41, 1920,  816,   0, 132 }, 3264, 368,  25, 102,  50,  59,  704, 246 },   /* 2.8K 2.35: V x3.32, LCD 800x368 */
-    { { 1643, 2560, 1440, 136,  41, 216,  71, 1904, 1080,   8,   0 }, 3264, 368,  23, 102,  84,  47,  574, 355, 113,  92 },   /* 2.5K 16:9: V x1.23 x3.04, LCD 736x452 */
-    { { 1643, 2560, 1072,  24,   7, 135,  46, 1920,  810,   0, 135 }, 3264, 368,  15,  68,  82,  97,  560, 276,  59,  46 },   /* 2.5K 2.39: V x1.28 x2.93, LCD 720x472 */
-    { { 1643, 2560, 1090,  24,   7,  91,  31, 1920,  819,   0, 130 }, 3264, 368,  15,  68,  82,  94,  560, 279,  59,  46 },   /* 2.5K 2.35: V x1.28 x2.94, LCD 720x472 */
-    { { 1803, 3520, 1472, 106,  47, 197,  74, 1908,  788,   6, 146 }, 3584, 320,  27, 112,  12,  19,  846, 296 },   /* 3.5K 2.39: V x2.66, LCD 864x320 */
-    { { 1803, 3520, 1498, 106,  47,   8,   3, 1908,  800,   6, 140 }, 3584, 320,  27, 112,  12,  17,  846, 300 },   /* 3.5K 2.35: V x2.67, LCD 864x320 */
-    { { 1803, 3520, 1600, 106,  47, 213,  80, 1908,  852,   6, 114 }, 3584, 320,  27, 112,  12,   0,  846, 320 },   /* 3.5K 2.20: V x2.66, LCD 864x320 */
-    /* no LCD fraction = not from the LCD branch: the develop output of set 1641 goes to the canvas 1:1 (inst2 bypass in both directions, no V filter => no 1280 px limit) */
-    { { 1641, 1920, 1080,   1,   1,   1,   1, 1920, 1080,   0,   0 },    0,   0,   0,   0,   0,   0,    0,   0,   0,   0 },   /* 2K 16:9 */
+    { { 2031, 4096, 1510, 2, 1, 179, 53, 1920, 716, 0, 182 }, 3968, 224, 15, 62, 0, 0, 960, 212 }, /* 4K 2.71 Full: V x3.38, LCD 960x224 */
+    { { 1905, 3840, 1536, 77, 34, 5, 2, 1920, 760, 0, 160 }, 3904, 320, 27, 122, 4, 0, 848, 304 }, /* UHD 2.50 Full: V x2.50, LCD 864x320 */
+    { { 1545, 3072, 1920, 29, 13, 54, 19, 1740, 1080, 90, 0 }, 3136, 384, 25, 98, 4, 0, 780, 380 }, /* 3K 1.60 Full: V x2.84, LCD 800x384 */
+    /* 1x1 Full (sets that otherwise run the X5HZ zoom copy of 5-7 MB per frame); 3.3K 16:9 Full = 1643 (crop_rec cm_fs_sharp); the copy is left for 2K 3:2 (too
+       narrow a part of the row) and for the player in 2K 16:9 */
+    { { 1643, 3264, 1836, 12, 5, 41, 14, 1920, 1066, 0, 7 }, 3264, 368, 25, 102, 0, 0, 800, 364 }, /* 3.3K 16:9 K5: V x2.93, LCD 800x368 */
+    { { 1643, 3264, 1366, 12, 5, 115, 39, 1920, 805, 0, 137 }, 3264, 368, 25, 102, 0, 45, 800, 273 }, /* 3.3K 2.39: V x2.95, LCD 800x368 */
+    { { 1643, 3264, 1388, 12, 5, 68, 23, 1920, 816, 0, 132 }, 3264, 368, 25, 102, 0, 43, 800, 276 }, /* 3.3K 2.35: V x2.96, LCD 800x368 */
+    { { 1643, 3072, 1728, 120, 47, 72, 23, 1920, 1080, 0, 0 }, 3264, 368, 25, 102, 26, 9, 752, 345 }, /* 3K 16:9: V x3.13, LCD 800x368 */
+    { { 1643, 3072, 1286, 120, 47, 134, 43, 1920, 804, 0, 138 }, 3264, 368, 25, 102, 26, 53, 752, 258 }, /* 3K 2.39: V x3.12, LCD 800x368 */
+    { { 1643, 3072, 1308, 120, 47, 91, 29, 1920, 819, 0, 130 }, 3264, 368, 25, 102, 26, 51, 752, 261 }, /* 3K 2.35: V x3.14, LCD 800x368 */
+    { { 1643, 2880, 1620, 119, 44, 216, 65, 1904, 1080, 8, 0 }, 3264, 368, 25, 102, 50, 20, 704, 325 }, /* 2.8K 16:9: V x3.32, LCD 800x368 */
+    { { 1643, 2880, 1206, 30, 11, 73, 22, 1920, 803, 0, 138 }, 3264, 368, 25, 102, 50, 61, 704, 242 }, /* 2.8K 2.39: V x3.32, LCD 800x368 */
+    { { 1643, 2880, 1226, 30, 11, 136, 41, 1920, 816, 0, 132 }, 3264, 368, 25, 102, 50, 59, 704, 246 }, /* 2.8K 2.35: V x3.32, LCD 800x368 */
+    /* 2.5K 16:9: V x1.23 x3.04, LCD 736x452 */
+    { { 1643, 2560, 1440, 136, 41, 216, 71, 1904, 1080, 8, 0 }, 3264, 368, 23, 102, 84, 47, 574, 355, 113, 92 },
+    /* 2.5K 2.39: V x1.28 x2.93, LCD 720x472 */
+    { { 1643, 2560, 1072, 24, 7, 135, 46, 1920, 810, 0, 135 }, 3264, 368, 15, 68, 82, 97, 560, 276, 59, 46 },
+    /* 2.5K 2.35: V x1.28 x2.94, LCD 720x472 */
+    { { 1643, 2560, 1090, 24, 7, 91, 31, 1920, 819, 0, 130 }, 3264, 368, 15, 68, 82, 94, 560, 279, 59, 46 },
+    { { 1803, 3520, 1472, 106, 47, 197, 74, 1908, 788, 6, 146 }, 3584, 320, 27, 112, 12, 19, 846, 296 }, /* 3.5K 2.39: V x2.66, LCD 864x320 */
+    { { 1803, 3520, 1498, 106, 47, 8, 3, 1908, 800, 6, 140 }, 3584, 320, 27, 112, 12, 17, 846, 300 }, /* 3.5K 2.35: V x2.67, LCD 864x320 */
+    { { 1803, 3520, 1600, 106, 47, 213, 80, 1908, 852, 6, 114 }, 3584, 320, 27, 112, 12, 0, 846, 320 }, /* 3.5K 2.20: V x2.66, LCD 864x320 */
+    /* no LCD fraction = not from the LCD branch: the develop output of set 1641 goes to the canvas 1:1 (inst2 bypass in both directions, no V filter => no 1280
+       px limit) */
+    { { 1641, 1920, 1080, 1, 1, 1, 1, 1920, 1080, 0, 0 }, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, /* 2K 16:9 */
 };
-static const t4_t *t4_row(uint32_t set, uint32_t rec) { for (int i = 0; i < (int)(sizeof(t4_tab) / sizeof(t4_tab[0])); i++) if (t4_tab[i].g.set == set && t4_tab[i].g.w == (rec >> 16) && t4_tab[i].g.h == (rec & 0xFFFFu)) return &t4_tab[i]; return 0; }
+static const t4_t *t4_row(uint32_t set, uint32_t rec)
+{
+    for (int i = 0; i < (int)(sizeof(t4_tab) / sizeof(t4_tab[0])); i++)
+        if (t4_tab[i].g.set == set && t4_tab[i].g.w == (rec >> 16) && t4_tab[i].g.h == (rec & 0xFFFFu)) return &t4_tab[i];
+    return 0;
+}
 static int t4_has(uint32_t set, uint32_t rec) { return !hv8_ret && !x5h_trip && t4_row(set, rec) != 0; }
-int lvfix_t4_ok(uint32_t set, uint32_t rec) { return (!hv8_ret || hv8_ret == -99) && !x5h_trip && t4_row(set, rec) != 0; }   /* export (crop_rec weak): the set runs on HDMI without the zoom copy (-99 = the frame hook comes with the first tick) */
+/* export (crop_rec weak): the set runs on HDMI without the zoom copy (-99 = the frame hook comes with the first tick) */
+int lvfix_t4_ok(uint32_t set, uint32_t rec) { return (!hv8_ret || hv8_ret == -99) && !x5h_trip && t4_row(set, rec) != 0; }
 static const t4_t *t4_cur = 0;   /* row set up at the last LV init */
-static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { if (t4_on && t4_cur && t4_cur->g.set == set && t4_cur->g.w == (rec >> 16) && t4_cur->g.h == (rec & 0xFFFFu)) return &t4_cur->g; return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want(set, rec)); }   /* canvas geometry of the ACTIVE te2 write */
+/* canvas geometry of the ACTIVE te2 write */
+static const x5h_t *__attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec)
+{
+    if (t4_on && t4_cur && t4_cur->g.set == set && t4_cur->g.w == (rec >> 16) && t4_cur->g.h == (rec & 0xFFFFu)) return &t4_cur->g;
+    return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want(set, rec));
+}
 static int x5h_hdmi_ver(void)   /* HDMI 1080 verified: HPD HDMI 1, AV 0, Evf path 3, last confirmed te2 row = x1 (1,0) or x5 (5,0) (not INFO / mirroring) */
 {
     if (hdmi_code < 5 || MEM(HP_HPD_HDMI) != 1u || MEM(HP_HPD_AV) != 0u || hp_pdm() != 3u) return 0;
     const uint32_t mi = hp_mi, i = (mi >> 16) & 0xFFu;
     return mi != 0xFFFFFFFFu && (mi & 0xFFFFu) == 0u && (mi >> 24) == 3u && (i == TE2_LCD_I || i == 5u);
 }
-int lvfix_x5h_ok(uint32_t set, uint32_t rec) { return x5h_hdmi && !x5h_trip && x5h_hdmi_ver() && x5h_find(set, rec) != 0; }   /* export (crop_rec weak): the set may use HDMI */
+/* export (crop_rec weak): the set may use HDMI */
+int lvfix_x5h_ok(uint32_t set, uint32_t rec) { return x5h_hdmi && !x5h_trip && x5h_hdmi_ver() && x5h_find(set, rec) != 0; }
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w, wrec = x5t_rec;
-    if (!RECORDING) want = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5) && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)
-                            && (lvfix_out_lcd() == 1 || lvfix_x5h_ok((uint32_t)crop_x5_w_req, &crop_x5_rec_req ? (uint32_t)crop_x5_rec_req : 0u))) ? (uint32_t)crop_x5_w_req : 0u;   /* + 3.5K (set 1795); only on a verified LCD (otherwise native rows = Centre); X5H: + verified HDMI 1080 with an X5H set */
+    if (!RECORDING)
+        want = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5) && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req) &&
+                   (lvfix_out_lcd() == 1 || lvfix_x5h_ok((uint32_t)crop_x5_w_req, &crop_x5_rec_req ? (uint32_t)crop_x5_rec_req : 0u)))
+                   ? (uint32_t)crop_x5_w_req
+                   : 0u; /* + 3.5K (set 1795); only on a verified LCD (otherwise native rows = Centre); X5H: + verified HDMI 1080 with an X5H set */
     if (!RECORDING) wrec = (want && &crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;   /* recording geometry (te2 crop) */
     /* X5HZ: a zoom-only change (same set and recording) in an already running mode => applied at the next set / recording change (that one
      * restarts LV); while EEKO has not taken over the active te2 (gate != its canvas, a1 not running - e.g. LV start in Centre)
      * or outside LV it may apply at once (the next path init reads the new te2). Never during REC. */
-    const x5h_t *cur = (x5t_w && x5t_rec) ? x5h_find(x5t_w, x5t_rec) : 0;   /* geometry of the active te2 - hold it only when EEKO has already taken it over (gate = its canvas) */
+    /* geometry of the active te2 - hold it only when EEKO has already taken it over (gate = its canvas) */
+    const x5h_t *cur = (x5t_w && x5t_rec) ? x5h_find(x5t_w, x5t_rec) : 0;
     const uint32_t adopted = (cur && (uint32_t)shamem_read(0xC0F04010u) == ((((uint32_t)cur->H - 1u) << 16) | (2u * cur->W))) ? 1u : 0u;
     const uint32_t hold = (RECORDING || (want == x5t_w && wrec == x5t_rec && x5t_w && lv && (a1a_st == A1A_ON || adopted))) ? 1u : 0u;
     if (hold && want) { if ((uint32_t)x5z_want(want, wrec) != x5z_act) x5z_hold++; }   /* zoom choice differs from the held one */
     const x5h_t *xh = want ? x5h_find_z(want, wrec, hold ? x5z_act : (uint32_t)x5z_want(want, wrec)) : 0;
-    uint32_t xw = (xh && (lvfix_out_lcd() != 1 || x5h_cv)) ? 1u : 0u;   /* X5H: on HDMI ALWAYS (lvfix_x5h_ok guaranteed the row), on LCD only with the step 1 switch (x5h_cv) */
+    /* X5H: on HDMI ALWAYS (lvfix_x5h_ok guaranteed the row), on LCD only with the step 1 switch (x5h_cv) */
+    uint32_t xw = (xh && (lvfix_out_lcd() != 1 || x5h_cv)) ? 1u : 0u;
     if (RECORDING) xw = x5h_wr;   /* during REC the set of the clip stays unchanged */
     const x5rc_t *zq = want ? x5rc_find(want, wrec) : 0;
     const x5z_t *zz = (xw && lvfix_out_lcd() != 1) ? x5z_of(xh) : 0;   /* X5HZ set (HDMI only) */
@@ -387,29 +455,60 @@ static void x5_te2_tick(void)
     }
     if (!want) return;
     for (uint32_t ii = 0; ii < 7u; ii++) {   /* only the te2 table (i < 7, j < 5); ii 7 = neighbouring table (no key match there, eeko_main.bin) */
-            const uint32_t jj = TE2_ZOOM_LCD_J;   /* only the LCD magnifier column; the HDMI/AV rows (5,1..3) also have key 1152/768 - the LCD canvas there = write outside the buffer (emulated) */
+            /* only the LCD magnifier column; the HDMI/AV rows (5,1..3) also have key 1152/768 - the LCD canvas there = write outside the buffer (emulated) */
+            const uint32_t jj = TE2_ZOOM_LCD_J;
             uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* uncached alias */
             if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < X5T_NO; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* the LCD reads the whole X row */
               te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw);    /* input + crop width */ }
-            const x5w_t *e = x5w_find(want);   /* H decimation (0 /1, 1 /2, 3 /4) + fraction => 720; V the same scale (V decimation only when the width after H decimation <= 1024) */
+            /* H decimation (0 /1, 1 /2, 3 /4) + fraction => 720; V the same scale (V decimation only when the width after H decimation <= 1024) */
+            const x5w_t *e = x5w_find(want);
             te2_w(rw + 0x30u, e->hd); te2_w(rw + 0x38u, e->hn); te2_w(rw + 0x3Cu, e->hdn);
             te2_w(rw + 0x34u, e->vd); te2_w(rw + 0x40u, e->vn); te2_w(rw + 0x44u, e->vdn);
             te2_w(rw + 0x48u, e->i2n); te2_w(rw + 0x4Cu, e->i2d); te2_w(rw + 0x50u, e->i2n); te2_w(rw + 0x54u, e->i2d);   /* canvas <= 1920x1080 */
-            if (xw) { te2_w(rw + 0x48u, xh->hn); te2_w(rw + 0x4Cu, xh->hd); te2_w(rw + 0x50u, xh->vn); te2_w(rw + 0x54u, xh->vd); }   /* X5HC: canvas W x H (H downscale => per-frame order unchanged, emulated); placement later in x5h_ptick */
-            if (e->h) { uint32_t v = e->at ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* one O4 block */ te2_w(rw + 0x08u, v); te2_w(rw + 0x0Cu, v); te2_w(rw + 0x2Cu, v); x5hh_te2++; }
+            /* X5HC: canvas W x H (H downscale => per-frame order unchanged, emulated); placement later in x5h_ptick */
+            if (xw) { te2_w(rw + 0x48u, xh->hn); te2_w(rw + 0x4Cu, xh->hd); te2_w(rw + 0x50u, xh->vn); te2_w(rw + 0x54u, xh->vd); }
+            if (e->h) {
+                uint32_t v = e->at ? (uint32_t)o4p_of(want)->h : e->h - 16u; /* one O4 block */
+                te2_w(rw + 0x08u, v);
+                te2_w(rw + 0x0Cu, v);
+                te2_w(rw + 0x2Cu, v);
+                x5hh_te2++;
+            }
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* crop to the recording (input +0x00/+0x08 unchanged = full develop output) */
                 if (q) { te2_w(rw + 0x20u, q->x0); te2_w(rw + 0x24u, q->y0); te2_w(rw + 0x28u, q->cw); te2_w(rw + 0x2Cu, q->ch);
-                         te2_w(rw + 0x30u, q->hd); te2_w(rw + 0x38u, q->hn); te2_w(rw + 0x3Cu, q->hdn); te2_w(rw + 0x34u, q->vd); te2_w(rw + 0x40u, q->vn); te2_w(rw + 0x44u, q->vdn); } }
+                    te2_w(rw + 0x30u, q->hd);
+                    te2_w(rw + 0x38u, q->hn);
+                    te2_w(rw + 0x3Cu, q->hdn);
+                    te2_w(rw + 0x34u, q->vd);
+                    te2_w(rw + 0x40u, q->vn);
+                    te2_w(rw + 0x44u, q->vdn);
+                }
+            }
             if (K5_LCD(want) && MEM(rw + 0x34u) == 9u) {   /* table code 9 => fraction magnification; no valid fraction => V 1:1 */
                 uint32_t vn = 0, vd = 0;
-                if (k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, vn); te2_w(rw + 0x44u, vd); k5_vup_n++; k5_vup_nd = vn << 16 | vd; }
-                else { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 1u); te2_w(rw + 0x44u, 1u); }
-                }   /* O4: the LCD reads only the upper block (608 rows) - decoupled from the develop height 1264 (measured + emulated cmd2/LCD) */   /* V input = develop output (emu_lcd: 720x405 / 720x394) */
-            if (zz) { te2_w(rw + 0x24u, zz->y0); te2_w(rw + 0x08u, zz->rows); te2_w(rw + 0x0Cu, zz->rows); te2_w(rw + 0x2Cu, zz->g.H);   /* X5HZ: crop y0'/H, read y0' + H */
-                      te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, zz->la); te2_w(rw + 0x44u, zz->lb); }   /* LCD V fraction => LCD out (emulated); inst2 = xh (zz->g, V 1/1) above */
+                if (k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) {
+                    te2_w(rw + 0x34u, 0u);
+                    te2_w(rw + 0x40u, vn);
+                    te2_w(rw + 0x44u, vd);
+                    k5_vup_n++;
+                    k5_vup_nd = vn << 16 | vd;
+                } else {
+                    te2_w(rw + 0x34u, 0u);
+                    te2_w(rw + 0x40u, 1u);
+                    te2_w(rw + 0x44u, 1u);
+                }
+            } /* O4: the LCD reads only the upper block (608 rows) - decoupled from the develop height 1264 (measured + emulated cmd2/LCD) */ /* V input =
+                                                                                                                                                 develop output
+                                                                                                                                                 (emu_lcd:
+                                                                                                                                                 720x405 /
+                                                                                                                                                 720x394) */
+            /* X5HZ: crop y0'/H, read y0' + H */
+            if (zz) { te2_w(rw + 0x24u, zz->y0); te2_w(rw + 0x08u, zz->rows); te2_w(rw + 0x0Cu, zz->rows); te2_w(rw + 0x2Cu, zz->g.H);
+                      /* LCD V fraction => LCD out (emulated); inst2 = xh (zz->g, V 1/1) above */
+                      te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, zz->la); te2_w(rw + 0x44u, zz->lb); }
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
@@ -417,11 +516,21 @@ static void x5_te2_tick(void)
         if (wrec && !q) x5rc_miss++; else if (q) x5rc_n++;
         x5t_out = q ? q->out : e0 ? e0->out : 0u;
         if (K5_LCD(want)) { uint32_t vn = 0, vd = 0; const uint32_t ch = q ? q->ch : (uint32_t)o4p_of(want)->h, cw = q ? q->cw : 3264u;   /* + K9 */
-            x5t_out = (k5_vfrac(cw, o4p_of(want)->st, &vn, &vd)) ? ch * vn / vd : ch; } }   /* V 1:1 => LCD height = crop; V upscale => floor(ch*n/d) (emulated) */   /* V 1:1 => LCD height = crop (bars and histogram window) */
+            /* V 1:1 => LCD height = crop; V upscale => floor(ch*n/d) (emulated) */
+            /* V 1:1 => LCD height = crop (bars and histogram window) */
+            x5t_out = (k5_vfrac(cw, o4p_of(want)->st, &vn, &vd)) ? ch * vn / vd : ch; } }
     x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5z_act = zw;   /* X5HZ: te2 canvas geometry (x5h_find, placement, histogram window); the copy only at the restart boundary (x5z_tick) */
     x5z_plb = (xw && lvfix_out_lcd() != 1 && x5z_plblk()) ? 1u : 0u; if (x5z_plb) x5z_plbn++;   /* player blocked the zoom (x5z_plblk) */
-    if (zz) { x5z_py0 = zz->y0; x5z_pch = zz->ch; x5z_pp = zz->p; x5z_pgate = (((uint32_t)xh->H - 1u) << 16) | (2u * xh->W); x5z_pq = zz->q; x5t_out = zz->out; } else x5z_pq = 0;   /* x5t_out: LCD rows from ch' */
+    /* x5t_out: LCD rows from ch' */
+    if (zz) {
+        x5z_py0 = zz->y0;
+        x5z_pch = zz->ch;
+        x5z_pp = zz->p;
+        x5z_pgate = (((uint32_t)xh->H - 1u) << 16) | (2u * xh->W);
+        x5z_pq = zz->q;
+        x5t_out = zz->out;
+    } else x5z_pq = 0;
     lvfix_x5cv_n[X5F_ACT] = zw; lvfix_x5cv_n[X5F_GATE] = zz ? x5z_pgate : 0u;   /* which canvas the te2 write carries (lvtest checks it against C0F04010) */
     x5z_pend = 1;
     x5h_set++;   /* the histogram window is set by x5_hist_tick (at once and on every following tick) */
@@ -451,11 +560,18 @@ static void t4_ssd(void)
         t4_cur = 0;
     }
     const t4_t *t = t4_row(x5t_w, rec);
-    const uint32_t no = hv8_ret != 0 ? 1u : x5h_trip ? 2u : (!x5t_w || !x5h_wr || !x5hb_H || x5t_n != 1u || x5t_rw[0] != rw || lvfix_out_lcd() == 1) ? 3u : x5z_act ? 4u : !t ? 5u : 0u;
+    const uint32_t no = hv8_ret != 0                                                                               ? 1u
+                        : x5h_trip                                                                                 ? 2u
+                        : (!x5t_w || !x5h_wr || !x5hb_H || x5t_n != 1u || x5t_rw[0] != rw || lvfix_out_lcd() == 1) ? 3u
+                        : x5z_act                                                                                  ? 4u
+                        : !t                                                                                       ? 5u
+                                                                                                                   : 0u;
     lvfix_x5cv_n[X5F_T4R] = no;
     if (no) return;
-    const uint32_t v[sizeof(t4_off)] = { t->rh, 0u, 0u, t->rw, t->rh, 0u, 0u, t->fn, t->fd, t->vn ? t->vn : 1u, t->vn ? t->vd : 1u, t->g.hn, t->g.hd, t->g.vn, t->g.vd };
-    for (int k = 0; k < T4_NO; k++) { t4_sv[k] = MEM(rw + t4_off[k]); if (t->fn || k >= T4_NO - 4) te2_w(rw + t4_off[k], v[k]); }   /* without an LCD fraction only the canvas ratios */
+    const uint32_t v[sizeof(t4_off)] = { t->rh, 0u, 0u, t->rw, t->rh, 0u, 0u, t->fn, t->fd, t->vn ? t->vn : 1u, t->vn ? t->vd : 1u, t->g.hn, t->g.hd, t->g.vn,
+        t->g.vd };
+    /* without an LCD fraction only the canvas ratios */
+    for (int k = 0; k < T4_NO; k++) { t4_sv[k] = MEM(rw + t4_off[k]); if (t->fn || k >= T4_NO - 4) te2_w(rw + t4_off[k], v[k]); }
     t4_seq = x5t_set;
     te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 0u);   /* centred by x5h_ptick after the gate */
     if (t->fn) {
@@ -481,23 +597,35 @@ static void x5h_ptick(void)
     const uint32_t rw = x5t_rw[0], tx = xh->x, ty = xh->y;
     if (MEM(rw + 0xDCu) == tx && MEM(rw + 0xE0u) == ty) return;
     if (tx == 150u && ty == 0u) { te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 150u); x5hp_back++; return; }   /* like the restore: always in range */
-    if ((uint32_t)shamem_read(0xC0F04010u) != ((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) || tx + xh->W > 1920u || ty + xh->H > 1080u) { x5hp_wait++; return; }
+    if ((uint32_t)shamem_read(0xC0F04010u) != ((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) || tx + xh->W > 1920u || ty + xh->H > 1080u) {
+        x5hp_wait++;
+        return;
+    }
     te2_w(rw + 0xE0u, ty); te2_w(rw + 0xDCu, tx); x5hp_n++;
 }
-static void r5cp_lock_get(void)   /* lock of channels 0x21/0x1D + connection 6; also created by the Z-test (measured: lock only with the O4 start => Z-test after 1st te2 write) */
+/* lock of channels 0x21/0x1D + connection 6; also created by the Z-test (measured: lock only with the O4 start => Z-test after 1st te2 write) */
+static void r5cp_lock_get(void)
 {
-    if (!r5cp_lk) { uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u }; r5cp_lk = CreateResLockEntry(ids, 4); }
+    if (!r5cp_lk) {
+        uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u };
+        r5cp_lk = CreateResLockEntry(ids, 4);
+    }
 }
 static void x5z_fill(uint32_t b, uint32_t nr, uint32_t P)
 {
-    for (uint32_t y = 0; y < nr; y++) { volatile uint32_t *v = (volatile uint32_t *)((b + y * P) | 0x40000000u); for (uint32_t i = 0; i < P / 4u; i++) v[i] = 0xA5000000u ^ (y << 12) ^ i; }
+    for (uint32_t y = 0; y < nr; y++) {
+        volatile uint32_t *v = (volatile uint32_t *)((b + y * P) | 0x40000000u);
+        for (uint32_t i = 0; i < P / 4u; i++) v[i] = 0xA5000000u ^ (y << 12) ^ i;
+    }
 }
-static uint32_t x5z_check(uint32_t b, uint32_t P, uint32_t W, uint32_t rb0, uint32_t y0, uint32_t ch, uint32_t p, uint32_t q)   /* number of wrong output words y0..y0+H-1 */
+/* number of wrong output words y0..y0+H-1 */
+static uint32_t x5z_check(uint32_t b, uint32_t P, uint32_t W, uint32_t rb0, uint32_t y0, uint32_t ch, uint32_t p, uint32_t q)
 {
     const uint32_t cB = q / p, nA = q - p * cB, H = ch * q / p;
     uint32_t bad = 0;
     for (uint32_t t = 0; t < H; t++) {
-        const uint32_t m = t / q, r = t % q, k = m * p + (r < nA * (cB + 1u) ? r / (cB + 1u) : nA + (r - nA * (cB + 1u)) / cB);   /* source row of the crop (nearest neighbour) */
+        /* source row of the crop (nearest neighbour) */
+        const uint32_t m = t / q, r = t % q, k = m * p + (r < nA * (cB + 1u) ? r / (cB + 1u) : nA + (r - nA * (cB + 1u)) / cB);
         const volatile uint32_t *v = (const volatile uint32_t *)((b + (y0 + t) * P) | 0x40000000u);
         const uint32_t sl = y0 + k, sr = rb0 + y0 + k;
         for (uint32_t i = 0; i < W / 4u; i++) { bad += v[i] != (0xA5000000u ^ (sl << 12) ^ i); bad += v[W / 4u + i] != (0xA5000000u ^ (sr << 12) ^ i); }
@@ -509,11 +637,13 @@ static void x5z_ztest(void)
     if (x5z_zok || fx_pwr_ev || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
         || x5cp_busy || pa_x5 || ps.on) return;   /* + the whole player session */
     r5cp_lock_get();
-    if (!r5cp_lk) return;   /* right after LV start (before the 1st te2 write of the set); also during O4: lock r5cp_lk serializes with the frame copy (< 1 ms) */
+    /* right after LV start (before the 1st te2 write of the set); also during O4: lock r5cp_lk serializes with the frame copy (< 1 ms) */
+    if (!r5cp_lk) return;
     uint32_t res = 0, tz = 0;
     for (uint32_t g = 0; g < 3u; g++) {   /* g 2 = pattern 2 -> 5 on the ML channels 0x19/0x11 */
         if (g == 2u && (!&edmac_memcpy_res_lock || !&edmac_memcpy_res_unlock)) { res |= 0x400u; break; }
-        const uint32_t W = g == 1u ? 3584u : 3264u, P = 2u * W, p = g == 1u ? 4u : 2u, q = g == 1u ? 9u : 5u, Y0 = 2u, CH = 4u, RB0 = 6u;   /* R source rows 8..11, output rows 2..2+H-1, move L below it */
+        /* R source rows 8..11, output rows 2..2+H-1, move L below it */
+        const uint32_t W = g == 1u ? 3584u : 3264u, P = 2u * W, p = g == 1u ? 4u : 2u, q = g == 1u ? 9u : 5u, Y0 = 2u, CH = 4u, RB0 = 6u;
         const uint32_t NR = Y0 + CH * q / p + CH;   /* 16 / 15 rows (<= 108 kB) */
         uint8_t *m = fio_malloc(NR * P + 64u);
         if (!m) { res |= g == 2u ? 0x800u : 0x100u; continue; }   /* missing memory for the ML pattern does not change zok */
@@ -535,10 +665,12 @@ static void x5z_ztest(void)
     x5z_zml = (res & 0xC04u) ? 3u : 1u;
     DIAG_EV(LVFIX_EV_X5HZ, (uint32_t)get_ms_clock());   /* X5HZ Z-test log line (kit) */
 }
-static void x5z_tick(void)   /* rl_task (m0_tick): take over the pending copy geometry once a1 is not running (crop_rec re-init always goes via cm_a1_off) or outside LV */
+/* rl_task (m0_tick): take over the pending copy geometry once a1 is not running (crop_rec re-init always goes via cm_a1_off) or outside LV */
+static void x5z_tick(void)
 {
     if (!x5z_pend || (lv && a1a_st == A1A_ON)) return;
-    x5z_q = 0; x5z_y0 = x5z_py0; x5z_ch = x5z_pch; x5z_p = x5z_pp; x5z_H = x5z_pp ? x5z_pch * x5z_pq / x5z_pp : 0u; x5z_gate = x5z_pgate; x5z_q = x5z_pq;   /* q last = arming */
+    /* q last = arming */
+    x5z_q = 0; x5z_y0 = x5z_py0; x5z_ch = x5z_pch; x5z_p = x5z_pp; x5z_H = x5z_pp ? x5z_pch * x5z_pq / x5z_pp : 0u; x5z_gate = x5z_pgate; x5z_q = x5z_pq;
     x5z_pend = 0; x5z_apn++; lvfix_x5cv_n[X5F_TAKE]++; lvfix_x5cv_n[X5F_ZMX] = 0u;
 }
 static void x5t0_sed(uint32_t *regs)   /* sed_hook */
@@ -557,7 +689,8 @@ static uint32_t cz0_hash(uint32_t a, uint32_t sz)
     for (uint32_t i = 0; i < 64u; i++) h = (h ^ MEM(((a & 0x1FFFFFFFu) | 0x40000000u) + (((sz / 64u) * i) & ~3u))) * 16777619u;
     return h;
 }
-int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2); int kib_cropmarks_cfg(void); uint8_t *get_bvram_mirror(void);   /* core (KIB, cropmarks.c / bmp.c) */
+/* core (KIB, cropmarks.c / bmp.c) */
+int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2); int kib_cropmarks_cfg(void); uint8_t *get_bvram_mirror(void);
 static uint32_t cz5_m(uint32_t base, uint32_t pitch)
 {
     if (!base || !pitch || pitch > 8000u) return 0xFFFFFFFFu;
@@ -567,8 +700,14 @@ static uint32_t cz5_m(uint32_t base, uint32_t pitch)
     uint32_t px[32];
     for (uint32_t k = 0; k < 4u; k++) {
         const volatile uint16_t *q = w + 7u * k; uint32_t w0 = q[0], w1 = q[1], w2 = q[2], w3 = q[3], w4 = q[4], w5 = q[5], w6 = q[6];
-        px[8u * k + 0u] = w0 >> 2; px[8u * k + 1u] = ((w0 & 3u) << 12) | (w1 >> 4); px[8u * k + 2u] = ((w1 & 0xFu) << 10) | (w2 >> 6); px[8u * k + 3u] = ((w2 & 0x3Fu) << 8) | (w3 >> 8);
-        px[8u * k + 4u] = ((w3 & 0xFFu) << 6) | (w4 >> 10); px[8u * k + 5u] = ((w4 & 0x3FFu) << 4) | (w5 >> 12); px[8u * k + 6u] = ((w5 & 0xFFFu) << 2) | (w6 >> 14); px[8u * k + 7u] = w6 & 0x3FFFu;
+        px[8u * k + 0u] = w0 >> 2;
+        px[8u * k + 1u] = ((w0 & 3u) << 12) | (w1 >> 4);
+        px[8u * k + 2u] = ((w1 & 0xFu) << 10) | (w2 >> 6);
+        px[8u * k + 3u] = ((w2 & 0x3Fu) << 8) | (w3 >> 8);
+        px[8u * k + 4u] = ((w3 & 0xFFu) << 6) | (w4 >> 10);
+        px[8u * k + 5u] = ((w4 & 0x3FFu) << 4) | (w5 >> 12);
+        px[8u * k + 6u] = ((w5 & 0xFFFu) << 2) | (w6 >> 14);
+        px[8u * k + 7u] = w6 & 0x3FFFu;
     }
     uint32_t sm = 0; for (uint32_t i = 0; i < 30u; i++) sm += (px[i] > px[i + 2u]) ? px[i] - px[i + 2u] : px[i + 2u] - px[i];
     return sm / 30u;
@@ -595,14 +734,22 @@ static void x5h_tick(uint32_t now)
         const int arm = in5 && x5h_set_t && now - x5h_set_t > 3000u && now - in_t > 3000u;
         if (!arm) { same = 0; last = 0; }
         else { if (e0r == last) same++; else same = 0; last = e0r;
-               if (same >= 10u && !x5h_trip) { x5h_trip = 1; x5h_logq = 2; x5h_trip_dt = now - in_t; int z = 1; prop_request_change(PROP_LV_DISPSIZE, &z, 4); } }
+            if (same >= 10u && !x5h_trip) {
+                x5h_trip = 1;
+                x5h_logq = 2;
+                x5h_trip_dt = now - in_t;
+                int z = 1;
+                prop_request_change(PROP_LV_DISPSIZE, &z, 4);
+            }
+        }
     }
     DIAG_EV(LVFIX_EV_X5H, now);   /* X5H / X5HZ lines + X5HC dump (kit) */
 }
 static void m0_tick(uint32_t now)   /* rl_task 10x/s */
 {
     x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* x5t0_on: 3.3K selected; + 3.5K (passive record) */
-    if (x5t0_on) hv8_ensure();   /* T4 needs the frame hook (installed once, HDMI only) BEFORE te2 picks the canvas, otherwise the first LV after power-on runs the zoom copy */
+    /* T4 needs the frame hook (installed once, HDMI only) BEFORE te2 picks the canvas, otherwise the first LV after power-on runs the zoom copy */
+    if (x5t0_on) hv8_ensure();
     x5_te2_tick();   /* before the M0 gates: runs even without debug recording */
     x5h_ptick();     /* X5HC: HDMI canvas placement after the gate */
     x5z_ztest();     /* X5HZ: one-shot EDMAC Z-test (before arming the tripling) */
@@ -617,9 +764,17 @@ static void m0_tick(uint32_t now)   /* rl_task 10x/s */
         if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
         r5cp_lock_get();   /* lock of channels 0x21/0x1D + connection 6 (like the ML memcpy, other channels) */
         if (x5cp_sem && x5cp_done && (!x5cp_tf_t || now - x5cp_tf_t >= 2000u)) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; kp_cur = kp_want;
-            if ((uint32_t)task_create("lvfix_x5cp", (int)kp_cur, 0x1000, x5cp_task, 0) < 0x10000u) { x5cp_alive = 0; lvfix_x5cp_tfail++; x5cp_tf_t = now | 1u; } }   /* task not created (table full) => not "alive" (a kick would set busy forever), retry in 2 s */   /* priority from the session arm (kp_cur) */
+            /* task not created (table full) => not "alive" (a kick would set busy forever), retry in 2 s */
+            /* priority from the session arm (kp_cur) */
+            if ((uint32_t)task_create("lvfix_x5cp", (int)kp_cur, 0x1000, x5cp_task, 0) < 0x10000u) {
+                x5cp_alive = 0;
+                lvfix_x5cp_tfail++;
+                x5cp_tf_t = now | 1u;
+            }
+        }
     }
-    if (x5cp_alive && !x5_o4(x5_wm)) {   /* outside the mode >= 2 s and no copy in progress => the task exits (slot freed); rl_task does not get here after the power switch */
+    /* outside the mode >= 2 s and no copy in progress => the task exits (slot freed); rl_task does not get here after the power switch */
+    if (x5cp_alive && !x5_o4(x5_wm)) {
         if (!x5cp_off_t) x5cp_off_t = now | 1u;
         else if (now - x5cp_off_t >= 2000u && !x5cp_busy && !x5cp_quit) { x5cp_quit = 1; x5cp_nq++; give_semaphore(x5cp_sem); }
     } else x5cp_off_t = 0;   /* task only on 1st use */

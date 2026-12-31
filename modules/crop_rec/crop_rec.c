@@ -53,7 +53,8 @@ int crop_rec_ratio(void);   /* 1x3 geometry key; defined at cm_geo (Crop mood) *
 int crop_p25 = 0, crop_p25_req = 0;
 #define P25_33K_A   480                       /* 1x1 33K: 480 x 2000 = 960 000 => exactly 25.000 fps (A >= A_min 472) */
 #define P25_33K_B   2000
-#define P25_33K_HI  1712                      /* 1x1 33K: 6804 hi = HEAD3 (24p 0x76A = 1898 => 186 rows cut at the bottom, recording kept in place via crop_rec_ycut) */
+/* 1x1 33K: 6804 hi = HEAD3 (24p 0x76A = 1898 => 186 rows cut at the bottom, recording kept in place via crop_rec_ycut) */
+#define P25_33K_HI  1712
 static CONFIG_INT("crop.framestop", framestop, 0);
 static CONFIG_INT("crop.frameburst", frameburst, 0);
 /* Dual ISO in all modes. dual_iso.mo (stock core module) patches the iso1 field (bits 4..7) of the CMOS[0] word in the RAM
@@ -66,8 +67,10 @@ static CONFIG_INT("crop.frameburst", frameburst, 0);
  * Line fix is always on (the "Stock" choice was removed; stock behaviour in 3x3 = Expo > Dual ISO > 3x3 modes OFF). */
 static CONFIG_INT("crop.diso_lv", crop_diso_lv, 0);   /* read by the debug kit via crop_get_diag */
 static const int crop_diso_tb = 1;   /* constant (the old config key crop.diso_tb is ignored) */
-static volatile int crop_diso_seen = 0, crop_diso_c0 = -1, crop_diso_prep = 0, crop_diso_prep_t = 0;   /* seen = the last CMOS[0] has iso1 != iso2 and flag 3 (dual_iso active) */
-static volatile int crop_diso_n1 = 0, crop_diso_nd = 0, crop_diso_nk = 0, crop_diso_tbn = 0, crop_diso_tbv = 0;   /* counters: lists with a single ISO (preview), dual (REC), recovery ISO restored after isoauto/isoclimb; Timer B adjusted + last value */
+/* seen = the last CMOS[0] has iso1 != iso2 and flag 3 (dual_iso active) */
+static volatile int crop_diso_seen = 0, crop_diso_c0 = -1, crop_diso_prep = 0, crop_diso_prep_t = 0;
+/* counters: lists with a single ISO (preview), dual (REC), recovery ISO restored after isoauto/isoclimb; Timer B adjusted + last value */
+static volatile int crop_diso_n1 = 0, crop_diso_nd = 0, crop_diso_nk = 0, crop_diso_tbn = 0, crop_diso_tbv = 0;
 extern volatile int crop_cm_norec;   /* defined at cm_sync */
 /* Crop mood 3x3 / OFF (crop_rec without a preset => no hooks): with Dual ISO enabled only the CMOS hook (CMOS[0] single ISO
  * outside recording) and the ENGIO hook (native Timer B = 3 mod 4) are installed, not ADTG. crop_diso_3x3 (Expo > Dual ISO > 3x3 modes):
@@ -75,7 +78,9 @@ extern volatile int crop_cm_norec;   /* defined at cm_sync */
  * switching it in LV is picked up by the polling (update_patch, like Dual ISO on/off). */
 static CONFIG_INT("crop.diso_3x3", crop_diso_3x3, 1);   /* reported to the kit log via crop_get_diag */
 extern WEAK_FUNC(ret_0) int dual_iso_is_enabled();
-static volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0, crop_diso_hkerr = 0;   /* hkerr = hook install error */   /* counters: 3x3 dual ISO hook installs, native Timer B adjusted */
+/* hkerr = hook install error */
+/* counters: 3x3 dual ISO hook installs, native Timer B adjusted */
+static volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0, crop_diso_hkerr = 0;
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
 static CONFIG_INT("crop.isoclimb", isoclimb, 0);
 static CONFIG_INT("crop.presets", presets, 0);
@@ -234,8 +239,10 @@ static int is_supported_mode_calc(void)
     /* workaround getting below cams working with focus aid */
     static int last_hs_aid = 0;
     if (!get_halfshutter_pressed()) last_hs_aid = get_ms_clock();
-    if (get_ms_clock() - last_hs_aid > 300 && get_halfshutter_pressed() && is_5D3 && !RECORDING && CROP_PRESET_MENU != CROP_PRESET_33K && (zoomaid == 0x1 || zoomaid == 0x2)) return 0;
-    
+    if (get_ms_clock() - last_hs_aid > 300 && get_halfshutter_pressed() && is_5D3 && !RECORDING && CROP_PRESET_MENU != CROP_PRESET_33K &&
+        (zoomaid == 0x1 || zoomaid == 0x2))
+        return 0;
+
     switch (crop_preset)
     {
             /* note: zoom check is also covered by check_cmos_vidmode */
@@ -639,14 +646,19 @@ static void FAST crop_diso_only(uint32_t *regs, int c0)
 typedef struct { uint16_t lo, a, b, hi, cm1, cm2, ina, wx1, wy1; } czw_t;   /* wx1/wy1 = x5 window (4 px / RAW rows): recording center - (299 / 792) / 2 */
 static const czw_t czw_tab[4] = {
     { 0 },                                                                      /* 0 = 3.5K CENTER_Z (unchanged) */
-    { 0x20B, 547, 1830, 0x63E, PACK12(9, 11), 0x08E, 0x3E7, 368, 432 },        /* cm1 0x309 -> 0x2C9 (see below the table) */ /* 1 UHD: W 4000, 23.976 fps; recording columns 152..3991 (center 2072) x rows 60..1595 (center 828) */
+    /* cm1 0x309 -> 0x2C9 (see below the table) */
+    /* 1 UHD: W 4000, 23.976 fps; recording columns 152..3991 (center 2072) x rows 60..1595 (center 828) */
+    { 0x20B, 547, 1830, 0x63E, PACK12(9, 11), 0x08E, 0x3E7, 368, 432 },
     /* UHD 2.39 (hi 0x683, 1604 rows) gave corrupted frames (error -3 in 16/416 frames at 14 bit, 100/819 at 12 bit): after HEAD3
      * only 163 rows (3.72 ms) => the stream of the next frame starts 2.8-3.1 ms after STOP, slurp ch4 needs 2.0-3.75 ms => ch4
      * loses its start. Readout shortened at the bottom: 6804 hi + HEAD3 0x683 -> 0x63E together (like k5_cut, measured)
      * => gap 5.29 ms, recording 3840x1536 (2.50:1 = upstream UHD 1:1); A, B, CMOS, IN-A, HEAD4 unchanged; x5 window
      * wy1 466 -> 432 on the recording center. */
-    { 0x22B, 577, 1735, 0x624, PACK12(9, 11), 0x07E, 0x427, 400, 418 },        /* cm1 0x309 -> 0x2C9 */ /* 2 4K:  W 4256, 23.974 fps; recording columns 152..4247 (center 2200) x rows 60..1569 (center 815) */
-    { 0x1AB, 448, 2234, 0x7BE, PACK12(8, 13), 0x0BE, 0x327, 272, 544 },        /* 3 3K 1.60: W 3232, 23.980 fps; recording center row 1020 > prepro limit => window y 544..1336 (HEAD4) */
+    /* cm1 0x309 -> 0x2C9 */
+    /* 2 4K:  W 4256, 23.974 fps; recording columns 152..4247 (center 2200) x rows 60..1569 (center 815) */
+    { 0x22B, 577, 1735, 0x624, PACK12(9, 11), 0x07E, 0x427, 400, 418 },
+    /* 3 3K 1.60: W 3232, 23.980 fps; recording center row 1020 > prepro limit => window y 544..1336 (HEAD4) */
+    { 0x1AB, 448, 2234, 0x7BE, PACK12(8, 13), 0x0BE, 0x327, 272, 544 },
 };
 int crop_czw = 0, crop_czw_req = 0;   /* applied / requested CENTER_Z variant (read by lvfix and its config log line) */
 /* The whole image turned green when light fell just below the image: the CMOS[1] window of 4K / UHD (PACK12(9,12) = 0x309)
@@ -661,7 +673,11 @@ int crop_czw = 0, crop_czw_req = 0;   /* applied / requested CENTER_Z variant (r
 #define C35_HCEN 1530   /* = 2 * (1659 - 894.5) + 1: center of the Centre area 60..1729, end of the 1803 readout at row 1659 */
 static int crop_c35t = 0, crop_c35t_req = 0;   /* applied / requested (1 = 3.5K taller than C35_HCEN) */
 extern int crop_x5_w, crop_x5_w_req, crop_x5_rec, crop_x5_rec_req;   /* defined at reg_override_zoom_fps_33k */
-static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req; }   /* readout set / crop / variant waits for the LV restart; also the 3.5K 2.20 readout */
+/* readout set / crop / variant waits for the LV restart; also the 3.5K 2.20 readout */
+static inline int cm_x5_pend(void)
+{
+    return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req;
+}
 static inline int cz_x0set(int w) { return w == 1905 || w == 1545 || w == 2031; }   /* lvfix CENTER_Z sets UHD / 3K / 4K Full (applied crop_x5_w) */
 static inline const czw_t *czw_cur(void) { return (crop_czw >= 1 && crop_czw <= 3 && video_mode_fps == 24) ? &czw_tab[crop_czw] : 0; }
 /* AD0: width of the Canon x5 black / gain block 37AB8 = readout width (IN-A) in the 1x1 modes whose readout != 3744.
@@ -680,11 +696,13 @@ static inline uint32_t ad0_tgt(void)   /* 37AD0 target, 0 = native */
 {
     if (!is_5D3 || lv_dispsize != 5 || crop_x5_w) return 0;
     if (crop_preset == CROP_PRESET_33K) return 0x05630357u;
-    if (crop_preset == CROP_PRESET_CENTER_Z) { const czw_t *c = czw_cur(); if (c) return (0x563u << 16) | c->ina; }   /* czw_cur: variants 1-3 only (3.5K = 0) */
+    /* czw_cur: variants 1-3 only (3.5K = 0) */
+    if (crop_preset == CROP_PRESET_CENTER_Z) { const czw_t *c = czw_cur(); if (c) return (0x563u << 16) | c->ina; }
     return 0;
 }
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
-static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
+/* user-facing message; developer messages stay NotifyBox */
+static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }
 static void ad0_apply(uint32_t *buf)   /* engio_write_hook, once per Canon list */
 {
     const uint32_t t = ad0_tgt();
@@ -692,7 +710,15 @@ static void ad0_apply(uint32_t *buf)   /* engio_write_hook, once per Canon list 
         if (ad0_dirty && lv_dispsize == 5 && (uint32_t)shamem_read(0xC0F37AD0u) != 0x056303A7u) { EngDrvOutLV(0xC0F37AD0u, 0x056303A7u); crop_ad0_n[2]++; }
         ad0_dirty = 0; return;   /* outside x5 Canon's mode init writes its own value */
     }
-    for (uint32_t *b = buf; *b != 0xFFFFFFFFu; b += 2) if (b[0] == 0xC0F37AD0u) { crop_ad0_n[0]++; if (b[1] == 0x056303A7u) { b[1] = t; crop_ad0_n[1]++; } break; }
+    for (uint32_t *b = buf; *b != 0xFFFFFFFFu; b += 2)
+        if (b[0] == 0xC0F37AD0u) {
+            crop_ad0_n[0]++;
+            if (b[1] == 0x056303A7u) {
+                b[1] = t;
+                crop_ad0_n[1]++;
+            }
+            break;
+        }
     if ((uint32_t)shamem_read(0xC0F37AD0u) != t) { EngDrvOutLV(0xC0F37AD0u, t); crop_ad0_n[2]++; }
     ad0_dirty = 1;
 }
@@ -1004,7 +1030,8 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
     
     /* iso averaging. Merge your mlv in Mlv App using the tmix filter */
-    if ((isoaverage == 1 || isoaverage == 2) && lv_dispsize != 10 && !frameburst && !crop_diso_seen)   /* meaningless with dual ISO (overwrites the whole CMOS[0]) */
+    /* meaningless with dual ISO (overwrites the whole CMOS[0]) */
+    if ((isoaverage == 1 || isoaverage == 2) && lv_dispsize != 10 && !frameburst && !crop_diso_seen)
     {
         /* iso reg */
         if (RECORDING) cmos_new[0] = cmos0;
@@ -1150,8 +1177,9 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
         
     }
-    
-    /* dual ISO: single ISO outside recording (preview), dual during recording; isoauto/isoclimb must not overwrite the recovery ISO (iso1 field from the dual_iso table) */
+
+    /* dual ISO: single ISO outside recording (preview), dual during recording; isoauto/isoclimb must not overwrite the recovery ISO (iso1 field from the
+     * dual_iso table) */
     if (diso_c0 >= 0 && crop_diso_seen && is_movie_mode())
     {
         if (crop_diso_dual_now())
@@ -1546,11 +1574,12 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         adtg_new[6]  = (struct adtg_new) {6, 0x8196, nrzi_encode(readout_end + 1 + reg_timing1) }; /* PowerSaveTiming ON (5D3) */
         
         adtg_new[7]  = (struct adtg_new) {6, 0x8173, nrzi_encode(fps_timer_b - 5 + reg_timing3) }; /* PowerSaveTiming OFF (6D/700D) */
-        /* PSFIX: PowerSave OFF = wake-up of the sensor's analog chain. In the 1x3 family by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10 - 1
-         * = 36000 TG clocks (~1.5 ms) before the frame. Upstream fps_timer_b - 5 (~80 us in 1x3) left the black unsettled at the top of the frame: 10.5 s after every LV
-         * start with a cold sensor the RAW black of the top rows (left OB too) jumped by +150 DN, with Dual ISO a magenta preview [measured: Canon rule 3/3 clean
-         * (OB -5..-9 DN, 30 s), fps_timer_b - 5 2/2 jump +143 / +161 DN]. Only the repaired mode (1x3 / anamorphic); other presets keep fps_timer_b - 5; if the power-save
-         * window would be shorter than 8 lines (readout too close to the frame), fps_timer_b - 5 stays. The lists go out only at LV start (Canon cmd 4). */
+        /* PSFIX: PowerSave OFF = wake-up of the sensor's analog chain. In the 1x3 family by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10
+         * - 1 = 36000 TG clocks (~1.5 ms) before the frame. Upstream fps_timer_b - 5 (~80 us in 1x3) left the black unsettled at the top of the frame: 10.5 s
+         * after every LV start with a cold sensor the RAW black of the top rows (left OB too) jumped by +150 DN, with Dual ISO a magenta preview [measured:
+         * Canon rule 3/3 clean (OB -5..-9 DN, 30 s), fps_timer_b - 5 2/2 jump +143 / +161 DN]. Only the repaired mode (1x3 / anamorphic); other presets keep
+         * fps_timer_b - 5; if the power-save window would be shorter than 8 lines (readout too close to the frame), fps_timer_b - 5 stays. The lists go out
+         * only at LV start (Canon cmd 4). */
         int ps_off = fps_timer_b - 5;
         if (crop_preset == CROP_PRESET_1x3 || crop_preset == CROP_PRESET_anamorph_fullres) {
             const int ta = (int)(shamem_read(0xC0F06008) & 0xFFFF) + 1;   /* timer A (385 in 5.7K 1x3) */
@@ -1561,7 +1590,8 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         adtg_new[8]  = (struct adtg_new) {6, 0x8179, nrzi_encode(ps_off + reg_timing2) }; /* PowerSaveTiming OFF (5D3/6D/700D) */
         adtg_new[9]  = (struct adtg_new) {6, 0x8197, nrzi_encode(ps_off + reg_timing2) }; /* PowerSaveTiming OFF (5D3) */
         
-        adtg_new[10] = (struct adtg_new) {6, 0x82B6, nrzi_encode(readout_end - 1 + reg_timing6) }; /* PowerSaveTiming ON? (700D); 2 units below the "ON" timing from above */
+        /* PowerSaveTiming ON? (700D); 2 units below the "ON" timing from above */
+        adtg_new[10] = (struct adtg_new) {6, 0x82B6, nrzi_encode(readout_end - 1 + reg_timing6) };
         
         /* ReadOutTiming registers */
         /* these shouldn't be 0, as they affect the image */
@@ -1622,7 +1652,8 @@ static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_
  * 3-9/s) appears when the max per second is ~100 us higher; this hook costs ~340-446 us outside REC directly in the window.
  * Default 0 = original behaviour (cache only during REC). */
 volatile int crop_aclive = 0;
-volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* outside REC: hits / full computations / check mismatches (exported for the lvfix log) */
+/* outside REC: hits / full computations / check mismatches (exported for the lvfix log) */
+volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;
 /* reasons of full computations outside REC (new key / full cache / changed content / long list) + flushes (crop_ac_fl) for the lvfix log.
  * Measured A/B of the capacity: 16 slots => "full" 237 / 1483 / 431 in some phases, 32 => 0 in 6/7 phases => capacity 32 outside REC.
  * (The repeated pyramid after the menu is not caused by a full cache: expensive phases occur with 32 slots and without full
@@ -1660,13 +1691,22 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     const uint32_t cap = RECORDING ? 16u : AC_N;   /* capacity: 16 during REC, AC_N outside REC */
     if (!RECORDING) {
         uint32_t now_ms = get_ms_clock(), gap = now_ms - ac_last_ms; ac_last_ms = now_ms;
-        uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24);
+        uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^
+                       ((uint32_t)lens_info.raw_iso << 24);
         if (now_ms - ac_tms >= 8u) {   /* about 12 calls per frame inside the STOP->START window: only the first one reads the registers */
             ac_tms = now_ms;
-            ac_tsig = (shamem_read(0xC0F06804) >> 16) * 2654435761u ^ (shamem_read(0xC0F06014) & 0xFFFFu) * 40503u ^ (shamem_read(0xC0F06008) & 0xFFFFu) * 2246822519u;
+            ac_tsig = (shamem_read(0xC0F06804) >> 16) * 2654435761u ^ (shamem_read(0xC0F06014) & 0xFFFFu) * 40503u ^
+                      (shamem_read(0xC0F06008) & 0xFFFFu) * 2246822519u;
         }
         sig ^= ac_tsig;
-        if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
+        if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) {
+            ac_rec = 2;
+            ac_sig = sig;
+            ac_used = 0;
+            crop_ac_fl++;
+            adtg_hook_body(regs, stack, pc);
+            return;
+        }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* new REC => empty cache */
     const int dk = CR_DBGKIT;   /* measurement and check only with the kit */
@@ -1688,18 +1728,41 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (!RECORDING) { ac_lhit++; ac_use[k] = ++ac_tick; }   /* LRU stamp */
     } else {
         if (!RECORDING) { crop_ac_lmiss++;   /* outside-REC statistics */
-            if (vk < 0) { if (n >= AC_W) crop_ac_mlong++; else if (k < 0) { if (ac_used >= cap) crop_ac_mfull++; else crop_ac_mnew++; } else if (ac_in[k] != h || ac_len[k] != n) crop_ac_mchg++; } }   /* reason of the full computation */
+            /* reason of the full computation */
+            if (vk < 0) {
+                if (n >= AC_W) crop_ac_mlong++;
+                else if (k < 0) {
+                    if (ac_used >= cap) crop_ac_mfull++;
+                    else crop_ac_mnew++;
+                } else if (ac_in[k] != h || ac_len[k] != n) crop_ac_mchg++;
+            }
+        }
         adtg_hook_body(regs, stack, pc);
         uint32_t *out = (uint32_t *)regs[1], m = 0;
         if (out != in && n < AC_W) {
             while (m < AC_W - 1 && out[m] != 0xFFFFFFFF) m++;
-            if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) { d = 1; crop_ac_mmv[0] = ac_out[vk][i]; crop_ac_mmv[1] = out[i]; } if (d) ac_mism++; }
+            if (vk >= 0) {
+                int d = (m != ac_len[vk]);
+                for (uint32_t i = 0; !d && i <= m; i++)
+                    if (ac_out[vk][i] != out[i]) {
+                        d = 1;
+                        crop_ac_mmv[0] = ac_out[vk][i];
+                        crop_ac_mmv[1] = out[i];
+                    }
+                if (d) ac_mism++;
+            }
             if (m == n) {
                 if (k < 0 && ac_used < cap) k = (int)ac_used++;
                 else if (k < 0 && !RECORDING && ac_used) {   /* LRU: replace the least recently used slot */
                     uint32_t bi = 0; for (uint32_t i = 1; i < ac_used; i++) if (ac_tick - ac_use[i] > ac_tick - ac_use[bi]) bi = i;
                     k = (int)bi; crop_ac_evict++; }
-                if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; if (!RECORDING) ac_use[k] = ++ac_tick; }
+                if (k >= 0) {
+                    ac_key[k] = key;
+                    ac_in[k] = h;
+                    ac_len[k] = n;
+                    for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i];
+                    if (!RECORDING) ac_use[k] = ++ac_tick;
+                }
             }
         }
         if (dk) sio_st[3]++;
@@ -1717,7 +1780,20 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     { uint32_t n = 0, h = 2166136261u; uint16_t *b = (uint16_t *)regs[0];
       for (; b && *b != 0xFFFF && n < 256; b++, n++) h = (h ^ *b) * 16777619u;
       sio_st[6] += n * mul;
-      for (int k = 0; k < 32; k++) { if (sio_key[k] == key) { if (sio_sum[k] == h) sio_st[7] += mul; else sio_st[8] += mul; sio_sum[k] = h; break; } if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; break; } } }
+      for (int k = 0; k < 32; k++) {
+          if (sio_key[k] == key) {
+              if (sio_sum[k] == h) sio_st[7] += mul;
+              else sio_st[8] += mul;
+              sio_sum[k] = h;
+              break;
+          }
+          if (!sio_key[k]) {
+              sio_key[k] = key;
+              sio_sum[k] = h;
+              break;
+          }
+      }
+    }
 }
 
 /* changing bits */
@@ -1762,7 +1838,8 @@ static volatile uint32_t crop_push_n = 0;   /* number of RECs with the push (RAM
 /* 8 bit push 6 -> 7 (register max 0..7, src/lv-img-engio.c ISO_PUSH_REGISTER_D5). Measured (1x3, LCD Y during REC / before
  * REC): 14 bit 1.0; 12 bit 0.91; 10 bit 0.80; 9 bit 0.86; 8 bit 0.69 (0.60-0.75) => with push 6, 8 bit in a darker scene
  * fell below the black threshold. Other bit depths unchanged. */
-static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push in EV (0 = no analog bit depth) */
+/* push in EV (0 = no analog bit depth) */
+static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }
 /* Preview brightness during REC = the four channel gains of the preview path, C0F4273C / C0F42740 (10 fractional bits, white balance).
  * The same Canon list subtracts the black level per channel right before them (C0F42734 / 38 = 0x800) => scaling them keeps the blacks, and
  * the recorded raw is taken before this block. Two parts, multiplied:
@@ -1778,7 +1855,8 @@ static int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_
  * Canon (AeWb) writes both every frame until it is suspended => the values in its lists are replaced too. The native values are always kept
  * aside, so nothing multiplies twice even if Canon reuses a list. */
 volatile uint32_t crop_pv_n[4] = { 0 };      /* telemetry: [0] last gain Q10 [1] its extra push (EV) [2] writes [3] limited (no push left) */
-static uint32_t pv_nat[2] = { 0 }, pv_sc[2] = { 0 }, pv_tap = 0, pv_bit = 0, pv_cur = 0, pv_ex = 0, pv_pw = 0;   /* pv_ex: extra push (register format); pv_pw: our push in a Canon list */
+/* pv_ex: extra push (register format); pv_pw: our push in a Canon list */
+static uint32_t pv_nat[2] = { 0 }, pv_sc[2] = { 0 }, pv_tap = 0, pv_bit = 0, pv_cur = 0, pv_ex = 0, pv_pw = 0;
 static uint32_t psh_nat = 0; static int psh_on = 0;   /* last C0F42744 value from Canon outside REC; push currently active */
 static uint32_t pv_push(void) { return (psh_on ? push_dec(crop_push_bits()) : psh_nat) + pv_ex; }
 static uint32_t pv_mul(uint32_t v, uint32_t g) { return ((((v >> 16) * g) >> 10) << 16) | (((v & 0xFFFFu) * g) >> 10); }
@@ -1802,7 +1880,8 @@ static void pv_write(void)   /* called from tasks and from the STOP interrupt =>
     sei(irq);
 }
 void crop_pv_set(uint32_t g) { if (g || pv_tap) { pv_tap = g; pv_write(); } }   /* lvfix: gain of the frame about to be developed, Q10; 0 = native */
-static void pv_bits(int push)   /* Q10 factor per push (12 / 10 / 9 / 8 bit) from the measured Y against 14 bit; the loss grows in dark scenes => middle of the range. 8 bit has no push left */
+/* Q10 factor per push (12 / 10 / 9 / 8 bit) from the measured Y against 14 bit; the loss grows in dark scenes => middle of the range. 8 bit has no push left */
+static void pv_bits(int push)
 {
     static const uint16_t k[8] = { 0, 0, 1208, 0, 1300, 1393, 0, 0 };
     pv_bit = k[push & 7];
@@ -2296,7 +2375,8 @@ static inline uint32_t reg_override_UHD(uint32_t reg, uint32_t old_val)
  * zoom; the engio hook reads RAM only), 0 = original preset formula (old Presets / 7.4 unchanged). */
 static volatile int crop_og_b6014 = 0;
 static int cm_og_brun(void);   /* Crop mood section: register B targeted by Crop mood 5.8K (0 = none) */
-static volatile int crop_og_h3d = 0;   /* HEAD3 offset of 5.8K, CAPTURED when the preset is applied (7.4 fps: -53 rows; 0 = original preset); the hook reads RAM only */
+/* HEAD3 offset of 5.8K, CAPTURED when the preset is applied (7.4 fps: -53 rows; 0 = original preset); the hook reads RAM only */
+static volatile int crop_og_h3d = 0;
 static int cm_og_h3d(void);   /* Crop mood section */
 static inline uint32_t reg_override_fullres_lv(uint32_t reg, uint32_t old_val)
 {
@@ -2440,8 +2520,13 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
  * 39 (formerly 40): A 397 / B 1551 = 38.977 fps (HEAD3 0x51D / HEAD4 0x4C3 unchanged). The original preset "mv1080p 40fps"
  *     (B 1512) had SMO FIFO HeadErrors in 3x3 LV (late START, 258 HE/min) => measured with B 1551: HE 0, skipped frames
  *     5.5 -> 0 %, pyramid 0.60 -> 0, preview 16/16 clean, REC 80/80 clean. A shorter line (A < 397) does not help. */
-typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, cp7; const char * hn; } cm_fr_t;   /* h = recording height (1920 x h; 3x3 16:9 crops 1280 to 1080);
-                                                                                                    * cp7 = original preset in Canon 720p (crop_presets_5d3[cp7]); hn = HFR preset name "<Resolution> <Aspect ratio>" */
+typedef struct {
+    int id, fps1k;
+    const char *lbl;
+    int a, b, h3, h4, h, cp7;
+    const char *hn;
+} cm_fr_t; /* h = recording height (1920 x h; 3x3 16:9 crops 1280 to 1080);
+            * cp7 = original preset in Canon 720p (crop_presets_5d3[cp7]); hn = HFR preset name "<Resolution> <Aspect ratio>" */
 /* 45 / 48 / 50 / 59.94 = original presets 3x3_1X_45p..60p in Canon 720p 50/60 (cp7). Recording = the FULL readout like the original ML
  * (mlv_lite Aspect 1:2 = max height): RAW height = 6804 hi - 6800 hi (0x1D) - 1, skip_top 0 in 720p (calc_skip_offsets), even
  * (mlv_lite max_res_y & ~1): 45 0x456 => 1080, 48 0x438 => 1050, 50 0x3DE => 960, 59.94 0x343 => 805 => 804 [K; 45 / 50 measured
@@ -2524,14 +2609,18 @@ static inline uint32_t reg_override_fps_nocheck(uint32_t reg, uint32_t timerA, u
  * RAW 1790 -> 1730 rows, max recording 1670 rows) => 223 rows after HEAD3 as in 3.3K.
  * Applies to the whole CENTER_Z (also Preview Centre) => the 3.5K recording does not depend on the Preview choice. */
 const int crop_cz_cut = 60;   /* constant */
-static inline int cz_cut(void) { return crop_cz_cut > 0 && crop_cz_cut <= 120 ? (crop_cz_cut & ~1) : 0; }   /* called only by reg_override_zoom_fps (= CENTER_Z) */
+/* called only by reg_override_zoom_fps (= CENTER_Z) */
+static inline int cz_cut(void) { return crop_cz_cut > 0 && crop_cz_cut <= 120 ? (crop_cz_cut & ~1) : 0; }
 /* During REC with preview the ML slurp comes 2.6-3.9 ms after STOP, 3.3K needed a blanking of 6.8 ms (measured): 3.5K Full REC
  * (set 1803) reads crop_35k_cut rows less ON TOP of crop_cz_cut (HEAD3 0x6C4 -> 0x674 => RAW 1650 rows, blanking 223 + 80 =
  * 303 rows x 21.33 us = 6.5 ms, stream ~6.0-6.4 ms after STOP). The 2.35 recording (rows 146..1643) stays in place: cut <= 86,
  * mlv_lite adds cut/2 (crop_rec_ycut). 0 = read all rows. */
 extern int crop_x5_w;   /* defined below (Crop mood set) */
-static const int crop_35k_cut = 70;   /* 80 -> 70: with 80 the 2.35 recording had a red stripe at the bottom (DEV 318-319 = RAW 1650..1659 beyond the end of the 1650-row readout); 70 => RAW 1660, DEV 319 valid, blanking 293 rows = 6.25 ms */
-static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86 && (crop_x5_w == 1803 || crop_c35t)) ? (crop_35k_cut & ~1) : 0; }   /* also the whole 3.5K family for 3.5K 2.20 */
+/* 80 -> 70: with 80 the 2.35 recording had a red stripe at the bottom (DEV 318-319 = RAW 1650..1659 beyond the end of the 1650-row readout); 70 => RAW 1660,
+ * DEV 319 valid, blanking 293 rows = 6.25 ms */
+static const int crop_35k_cut = 70;
+/* also the whole 3.5K family for 3.5K 2.20 */
+static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86 && (crop_x5_w == 1803 || crop_c35t)) ? (crop_35k_cut & ~1) : 0; }
 /* Wider / taller CENTER_Z in x5. Coherent set of readout INPUTS: width 6804 lo, height 6804 hi = HEAD3, timer A (line)
  * >= W/8 + 44 (as in 33K / CENTER_Z), B for 23.976, CMOS[1] vertical window, CMOS[2] horizontal start (~112 px/step; x1 1:1
  * presets UHD 0x08E / 4K 0x07E / 3K 0x0BE), IN-A 38024 = stream line length (W/4 - 1, as 33K 0x357, measured) + x5 preview
@@ -2540,7 +2629,8 @@ static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86
  * before the LV restart like crop_x5_w).
  * Recording (mlv_lite: max_res_x = floor8(W - 2) - 152, max_res_y = hi - 62): UHD 3840x1536, 4K 4096x1510, 3K 3072x1920.
  * Preview Centre only (native x5 center 1:1). */
-static void czw_win_write(void)   /* only from engio_write_hook (synchronous with the mode list; live HW inputs are written only there); reads nothing from HW */
+/* only from engio_write_hook (synchronous with the mode list; live HW inputs are written only there); reads nothing from HW */
+static void czw_win_write(void)
 {
     const czw_t *c = czw_cur();
     if (!c || (crop_x5_w && lv_dispsize != 10)) return;   /* with the Full set (x5) IN-A (lean) + window are written by x5_win_write */
@@ -2579,10 +2669,13 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06804:
-            return ((video_mode_fps == 25) ?  0x6b001eb + reg_6804_width + (reg_6804_height << 16): 0x70001eb + reg_6804_width + (reg_6804_height << 16)) - ((uint32_t)(cz_cut() + c35_cut()) << 16);   /* minus cz_cut / c35_cut (shorter readout, see above) */
-            
+            /* minus cz_cut / c35_cut (shorter readout, see above) */
+            return ((video_mode_fps == 25) ? 0x6b001eb + reg_6804_width + (reg_6804_height << 16) : 0x70001eb + reg_6804_width + (reg_6804_height << 16)) -
+                   ((uint32_t)(cz_cut() + c35_cut()) << 16);
+
         case 0xC0F0713c:
-            return ((video_mode_fps == 25) ? 0x6b0 + reg_713c: 0x700 + reg_713c) - (uint32_t)(cz_cut() + c35_cut());   /* HEAD3 = readout height (as 6804), minus the cuts */
+            /* HEAD3 = readout height (as 6804), minus the cuts */
+            return ((video_mode_fps == 25) ? 0x6b0 + reg_713c: 0x700 + reg_713c) - (uint32_t)(cz_cut() + c35_cut());
     }
      
     return reg_override_fps_nocheck(reg, timerA, timerB, old_val);
@@ -2590,7 +2683,10 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 
 int crop_x5_w = 0, crop_x5_w_req = 0;
-int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* exact previews: w<<16 | h of the recording of 1x1 presets (lvfix crops the LCD te2 to the recording), 0 = unchanged; _req = requested, without _req = applied before the LV restart */   /* applied / requested 3.3K develop width (0 = native), read by lvfix - see Crop mood */
+/* exact previews: w<<16 | h of the recording of 1x1 presets (lvfix crops the LCD te2 to the recording), 0 = unchanged; _req = requested, without _req = applied
+ * before the LV restart */
+/* applied / requested 3.3K develop width (0 = native), read by lvfix - see Crop mood */
+int crop_x5_rec = 0, crop_x5_rec_req = 0;
 /* The window writes 383D4/383DC/38024 do not depend on the pair, but ran FOR EVERY PAIR of every list (3 x EngDrvOutLV,
  * each also through the lvfix trampoline) => ~228 calls in the STOP->START window; measured +1.3 us each (code layout)
  * => window +450 us, native RAW shift, a1 DeadLine.
@@ -2610,14 +2706,17 @@ volatile int crop_x5_a1rec = 0;   /* lvfix: a1 runs also during REC => a1 window
 /* crop_zm = zoom mode from the full frame (native Canon 5x / 10x, set 0, zoom indicator visible): from the magnifier in the
  * full frame (lvfix crop_zm_req) until the return via x1. a1 runs also under
  * the ML menu (no hold when opening) and closing the menu in 1x1 without a change does no zoom bounce (as in 1x3). */
-volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_done = 0, crop_zm_xreq = 0;   /* crop_zm_xreq = magnifier in 10x (lvfix) => directly 10x -> 5x; 2 = from native 5x (half-shutter 5x released) */
+/* crop_zm_xreq = magnifier in 10x (lvfix) => directly 10x -> 5x; 2 = from native 5x (half-shutter 5x released) */
+volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_done = 0, crop_zm_xreq = 0;
 /* 720p presets (3x3_1X 45p..60p, mv720p): closing the ML menu without a change does no bounce. */
 extern volatile int kib_menu_hdmi_fit;   /* ML core (menu.c), 5D3_123.sym */
 static int cm_is_720p(int p)
 {
     return p == CROP_PRESET_3x3_1X || p == CROP_PRESET_3x3_1X_45p || p == CROP_PRESET_3x3_1X_48p || p == CROP_PRESET_3x3_1X_50p || p == CROP_PRESET_3x3_1X_60p;
 }
-static int zi_go = 0, zi_go_t = 0;   /* zi may patch also in x10 (just before 10x -> 5x), until x5 is seen / 1.5 s */   /* crop_zm_done = ms when the request handling ended */
+/* zi may patch also in x10 (just before 10x -> 5x), until x5 is seen / 1.5 s */
+/* crop_zm_done = ms when the request handling ended */
+static int zi_go = 0, zi_go_t = 0;
 extern volatile uint32_t __attribute__((weak)) lvfix_te2rec;   /* lvfix: recording geometry the te2 lines are made for */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: width the current x5 te2 lines are made for (0 = native) */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2m;   /* lvfix: 1x3 mode the LCD te2 lines are made for (0 = 24p, 1 = 25x readout 2296 rows) */
@@ -2626,14 +2725,20 @@ extern volatile uint32_t __attribute__((weak)) lvfix_c169;      /* lvfix: te2 + 
 extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix supports it (LV fix ON, EEKO patch, no HDMI / AV / fallback active) */
 int crop_mood_c169(void);
 static int cm_ncrop_kind(void);   /* lvfix native LCD crop set the next LV init needs (defined with the 1x3 Preview) */
-static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(lvfix_c169_ok ? cm_ncrop_kind() : 0); }   /* te2 + patch of the set before the re-init (like 25x) */
-extern volatile uint32_t __attribute__((weak)) lvfix_hp1_want, lvfix_hp1_te2;   /* lvfix HP1 (3x3 50 fps preview in Canon 720p): canvas rows wanted / te2 (2,4) prepared */
-static int cm_hp1_wait(void) { return &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want != lvfix_hp1_te2; }   /* te2 (2,4) + histogram window before the re-init (like C169) */
+/* te2 + patch of the set before the re-init (like 25x) */
+static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(lvfix_c169_ok ? cm_ncrop_kind() : 0); }
+/* lvfix HP1 (3x3 50 fps preview in Canon 720p): canvas rows wanted / te2 (2,4) prepared */
+extern volatile uint32_t __attribute__((weak)) lvfix_hp1_want, lvfix_hp1_te2;
+/* te2 (2,4) + histogram window before the re-init (like C169) */
+static int cm_hp1_wait(void) { return &lvfix_hp1_want && &lvfix_hp1_te2 && lvfix_hp1_want != lvfix_hp1_te2; }
 extern volatile uint32_t __attribute__((weak)) lvfix_hd7_want, lvfix_hd7_te2;   /* lvfix HD7 (HDMI 1080 in Canon 720p 3x3 HFR): te2 (2,0) wanted / prepared */
-static int cm_hd7_wait(void) { return &lvfix_hd7_want && &lvfix_hd7_te2 && lvfix_hd7_want != lvfix_hd7_te2; }   /* te2 (2,0) + canvas histogram window before the re-init */
-static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != 0u; }   /* 1x3 te2 prepared for a 1x3 mode OTHER than 24p (0 = lm_1x3_24; 1x3 25p no longer exists); not prepared (0xFF, coming from 3x3) is handled as before */
+/* te2 (2,0) + canvas histogram window before the re-init */
+static int cm_hd7_wait(void) { return &lvfix_hd7_want && &lvfix_hd7_te2 && lvfix_hd7_want != lvfix_hd7_te2; }
+/* 1x3 te2 prepared for a 1x3 mode OTHER than 24p (0 = lm_1x3_24; 1x3 25p no longer exists); not prepared (0xFF, coming from 3x3) is handled as before */
+static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != 0u; }
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* lvfix: != 0 => external output (HDMI / AV); lvfix passive, native preview */
-extern int __attribute__((weak)) lvfix_hdog_ok(void);   /* HDOG (lvfix lever lvfix_hdog_on): 1 = preview from RAM (5.8K / 5.7K 1.53) allowed on a verified HDMI 1080 output */
+/* HDOG (lvfix lever lvfix_hdog_on): 1 = preview from RAM (5.8K / 5.7K 1.53) allowed on a verified HDMI 1080 output */
+extern int __attribute__((weak)) lvfix_hdog_ok(void);
 static int cm_og_ext_ok(void) { return &lvfix_hdog_ok && lvfix_hdog_ok(); }   /* HDOG: external output keeps the RAM preview */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* lvfix: 1 = the 1x3 preview runs on HDMI (Crop mood -> HDMI preview: Same as LCD) */
 /* The camera froze with HDMI when starting in 1x1 => the x5 set (develop width / readout sets + SSLT window x5_win_write)
@@ -2642,7 +2747,8 @@ extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* lvfix: 1 = the 1
  * Otherwise Centre (native x5), the same coherent set as the crop_zm magnifier. Without lvfix (weak symbol) as before.
  * The choice (_req) stays; cm_sync recomputes it. */
 extern int __attribute__((weak)) lvfix_out_lcd(void);
-extern int __attribute__((weak)) lvfix_x5h_ok(uint32_t set, uint32_t rec);   /* lvfix (Debug -> 1x1 Full on HDMI): the set may run on a verified HDMI 1080 output */
+/* lvfix (Debug -> 1x1 Full on HDMI): the set may run on a verified HDMI 1080 output */
+extern int __attribute__((weak)) lvfix_x5h_ok(uint32_t set, uint32_t rec);
 extern int __attribute__((weak)) lvfix_t4_ok(uint32_t set, uint32_t rec);   /* lvfix: the set runs on HDMI from the LCD branch, without the zoom copy */
 static int cm_x5h(void) { return &lvfix_x5h_ok && crop_x5_w_req && lvfix_x5h_ok((uint32_t)crop_x5_w_req, (uint32_t)crop_x5_rec_req); }
 static int cm_x5_rej = 0;   /* 1 = the requested 1x1 set was rejected by the output check (cm_sync), 0 = none / user selection */
@@ -2652,11 +2758,13 @@ static int cm_x5_commit(void)
     const int o = &lvfix_out_lcd ? lvfix_out_lcd() : 1;
     const int ok = (o > 0 && !(&lvfix_ext && lvfix_ext)) || cm_x5h();   /* or a verified HDMI 1080 output with an HDMI-capable set */
     {   static int ref = 0; const int r = !ok && crop_x5_w_req; if (r && !ref) crop_hp_centre++; ref = r; }   /* rejection episodes (not every poll) */
-    crop_x5_w = ok ? crop_x5_w_req : 0; crop_x5_rec = ok ? crop_x5_rec_req : 0; crop_p25 = crop_p25_req; crop_czw = crop_czw_req; crop_c35t = crop_c35t_req;   /* readout also in Centre / on HDMI (recording framing) */
+    /* readout also in Centre / on HDMI (recording framing) */
+    crop_x5_w = ok ? crop_x5_w_req : 0; crop_x5_rec = ok ? crop_x5_rec_req : 0; crop_p25 = crop_p25_req; crop_czw = crop_czw_req; crop_c35t = crop_c35t_req;
     return o;
 }
 static int cm_lvd_menu = 0;   /* lv_dirty was set by the open ML menu (not by an LV start) */
-static void cm_a1_off(void)   /* stop a1 (lvfix) before an LV restart / zoom: hold 1 (lvfix STOP within ~100 ms + the frame finishes), wait <= 400 ms for crop_a1_live 0 */
+/* stop a1 (lvfix) before an LV restart / zoom: hold 1 (lvfix STOP within ~100 ms + the frame finishes), wait <= 400 ms for crop_a1_live 0 */
+static void cm_a1_off(void)
 {
     crop_a1_hold = 1;
     for (int i = 0; i < 40 && crop_a1_live; i++) msleep(10);
@@ -2703,9 +2811,12 @@ static void x5_win_write(void)
             x5w_out(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (native 3.3K 16:9 window) */
             x5w_out(0xc0f383dc, ((uint32_t)yh2 << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
-    if (crop_preset == CROP_PRESET_CENTER_Z) { const czw_t *c = czw_cur(); x5w_out(0xC0F38024, c8024 ? (uint32_t)c8024 : c ? ((0x563u << 16) | c->ina) : 0x056303A7); }   /* X0 with a Full set: IN-A = read-out width (as in czw_win_write) */   /* CENTER_Z = native IN-A 3744 x 1380 (measured; input = RAW pitch 6552 B); set 1803 uses W 1920 (lvfix) */
-    else
-            x5w_out(0xC0F38024, c8024 ? (uint32_t)c8024 : (uint32_t)(0x5630357 + reg_8024));   /* c8024 = tester override (a1 step only) */
+    /* X0 with a Full set: IN-A = read-out width (as in czw_win_write) */
+    /* CENTER_Z = native IN-A 3744 x 1380 (measured; input = RAW pitch 6552 B); set 1803 uses W 1920 (lvfix) */
+    if (crop_preset == CROP_PRESET_CENTER_Z) {
+        const czw_t *c = czw_cur();
+        x5w_out(0xC0F38024, c8024 ? (uint32_t)c8024 : c ? ((0x563u << 16) | c->ina) : 0x056303A7);
+    } else x5w_out(0xC0F38024, c8024 ? (uint32_t)c8024 : (uint32_t)(0x5630357 + reg_8024)); /* c8024 = tester override (a1 step only) */
 }
 /* 3.3K: the blanking after HEAD3 is only 223 rows (4.39 ms => the next frame's data stream starts ~3.9 ms after STOP). During REC
  * with the Full preview the ML slurp arrives 2.6-5.4 ms late => ch4 starts in the middle of the stream => shifted RAW (mosaic),
@@ -2765,7 +2876,8 @@ volatile int crop_x0_top_ap = 0;
 static uint32_t x0_top_6800(uint32_t old_val)   /* called from reg_override_zoom_fps (engio hook, synchronously with the mode list) */
 {
     const int t = (crop_czw == 2) ? CROP_X0_TOP4K : CROP_X0_TOP;   /* 4K (czw 2) has its own shift */
-    const int n = (cz_x0set(crop_x5_w) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? t : 0;   /* the constants are even 1..58 => no range check needed */
+    /* the constants are even 1..58 => no range check needed */
+    const int n = (cz_x0set(crop_x5_w) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? t : 0;
     crop_x0_top_ap = n;
     h1_want = n;   /* HEAD1: VD ~1 row before the data, as native */
     return n ? old_val + ((uint32_t)n << 16) : 0u;
@@ -2779,10 +2891,12 @@ int crop_rec_top_n(void)
     if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw) return crop_x0_top_ap;
     return 0;
 }
-extern int __attribute__((weak)) overlay_take(void);   /* lvfix: the LV transition cover takes the screen over from "Applying" while the image of the new mode is not composed */
+/* lvfix: the LV transition cover takes the screen over from "Applying" while the image of the new mode is not composed */
+extern int __attribute__((weak)) overlay_take(void);
 #include "../lvfix/pwr_ev.h"
 extern volatile int __attribute__((weak)) lvfix_ph_hold;   /* lvfix: return from photo mode, cover not up yet => cm_sync keeps 1x1 native */
-volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held native for photo mode (cm_ph_nat), 0 = the choice is effective again (written after cm_sync) */
+/* export (lvfix weak): 1 = Crop mood is held native for photo mode (cm_ph_nat), 0 = the choice is effective again (written after cm_sync) */
+volatile int crop_ph_nat = 0;
 /* Hypothesis (not verified): the vertical stripes at 10/12 bit appear only in the live preview and stay when dimming (additive
  * error before the push). Black subtraction per colour C0F37AE0/AEC/AF8/B04 = 0x7800 in all 5 LV mode lists (ROM); the mode lists
  * do not pass through the hook during REC => direct EngDrvOutLV write (as crop_0815c), only during REC with analog bit depth
@@ -2803,19 +2917,19 @@ static volatile int pblk_on = 0;
  * [measured: 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1).
  * 9 / 10 bit [measured: still grey picture, 3.3K, U / V against LV before REC, dark / middle / bright third]: without the step 10 bit -3/-2 -3/-2 -2/-1,
  * 9 bit -6/-5 -5/-5 -4/-1; with it (G, B +1, R unchanged) 10 bit -1/0 -1/0 -1/0, 9 bit 0/-1 0/-1 -1/+1. UHD and 3.5K Centre had the same shift.
- * 8 bit [measured: same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
+ * 8 bit [measured: same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99
+ * % (before 86 %). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
 volatile uint32_t crop_pblk_bk[2] = { 0 };   /* last C0F42734 / 38 written during REC (lvtest readback) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 /* 8 bit preview during REC: black level C0F42734 (blue << 16 | red) / 38 (green << 16 | green) subtracted right before the channel gains, Canon 0x800 each;
- * it acts in every preview path (the lift registers above only in 1x1 Centre), one unit = Y +1..+9, U / V 1..12 in the preview; the recorded raw is not touched.
- * [measured: still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
- *   1x1 Full (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
- *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
- *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [measured], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 %
- *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
- * 3x3 has no analog reduction, its digital one is corrected in mlv_lite (dg_black). How to compute a new preview: tools/grey_cal_fit.py. */
+ * it acts in every preview path (the lift registers above only in 1x1 Centre), one unit = Y +1..+9, U / V 1..12 in the preview; the recorded raw is not
+ * touched. [measured: still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]: 1x1 Full (3.3K, UHD, 4K,
+ * 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 % from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0 1x3 live
+ * (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [measured], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 % 1x1
+ * Centre (on top of the lift)                   4.0 -> 3.6 3x3 has no analog reduction, its digital one is corrected in mlv_lite (dg_black). How to compute a
+ * new preview: tools/grey_cal_fit.py. */
 static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x08000800 },   /* Canon: no Crop mood, Canon preview of 5.8K on HDMI */
     { 0x07FF07FF, 0x07FF07FE },   /* 1x1 Full */
@@ -2823,11 +2937,14 @@ static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
     { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
 /* The two live paths at 8 bit also depend on the analog ISO (the paths developed from the RAW and 3x3 do not) [measured: still grey gradient, the same shift in
- * repeated runs]: without this Centre was red and +70 Y at ISO 400, +30 Y at 1600 / 3200, almost black at 12800; 1x3 live +75..110 Y at 100-400, red at 3200-8000, black at
- * 12800. Now [measured: UHD / 3.3K / 3.5K Centre the same]: Centre middle and bright thirds |dY| <= 15, |dU| <= 5, |dV| <= 10, dark third |dY| <= 23; 1x3 live bright areas
- * |dY| <= 19 (12800: -32), areas close to black stay up to 44 Y brighter and reddish. Added to the values above; the recorded raw is not touched. Rows = ISO 100, 200 ... 12800. */
-static const signed char pblk_c[8][4] = {   /* 1x1 Centre: lifts 7AE0, 7AEC, 7AF8, 7B04 */
-    { -9, -9, -10, -9 }, { -9, -10, -9, -10 }, { -11, -12, -11, -11 }, { -1, 0, 0, 0 }, { -8, -6, -4, -5 }, { -8, -7, -6, -6 }, { -1, -3, 0, -2 }, { 19, 20, 15, 15 } };
+ * repeated runs]: without this Centre was red and +70 Y at ISO 400, +30 Y at 1600 / 3200, almost black at 12800; 1x3 live +75..110 Y at 100-400, red at
+ * 3200-8000, black at 12800. Now [measured: UHD / 3.3K / 3.5K Centre the same]: Centre middle and bright thirds |dY| <= 15, |dU| <= 5, |dV| <= 10, dark third
+ * |dY| <= 23; 1x3 live bright areas |dY| <= 19 (12800: -32), areas close to black stay up to 44 Y brighter and reddish. Added to the values above; the recorded
+ * raw is not touched. Rows = ISO 100, 200 ... 12800. */
+static const signed char pblk_c[8][4] = { /* 1x1 Centre: lifts 7AE0, 7AEC, 7AF8, 7B04 */
+    { -9, -9, -10, -9 }, { -9, -10, -9, -10 }, { -11, -12, -11, -11 }, { -1, 0, 0, 0 }, { -8, -6, -4, -5 }, { -8, -7, -6, -6 }, { -1, -3, 0, -2 },
+    { 19, 20, 15, 15 }
+};
 static const signed char pblk_l[8][3] = {   /* 1x3 live: black blue, red, green */
     { 8, 8, 8 }, { 8, 8, 8 }, { 8, 8, 8 }, { -3, -1, -1 }, { -1, 2, 1 }, { 3, 7, 5 }, { -3, 3, 0 }, { -11, -11, -12 } };
 static int pblk_iso(void)   /* row by the analog ISO: Canon makes the steps between by digital gain (2500 -> 3200, 8000 -> 6400) */
@@ -2842,7 +2959,9 @@ static void FAST crop_pblk(void)
     if (power_off_started()) return;   /* nothing after the power switch */
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
-    if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
+    /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore
+     * 11-27 frames */
+    if (act && pblk_on && (crop_pblk_n++ & 7)) return;
     const int s = act ? PBLK_G + (crop_pblk_x5c && bitdepth <= 3 ? PBLK_X5C : 0) : 0;   /* bitdepth 1 / 2 / 3 = 8 / 9 / 10 bit */
     const uint32_t v = (uint32_t)(0x7800 + s);
     /* Measured vs the 14-bit reference: green cast in dark areas at 8/9 bit => red lift 75 % (8 bit) and 88 % (9 bit) of the G step;
@@ -2853,14 +2972,16 @@ static void FAST crop_pblk(void)
     const int path = act && bitdepth == 1 ? pblk8_path() : 0; static const signed char z[4] = { 0 };
     const signed char *c = path == 2 ? pblk_c[pblk_iso()] : z, *l = path == 4 ? pblk_l[pblk_iso()] : z;
     const uint32_t g = v + c[2];
-    lz_out(0xC0F37AE0, vr + c[0]); lz_out(0xC0F37AEC, v2 + c[1]); lz_out(0xC0F37AF8, g); lz_out(0xC0F37B04, v2 + c[3]);   /* lazy writes: only when the shadow value differs */
+    /* lazy writes: only when the shadow value differs */
+    lz_out(0xC0F37AE0, vr + c[0]); lz_out(0xC0F37AEC, v2 + c[1]); lz_out(0xC0F37AF8, g); lz_out(0xC0F37B04, v2 + c[3]);
     const uint32_t bk[2] = { pblk8[path][0] + (uint32_t)(l[0] * 65536 + l[1]), pblk8[path][1] + (uint32_t)(l[2] * 65537) };
     lz_out(0xC0F42734, bk[0]); lz_out(0xC0F42738, bk[1]); if (act) { crop_pblk_bk[0] = bk[0]; crop_pblk_bk[1] = bk[1]; }
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; crop_pblk_gv = g; crop_pblk_rv = vr + c[0]; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* only from engio_write_hook */
 {
-    if (v == crop_h1_cur && (int)shamem_read(0xC0F07050) == v) return;   /* compare the shadow too: after the player Canon had overwritten it (cur 24 / shadow 0), so the value was not written again */
+    /* compare the shadow too: after the player Canon had overwritten it (cur 24 / shadow 0), so the value was not written again */
+    if (v == crop_h1_cur && (int)shamem_read(0xC0F07050) == v) return;
     if (&lvfix_pwr_ev && lvfix_pwr_ev) { crop_h1_skip++; return; }
     EngDrvOut(0xC0F07050, (uint32_t)v);
     if (v) crop_h1_set++; else crop_h1_back++;
@@ -2881,10 +3002,16 @@ static inline int k5_cut(void)
     if (crop_p25 == 3) return 0x76A - P25_33K_HI;   /* 1x1 25p reads 1712 rows in every set (Centre too): blanking (2000 - 1712) x 20 us = 5.76 ms */
     if ((crop_x5_w != 1643 && crop_x5_w != 1641) || !crop_x5_rec) return 0;   /* + 2K 1:1 (1641) */
     const int h = crop_x5_rec & 0xFFFF;
-    const int c = (h <= 1400) ? crop_33k_cut : (h == 1728) ? MIN(crop_169_cut3k, 50) : (h == 1620) ? MIN(crop_169_cut28, 96) : (h == 1440) ? MIN(crop_169_cut25, 186) : 0;   /* 3.3K 16:9 (1836): no cut */
+    /* 3.3K 16:9 (1836): no cut */
+    const int c = (h <= 1400)   ? crop_33k_cut
+                  : (h == 1728) ? MIN(crop_169_cut3k, 50)
+                  : (h == 1620) ? MIN(crop_169_cut28, 96)
+                  : (h == 1440) ? MIN(crop_169_cut25, 186)
+                                : 0;
     return (c > 0 && c <= 400) ? (c & ~1) : 0;
 }
-int crop_rec_ycut(void) { return k5_cut() + c35_cut(); }   /* mlv_lite: the read-out is shorter only at the BOTTOM => keep the recording in place (= preview frame of set 1643 / 3.5K Full REC) */
+/* mlv_lite: the read-out is shorter only at the BOTTOM => keep the recording in place (= preview frame of set 1643 / 3.5K Full REC) */
+int crop_rec_ycut(void) { return k5_cut() + c35_cut(); }
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
     int timerA = (crop_p25 == 3 ? P25_33K_A : 472) + reg_6008;    /* 1x1 25p */
@@ -2901,7 +3028,10 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06800: {   /* capture start N rows of the top OB lower (3.3K 16:9 Full only) */
-            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && ((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
+            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && ((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) &&
+                              (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u)
+                              ? (crop_33k_top & ~1)
+                              : 0;
             crop_33k_top_ap = n;
             h1_want = n;   /* HEAD1 follows the OB shift */
             if (n) return old_val + ((uint32_t)n << 16);
@@ -2966,12 +3096,22 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* once per hook call */
     if (pv_tap && !crop_x5_a1rec && !(&lvfix_pwr_ev && lvfix_pwr_ev)) crop_pv_set(0);   /* the clip ended without another lvfix frame => native gains */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* synchronously in the hook: Canon rewrites C0F42744 every frame */
-        if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
+        if (pw)
+            for (uint32_t *buf = (uint32_t *)regs[0]; *buf != 0xFFFFFFFF; buf += 2)
+                if (*buf == 0xC0F42744u) {
+                    crop_push_seen++;
+                    if (buf[1] != (uint32_t)pw) {
+                        buf[1] = (uint32_t)pw;
+                        crop_push_sub++;
+                    }
+                }
+    }
     ad0_apply((uint32_t *) regs[0]);   /* AD0: 37AB8 block width = IN-A in the 33K / CENTER_Z native Centre */
     
     if (!reg_override_func)
     {
-        if (crop_h1_cur) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F06804) { h1_put(0); break; }   /* preset OFF => restore HEAD1 */
+        /* preset OFF => restore HEAD1 */
+        if (crop_h1_cur) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F06804) { h1_put(0); break; }
         crop_diso_tb_native(regs);   /* dual ISO: native Timer B */
         return;
     }
@@ -3003,8 +3143,15 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         return;
     }
     
-    if ((reg_override_func == reg_override_zoom_fps_33k || (reg_override_func == reg_override_zoom_fps && (crop_x5_w == 1803 || cz_x0set(crop_x5_w)) && lv_dispsize != 10)) && *(uint32_t *) regs[0] != 0xFFFFFFFF) { x5_win_write(); crop_edo_n1++; }   /* window once per engio list; 3.5K and X0 sets as 33K; x10 keeps center_canon_preview */
-    if (reg_override_func == reg_override_zoom_fps && crop_czw && *(uint32_t *) regs[0] != 0xFFFFFFFF) czw_win_write();   /* X0: IN-A + window for UHD / 4K / 3K height (like x5_win_write for 33K) */
+    /* window once per engio list; 3.5K and X0 sets as 33K; x10 keeps center_canon_preview */
+    if ((reg_override_func == reg_override_zoom_fps_33k ||
+            (reg_override_func == reg_override_zoom_fps && (crop_x5_w == 1803 || cz_x0set(crop_x5_w)) && lv_dispsize != 10)) &&
+        *(uint32_t *)regs[0] != 0xFFFFFFFF) {
+        x5_win_write();
+        crop_edo_n1++;
+    }
+    /* X0: IN-A + window for UHD / 4K / 3K height (like x5_win_write for 33K) */
+    if (reg_override_func == reg_override_zoom_fps && crop_czw && *(uint32_t *) regs[0] != 0xFFFFFFFF) czw_win_write();
     if (!RECORDING && is_5D3 && *(uint32_t *) regs[0] != 0xFFFFFFFF) crop_0815c();   /* C0F0815C once per hook call (all presets) */
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
@@ -3014,7 +3161,8 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (reg == 0xC0F4273C) pv_list(buf);   /* preview gains */
         if (reg == 0xC0F42744) pv_plist(buf);   /* preview push */
         int new = reg_override_func(reg, old);
-        if (new && reg == 0xC0F06014 && crop_diso_tb && crop_diso_seen && !crop_cm_norec && is_5D3)   /* dual ISO: Timer B 3 mod 4 (only where the preset writes it itself) */
+        /* dual ISO: Timer B 3 mod 4 (only where the preset writes it itself) */
+        if (new && reg == 0xC0F06014 && crop_diso_tb && crop_diso_seen && !crop_cm_norec && is_5D3)
         {
             int a = (new & ~3) | 3;
             if (a != new) { new = a; crop_diso_tbn++; }
@@ -3036,7 +3184,8 @@ static int patch_active = 0;   /* 0 no hook, 1 preset, 2 dual ISO only, 3 engio 
 
 static int crop_diso_hk(void)   /* hooks only for dual ISO (preset OFF = Crop mood 3x3 / OFF) */
 {
-    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled();   /* Expo > Dual ISO > 3x3 modes = Standard => stock (no hook) */
+    /* Expo > Dual ISO > 3x3 modes = Standard => stock (no hook) */
+    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled();
 }
 static volatile int up_busy = 0, up_t = 0;   /* update_patch is running (PropMgr / polling) + time of its last run */
 static void update_patch_body(void);
@@ -3048,7 +3197,8 @@ static void update_patch()
 }
 static void update_patch_body(void)
 {
-    if (patch_active == 3 && (CROP_PRESET_MENU || !crop_h1_cur || crop_diso_hk()))   /* HEAD1 restored (or new preset / dual ISO) => remove the temporary engio hook */
+    /* HEAD1 restored (or new preset / dual ISO) => remove the temporary engio hook */
+    if (patch_active == 3 && (CROP_PRESET_MENU || !crop_h1_cur || crop_diso_hk()))
     {
         if (ENGIO_WRITE) unpatch_memory(ENGIO_WRITE);
         patch_active = 0;
@@ -3082,13 +3232,15 @@ static void update_patch_body(void)
     
     if (CROP_PRESET_MENU)
     {
-        if (CROP_PRESET_MENU == CROP_PRESET_mv1080_mv720p)   /* latch the Frame rate row for the engio hook BEFORE switching the preset (only when applying = LV start / zoom) */
+        /* latch the Frame rate row for the engio hook BEFORE switching the preset (only when applying = LV start / zoom) */
+        if (CROP_PRESET_MENU == CROP_PRESET_mv1080_mv720p)
         {
             const cm_fr_t * r = cm_fr_req();
             cm_fr_run = r->a ? r : &cm_frt[CM_FR_40];   /* the native row (a 0) never reaches preset 14 (cm_3x3_idx); fallback = row CM_FR_40 (39 fps) */
             cm_fr_latch_n++;
         }
-        crop_og_b6014 = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_brun() : 0;   /* latch the 5.8K Frame rate when applying (as the Frame rate row above) */
+        /* latch the 5.8K Frame rate when applying (as the Frame rate row above) */
+        crop_og_b6014 = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_brun() : 0;
         crop_og_h3d = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_h3d() : 0;   /* latch HEAD3 for 5.8K 7.4 when applying (as Timer B) */
         /* update preset */
         crop_preset = CROP_PRESET_MENU;
@@ -3713,11 +3865,13 @@ static CONFIG_INT("crop.cm_lp2",    cm_lp2,    0);
 static CONFIG_INT("crop.cm_lp3",    cm_lp3,    0);
 static CONFIG_INT("crop.cm_lp4",    cm_lp4,    0);
 #define CM_CAT_N 5   /* OFF, Anamorphic, 16:9, 3:2, HFR */
-static int * const cm_lpv[CM_CAT_N] = { 0, &cm_lp1, &cm_lp2, &cm_lp3, &cm_lp4 };   /* Frame rate id of the OTHER 3x3 family (3x3 <-> 3x3 HFR keeps each family's last choice, cm_33fam) */
+/* Frame rate id of the OTHER 3x3 family (3x3 <-> 3x3 HFR keeps each family's last choice, cm_33fam) */
+static int * const cm_lpv[CM_CAT_N] = { 0, &cm_lp1, &cm_lp2, &cm_lp3, &cm_lp4 };
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (the only verified one) */
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* 1x1 preset (index into cm_p11t) */
-static CONFIG_INT("crop.cm_p33",    cm_p33,    0);   /* 3x3 preset 0 = 1080p 3:2 (1920x1280), 1 = 1080p 16:9 (1920x1080)
-                                                      * - same native Canon 1080p read-out (crop_rec OFF / Frame rate row), only the mlv_lite aspect ratio 16:9 (centred vertical crop) */
+static CONFIG_INT("crop.cm_p33", cm_p33,
+    0); /* 3x3 preset 0 = 1080p 3:2 (1920x1280), 1 = 1080p 16:9 (1920x1080)
+         * - same native Canon 1080p read-out (crop_rec OFF / Frame rate row), only the mlv_lite aspect ratio 16:9 (centred vertical crop) */
 static CONFIG_INT("crop.cm_fr",     cm_fr,     3);   /* default Full */   /* 1x1 Preview: 3 Full, 4 Centre; anything else -> 3 (cm_norm) */
 /* Preview of the CENTER_Z family (3.5K, X0): 3 Full, 0 Centre (native x5 centre); anything else -> 3 (cm_norm). */
 static CONFIG_INT("crop.cm_35p",    cm_35p,    3);   /* default Full */
@@ -3748,20 +3902,26 @@ static void cm_menu_vis(void);   /* defined after cm_menu */
  * - MLV fps x1000 = 30303030 / B (fps_get_current_x1000) = 7400 / 6000 / 5000 (fps-engio.c); 5.7K 1.53 only 15 (B 4155 of the
  * original preset => 15003). All of this only in Canon 1080p 23.976. */
 static CONFIG_INT("crop.cm_og",    cm_og,    0);
-static CONFIG_INT("crop.cm_ogfps", cm_ogfps, 2);   /* 5.8K Frame rate: 0 = 7.4, 1 = 6, 2 = 5 (default 5: 6 fps at 14 bit needs ~132-137 MB/s, beyond the ~121 MB/s of CF+SD, measured) */
+/* 5.8K Frame rate: 0 = 7.4, 1 = 6, 2 = 5 (default 5: 6 fps at 14 bit needs ~132-137 MB/s, beyond the ~121 MB/s of CF+SD, measured) */
+static CONFIG_INT("crop.cm_ogfps", cm_ogfps, 2);
 static CONFIG_INT("crop.cm_ogp",   cm_ogp,   0);   /* 5.8K Preview: 0 Full (whole frame, 1/3), 1 Centre (centre 1:1 = focus check) */
-static CONFIG_INT("crop.cm_prv13", cm_prv13, 0);   /* 1x3 Preview: 0 Full (from RAM where cm_ram13_why() allows it, else Full LL runs), 1 Full LL (live develop) */
-typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;   /* sw = width on the sensor (1x3 after desqueeze); pv = preview named in the help only when the RAM preview is off (HDMI: Canon preview, cm_og_help) */
+/* 1x3 Preview: 0 Full (from RAM where cm_ram13_why() allows it, else Full LL runs), 1 Full LL (live develop) */
+static CONFIG_INT("crop.cm_prv13", cm_prv13, 0);
+/* sw = width on the sensor (1x3 after desqueeze); pv = preview named in the help only when the RAM preview is off (HDMI: Canon preview, cm_og_help) */
+typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;
 static const cm_og_t cm_ogt[3] = {
     { "-", 0, 0, 0, 0, 1, "-", "-" },
-    { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "Canon" },   /* longer labels push the Resolution help text over 100 B (truncated) */   /* mlv_lite 5796 => max_res_x 5784, 3:2 => 3857 => even 3856 (RAW 5936x3930, active 138..5934 x 60..3930) */
+    /* longer labels push the Resolution help text over 100 B (truncated) */
+    /* mlv_lite 5796 => max_res_x 5784, 3:2 => 3857 => even 3856 (RAW 5936x3930, active 138..5934 x 60..3930) */
+    { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "Canon" },
     { "5.7K 1.53", 1, 13, 1920, 3760, 5760, "5.7K", "Canon" },   /* 3:2 with 1x3 (squeeze 1/3) => 3841 => max_res_y 3760 (RAW 2080x3820) => 5760x3760 */
 };
 typedef struct { const char * lbl; int b; } cm_ogf_t;
 static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060 } };   /* frame rows (register 6014 = b - 1) */
 #define CM_OGF_N 3
 #define CM_OG_AF_B 4155   /* 5.7K 1.53: reg_override_anamorph_fullres 0x103A + 1 (the only choice) */
-static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* choice from the config (also while the player overrides it, for the return) */
+/* choice from the config (also while the player overrides it, for the return) */
+static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }
 /* 5.8K Frame rate 7.4 / 6 / 5. 7.4 (B 4095) uses HEAD3 = 6804 hi + 1 (0xF5D) instead of the original hi + 54 (0xF92):
  * window HEAD3 -> next stream 109 -> 162 rows (3.6 -> 5.35 ms). Cause of the 7.4 mosaic (measured): the ML slurp (vsync only after
  * ReadOutDone = HEAD3) with the RAM preview hooks comes 3.1-3.7 ms after STOP, while the next frame's stream already starts after
@@ -3771,7 +3931,8 @@ static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode ==
 #define CM_OG_H3D74 (-53)   /* rows: HEAD3 0xF92 -> 0xF5D, only for 5.8K 7.4 */
 static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? cm_ogfps : 2; }   /* invalid value => 5 fps */
 static int cm_og_b(int k) { return k == 1 ? cm_ogft[cm_ogfi()].b : k == 2 ? CM_OG_AF_B : 0; }   /* timer B (rows) of choice k */
-static int cm_og_fps1k(int k) { const int b = cm_og_b(k); return b ? (int)((k == 1 ? 30303030u : 62337662u) / (uint32_t)b) : 0; }   /* = fps_get_current_x1000 (TG 24 MHz / A 792 or 385) */
+/* = fps_get_current_x1000 (TG 24 MHz / A 792 or 385) */
+static int cm_og_fps1k(int k) { const int b = cm_og_b(k); return b ? (int)((k == 1 ? 30303030u : 62337662u) / (uint32_t)b) : 0; }
 static int cm_dummy = 0;
 static void cm_mlv_set(void);
 static volatile int cm_ov_draw_on = 0;             /* overlay watcher is running */
@@ -3803,17 +3964,23 @@ static struct menu_entry cm_menu[];
 #define CM_AR_N 7
 static const int    cm_57w[CM_AR_N] = { 1920, 1808, 1808, 1360, 1712, 1552, 1280 };
 static const int    cm_57h[CM_AR_N] = { 2340, 2268, 2300, 2296, 2334, 2328, 2160 };
-static const int    cm_57w25[4] = { 1832, 1720, 1720, 1320 };   /* 1x3 25p is no longer recorded; the 25p tables stay ONLY for crop_mood_13_name (the lvplay gallery names old clips on the card);
-                                                                 * 25p: recording at 1x3 25.000 (read-out 2296 rows; mlv_lite calc_res_y from calc_skip_offsets); 2.46 crop 1832 (1920 = 2.58:1) */
+static const int cm_57w25[4] = { 1832, 1720, 1720,
+    1320 }; /* 1x3 25p is no longer recorded; the 25p tables stay ONLY for crop_mood_13_name (the lvplay gallery names old clips on the card);
+             * 25p: recording at 1x3 25.000 (read-out 2296 rows; mlv_lite calc_res_y from calc_skip_offsets); 2.46 crop 1832 (1920 = 2.58:1) */
 static const int    cm_57h25[4] = { 2234, 2160, 2196, 2228 };   /* crops 4..6 have no 25p (1x3 25p disabled by p25_cap; lvfix te2 only for DEV 2266) */
 static int cm_ari(void) { return (unsigned)cm_ar < (unsigned)CM_AR_N ? (int)cm_ar : 0; }   /* valid 1x3 ratio index (old configs 0..3 unchanged) */
 static int cm_13w(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57w[a]; }   /* 1x3 recording width (23.976 only) */
 static int cm_13h(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57h[a]; }
-static int cm_13mbs(int r) { return cm_13w(r) * cm_13h(r) / 1000 * 2277 / 100000; }   /* estimated 14-bit lossless data rate MB/s = px x 23.976 x 0.95 B/px (5.7K measured 4.1-4.4 MB/frame; scaled by px) */
+/* estimated 14-bit lossless data rate MB/s = px x 23.976 x 0.95 B/px (5.7K measured 4.1-4.4 MB/frame; scaled by px) */
+static int cm_13mbs(int r) { return cm_13w(r) * cm_13h(r) / 1000 * 2277 / 100000; }
 static const char * cm_arn[CM_AR_N] = { "2.46", "2.39", "2.35", "16:9", "2.20", "2:1", "16:9" };   /* decimal ratios without ":1" */
-static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };   /* ratios (read-out 6804 / HEAD3 / calc_skip_offsets in the hooks) for the 1x3 ratio; 4..6 = read-out of 2.46, 1..3 too while Full runs from RAM (cm_ram13_run) */
-static const short cm_13sk[CM_AR_N][3] = { { 0 }, { 0 }, { 0 }, { 0 }, { 256, 112, 0 }, { 336, 192, 0 }, { 472, 328, 60 } };   /* skip_left/right/bottom (RAW width 2080):
-                     * 2.20 RAW x 256..1968, 2:1 336..1888, UHD 472..1752 and rows 60..2281 (mlv_lite sy 120 => recording RAW 120..2279 inside the develop even with +-17 rows of model error) */
+/* ratios (read-out 6804 / HEAD3 / calc_skip_offsets in the hooks) for the 1x3 ratio; 4..6 = read-out of 2.46, 1..3 too while Full runs from RAM (cm_ram13_run)
+ */
+static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };
+static const short cm_13sk[CM_AR_N][3] = { { 0 }, { 0 }, { 0 }, { 0 }, { 256, 112, 0 }, { 336, 192, 0 },
+    { 472, 328, 60 } }; /* skip_left/right/bottom (RAW width 2080):
+                         * 2.20 RAW x 256..1968, 2:1 336..1888, UHD 472..1752 and rows 60..2281 (mlv_lite sy 120 => recording RAW 120..2279 inside the develop
+                         * even with +-17 rows of model error) */
 /* Preset = a CONCRETE resolution + ONE ratio (not Danne's Highest/Higher x Aspect). The table is the single source; the menu only
  * reads it. Name = width x 3 in K + ratio. Only presets with a tested preview.
  * Order by width (= Resolution list and RATE menu); the saved key is cm_ar (cm_preset is only stored) => reordering does not
@@ -3822,7 +3989,8 @@ typedef struct { const char * name; int ar; const char * res; } cm_p13_t;   /* r
 static const cm_p13_t cm_p13[] = { { "5.7K 2.46", 0, "5.7K" }, { "5.4K 2.39", 1, "5.4K" }, { "5.4K 2.35", 2, "5.4K" }, { "5.1K 2.20", 4, "5.1K" },
                                    { "4.7K 2:1", 5, "4.7K" }, { "4.1K 16:9", 3, "4.1K" }, { "UHD 16:9", 6, "UHD" } };
 static const cm_p13_t cm_p13_25[] = { { "5.5K 2.46", 0, "5.5K" }, { "5.4K 2.39", 1, "5.4K" }, { "5.4K 2.35", 2, "5.4K" }, { "5.1K 2.20", 4, "5.1K" },
-                                      { "4.7K 2:1", 5, "4.7K" }, { "4.0K 16:9", 3, "4.0K" }, { "UHD 16:9", 6, "UHD" } };   /* 1x3 25p = narrower recording (1832 / 1320 x 3 = 5496 / 3960); order and .ar as cm_p13; used only by crop_mood_13_name (old clips) */
+    /* 1x3 25p = narrower recording (1832 / 1320 x 3 = 5496 / 3960); order and .ar as cm_p13; used only by crop_mood_13_name (old clips) */
+    { "4.7K 2:1", 5, "4.7K" }, { "4.0K 16:9", 3, "4.0K" }, { "UHD 16:9", 6, "UHD" } };
 #define CM_P13_N ((int)(sizeof(cm_p13) / sizeof(cm_p13[0])))
 static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == cm_ari()) return i; return -1; }
 static int cm_p13_of(int ar) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == ar) return i; return 0; }   /* table row for a ratio (player override) */
@@ -3830,7 +3998,10 @@ static int cm_p13_of(int ar) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].
  * "CENTER_Z/33K && lv_dispsize == 1"), native preview with Global Draw OFF; live LV = the centred 1:1 window of the recording.
  * Ratio = only the mlv_lite aspect ratio (sensor read-out 3424x1896 unchanged; mlv_lite centres the crop vertically
  * => the preview centre is valid for all ratios). Height = mlv_lite calc_res_y (res_x*den/num + 1, even): 1836 / 1366 / 1388. */
-typedef struct { const char * name; int ai; const char * as; int h; int x5w; int w; int ri; const char * rs; int cp; const char * pv; int czw; } cm_p11_t;   /* czw = CENTER_Z read-out variant (czw_tab; 0 = unchanged, rows without the field) */   /* x5w = lvfix preview set (0 = native x5 centre) */   /* w = recording width, ri/rs = mlv_lite Resolution (index/text), cp = crop_presets_5d3 index, pv = preview description */
+/* czw = CENTER_Z read-out variant (czw_tab; 0 = unchanged, rows without the field) */
+/* x5w = lvfix preview set (0 = native x5 centre) */
+/* w = recording width, ri/rs = mlv_lite Resolution (index/text), cp = crop_presets_5d3 index, pv = preview description */
+typedef struct { const char * name; int ai; const char * as; int h; int x5w; int w; int ri; const char * rs; int cp; const char * pv; int czw; } cm_p11_t;
 /* 3.3K and 3K = read-out of 3.3K x5 (crop_rec 33K), recording = centred mlv_lite crop (width + ratio);
  * 2K = same read-out + set 1641 (full 1:1 preview, every row); 3.5K = CENTER_Z x5. Height = mlv_lite calc_res_y (width*den/num + 1, even). */
 static const cm_p11_t cm_p11t[] = {   /* order = CHOICES of the 1x1 Preset item (index = saved cm_p11; 0 = 3.3K 16:9 unchanged) */
@@ -3854,7 +4025,9 @@ static const cm_p11_t cm_p11t[] = {   /* order = CHOICES of the 1x1 Preset item 
      * = X0 rows in lvfix x5h_tab). Appended at the end of the table (saved cm_p11 indices unchanged; the Resolution list is sorted
      * by width in cm_lists). Height = calc_res_y clipped to max_res_y (hi - 62). */
     { "4K 2.71", 3, "2.67:1", 1510, 2031, 4096, 10, "4096", 5, "Full / Centre", 2 },   /* 4096x1510 (2.67 => 1537 > max 1510) */
-    { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "Full / Centre", 1 },   /* Full = set 1905 (lvfix), Centre = native x5 centre */   /* replaces UHD 2.39 3840x1604 (data gap only 3.72 ms) at the same index => read-out 0x63E; saved configs now show UHD 2.50 */
+    /* Full = set 1905 (lvfix), Centre = native x5 centre */
+    /* replaces UHD 2.39 3840x1604 (data gap only 3.72 ms) at the same index => read-out 0x63E; saved configs now show UHD 2.50 */
+    { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "Full / Centre", 1 },
     { "3K 1.60", 12, "3:2", 1920, 1545, 3072, 8, "3072", 5, "Full / Centre", 3 },   /* Full = set 1545 */     /* 3072x1920 (3:2 => 2049 > max 1920) */
     /* 2K 3:2 (1920x1280 open gate in 1:1): read-out of 3.3K x5 (33K) as 2K 16:9, recording 1920x1280 (3:2 => 1281 => 1280)
      * @ RAW 824..2743 x 338..1617; preview only Full = set 1643 (set 1641 covers 1184 rows < 1280) with x5rc framing => LCD 720x480
@@ -3869,8 +4042,10 @@ static const cm_p11_t cm_p11t[] = {   /* order = CHOICES of the 1x1 Preset item 
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 static int cm_p11e(void);   /* effective 1x1 preset (the player override cm_play_p11 takes precedence over the config cm_p11) */
 #define CM_P11 (cm_p11t[cm_p11e()])
-static inline int cm_czf(int x5w) { return x5w == 1803 || cz_x0set(x5w); }   /* CENTER_Z with Preview Full / Centre choice (cm_35p): 3.5K, UHD 2.50, 3K 1.60, 4K 2.71 */
-static inline int cm_33f(const cm_p11_t *p) { return p->x5w == 1643 && p->w > 1920; }   /* 3.3K read-out with Preview Full / Centre choice (cm_fr); 2K 3:2 = the same set, Full only */
+/* CENTER_Z with Preview Full / Centre choice (cm_35p): 3.5K, UHD 2.50, 3K 1.60, 4K 2.71 */
+static inline int cm_czf(int x5w) { return x5w == 1803 || cz_x0set(x5w); }
+/* 3.3K read-out with Preview Full / Centre choice (cm_fr); 2K 3:2 = the same set, Full only */
+static inline int cm_33f(const cm_p11_t *p) { return p->x5w == 1643 && p->w > 1920; }
 #define CM_33K_IDX 3   /* crop_presets_5d3[3] = CROP_PRESET_33K */
 /* 3.3K: wider preview develop (step toward the whole frame). RAM only (always native after power-on).
  * crop_x5_w_req = menu choice (lvfix immediately rewrites its te2 x5 rows from it; effective only at init); crop_x5_w = APPLIED
@@ -3901,24 +4076,34 @@ static volatile int cm_play_g13 = 0;
  * 33K/CENTER_Z && x1) BEFORE the cm_lv_apply_menu restart switches crop_lv_target (lvfix) => hold until the restart ends
  * (max 10 s). The menu avoids this because polling under the menu ends earlier. */
 static volatile int cm_p5_hold = 0, cm_p5_hold_t = 0;
-int crop_mood_play_now(void) { return cm_play_ovr; }   /* exported (weak, lvfix X5HZ): 4 = 1x1 player override; set by cm_sync BEFORE the LV restart, lvfix selects te2 by it */
+/* exported (weak, lvfix X5HZ): 4 = 1x1 player override; set by cm_sync BEFORE the LV restart, lvfix selects te2 by it */
+int crop_mood_play_now(void) { return cm_play_ovr; }
 #define CM_11 (cm_play_ovr == 4 || (!cm_play_ovr && cm_mode == 3 && !(cm_og & 1)))   /* 1x1 5.8K is not an x5 mode (no a1 / 1643 set, magnifier, REC block) */
 #define CM_OG (cm_play_ovr ? 0 : cm_ogc())   /* effectively targeted 5.8K (1) / 5.7K 1.53 (2) */
-static int cm_p11e(void) { return (cm_play_ovr == 4 && (unsigned)cm_play_p11 < (unsigned)CM_P11_N) ? cm_play_p11 : ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0); }
+static int cm_p11e(void)
+{
+    return (cm_play_ovr == 4 && (unsigned)cm_play_p11 < (unsigned)CM_P11_N) ? cm_play_p11 : ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0);
+}
 /* 1x3 GEOMETRY key (lvfix te2, lvplay class, cm_lv_ratios) = ratios (0..3); for crops inside the 2.46 read-out the ratio index
  * 4..6. Computed from variables that cm_sync sets with a single write each (ratios, crop_preset_index, cm_mode, cm_play_ovr, cm_ar)
  * => no transient value for the lvfix ctl_task (20x/s). Player (cm_play_ovr) / 25p => ratios (override 1 | g << 16
  * => ratios = cm_rt13[g] = g => cm_geo returns g 1 / 2 without its own branch). */
-static int cm_geo(void) { return (cm_play_ovr == 1 && cm_play_g13 >= 4) ? cm_play_g13   /* player override of a crop inside the 2.46 read-out (cm_play_g13 written before cm_play_ovr) */
-                               : (ratios == 0 && crop_preset_index == 1 && cm_mode == 1 && !cm_play_ovr && !crop_p25_req && cm_ari() >= 4) ? cm_ari() : ratios; }
+/* player override of a crop inside the 2.46 read-out (cm_play_g13 written before cm_play_ovr) */
+static int cm_geo(void) {
+    return (cm_play_ovr == 1 && cm_play_g13 >= 4)                                                                      ? cm_play_g13
+           : (ratios == 0 && crop_preset_index == 1 && cm_mode == 1 && !cm_play_ovr && !crop_p25_req && cm_ari() >= 4) ? cm_ari()
+                                                                                                                       : ratios;
+}
 int crop_rec_ratio(void) { return set_25fps ? -1 : cm_geo(); }   /* 0 2.46, 1 2.39, 2 2.35, 3 16:9, 4 2.20, 5 2:1, 6 UHD; 25p = -1 (different geometry) */
-static void cm_13cut(int * l, int * r, int * b)   /* active RAW area of crops inside the 2.46 read-out (raw_info_update_cbr, not a hook; RAM only, no HW read) */
+/* active RAW area of crops inside the 2.46 read-out (raw_info_update_cbr, not a hook; RAM only, no HW read) */
+static void cm_13cut(int * l, int * r, int * b)
 {
     const int g = cm_geo();
     if (g >= 4 && g < CM_AR_N && !crop_p25) { *l = cm_13sk[g][0]; *r = cm_13sk[g][1]; *b = cm_13sk[g][2]; }
     if (ratios && cm_ram13_run()) *b += CM13_DROWS;   /* 2.39 / 2.35 / 16:9 in the 2.46 read-out: the same rows as in their own */
 }
-static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }   /* register 6014 for update_patch_body (player / legacy Presets => 0 = preset formula) */
+/* register 6014 for update_patch_body (player / legacy Presets => 0 = preset formula) */
+static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }
 static int cm_og_h3d(void) { return (CM_OG == 1 && cm_ogfi() == 0) ? CM_OG_H3D74 : 0; }   /* requested HEAD3 shift (5.8K 7.4) */
 /* Export (weak) for lvfix (open-gate RAM preview, config line, LVR) and lvplay: cfg 0 = effective choice (1 5.8K, 2 5.7K 1.53,
  * 0 otherwise), 1 = open-gate preview request (1 Full, 2 Centre; 0 = Crop mood does not want it), 2 = fps x1000 of the choice,
@@ -3933,9 +4118,13 @@ int crop_mood_og(int cfg)
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (&lvfix_ext && lvfix_ext && !cm_og_ext_ok()) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI => Canon preview (the RAM preview is LCD only). 5.7K 1.53 from RAM, Full only (Canon showed only the cropped top part;
-                                     * measured RD 10.0-13.8 ms, RAW 100 % live). 7.4 fps: Full / Centre by choice outside REC (HEAD3 hi + 1);
-                                     * during REC at 7.4 fps lvfix forces Centre */
+        case 1:
+            return (&lvfix_ext && lvfix_ext && !cm_og_ext_ok()) ? 0
+                   : k == 1                                     ? (cm_ogp ? 2 : 1)
+                   : k == 2                                     ? 1
+                            : 0; /* HDMI => Canon preview (the RAM preview is LCD only). 5.7K 1.53 from RAM, Full only (Canon showed only the cropped top part;
+                                  * measured RD 10.0-13.8 ms, RAW 100 % live). 7.4 fps: Full / Centre by choice outside REC (HEAD3 hi + 1);
+                                  * during REC at 7.4 fps lvfix forces Centre */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
@@ -3953,7 +4142,10 @@ int crop_mood_og(int cfg)
 static int crop_zi_ret = -99;
 static void zi_apply(void)
 {
-    const int want = is_5D3 && CM_11 && !crop_zm && (lv_dispsize != 10 || zi_go);   /* also the 1x1 player override */   /* zi_go = transition 10x -> 5x */   /* in zoom mode (5x/10x) the Canon indicator stays visible */
+    /* also the 1x1 player override */
+    /* zi_go = transition 10x -> 5x */
+    /* in zoom mode (5x/10x) the Canon indicator stays visible */
+    const int want = is_5D3 && CM_11 && !crop_zm && (lv_dispsize != 10 || zi_go);
     if (want && crop_zi_ret != 0) crop_zi_ret = patch_instruction(ZI_ADDR, ZI_ORIG, ZI_NEW, "crop_rec: hide Canon zoom indicator in 1x1");
     else if (!want && crop_zi_ret == 0) { unpatch_memory(ZI_ADDR); crop_zi_ret = -99; }
 }
@@ -3967,11 +4159,18 @@ static void cm_norm(void) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p =
 /* 3.3K 16:9 Full = the sharp K5 1643 set. On HDMI K5 with the zoom copy gives Compression error -2/-3 during REC (measured) => when
  * lvfix has to use that copy, Full falls back to K9 1649 (softer, cm_x5set). */
 static int cm_fs_preset(void) { return CM_P11.x5w == 1643 && CM_P11.w == 3264 && CM_P11.h == 1836; }
-/* 2K 16:9: 1 = Full (K5 1643), 0 = 1:1 (1641). On HDMI always 1:1 (canvas 1920x1080 without scaling and without the zoom copy), K5 only when lvfix refuses that canvas. */
+/* 2K 16:9: 1 = Full (K5 1643), 0 = 1:1 (1641). On HDMI always 1:1 (canvas 1920x1080 without scaling and without the zoom copy), K5 only when lvfix refuses that
+ * canvas. */
 static int cm_2k_k5(void) { return (&lvfix_ext && lvfix_ext) ? !(&lvfix_t4_ok && lvfix_t4_ok(1641, (1920u << 16) | 1080u)) : !cm_2kp; }
 /* 3 = Full = sharp K5. On HDMI K5 only without the zoom copy (T4: RD as short as on the LCD), otherwise K9. */
 static int cm_fs_sharp(int fr) { return fr == 3 && (!(&lvfix_ext && lvfix_ext) || (&lvfix_t4_ok && lvfix_t4_ok(1643, (3264u << 16) | 1836u))); }
-static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
+static int cm_step(int v, int delta, const int *seq, int n)
+{
+    int i = 0;
+    while (i < n && seq[i] != v) i++;
+    if (i >= n) i = 0;
+    return seq[(i + (delta < 0 ? n - 1 : 1)) % n];
+}
 /* Crop mood 1x3 and 1x1 force sensor timers for 23.976 (1x3 A 385 / B 2600, 1x1 A 472 / B 2121) and the whole FIRE timing
  * (blanking, HP timers) is measured only in Canon 1080p 23.976; Canon 25/30p (PAL/NTSC default) and 720p 50/60 were never tested
  * => outside that mode nothing is applied: Crop mood 1x3/1x1 = Canon native (like 3x3) + a warning in the menu. cm_sync runs on
@@ -4003,7 +4202,8 @@ static int p25_cap(int mode, int p11)   /* can the mode run 25p? (only 1x1 33K r
     return P25_11_ON && mode == 3 && (unsigned)p11 < (unsigned)CM_P11_N && cm_p11t[p11].cp == CM_33K_IDX && cm_p11t[p11].h <= P25_11_HMAX;
 }
 static int cm_25p_ok(int mode) { return p25_cap(mode, cm_p11e()); }   /* for the Frame rate menu (3x3 integration: line "25" only when 1) */
-static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_ogc() && p25_cap(mode, p11)) ? 3 : 0; }   /* crop_p25 code for the choice (only 1x1 = 3); 5.8K / 5.7K 1.53 never 25p */
+/* crop_p25 code for the choice (only 1x1 = 3); 5.8K / 5.7K 1.53 never 25p */
+static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_ogc() && p25_cap(mode, p11)) ? 3 : 0; }
 /* Crop mood 3x3 -> Frame rate "39" = the old preset "mv1080p 40fps" with B 1551 (crop_presets_5d3[14], reg_override_mv1080_mv720p).
  * Frame rate = table cm_frt (next to reg_override_mv1080_mv720p): every row with a != 0 = preset 14 with the row's timers, geometry
  * 6804 native 0x0528011B => Canon 3:2 preview unchanged, lvfix FIRE does not start (crop_preset_index != 1), recording 1920 x h lines.
@@ -4011,9 +4211,11 @@ static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_
  * is not switched), otherwise Canon native + warning. Player / T2 override (cm_play_ovr 2) = 3x3 24p unchanged. */
 #define CM_HFR_IDX   14      /* crop_presets_5d3[14] = CROP_PRESET_mv1080_mv720p (table order must not change - lvfix/lvplay read indexes 1/3/5) */
 static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 || video_mode_resolution != 0); }
-static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }   /* unknown id (config from a newer build) => 23.976 */
+/* unknown id (config from a newer build) => 23.976 */
+static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }
 static int cm_fr_hfr(int id) { return cm_frt[cm_fr_row(id)].cp7 != 0; }   /* the row belongs to the family "3x3 HFR" (45 / 48 / 50 / 59.94) */
-static int cm_hfrm(void) { return cm_mode == 2 && cm_fr_hfr(cm_hfr); }    /* 3x3 with a 45-59.94 row (Canon 720p presets): Crop mood 1080p 16:9 45 / 1050p / 960p / 804p, Crop presets category HFR */
+/* 3x3 with a 45-59.94 row (Canon 720p presets): Crop mood 1080p 16:9 45 / 1050p / 960p / 804p, Crop presets category HFR */
+static int cm_hfrm(void) { return cm_mode == 2 && cm_fr_hfr(cm_hfr); }
 /* Switch the 3x3 family (0 = "3x3" 23.976 / 25 / 39, 1 = "3x3 HFR" 45 / 48 / 50 / 59.94): each family keeps its last Frame rate
  * (crop.cm_hfr = active family, crop.cm_hfr_x = the other one); an id of the wrong family (first switch) => first row of the family. */
 static void cm_33fam(int f)
@@ -4023,24 +4225,32 @@ static void cm_33fam(int f)
     const int o = cm_hfr; cm_hfr = cm_hfr_x; cm_hfr_x = o;
     if (cm_fr_hfr(cm_hfr) != f) cm_hfr = cm_frt[f ? CM_FR_H0 : 0].id;
 }
-static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* Crop mood 3x3 = the choice; old Presets (index 14) = 40p */
-static int cm_fr_720(const cm_fr_t * r) { return r->cp7 && is_720p() && (video_mode_fps == 50 || video_mode_fps == 60); }   /* v1.0: the original 720p preset row runs */
+/* Crop mood 3x3 = the choice; old Presets (index 14) = 40p */
+static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }
+/* v1.0: the original 720p preset row runs */
+static int cm_fr_720(const cm_fr_t * r) { return r->cp7 && is_720p() && (video_mode_fps == 50 || video_mode_fps == 60); }
 #define CM_T2FR (cm_play_ovr == 2 && cm_play_cfg && cm_play_fr >= 0)   /* T2 override 3x3 with a Frame rate row */
 static const cm_fr_t * cm_fr_req(void) { return CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg(); }   /* target (T2 override; without it = cm_fr_cfg) */
-static int cm_33h(void) { const cm_fr_t * r = cm_fr_req(); return (cm_p33 == 1 && !r->cp7 && r->h > 1080) ? 1080 : r->h; }   /* 3x3 recording height (HFR: full readout) */
+/* 3x3 recording height (HFR: full readout) */
+static int cm_33h(void) { const cm_fr_t * r = cm_fr_req(); return (cm_p33 == 1 && !r->cp7 && r->h > 1080) ? 1080 : r->h; }
 static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
 static int cm_33w169(void) { return cm_p33 == 1 || cm_fr_row(cm_hfr) == CM_FR_H0; }   /* 3x3 1080p 16:9 (45 fps is 1080p 16:9 whatever p33 says) */
-static const char * cm_hfr_ar(const cm_fr_t * r) { const char * a = r->hn ? r->hn : "- -"; while (*a && *a != ' ') a++; return *a ? a + 1 : a; }   /* aspect ratio of an HFR row (2nd word of hn) */
+/* aspect ratio of an HFR row (2nd word of hn) */
+static const char * cm_hfr_ar(const cm_fr_t * r) { const char * a = r->hn ? r->hn : "- -"; while (*a && *a != ' ') a++; return *a ? a + 1 : a; }
 /* Export (weak) for lvfix - Crop mood 3x3 16:9 with a row without dev (23.976 / 25 / 40) => lvfix crops the preview to the
  * recorded lines; without lvfix (LV fix OFF, HDMI / AV) the Canon bars depend only on ui.cbars. Not for the player (cm_play_ovr).
  * By design the crop is real; keeping the Canon bars would only simulate it. */
 static volatile int cm_play_169 = 0;   /* player override 3x3 WITH 16:9 crop (crop_mood_play 2 | 0x2000: 3x3 16:9 clip from 1x3 / 3x3 3:2) */
 static int cm_c169_row(const cm_fr_t * r) { return r->fps1k <= 25000; }   /* 40p with the crop => ch5 stalls after REC (2x LAD, measured) => only 23.976 / 25 */
-int crop_mood_c169(void) { return cm_play_ovr ? (cm_play_ovr == 2 && cm_play_169) : (cm_mode == 2 && cm_p33 == 1 && cm_c169_row(cm_fr_req())); }   /* player always 24p */
-static int cm_c169_cfg(void) { return cm_mode == 2 && cm_p33 == 1 && cm_c169_row(cm_fr_cfg()); }   /* 16:9 crop from the configuration (without the player override) - queried on return */
-static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); if (cm_mode != 2) return 0; if (r->cp7) return cm_fr_720(r) ? r->cp7 : 0;   /* v1.0: 45-59.94 = original 720p preset */
+/* player always 24p */
+int crop_mood_c169(void) { return cm_play_ovr ? (cm_play_ovr == 2 && cm_play_169) : (cm_mode == 2 && cm_p33 == 1 && cm_c169_row(cm_fr_req())); }
+/* 16:9 crop from the configuration (without the player override) - queried on return */
+static int cm_c169_cfg(void) { return cm_mode == 2 && cm_p33 == 1 && cm_c169_row(cm_fr_cfg()); }
+/* v1.0: 45-59.94 = original 720p preset */
+static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); if (cm_mode != 2) return 0; if (r->cp7) return cm_fr_720(r) ? r->cp7 : 0;
     return (r->a && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* 3x3 preset from the config (without the player override) */
-static int cm_3x3_t2idx(void) { const cm_fr_t * r = cm_fr_req(); return (r->a && !r->cp7 && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* preset for the T2 3x3 override with a row (23.976 / 25 / 39) */
+/* preset for the T2 3x3 override with a row (23.976 / 25 / 39) */
+static int cm_3x3_t2idx(void) { const cm_fr_t * r = cm_fr_req(); return (r->a && !r->cp7 && !cm_hfr_off()) ? CM_HFR_IDX : 0; }
 /* Export (weak) for lvfix (SK_MODE, config line, LVR) and lvplay (lv_mode_of). cfg 0 = fps x1000 of the row crop_rec targets
  * (preset 14 selected; 0 = native / Canon fps); 1 = menu choice id (crop.cm_hfr); 2 = A << 16 | B and 3 = HEAD3 << 16 | HEAD4 of the
  * row RUNNING in preset 14 (0 = preset 14 inactive); 4 = number of row captures. */
@@ -4059,13 +4269,15 @@ int crop_mood_hfr(int cfg)
     }
     return 0;
 }
-static void cm_legacy_sync(void)   /* visibility of the old menu + reset of its hidden switches (before the cm_sync branches - Crop mood may set a switch after it) */
+/* visibility of the old menu + reset of its hidden switches (before the cm_sync branches - Crop mood may set a switch after it) */
+static void cm_legacy_sync(void)
 {
     cm_menu_vis();   /* visibility of old menu / Crop mood (core placeholder slots) */
     if (cm_legacy) return;
     zoomaid = 0; x3crop = 0; isoclimb = 0; isoauto = 0; isoaverage = 0; framestop = 0; frameburst = 0;
 }
-static int cm_ph_nat(void) { return !is_movie_mode() || (cm_mode == 3 && &lvfix_ph_hold && lvfix_ph_hold); }   /* photo mode, + 1x1 right after the return until the lvfix cover is up */
+/* photo mode, + 1x1 right after the return until the lvfix cover is up */
+static int cm_ph_nat(void) { return !is_movie_mode() || (cm_mode == 3 && &lvfix_ph_hold && lvfix_ph_hold); }
 /* lvfix preview set (0 = Centre = native x5) of a 1x1 preset for the Preview choices fr (3.3K family: 3 Full, 4 Centre) and
  * p35 (CENTER_Z family: 3 Full, 0 Centre); pov = player / lvtest override. */
 static int cm_x5set(const cm_p11_t *p, int fr, int p35, int pov)
@@ -4073,7 +4285,8 @@ static int cm_x5set(const cm_p11_t *p, int fr, int p35, int pov)
     int s = p->x5w;
     if ((cm_33f(p) && fr == 4) || (cm_czf(s) && !p35)) return 0;
     if (s == 1641 && (pov || cm_2k_k5())) s = 1643;   /* player always K5 */
-    if (s == 1643 && !pov && !cm_fs_sharp(fr) && p->w == 3264 && p->h == 1836) s = 1649;   /* RD step 9 = fallback for Full on HDMI when lvfix has to use the zoom copy */
+    /* RD step 9 = fallback for Full on HDMI when lvfix has to use the zoom copy */
+    if (s == 1643 && !pov && !cm_fs_sharp(fr) && p->w == 3264 && p->h == 1836) s = 1649;
     return s;
 }
 static int cm_cs_nat = 0;   /* crop_canon_size: LV starts native first */
@@ -4089,28 +4302,39 @@ static void cm_sync(void)
     zi_apply();
     crop_p25_req = cm_play_ovr ? 0 : p25_code(cm_mode, cm_p11e());   /* applied only with LV start / zoom (crop_p25); player / T2 always 23.976 */
     crop_cm_norec = CM_11 ? 1 : 0;   /* also the 1x1 override */
-    crop_pblk_x5c = (CM_11 && ((CM_P11.cp == 3 && cm_33f(&CM_P11) && cm_fr == 4) || (CM_P11.cp == 5 && cm_czf(CM_P11.x5w) && cm_35p == 0))) ? 1 : 0;   /* PBLK_X5C: Centre previews of the x5 presets (cm_33f: 2K has its own Preview cm_2kp; CENTER_Z cm_czf: 3.5K + X0); CM_11 includes the 1x1 override (lvtest / player: no REC there) */
+    /* PBLK_X5C: Centre previews of the x5 presets (cm_33f: 2K has its own Preview cm_2kp; CENTER_Z cm_czf: 3.5K + X0); CM_11 includes the 1x1 override (lvtest
+     * / player: no REC there) */
+    crop_pblk_x5c = (CM_11 && ((CM_P11.cp == 3 && cm_33f(&CM_P11) && cm_fr == 4) || (CM_P11.cp == 5 && cm_czf(CM_P11.x5w) && cm_35p == 0))) ? 1 : 0;
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* bitdepth_cfg 0 14 bit, 1 8, 2 9, 3 10, 4 12 */
-        crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }   /* also the 3x3 override as config */
-    {   const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, zm = crop_zm && !pov;   /* override = Full, no magnifier */
+        /* also the 3x3 override as config */
+        crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }
+    /* override = Full, no magnifier */
+    {   const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, zm = crop_zm && !pov;
         crop_x5_w_req = (CM_11 && !zm) ? cm_x5set(&CM_P11, fr, p35, pov) : 0;   /* also the 1x1 override */
         crop_x5_rec_req = crop_x5_w_req ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* preview crop = recording */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: CENTER_Z readout variant (UHD / 4K / 3K tall) - also with HDMI (readout and REC unchanged) */
-    crop_c35t_req = (CM_11 && CM_P11.x5w == 1803 && CM_P11.h > C35_HCEN) ? 1 : 0;   /* 3.5K 2.20 (1600 lines) => readout 1803 in the whole 3.5K family; 2.39 / 2.35 (<= 1530) unchanged */
+    /* 3.5K 2.20 (1600 lines) => readout 1803 in the whole 3.5K family; 2.39 / 2.35 (<= 1530) unchanged */
+    crop_c35t_req = (CM_11 && CM_P11.x5w == 1803 && CM_P11.h > C35_HCEN) ? 1 : 0;
     /* K9 1649 on HDMI only with the HDMI zoom set; without it NO fallback to K5 (zoom OFF => K5 => Compression error -2/-3 =>
      * data corruption, measured) => the set is not allowed on HDMI => cm_x5_commit Centre (REC works, native x5 preview). */
     cm_x5_rej = (&lvfix_ext && lvfix_ext && crop_x5_w_req && !cm_x5h()) ? 1 : 0;   /* the set was REJECTED by the output (not the user's Centre choice) */
-    if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* external output without an HDMI x5 set (cm_x5h) => 1x1 preview Centre = native x5;
-                                                                             * the X5T1/a1/O4 sets are LCD only; mode, sensor readout and REC unchanged */
+    if (&lvfix_ext && lvfix_ext && !cm_x5h()) {
+        crop_x5_w_req = 0;
+        crop_x5_rec_req = 0;
+    } /* external output without an HDMI x5 set (cm_x5h) => 1x1 preview Centre = native x5;
+       * the X5T1/a1/O4 sets are LCD only; mode, sensor readout and REC unchanged */
     if (cm_cs_nat) { cm_nat(); return; }
     if (cm_play_ovr == 4) {   /* player of a 1x1 clip = its preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
     }
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* player of a 1x3 clip = 5.7K 2.46 (6804 0x0962011B, the only FIRE player mode);
                                                  * 3 = 1x3 16:9 (4.1K clip) => ratios 3 => lvfix LCD geometry (720x399) as in the LV preview */
-        crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : cm_rt13[cm_play_g13]; set_25fps = 0; bitdepth = bitdepth_cfg; return;   /* 1 | g => readout 2.39 / 2.35 (cm_geo = ratios = g) */
+        /* 1 | g => readout 2.39 / 2.35 (cm_geo = ratios = g) */
+        crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : cm_rt13[cm_play_g13]; set_25fps = 0; bitdepth = bitdepth_cfg; return;
     }
-    if (cm_play_ovr == 5) {   /* PS7: player session in another 3x3 HFR row (original 720p preset cp7; the same RS7 path as a menu choice; lvfix HP1 takes the set by crop_preset_index) */
+    /* PS7: player session in another 3x3 HFR row (original 720p preset cp7; the same RS7 path as a menu choice; lvfix HP1 takes the set by crop_preset_index)
+     */
+    if (cm_play_ovr == 5) {
         const cm_fr_t * r = &cm_frt[(unsigned)cm_play_h7 < (unsigned)CM_FR_N ? cm_play_h7 : CM_FR_H0 + 2];
         crop_preset_index = cm_fr_720(r) ? r->cp7 : 0; ratios = 0; set_25fps = 0; bitdepth = 0; return;
     }
@@ -4130,7 +4354,8 @@ static void cm_sync(void)
         return;
     }
     if (cm_mode == 2 || cm_play_ovr == 2) {                        /* 3x3 1080p 3:2 = crop_rec OFF (native 1080p) + mlv_lite 1920 x 3:2 */
-        crop_preset_index = CM_T2FR ? cm_3x3_t2idx() : cm_play_ovr ? 0 : cm_3x3_idx();   /* Frame rate 40 => 40p preset (native geometry); player / T2 always 24p; T2 Frame rate row (A_FR) = preset 14 with the row */
+        /* Frame rate 40 => 40p preset (native geometry); player / T2 always 24p; T2 Frame rate row (A_FR) = preset 14 with the row */
+        crop_preset_index = CM_T2FR ? cm_3x3_t2idx() : cm_play_ovr ? 0 : cm_3x3_idx();
         ratios            = 0;
         set_25fps         = 0;
         bitdepth          = 0;
@@ -4157,8 +4382,10 @@ static void cm_sync(void)
     }
 }
 static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }   /* fps by the crop_p25 code (MLV fps x1000) */
-#define cm_help(info) MENU_SET_HELP("%dx%d, %s, %s fps, desqueeze %dx%d, 14b ~%d MB/s", \
-    cm_13w(cm_ari()), cm_13h(cm_ari()), cm_arn[cm_ari()], p25_fpstxt(crop_p25_req), cm_13w(cm_ari()) * 3, cm_13h(cm_ari()), cm_13mbs(cm_ari()))   /* fps of the choice; recording of the choice; estimated data rate (CF 77-104 MB/s, measured) */
+#define cm_help(info)                                                                                                                                 \
+    MENU_SET_HELP("%dx%d, %s, %s fps, desqueeze %dx%d, 14b ~%d MB/s", cm_13w(cm_ari()), cm_13h(cm_ari()), cm_arn[cm_ari()], p25_fpstxt(crop_p25_req), \
+        cm_13w(cm_ari()) * 3, cm_13h(cm_ari()),                                                                                                       \
+        cm_13mbs(cm_ari())) /* fps of the choice; recording of the choice; estimated data rate (CF 77-104 MB/s, measured) */
 /* Help line for 1x1: summary of the chosen configuration - RECORDING aspect ratio (from the preset name; .as is the mlv_lite choice,
  * for 4K 2.71 "2.67:1" and 3K 1.60 "3:2" before the height crop) and the CHOSEN preview. */
 static const char * cm_pv11(void);
@@ -4167,7 +4394,8 @@ static const char * cm_ar11(void)   /* "4K 2.71" => "2.71" (no ":1") */
     const char * sp = CM_P11.name; while (*sp && *sp != ' ') sp++;
     return *sp ? sp + 1 : CM_P11.as;
 }
-#define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())   /* from the table; fps of the choice */
+/* from the table; fps of the choice */
+#define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())
 
 /* Crop mood line (Crop mood style): OFF / 1x1 / 1x3 / 3x3 - no own "HFR" mode; 45-59.94 fps
  * are 3x3 Resolution / Frame rate choices (1050p / 960p / 804p, 45 under 1080p 16:9). The stored crop.cm_mode keeps its values (0 OFF, 1 1x3,
@@ -4180,16 +4408,19 @@ static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? 3 : 0; }
  * 1920x1080, OFF always. Everything stays in the lists. A choice made in the ML menu or in the RATE quick menu that needs the other size
  * sets Canon Movie rec. size by itself: with SET, or when the menu closes (cm_cs_*, crop_canon_size). A size the user sets in the Canon menu later is
  * respected: the stored choice then runs native (cm_sync: cm_fps_off / cm_hfr_off / cm_fr_720) until it is confirmed again. */
-static int cm_ui_bad(void) { return cm_mode && (cm_hfrm() ? !(is_720p() && (video_mode_fps == 50 || video_mode_fps == 60)) : !is_1080p()); }   /* the stored choice does not fit the Canon movie mode */
+/* the stored choice does not fit the Canon movie mode */
+static int cm_ui_bad(void) { return cm_mode && (cm_hfrm() ? !(is_720p() && (video_mode_fps == 50 || video_mode_fps == 60)) : !is_1080p()); }
 static CONFIG_INT("crop.cm_cs_our", cm_cs_our, 0);   /* Canon size set last by a Crop mood choice: kind | cm_cs_vm() << 8, 0 = none */
 static CONFIG_INT("crop.cm_cs_org", cm_cs_org, 0);   /* the user's size before it, comes back with Crop mood OFF */
 static int cm_cs_vm(void) { return video_mode_resolution * 1000 + video_mode_fps; }
 static int cm_cs_need(void)   /* crop_canon_size() code the choice needs, -1 = it runs in the current Canon size */
 {
     if (!is_5D3 || !is_movie_mode() || cm_play_ovr) return -1;
-    if (!cm_mode) return cm_cs_org && (cm_cs_our >> 8) == cm_cs_vm() && (cm_cs_org >> 8) != cm_cs_vm() ? cm_cs_org & 0xFF : -1;   /* only if nobody changed the size since */
+    /* only if nobody changed the size since */
+    if (!cm_mode) return cm_cs_org && (cm_cs_our >> 8) == cm_cs_vm() && (cm_cs_org >> 8) != cm_cs_vm() ? cm_cs_org & 0xFF : -1;
     if (cm_hfrm()) return cm_fr_720(cm_fr_cfg()) ? -1 : 1;
-    return is_1080p() && (video_mode_fps == 24 || (cm_mode == 2 && !cm_fr_cfg()->a)) ? -1 : 0;   /* the 3x3 row without own timers runs at every Canon 1080p rate */
+    /* the 3x3 row without own timers runs at every Canon 1080p rate */
+    return is_1080p() && (video_mode_fps == 24 || (cm_mode == 2 && !cm_fr_cfg()->a)) ? -1 : 0;
 }
 static int cm_cs_req(void);   /* = cm_cs_need for a choice made or confirmed in the open menu (needs the stored keys, below) */
 static void cm_cs_hint(struct menu_entry * entry, struct menu_display_info * info)
@@ -4246,7 +4477,8 @@ int crop_mood_rec_res(int *w, int *h, int raw_ok)
     const int k = cm_ogc();
     if (k) { if (raw_ok) return 0; *w = cm_ogt[k].w; *h = cm_ogt[k].h; return 1; }
     if (!is_5D3 || cm_play_ovr) return 0;
-    if (cm_mode != 3) return (cm_mode == 1 || cm_mode == 2) && !cm_ui_bad() && cm_change_pending() && crop_mood_rec_dims(w, h);   /* not fitting the Canon mode = native => live */
+    /* not fitting the Canon mode = native => live */
+    if (cm_mode != 3) return (cm_mode == 1 || cm_mode == 2) && !cm_ui_bad() && cm_change_pending() && crop_mood_rec_dims(w, h);
     const int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     if (lv && lv_dispsize == 5 && active == CROP_PRESET_MENU && !cm_x5_pend()) return 0;   /* x5 with the chosen set / crop => live raw_info = recording */
     *w = CM_P11.w; *h = CM_P11.h;
@@ -4275,7 +4507,8 @@ const char * crop_mood_ar(int ai)
     static char a[8];
     char r[8];
     if (!is_5D3 || !cm_mode || cm_play_ovr || ai != cm_mlv_ai()) return 0;
-    if (cm_cs_req() < 0 && (cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()))) return 0;   /* native, unless the choice sets the Canon size itself */
+    /* native, unless the choice sets the Canon size itself */
+    if (cm_cs_req() < 0 && (cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()))) return 0;
     cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83" => "1.83", "5.7K 2.46" => "2.46" (no ":1") */
     return a[0] ? a : 0;
 }
@@ -4292,7 +4525,8 @@ static void cm_mlv_set(void)
     }
     if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2; 16:9 = 1920x1080 */
         cm_pick(cm_raw_res, 4, "1920");
-        if (cm_fr_cfg()->cp7) cm_pick(cm_raw_ar, 17, "1:2");   /* 3x3 HFR: 1:2 = max height = the full readout of the preset (as the original ML: 1080 / 1050 / 960 / 804) */
+        /* 3x3 HFR: 1:2 = max height = the full readout of the preset (as the original ML: 1080 / 1050 / 960 / 804) */
+        if (cm_fr_cfg()->cp7) cm_pick(cm_raw_ar, 17, "1:2");
         else if (cm_p33 == 1) cm_pick(cm_raw_ar, 10, "16:9"); else cm_pick(cm_raw_ar, 12, "3:2");
     }
     if (cm_mode == 3) {   /* 3.3K = full width (5796 => mlv_lite clamps to max 3264), aspect ratio from the preset */
@@ -4306,24 +4540,49 @@ static void cm_mlv_set(void)
  * player without 0x1000, crop_t2_restore from lvtest on abort). Player and menu unchanged (cm_play_cfg 0). RAM only (priv),
  * no extra LV restart - mlv_lite takes the resolution at the override LV restart / REC start. */
 static int cm_t2_res = -1, cm_t2_ar = -1;
-static int cm_t2s_on = 0;   /* lvtest set the Crop mood choices like the menu (crop_mood_t2set / t2opt) - return to Crop mood = TESTED mode, crop_t2_restore restores the user's choices */
+/* lvtest set the Crop mood choices like the menu (crop_mood_t2set / t2opt) - return to Crop mood = TESTED mode, crop_t2_restore restores the user's choices */
+static int cm_t2s_on = 0;
 static void cm_t2_mlv(int on)
 {
     if (!cm_raw_res || !cm_raw_ar || !IS_ML_PTR(cm_raw_res->priv) || !IS_ML_PTR(cm_raw_ar->priv)) return;
-    if (!on && cm_t2s_on) { cm_mlv_set(); return; }   /* the user's saved mlv_lite choices remain (crop_t2_restore restores them), recording = chosen test mode as in the menu */
+    /* the user's saved mlv_lite choices remain (crop_t2_restore restores them), recording = chosen test mode as in the menu */
+    if (!on && cm_t2s_on) { cm_mlv_set(); return; }
     if (!on) { if (cm_t2_res >= 0) { *(int*)cm_raw_res->priv = cm_t2_res; *(int*)cm_raw_ar->priv = cm_t2_ar; cm_t2_res = cm_t2_ar = -1; } return; }
     if (cm_t2_res < 0) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
     if (cm_play_ovr == 4) { cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs); cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as); }   /* CM_P11 = override (cm_p11e) */
-    else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); cm_pick(cm_raw_ar, 12, "3:2"); }
-    else if (cm_play_ovr == 1 && (cm_play_g13 == 1 || cm_play_g13 == 2)) { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, cm_play_g13 == 1 ? 5 : 6, cm_play_g13 == 1 ? "2.39:1" : "2.35:1"); }   /* = cm_mlv_set cm_ar 1 / 2 (T2 0x1000 only; the player never records) */
-    else { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, 10, "16:9"); }   /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
+    else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); cm_pick(cm_raw_ar, 12, "3:2");
+    } else if (cm_play_ovr == 1 && (cm_play_g13 == 1 || cm_play_g13 == 2)) {
+        cm_pick(cm_raw_res, 11, "5796");
+        cm_pick(cm_raw_ar, cm_play_g13 == 1 ? 5 : 6, cm_play_g13 == 1 ? "2.39:1" : "2.35:1");
+    } /* = cm_mlv_set cm_ar 1 / 2 (T2 0x1000 only; the player never records) */
+    else {
+        cm_pick(cm_raw_res, 11, "5796");
+        cm_pick(cm_raw_ar, 10, "16:9");
+    } /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
 }
 static int cm_t2_fr0 = -1;   /* the user's Preview (cm_fr) before the first lvtest A_PREV; restored by crop_t2_restore */
 static int cm_t2_35p0 = -1;   /* the user's Preview of the CENTER_Z family (cm_35p) before the first A_PREV 0x100/0x103 */
 static void cm_t2s_restore(void);   /* defined below, after cm_pset */
 static void cm_ui_vis(void);       /* Crop mood / Crop presets style (after cm_menu) */
-static void crop_t2_restore(void) { cm_play_fr = -1; cm_t2s_restore(); cm_t2_mlv(0); if (cm_t2_fr0 >= 0) { cm_fr = cm_t2_fr0; cm_t2_fr0 = -1; cm_sync(); } if (cm_t2_35p0 >= 0) { cm_35p = cm_t2_35p0; cm_t2_35p0 = -1; cm_sync(); } }   /* lvtest on test abort (weak); also the T2 row and Preview */
-static void crop_mood_t2fr(int id) { cm_play_fr = (id < 0 || (cm_fr_row(id) == 0 && id != 0) || cm_frt[cm_fr_row(id)].cp7) ? -1 : id; }   /* weak, lvtest A_FR: Frame rate row (23.976 / 25 / 39) for the next T2 3x3 override (unknown / 720p row => -1) */
+/* lvtest on test abort (weak); also the T2 row and Preview */
+static void crop_t2_restore(void)
+{
+    cm_play_fr = -1;
+    cm_t2s_restore();
+    cm_t2_mlv(0);
+    if (cm_t2_fr0 >= 0) {
+        cm_fr = cm_t2_fr0;
+        cm_t2_fr0 = -1;
+        cm_sync();
+    }
+    if (cm_t2_35p0 >= 0) {
+        cm_35p = cm_t2_35p0;
+        cm_t2_35p0 = -1;
+        cm_sync();
+    }
+}
+/* weak, lvtest A_FR: Frame rate row (23.976 / 25 / 39) for the next T2 3x3 override (unknown / 720p row => -1) */
+static void crop_mood_t2fr(int id) { cm_play_fr = (id < 0 || (cm_fr_row(id) == 0 && id != 0) || cm_frt[cm_fr_row(id)].cp7) ? -1 : id; }
 /* once after mlv_lite is loaded: find its entries in Movie (same list as Crop mood) */
 volatile uint32_t __attribute__((used)) crop_raw_late = 0;   /* RF1: polls that met the RAW video submenu before it was complete; read by lvtest */
 static void cm_raw_find(void)
@@ -4354,13 +4613,29 @@ static int cm_ui_res = 0, cm_ui_ar = 0, cm_nres = 1, cm_nar = 1;
 static char cm_rbuf[CM_RMAX][8], cm_abuf[4][8];
 static const char * cm_rch[CM_RMAX] = { "-" }, * cm_ach[4] = { "-" };
 static int cm_amap[4];
-static char cm_want[8] = "";   /* last chosen ratio (RAM) - passing through a resolution without it (2K: 16:9 / 3:2) does not lose it while scrolling resolutions */
+/* last chosen ratio (RAM) - passing through a resolution without it (2K: 16:9 / 3:2) does not lose it while scrolling resolutions */
+static char cm_want[8] = "";
 #define CM_33_N (2 + CM_FR_N - CM_FR_H0 - 1)   /* 3x3 rows: 1080p 3:2, 1080p 16:9, then the cm_frt rows after 45 (1050p / 960p / 804p) */
-static int cm_np0(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? CM_33_N : CM_P13_N; }   /* otherwise the presets of the mode table (without the virtual item) */
-static int cm_ogi(void) { return cm_mode == 3 ? 1 : cm_mode == 1 ? 2 : 0; }   /* open-gate choice of the mode after the end of the table (index cm_np0()); 0 = the mode has none (OFF, 3x3) */
-static const char * cm_pn(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].name; return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? (i > 1 ? cm_frt[CM_FR_H0 - 1 + i].hn : i ? "1080p 16:9" : "1080p 3:2") : cm_p13[i].name; }   /* OFF = 1x3 list */
+/* otherwise the presets of the mode table (without the virtual item) */
+static int cm_np0(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? CM_33_N : CM_P13_N; }
+/* open-gate choice of the mode after the end of the table (index cm_np0()); 0 = the mode has none (OFF, 3x3) */
+static int cm_ogi(void) { return cm_mode == 3 ? 1 : cm_mode == 1 ? 2 : 0; }
+/* OFF = 1x3 list */
+static const char *cm_pn(int i)
+{
+    if (i >= cm_np0()) return cm_ogt[cm_ogi()].name;
+    return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? (i > 1 ? cm_frt[CM_FR_H0 - 1 + i].hn : i ? "1080p 16:9" : "1080p 3:2") : cm_p13[i].name;
+}
 static int cm_np(void) { return cm_np0() + (cm_ogi() ? 1 : 0); }   /* + 5.8K (1x1) / 5.7K 1.53 (1x3) */
-static int cm_pcur(void) { if (cm_ogc()) return cm_np0(); const int fr = cm_fr_row(cm_hfr); int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? (fr > CM_FR_H0 ? fr - CM_FR_H0 + 1 : cm_33w169()) : cm_p13_idx(); return i < 0 ? 0 : i; }
+static int cm_pcur(void)
+{
+    if (cm_ogc()) return cm_np0();
+    const int fr = cm_fr_row(cm_hfr);
+    int i = cm_mode == 3   ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0)
+            : cm_mode == 2 ? (fr > CM_FR_H0 ? fr - CM_FR_H0 + 1 : cm_33w169())
+                           : cm_p13_idx();
+    return i < 0 ? 0 : i;
+}
 static void cm_split(const char * n, char * r, char * a)   /* "2.8K 2.39" => "2.8K" + "2.39" (8 B buffers) */
 {
     int k = 0, j = 0;
@@ -4376,7 +4651,8 @@ static struct menu_entry * cm_ent(const char * name)   /* by name (names in Crop
     for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++) if (!strcmp(cm_menu[0].children[i].name, name)) return &cm_menu[0].children[i];
     return 0;
 }
-static int cm_pw(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].sw; return cm_mode == 3 ? cm_p11t[i].w : cm_mode == 2 ? 1920 : cm_13w(cm_p13[i].ar) * 3; }   /* recording width of the preset (1x3 after desqueeze) */
+/* recording width of the preset (1x3 after desqueeze) */
+static int cm_pw(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].sw; return cm_mode == 3 ? cm_p11t[i].w : cm_mode == 2 ? 1920 : cm_13w(cm_p13[i].ar) * 3; }
 static void cm_lists(void)   /* Resolution / Aspect ratio lists for the current mode and preset (+ max items for the pick box) */
 {
     char r[8], a[8], rc[8], ac[8];
@@ -4388,7 +4664,13 @@ static void cm_lists(void)   /* Resolution / Aspect ratio lists for the current 
         cm_split(cm_pn(i), r, a);
         int k = 0; while (k < cm_nres && strcmp(cm_rbuf[k], r)) k++;
         if (k == cm_nres && cm_nres < CM_RMAX) { strcpy(cm_rbuf[k], r); rw[k] = cm_pw(i); cm_nres++; }
-        if (!strcmp(r, rc) && cm_nar < 4) { strcpy(cm_abuf[cm_nar], a); cm_ach[cm_nar] = cm_abuf[cm_nar]; cm_amap[cm_nar] = i; if (i == cur) cm_ui_ar = cm_nar; cm_nar++; }
+        if (!strcmp(r, rc) && cm_nar < 4) {
+            strcpy(cm_abuf[cm_nar], a);
+            cm_ach[cm_nar] = cm_abuf[cm_nar];
+            cm_amap[cm_nar] = i;
+            if (i == cur) cm_ui_ar = cm_nar;
+            cm_nar++;
+        }
     }
     for (int k = 1; k < cm_nres; k++)   /* resolutions always from the largest (width); the preset table (= stored indexes) unchanged */
         for (int m = k; m > 0 && rw[m] > rw[m - 1]; m--) {
@@ -4418,7 +4700,8 @@ static int cm_prv_none(void)   /* Preview has nothing to choose: OFF, 3x3, 5.7K 
     return cm_mode != 3 || !(cm_33f(&CM_P11) || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641);
 }
 /* Crop mood menu texts for 5.8K / 5.7K 1.53 (shared main line, Resolution, Aspect ratio) */
-static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || cm_og_ext_ok()); }   /* 5.8K and 5.7K 1.53 preview from RAM (LCD; HDMI 1080 with HDOG) */
+/* 5.8K and 5.7K 1.53 preview from RAM (LCD; HDMI 1080 with HDOG) */
+static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || cm_og_ext_ok()); }
 /* 1x3 Preview "Full" = preview from RAM (lvfix og2 mode 3: the RAW frame captured to RAM and developed whole, one frame later) instead of
  * "Full LL" = the live develop (lvfix FIRE: lower latency, ~97 % of the frame height in 2.46). Full is the default; where it cannot run,
  * Full LL runs and the Preview item says why. The choice is applied by an LV restart (cm_change_pending: cm_ram13() != crop_ram13_lv). */
@@ -4443,8 +4726,10 @@ static int cm_ram13_why(void)   /* 0 = Full from RAM can run (all aspect ratios)
 static int cm_ram13_cfg(void) { return cm_mode == 1 && !cm_ogc() && !cm_prv13 && !cm_ram13_why(); }   /* by the user's choices (without the player override) */
 static int cm_ram13(void) { return cm_ram13_cfg() && !cm_play_ovr; }
 int crop_mood_ram13(void) { return cm_ram13(); }   /* export (lvplay weak): the selected 1x3 preview is Full from RAM (the target of the next LV restart) */
-volatile int crop_reinit_now = 0;   /* 1 = the te2 wait right before the LV re-init of a mode change (lvfix keeps the LCD crop of 1x3 Full from RAM until now) */
-volatile int crop_ram13_lv = 0;   /* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
+/* 1 = the te2 wait right before the LV re-init of a mode change (lvfix keeps the LCD crop of 1x3 Full from RAM until now) */
+volatile int crop_reinit_now = 0;
+/* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
+volatile int crop_ram13_lv = 0;
 volatile uint32_t crop_ram13_sw[2] = { 0 };   /* switches applied at an LV restart: [0] to Full from RAM, [1] to Full LL (lvtest) */
 static int cm_ncrop_kind(void)   /* as lvfix c169_kind: 7 = 3x3 16:9, 1..6 = ratio of the applied 1x3 Full from RAM (LCD crop of the recording), 0 = none */
 {
@@ -4465,8 +4750,11 @@ static const char * cm_prv13ch[2] = { "Full", "Full LL" };
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
     const int k = cm_ogc(), f = cm_og_fps1k(k);
-    if (k == 2) MENU_SET_HELP("%dx%d, 1.53:1, %d.%03d fps, 5760x3760 desqueezed, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);
-    else MENU_SET_HELP("%dx%d, 3:2, %d.%03d fps, full sensor 1:1, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);
+    if (k == 2)
+        MENU_SET_HELP(
+            "%dx%d, 1.53:1, %d.%03d fps, 5760x3760 desqueezed, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);
+    else
+        MENU_SET_HELP("%dx%d, 3:2, %d.%03d fps, full sensor 1:1, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);
 }
 static void cm_og_main(struct menu_entry * entry, struct menu_display_info * info)
 {
@@ -4474,24 +4762,34 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s %s", cm_ogt[k].name, k == 1 ? "1x1" : "1x3");
     MENU_SET_ENABLED(1);
     cm_og_help(entry, info);
-    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, cm_og_ram() ? "RAM preview, also in REC. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");
+    if (!cm_fps_off())
+        MENU_SET_WARNING(
+            MENU_WARN_ADVICE, cm_og_ram() ? "RAM preview, also in REC. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);
     cm_sync();
-    if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }
+    if (!cm_mode) {
+        MENU_SET_VALUE("OFF");
+        MENU_SET_ENABLED(0);
+        MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video.");
+        return;
+    }
     cm_cs_hint(entry, info);
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");
-    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview.");   /* also the X0 sets (X0 rows in x5h_tab) */
-    else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, REC OK. Full preview on the camera LCD.");
+    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h())
+        MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview."); /* also the X0 sets (X0 rows in x5h_tab) */
+    else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext)
+        MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, REC OK. Full preview on the camera LCD.");
     if (cm_ogc()) { cm_og_main(entry, info); return; }
     /* submenu only for the mode (like EOSM); visibility of Preset = cm_ui_vis */
     if (cm_mode == 3) {
         MENU_SET_VALUE("%s 1x1", CM_P11.name);
         MENU_SET_ENABLED(1);
         cm_help11(info);
-        if (crop_x5_w_req) { MENU_SET_WARNING(MENU_WARN_ADVICE, "1x1: preview loads 1-3 s after LiveView start. REC needs a CF card."); }   /* by the effective set (3.5K Centre = centre) */
+        /* by the effective set (3.5K Centre = centre) */
+        if (crop_x5_w_req) { MENU_SET_WARNING(MENU_WARN_ADVICE, "1x1: preview loads 1-3 s after LiveView start. REC needs a CF card."); }
         else { MENU_SET_WARNING(MENU_WARN_ADVICE, "Live view shows the centre of the frame 1:1. REC needs a CF card."); }
         return;
     }
@@ -4500,7 +4798,8 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();
         if (r->cp7 && !CM_T2FR) {   /* 45-59.94: original 720p preset, recording = full readout */
-            MENU_SET_VALUE("%dp %s 3x3", r->h, cm_hfr_ar(r));   /* like the other modes ("5.7K 2.46 1x3"): size ratio binning, fps in Q; Canon 720p is only the mode (help) */
+            /* like the other modes ("5.7K 2.46 1x3"): size ratio binning, fps in Q; Canon 720p is only the mode (help) */
+            MENU_SET_VALUE("%dp %s 3x3", r->h, cm_hfr_ar(r));
             MENU_SET_HELP("1920x%d (%s), %d.%03d fps, full sensor readout.", r->h, cm_hfr_ar(r), r->fps1k / 1000, r->fps1k % 1000);
             return;
         }
@@ -4514,20 +4813,30 @@ static MENU_UPDATE_FUNC(cm_main_update)
         return;
     }
     int pi = cm_p13_idx();
-    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].name); else MENU_SET_VALUE("%s %s 1x3", cm_p13[0].res, cm_arn[cm_ari()]);   /* + ratio ("5.7K 2.46 1x3", like 1x1 / 5.7K 1.53) */
+    /* + ratio ("5.7K 2.46 1x3", like 1x1 / 5.7K 1.53) */
+    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].name); else MENU_SET_VALUE("%s %s 1x3", cm_p13[0].res, cm_arn[cm_ari()]);
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* zoom x1 / 1080p warnings like Presets */
 }
 static void cm_pset(int i)   /* preset i of the mode => stored keys + crop_rec/mlv_lite (like the former Preset) */
 {
-    if (cm_ogi() && i >= cm_np0()) { cm_og |= cm_ogi(); cm_sync(); cm_mlv_set(); return; }   /* 5.8K / 5.7K 1.53 (the stored preset of the mode stays for the return) */
+    /* 5.8K / 5.7K 1.53 (the stored preset of the mode stays for the return) */
+    if (cm_ogi() && i >= cm_np0()) { cm_og |= cm_ogi(); cm_sync(); cm_mlv_set(); return; }
     if (cm_ogi()) cm_og &= ~cm_ogi();   /* table preset => the open-gate choice of this mode is cleared */
     if (cm_mode == 3) cm_p11 = i;
-    else if (cm_mode == 1) { cm_preset = i; cm_ar = cm_p13[i].ar; }
-    else if (cm_mode == 2 && i > 1) { if (!cm_fr_hfr(cm_hfr)) cm_hfr_x = cm_hfr; cm_hfr = cm_frt[CM_FR_H0 - 1 + i].id; }   /* 1050p / 960p / 804p = its frame rate row; the 1080p rate is kept in cm_hfr_x */
-    else if (cm_mode == 2) { const int fr = cm_fr_row(cm_hfr); if (fr > CM_FR_H0 || (fr == CM_FR_H0 && !i)) cm_33fam(0); cm_p33 = (i == 1); }   /* back to 1080p (45 only with 16:9): the last 23.976 / 25 / 39 */
-    else return;   /* OFF: nothing */
+    else if (cm_mode == 1) { cm_preset = i; cm_ar = cm_p13[i].ar;
+    } else if (cm_mode == 2 && i > 1) {
+        if (!cm_fr_hfr(cm_hfr)) cm_hfr_x = cm_hfr;
+        cm_hfr = cm_frt[CM_FR_H0 - 1 + i].id;
+    } /* 1050p / 960p / 804p = its frame rate row; the 1080p rate is kept in cm_hfr_x */
+    else if (cm_mode == 2) {
+        const int fr = cm_fr_row(cm_hfr);
+        if (fr > CM_FR_H0 || (fr == CM_FR_H0 && !i)) cm_33fam(0);
+        cm_p33 = (i == 1);
+    } /* back to 1080p (45 only with 16:9): the last 23.976 / 25 / 39 */
+    else
+        return; /* OFF: nothing */
     cm_sync();
     cm_mlv_set();
 }
@@ -4569,8 +4878,14 @@ static int cm_help_mode(struct menu_entry * entry, struct menu_display_info * in
 {
     if (cm_ogc()) { cm_og_help(entry, info); return 1; }
     if (cm_mode == 3) { cm_help11(info); return 1; }
-    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); return 1; }   /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return 1; }
+    /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
+    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); return 1; }
+    if (cm_mode == 2) {
+        const cm_fr_t *r = cm_fr_req();
+        if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl);
+        else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar());
+        return 1;
+    }
     return 0;
 }
 static MENU_UPDATE_FUNC(cm_resl_update)
@@ -4593,7 +4908,8 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
-static MENU_SELECT_FUNC(cm_fr_select)   /* Preview (Full / Centre, 2K Full / 1:1); a set change => LV restart after the menu closes (crop_x5_w != crop_x5_w_req, like a preset) */
+/* Preview (Full / Centre, 2K Full / 1:1); a set change => LV restart after the menu closes (crop_x5_w != crop_x5_w_req, like a preset) */
+static MENU_SELECT_FUNC(cm_fr_select)
 {
     (void)priv; (void)delta;
     cm_norm();
@@ -4620,7 +4936,9 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 0; entry->choices = 0;
         MENU_SET_ENABLED(0);
         MENU_SET_VALUE("%s", !cm_mode ? "-" : "Full");   /* value = preview quality; 45-59.94: the help says top ~80-89 % of the frame */
-        MENU_SET_HELP("%s", !cm_mode ? "Crop mood is OFF." : cm_hfrm() ? "Top ~80-89 % of the frame shown, REC full height." : "Whole frame, nothing to choose.");
+        MENU_SET_HELP("%s", !cm_mode    ? "Crop mood is OFF."
+                            : cm_hfrm() ? "Top ~80-89 % of the frame shown, REC full height."
+                                        : "Whole frame, nothing to choose.");
         return;
     }
     if (cm_mode == 1 && !cm_ogc()) {   /* 1x3 - Full (from RAM) / Full LL (list via cm_pick2) */
@@ -4633,7 +4951,9 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         const int h = cm_13h(cm_ari()), pm = h > 0 ? (2266 * 1000 + h / 2) / h : 1000;   /* permille of the recorded height */
         if (!cm_ui_prv) MENU_SET_HELP("Full: whole frame from RAM (one frame later), also while recording.");
         else if (pm >= 995 || cm_ari() == 6) MENU_SET_HELP("Full LL: live preview, lowest latency, whole frame.");
-        else MENU_SET_HELP("Full LL: live preview, lowest latency, ~%d.%d%s", pm / 10, pm % 10, " % of the frame height.");   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
+        else
+            MENU_SET_HELP("Full LL: live preview, lowest latency, ~%d.%d%s", pm / 10, pm % 10,
+                " % of the frame height."); /* 3 conversions = 3 arguments; no %% (ML snprintf) */
         const int why = cm_ui_prv ? 0 : cm_ram13_why();
         if (why) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", why == 1 ? "HDMI: Full LL runs (Full from RAM is LCD only)."
                                                           : why == 2 ? "Needs RAW video ON. Full LL runs."
@@ -4646,9 +4966,13 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_ENABLED(1);
-        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* no "TEST" in UI texts */
-        if (&lvfix_ext && lvfix_ext && !cm_og_ext_ok()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");   /* HDOG: with the lever the RAM preview runs on HDMI too */
-        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording (7.4 fps: Centre only).");   /* lvfix og2_rec_prep: Full RD does not fit the 7.4 fps REC deadline => Centre during REC */
+        /* no "TEST" in UI texts */
+        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");
+        /* HDOG: with the lever the RAM preview runs on HDMI too */
+        if (&lvfix_ext && lvfix_ext && !cm_og_ext_ok()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");
+        else
+            MENU_SET_WARNING(MENU_WARN_ADVICE,
+                "Also while recording (7.4 fps: Centre only)."); /* lvfix og2_rec_prep: Full RD does not fit the 7.4 fps REC deadline => Centre during REC */
         return;
     }
     if (cm_mode == 3 && CM_P11.x5w == 1641) {   /* 2K - 2 choices (list via cm_pick2) */
@@ -4656,16 +4980,25 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_VALUE("%s", cm_2kch[cm_2kp ? 1 : 0]);
         MENU_SET_ENABLED(1);
         if (!cm_2kp && !cm_2k_k5()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: always the 1:1 preview.");
-        MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper) - preview stays on while recording." : "Full: whole frame, every 5th row - preview stays on while recording.");
+        MENU_SET_HELP("%s", cm_2kp ? "1:1: full frame, every row (sharper) - preview stays on while recording."
+                                   : "Full: whole frame, every 5th row - preview stays on while recording.");
         return;
     }
     cm_ui_prv = cm_czf(CM_P11.x5w) ? cm_35p == 0 : cm_fr == 4;   /* Full / Centre (2 choices, list via cm_pick2) */
     entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
     MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
     MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording." : "Full: whole frame - preview stays on while recording.");
-    if (cm_mode == 3 && !cm_ui_prv && cm_fs_preset() && !cm_fs_sharp(3)) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full with fewer rows (softer).");   /* K9 fallback (cm_fs_sharp) */
+    /* K9 fallback (cm_fs_sharp) */
+    if (cm_mode == 3 && !cm_ui_prv && cm_fs_preset() && !cm_fs_sharp(3)) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full with fewer rows (softer).");
     if (cm_mode != 3) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1."); return; }
-    if (!CM_P11.x5w) { MENU_SET_VALUE("Centre"); MENU_SET_HELP("Centre: centre 1:1 (focus check)."); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only."); return; }   /* 4K / UHD / 3K 1.60 (x5w 0, X0) */
+    /* 4K / UHD / 3K 1.60 (x5w 0, X0) */
+    if (!CM_P11.x5w) {
+        MENU_SET_VALUE("Centre");
+        MENU_SET_HELP("Centre: centre 1:1 (focus check).");
+        MENU_SET_ENABLED(0);
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only.");
+        return;
+    }
     MENU_SET_ENABLED(1);
     if (cm_x5_rej) {   /* the output rejected the set (HDMI without a verified HDMI x5 set) => the monitor preview really is Centre (cm_x5_commit);
                         * the user's choice still applies on the LCD; showing Centre avoids a misleading value */
@@ -4691,7 +5024,8 @@ static void p25_update(struct menu_entry * entry, struct menu_display_info * inf
     if (!cm_25p_ok(cm_mode)) {
         entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;
         MENU_SET_VALUE("23.976");   /* no "tested" label (test state belongs in notes, not in the UI) */
-        MENU_SET_HELP("23.976 fps.");   /* v1.0: 1x1 25p hidden (P25_11_ON 0); with P25_11_ON 1 only 2.39 / 2.35, 2.5K, 2K (16:9 and 3.5K need the full 23.976 frame time) */
+        /* v1.0: 1x1 25p hidden (P25_11_ON 0); with P25_11_ON 1 only 2.39 / 2.35, 2.5K, 2K (16:9 and 3.5K need the full 23.976 frame time) */
+        MENU_SET_HELP("23.976 fps.");
         return;
     }
     cm_ui_25 = cm_25p ? 1 : 0;
@@ -4718,9 +5052,11 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     entry->max = CM_OGF_N - 1; entry->choices = cm_ogfch; cm_pick2(entry, info, &cm_ui_ogf);
     MENU_SET_VALUE("%s", cm_ogfch[fi]);
     MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-    MENU_SET_HELP("%s", fi == 0 ? "7.4 fps: 14-bit ~155 MB/s > card write (~145): REC may stop."   /* measured at 7.4 fps 14 bit: frame ~21.5 MB, CF+SD wrote ~146 MB/s */
-                      : fi == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
-                                       : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* 7.4 / 6 / 5 fps verified on the camera: Full + Centre, REC 8-14 bit, playback (T2 All) */
+    /* measured at 7.4 fps 14 bit: frame ~21.5 MB, CF+SD wrote ~146 MB/s */
+    MENU_SET_HELP("%s", fi == 0   ? "7.4 fps: 14-bit ~155 MB/s > card write (~145): REC may stop."
+                        : fi == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
+                                  : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips."); /* 7.4 / 6 / 5 fps verified on the camera: Full + Centre,
+                                                                                                       REC 8-14 bit, playback (T2 All) */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
 {
@@ -4773,7 +5109,8 @@ static MENU_UPDATE_FUNC(cm_fps_update)
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static int cm_ui_bits = 0;
-void crop_mood_bitset(int cfg) { if ((unsigned)cfg < 5u) { bitdepth_cfg = cfg; cm_sync(); } }   /* lvtest Preview sweep - reference 14-bit clip between variants (like the Bit depth menu, applies from the next REC) */
+/* lvtest Preview sweep - reference 14-bit clip between variants (like the Bit depth menu, applies from the next REC) */
+void crop_mood_bitset(int cfg) { if ((unsigned)cfg < 5u) { bitdepth_cfg = cfg; cm_sync(); } }
 int crop_mood_bitget(void) { return bitdepth_cfg; }
 /* lvtest sets the Crop mood choices EXACTLY like the menu - mode (cm_mode as in cm_mode_select) + an item of the mode table or
  * 5.8K / 5.7K 1.53 (cm_pset = Resolution selection), Frame rate 3x3 / 5.8K, Preview 5.8K, 2K Full / 1:1 - and applies them by
@@ -4786,10 +5123,19 @@ static void cm_t2s_save(void)
 {
     if (cm_t2s_u.on) return;
     cm_t2s_u.mode = cm_mode; cm_t2s_u.preset = cm_preset; cm_t2s_u.ar = cm_ar; cm_t2s_u.p11 = cm_p11; cm_t2s_u.p33 = cm_p33; cm_t2s_u.og = cm_og;
-    cm_t2s_u.hfr = cm_hfr; cm_t2s_u.hfrx = cm_hfr_x; cm_t2s_u.ogfps = cm_ogfps; cm_t2s_u.ogp = cm_ogp; cm_t2s_u.kp2 = cm_2kp; cm_t2s_u.prv13 = cm_prv13; cm_t2s_u.on = 1;
+    cm_t2s_u.hfr = cm_hfr;
+    cm_t2s_u.hfrx = cm_hfr_x;
+    cm_t2s_u.ogfps = cm_ogfps;
+    cm_t2s_u.ogp = cm_ogp;
+    cm_t2s_u.kp2 = cm_2kp;
+    cm_t2s_u.prv13 = cm_prv13;
+    cm_t2s_u.on = 1;
     cm_t2s_u.ui = cm_ui; cm_ui = 0; cm_ui_vis();   /* tests run in the Crop mood style (Crop presets: lvtest t2style) */
     for (int c = 1; c < CM_CAT_N; c++) { cm_t2s_u.lp[c] = *cm_lpv[c]; *cm_lpv[c] = 0; }   /* no remembered presets (first of each category) */
-    if (cm_t2_res < 0 && cm_raw_res && cm_raw_ar && IS_ML_PTR(cm_raw_res->priv) && IS_ML_PTR(cm_raw_ar->priv)) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
+    if (cm_t2_res < 0 && cm_raw_res && cm_raw_ar && IS_ML_PTR(cm_raw_res->priv) && IS_ML_PTR(cm_raw_ar->priv)) {
+        cm_t2_res = *(int *)cm_raw_res->priv;
+        cm_t2_ar = *(int *)cm_raw_ar->priv;
+    }
     cm_t2s_on = 1;
 }
 static void cm_t2s_restore(void)
@@ -4809,11 +5155,20 @@ static void cm_t2s_restore(void)
 static int crop_mood_t2set(int mode, int pi)
 {
     if (mode < 0) { cm_t2s_restore(); return 0; }
-    if (mode > 4 || RECORDING) return -1;   /* the T2 override (cm_play_ovr) may be running - it ends only with the return to Crop mood (crop_mood_play(0)), which applies the choices */
+    /* the T2 override (cm_play_ovr) may be running - it ends only with the return to Crop mood (crop_mood_play(0)), which applies the choices */
+    if (mode > 4 || RECORDING) return -1;
     cm_t2s_save();
     cm_mode = mode == 4 ? 2 : mode; if (cm_mode == 2) cm_33fam(mode == 4); cm_sync(); cm_mlv_set();   /* like cm_mode_select; 4 = 3x3 with a 45-59.94 row */
     if (!mode) return 0;
-    if (mode == 4) { if ((unsigned)pi >= (unsigned)(CM_FR_N - CM_FR_H0)) return -1; cm_hfr = cm_frt[CM_FR_H0 + pi].id; if (!pi) cm_p33 = 1; cm_sync(); cm_mlv_set(); return 0; }   /* = Resolution 1080p 16:9 Frame rate 45 / 1050p / 960p / 804p */
+    /* = Resolution 1080p 16:9 Frame rate 45 / 1050p / 960p / 804p */
+    if (mode == 4) {
+        if ((unsigned)pi >= (unsigned)(CM_FR_N - CM_FR_H0)) return -1;
+        cm_hfr = cm_frt[CM_FR_H0 + pi].id;
+        if (!pi) cm_p33 = 1;
+        cm_sync();
+        cm_mlv_set();
+        return 0;
+    }
     if (pi < 0 || pi > cm_np0() || (pi == cm_np0() && !cm_ogi()) || (mode == 2 && pi > 1)) return -1;   /* 3x3: 0 = 3:2, 1 = 16:9 */
     cm_pset(pi);   /* like a Resolution selection in the menu (open-gate bit / table + cm_sync + cm_mlv_set) */
     return 0;
@@ -4845,10 +5200,18 @@ static void cm_sel_dims(int *w, int *h)   /* recording size of the stored choice
 static int crop_mood_rec_dims(int *w, int *h)
 {
     int rw = 0, rh = 0;
-    if (cm_play_ovr == 4) { rw = CM_P11.w; rh = CM_P11.h; }
-    else if (cm_play_ovr == 1 || cm_play_ovr == 3) { const int a = cm_play_ovr == 3 ? 3 : cm_play_g13; rw = cm_57w[a]; rh = cm_57h[a]; }   /* + 2.39 / 2.35 */   /* cm_t2_mlv: 5796 + 16:9 => 2.46 / 16:9 full height */
-    else if (cm_play_ovr == 2) { rw = 1920; rh = 1280; }   /* cm_t2_mlv: 3:2 (T2 rows 23.976 / 25 / 39 = h 1280) */
-    else if (cm_play_ovr) rw = 0;
+    if (cm_play_ovr == 4) { rw = CM_P11.w; rh = CM_P11.h;
+    } else if (cm_play_ovr == 1 || cm_play_ovr == 3) {
+        const int a = cm_play_ovr == 3 ? 3 : cm_play_g13;
+        rw = cm_57w[a];
+        rh = cm_57h[a];
+    } /* + 2.39 / 2.35 */ /* cm_t2_mlv: 5796 + 16:9 => 2.46 / 16:9 full height */
+    else if (cm_play_ovr == 2) {
+        rw = 1920;
+        rh = 1280;
+    } /* cm_t2_mlv: 3:2 (T2 rows 23.976 / 25 / 39 = h 1280) */
+    else if (cm_play_ovr)
+        rw = 0;
     else if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) rw = 0;   /* Canon fps != 23.976 => native (cm_sync) */
     else if (cm_mode == 2 && cm_fr_cfg()->cp7 && !cm_fr_720(cm_fr_cfg())) rw = 0;   /* 3x3 HFR (45-59.94) only with Canon 720p (otherwise native) */
     else if (cm_mode) cm_sel_dims(&rw, &rh);
@@ -4857,7 +5220,8 @@ static int crop_mood_rec_dims(int *w, int *h)
     if (h) *h = rh;
     return 1;
 }
-static int crop_mood_pending(void) { return cm_change_pending(); }   /* lvtest ST_MODE: the chosen mode is not applied yet (running LV differs from the choices) */
+/* lvtest ST_MODE: the chosen mode is not applied yet (running LV differs from the choices) */
+static int crop_mood_pending(void) { return cm_change_pending(); }
 /* Seamless ML menu close (lvfix MC1): closing the menu now re-inits LV - a choice still waiting or applied in the open menu (cm_lv_apply
  * restarts LV behind the blanked display) or 1x3 (zoom bounce after the menu, crop_rec_needs_lv_refresh) => lvfix blacks the screen
  * BEFORE the menu closes; otherwise the image showed for 40-380 ms between the menu and the black of the re-init. */
@@ -4872,9 +5236,11 @@ static int pblk8_path(void)
 }
 static int cm_nb13(void) { return cm_mode == 1 && crop_ram13_lv && hdmi_code < 5; }
 int crop_menu_close_relv(void);   /* (after lv_dirty) */
-static void crop_mood_prevset(int fr)   /* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Centre (cm_fr 3 / 4); the set applies from the next LV restart (cm_x5_pend) */
+/* weak, lvtest A_PREV: Preview 3.3K/3K/2.8K/2.5K like the menu Full / Centre (cm_fr 3 / 4); the set applies from the next LV restart (cm_x5_pend) */
+static void crop_mood_prevset(int fr)
 {
-    if (fr == 0x100 || fr == 0x103) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }   /* Preview CENTER_Z (3.5K / UHD / 4K / 3K 1.60) Centre / Full like the menu (cm_35p) */
+    /* Preview CENTER_Z (3.5K / UHD / 4K / 3K 1.60) Centre / Full like the menu (cm_35p) */
+    if (fr == 0x100 || fr == 0x103) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }
     if (fr != 3 && fr != 4) return;
     if (cm_t2_fr0 < 0) cm_t2_fr0 = cm_fr;
     cm_fr = fr; cm_sync();
@@ -4935,7 +5301,14 @@ static MENU_UPDATE_FUNC(cm_diso_update)   /* one item for dual ISO + line fix */
     static const char * dh[3] = { "Dual ISO off (Expo > Dual ISO). Dual ISO = alternate ISO every 2 rows, more DR in post.",
                                   "Clean preview: one ISO in LiveView, dual ISO only while recording. Line fix on.",
                                   "Always dual: dual ISO also in LiveView (striped preview). Line fix on." };
-    if (!cm_diso_mod()) { MENU_SET_VALUE("OFF"); MENU_SET_RINFO("no module"); MENU_SET_ENABLED(0); entry->max = 0; MENU_SET_HELP("dual_iso.mo is not loaded."); return; }
+    if (!cm_diso_mod()) {
+        MENU_SET_VALUE("OFF");
+        MENU_SET_RINFO("no module");
+        MENU_SET_ENABLED(0);
+        entry->max = 0;
+        MENU_SET_HELP("dual_iso.mo is not loaded.");
+        return;
+    }
     entry->max = 2;
     cm_ui_diso = cm_diso_cur();
     MENU_SET_HELP("%s", dh[cm_ui_diso]);
@@ -4954,7 +5327,8 @@ static MENU_UPDATE_FUNC(cm_rec_update)   /* exact recording size + MP (shown ins
         else MENU_SET_HELP("Recorded RAW size (full sensor 1:1).");
         return;
     }
-    {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_13w(cm_ar), h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? cm_33h() : cm_13h(cm_ar);   /* height from cm_frt */
+    /* height from cm_frt */
+    {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_13w(cm_ar), h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? cm_33h() : cm_13h(cm_ar);
         const int mp10 = (w * h + 50000) / 100000;
         MENU_SET_RINFO("%d.%d MP", mp10 / 10, mp10 % 10); }
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); MENU_SET_VALUE("1920x%d", cm_33h());
@@ -4971,13 +5345,16 @@ static MENU_UPDATE_FUNC(cm_rec_update)   /* exact recording size + MP (shown ins
     MENU_SET_VALUE("%dx%d", cm_13w(r), cm_13h(r));   /* recording by Frame rate */
     int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
     MENU_SET_HELP("Recorded RAW size; 1x3 desqueeze to %dx%d.", cm_13w(r) * 3, cm_13h(r));
-    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("RAW size (desqueeze %dx%d). Sensor area now: %dx%d.", cm_13w(r) * 3, cm_13h(r), w, h);
+    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000)
+        MENU_SET_HELP("RAW size (desqueeze %dx%d). Sensor area now: %dx%d.", cm_13w(r) * 3, cm_13h(r), w, h);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* old menu: while Crop mood runs, only inform (the value is saved but not applied) */
 static MENU_UPDATE_FUNC(cm_crop_update)   /* recording crop relative to full frame - width on the sensor / 5760 px (36 mm) */
 {
-    const int sw = cm_ogc() ? cm_ogt[cm_ogc()].sw : (cm_mode == 3) ? CM_P11.w : (cm_mode == 2) ? 1920 * 3 : cm_13w(cm_ar) * 3;   /* recording width of the preset */   /* 1x1 3264 px 1:1; 3x3 and 1x3 = recording width x 3 */
+    /* recording width of the preset */
+    /* 1x1 3264 px 1:1; 3x3 and 1x3 = recording width x 3 */
+    const int sw = cm_ogc() ? cm_ogt[cm_ogc()].sw : (cm_mode == 3) ? CM_P11.w : (cm_mode == 2) ? 1920 * 3 : cm_13w(cm_ar) * 3;
     const int x100 = 576000 / sw, mm10 = 360 * sw / 5760;
     MENU_SET_VALUE("%d.%02dx", x100 / 100, x100 % 100);
     MENU_SET_HELP("Crop: %d of 5760 px sensor width = %d.%d mm of 36 mm full frame.", sw, mm10 / 10, mm10 % 10);
@@ -5013,7 +5390,11 @@ static MENU_UPDATE_FUNC(cm_hk_update)
 {
     const char *mn, *en; const char **ch; const int mx = cm_hk_of(entry->priv, &mn, &en, &ch);
     const int v = menu_get_value_from_script(mn, en);
-    if (v < 0 || v > mx) { MENU_SET_VALUE("N/A"); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s module is not loaded.", entry->priv == &cm_hk_snd ? "mlv_snd" : "mlv_lite"); return; }
+    if (v < 0 || v > mx) {
+        MENU_SET_VALUE("N/A");
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s module is not loaded.", entry->priv == &cm_hk_snd ? "mlv_snd" : "mlv_lite");
+        return;
+    }
     *(int *)entry->priv = v; MENU_SET_VALUE("%s", ch[v]);
 }
 static MENU_SELECT_FUNC(cm_hk_select)
@@ -5037,14 +5418,36 @@ static MENU_UPDATE_FUNC(cm_fps_upd)  { cm_cs_hint(entry, info); cm_fps_update(en
  * (lvtest maps all presets without writing a key: with LV running, polling would switch lvfix to a half-set state) - equality with the
  * classic functions is checked on the host (builds TMP_cmstyle_1/patch/host). */
 typedef struct { int mode, preset, ar, p11, p33, og, hfr, hfrx, ogfps; } cm_st_t;   /* the stored keys */
-static void cm_st_get(cm_st_t * s) { s->mode = cm_mode; s->preset = cm_preset; s->ar = cm_ar; s->p11 = cm_p11; s->p33 = cm_p33; s->og = cm_og; s->hfr = cm_hfr; s->hfrx = cm_hfr_x; s->ogfps = cm_ogfps; }
+static void cm_st_get(cm_st_t *s)
+{
+    s->mode = cm_mode;
+    s->preset = cm_preset;
+    s->ar = cm_ar;
+    s->p11 = cm_p11;
+    s->p33 = cm_p33;
+    s->og = cm_og;
+    s->hfr = cm_hfr;
+    s->hfrx = cm_hfr_x;
+    s->ogfps = cm_ogfps;
+}
 static cm_st_t cm_cs_key;                          /* the choice when the ML menu opened */
 static volatile int cm_cs_conf = 0;                /* confirmed with SET without a change (e.g. the size was changed in the Canon menu) */
 static int cm_cs_pend = 0, cm_cs_pvm = 0;          /* the menu closed with such a choice: attempts left; Canon size at that moment */
 static int cm_cs_chg(void) { cm_st_t s; cm_st_get(&s); return memcmp(&s, &cm_cs_key, sizeof(s)) != 0; }
 static int cm_cs_req(void) { return cm_cs_pend || cm_cs_conf || cm_cs_chg() ? cm_cs_need() : -1; }
 static void cm_cs_arm(void) { cm_cs_pend = 3; cm_cs_pvm = cm_cs_vm(); }
-static void cm_st_put(const cm_st_t * s) { cm_mode = s->mode; cm_preset = s->preset; cm_ar = s->ar; cm_p11 = s->p11; cm_p33 = s->p33; cm_og = s->og; cm_hfr = s->hfr; cm_hfr_x = s->hfrx; cm_ogfps = s->ogfps; }
+static void cm_st_put(const cm_st_t *s)
+{
+    cm_mode = s->mode;
+    cm_preset = s->preset;
+    cm_ar = s->ar;
+    cm_p11 = s->p11;
+    cm_p33 = s->p33;
+    cm_og = s->og;
+    cm_hfr = s->hfr;
+    cm_hfr_x = s->hfrx;
+    cm_ogfps = s->ogfps;
+}
 static void cm_33fam_st(cm_st_t * s, int f)   /* = cm_33fam on a copy */
 {
     f = f ? 1 : 0;
@@ -5052,7 +5455,8 @@ static void cm_33fam_st(cm_st_t * s, int f)   /* = cm_33fam on a copy */
     const int o = s->hfr; s->hfr = s->hfrx; s->hfrx = o;
     if (cm_fr_hfr(s->hfr) != f) s->hfr = cm_frt[f ? CM_FR_H0 : 0].id;
 }
-static int cm_m2u(int m, int hfr) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? (cm_fr_hfr(hfr) ? 4 : 3) : 0; }   /* = cm_m2ui for given keys: 0 OFF, 1 1x1, 2 1x3, 3 3x3, 4 3x3 HFR */
+/* = cm_m2ui for given keys: 0 OFF, 1 1x1, 2 1x3, 3 3x3, 4 3x3 HFR */
+static int cm_m2u(int m, int hfr) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? (cm_fr_hfr(hfr) ? 4 : 3) : 0; }
 static int cm_np0u(int u) { return u == 1 ? CM_P11_N : u == 4 ? CM_FR_N - CM_FR_H0 : u == 3 ? 2 : CM_P13_N; }   /* = cm_np0 of mode u */
 static int cm_ogiu(int u) { return u == 1 ? 1 : u == 2 ? 2 : 0; }   /* = cm_ogi of mode u */
 static void cm_pset_st(cm_st_t * s, int u, int i)   /* = cm_pset (keys only) for row i of mode u */
@@ -5122,7 +5526,8 @@ static void cm_ps_name(int k, char * b, int n)   /* "<binning> <size> <ratio> <f
     else { const cm_fr_t * r = &cm_frt[CM_FR_H0 + p->i]; snprintf(b, n, "3x3 %s %s", r->hn, r->lbl); }   /* "3x3 1050p 1.83 48" */
 }
 static int cm_cat_ui = 0;   /* Crop presets: Crop mood line = category of the current preset */
-static MENU_UPDATE_FUNC(cm_ps_main_update)   /* Crop mood line in Crop presets: help and warnings of the Crop mood line (cm_main_update), value = category, right = preset */
+/* Crop mood line in Crop presets: help and warnings of the Crop mood line (cm_main_update), value = category, right = preset */
+static MENU_UPDATE_FUNC(cm_ps_main_update)
 {
     cm_main_update(entry, info);
     const int k = cm_ps_cur();
@@ -5181,7 +5586,13 @@ static MENU_UPDATE_FUNC(cm_ps_update)   /* help and warnings = the Crop mood lin
     entry->max = cm_nps > 1 ? cm_nps - 1 : 0;
     cm_pick2(entry, info, &cm_ui_ps);
     cm_main_update(entry, info);
-    if (!cm_nps) { MENU_SET_VALUE("-"); MENU_SET_ENABLED(0); MENU_SET_HELP("Choose a category on the Crop mood line (SET)."); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
+    if (!cm_nps) {
+        MENU_SET_VALUE("-");
+        MENU_SET_ENABLED(0);
+        MENU_SET_HELP("Choose a category on the Crop mood line (SET).");
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+        return;
+    }
     MENU_SET_VALUE("%s", cm_pch[cm_ui_ps]);
 }
 /* REC performance test in 5.7K 1x3 (temporary: removed, or made a constant, once decided). Runtime levers, default OFF, never saved:
@@ -5220,71 +5631,150 @@ static MENU_UPDATE_FUNC(cm_rt_last_update)
                          b[18] == 0xFFFFFFFFu ? -1 : (int)b[18]);
 }
 
-static struct menu_entry cm_menu[] =
-{
+static struct menu_entry cm_menu[] = {
     {
-        .name       = "Crop mood",
-        .priv       = &cm_mode_ui,   /* index in menu order; cm_mode_select maps it to the saved cm_mode */
-        .max        = CM_MODE_N - 1,
-        .choices    = CHOICES("OFF", "1x1", "1x3", "3x3"),   /* 1x1 = 3.3K; 3x3 45-59.94 fps = Resolution 1050p / 960p / 804p and 1080p 16:9 45 (Canon 1280x720) */
-        .select     = cm_mode_select,
-        .update     = cm_main_update,
+        .name = "Crop mood",
+        .priv = &cm_mode_ui, /* index in menu order; cm_mode_select maps it to the saved cm_mode */
+        .max = CM_MODE_N - 1,
+        /* 1x1 = 3.3K; 3x3 45-59.94 fps = Resolution 1050p / 960p / 804p and 1080p 16:9 45 (Canon 1280x720) */
+        .choices = CHOICES("OFF", "1x1", "1x3", "3x3"),
+        .select = cm_mode_select,
+        .update = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
-        .help2      = "1x1 = 1:1 readout (no binning). Q: settings.",   /* upstream name "1:1" for 1x1 */
+        .help2 = "1x1 = 1:1 readout (no binning). Q: settings.", /* upstream name "1:1" for 1x1 */
         .submenu_width = 710,
-        .children =  (struct menu_entry[]) {
-            { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
-              .help = "Recorded size (2.8K = 2880 px wide, 3x3: height, e.g. 1050p).",
-              .help2 = "1x1: 3.3K readout + crops; 3.5K/4K/UHD/3K 1.60 own. 1x3: 5.7K, 4.1K." },   /* includes the X0 readouts */
-            { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_select, .update = cm_ar_upd, .icon_type = IT_DICE, .choices = cm_ach,
-              .help = "Aspect ratios available for this resolution.",
-              .help2 = "1x1: height is cropped (2.8K 2.39 = 2880x1206). 1x3: fixed height." },
-            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_select, .update = cm_fps_upd,  .icon_type = IT_DICE,   /* e.g. 3x3: Canon rates or the high frame rate */
-              .help = "Frame rates available for this mode." },
-            { .name = "Preset",       .priv = &cm_ui_ps,  .max = 0, .select = cm_ps_select, .update = cm_ps_update, .icon_type = IT_DICE, .choices = cm_pch, .shidden = 1,   /* Crop presets only (cm_ui_vis) */
-              .help = "Presets of the category: binning, size, ratio, fps (24 = 23.976).",
-              .help2 = "1x3 records anamorphic (desqueeze 3x). HFR sets Canon 1280x720." },
-            { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* index 0..4 = 14/12/10/9/8 bit */
-              .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
-              .help = "Applied while recording." },   /* replaces the separate Bitdepth menu */
-            { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 2, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* one item for all Dual ISO modes */
-              .choices = CHOICES("OFF", "Clean preview", "Always dual"),
-              .help = "Dual ISO in alternating row pairs. Clean preview: dual only in REC.",
-              .help2 = "Recovery ISO and 3x3 options: Expo > Dual ISO." },
-            { .name = "Preview",      .priv = &cm_ui_prv, .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
-              .choices = cm_prv1,   /* the update function sets the choices per preset (cm_2kch for 2K, cm_prv1 otherwise) */
-              .help = "Full: whole frame, preview stays on while recording.",
-              .help2 = "Centre: centre 1:1 (focus check) in REC - longest 3.3K 16:9 clips." },
-            { .name = "Sound",        .priv = &cm_hk_snd, .max = 1, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_BOOL,
-              .help = "Record sound into the clip (48 kHz). Keep ON for music videos and sync.",   /* OFF does not beep: Sync beep defaults to 0 */
-              .help2 = "Same setting as RAW video > Sound recording > Enable sound." },
-            { .name = "Hacks",        .select = menu_open_submenu, .update = cm_hacks_update, .icon_type = IT_ACTION,
-              .help = "Recording hacks: free CPU during REC (same as RAW video).",
-              .children = (struct menu_entry[]) {
-                  { .name = "Small hacks", .priv = &cm_hk_small, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_small,
-                    .help = "During REC: slower Canon GUI, no auto exposure, AF and WB tasks.",
-                    .help2 = "AF on: keeps AF, saves less CPU. Same as RAW video > Small hacks." },
-                  { .name = "More hacks",  .priv = &cm_hk_more, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_more,
-                    .help = "During REC: no face detection (lvface); aewb locks WB and shutter.",
-                    .help2 = "lvface + aewb: no shutter fine-tuning. As RAW video > More hacks." },
-                  { .name = "Test prio", .priv = (int *)&crop_rt_prio, .max = 1, .update = cm_rt_prio_update, .icon_type = IT_BOOL,
-                    .help = "TEST 1x3: compression at the original ML priority during REC.",
-                    .help2 = "Default OFF, not saved (OFF after power on)." },
-                  { .name = "Test PPR", .priv = (int *)&crop_rt_ppr, .max = 1, .update = cm_rt_ppr_update, .icon_type = IT_BOOL,
-                    .help = "TEST 1x3: preview without temporal noise reference during REC.",
-                    .help2 = "Less memory traffic. Default OFF, not saved (OFF after power on)." },
-                  { .name = "Last REC", .update = cm_rt_last_update, .icon_type = IT_ALWAYS_ON,
-                    .help = "Compression time of the last clip: average / max, slow = over 41.7 ms.",
-                    .help2 = "Read only." },
-                  MENU_EOL,
-              },
+        .children =
+            (struct menu_entry[]){
+                { .name = "Resolution",
+                    .priv = &cm_ui_res,
+                    .max = 0,
+                    .select = cm_resl_select,
+                    .update = cm_resl_upd,
+                    .icon_type = IT_DICE,
+                    .choices = cm_rch,
+                    .help = "Recorded size (2.8K = 2880 px wide, 3x3: height, e.g. 1050p).",
+                    .help2 = "1x1: 3.3K readout + crops; 3.5K/4K/UHD/3K 1.60 own. 1x3: 5.7K, 4.1K." }, /* includes the X0 readouts */
+                { .name = "Aspect ratio",
+                    .priv = &cm_ui_ar,
+                    .max = 0,
+                    .select = cm_ar_select,
+                    .update = cm_ar_upd,
+                    .icon_type = IT_DICE,
+                    .choices = cm_ach,
+                    .help = "Aspect ratios available for this resolution.",
+                    .help2 = "1x1: height is cropped (2.8K 2.39 = 2880x1206). 1x3: fixed height." },
+                /* e.g. 3x3: Canon rates or the high frame rate */
+                { .name = "Frame rate",
+                    .priv = &cm_fps,
+                    .max = 0,
+                    .select = cm_fps_select,
+                    .update = cm_fps_upd,
+                    .icon_type = IT_DICE,
+                    .help = "Frame rates available for this mode." },
+                /* Crop presets only (cm_ui_vis) */
+                { .name = "Preset",
+                    .priv = &cm_ui_ps,
+                    .max = 0,
+                    .select = cm_ps_select,
+                    .update = cm_ps_update,
+                    .icon_type = IT_DICE,
+                    .choices = cm_pch,
+                    .shidden = 1,
+                    .help = "Presets of the category: binning, size, ratio, fps (24 = 23.976).",
+                    .help2 = "1x3 records anamorphic (desqueeze 3x). HFR sets Canon 1280x720." },
+                /* index 0..4 = 14/12/10/9/8 bit */
+                { .name = "Bit depth",
+                    .priv = &cm_ui_bits,
+                    .max = 4,
+                    .select = cm_bits_select,
+                    .update = cm_bits_update,
+                    .icon_type = IT_DICE,
+                    .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
+                    .help = "Applied while recording." }, /* replaces the separate Bitdepth menu */
+                /* one item for all Dual ISO modes */
+                { .name = "Dual ISO",
+                    .priv = &cm_ui_diso,
+                    .max = 2,
+                    .select = cm_diso_select,
+                    .update = cm_diso_update,
+                    .icon_type = IT_DICE,
+                    .choices = CHOICES("OFF", "Clean preview", "Always dual"),
+                    .help = "Dual ISO in alternating row pairs. Clean preview: dual only in REC.",
+                    .help2 = "Recovery ISO and 3x3 options: Expo > Dual ISO." },
+                { .name = "Preview",
+                    .priv = &cm_ui_prv,
+                    .max = 1,
+                    .select = cm_fr_select,
+                    .update = cm_fr_update,
+                    .icon_type = IT_DICE,
+                    .choices = cm_prv1, /* the update function sets the choices per preset (cm_2kch for 2K, cm_prv1 otherwise) */
+                    .help = "Full: whole frame, preview stays on while recording.",
+                    .help2 = "Centre: centre 1:1 (focus check) in REC - longest 3.3K 16:9 clips." },
+                { .name = "Sound",
+                    .priv = &cm_hk_snd,
+                    .max = 1,
+                    .select = cm_hk_select,
+                    .update = cm_hk_update,
+                    .icon_type = IT_BOOL,
+                    .help = "Record sound into the clip (48 kHz). Keep ON for music videos and sync.", /* OFF does not beep: Sync beep defaults to 0 */
+                    .help2 = "Same setting as RAW video > Sound recording > Enable sound." },
+                {
+                    .name = "Hacks",
+                    .select = menu_open_submenu,
+                    .update = cm_hacks_update,
+                    .icon_type = IT_ACTION,
+                    .help = "Recording hacks: free CPU during REC (same as RAW video).",
+                    .children =
+                        (struct menu_entry[]){
+                            { .name = "Small hacks",
+                                .priv = &cm_hk_small,
+                                .max = 2,
+                                .select = cm_hk_select,
+                                .update = cm_hk_update,
+                                .icon_type = IT_DICE,
+                                .choices = cm_hk_ch_small,
+                                .help = "During REC: slower Canon GUI, no auto exposure, AF and WB tasks.",
+                                .help2 = "AF on: keeps AF, saves less CPU. Same as RAW video > Small hacks." },
+                            { .name = "More hacks",
+                                .priv = &cm_hk_more,
+                                .max = 2,
+                                .select = cm_hk_select,
+                                .update = cm_hk_update,
+                                .icon_type = IT_DICE,
+                                .choices = cm_hk_ch_more,
+                                .help = "During REC: no face detection (lvface); aewb locks WB and shutter.",
+                                .help2 = "lvface + aewb: no shutter fine-tuning. As RAW video > More hacks." },
+                            { .name = "Test prio",
+                                .priv = (int *)&crop_rt_prio,
+                                .max = 1,
+                                .update = cm_rt_prio_update,
+                                .icon_type = IT_BOOL,
+                                .help = "TEST 1x3: compression at the original ML priority during REC.",
+                                .help2 = "Default OFF, not saved (OFF after power on)." },
+                            { .name = "Test PPR",
+                                .priv = (int *)&crop_rt_ppr,
+                                .max = 1,
+                                .update = cm_rt_ppr_update,
+                                .icon_type = IT_BOOL,
+                                .help = "TEST 1x3: preview without temporal noise reference during REC.",
+                                .help2 = "Less memory traffic. Default OFF, not saved (OFF after power on)." },
+                            { .name = "Last REC",
+                                .update = cm_rt_last_update,
+                                .icon_type = IT_ALWAYS_ON,
+                                .help = "Compression time of the last clip: average / max, slow = over 41.7 ms.",
+                                .help2 = "Read only." },
+                            MENU_EOL,
+                        },
+                },
+                /* read-only info items at the end of the submenu */
+                { .name = "Recorded", .priv = &cm_dummy, .update = cm_rec_update, .icon_type = IT_ALWAYS_ON, .help = "Recorded RAW size (read only)." },
+                { .name = "Crop factor",
+                    .priv = &cm_dummy,
+                    .update = cm_crop_update,
+                    .icon_type = IT_ALWAYS_ON,
+                    .help = "Recorded sensor area vs full frame (read only)." },
+                MENU_EOL,
             },
-            { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* read-only info items at the end of the submenu */
-              .help = "Recorded RAW size (read only)." },
-            { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
-              .help = "Recorded sensor area vs full frame (read only)." },
-            MENU_EOL,
-        },
     },
 };
 /* move the item to the TOP of the Movie menu (menu_add appends at the end; core unchanged) */
@@ -5356,15 +5846,22 @@ static MENU_UPDATE_FUNC(cm_d3x3_update)   /* Expo > Dual ISO > 3x3 modes (crop_d
 {
     if (crop_diso_hkerr) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available (no free patch slot) - Standard is used.");
 }
-static struct menu_entry cm_prefs_menu[] =   /* Prefs: Movie menu style (Crop mood / Original) */
-{
-    { .name = "Movie menu", .priv = &cm_style_ui, .max = 2, .choices = CHOICES("Crop mood", "Crop presets", "Original"), .select = cm_style3_select, .update = cm_style3_update, .icon_type = IT_DICE,
-      .help = "Crop mood: mode + resolution. Crop presets: category + preset.",   /* both = the same settings, only shown differently */
-      .help2 = "Original: the old Presets menu (Crop mood OFF, back restores it)." },
-};
+static struct menu_entry cm_prefs_menu[] = /* Prefs: Movie menu style (Crop mood / Original) */
+    {
+        { .name = "Movie menu",
+            .priv = &cm_style_ui,
+            .max = 2,
+            .choices = CHOICES("Crop mood", "Crop presets", "Original"),
+            .select = cm_style3_select,
+            .update = cm_style3_update,
+            .icon_type = IT_DICE,
+            .help = "Crop mood: mode + resolution. Crop presets: category + preset.", /* both = the same settings, only shown differently */
+            .help2 = "Original: the old Presets menu (Crop mood OFF, back restores it)." },
+    };
 static struct menu_entry cm_d3x3_menu[] =   /* Expo > Dual ISO > 3x3 modes (next to Recovery ISO; formerly an item in Prefs) */
 {
-    { .name = "3x3 modes", .priv = &crop_diso_3x3, .max = 1, .choices = CHOICES("Standard", "Enhanced"), .update = cm_d3x3_update, .icon_type = IT_BOOL,   /* 0 / 1 = former OFF / ON; green = Enhanced */
+    /* 0 / 1 = former OFF / ON; green = Enhanced */
+    { .name = "3x3 modes", .priv = &crop_diso_3x3, .max = 1, .choices = CHOICES("Standard", "Enhanced"), .update = cm_d3x3_update, .icon_type = IT_BOOL,
       .help = "Enhanced: clean preview and aligned ISO rows in 3x3 modes.",
       .help2 = "Standard: original Dual ISO in 3x3 (striped preview, native timing)." },
 };
@@ -5377,9 +5874,11 @@ static void cm_d3x3_menu_add(void)   /* dual_iso.mo initialises after crop_rec (
 }
 static struct menu_entry cm_disp_menu[] =   /* External monitor lives in the Display menu (next to ML "Force HDMI-VGA"); applies in Crop mood and Original */
 {
-    { .name = "External monitor", .select = menu_open_submenu, .help = "HDMI monitor settings.", .submenu_width = 710,   /* same width as Crop mood (the default 600 is narrower) */
+    /* same width as Crop mood (the default 600 is narrower) */
+    { .name = "External monitor", .select = menu_open_submenu, .help = "HDMI monitor settings.", .submenu_width = 710,
       .children = (struct menu_entry[]) {
-            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE_OFF,   /* grey = Native (Canon), green = ours */
+            /* grey = Native (Canon), green = ours */
+            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE_OFF,
               .help = "HDMI monitor. Native: Canon preview (1x3 squeezed), REC OK.",
               .help2 = "Same as LCD: 1x3 1:1. Fill width: edge to edge. Native: restart." },
             MENU_EOL,
@@ -5400,20 +5899,33 @@ extern int menu_active_but_hidden();
  * resolution and EEKO takes over the te2 crop at init */
 static int cm_lv_ratios = -1;
 static int cm_p33_lv = -1;   /* 3x3 ratio (cm_p33) the live LV runs with */
-static int cm_c169_lv = -1;  /* crop_mood_c169() the live LV runs with; a player override (3x3 16:9 <-> native 3:2) restarts LV so EEKO takes / drops the crop */
+/* crop_mood_c169() the live LV runs with; a player override (3x3 16:9 <-> native 3:2) restarts LV so EEKO takes / drops the crop */
+static int cm_c169_lv = -1;
 static int cm_change_pending(void)
 {
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
-    return CROP_PRESET_MENU != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && cm_geo() != cm_lv_ratios) || (active && crop_p25 != crop_p25_req)   /* geometry key: the 2.20 / 2:1 / UHD crops have ratios 0 like 2.46 */
-        || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* + readout variant CENTER_Z */
-        || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
-        || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d()))   /* 5.8K Frame rate 7.4 / 6 / 5 = timer B (+ HEAD3 at 7.4) => restart */
-        || (active == CROP_PRESET_1x3 && cm_ram13() != (crop_ram13_lv && !(&lvfix_ext && lvfix_ext)))   /* 1x3 Preview Full (from RAM) <-> Full LL; compared with
-                                     * what lvfix runs (RAM13 = crop_ram13_lv && !lvfix_ext): HDMI is detected ~2.4 s after boot, after the init
-                                     * applied Full from RAM => the first menu use on HDMI restarted LV ("Applying") without any change */
-        || (cm_c169_lv >= 0 && crop_mood_c169() != cm_c169_lv)   /* player gallery / 3:2 clip (cm_play_ovr) and back; crop_rec state only, not lvfix success (no restart loop) */
-        || (cm_mode == 2 && !cm_hfrm() && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* 3x3 HFR has no 3:2 / 16:9 (height and ratio = row, cm_33h / cm_c169_row) => p33 left from 3x3 is no change */   /* 3:2 <-> 16:9 => zoom bounce => EEKO takes over the lvfix preview crop (cmd2 at init) */   /* 25 <-> 40 fps: same preset, other timers => restart */   /* + 3.5K Centre <-> Fast */   /* + recording crop (3K -> 2.5K = same register set) */
+    /* geometry key: the 2.20 / 2:1 / UHD crops have ratios 0 like 2.46 */
+    return CROP_PRESET_MENU != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && cm_geo() != cm_lv_ratios) || (active && crop_p25 != crop_p25_req) ||
+           ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend()) /* + readout variant CENTER_Z */
+           || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req()) ||
+           (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active &&
+               (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d())) /* 5.8K Frame rate 7.4 / 6 / 5 = timer B (+ HEAD3 at 7.4) => restart */
+           ||
+           (active == CROP_PRESET_1x3 &&
+               cm_ram13() !=
+                   (crop_ram13_lv &&
+                       !(&lvfix_ext && lvfix_ext))) /* 1x3 Preview Full (from RAM) <-> Full LL; compared with
+                                                     * what lvfix runs (RAM13 = crop_ram13_lv && !lvfix_ext): HDMI is detected ~2.4 s after boot, after the init
+                                                     * applied Full from RAM => the first menu use on HDMI restarted LV ("Applying") without any change */
+           ||
+           (cm_c169_lv >= 0 &&
+               crop_mood_c169() != cm_c169_lv) /* player gallery / 3:2 clip (cm_play_ovr) and back; crop_rec state only, not lvfix success (no restart loop) */
+           || (cm_mode == 2 && !cm_hfrm() && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);
+        /* 3x3 HFR has no 3:2 / 16:9 (height and ratio = row, cm_33h / cm_c169_row) => p33 left from 3x3 is no change */ /* 3:2 <-> 16:9 => zoom bounce => EEKO
+                                                                                                                            takes over the lvfix preview crop
+                                                                                                                            (cmd2 at init) */
+        /* 25 <-> 40 fps: same preset, other timers => restart */ /* + 3.5K Centre <-> Fast */ /* + recording crop (3K -> 2.5K = same register set) */
 }
 /* the ML menu cursor is on Crop mood (or in its submenu) in the Movie tab */
 static int cm_on_cursor(void)
@@ -5452,8 +5964,8 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     }
     
     /* iso climbing feature */
-    if (is_5D3 && isoclimb != 0x0 && isopatch && !gui_menu_shown() && is_movie_mode() && lens_info.raw_iso != 0x0 && (key == MODULE_KEY_PRESS_UP || key == MODULE_KEY_PRESS_DOWN))
-    {
+    if (is_5D3 && isoclimb != 0x0 && isopatch && !gui_menu_shown() && is_movie_mode() && lens_info.raw_iso != 0x0 &&
+        (key == MODULE_KEY_PRESS_UP || key == MODULE_KEY_PRESS_DOWN)) {
         isopatch = 0;
         isopatchoff = 0;
         if (shamem_read(0xC0F0b12c) == 0x11)
@@ -5501,7 +6013,7 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
         }
         return 0;
     }
-    
+
     return 1;
 }
 
@@ -5694,20 +6206,19 @@ static void cm_ov_draw(int full)
     if (full || fit)   /* with menu fit the ML menu scales the idle buffer x9/8; copying the overlay 1:1 and drawing the dots directly gave
                         * two text sizes => on HDMI always the whole overlay via bmp_zoom_hdmi_fit (one size, as the ML menu) */
     {
-        BMP_LOCK(
-            bmp_draw_to_idle(1);
-            if (cm_ov_hdmi()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
-            ld_text(f2, 360, LD_TXT_Y, t, now, 1);   /* text with animated dots */
-            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);
-            if (fit) { bmp_zoom_hdmi_fit(bmp_vram_real(), bmp_vram_idle(), COLOR_BLACK); bmp_idle_copy(0, 1); }   /* x9/8 = HDMI 150..1770 x 0..1080, black sides.
-                                       * Inside bmp_draw_to_idle(1) bmp_vram() is the IDLE buffer => zooming idle into itself
-                                       * corrupted it (rows below ~y 240 read already overwritten rows: the text vanished and
-                                       * smeared into diagonal lines) and the displayed buffer got nothing.
-                                       * Hence idle -> real, then real -> idle: both buffers hold the same zoomed overlay
-                                       * (HDMI sometimes shows the idle buffer). */
-            else bmp_idle_copy(1, cm_ov_hdmi());   /* on HDMI the whole 960x540 BMP (a 720x480 window leaves the image visible around the overlay) */
-            bmp_draw_to_idle(0);
-        )
+        BMP_LOCK(bmp_draw_to_idle(1); if (cm_ov_hdmi()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
+                 else bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ld_text(f2, 360, LD_TXT_Y, t, now, 1); /* text with animated dots */
+                 ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (fit) {
+                     bmp_zoom_hdmi_fit(bmp_vram_real(), bmp_vram_idle(), COLOR_BLACK);
+                     bmp_idle_copy(0, 1);
+                 } /* x9/8 = HDMI 150..1770 x 0..1080, black sides.
+                    * Inside bmp_draw_to_idle(1) bmp_vram() is the IDLE buffer => zooming idle into itself
+                    * corrupted it (rows below ~y 240 read already overwritten rows: the text vanished and
+                    * smeared into diagonal lines) and the displayed buffer got nothing.
+                    * Hence idle -> real, then real -> idle: both buffers hold the same zoomed overlay
+                    * (HDMI sometimes shows the idle buffer). */
+                 else bmp_idle_copy(1, cm_ov_hdmi()); /* on HDMI the whole 960x540 BMP (a 720x480 window leaves the image visible around the overlay) */
+                 bmp_draw_to_idle(0);)
     }
     else if (ld_text(f2, 360, LD_TXT_Y, t, now, 0)) cm_ov_draw(1);   /* text damaged => everything again */
     else { ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); }   /* loading icon + animated dots */
@@ -5752,10 +6263,14 @@ static void cm_ov_start(int draw_now)   /* draw_now = 0 from the GUI task (key p
     ld_hold(CANON_GUI_HOLD_APPLY, 2);
     cm_ov_on = cm_ov_run = cm_ov_draw_on = 1;
     if (draw_now) cm_ov_draw(1);                   /* right away, so not a single intermediate frame is visible */
-    if ((uint32_t)task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0) < 0x10000u) cm_ov_run = 0;   /* task not created => cm_ov_stop must not wait 200 ms (stop resets the state) */
+    /* task not created => cm_ov_stop must not wait 200 ms (stop resets the state) */
+    if ((uint32_t)task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0) < 0x10000u) cm_ov_run = 0;
 }
 static volatile int cm_idle_dirty = 0;   /* idle BMP after an overlay in the open menu waits for cleanup (menu close) */
-static void cm_idle_clear(void) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0); ) }
+static void cm_idle_clear(void)
+{
+    BMP_LOCK(bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0);)
+}
 static void cm_ov_stop(void)
 {
     if (!cm_ov_on) return;
@@ -5774,7 +6289,8 @@ static void cm_ov_stop(void)
     if (gui_menu_shown()) { menu_redraw(); msleep(120); }
     for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
     ld_hold(CANON_GUI_HOLD_APPLY, 0);              /* the gate stays closed: disabled above, by the menu or by the lvfix overlay */
-    if (gui_menu_shown() && cm_ov_hdmi()) cm_idle_dirty = 1;   /* clear the idle buffer (black from the overlay) only when the menu closes: the open menu uses idle */
+    /* clear the idle buffer (black from the overlay) only when the menu closes: the open menu uses idle */
+    if (gui_menu_shown() && cm_ov_hdmi()) cm_idle_dirty = 1;
     if (!gui_menu_shown() && !taken) {
         if (cm_ov_hdmi()) {   /* on HDMI the idle buffer too (cm_ov_draw drew black + bmp_zoom_hdmi_fit into it): otherwise idle stayed black 21-83 s
                                * after start (measured), the HDMI image appeared only after the ML menu closed (the menu
@@ -5818,14 +6334,13 @@ extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
 #define CM_ZB_SRC 7   /* phase source = lvfix_api.h ZB_SRC_CR */
 /* RS7 (constant): a preset change
  * inside Canon 720p HFR (45 / 48 / 50 / 59.94) applied by the zoom bounce 1 -> 5 -> 1 froze once in ~30 [measured: ZB1 "zoom 1 -> 5 crop_preset 8",
- * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p ([from ROM, emulated and measured]: VIN 720 => HP1 LCD hang; the test and PL720
- * restart with Pause/Resume for that reason). In Canon 720p HFR (source or target preset): outside the ML menu (player / test /
- * quick list) the re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same
- * waits (lvfix handshake, te2, 25p, C169, HP1, HD7) and cm_x5_commit; SET in the open ML menu closes the menu for it and opens it again
- * (cm_lv_apply_reopen). Nothing after the power switch. Measured (lever crop_rs720 1):
- * 16 preset changes, Pause -> LV 833-1563 ms, LV not back 0, Resume retried 0 => the lever became this constant (the zoom bounce stays only
- * outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] SET in the open menu (cm_lv_apply_reopen) [2] ms Pause -> LV running (last) [3] max
- * [4] LV not back within 3 s [5] Resume retried [6] refused (power switch) */
+ * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p ([from ROM, emulated and measured]: VIN 720 => HP1 LCD hang; the
+ * test and PL720 restart with Pause/Resume for that reason). In Canon 720p HFR (source or target preset): outside the ML menu (player / test / quick list) the
+ * re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same waits (lvfix handshake, te2,
+ * 25p, C169, HP1, HD7) and cm_x5_commit; SET in the open ML menu closes the menu for it and opens it again (cm_lv_apply_reopen). Nothing after the power
+ * switch. Measured (lever crop_rs720 1): 16 preset changes, Pause -> LV 833-1563 ms, LV not back 0, Resume retried 0 => the lever became this constant (the
+ * zoom bounce stays only outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] SET in the open menu (cm_lv_apply_reopen) [2] ms Pause -> LV running
+ * (last) [3] max [4] LV not back within 3 s [5] Resume retried [6] refused (power switch) */
 volatile uint32_t crop_rs7[7] = { 0 };
 static int cm_rs720(void)   /* Canon 720p HFR on either side of the change */
 {
@@ -5850,7 +6365,8 @@ static void cm_apply_restart(uint32_t zt)
     PauseLiveView();
     ResumeLiveView();
     int i = 0; for (; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
-    if (i == 30 && LV_PAUSED && !power_off_started()) { crop_rs7[5]++; ResumeLiveView(); for (i = 0; i < 20 && (!lv || LV_PAUSED); i++) msleep(100); }   /* safeguard: one more Resume */
+    /* safeguard: one more Resume */
+    if (i == 30 && LV_PAUSED && !power_off_started()) { crop_rs7[5]++; ResumeLiveView(); for (i = 0; i < 20 && (!lv || LV_PAUSED); i++) msleep(100); }
     const uint32_t d = (uint32_t)get_ms_clock() - zt;
     crop_rs7[0]++; crop_rs7[2] = d; if (d > crop_rs7[3]) crop_rs7[3] = d; if (!lv || LV_PAUSED) crop_rs7[4]++;
 }
@@ -5862,7 +6378,8 @@ static void cm_apply_bounce(uint32_t zt)
     crop_zb[2] = (uint32_t)get_ms_clock() - zt;
     if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 1);   /* after the x5 wait */
     canon_gui_disable_front_buffer(0);         /* the zoom may re-enable Canon drawing (lvfix lv_bounce, zoom icon) */
-    if (!&lvfix_zb_wait_x1 || lvfix_zb_wait_x1(100, 1000) < 0) cm_wait(100);   /* x1 only after Canon finished x5 (shoot_task / lvplay task); fallback cm_wait(100) */
+    /* x1 only after Canon finished x5 (shoot_task / lvplay task); fallback cm_wait(100) */
+    if (!&lvfix_zb_wait_x1 || lvfix_zb_wait_x1(100, 1000) < 0) cm_wait(100);
     if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 2);   /* before x1 */
     zt = (uint32_t)get_ms_clock();
     z = 1;     crop_zb[3] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
@@ -5877,7 +6394,8 @@ static void cm_lv_apply_menu(void)
     else canon_gui_disable_front_buffer(0);
     crop_lv_target = crop_preset_index;            /* lvfix switches now (50 ms tick), under the overlay */
     const int prep = cm_ram13_apply();
-    if (&lvfix_ctl_n && (crop_preset_index != 1 || crop_ram13_lv)) {   /* handshake with the lvfix ctl_task instead of 300 ms (target without the live develop: non-1x3 or 1x3 Full from RAM) */
+    /* handshake with the lvfix ctl_task instead of 300 ms (target without the live develop: non-1x3 or 1x3 Full from RAM) */
+    if (&lvfix_ctl_n && (crop_preset_index != 1 || crop_ram13_lv)) {
         const uint32_t n0 = lvfix_ctl_n, th = (uint32_t)get_ms_clock();
         msleep(40);
         while (lvfix_ctl_n - n0 < 2u && (uint32_t)get_ms_clock() - th < 300u) msleep(10);
@@ -5885,7 +6403,11 @@ static void cm_lv_apply_menu(void)
     if (lv && !RECORDING)
     {
         crop_reinit_now = 1;   /* lvfix: release the LCD crop of 1x3 Full from RAM now (the re-init follows) */
-        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+        /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) ||
+                                      p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait());
+             i++)
+            msleep(10);
         crop_reinit_now = 0;
         cm_x5_commit();                 /* apply right before the re-init (lvfix already has te2 prepared from the menu selection) */
         info_led_on();
@@ -5929,12 +6451,14 @@ static int cm_p5x0_ok(int pi)
 }
 /* Exports for lvplay (weak): preset by recorded size (+ RAW family: 3.5K CENTER_Z = RAW 3744, other 33K = 3424), the
  * running 1x1 mode with Full preview (2K 1641) as preset index, effective 1x1, preset name. */
-static int cm_p11_find(int w, int h, int rw, int x0)   /* X0 (czw): 4096x1510 / 3840x1536 / 3072x1920 are unique in the table; x0 1 = gallery (always), 0 = player (X0 only if cm_p5x0_ok) */
+/* X0 (czw): 4096x1510 / 3840x1536 / 3072x1920 are unique in the table; x0 1 = gallery (always), 0 = player (X0 only if cm_p5x0_ok) */
+static int cm_p11_find(int w, int h, int rw, int x0)
 {
     for (int i = 0; i < CM_P11_N; i++) {
         const cm_p11_t *p = &cm_p11t[i];
         if (p->w != w || p->h != h || !p->x5w) continue;
-        if (p->czw) { if (x0 || cm_p5x0_ok(i)) return i; continue; }   /* gallery always; player only when the output accepts the X0 Full set (LCD, HDMI 1080) */
+        /* gallery always; player only when the output accepts the X0 Full set (LCD, HDMI 1080) */
+        if (p->czw) { if (x0 || cm_p5x0_ok(i)) return i; continue; }
         if (rw > 0 && ((p->cp == 5) != (rw >= 3600))) continue;
         return i;
     }
@@ -5949,7 +6473,8 @@ int crop_mood_p11_now(void)
     return (w == 1643 || w == 1641 || cm_czf(w)) ? cm_p11e() : -1;   /* Full / 2K: player path a1 */
 }
 int crop_mood_is11(void) { return CM_11 ? 1 : 0; }
-static int crop_mood_prev(void) { return (cm_fr & 0xFF) | ((cm_35p & 0xFF) << 8); }   /* the user's Preview choice (3 = Full) for lvtest T2: 3.3K/3K/2.8K/2.5K (cm_fr) and 3.5K (cm_35p) */
+/* the user's Preview choice (3 = Full) for lvtest T2: 3.3K/3K/2.8K/2.5K (cm_fr) and 3.5K (cm_35p) */
+static int crop_mood_prev(void) { return (cm_fr & 0xFF) | ((cm_35p & 0xFF) << 8); }
 const char * crop_mood_p11_name(int i) { return (unsigned)i < (unsigned)CM_P11_N ? cm_p11t[i].name : "1x1"; }
 const char * crop_mood_13_name(int w, int h)   /* (lvplay gallery, weak): name of the 1x3 preset by recorded size (23.976 and 25p), 0 = not in the table */
 {
@@ -5960,17 +6485,20 @@ const char * crop_mood_13_name(int w, int h)   /* (lvplay gallery, weak): name o
     }
     return 0;
 }
-int crop_mood_13_geo(int w, int h)   /* (lvplay, weak): geometry key of a 1x3 clip for the player override: 5.4K 2.39 (1) / 2.35 (2), 5.1K 2.20 (4), 4.7K 2:1 (5), UHD (6) 23.976, else -1 */
+/* (lvplay, weak): geometry key of a 1x3 clip for the player override: 5.4K 2.39 (1) / 2.35 (2), 5.1K 2.20 (4), 4.7K 2:1 (5), UHD (6) 23.976, else -1 */
+int crop_mood_13_geo(int w, int h)
 {
     for (int g = 1; g < CM_AR_N; g++) if (g != 3 && cm_57w[g] == w && cm_57h[g] == h) return g;   /* 3 = 16:9 (4.1K) = mode 3 */
     return -1;
 }
-const char * crop_mood_og_name(int w, int h)   /* (lvplay gallery, weak): name of the OG choice by recorded size (5784x3856 "5.8K 3:2", 1920x3760 "5.7K 1.53"), 0 = other */
+/* (lvplay gallery, weak): name of the OG choice by recorded size (5784x3856 "5.8K 3:2", 1920x3760 "5.7K 1.53"), 0 = other */
+const char * crop_mood_og_name(int w, int h)
 {
     for (int k = 1; k < 3; k++) if (cm_ogt[k].w == w && cm_ogt[k].h == h) return cm_ogt[k].name;
     return 0;
 }
-static int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* effective 1x1 preset (config / override) regardless of the preview set; p11_now returns player sets only (not 1649, Fast, Centre) */
+/* effective 1x1 preset (config / override) regardless of the preview set; p11_now returns player sets only (not 1649, Fast, Centre) */
+static int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }
 /* lvtest T2 interface (crop_rec_tapi.h) instead of loose weak exports; RAM only, never called without lvtest. */
 /* lvtest, style Crop presets (user's choices saved first): t2style(s) = style 0 Crop mood / 1 Crop presets (readback);
  * t2ps(k) = Preset k like the menu => preset read back from the keys (-1 = count, -2 = read back only); t2cat(c) = category c like SET on the
@@ -5996,22 +6524,52 @@ static int crop_mood_t2psmap(int k, int z)
     cm_ps_keys(k, &s);
     return (cm_ps_of(&s) & 0xFF) | cm_ps[k].cat << 8;
 }
-static const char * crop_mood_t2psname(int k) { static char b[2][20]; static int t = 0; if (k < 0 || k >= CM_PS_N) return 0; t ^= 1; cm_ps_name(k, b[t], sizeof(b[t])); return b[t]; }   /* 2 buffers: two names valid at once */
+/* 2 buffers: two names valid at once */
+static const char *crop_mood_t2psname(int k)
+{
+    static char b[2][20];
+    static int t = 0;
+    if (k < 0 || k >= CM_PS_N) return 0;
+    t ^= 1;
+    cm_ps_name(k, b[t], sizeof(b[t]));
+    return b[t];
+}
 static const struct crop_tapi crop_tapi_v1 = {
     .ver = CROP_TAPI_VER, .t2set = crop_mood_t2set, .t2opt = crop_mood_t2opt, .t2fr = crop_mood_t2fr, .prevset = crop_mood_prevset,
     .restore = crop_t2_restore, .pending = crop_mood_pending, .rec_dims = crop_mood_rec_dims, .p11_eff = crop_mood_p11_eff,
     .push_bits = crop_push_bits, .push_n = &crop_push_n, .h1n = &crop_13_h1n,
     .style = crop_mood_t2style, .ps = crop_mood_t2ps, .cat = crop_mood_t2cat, .psmap = crop_mood_t2psmap, .psname = crop_mood_t2psname,
 };
-const struct crop_tapi *crop_get_tapi(int ver) { return (ver >= 1 && ver <= CROP_TAPI_VER) ? &crop_tapi_v1 : 0; }   /* an older version = the same structure (appended only) */
+/* an older version = the same structure (appended only) */
+const struct crop_tapi *crop_get_tapi(int ver) { return (ver >= 1 && ver <= CROP_TAPI_VER) ? &crop_tapi_v1 : 0; }
 /* read-only state for the debug kit / lvtest (crop_diag.h) instead of loose weak exports. */
 static const struct crop_diag crop_diag_v1 = {
-    .ver = CROP_DIAG_VER, .size = sizeof(struct crop_diag),
-    .diso_lv = &crop_diso_lv, .diso_tb = &crop_diso_tb, .diso_3x3 = &crop_diso_3x3, .diso_seen = &crop_diso_seen, .diso_c0 = &crop_diso_c0, .diso_prep = &crop_diso_prep,
-    .diso_n1 = &crop_diso_n1, .diso_nd = &crop_diso_nd, .diso_nk = &crop_diso_nk, .diso_tbn = &crop_diso_tbn, .diso_tbv = &crop_diso_tbv,
-    .diso_hkn = &crop_diso_hkn, .diso_tbnat = &crop_diso_tbnat,
-    .cut_35k = &crop_35k_cut, .cut_33k = &crop_33k_cut, .h1_13 = &crop_13_h1, .cut3k_169 = &crop_169_cut3k, .cut28_169 = &crop_169_cut28, .cut25_169 = &crop_169_cut25,
-    .pblk_n = &crop_pblk_n, .pblk_rst = &crop_pblk_rst, .zi_ret = &crop_zi_ret, .mood_prev = crop_mood_prev, .mood_legacy = crop_mood_legacy,
+    .ver = CROP_DIAG_VER,
+    .size = sizeof(struct crop_diag),
+    .diso_lv = &crop_diso_lv,
+    .diso_tb = &crop_diso_tb,
+    .diso_3x3 = &crop_diso_3x3,
+    .diso_seen = &crop_diso_seen,
+    .diso_c0 = &crop_diso_c0,
+    .diso_prep = &crop_diso_prep,
+    .diso_n1 = &crop_diso_n1,
+    .diso_nd = &crop_diso_nd,
+    .diso_nk = &crop_diso_nk,
+    .diso_tbn = &crop_diso_tbn,
+    .diso_tbv = &crop_diso_tbv,
+    .diso_hkn = &crop_diso_hkn,
+    .diso_tbnat = &crop_diso_tbnat,
+    .cut_35k = &crop_35k_cut,
+    .cut_33k = &crop_33k_cut,
+    .h1_13 = &crop_13_h1,
+    .cut3k_169 = &crop_169_cut3k,
+    .cut28_169 = &crop_169_cut28,
+    .cut25_169 = &crop_169_cut25,
+    .pblk_n = &crop_pblk_n,
+    .pblk_rst = &crop_pblk_rst,
+    .zi_ret = &crop_zi_ret,
+    .mood_prev = crop_mood_prev,
+    .mood_legacy = crop_mood_legacy,
 };
 const struct crop_diag *crop_get_diag(int ver) { return ver == CROP_DIAG_VER ? &crop_diag_v1 : 0; }
 /* Export (weak) for lvplay PS7: cp7 preset index of the 3x3 HFR row CM_FR_H0 + pi (0..3 = 45 / 48 / 50 / 59.94) when crop_mood_play(5 | pi << 16)
@@ -6024,19 +6582,35 @@ int crop_mood_h7(int pi)
 }
 int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
 {
-    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* 0x2000 = 3x3 with 16:9 crop */   /* 0x1000 = as a menu selection */
+    /* 0x2000 = 3x3 with 16:9 crop */
+    /* 0x1000 = as a menu selection */
+    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0,
+        p11 = (mode >> 16) & 0xFF;
+    mode &= 0xFF;
     if (!is_5D3 || mode < 0 || mode > 5) return -1;   /* 3 = 1x3 16:9; 4 = 1x1 preset p11 (bits 16..23); 5 = 3x3 HFR row CM_FR_H0 + p11 (PS7) */
     if (mode == 5 && !crop_mood_h7(p11)) return -1;   /* only from Crop mood 3x3 HFR in Canon 720p 50/60 (RS7 restart path, never a zoom bounce) */
-    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cfg && (!cm_p11t[p11].x5w || (cm_p11t[p11].czw && !cm_p5x0_ok(p11)))))) return -1;   /* T2 (0x1000) as a menu selection; the player with X0 only for the X0 Full set the output accepts */
-    if (mode == 1 && (p11 >= CM_AR_N || p11 == 3)) return -1;   /* 1 | g << 16 for g 0 (2.46) / 1 (2.39) / 2 (2.35) / 4 (2.20) / 5 (2:1) / 6 (UHD); 16:9 = mode 3 */
+    /* T2 (0x1000) as a menu selection; the player with X0 only for the X0 Full set the output accepts */
+    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cfg && (!cm_p11t[p11].x5w || (cm_p11t[p11].czw && !cm_p5x0_ok(p11)))))) return -1;
+    /* 1 | g << 16 for g 0 (2.46) / 1 (2.39) / 2 (2.35) / 4 (2.20) / 5 (2:1) / 6 (UHD); 16:9 = mode 3 */
+    if (mode == 1 && (p11 >= CM_AR_N || p11 == 3)) return -1;
     const int g13 = mode == 1 ? p11 : 0;   /* every other override and the restore (0) => 2.46 */
     if (query) {   /* would restoring the original mode change the running LV? (no writes to globals: lvfix reads them 20x/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* ORIGINAL preset (CM_P11 = override) */
-        int idx = cm_ogc() ? cm_ogt[cm_ogc()].cp : cm_mode == 3 ? cm_p11t[op].cp : cm_mode == 2 ? cm_3x3_idx() : cm_mode == 1 ? 1 : cm_legacy ? crop_preset_cfg : 0, rt = cm_mode == 1 ? cm_ari() : (cm_mode == 2 || cm_mode == 3 || !cm_legacy) ? 0 : ratios_cfg;   /* Crop mood OFF = native (as cm_sync), not the old crop.preset; geometry key (cm_geo of the config) */
+        /* Crop mood OFF = native (as cm_sync), not the old crop.preset; geometry key (cm_geo of the config) */
+        int idx = cm_ogc()       ? cm_ogt[cm_ogc()].cp
+                  : cm_mode == 3 ? cm_p11t[op].cp
+                  : cm_mode == 2 ? cm_3x3_idx()
+                  : cm_mode == 1 ? 1
+                  : cm_legacy    ? crop_preset_cfg
+                                 : 0,
+            rt = cm_mode == 1                                   ? cm_ari()
+                 : (cm_mode == 2 || cm_mode == 3 || !cm_legacy) ? 0
+                                                                : ratios_cfg;
         int active = patch_active ? crop_preset : CROP_PRESET_OFF, tgt = crop_presets[idx];
         int r = tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
-        if (!r && cm_mode == 3 && !cm_ogc()) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }   /* 1x1 -> 1x1 (another register set / recording crop = restart); 5.8K has no x5 set */
+        /* 1x1 -> 1x1 (another register set / recording crop = restart); 5.8K has no x5 set */
+        if (!r && cm_mode == 3 && !cm_ogc()) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }
         if (!r) r = p25_code(cm_mode, op) != crop_p25;   /* back to 25p (the player runs 23.976) = restart */
         if (!r) r = cm_c169_lv >= 0 && cm_c169_cfg() != cm_c169_lv;   /* back from native 3:2 (gallery / 3:2 clip) to the 3x3 16:9 crop = restart */
         if (!r) r = cm_ram13_cfg() != crop_ram13_lv;   /* back from the live develop of the player to 1x3 Full from RAM (or the other way) = restart */
@@ -6049,7 +6623,12 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
         if (mode == 4) { cm_play_p11 = p11; }
         if (mode == 5) cm_play_h7 = CM_FR_H0 + p11;
         cm_play_g13 = g13;   /* before cm_sync (ratios) */
-        cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* T2 row only with the 3x3 override 0x1000 */ cm_sync(); cm_t2_mlv(cm_play_cfg);
+        cm_play_ovr = mode;
+        cm_play_169 = mode == 2 && p169;
+        cm_play_cfg = mode && cfg;
+        if (mode != 2 || !cfg) cm_play_fr = -1; /* T2 row only with the 3x3 override 0x1000 */
+        cm_sync();
+        cm_t2_mlv(cm_play_cfg);
         cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* 1x1 target => enter x5 only after the restart */
         return 0;
     }
@@ -6057,9 +6636,16 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
     if (mode == 4) cm_play_p11 = p11;
     if (mode == 5) cm_play_h7 = CM_FR_H0 + p11;
     cm_play_g13 = g13;   /* before cm_sync (ratios) */
-    cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* T2 row only with the 3x3 override 0x1000 */
+    /* T2 row only with the 3x3 override 0x1000 */
+    cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;
     cm_sync(); cm_t2_mlv(cm_play_cfg);
-    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; if (!lv) cm_ram13_apply(); cm_p5_hold = 0; return 0; }   /* 1x3 Preview only with an LV restart */
+    /* 1x3 Preview only with an LV restart */
+    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) {
+        crop_lv_target = crop_preset_index;
+        if (!lv) cm_ram13_apply();
+        cm_p5_hold = 0;
+        return 0;
+    }
     cm_ov_title = "MLV player"; cm_quiet = quiet;
     cm_lv_apply_menu();
     cm_p5_hold = 0;   /* restart done (crop_lv_target switched) => polling may enter x5 */
@@ -6178,11 +6764,17 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     }
     crop_lv_target = crop_preset_index;            /* lvfix switches only NOW, behind the blanked display */
     const int prep = cm_ram13_apply();
-    if (cm_prep_wait(prep || cs >= 0 ? 1300 : 300) < 0) return;   /* 1300 = 1x3 with the live develop is prepared only now; the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV; power switch => nothing more */
+    /* 1300 = 1x3 with the live develop is prepared only now; the menu may have reopened right away; lvfix (50 ms tick) turns off/on in live LV; power switch =>
+     * nothing more */
+    if (cm_prep_wait(prep || cs >= 0 ? 1300 : 300) < 0) return;
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; if (!cm_hb_nd) display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     crop_reinit_now = 1;   /* lvfix: release the LCD crop of 1x3 Full from RAM now (the re-init follows) */
-    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+    /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
+    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) ||
+                                  p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait());
+         i++)
+        msleep(10);
     crop_reinit_now = 0;
     cm_x5_commit();
     if (power_off_started()) return;                         /* power switch: nothing more */
@@ -6264,7 +6856,10 @@ int crop_canon_size(int k)
         crop_lv_target = crop_preset_index;
         cm_ram13_apply();
         if (cm_prep_wait(300) < 0) return -3;
-        for (i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);
+        for (i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) ||
+                                  p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait());
+             i++)
+            msleep(10);
         cm_x5_commit();
     }
     crop_cvm[5] = (uint32_t)get_ms_clock() - t0;
@@ -6275,7 +6870,8 @@ int crop_canon_size(int k)
     lv_dirty = 0;                                  /* no zoom bounce after the restart */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
     crop_e1[0]++;                                  /* application done => the lvfix watcher re-learns */
-    for (i = 0; i < 50 && cm_change_pending(); i++) { if (power_off_started()) return -3; msleep(10); }   /* otherwise the caller sees a pending change and restarts LV once more */
+    /* otherwise the caller sees a pending change and restarts LV once more */
+    for (i = 0; i < 50 && cm_change_pending(); i++) { if (power_off_started()) return -3; msleep(10); }
     crop_cvm[8] = i * 10; if (i == 50) crop_cvm[9]++;
     if (cm_cs_nat) { cm_cs_nat = 0; cm_sync(); }   /* now selected, not applied */
     return r;
@@ -6307,7 +6903,8 @@ int crop_x5_cm(int m)
  * preparation) => cm_lv_apply_menu (cm_quiet: the caller holds the overlay) incl. waiting for te2 / 16:9 crop. */
 #define CM_QM_TEST 0   /* TEST rows of the list: a constant, like P25_11_ON */
 static volatile uint32_t cm_qm_n = 0, cm_qm_ms = 0;   /* number of applications with LV restart / duration of the last one (ms, incl. preparation); ui log */
-static int cm_qm_at(int i, int *m, int *p)   /* row i => mode (1 1x3, 2 3x3, 3 1x1) + preset of the mode (-1 = the OG choice of the mode); 0 = not in the list */
+/* row i => mode (1 1x3, 2 3x3, 3 1x1) + preset of the mode (-1 = the OG choice of the mode); 0 = not in the list */
+static int cm_qm_at(int i, int *m, int *p)
 {
     if (i < 0) return 0;
     if (i < CM_P13_N) { *m = 1; *p = i; return 1; }
@@ -6373,9 +6970,11 @@ int crop_qm_set(int i)
         cm_cs_arm(); cm_lv_apply(0);
         cm_qm_n++; cm_qm_ms = (uint32_t)get_ms_clock() - t0;
         return 1; }
-    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }   /* only mlv_lite options (no readout / register set change), like closing the menu without a restart */
+    /* only mlv_lite options (no readout / register set change), like closing the menu without a restart */
+    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
     cm_ov_start(1);                                /* "Applying" + key lock (REC, half-shutter ...) from now on */
-    if (crop_preset_index == 1 && crop_lv_target != 1)   /* 1x3 target from another mode => prepare the 1x3 fix in live native LV (player 1200 ms, crop_x5_cm 1300 ms) */
+    /* 1x3 target from another mode => prepare the 1x3 fix in live native LV (player 1200 ms, crop_x5_cm 1300 ms) */
+    if (crop_preset_index == 1 && crop_lv_target != 1)
         for (int t = 0; t < 1300; t += 50) {
             if (power_off_started()) { cm_ov_draw_on = 0; return -1; }   /* power switch: nothing more (not even overlay / patch cleanup), only stop drawing */
             msleep(50);
@@ -6423,14 +7022,16 @@ int crop_qm_fpscur(int i)   /* choice the config gives for row i (0 / 1, 3x3 als
     if (m == 2) return cm_hfr == 0 ? 0 : cm_hfr == 2 ? 1 : cm_hfr == 1 ? 2 : -1;   /* 39 = choice 2 */
     return (cm_25p && p25_cap(m, p)) ? 1 : 0;
 }
-int crop_qm_set2(int i, int k)   /* row i + Frame rate choice k (-1 = config unchanged) with one LV restart; config as in the menu (cm_25p / cm_hfr), returns as crop_qm_set */
+/* row i + Frame rate choice k (-1 = config unchanged) with one LV restart; config as in the menu (cm_25p / cm_hfr), returns as crop_qm_set */
+int crop_qm_set2(int i, int k)
 {
     int m, p;
     if (!is_5D3 || !cm_qm_at(i, &m, &p)) return -1;
     if (power_off_started()) return -1;   /* nothing after a power switch event */
     if (!lv || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_play_ovr || cm_ov_on) return -1;
     if (k >= 0 && k < crop_qm_fps(i, -1) && p >= 0) {
-        if (m == 2) { cm_33fam(0); cm_hfr = cm_qm_3x3_id(k); }   /* cm_hfr id: 0 = 23.976 native, 2 = 25, 1 = 39 (family "3x3" first => the HFR choice is kept) */
+        /* cm_hfr id: 0 = 23.976 native, 2 = 25, 1 = 39 (family "3x3" first => the HFR choice is kept) */
+        if (m == 2) { cm_33fam(0); cm_hfr = cm_qm_3x3_id(k); }
         else cm_25p = crop_qm_fps(i, k) == 25000;                  /* p25_code => crop_p25_req in cm_sync (cm_pset in crop_qm_set) */
     }
     return crop_qm_set(i);
@@ -6466,20 +7067,24 @@ extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loadi
  * Restart = the menu-close path cm_lv_apply(0) (Pause/Resume in Canon 720p HFR with the waits incl. cm_hp1_wait; never the zoom bounce there -
  * it froze). UNDER the intro screen (lvfix holds the intro while
  * the need lasts, bs_hp1hold) after 300 ms of need and without blanking the display (cm_hb_nd: the intro covers LV, bs_task redraws it - the
- * intro's own UNHEALTHY reinit works the same way); after the intro (e.g. intro OFF) after 1.5 s with the display blanked as at a menu close. Only outside menu / REC /
- * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured); counters crop_hb (lvdbg KRYT2 line). */
+ * intro's own UNHEALTHY reinit works the same way); after the intro (e.g. intro OFF) after 1.5 s with the display blanked as at a menu close. Only outside menu
+ * / REC / player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured); counters crop_hb (lvdbg KRYT2 line). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1_need;
 extern WEAK_FUNC(ret_0) int lvfix_bs_over(void);   /* lvfix: the intro screen is over */
 extern WEAK_FUNC(ret_0) int lvfix_bs_hb_ready(void);   /* HB2 (lvfix): the intro would end now except for the HP1 hold */
 extern volatile int __attribute__((weak)) lvfix_bs_end_req;   /* HB2 (lvfix): end the intro now (handled in lvfix rl_task) */
 extern volatile int __attribute__((weak)) lvfix_hb2_quiet;   /* HB2Q (lvfix): no "Loading live view" cover for this boot restart only */
-volatile uint32_t crop_hb[6] = { 0 };   /* [0] restarts [1] ticks with need 1 [2] ticks with need 2 [3] refused (2 per preset) [4] ms of the last restart [5] of them under the intro */
+/* [0] restarts [1] ticks with need 1 [2] ticks with need 2 [3] refused (2 per preset) [4] ms of the last restart [5] of them under the intro */
+volatile uint32_t crop_hb[6] = { 0 };
 static void cm_hb_tick(void)
 {
     static uint32_t ts = 0, tl = 0, n = 0; static int pi = -1;
     if (crop_preset_index != pi) { pi = crop_preset_index; n = 0; }   /* budget per preset */
     const uint32_t need = &lvfix_hp1_need ? lvfix_hp1_need : 0u, now = (uint32_t)get_ms_clock() | 1u;
-    if (!need || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !cm_rs720() || cm_ov_on || cm_play_ovr || cm_exit_ov) { ts = 0; return; }
+    if (!need || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || !cm_rs720() || cm_ov_on || cm_play_ovr || cm_exit_ov) {
+        ts = 0;
+        return;
+    }
     const int intro = !lvfix_bs_over();   /* lvfix holds the intro while the need lasts (bs_hp1hold) */
     crop_hb[need == 1u ? 1 : 2]++;
     if (!ts) ts = now;
@@ -6504,9 +7109,15 @@ extern int __attribute__((weak)) overlay_bl2(void);   /* lvfix: bit 1 = its over
 static void cm_cs_tick(void)   /* a choice for the other Canon size made with LV off (ML menu over PLAY, photo mode): once movie LV has run for 1.5 s */
 {
     static uint32_t t = 0; const uint32_t now = (uint32_t)get_ms_clock() | 1u;
-    if (cm_cs_pend && !cm_play_ovr && (cm_cs_pvm != cm_cs_vm() || (is_movie_mode() && cm_cs_need() < 0))) cm_cs_pend = 0;   /* the user set the size himself / the choice runs */
-    if (&overlay_bl2 && (overlay_bl2() & 2)) { t = 0; return; }   /* "Loading live view" is up: LV not composed yet, after photo mode also a full re-init to come */
-    if (!cm_cs_pend || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_ov_on || cm_play_ovr || cm_exit_ov || (&lvplay_busy && lvplay_busy())) { t = 0; return; }
+    /* the user set the size himself / the choice runs */
+    if (cm_cs_pend && !cm_play_ovr && (cm_cs_pvm != cm_cs_vm() || (is_movie_mode() && cm_cs_need() < 0))) cm_cs_pend = 0;
+    /* "Loading live view" is up: LV not composed yet, after photo mode also a full re-init to come */
+    if (&overlay_bl2 && (overlay_bl2() & 2)) { t = 0; return; }
+    if (!cm_cs_pend || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_ov_on || cm_play_ovr || cm_exit_ov ||
+        (&lvplay_busy && lvplay_busy())) {
+        t = 0;
+        return;
+    }
     if (!t) t = now;
     if (now - t < 1500u) return;
     t = 0; cm_menu_applied = 0; cm_lv_apply(0);
@@ -6536,18 +7147,33 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * (lvfix), ml_shutdown_requested = SHUT_REQ. */
     if (power_off_started()) return CBR_RET_CONTINUE;
     cm_d3x3_menu_add();   /* once, RAM only */
-    {   const int nat = cm_ph_nat(); cm_sync(); crop_ph_nat = nat; }   /* effective values (Crop mood takes precedence); nat read before, written after => 0 only once the choice is applied */
-    if (&lvfix_ph_hold && !is_movie_mode()) lv_dirty = 0;   /* PH4: the power-on refresh (lv_dirty 1) is for an LV that starts in movie mode. After power-on in PHOTO mode it
-                               * stayed pending and ran at the 1st movie LV: 1x1 went to x5 by set_lv_zoom(5) without cm_x5_commit (read-out native, te2 of the set
-                               * => noise until the next LV restart [measured: crop_x5_w 0, te2 1643]); the other modes got a zoom bounce on top of the lvfix
-                               * re-init. The return from photo mode applies the choice itself: 1x1 by the x5 entry below (commit + te2 wait), the rest by the lvfix re-init */
+    /* effective values (Crop mood takes precedence); nat read before, written after => 0 only once the choice is applied */
+    {   const int nat = cm_ph_nat(); cm_sync(); crop_ph_nat = nat; }
+    if (&lvfix_ph_hold && !is_movie_mode())
+        lv_dirty =
+            0; /* PH4: the power-on refresh (lv_dirty 1) is for an LV that starts in movie mode. After power-on in PHOTO mode it
+                * stayed pending and ran at the 1st movie LV: 1x1 went to x5 by set_lv_zoom(5) without cm_x5_commit (read-out native, te2 of the set
+                * => noise until the next LV restart [measured: crop_x5_w 0, te2 1643]); the other modes got a zoom bounce on top of the lvfix
+                * re-init. The return from photo mode applies the choice itself: 1x1 by the x5 entry below (commit + te2 wait), the rest by the lvfix re-init */
     if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* after dual ISO is off: no Timer B adjustment / isoaverage block / "active" */
     if (patch_active == 3 && !crop_h1_cur && !up_busy) update_patch();   /* HEAD1 restored => temporary engio hook off */
-    if (!CROP_PRESET_MENU && patch_active != 1 && !up_busy && !crop_diso_hkerr && (int)get_ms_clock() - up_t > 1000 && (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0)) update_patch();   /* Dual ISO switched on/off in 3x3 / OFF (preset hooks never from polling) */
+    /* Dual ISO switched on/off in 3x3 / OFF (preset hooks never from polling) */
+    if (!CROP_PRESET_MENU && patch_active != 1 && !up_busy && !crop_diso_hkerr && (int)get_ms_clock() - up_t > 1000 &&
+        (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0))
+        update_patch();
     if (lv && gui_menu_shown() && crop_zm) { crop_zm = 0; cm_sync(); }   /* ML menu opened from 5x/10x => after closing cm_lv_apply (set back) => full frame */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
-    else if (cm_menu_was_shown) { cm_menu_was_shown = 0; if (cm_idle_dirty && cm_ov_hdmi() && !cm_ov_on) { cm_idle_clear(); cm_idle_dirty = 0; } if (cm_cs_req() >= 0 || (!is_movie_mode() && cm_cs_chg())) cm_cs_arm(); cm_lv_apply(0); }   /* clean the idle buffer after an in-menu overlay */
-    else cm_cs_tick();
+    else if (cm_menu_was_shown) {
+        cm_menu_was_shown = 0;
+        if (cm_idle_dirty && cm_ov_hdmi() && !cm_ov_on) {
+            cm_idle_clear();
+            cm_idle_dirty = 0;
+        }
+        if (cm_cs_req() >= 0 || (!is_movie_mode() && cm_cs_chg())) cm_cs_arm();
+        cm_lv_apply(0);
+    } /* clean the idle buffer after an in-menu overlay */
+    else
+        cm_cs_tick();
     if (!gui_menu_shown()) { cm_cs_conf = 0; cm_st_get(&cm_cs_key); }   /* the choice before the next menu */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }
     if (!lv) { cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169(); }   /* LV start uses the current ratio */
@@ -6559,12 +7185,13 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * Commit immediately only a REJECTION by the output outside the menu (hot-plug: Canon OUTPUT_CHANGE reinits LV itself);
      * a user choice (Centre = request 0) and anything in the menu waits for the restart at menu close / quick menu
      * (cm_x5_pend => cm_lv_apply) as on the LCD. */
-    if (lv && !RECORDING && !gui_menu_shown() && cm_x5_rej && crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && !cm_x5h()) cm_x5_commit();   /* HDMI / AV connected while running in 1x1 (property / core event) => Centre right away
-                       * (the Canon OUTPUT_CHANGE reinit is then coherent: lvfix te2 native, x5_act 0); bit 3 alone (te2 row)
-                       * only at the next natural reinit. Only a REJECTION (the set is not allowed on this output => Centre):
-                       * 2K Full -> 3.3K 16:9 on HDMI without an LV restart ran EEKO 70 s with the old canvas (gate 02640870,
-                       * measured). Verified HDMI with an X5H set (cm_x5h) => the change waits for the restart at menu close
-                       * (cm_x5_pend => cm_lv_apply) as on the LCD. */
+    if (lv && !RECORDING && !gui_menu_shown() && cm_x5_rej && crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && !cm_x5h())
+        cm_x5_commit(); /* HDMI / AV connected while running in 1x1 (property / core event) => Centre right away
+                         * (the Canon OUTPUT_CHANGE reinit is then coherent: lvfix te2 native, x5_act 0); bit 3 alone (te2 row)
+                         * only at the next natural reinit. Only a REJECTION (the set is not allowed on this output => Centre):
+                         * 2K Full -> 3.3K 16:9 on HDMI without an LV restart ran EEKO 70 s with the old canvas (gate 02640870,
+                         * measured). Verified HDMI with an X5H set (cm_x5h) => the change waits for the restart at menu close
+                         * (cm_x5_pend => cm_lv_apply) as on the LCD. */
     cm_hp_rearm_tick();   /* Centre only because of an unverified output => restore the set after verification */
     cm_hb_tick();         /* HB1: Canon 720p HFR after power-on => LV restart until the HP1 preview runs */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* the menu did not close */
@@ -6572,7 +7199,8 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* after cm_lv_apply; do not switch lvfix during REC */
     if (!lv) cm_ram13_apply();   /* 1x3 Preview: with LV off only (in LV only an LV restart applies it - cm_change_pending) */
     cm_raw_find();    /* mlv_lite options are written on selection */
-    if (cm_legacy && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())   /* belongs to the old Bitdepth menu (Crop mood OFF = native, bit depth 0 without resetting the user's choice) */
+    /* belongs to the old Bitdepth menu (Crop mood OFF = native, bit depth 0 without resetting the user's choice) */
+    if (cm_legacy && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
     {
         bitdepth_cfg = 0; cm_sync();
         prod_note(3000, "Movie tab bitdepth reset when crop rec OFF");
@@ -6708,7 +7336,10 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         {
             cm_a1_off();
             crop_zm = 1; cm_sync();   /* req 0 + zi_apply (unpatch => "x5" visible) */
-            for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* the lvfix te2 tick (10x/s) rewrites the rows to native */
+            /* the lvfix te2 tick (10x/s) rewrites the rows to native */
+            for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req));
+                 i++)
+                msleep(10);
             cm_x5_commit();
             info_led_on();
             gui_uilock(UILOCK_EVERYTHING);
@@ -6737,7 +7368,10 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             int t0 = get_ms_clock();
             crop_zm = 0; zi_go = 1; zi_go_t = t0; cm_sync();   /* req = target set, zi patch => "x5" hidden already on entering x5 */
             cm_x5_commit();
-            for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* te2 rows of the target set before the x5 init */
+            /* te2 rows of the target set before the x5 init */
+            for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req));
+                 i++)
+                msleep(10);
             info_led_on();
             gui_uilock(UILOCK_EVERYTHING);
             set_zoom(5);
@@ -6768,7 +7402,8 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     
     if (((crop_preset == CROP_PRESET_3x3_1X || crop_preset == CROP_PRESET_3x3_1X_50p ||
           crop_preset == CROP_PRESET_3x3_1X_60p || crop_preset == CROP_PRESET_3x3_1X_48p ||
-          crop_preset == CROP_PRESET_3x3_1X_45p) && patch) && lv_dispsize == 1 && is_movie_mode())   /* zoom toggle only in movie LV (photo LV: nothing, see the x5 entry below) */
+          /* zoom toggle only in movie LV (photo LV: nothing, see the x5 entry below) */
+          crop_preset == CROP_PRESET_3x3_1X_45p) && patch) && lv_dispsize == 1 && is_movie_mode())
     {
         patch = 0;
         patch_active = 0;
@@ -6818,9 +7453,11 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     /* is_movie_mode(): in photo mode cm_sync keeps the 1x1 preset (cm_fps_off is movie only) and the photo LV runs at x1 => without
      * this the block put the PHOTO LV into x5 with our set (cm_x5_commit, set_zoom, set_lv_zoom 5) => Err 70 right after switching to
      * photo mode from 1x1 3.3K [measured, battery pull]; upstream guards its LV-start x5 the same way ("not in photo mode"). */
-    if (lv && is_movie_mode() && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* not between the selection and the player restart; only in running LV (after LV ends, e.g. Auto power off, no set_zoom) */
+    /* not between the selection and the player restart; only in running LV (after LV ends, e.g. Auto power off, no set_zoom) */
+    if (lv && is_movie_mode() && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)
     {
-        static int hp_t0 = 0;   /* output not verified yet (after power-on, before the 1st te2 row read in x1) => postpone the x5 entry with the set, max 3 s, then Centre */
+        /* output not verified yet (after power-on, before the 1st te2 row read in x1) => postpone the x5 entry with the set, max 3 s, then Centre */
+        static int hp_t0 = 0;
         if (crop_x5_w_req && &lvfix_out_lcd && lvfix_out_lcd() < 0) {
             const int t = get_ms_clock();
             if (!hp_t0) hp_t0 = t ? t : 1;
@@ -6829,7 +7466,9 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         hp_t0 = 0;
         if (crop_zm) { crop_zm = 0; cm_sync(); }   /* 10x -> x1 => end of the zoom mode (set back, indicator hidden) before returning to x5 */
         zi_apply(); cm_x5_commit();
-        for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* te2 rows of the target set before the x5 init */
+        /* te2 rows of the target set before the x5 init */
+        for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++)
+            msleep(10);
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         int old_zoom = lv_dispsize;
@@ -6973,7 +7612,8 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
         if (lv_dispsize > 1)
         {
             /* raw backend gets it right */
-            if (is_5D3 && crop_preset == CROP_PRESET_33K && crop_33k_top_ap > 0)   /* top OB band x5 (60) reduced by the capture start offset; left/right as raw.c zoom */
+            /* top OB band x5 (60) reduced by the capture start offset; left/right as raw.c zoom */
+            if (is_5D3 && crop_preset == CROP_PRESET_33K && crop_33k_top_ap > 0)
                 raw_set_geometry(raw_info.width, raw_info.height, 146, 2, 60 - crop_33k_top_ap, 0);
             if (is_5D3 && crop_preset == CROP_PRESET_CENTER_Z && crop_czw && crop_x0_top_ap > 0)   /* same in X0 Full (X0 actual 146,60..W-2, measured) */
                 raw_set_geometry(raw_info.width, raw_info.height, 146, 2, 60 - crop_x0_top_ap, 0);
@@ -7039,7 +7679,8 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
             /* update skip offsets */
             int skip_left, skip_right, skip_top, skip_bottom;
             calc_skip_offsets(&skip_left, &skip_right, &skip_top, &skip_bottom);
-            if (crop_preset == CROP_PRESET_1x3) cm_13cut(&skip_left, &skip_right, &skip_bottom);   /* crop inside the 2.46 readout (calc_skip_offsets is inline in the hooks too => unchanged) */
+            /* crop inside the 2.46 readout (calc_skip_offsets is inline in the hooks too => unchanged) */
+            if (crop_preset == CROP_PRESET_1x3) cm_13cut(&skip_left, &skip_right, &skip_bottom);
             raw_set_geometry(raw_info.width, raw_info.height, skip_left, skip_right, skip_top, skip_bottom);
         }
     }
@@ -7060,7 +7701,9 @@ static void crop_diso_rec_cbr(uint32_t event, void *ctx, void *hdr)
 static unsigned int crop_rec_init()
 {
     cm_sync();   /* effective values from the config BEFORE the hooks */
-    cm_x5_commit();   /* output unverified at init => 0 (x5 set applied by polling once verified); a boot into 3.3K Full still gets the set at the 1st x5 init (lvfix te2 tick prepares x5t_w from the request) */
+    /* output unverified at init => 0 (x5 set applied by polling once verified); a boot into 3.3K Full still gets the set at the 1st x5 init (lvfix te2 tick
+     * prepares x5t_w from the request) */
+    cm_x5_commit();
     crop_lv_target = crop_preset_index; crop_ram13_lv = cm_ram13();   /* LV target mode for lvfix (init: the LV start applies it) */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();   /* geometry the LV was started with (restart detection) */
     is_digic4 = is_camera("DIGIC", "4");
@@ -7115,11 +7758,13 @@ static unsigned int crop_rec_init()
                 int fps_p = (uint64_t) fps_main_clock * 1000ULL / default_timerA[i] / (default_timerB[i] + 1);
                 if (fps_i > default_fps_1k[i] && fps_p < default_fps_1k[i])
                 {
-                    printf("%d) %s%d.%03d: A=%d B=%d/%d (averaged)\n", i, FMT_FIXEDPOINT3(default_fps_1k[i]), default_timerA[i], default_timerB[i], default_timerB[i] + 1);
+                    printf("%d) %s%d.%03d: A=%d B=%d/%d (averaged)\n", i, FMT_FIXEDPOINT3(default_fps_1k[i]), default_timerA[i], default_timerB[i],
+                        default_timerB[i] + 1);
                 }
                 else
                 {
-                    printf("%d) %s%d.%03d: A=%d B=%d (%s%d.%03d ?!?)\n", i, FMT_FIXEDPOINT3(default_fps_1k[i]), default_timerA[i], default_timerB[i], FMT_FIXEDPOINT3(fps_i));
+                    printf("%d) %s%d.%03d: A=%d B=%d (%s%d.%03d ?!?)\n", i, FMT_FIXEDPOINT3(default_fps_1k[i]), default_timerA[i], default_timerB[i],
+                        FMT_FIXEDPOINT3(fps_i));
                     return CBR_RET_ERROR;
                 }
                 
@@ -7137,11 +7782,18 @@ static unsigned int crop_rec_init()
     menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
-    if (is_5D3) { cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); menu_add("Display", cm_disp_menu, COUNT(cm_disp_menu)); }
+    if (is_5D3) {
+        cm_lists();
+        menu_add("Movie", cm_menu, COUNT(cm_menu));
+        cm_move_to_top();
+        menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu));
+        menu_add("Display", cm_disp_menu, COUNT(cm_disp_menu));
+    }
     cm_menu_vis();   /* visibility and the Resolution / Aspect ratio lists ready before the 1st draw */
     if (is_5D3) cm_ui_vis();   /* Crop presets style from the config */
     lvinfo_add_items (info_items, COUNT(info_items));
-    mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* dual ISO line fix: recording from PREPARING (without mlv_lite a ret_0 stub) */
+    /* dual ISO line fix: recording from PREPARING (without mlv_lite a ret_0 stub) */
+    mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);
     
     return 0;
 }

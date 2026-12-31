@@ -47,8 +47,42 @@ extern int __attribute__((weak)) crop_menu_close_relv(void);
 #define OG2_A3_LAST 3262u   /* = R0 + 3 * (1350 - T - 1); 11.88 MB < 13.52 MB Canon default RAW buffer (both shapes read <= this) */
 #define OG2_A2_T    46u     /* 1st image IN-A row = 28 + 18; even = Bayer phase of RAW 61 */
 #define OG2_A2_Z    3821u   /* black top band: RAW Z + 3j, j < T */
-enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
-       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };
+enum {
+    OG5_ACT = 0,
+    OG5_STOPS,
+    OG5_RES,
+    OG5_SKTTL,
+    OG5_SKWAIT,
+    OG5_RDS,
+    OG5_RDD,
+    OG5_RDSUM,
+    OG5_RDMAX,
+    OG5_WN,
+    OG5_WSUM,
+    OG5_WMAX,
+    OG5_GRD,
+    OG5_GDL,
+    /* og2_rc[] -- described at og2_rclip (lvfix_og.inc) */
+    OG5_ABORT,
+    OG5_RBSKIP,
+    OG5_LSKIP,
+    OG5_E11SK,
+    OG5_TRMIN,
+    OG5_TRN,
+    OG5_TEAR,
+    OG5_SRC,
+    OG5_DL,
+    OG5_FPEND,
+    OG5_KDEF,
+    OG5_HPBAD,
+    OG5_PER,
+    OG5_TCMAX,
+    OG5_NW,
+    OG5_WHY,
+    OG5_C4STOP,
+    OG5_C4SES,
+    OG5_N
+};
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };
 #define hw_nat (hg->kind == LVM_NAT)
 #define PL_HW_ON (lvfix_on || hw_nat || x5a1_on)
@@ -109,7 +143,8 @@ typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out
 #define X5WT_N 7
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (defined later at pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
-extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h, void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
+extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h,
+    void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
 extern void edmac_copy_rectangle_adv_cleanup(void) __attribute__((weak));
 extern void edmac_memcpy_res_lock(void) __attribute__((weak));
 extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
@@ -125,9 +160,9 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define O4_M  ((uint32_t)o4q->m)
 #define O4_NB ((uint32_t)o4q->nb)
 #define O4_DB (o4q->db)
-#define O4L_W  0x056301B7u   /* W 1760 (multiple of 16 px => row 3080 B = 110 x 28 B, = 0 mod 8); with W 1736 / 3038 B the RD never finished, the pointer stopped exactly at the end of data */
+#define O4L_W  0x056301B7u
 #define O4L_RL 3080u
-#define O4L_W35  0x056301DFu   /* 3.5K Full REC (1803) W 1920 = end of IN-A window 13..472 x4 px (1888) + 32 px reserve (3.3K 1760 vs 1732); multiple of 32 px => row 3360 B = 120 x 28 B */
+#define O4L_W35  0x056301DFu
 #define O4L_RL35 3360u
 #define O4L_WUHD  0x05630207u   /* UHD Full (1905) W 2080 = end of IN-A window 13..512 x4 px (2048) + 32 px; row 3640 B = 130 x 28 B */
 #define O4L_RLUHD 3640u
@@ -146,7 +181,10 @@ extern int crop_p25 __attribute__((weak)), crop_p25_req __attribute__((weak));
 #define R5_DLMIN 8500u   /* deadline never before the end of RD (~7.8 ms); 16:9 formula 5 874 */
 #define R5W_N 3u
 #define R5_TRN 48u
-typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la; uint8_t fl, x, n7, a7, ds, sd, x3; } r5t_t;
+typedef struct {
+    uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la;
+    uint8_t fl, x, n7, a7, ds, sd, x3;
+} r5t_t;
 #define EVF_CBRT 0x0005670Cu
 #define EVF_CTX evf_ctx
 #define AW7_HMIN 350u   /* 10 us units (3.5 ms) */
@@ -166,7 +204,7 @@ extern void __attribute__((weak)) crop_pv_set(uint32_t g);
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_a1win;
 extern int GetBatteryLevel(void);
 extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
-#define A1F() (x5a1_on || og2_on)   /* also open gate preview (TB, live RAW): no e38/e7/e32 diagnostics, e12 from 4th frame; F1-F4 always in a1; a1_fast only logged */
+#define A1F() (x5a1_on || og2_on)
 #define A1H_N0   1380u
 #define A1H_N    1733u
 #define A1H_N35  1700u
@@ -186,7 +224,14 @@ extern volatile uint32_t __attribute__((weak)) crop_ad0_n[3];
 #define V1_N 400u
 typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;
 typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
-#define CZ9_EV(f) do { if (cz8_tstop) { uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop; cz9_t *_e = &cz9_r[cz8_n & 15u]; if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); } } while (0)
+#define CZ9_EV(f)                                                                  \
+    do {                                                                           \
+        if (cz8_tstop) {                                                           \
+            uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop;                    \
+            cz9_t *_e = &cz9_r[cz8_n & 15u];                                       \
+            if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); \
+        }                                                                          \
+    } while (0)
 #define V1_OUT(b) do { if (x5a1_on && v1_ts) { v1_pout = (uint32_t)get_us_clock() - v1_ts; v1_pfl |= (b); } } while (0)
 typedef struct { uint32_t n, ms, al, c3c, run13, run14, st13, st14, o13, o14, lf, l13, l14, f[4], p13[4], c13[4], p14[4], c14[4]; } x5q_t;
 #define X5W_NR 4
@@ -226,9 +271,11 @@ extern volatile int kib_pwr_off __attribute__((weak));
 #define RC_P 6
 #define RQ_N 12u
 extern volatile int crop_aclive __attribute__((weak));
-extern int crop_mood_hfr(int cfg) __attribute__((weak));
+extern int crop_mood_hfr(int cfg)
+    __attribute__((weak));
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
-extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
+extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)),
+    crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
 #define CM_RN 24u
 typedef struct { uint8_t post, s; uint16_t pyr, n27, wmax, hit, miss, mism, mnew, mfull, mchg, mlong, fl; } cmph_t;
@@ -243,7 +290,7 @@ typedef struct { uint32_t n, canon, hk; uint32_t b[WL_N], t[WL_N], d[WL_N]; } wl
 #define K4_Z 2u
 extern void edmac_raw_slurp(void *dst, int w, int h);
 extern void raw_lv_vsync(void);
-#define R5_TTLMAX 39500u   /* REC with preview only when RD end + T_c <= this (us after STOP); measured: 16:9 3.3K breaks from 41.2 ms, OK <= 40.4 */   /* 16:9 Full REC with preview during REC overloads the bus (measured) - experiment only */
+#define R5_TTLMAX 39500u
 #define R5_RDLATE 5000u   /* us: frames went incomplete (10/10) with RD 5.09-5.16 ms after the ISR, normal clips max 4.45 ms => recording safeguard */
 #define A3_TAIL 32u     /* rows: counted as aligned at the x1 STOP (1x3 REC measured: normal >= 2375 of 2400) */
 #define A3_WIN  1500u   /* us: completion right after the x1 STOP */
@@ -325,7 +372,7 @@ enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, P
 #define TE2_LCD_I 1u   /* te2 row of the LCD at x1 = (mi1 1, mi2 4), measured; other j = HDMI / AV outputs (see ctl_apply) */
 #define TE2_LCD_J 4u
 #define TE2_ZOOM_LCD_J 0u
-#define TE2R_VIN  (lm_te2->dev_v)   /* height of the develop output of the mode the te2 row is written for (the selected target) */          /* +0x08 = resizer input (native 1274) */
+#define TE2R_VIN  (lm_te2->dev_v)
 #define TE2_SZ 0x1FB8u   /* 6*0x488 + 4*0xE8 + 0xE8 */
 #define MEM1_LOW 0x01E00000u   /* physical addresses below the EEKO regions = heap / AllocateMemory; above = Canon image memory (shoot / SRM) */
 extern volatile uint32_t kib_r1_st __attribute__((weak));
@@ -421,7 +468,7 @@ extern volatile int __attribute__((weak)) crop_reinit_now;
 #define HD7_BH 540u    /* HDMI buffer rows in 720p */
 #define HD7_VN 9u      /* canvas V fraction: 1280 x 0.75 x DEV / 1904 = VIN x 0.4496 */
 #define HD7_VD 20u
-#define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms (RC3J) */
+#define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms */
 extern void console_puts(const char *str);
 extern const char *get_assert_msg(void);
 #define CS_W 80u
@@ -432,7 +479,7 @@ extern const char *get_assert_msg(void);
 #define FLK_NOP   0xFF33BB88u
 #define WD_NR 19
 #include "lvfix_zb.h"
-#define lvg_log(now, src, why, what) DIAG_LOG(LVFIX_LOG_LVG | (int)(((uint32_t)(src) & 0xFFu) << 8), (now), (why), (uint32_t)(what))   /* the log line is in the kit (lvg_log_k), the product only has the tap */
+#define lvg_log(now, src, why, what) DIAG_LOG(LVFIX_LOG_LVG | (int)(((uint32_t)(src) & 0xFFu) << 8), (now), (why), (uint32_t)(what))
 #define SWP_N 32u
 extern int handle_common_events_startup(struct event * event);
 extern int config_autosave, module_autoload_disabled;
@@ -446,8 +493,8 @@ typedef uint32_t (*kg_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 #define FX8_NB      3u      /* cap of reinits with the patch per power-on (protection against a loop) */
 #define FX8_OFFWIN_MS 15000u
 #define FX8_OFFN      7u   /* ~1.4 s (in native mode ch5 otherwise changes the buffer every frame, measured 77-150 changes per window) */
-#define lad_off_log(now, what, p) DIAG_LOG(LVFIX_LOG_LADOFF, (now), (uint32_t)(what), (p))   /* the log line is in the kit (lad_off_log_k); the product only has the tap */
-#define fx8_lad_log(now, what, p) DIAG_LOG(LVFIX_LOG_FX8LAD, (now), (uint32_t)(what), (p))   /* the log line is in the kit (fx8_lad_log_k); the product only has the tap */
+#define lad_off_log(now, what, p) DIAG_LOG(LVFIX_LOG_LADOFF, (now), (uint32_t)(what), (p))
+#define fx8_lad_log(now, what, p) DIAG_LOG(LVFIX_LOG_FX8LAD, (now), (uint32_t)(what), (p))
 extern int kib_global_draw_lv(int on) __attribute__((weak));
 #define bs_regs_log(why) DIAG_LOG(LVFIX_LOG_BSREGS, (uint32_t)(why), 0, 0)   /* the log line is in the kit (bs_regs_log_k); the product only has the tap */
 #define bs_ref_save() DIAG_LOG(LVFIX_LOG_BSREF, 0, 0, 0)   /* the log line is in the kit (bs_ref_save_k); the product only has the tap */
@@ -455,7 +502,7 @@ extern int kib_global_draw_lv(int on) __attribute__((weak));
 #define BE_NOTIFYBOX ((uint32_t)&NotifyBox)   /* sd_uhs message = nop during the boot screen; address from the symbol */
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
-#define IS " \x87 "   /* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
+#define IS " \x87 "
 #undef IS
 extern void __attribute__((weak)) boot_screen_led(int on);
 #define IA_FILE "ML/MODULES/LVFIX.MO"
@@ -473,7 +520,7 @@ extern void __attribute__((weak)) boot_screen_led(int on);
 #define E18_CH 0x2Au   /* Canon uses 0x28 in LV (C0F05040=0xC every frame) => free idx 14 (edmac-memcpy.c 5D3: read 0 5 7 11 14 15) */
 #define E18_BASE 0xC0F30A00u
 #define E7_NR (sizeof(e7_r) / 4)
-#define E10_PAT 4   /* 4 = checkerboard (e39_buf); 3 = 4 packings x 2 brightness levels; 2 = diagnostic pattern (13 brightness bands in 5D3 packing); 1 = stripes 0x00/0xFF; 0 = live RAW +300 rows */
+#define E10_PAT 4
 #define E21_DS 1   /* 1 = unpacker 08060 (Canon RAW processing), 0 = UNPACK24 08070 */
 #define E23_FMT 0x20u   /* raw_twk.c MODE_14BIT=0x20 (ML raw buffer); 0x30 = output of the lossless decoder */
 #undef W
@@ -512,12 +559,21 @@ typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y
 #define RR_TEXT "Saving..."   /* TODO: replace with an icon */
 extern int kib_notice(const char *txt) __attribute__((weak));
 #define RR_CAP_MS     15000u   /* cap (safety limit) */
-#define RR_CAP_FIN_MS 35000u   /* cap while mlv_lite has not finished the clip end (SD writer up to 30 s); mlv_lite would not start REC anyway (key only from RAW_IDLE) */
+#define RR_CAP_FIN_MS 35000u
 #define RR_FIRE_N     12u      /* full develop frames in a row (12 / 23.976 fps = 0.5 s) instead of the 1 s window of pr_state (2.2 s) */
 extern int mlvl_rec_state(void) __attribute__((weak));
 #define KY_W 0x1C   /* white cover text (index unused by Canon) */
 #define KY_G 0x1D   /* grey subtitle */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_ZRAM, KE_APPLY, KE_N };
+enum {
+    KE_REC = 0,
+    KE_LV,
+    KE_RESUME,
+    KE_MENU,
+    KE_ZOOM,
+    KE_ZRAM,
+    KE_APPLY,
+    KE_N
+};
 extern int lvplay_busy(void) __attribute__((weak));
 #define BL_AUTO_MS 6000u   /* AUTO cover only this long after a transition edge (never in the middle of shooting) */
 #define A1_BOOT_N 12u
@@ -526,7 +582,13 @@ extern int lvplay_busy(void) __attribute__((weak));
 #define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_OVERLAY | (2 << 8), (now), 0, 0)
 extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));
 #define HT_N 30
-typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;
+typedef struct {
+    uint32_t t, ch4st, ch4p, ch4sz, r6804;
+    uint16_t sw, full;
+    uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14;
+    uint32_t p13, p14, h18;
+    uint16_t lmax;
+} ht_t;
 #define TSR_N 256
 typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
 #define TSR_BUF_SZ 5400
@@ -540,7 +602,7 @@ extern uint32_t LCD_Palette[];
 #define FACE3_MARK 0x0BADFACEu
 #define FACE3_LEN  (428u * 286u * 3u / 2u)
 #define X5T_N 6
-#define X5T_NO 20   /* + V input/crop +0x08/+0x0C/+0x2C (L1 out 376 rows), crop x0/y0 +0x20/+0x24, canvas y/x +0xE0/+0xDC first (restored to y 0, x 150 before the ratios) */
+#define X5T_NO 20
 #define X5R_N 48
 typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, rhist, dmv, ssd, sl; } x5r_t;
 typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
@@ -568,13 +630,14 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_TC_A3   26000u
 #define OG5_PMIN_A3 38000u
 #define OG5_PMAX_A3 46000u
-#define OG5_REZ_A3  1500u   /* us: 2.46 (OG5RZ; measured min. compression end -> STOP 1.69..1.81 ms, FX957 + FX1021) */
+#define OG5_REZ_A3  1500u   /* us: 2.46 (OG5RZ; measured min. compression end -> STOP 1.69..1.81 ms) */
 #define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 #define OG5_PMINC 130000u   /* us: shortest period with preview during REC (7.4 fps 135 100), Centre only */
 #define OG5_C4N       10u   /* session frames without ch4 running at STOP before 7.4 fps Centre during REC is allowed */
 #define OG5E_TC     200u   /* us: added to the measured T_c_max */
-#define OG5E_REZ    900u
+#define OG5E_REZ                                                                                                                      \
+    900u
 #define OG5E_TAIL    32u   /* black tail rows after the image (the develop outputs the last image rows later than the RD reads them) */
 #define H4B_N 6u
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);

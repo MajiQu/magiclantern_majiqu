@@ -22,10 +22,9 @@
  *   (crop_qm_fps), Aperture (aperture_toggle; "--" without an electronic lens), Shutter (shutter_toggle, Canon 1/3 EV steps),
  *   ISO (Canon 1/3 EV steps 100 ... 12800 via lens_set_rawiso = PROP_ISO, the same property as the Canon menu), Recovery ISO
  *   (only while Dual ISO is on: Expo > Dual ISO > Recovery ISO as a gap of ±1..6 EV to the Canon ISO, REL1), WB (kelvin_toggle), Dual ISO
- *   (crop_qm_diso; Q on this row = Dual ISO setup while Dual ISO is on, see qd_start; SET there does nothing), Bit depth (crop_mood_bitset) and the LV overlays Global Draw,
- *   Zebras, Focus peak, False color, Histogram, Cropmarks.
- * Saving: a config change (Mode / Resolution / Aspect / Frame rate, Dual ISO, Bit depth, overlays) => config_save() 1.5 s after
- *   the menu closes -- the same function menu_task calls after the ML menu closes with a change, under the same conditions
+ *   (crop_qm_diso; Q on this row = Dual ISO setup while Dual ISO is on, see qd_start; SET there does nothing), Bit depth (crop_mood_bitset) and the LV overlays
+ * Global Draw, Zebras, Focus peak, False color, Histogram, Cropmarks. Saving: a config change (Mode / Resolution / Aspect / Frame rate, Dual ISO, Bit depth,
+ * overlays) => config_save() 1.5 s after the menu closes -- the same function menu_task calls after the ML menu closes with a change, under the same conditions
  *   (config_autosave, not REC, not shutting down) plus the lvfix card-write gate fio_ok and never after the power switch.
  *   See ui_qm_cfg_tick for why the menu has to save by itself.
  * Constraints: the key hook only queues the key and calls shoot_task_redraw (a Canon GUI task must never block); props, mode
@@ -89,8 +88,10 @@ extern int hist_draw;                              /* histogram.c CONFIG_INT "hi
 extern int get_global_draw_setting(void);
 extern int menu_get_value_from_script(const char* name, const char* entry_name);
 
-enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_RISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QI_GD..QI_CROP = LV overlays */
-static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Frame rate", "Aperture", "Shutter", "ISO", "Recovery ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
+/* QI_GD..QI_CROP = LV overlays */
+enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_RISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };
+static const char *const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Frame rate", "Aperture", "Shutter", "ISO", "Recovery ISO", "WB", "Dual ISO",
+    "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
 #define QIC 28   /* icons 28x28 in a 32 px cell (items as high as the ML bars), 2 px lines; built into the module, no file on the card */
 static const uint32_t qm_ico[QI_N][QIC] = {   /* 28x28 bitmaps, 2 px lines; bit 31 = leftmost pixel */
     { 0x00000000, 0x00000000, 0x00000000, 0x00C63000, 0x00C63000, 0x00C63000, 0x00C63000, 0x03FFFC00, 0x07FFFE00, 0x06000600,
@@ -149,13 +150,16 @@ enum { QK_RATE = 1, QK_UP, QK_DOWN, QK_LEFT, QK_RIGHT, QK_SET, QK_MENU, QK_PLAY,
 enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CFG, QC_N };   /* close reason (log) */
 
 /* -- key hook (Canon GUI task): queue only --------------------------------------------------------------------------- */
-static volatile int qm_want = 0;                       /* keys belong to the Quick menu (hook: RATE opens / closes, MENU/PLAY/Q/INFO clear it; tick on a forced close) */
+/* keys belong to the Quick menu (hook: RATE opens / closes, MENU/PLAY/Q/INFO clear it; tick on a forced close) */
+static volatile int qm_want = 0;
 static volatile int qm_same = 0;                       /* NSI1: Dual ISO on and Canon ISO = Recovery ISO (set by the tick) => hint "Same ISO: Q setup" */
-static volatile int qm_qsetup = 0;                     /* QS1: Dual ISO row selected, Dual ISO on, no setup running (set by the tick, read by the hook) => Q = setup */
+/* QS1: Dual ISO row selected, Dual ISO on, no setup running (set by the tick, read by the hook) => Q = setup */
+static volatile int qm_qsetup = 0;
 static volatile uint8_t qm_q[16];
 static volatile uint32_t qm_qw = 0, qm_qr = 0;         /* 1 writer (hook) / 1 reader (tick) */
 static volatile uint32_t qm_nkey = 0, qm_nrej = 0, qm_nqdrop = 0;   /* swallowed while open / RATE swallowed without opening (REC, dialog) / queue full */
-static volatile uint32_t qm_close_t = 0;               /* close time (hook and tick) => ui_qm_busy stays 1 for another 500 ms (no shortcut action, no x2 detection) */
+/* close time (hook and tick) => ui_qm_busy stays 1 for another 500 ms (no shortcut action, no x2 detection) */
+static volatile uint32_t qm_close_t = 0;
 static void qm_push(int k)
 {
     if (qm_qw - qm_qr >= 16u) { qm_nqdrop++; return; }
@@ -203,8 +207,11 @@ static int qm_open = 0, qm_item = QI_MODE, qm_dirty = 0, qm_drawn = 0, qm_cov = 
  * still goes on to Canon. Called from the hook (read only) and from the tick. */
 int ui_qm_busy(uint32_t now) { return qm_want || qm_open || (qm_close_t && now - qm_close_t < 500u); }
 static uint32_t qm_lost_t = 0, qm_chk_t = 0, qm_hchk_t = 0, qm_hchk2_t = 0, qm_sig_last = 0;
-static int qm_y0d = 0, qm_rhd = 0, qm_cw = 0, qm_xend = 0, qm_ybd = 0, qm_hbd = 0, qm_oxd = 0, qm_wd = 720;   /* + horizontal origin / width (HDMI) */   /* geometry of the last draw (top row + column, bottom bar) */
-static int qm_spx[3] = { 0, 0, 0 }, qm_spy[3] = { 0, 0, 0 }, qm_spc[3] = { -1, -1, -1 };   /* probe pixels (corner, value frame, bottom bar) + expected colour */
+/* + horizontal origin / width (HDMI) */
+/* geometry of the last draw (top row + column, bottom bar) */
+static int qm_y0d = 0, qm_rhd = 0, qm_cw = 0, qm_xend = 0, qm_ybd = 0, qm_hbd = 0, qm_oxd = 0, qm_wd = 720;
+/* probe pixels (corner, value frame, bottom bar) + expected colour */
+static int qm_spx[3] = { 0, 0, 0 }, qm_spy[3] = { 0, 0, 0 }, qm_spc[3] = { -1, -1, -1 };
 static int qm_nopen = 0, qm_nclose[QC_N], qm_nchg[QI_N], qm_nset = 0, qm_nset0 = 0, qm_napply = 0, qm_napply0 = 0, qm_napplyerr = 0;
 static int qm_ndraw = 0, qm_nerase = 0, qm_ncov = 0;
 static int qm_last_row = -1, qm_last_ret = -99, qm_last_ms = 0;
@@ -220,13 +227,16 @@ static void qm_log(const char *what);
 static char qm_lab[QL_MAX][20];
 static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* number of values / selected (unconfirmed) / current */
 
-/* Mode/Resolution/Aspect rows from crop_rec (verified presets only; TEST presets only with cm_qm_test in crop_rec): mode, resolution, ratio, width for sorting */
+/* Mode/Resolution/Aspect rows from crop_rec (verified presets only; TEST presets only with cm_qm_test in crop_rec): mode, resolution, ratio, width for sorting
+ */
 #define QR_MAX 32
 static int qr_n = 0, qr_m[QR_MAX], qr_w[QR_MAX];
 static char qr_res[QR_MAX][8], qr_ar[QR_MAX][10];
 static int qm_prow = -1, qm_arow = -1;                 /* unconfirmed / running (config) row */
-static int qm_pfk = -1, qm_fps_want = 0;               /* unconfirmed Frame rate choice (crop_qm_fps; -1 = config unchanged) / fps x1000 chosen by the user (0 = none) */
-static char qm_want_ar[10] = "";                       /* last chosen ratio (like cm_want in Crop mood: stepping through resolutions without it does not lose it) */
+/* unconfirmed Frame rate choice (crop_qm_fps; -1 = config unchanged) / fps x1000 chosen by the user (0 = none) */
+static int qm_pfk = -1, qm_fps_want = 0;
+/* last chosen ratio (like cm_want in Crop mood: stepping through resolutions without it does not lose it) */
+static char qm_want_ar[10] = "";
 static const int qm_modes[3] = { 3, 1, 2 };            /* order as in the Crop mood menu: 1x1, 1x3, 3x3 */
 static const char * const qm_mode_lab[4] = { "OFF", "1x3", "3x3", "1x1" };
 
@@ -256,7 +266,11 @@ static int qm_y0(void)
     if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= (qm_hd() ? BMP_H_MINUS : 0) && t < 40) return t + 34; }
     return qm_hd() ? BMP_H_MINUS + 2 : 2;   /* top row y 2-36 (the 3.3K 16:9 image starts at y 40) */
 }
-static int qm_api(void) { return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow && &crop_qm_fps && &crop_qm_fpscur && &crop_qm_set2 && &crop_qm_dims; }
+static int qm_api(void)
+{
+    return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow && &crop_qm_fps && &crop_qm_fpscur &&
+           &crop_qm_set2 && &crop_qm_dims;
+}
 static int qm_mn(void) { return qm_api() ? crop_qm_count() : 0; }
 static int qm_resw(const char *r)   /* "5.7K" => 57, "3K" => 30, "UHD" => 38, "1080p" => 19 (resolutions sorted widest first, as in the menu) */
 {
@@ -357,11 +371,17 @@ static int qm_wb_k(void)   /* temperature from which kelvin_toggle (shoot.c) ste
 }
 static int qm_third(int c) { const int r = c & 7; return r == 0 || r == 3 || r == 5; }   /* Canon code on a 1/3 EV step (shutter, ISO, aperture) */
 static int qm_sh_ok(int c) { return c >= SHUTTER_1_25 && c <= SHUTTER_MAX && qm_third(c); }
-static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }   /* ISO 100 ... 12800 in 1/3 EV steps like Canon (125, 250, 500, 1000, 2000, 4000 ...) */
-static int qm_av_ok(int c) { return c >= (int)lens_info.raw_aperture_min && c <= (int)lens_info.raw_aperture_max && (qm_third(c) || c == (int)lens_info.raw_aperture_min || c == (int)lens_info.raw_aperture_max); }
+/* ISO 100 ... 12800 in 1/3 EV steps like Canon (125, 250, 500, 1000, 2000, 4000 ...) */
+static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }
+static int qm_av_ok(int c)
+{
+    return c >= (int)lens_info.raw_aperture_min && c <= (int)lens_info.raw_aperture_max &&
+           (qm_third(c) || c == (int)lens_info.raw_aperture_min || c == (int)lens_info.raw_aperture_max);
+}
 static int qd_same(int raw);   /* NSI1 (definition next to the Recovery ISO helpers) */
-static void qm_iso_step(int d)   /* next ISO code in 1/3 EV; lens_set_rawiso = prop_request_change_wait(PROP_ISO) like Canon; rejected => try the next one (max 3);
-                                * NSI1: with Dual ISO on and an absolute Recovery ISO, codes with the same analog full stop are skipped (1250 / 1600 / 2000 at 1600) */
+static void qm_iso_step(
+    int d) /* next ISO code in 1/3 EV; lens_set_rawiso = prop_request_change_wait(PROP_ISO) like Canon; rejected => try the next one (max 3);
+            * NSI1: with Dual ISO on and an absolute Recovery ISO, codes with the same analog full stop are skipped (1250 / 1600 / 2000 at 1600) */
 {
     int c = lens_info.raw_iso, ns = 0;
     if (!c) {   /* Auto => RIGHT gives ISO 100 (NSI1: or the first one that is not the Recovery ISO), LEFT nothing */
@@ -402,9 +422,9 @@ static int qd_riso_eff(int v)   /* effective recovery ISO code, computed like du
 }
 static int qd_riso_set(int c) { return menu_set_value_from_script("Dual ISO", "Recovery ISO", (COERCE(c, QD_LO, QD_HI) - QD_LO) / 8) == 1; }
 /* NSI1 (All measured: Canon 1600 + Recovery 1600 ⇒ CMOS[0] 0x443, iso1 = iso2, dual +0 during REC):
- * „the same“ = analog full stop of the Canon ISO code (split_iso like ML lens.c: 1250 / 1600 / 2000 ⇒ 1600) equals the Recovery ISO, as in dual_iso isoless_check
- * („Both ISOs are identical“). Only an ABSOLUTE Recovery ISO can be the same (set in the ML menu; REL1 writes a relative gap). The Canon dial / Canon menu
- * cannot be blocked (Canon property, rule 4: no blocking in Canon GUI hooks) => RATE shows „Same ISO: Q setup“ instead. */
+ * „the same“ = analog full stop of the Canon ISO code (split_iso like ML lens.c: 1250 / 1600 / 2000 ⇒ 1600) equals the Recovery ISO, as in dual_iso
+ * isoless_check („Both ISOs are identical“). Only an ABSOLUTE Recovery ISO can be the same (set in the ML menu; REL1 writes a relative gap). The Canon dial /
+ * Canon menu cannot be blocked (Canon property, rule 4: no blocking in Canon GUI hooks) => RATE shows „Same ISO: Q setup“ instead. */
 static int qd_same(int raw)
 {
     if (!raw || !&crop_qm_diso || crop_qm_diso(-1) <= 0) return 0;
@@ -419,7 +439,8 @@ static int qd_same(int raw)
 static int qd_gap_val(int g) { return g > 0 ? g - 7 : g - 6; }   /* gap in EV (-6..-1, +1..+6) => menu value (inverse of qd_rel_ev) */
 static int qd_gap_ok(int ca, int g) { return g && g >= -6 && g <= 6 && ca + 8 * g >= QD_LO && ca + 8 * g <= MAX_ISO; }
 static int qm_riso_vis(void) { return &crop_qm_diso && crop_qm_diso(-1) > 0 && qd_riso_get() != QD_NONE; }   /* Recovery ISO row only while Dual ISO is on */
-static int qd_snap(int c) { c = c < QD_LO ? QD_LO : QD_LO + (c - QD_LO + 4) / 8 * 8; return c > QD_HI ? QD_HI : c; }   /* nearest full stop 100 ... 6400 (Auto => 100) */
+/* nearest full stop 100 ... 6400 (Auto => 100) */
+static int qd_snap(int c) { c = c < QD_LO ? QD_LO : QD_LO + (c - QD_LO + 4) / 8 * 8; return c > QD_HI ? QD_HI : c; }
 static void qd_iso(int c) { if ((int)lens_info.raw_iso != c) lens_set_rawiso(c); }
 static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: REL1 = relative gap in EV (0 = the same ISO skipped, an absolute value becomes the gap);
                                  * Canon Auto ISO => absolute full stops as before */
@@ -476,7 +497,13 @@ static void qd_set(void)   /* SET during the setup */
     if (c == qd_iso1) { qd_msg_t = (uint32_t)get_ms_clock() | 1u; qm_dirty = 1; return; }
     const int lo = c < qd_iso1 ? c : qd_iso1, hi = c < qd_iso1 ? qd_iso1 : c;
     qd_step = 0; qd_msg_t = 0; qm_dirty = 1;
-    if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val((hi - lo) / 8)) != 1) { qd_iso(qd_iso0); if (qd_k0 > 0) crop_qm_diso(qd_k0); qm_log("diso setup error"); return; }   /* REL1: gap (hi - lo) EV, 1..6 */
+    /* REL1: gap (hi - lo) EV, 1..6 */
+    if (menu_set_value_from_script("Dual ISO", "Recovery ISO", qd_gap_val((hi - lo) / 8)) != 1) {
+        qd_iso(qd_iso0);
+        if (qd_k0 > 0) crop_qm_diso(qd_k0);
+        qm_log("diso setup error");
+        return;
+    }
     qd_iso(lo);
     crop_qm_diso(qd_k0);   /* qd_k0 > 0 (qd_start) */
     qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); qm_nchg[QI_DISO]++;
@@ -493,9 +520,13 @@ static void qm_lab_val(int v, const char *lab, const char *curlab)
     qm_lab_add(lab);
 }
 static void qm_lab_end(const char *curlab) { if (!qm_ins) { qm_lact = qm_lsel = qm_ln; qm_lab_add(curlab); qm_ins = 1; } }
-/* LV overlays: state read via the menu script API (zebra_draw / focus_peaking are static in the core), written like the button shortcuts (kib_lv_toggle, kib_global_draw_lv) */
-static const char * const qm_ovl_ent[QI_N] = { [QI_ZEB] = "Zebras", [QI_PEAK] = "Focus Peak", [QI_FC] = "False color", [QI_HIST] = "Histogram", [QI_CROP] = "Cropmarks" };
-static const int qm_ovl_kib[QI_N] = { [QI_ZEB] = 1, [QI_PEAK] = 2, [QI_FC] = 3, [QI_CROP] = 4 };   /* id for kib_lv_toggle (zebra.c; 4 = crop_enabled: ON bitmap, OFF default movie cropmarks) */
+/* LV overlays: state read via the menu script API (zebra_draw / focus_peaking are static in the core), written like the button shortcuts (kib_lv_toggle,
+ * kib_global_draw_lv) */
+static const char *const qm_ovl_ent[QI_N] = {
+    [QI_ZEB] = "Zebras", [QI_PEAK] = "Focus Peak", [QI_FC] = "False color", [QI_HIST] = "Histogram", [QI_CROP] = "Cropmarks"
+};
+/* id for kib_lv_toggle (zebra.c; 4 = crop_enabled: ON bitmap, OFF default movie cropmarks) */
+static const int qm_ovl_kib[QI_N] = { [QI_ZEB] = 1, [QI_PEAK] = 2, [QI_FC] = 3, [QI_CROP] = 4 };
 static int qm_ovl_get(int it)   /* 1 ON, 0 OFF, -1 unknown */
 {
     if (it == QI_GD) return (get_global_draw_setting() & 1) ? 1 : 0;
@@ -503,11 +534,18 @@ static int qm_ovl_get(int it)   /* 1 ON, 0 OFF, -1 unknown */
     const int v = menu_get_value_from_script("Overlay", qm_ovl_ent[it]);
     return v == (int)0x80000000 ? -1 : v ? 1 : 0;   /* INT_MIN = item not found */
 }
-static void qm_ovl_toggle(int it)   /* task context only (never from a GUI hook); an overlay turned ON with GD OFF turns GD on in LV (like the button shortcuts) */
+/* task context only (never from a GUI hook); an overlay turned ON with GD OFF turns GD on in LV (like the button shortcuts) */
+static void qm_ovl_toggle(int it)
 {
-    if (it == QI_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); }
-    else if (it == QI_HIST) { hist_draw = !hist_draw; if (hist_draw && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }   /* hist_draw (histogram.c, exported); RAW/YUV type unchanged */
-    else if (qm_ovl_kib[it]) { const int on = kib_lv_toggle(qm_ovl_kib[it]); if (on == 1 && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }
+    if (it == QI_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0);
+    } else if (it == QI_HIST) {
+        hist_draw = !hist_draw;
+        if (hist_draw && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1);
+    } /* hist_draw (histogram.c, exported); RAW/YUV type unchanged */
+    else if (qm_ovl_kib[it]) {
+        const int on = kib_lv_toggle(qm_ovl_kib[it]);
+        if (on == 1 && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1);
+    }
     redraw();   /* like the button shortcuts: removes stale overlay pixels; the Quick menu redraws after the erase check */
 }
 
@@ -598,7 +636,8 @@ static void qm_labels(void)
         if (v >= 0) snprintf(cl, sizeof(cl), "ISO %d", raw2iso(e));
         else snprintf(cl, sizeof(cl), "ISO %d (%s%d EV)", raw2iso(e), r < 0 ? "-" : "+", r < 0 ? -r : r);   /* relative value */
         const int ca = (int)lens_info.iso_analog_raw;
-        if (lens_info.raw_iso && ca >= QD_LO) {   /* REL1: gaps in EV around the Canon analog ISO; the current value at its gap (absolute = its distance, 0 = the same ISO) */
+        /* REL1: gaps in EV around the Canon analog ISO; the current value at its gap (absolute = its distance, 0 = the same ISO) */
+        if (lens_info.raw_iso && ca >= QD_LO) {
             qm_lab_begin(v >= 0 ? (e - ca) / 8 : r);
             for (int g = -6; g <= 6; g++) if (qd_gap_ok(ca, g)) { snprintf(t, sizeof(t), "%s%d EV", g < 0 ? "-" : "+", g < 0 ? -g : g); qm_lab_val(g, t, cl); }
             qm_lab_end(cl);
@@ -650,10 +689,18 @@ static void qm_icon(int i, int x, int y, int c)   /* icon from the QIC x QIC mas
     }
 }
 static const char * const qm_arr[15] = { ".......#", "......##", ".....###", "....####", "...#####", "..######", ".#######", "########",
-                                         ".#######", "..######", "...#####", "....####", ".....###", "......##", ".......#" };   /* LEFT arrow 8x15 (RIGHT mirrored) */
+                                         /* LEFT arrow 8x15 (RIGHT mirrored) */
+                                         ".#######", "..######", "...#####", "....####", ".....###", "......##", ".......#" };
 static void qm_arrow(int x, int y, int right, int c)
 {
-    for (int r = 0; r < 15; r++) for (int k = 0; k < 8; k++) if (qm_arr[r][right ? 7 - k : k] == '#') { int e = k; while (e < 8 && qm_arr[r][right ? 7 - e : e] == '#') e++; bmp_fill(c, x + k, y + r, e - k, 1); k = e - 1; }
+    for (int r = 0; r < 15; r++)
+        for (int k = 0; k < 8; k++)
+            if (qm_arr[r][right ? 7 - k : k] == '#') {
+                int e = k;
+                while (e < 8 && qm_arr[r][right ? 7 - e : e] == '#') e++;
+                bmp_fill(c, x + k, y + r, e - k, 1);
+                k = e - 1;
+            }
 }
 static void qm_frame(int c, int x, int y, int w, int h) { bmp_draw_rect(c, x, y, w, h); bmp_draw_rect(c, x + 1, y + 1, w - 2, h - 2); }   /* 2 px frame */
 
@@ -733,7 +780,8 @@ static void qm_draw(void)
     if (n > nv - 1) n = nv - 1;
     const int nc = n + 1;
     qm_cw = s;
-    if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();   /* GD switched on / off / HDMI => drawn elsewhere */
+    /* GD switched on / off / HDMI => drawn elsewhere */
+    if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();
     qm_ncold = nc;
     qm_labels();
     BMP_LOCK( qm_draw_body(y0, s, yb, hb); )
@@ -760,15 +808,20 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
     const int xe = qm_row(ox + s + QM_GAP, y0, s);
     if (qm_drawn && xe < qm_xend) bmp_fill(COLOR_EMPTY, xe, y0, qm_xend - xe, s);   /* row shorter than last time */
     qm_xend = xe;
-    /* bottom bar: name of the selected item on the left, controls on the right only when needed (arrows with more values, yellow "SET apply" for an unconfirmed Mode/Res/Aspect) */
+    /* bottom bar: name of the selected item on the left, controls on the right only when needed (arrows with more values, yellow "SET apply" for an unconfirmed
+     * Mode/Res/Aspect) */
     bmp_fill(COLOR_TRANSPARENT_BLACK, ox, yb, w, hb);
     bmp_fill(COLOR_GRAY(30), ox, yb, w, 1);
     const int fy = yb + (hb - (int)fontspec_height(FONT(FONT_MED, COLOR_WHITE, COLOR_TRANSPARENT_BLACK))) / 2;   /* text vertically centred in the bar */
     const int qds = qd_step && qm_item == QI_DISO, qdm = qds && qd_msg_t;
-    const char *nm = qdm ? "Same ISO twice - choose another" : !qds ? qi_name[qm_item] : qd_step == 1 ? "Dual ISO 1/2: ISO for highlights" : "Dual ISO 2/2: ISO for shadows";
+    const char *nm = qdm            ? "Same ISO twice - choose another"
+                     : !qds         ? qi_name[qm_item]
+                     : qd_step == 1 ? "Dual ISO 1/2: ISO for highlights"
+                                    : "Dual ISO 2/2: ISO for shadows";
     bmp_printf(FONT(FONT_MED, qm_pend(qm_item) || qdm ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ox + 8, fy, "%s", nm);
     if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* resulting recording format of the (unconfirmed) combination, bottom centre */
-        int rw = 0, rh = 0, sq = 1; char ft[12], ct[48];   /* rw/rh, not w: a local w would shadow the menu width (text of wide resolutions ended up shifted right / wrapped) */
+        /* rw/rh, not w: a local w would shadow the menu width (text of wide resolutions ended up shifted right / wrapped) */
+        int rw = 0, rh = 0, sq = 1; char ft[12], ct[48];
         const int f = crop_qm_dims(qm_prow, qm_pfk, &rw, &rh, &sq);
         qm_fps_lab(f, ft, sizeof(ft));
         if (sq > 1) snprintf(ct, sizeof(ct), "%dx%d -> %dx%d  %s", rw, rh, rw * sq, rh, ft); else snprintf(ct, sizeof(ct), "%dx%d  %s", rw, rh, ft);
@@ -776,9 +829,14 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* under BMP_LOCK (qm_
         bmp_printf(fc, ox + w / 2 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
     }
     int x = ox + w - 8;
-    const char *sh = qds ? (qd_step == 1 ? "SET next" : "SET apply") : qm_any_pend() ? "SET apply" : (qm_item == QI_DISO && qm_qsetup) ? (qm_same ? "Same ISO: Q setup" : "Q setup") : 0;   /* NSI1 */
+    /* NSI1 */
+    const char *sh = qds                                 ? (qd_step == 1 ? "SET next" : "SET apply")
+                     : qm_any_pend()                     ? "SET apply"
+                     : (qm_item == QI_DISO && qm_qsetup) ? (qm_same ? "Same ISO: Q setup" : "Q setup")
+                                                         : 0;
     if (sh) {
-        const int f = FONT(FONT_MED, qds || qm_any_pend() || (qm_item == QI_DISO && qm_qsetup && qm_same) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
+        const int f =
+            FONT(FONT_MED, qds || qm_any_pend() || (qm_item == QI_DISO && qm_qsetup && qm_same) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
         x -= bmp_string_width(f, sh);
         bmp_printf(f, x, fy, "%s", sh);
         x -= 18;
@@ -817,10 +875,18 @@ static void qm_close(int why, int redraw_after)
     else {
         const int was = qm_drawn;
         qm_erase();
-        if (was && redraw_after && !RECORDING && !gui_menu_shown()) redraw();   /* cropmarks / lvinfo under the column come back (like the button-shortcut toast) */
+        /* cropmarks / lvinfo under the column come back (like the button-shortcut toast) */
+        if (was && redraw_after && !RECORDING && !gui_menu_shown()) redraw();
     }
-    qm_log(why == QC_RATE ? "closed rate" : why == QC_MENU ? "closed menu" : why == QC_PLAY ? "closed play" : why == QC_Q ? "closed q" : why == QC_INFO ? "closed info"
-           : why == QC_REC ? "closed rec" : why == QC_LOST ? "closed lost" : why == QC_MODE ? "closed mode" : "closed cfg");
+    qm_log(why == QC_RATE   ? "closed rate"
+           : why == QC_MENU ? "closed menu"
+           : why == QC_PLAY ? "closed play"
+           : why == QC_Q    ? "closed q"
+           : why == QC_INFO ? "closed info"
+           : why == QC_REC  ? "closed rec"
+           : why == QC_LOST ? "closed lost"
+           : why == QC_MODE ? "closed mode"
+                            : "closed cfg");
 }
 static void qm_try_open(void)
 {
@@ -891,9 +957,37 @@ static void qm_value(int d)   /* LEFT/RIGHT: Mode/Res/Aspect only select, the re
         case QI_ISO:  qm_iso_step(d); break;
         case QI_RISO: qd_riso_step(d); break;
         case QI_WB:   kelvin_toggle((void*)-1, d); break;
-        case QI_DISO: { const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1; if (k >= 0) { crop_qm_diso((k + d + QM_DISO_N) % QM_DISO_N); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
-        case QI_BITS: { const int u = qm_bits_ui(); if (u >= 0 && &crop_mood_bitset) { crop_mood_bitset(qm_b_ui2cfg[(u + d + 5) % 5]); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
-        case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: if (qm_ovl_get(qm_item) >= 0) { qm_ovl_toggle(qm_item); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break;   /* saved to magic.cfg */
+        case QI_DISO: {
+            const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1;
+            if (k >= 0) {
+                crop_qm_diso((k + d + QM_DISO_N) % QM_DISO_N);
+                qm_cfg_dirty = 1;
+                qm_cfg_t = (uint32_t)get_ms_clock();
+            }
+            break;
+        }
+        case QI_BITS: {
+            const int u = qm_bits_ui();
+            if (u >= 0 && &crop_mood_bitset) {
+                crop_mood_bitset(qm_b_ui2cfg[(u + d + 5) % 5]);
+                qm_cfg_dirty = 1;
+                qm_cfg_t = (uint32_t)get_ms_clock();
+            }
+            break;
+        }
+        /* saved to magic.cfg */
+        case QI_GD:
+        case QI_ZEB:
+        case QI_PEAK:
+        case QI_FC:
+        case QI_HIST:
+        case QI_CROP:
+            if (qm_ovl_get(qm_item) >= 0) {
+                qm_ovl_toggle(qm_item);
+                qm_cfg_dirty = 1;
+                qm_cfg_t = (uint32_t)get_ms_clock();
+            }
+            break;
     }
     qm_nchg[qm_item]++; qm_dirty = 1;
 }
@@ -908,7 +1002,9 @@ static void qm_apply(void)   /* SET: unconfirmed Mode/Resolution/Aspect => crop_
     qm_last_row = qm_prow; qm_last_ret = r; qm_last_ms = (int)((uint32_t)get_ms_clock() - t0);
     if (r > 0) qm_napply++; else if (r == 0) qm_napply0++; else qm_napplyerr++;
     if (r >= 0) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }   /* Crop mood + mlv_lite config changed => save (ui_qm_cfg_tick) */
-    if (r > 0) { if (ui_dl) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; } qm_close(QC_MODE, 0); }   /* health check = log line only (kit) */   /* "Applying" cleared the BMP (cm_ov_stop + redraw) */
+    /* health check = log line only (kit) */
+    /* "Applying" cleared the BMP (cm_ov_stop + redraw) */
+    if (r > 0) { if (ui_dl) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; } qm_close(QC_MODE, 0); }
     else if (r == 0) qm_close(QC_MODE, 1);                                             /* no restart (mlv_lite options only): erase + redraw */
     else { qm_dirty = 1; qm_log("mode n/a"); }
 }
@@ -920,8 +1016,22 @@ static void qm_do(int k)
         case QK_PLAY:  qm_close(QC_PLAY, 0); break;
         case QK_Q:     qm_close(QC_Q, 0); break;
         case QK_INFO:  qm_close(QC_INFO, 0); break;
-        case QK_UP:    if (qm_open && !qd_step) { const int rv = qm_riso_vis(); do qm_item = (qm_item + QI_N - 1) % QI_N; while (qm_item == QI_RISO && !rv); qm_dirty = 1; } break;
-        case QK_DOWN:  if (qm_open && !qd_step) { const int rv = qm_riso_vis(); do qm_item = (qm_item + 1) % QI_N; while (qm_item == QI_RISO && !rv); qm_dirty = 1; } break;
+        case QK_UP:
+            if (qm_open && !qd_step) {
+                const int rv = qm_riso_vis();
+                do qm_item = (qm_item + QI_N - 1) % QI_N;
+                while (qm_item == QI_RISO && !rv);
+                qm_dirty = 1;
+            }
+            break;
+        case QK_DOWN:
+            if (qm_open && !qd_step) {
+                const int rv = qm_riso_vis();
+                do qm_item = (qm_item + 1) % QI_N;
+                while (qm_item == QI_RISO && !rv);
+                qm_dirty = 1;
+            }
+            break;
         case QK_LEFT:  if (qm_open) qm_value(-1); break;
         case QK_RIGHT: if (qm_open) qm_value(1); break;
         case QK_SET:   if (!qm_open) break;
@@ -940,7 +1050,8 @@ static void qm_do(int k)
  * (observed: 4.1K chosen here came back as 5.7K after a power cycle). Fix: after a config change call the same config_save()
  * (config_dirty is static in menu.c) under the same conditions + lvfix fio_ok + not after the power switch, 1.5 s after the
  * last change and only with both the Quick menu and the ML menu closed. Canon props (ISO, shutter, aperture, WB) are saved by Canon. */
-void ui_cfg_save_req(void) { qm_cfg_t = (uint32_t)get_ms_clock(); qm_cfg_dirty = 1; }   /* export (crop_rec weak): the user's Canon size to return to was stored after menu_task had saved */
+/* export (crop_rec weak): the user's Canon size to return to was stored after menu_task had saved */
+void ui_cfg_save_req(void) { qm_cfg_t = (uint32_t)get_ms_clock(); qm_cfg_dirty = 1; }
 volatile int ui_cfg_hold = 0;   /* lvtest (weak): 1 = no saving while a test runs with its own choices (the user's come back at its end) */
 static void ui_qm_cfg_tick(uint32_t now)
 {
@@ -992,7 +1103,8 @@ void ui_qm_tick(uint32_t now, int on)
     if (qm_covered()) { if (!qm_cov) { qm_cov = 1; qm_ncov++; } qm_drawn = 0; return; }   /* the cover erases the BMP itself; draw everything again after it */
     if (qm_cov) { qm_cov = 0; qm_dirty = 1; }
     if (!qm_drawn) qm_dirty = 1;
-    if (&canon_gui_hold_c[0]) { static uint32_t er = 0; const uint32_t e = canon_gui_hold_c[3]; if (e != er) { er = e; qm_dirty = 1; } }   /* the core erased Canon's focus box = also our white pixels around it */
+    /* the core erased Canon's focus box = also our white pixels around it */
+    if (&canon_gui_hold_c[0]) { static uint32_t er = 0; const uint32_t e = canon_gui_hold_c[3]; if (e != er) { er = e; qm_dirty = 1; } }
     if (!qm_dirty && now - qm_chk_t >= 200u) {
         qm_chk_t = now;
         const uint32_t s = qm_sig();
@@ -1013,13 +1125,12 @@ static void qm_log(const char *what)
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (!d || !lf || !d->ready()) return;
     const int fon = lf->fire_on(), hl = lf->healthy();
-    d->log(UI_DL_QM1, UI_BUILD, what, QI_N, qm_mn(), qm_nopen, (int)qm_nrej, (int)qm_nkey, (int)qm_nqdrop,
-           qm_nclose[QC_RATE], qm_nclose[QC_MENU], qm_nclose[QC_PLAY], qm_nclose[QC_Q], qm_nclose[QC_INFO], qm_nclose[QC_REC], qm_nclose[QC_LOST], qm_nclose[QC_MODE],
-           qm_nclose[QC_CFG], qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_FR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO],
-           qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST],
-           qm_nchg[QI_CROP], qm_nset, qm_nset0, qm_napply, qm_napply0, qm_napplyerr, qm_last_row, qm_last_ret,
-           qm_last_ms, &crop_qm_info ? crop_qm_info(0) : -1, &crop_qm_info ? crop_qm_info(1) : -1, qm_nsave, qm_save_ms, qm_nsave_skip, qm_cfg_dirty, config_autosave,
-           qm_ndraw, qm_nerase, qm_ncov, qm_item, qm_api() ? crop_qm_get() : -2, qm_prow, qm_pfk, (int)lens_info.raw_aperture,
-           (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.kelvin, (int)lens_info.wb_mode, &crop_qm_diso ? crop_qm_diso(-1) : -2, qm_bits_ui(), fon, hl,
-           (int)lv_dispsize, (int)get_ms_clock());
+    d->log(UI_DL_QM1, UI_BUILD, what, QI_N, qm_mn(), qm_nopen, (int)qm_nrej, (int)qm_nkey, (int)qm_nqdrop, qm_nclose[QC_RATE], qm_nclose[QC_MENU],
+        qm_nclose[QC_PLAY], qm_nclose[QC_Q], qm_nclose[QC_INFO], qm_nclose[QC_REC], qm_nclose[QC_LOST], qm_nclose[QC_MODE], qm_nclose[QC_CFG], qm_nchg[QI_MODE],
+        qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_FR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO], qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS],
+        qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST], qm_nchg[QI_CROP], qm_nset, qm_nset0, qm_napply, qm_napply0,
+        qm_napplyerr, qm_last_row, qm_last_ret, qm_last_ms, &crop_qm_info ? crop_qm_info(0) : -1, &crop_qm_info ? crop_qm_info(1) : -1, qm_nsave, qm_save_ms,
+        qm_nsave_skip, qm_cfg_dirty, config_autosave, qm_ndraw, qm_nerase, qm_ncov, qm_item, qm_api() ? crop_qm_get() : -2, qm_prow, qm_pfk,
+        (int)lens_info.raw_aperture, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.kelvin, (int)lens_info.wb_mode,
+        &crop_qm_diso ? crop_qm_diso(-1) : -2, qm_bits_ui(), fon, hl, (int)lv_dispsize, (int)get_ms_clock());
 }

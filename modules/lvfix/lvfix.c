@@ -39,8 +39,10 @@
  * The te2 LCD lines (EEKO reads them only at path init) are prepared for the TARGET setting (crop_p25_req) while LV is still running
  * => lm_te2 + export lvfix_te2m (crop_rec waits for it before the re-init). */
 extern int __attribute__((weak)) crop_p25, __attribute__((weak)) crop_p25_req;
-static inline const struct lvfix_mode *lm_app(void) { return (&crop_p25 && crop_p25 == 1) ? &lm_1x3_25 : &lm_1x3_24; }       /* applied mode (substituted in the hooks) */
-static inline const struct lvfix_mode *lm_req(void) { return (&crop_p25_req && crop_p25_req == 1) ? &lm_1x3_25 : &lm_1x3_24; }   /* target setting (te2 before the re-init) */
+/* applied mode (substituted in the hooks) */
+static inline const struct lvfix_mode *lm_app(void) { return (&crop_p25 && crop_p25 == 1) ? &lm_1x3_25 : &lm_1x3_24; }
+/* target setting (te2 before the re-init) */
+static inline const struct lvfix_mode *lm_req(void) { return (&crop_p25_req && crop_p25_req == 1) ? &lm_1x3_25 : &lm_1x3_24; }
 /* LM = cached copy of lm_app(): lm_sync() at the entry of every hook (rov_hook_b, engio_hook_b, edo/sed/ssd/sslt, display filter -- after
  * the fast returns during REC) and at the top of the ctl_task / rl_task loops and the API => one pointer load per use (otherwise crop_p25 +
  * the selection were expanded at every use: hooks +24 % code). */
@@ -65,7 +67,8 @@ static volatile uint32_t rr_recend = 0;   /* end time of the last REC ("Please w
 /* Clip-end state for REC_READY: the mlv_lite callbacks only count / store the time (evaluated by rr_why / rr_tick in rr_busy). Counters
  * instead of flags: neither a failed start (Raw detect error = PREPARING + STOPPED without REC) nor Movie Restart (PREPARING before the
  * STOPPED of the previous clip) can confuse them. */
-static volatile uint32_t rr_np = 0, rr_ns = 0, rr_npl = 0, rr_raw = 0, rr_stop_t = 0, rr_m0 = 0;   /* PREPARING / STOPPED since power-on, rr_np at REC end, clip was RAW, time of STOPPED, mlvl_mem[0] at STOPPED */
+/* PREPARING / STOPPED since power-on, rr_np at REC end, clip was RAW, time of STOPPED, mlvl_mem[0] at STOPPED */
+static volatile uint32_t rr_np = 0, rr_ns = 0, rr_npl = 0, rr_raw = 0, rr_stop_t = 0, rr_m0 = 0;
 static volatile uint32_t lvfix_rrs[RRS_N] = { 0 };   /* state of the last post-REC lock episode (lvfix_api.h RRS_*) -- RAM only, read by lvtest */
 #include <raw.h>
 /* Menu switch: LV fix 1x3 ON/OFF. OFF = all hooks passive, te2 lines + histogram window restored => native asintes_orig
@@ -86,7 +89,8 @@ static CONFIG_INT("lvfix.on39", lvfix_cfg, 1);   /* config key "lvfix.on39", def
  *   lvfix_ext = effective gate (lvfix_on = 1x3 FIRE, crop_rec 1x1 => Centre = native x5, lvplay): connect applies immediately but NOT
  *               during REC (the clip settings must not change mid-clip); disconnect only when LV is stopped (Canon MENU / PLAY / mode
  *               change) => the next LV start behaves like "1x3 LV fix" OFF -> ON. */
-static volatile uint32_t ho_conn = 0, ho_code = 0, ho_hout = 0, ho_rca = 0, ho_ev = 0, ho_ext = 0, ho_lad = 0, ho_bars = 0;   /* ho_lad/ho_bars: LAD ticks and bar clears suppressed */
+/* ho_lad/ho_bars: LAD ticks and bar clears suppressed */
+static volatile uint32_t ho_conn = 0, ho_code = 0, ho_hout = 0, ho_rca = 0, ho_ev = 0, ho_ext = 0, ho_lad = 0, ho_bars = 0;
 volatile uint32_t lvfix_ext = 0;   /* export (crop_rec, lvplay); bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 EEKO/Evf path, 4 HPD HDMI, 5 HPD AV */
 /* === Output verified from the te2 line ===
  * Measured (197 starts): the module does NOT receive PROP_HDMI_CHANGE at start-up (0 events -- Canon does not resend the initial value to
@@ -107,7 +111,11 @@ static volatile uint32_t hp_ext = 0, hp_lcd = 0, hp_hw = 0, hp_mi = 0xFFFFFFFFu,
 #define HP_PDM_ZOOM 0x56424u   /* PathDriveMode+0x10 */
 #define HP_PDM_OUT  0x5643Cu   /* PathDriveMode+0x28 = OutputType of the path (0 LCD, 1/2 AV, 3/4 HDMI 1080, 7/8 480p/576p) */
 static inline uint32_t hp_phys(void) { return (MEM(HP_HPD_HDMI) == 1u ? 0x10u : 0u) | (MEM(HP_HPD_AV) == 1u ? 0x20u : 0u); }
-static inline uint32_t hp_pdm(void) { const uint32_t z = MEM(HP_PDM_ZOOM), o = MEM(HP_PDM_OUT); return ((z == 0x10000u || z == 0x50000u || z == 0xA0000u) && o <= 9u) ? o : 0xFFu; }
+static inline uint32_t hp_pdm(void)
+{
+    const uint32_t z = MEM(HP_PDM_ZOOM), o = MEM(HP_PDM_OUT);
+    return ((z == 0x10000u || z == 0x50000u || z == 0xA0000u) && o <= 9u) ? o : 0xFFu;
+}
 int lvfix_out_lcd(void);   /* export (defined at hp_tick) */
 /* === Crop mood -> "HDMI preview": Native (default) / Same as LCD (TEST) ===
  * ROM VRAM_SetVramPathParam FF343F98: EEKO cmd2 ALWAYS gets TFT = 1 and HDMI = 1; the HDMI image = CANVAS branch (+0x1C, FUN_01e1744c,
@@ -120,7 +128,8 @@ int lvfix_out_lcd(void);   /* export (defined at hp_tick) */
 extern int __attribute__((weak)) crop_mood_hdmi2(void);   /* crop_rec Crop mood -> HDMI preview: 0 Native, 1 Same as LCD, 2 Fill width */
 static volatile uint32_t h2_on = 0;          /* setting captured in h2_tick (only when nothing is prepared: te2p_n 0) */
 static volatile uint32_t te2p_n, h2_n;       /* defined below (te2 / HDMI line preparation) */
-static volatile uint32_t h2_bad = 0;         /* preparation did not find all 4 HDMI lines (key) => Native until the setting changes (no prepare <-> restore loop) */
+/* preparation did not find all 4 HDMI lines (key) => Native until the setting changes (no prepare <-> restore loop) */
+static volatile uint32_t h2_bad = 0;
 static volatile uint32_t lvfix_ext13 = 0;    /* gate of the 1x3 preview: = lvfix_ext; with Same as LCD without the HDMI bits (0, 2) */
 volatile uint32_t lvfix_h2 = 0;              /* export for crop_rec (message): 1 = HDMI with the 1x3 preview (Same as LCD) */
 static void ho_upd(void)   /* from the prop handler (RAM only) and from rl_task 10x/s */
@@ -130,9 +139,11 @@ static void ho_upd(void)   /* from the prop handler (RAM only) and from rl_task 
     if (RECORDING) return;
     if (e) lvfix_ext = e;
     else if (lvfix_ext && (!lv || LV_PAUSED)) lvfix_ext = 0;
-    lvfix_ext13 = (h2_on && !h2_bad && (!te2p_n || h2_n == 4u)) ? (lvfix_ext & ((lvfix_ext & 0x15u) ? 0x22u : 0x2Au)) : lvfix_ext;   /* Same as LCD: HDMI keeps the 1x3 preview (AV does not), but only when
-                    * the preview is prepared with ALL 4 HDMI lines (otherwise (1,j) native + EEKO crop patch => LCD branch 0x0 => Native);
-                    * HDMI certain (bits 0/2/4) => only AV (1/5) remains; path only (bit 3) without HDMI (may be AV) => Native */
+    lvfix_ext13 = (h2_on && !h2_bad && (!te2p_n || h2_n == 4u))
+                      ? (lvfix_ext & ((lvfix_ext & 0x15u) ? 0x22u : 0x2Au))
+                      : lvfix_ext;   /* Same as LCD: HDMI keeps the 1x3 preview (AV does not), but only when
+                                    * the preview is prepared with ALL 4 HDMI lines (otherwise (1,j) native + EEKO crop patch => LCD branch 0x0 => Native);
+                                    * HDMI certain (bits 0/2/4) => only AV (1/5) remains; path only (bit 3) without HDMI (may be AV) => Native */
     lvfix_h2 = (h2_on && (lvfix_ext & 0x15u) && !(lvfix_ext & 0x22u)) ? 1u : 0u;
 }
 #define lvfix_on (lvfix_cfg && !lvfix_ext13 && lvfix_tgt13())
@@ -160,8 +171,18 @@ static volatile uint32_t pn_stuck = 0;
  * pn_lo = L0 - lowest field of the learned message: the set window starts there. +0x44 / +0x48 (DEV) alternate by themselves and are not touched. */
 static volatile uint32_t pn_lo = 0;
 #define PN_DN 96
-static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;   /* t_us | type<<31 (1 = develop message), value, set|nsub<<8|same<<16 */
-static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x) { uint32_t i = pn_dn; if (i < PN_DN) { pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31); pn_dv[i] = v; pn_dx[i] = x; pn_dn = i + 1; } }
+/* t_us | type<<31 (1 = develop message), value, set|nsub<<8|same<<16 */
+static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;
+static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x)
+{
+    uint32_t i = pn_dn;
+    if (i < PN_DN) {
+        pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31);
+        pn_dv[i] = v;
+        pn_dx[i] = x;
+        pn_dn = i + 1;
+    }
+}
 /* HW path geometry by the LV mode of the player session (hw_geo; the UI part of the descriptor is in lvplay).
  * hg_13 = 1x3 FIRE (constants), hg_nat = native 1080p (IN-A shadow + 3 lines, RD H + 62). Outside a session hg_13;
  * the mode is set by lvplay through the API hw_mode. */
@@ -172,7 +193,12 @@ struct hw_geo {
     uint32_t (*pad)(int k);                            /* IN-A values (LGP_* / LGR_*) */
     uint32_t (*rd_yb)(uint32_t yb);                    /* RD lines for e2_hook (yb = 1x3 value of the build) */
 };
-static uint32_t hg_13_pad(int k) { static const uint32_t v[7] = { 0x08E80002u, 0x00020130u, 0x08EB0000u, 0x08E50002u, 0x00020030u, 0u, 0x08E80000u }; return v[k]; }   /* FIRE values */
+/* FIRE values */
+static uint32_t hg_13_pad(int k)
+{
+    static const uint32_t v[7] = { 0x08E80002u, 0x00020130u, 0x08EB0000u, 0x08E50002u, 0x00020030u, 0u, 0x08E80000u };
+    return v[k];
+}
 static uint32_t hg_nat_pad(int k)   /* native shadow + 3 lines (same relation as 1x3: 0x08E50002 -> 0x08E80002, 0x08E80000 -> 0x08EB0000) */
 {
     switch (k) { case LGP_80: return pn_80 + 0x30000u; case LGP_88: return pn_88 | 0x100u; case LGP_94HI: return (PN_H() + 3u) << 16;
@@ -206,7 +232,8 @@ static volatile int32_t x5a1_r0 = 0;
  * (og2_on 0) nothing changes. */
 static const int32_t og2_r0 = -23;   /* Bayer phase, see og2_r0 above */
 static const int32_t og2_c0 = -518;
-static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (tiles 8 of 24 px), 2 = anamorphic full-res (full lines, step 3), 3 = 5.7K 2.46 test (step 3 + black tail) */
+/* og2_k: 1 = open gate (tiles 8 of 24 px), 2 = anamorphic full-res (full lines, step 3), 3 = 5.7K 2.46 test (step 3 + black tail) */
+static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdbad = 0, og2_kreq = 0;
 /* Preview request = the Crop mood choice 5.8K / 5.7K 1.53
  * (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood does not want the preview -- incl. old Presets 12/13).
  * og2_pv = request CAPTURED at session start (og2_begin) -- the RD hook reads it every frame, a menu change applies from the next session
@@ -220,8 +247,10 @@ static volatile uint32_t og2_pv = 0;
  * switched off (same failure type as in 1x3). og2_slw = 5.8K / 5.7K 1.53 (og2_mode, rl_task) => clean re-arm (abort the live ch4 before
  * the ML slurp) here too, also during REC (in OG no other path aborts ch4; a frame with live ch4 during the slurp is already bad, the abort
  * saves the next ones). og2_slwab = number of such aborts (BOOTFIX OG2 STOP). */
-static volatile uint32_t og2_slw = 0, og2_slwab = 0;   /* og2_slw: 1 = also during REC (5.8K / 5.7K 1.53), 2 = outside REC only (5.7K 2.46 test, as the 1x3 live preview) */
-extern volatile int __attribute__((weak)) crop_ram13_lv;   /* crop_rec: 1x3 Preview Full = preview from RAM (og2 mode 3) instead of the live preview (Full LL), applied value */
+/* og2_slw: 1 = also during REC (5.8K / 5.7K 1.53), 2 = outside REC only (5.7K 2.46 test, as the 1x3 live preview) */
+static volatile uint32_t og2_slw = 0, og2_slwab = 0;
+/* crop_rec: 1x3 Preview Full = preview from RAM (og2 mode 3) instead of the live preview (Full LL), applied value */
+extern volatile int __attribute__((weak)) crop_ram13_lv;
 extern int __attribute__((weak)) crop_menu_close_relv(void);   /* crop_rec: closing the ML menu now re-inits LV (restart / 1x3 bounce) => MC1 blacks first */
 /* 1x3 Full from RAM is LCD only: with an external output (lvfix_ext: set on connect outside REC, cleared only with LV stopped) the 1x3
  * target is the live develop (Full LL, HDMI per Crop mood > HDMI preview) - as crop_rec selects on HDMI (cm_ram13_why 2), without a restart. */
@@ -250,11 +279,13 @@ extern int __attribute__((weak)) crop_menu_close_relv(void);   /* crop_rec: clos
 #define OG2_A2_T    46u     /* 1st image IN-A row = 28 + 18; even = Bayer phase of RAW 61 */
 #define OG2_A2_Z    3821u   /* black top band: RAW Z + 3j, j < T */
 static volatile uint32_t og2_t3ok = 0;   /* og2_clear_tail / og2_clear_tail3 filled the RAW rows past the frame with black in this session */
-static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;   /* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
+/* guard: 3 centred RD starts in a row without completion (outside REC) => today's shape */
+static volatile uint32_t og2c_pend = 0, og2c_miss = 0, og2c_off = 0;
 /* OG5SV (passive): seam of the preview from RAM during REC (2.46 centred shape). The RD reads IN-A T .. T + 779 = RAW R0 + 3k, then the
  * black tail; the RD pointer at its cancel (deadline before the compression) gives k => 780 - k bottom image rows stay from an older frame. */
 static volatile uint32_t og5_i0 = 0, og5_pp = 0;   /* this REC RD: address of image row 0 (RAW R0, & 0x1FFFFFFF) and the pitch; 0 = not a centred REC RD */
-static volatile uint32_t og5e_k = 0, og5e_us = 0, og5e_n = 0, og5e_max = 0;   /* OG5E (og5e_more): this frame: postponements, their sum us; clip: frames, longest us */
+/* OG5E (og5e_more): this frame: postponements, their sum us; clip: frames, longest us */
+static volatile uint32_t og5e_k = 0, og5e_us = 0, og5e_n = 0, og5e_max = 0;
 static volatile uint32_t og5_sv[12];   /* clip counters (og2_rclip), described at og5_sv_note (lvfix_og.inc) */
 static volatile uint32_t og2c_c[8];   /* [0] centred RD starts [1] of them completed [2] started without completion of the previous [3] guard active
                                        * [4..7] readback of the 1st centred descriptor: +0x0C (xn/ya? as written), +0x10, +0x14, +0x24 (off2a) */
@@ -265,8 +296,11 @@ static void og2_rec_prep(uint32_t ev);
  * Switch + counters here (og2_tick in lvfix_og.inc counts sessions); the check lvfix_hdog_ok() follows lvfix_og.inc (needs x5h_hdmi_ver).
  * Description at lvfix_hdog_ok. Measured on the camera (lvtest part "HDMI full", A/B twice per mode): RAM preview on HDMI in 5.8K and
  * 5.7K 1.53 = natural colours (U/V ~0 instead of the pink noise), 0 refused, recording full, playback OK, no freeze => ON by default. */
-volatile int __attribute__((used, section(".data"))) lvfix_hdog_on = 1;   /* 1 = preview from RAM on a verified HDMI 1080 (default); 0 = TEST ONLY (lvtest arm A): Canon preview on HDMI as before */
-volatile uint32_t lvfix_hdog_n[4] = { 0u, 0u, 0u, 0u };   /* export (lvtest, kit): [0] queries allowed, [1] refused (lever 1, output not verified), [2] OG2 sessions started with an external output, [3] frames (e3_done) of the running one */
+/* 1 = preview from RAM on a verified HDMI 1080 (default); 0 = TEST ONLY (lvtest arm A): Canon preview on HDMI as before */
+volatile int __attribute__((used, section(".data"))) lvfix_hdog_on = 1;
+/* export (lvtest, kit): [0] queries allowed, [1] refused (lever 1, output not verified), [2] OG2 sessions started with an external output, [3] frames (e3_done)
+ * of the running one */
+volatile uint32_t lvfix_hdog_n[4] = { 0u, 0u, 0u, 0u };
 /* Preview from RAM also DURING REC -- 5.8K open gate (og2_k 1) at 5 / 6 fps (>= OG5_PMIN), 7.4 fps Centre only (OG5_PMINC),
  * 5.7K 1.53 at 15 fps (og2_k 2, OG5_PMIN_AF). The session runs through REC (og2_rec = clip in this mode). Measured at 5 fps:
  * STOPs 131 / reservations 131 / RD end 130 / compression 128, errors 0.
@@ -279,24 +313,62 @@ volatile uint32_t lvfix_hdog_n[4] = { 0u, 0u, 0u, 0u };   /* export (lvtest, kit
  * og2_rc = per-clip counters (PREPARING..next PREPARING) for the debug kit LVR line: see the OG5_* indices in lvfix_og.inc. */
 static volatile uint32_t og2_rec = 0, og2_skipn = 0, og2_rdrun = 0, og2_cpend = 0, og2_fpend = 0, og2_slr = 0, og2_sln = 0, og2_sln0 = 0, og2_done = 0;
 static volatile uint32_t og2_tst = 0, og2_per = 0, og2_dl = 0, og2_dlgen = 0, og2_ttid = 0;
-enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
-       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };   /* og2_rc[] -- described at og2_rclip (lvfix_og.inc) */
+enum {
+    OG5_ACT = 0,
+    OG5_STOPS,
+    OG5_RES,
+    OG5_SKTTL,
+    OG5_SKWAIT,
+    OG5_RDS,
+    OG5_RDD,
+    OG5_RDSUM,
+    OG5_RDMAX,
+    OG5_WN,
+    OG5_WSUM,
+    OG5_WMAX,
+    OG5_GRD,
+    OG5_GDL,
+    /* og2_rc[] -- described at og2_rclip (lvfix_og.inc) */
+    OG5_ABORT,
+    OG5_RBSKIP,
+    OG5_LSKIP,
+    OG5_E11SK,
+    OG5_TRMIN,
+    OG5_TRN,
+    OG5_TEAR,
+    OG5_SRC,
+    OG5_DL,
+    OG5_FPEND,
+    OG5_KDEF,
+    OG5_HPBAD,
+    OG5_PER,
+    OG5_TCMAX,
+    OG5_NW,
+    OG5_WHY,
+    OG5_C4STOP,
+    OG5_C4SES,
+    OG5_N
+};
 static volatile uint32_t og2_rc[OG5_N];
-static volatile uint32_t og5_tmo = 0, og5_tme = 0, og2_dlok = 0;   /* clip: compression waits ended by the semaphore timeout / of them before the deadline; HP deadline armed for this frame */
+/* clip: compression waits ended by the semaphore timeout / of them before the deadline; HP deadline armed for this frame */
+static volatile uint32_t og5_tmo = 0, og5_tme = 0, og2_dlok = 0;
 static volatile uint32_t og5_htc[16], og5_hts[16];   /* clip (og2_rclip): T_c of finished compressions in 1 ms bins from 18 ms (0 = below 19, 15 = from 33);
                                                       * compression start after the STOP of its frame in 1 ms bins (0 = below 1 ms, 15 = from 15 ms) */
 static int og2_ttl_wait(void);
-enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* targets of the covers (lvfix_overlay.inc); KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
+/* targets of the covers (lvfix_overlay.inc); KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
+enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };
 static int ky_hold(int t);   /* 1 = keep every cover: the first frames of the preview of target t are not done (lvfix_overlay.inc) */
 static int og2_boot_hold(void);   /* boot screen holds until the preview from RAM (5.8K) has an image (lvfix_og.inc) */
-static int og2_overlay(void);   /* cover: 0 = no preview from RAM, 1 = it will come and the 1st frame is not there yet, 2 = 1st frame done / FAULT (lvfix_og.inc) */
+/* cover: 0 = no preview from RAM, 1 = it will come and the 1st frame is not there yet, 2 = 1st frame done / FAULT (lvfix_og.inc) */
+static int og2_overlay(void);
 static void og2_nstop(void);
 static void og2_rddone(void);
 /* Player 1x1 inside the running a1 path (Full / Full REC / 2K sets). With pa_x5 the a1 RD source is ps.show (the slot is
  * a replica of the RAW buffer, clip image at cropPos) instead of the live RAW; everything else (window, O4, copy, pyramid, LCD)
  * is unchanged. */
 static volatile uint32_t pa_keep = 0;   /* the player holds a1 (session start, source still live); ps.on is not reason 32 */
-static volatile uint32_t pa_set = 0, pa_rawrel = 0; static uint32_t pa_g[5];   /* a1 geometry at reservation (RAW is then off => raw_info.buffer 0); RAW state machine request released by the player */
+/* a1 geometry at reservation (RAW is then off => raw_info.buffer 0); RAW state machine request released by the player */
+static volatile uint32_t pa_set = 0, pa_rawrel = 0; static uint32_t pa_g[5];
 static volatile uint32_t pa_x5 = 0, pa_n = 0, pa_t0 = 0, pa_off_t = 0, pa_off_n = 0, pa_s[6];
 static volatile uint32_t dec_x5 = 0, dec_x5n[3];   /* decode in x5: substituted STOP x5 / START x5 (RAM) without PACK32, list seen with C0F08090 */
 /* During 1x1 playback the R copy lock was measured up to 49.9 ms and the right half tore: the decoder wrote WR 0x21 =
@@ -365,13 +437,17 @@ extern volatile int __attribute__((weak)) crop_x0_top_ap;   /* crop_rec OB shift
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap;   /* crop_rec shift of the 3.3K 16:9 capture start (switch / applied) */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* mlv_lite TTL running / start / end / count */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* mlv_lite FS5 counters (hook readback without return per clip) */
-extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];   /* compression steps (lossless.c), card write in progress (mlv_lite) */
+/* compression steps (lossless.c), card write in progress (mlv_lite) */
+extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];
 extern void __attribute__((weak)) mlvl_prelock(void);
-extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;   /* compress_task priority (raise/restore/errors/ret/run_prio), SW - HW compression end, HW end (CBR) */
+/* compress_task priority (raise/restore/errors/ret/run_prio), SW - HW compression end, HW end (CBR) */
+extern volatile uint32_t __attribute__((weak)) lossless_cbr_t;
      /* moving the CAPTURING slot forward (switch, count) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* mlv_lite T_c (lossless compression time), described at mlvl_tc_note */
-extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite memory (reallocation, release, restore, REC without buffer), described at the declaration in mlv_lite */
-extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];      /* clip bit depth (container, effective, analog, white, format), described at the declaration in mlv_lite */
+/* mlv_lite memory (reallocation, release, restore, REC without buffer), described at the declaration in mlv_lite */
+extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
+/* clip bit depth (container, effective, analog, white, format), described at the declaration in mlv_lite */
+extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
 static volatile uint32_t fio_blk = 0, fio_blk_rec = 0;
 static volatile uint32_t fx_pwr_ev;   /* first GUI power switch event (95/91/89); defined at fx_pwr_hook */
 static int fio_ok(void)
@@ -393,7 +469,8 @@ static FILE *fio_append(const char *p)        { return (DBG(DBG_LOG) && fio_ok()
 /* delete / rename / mkdir through the same gate (without DBG: ML/DATA and SERIE are not logs) */
 static int fio_remove(const char *p)                { return fio_ok() ? FIO_RemoveFile(p) : -1; }
 static int fio_mkdir(const char *p)                 { return fio_ok() ? FIO_CreateDirectory(p) : -1; }
-static int __attribute__((unused)) fio_rename(const char *a, const char *b) { return fio_ok() ? FIO_RenameFile(a, b) : -1; }   /* currently no caller; the gate stays */
+/* currently no caller; the gate stays */
+static int __attribute__((unused)) fio_rename(const char *a, const char *b) { return fio_ok() ? FIO_RenameFile(a, b) : -1; }
 #define FIO_RemoveFile(p)         fio_remove(p)
 #define FIO_RenameFile(a, b)      fio_rename(a, b)
 #define FIO_CreateDirectory(p)    fio_mkdir(p)
@@ -492,7 +569,8 @@ extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 extern int __attribute__((weak)) crop_cm_norec;
 extern volatile int __attribute__((weak)) crop_rt_prio, crop_rt_ppr;   /* crop_rec REC test levers (Crop mood > Hacks), runtime, default 0 - see rt13() */
-extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;   /* mlv_lite res_x/res_y/skip_x/skip_y (passive export), framing check in the log */
+/* mlv_lite res_x/res_y/skip_x/skip_y (passive export), framing check in the log */
+extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;
 static volatile uint32_t x5t_w = 0;   /* width for which the te2 rows are rewritten */
 volatile uint32_t lvfix_te2w = 0;     /* mirror of x5t_w for crop_rec (the transition to native 5x waits for te2 native) */
 /* Exact previews: by design the preview shows exactly the recorded frame. LCD crop of te2 to the EXACT mlv_lite recording
@@ -504,53 +582,83 @@ volatile uint32_t lvfix_te2w = 0;     /* mirror of x5t_w for crop_rec (the trans
  * SSLT/pyramid/develop/RD UNCHANGED. */
 typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
 static const x5rc_t x5rc_tab[] = {
-    { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 x 438..1517, recording 824..2743 x 438..1517 [emulated, 720x405] */
+    /* 2K 16:9: RAW 824..2743 x 438..1517, recording 824..2743 x 438..1517 [emulated, 720x405] */
+    { 1641u, 1920u, 1080u, 58u, 44u, 1920u, 1080u, 1u, 3u, 4u, 1u, 3u, 4u, 405u },
     /* 3.5K Full (set 1803, DEV 3584 x 320 <-> RAW 138 + c, 60 + 5r): H /4 * 9/11, V 1:1 (no code 9, measured). crop_rec reads 1730 rows
      * (crop_cz_cut 60) => at most 1670 recorded rows => recording 2.39 rows 158..1629, 2.35 rows 146..1643 */
-    { 1803u, 3520u, 1472u,   46u,   19u, 3520u,  296u, 3u,   9u,  11u, 0u,   1u,   1u, 296u },   /* 3.5K 2.39: RAW 184..3703 x 155..1634, recording 184..3703 x 158..1629 [emulated, 720x296, -1.7 %] */
-    { 1803u, 3520u, 1498u,   46u,   17u, 3520u,  300u, 3u,   9u,  11u, 0u,   1u,   1u, 300u },   /* 3.5K 2.35: RAW 184..3703 x 145..1644, recording 184..3703 x 146..1643 [emulated, 720x300, -2.0 %] */
+    /* 3.5K 2.39: RAW 184..3703 x 155..1634, recording 184..3703 x 158..1629 [emulated, 720x296, -1.7 %] */
+    { 1803u, 3520u, 1472u, 46u, 19u, 3520u, 296u, 3u, 9u, 11u, 0u, 1u, 1u, 296u },
+    /* 3.5K 2.35: RAW 184..3703 x 145..1644, recording 184..3703 x 146..1643 [emulated, 720x300, -2.0 %] */
+    { 1803u, 3520u, 1498u, 46u, 17u, 3520u, 300u, 3u, 9u, 11u, 0u, 1u, 1u, 300u },
     /* K5: set 1643 = O4 with step 5 (block 368 rows), LCD V code 9 (x2) + fraction [emulated] */
     /* K9: set 1649 = K5 with RD step 9 (block 208 rows), 3.3K 16:9 Full only;
      * DEV 16:9 needs 203 rows (RAW 66..1884 before OB50) => ch 202 (like K5 364 of 366); LCD V variant 4: magnification fraction
      * 9 * 720/3264 = 135/68 => 202 -> 401 [emulated]. */
-    { 1649u, 3264u, 1836u,    0u,    0u, 3264u,  201u, 3u,  15u,  17u, 9u, 135u, 136u, 399u },   /* ch 202 -> 201, out 401 -> 399: the 2 rows below the last DEV row are image [emulated, 720x399] */
-    { 1643u, 3264u, 1836u,    0u,    0u, 3264u,  364u, 3u,  15u,  17u, 9u,  31u,  56u, 405u },   /* K5 3.3K 16:9: RAW 142..3405 x 66..1885, recording 152..3415 x 60..1895 [emulated, 720x405]; ch 366 -> 364: the last rows of the 368-row block showed a 1 px red-grey line at the bottom (measured) */
-    { 1643u, 3264u, 1366u,    0u,   45u, 3264u,  274u, 3u,  15u,  17u, 9u,  11u,  20u, 301u },   /* K5 3.3K 2.39: RAW 142..3405 x 291..1660, recording 152..3415 x 294..1659 [emulated, 720x301] */
-    { 1643u, 3264u, 1388u,    0u,   43u, 3264u,  278u, 3u,  15u,  17u, 9u,  16u,  29u, 306u },   /* K5 3.3K 2.35: RAW 142..3405 x 281..1670, recording 152..3415 x 284..1671 [emulated, 720x306] */
-    { 1643u, 3072u, 1728u,  106u,    9u, 3072u,  346u, 3u,  15u,  16u, 9u,  17u,  29u, 405u },   /* K5 3K 16:9: RAW 248..3319 x 111..1840, recording 248..3319 x 114..1841 [emulated, 720x405] */
-    { 1643u, 3072u, 1286u,  106u,   53u, 3072u,  258u, 3u,  15u,  16u, 9u,   7u,  12u, 301u },   /* K5 3K 2.39: RAW 248..3319 x 331..1620, recording 248..3319 x 334..1619 [emulated, 720x301] */
-    { 1643u, 3072u, 1308u,  106u,   51u, 3072u,  262u, 3u,  15u,  16u, 9u,  17u,  29u, 307u },   /* K5 3K 2.35: RAW 248..3319 x 321..1630, recording 248..3319 x 324..1631 [emulated, 720x307] */
-    { 1643u, 2880u, 1620u,  202u,   20u, 2880u,  326u, 2u,   3u,   4u, 9u,  23u,  37u, 405u },   /* K5 2.8K 16:9: RAW 344..3223 x 166..1795, recording 344..3223 x 168..1787 [emulated, 720x405] */
-    { 1643u, 2880u, 1206u,  202u,   61u, 2880u,  242u, 2u,   3u,   4u, 9u,   5u,   8u, 302u },   /* K5 2.8K 2.39: RAW 344..3223 x 371..1580, recording 344..3223 x 374..1579 [emulated, 720x302] */
-    { 1643u, 2880u, 1226u,  202u,   59u, 2880u,  246u, 2u,   3u,   4u, 9u,   5u,   8u, 307u },   /* K5 2.8K 2.35: RAW 344..3223 x 361..1590, recording 344..3223 x 364..1589 [emulated, 720x307] */
+    /* ch 202 -> 201, out 401 -> 399: the 2 rows below the last DEV row are image [emulated, 720x399] */
+    { 1649u, 3264u, 1836u, 0u, 0u, 3264u, 201u, 3u, 15u, 17u, 9u, 135u, 136u, 399u },
+    /* K5 3.3K 16:9: RAW 142..3405 x 66..1885, recording 152..3415 x 60..1895 [emulated, 720x405]; ch 366 -> 364: the last rows of the 368-row block showed a 1
+       px red-grey line at the bottom (measured) */
+    { 1643u, 3264u, 1836u, 0u, 0u, 3264u, 364u, 3u, 15u, 17u, 9u, 31u, 56u, 405u },
+    /* K5 3.3K 2.39: RAW 142..3405 x 291..1660, recording 152..3415 x 294..1659 [emulated, 720x301] */
+    { 1643u, 3264u, 1366u, 0u, 45u, 3264u, 274u, 3u, 15u, 17u, 9u, 11u, 20u, 301u },
+    /* K5 3.3K 2.35: RAW 142..3405 x 281..1670, recording 152..3415 x 284..1671 [emulated, 720x306] */
+    { 1643u, 3264u, 1388u, 0u, 43u, 3264u, 278u, 3u, 15u, 17u, 9u, 16u, 29u, 306u },
+    /* K5 3K 16:9: RAW 248..3319 x 111..1840, recording 248..3319 x 114..1841 [emulated, 720x405] */
+    { 1643u, 3072u, 1728u, 106u, 9u, 3072u, 346u, 3u, 15u, 16u, 9u, 17u, 29u, 405u },
+    /* K5 3K 2.39: RAW 248..3319 x 331..1620, recording 248..3319 x 334..1619 [emulated, 720x301] */
+    { 1643u, 3072u, 1286u, 106u, 53u, 3072u, 258u, 3u, 15u, 16u, 9u, 7u, 12u, 301u },
+    /* K5 3K 2.35: RAW 248..3319 x 321..1630, recording 248..3319 x 324..1631 [emulated, 720x307] */
+    { 1643u, 3072u, 1308u, 106u, 51u, 3072u, 262u, 3u, 15u, 16u, 9u, 17u, 29u, 307u },
+    /* K5 2.8K 16:9: RAW 344..3223 x 166..1795, recording 344..3223 x 168..1787 [emulated, 720x405] */
+    { 1643u, 2880u, 1620u, 202u, 20u, 2880u, 326u, 2u, 3u, 4u, 9u, 23u, 37u, 405u },
+    /* K5 2.8K 2.39: RAW 344..3223 x 371..1580, recording 344..3223 x 374..1579 [emulated, 720x302] */
+    { 1643u, 2880u, 1206u, 202u, 61u, 2880u, 242u, 2u, 3u, 4u, 9u, 5u, 8u, 302u },
+    /* K5 2.8K 2.35: RAW 344..3223 x 361..1590, recording 344..3223 x 364..1589 [emulated, 720x307] */
+    { 1643u, 2880u, 1226u, 202u, 59u, 2880u, 246u, 2u, 3u, 4u, 9u, 5u, 8u, 307u },
     /* K5 2.5K: with cw 2560 the preview froze immediately (16:9 and 2.39, measured). These are the only rows where H decimation /3
      * (code 2) gets a width not divisible by 3 (2560/3 = 853.3) and the fraction is not exactly 720 (38/45 => 720.4); all verified
      * rows give exactly 720 (3.3K 816 * 15/17, 3K 768 * 15/16, 2.8K 960 * 3/4) - presumably the cause.
      * => cw 2556 (= 3 x 852), 852 * 60/71 = 720 exactly, x0 364 (centred, preview 2 px narrower than the recording on each side). */
-    { 1643u, 2560u, 1440u,  364u,   38u, 2556u,  290u, 2u,  60u,  71u, 9u,  44u,  63u, 405u },   /* K5 2.5K 16:9: RAW 504..3063 x 256..1705, recording 504..3063 x 258..1697 [emulated, 720x405] */
-    { 1643u, 2560u, 1072u,  364u,   75u, 2556u,  216u, 2u,  60u,  71u, 9u,   7u,  10u, 302u },   /* K5 2.5K 2.39: RAW 504..3063 x 441..1520, recording 504..3063 x 442..1513 [emulated, 720x302] */
-    { 1643u, 2560u, 1090u,  364u,   73u, 2556u,  218u, 2u,  60u,  71u, 9u,  12u,  17u, 307u },   /* K5 2.5K 2.35: RAW 504..3063 x 431..1520, recording 504..3063 x 432..1521 [emulated, 720x307] */
-    { 1643u, 1920u, 1080u,  682u,   74u, 1920u,  218u, 1u,   3u,   4u, 9u,  27u,  29u, 405u },   /* K5 2K 16:9 (Preview Full): RAW 824..2743 x 436..1525, recording 824..2743 x 438..1517 [emulated, 720x405; V4 15/8 -> 408] */
+    /* K5 2.5K 16:9: RAW 504..3063 x 256..1705, recording 504..3063 x 258..1697 [emulated, 720x405] */
+    { 1643u, 2560u, 1440u, 364u, 38u, 2556u, 290u, 2u, 60u, 71u, 9u, 44u, 63u, 405u },
+    /* K5 2.5K 2.39: RAW 504..3063 x 441..1520, recording 504..3063 x 442..1513 [emulated, 720x302] */
+    { 1643u, 2560u, 1072u, 364u, 75u, 2556u, 216u, 2u, 60u, 71u, 9u, 7u, 10u, 302u },
+    /* K5 2.5K 2.35: RAW 504..3063 x 431..1520, recording 504..3063 x 432..1521 [emulated, 720x307] */
+    { 1643u, 2560u, 1090u, 364u, 73u, 2556u, 218u, 2u, 60u, 71u, 9u, 12u, 17u, 307u },
+    /* K5 2K 16:9 (Preview Full): RAW 824..2743 x 436..1525, recording 824..2743 x 438..1517 [emulated, 720x405; V4 15/8 -> 408] */
+    { 1643u, 1920u, 1080u, 682u, 74u, 1920u, 218u, 1u, 3u, 4u, 9u, 27u, 29u, 405u },
     /* 2K 3:2: ch 256 = 1280/5 => V fraction 256 * 15/8 = 480 exactly (covering 258 => 483 > 480); code 9 2 * 256 * 15/16 = 480 [emulated] */
-    { 1643u, 1920u, 1280u,  682u,   54u, 1920u,  256u, 1u,   3u,   4u, 9u,  15u,  16u, 480u },   /* K5 2K 3:2: RAW 824..2743 x 336..1615, recording 824..2743 x 338..1617 [emulated, 720x480] */
+    /* K5 2K 3:2: RAW 824..2743 x 336..1615, recording 824..2743 x 338..1617 [emulated, 720x480] */
+    { 1643u, 1920u, 1280u, 682u, 54u, 1920u, 256u, 1u, 3u, 4u, 9u, 15u, 16u, 480u },
     /* 3.5K 2.20: kept at the end of the table so that a debug kit with an older header still sees the first 56 rows unchanged.
      * Recording 3520x1600 = rows 60..1659 in every Preview (crop_rec C35_HCEN => readout 1803 for the whole family);
      * preview RAW only up to row 1659 (end of readout; red-grey line below) => ch 320
      * (rows 60..1659) [emulated] */
-    { 1803u, 3520u, 1600u,   46u,    0u, 3520u,  320u, 3u,   9u,  11u, 0u,   1u,   1u, 320u },   /* 3.5K 2.20 Full REC: RAW 184..3703 x 60..1659 = recording [emulated, 720x320, -2.1 %] */
+    /* 3.5K 2.20 Full REC: RAW 184..3703 x 60..1659 = recording [emulated, 720x320, -2.1 %] */
+    { 1803u, 3520u, 1600u, 46u, 0u, 3520u, 320u, 3u, 9u, 11u, 0u, 1u, 1u, 320u },
     /* X0 Full: DEV column c <-> RAW 138 + c (B0 64 + window x1 13 * 4 + 22), DEV row r <-> RAW 66 + 5r; X0 recording starts at column 152, row 60 (measured) */
-    { 1905u, 3840u, 1536u,   14u,    0u, 3840u,  304u, 3u,   3u,   4u, 0u,  15u,  16u, 285u },   /* UHD 2.50 Full: RAW 152..3991 x 66..1585 (recording 60..1595, 98.96 %) [emulated, 720x285, +-0.0 %] */
-    { 1545u, 3072u, 1920u,   14u,    0u, 3072u,  381u, 3u,  15u,  16u, 0u,  75u,  64u, 446u },   /* 3K 1.60 Full: RAW 152..3223 x 66..1970 (99.22 %), V magnification 75/64 without code 9 (measured) [emulated, 720x446, -0.1 %] */
+    /* UHD 2.50 Full: RAW 152..3991 x 66..1585 (recording 60..1595, 98.96 %) [emulated, 720x285, +-0.0 %] */
+    { 1905u, 3840u, 1536u, 14u, 0u, 3840u, 304u, 3u, 3u, 4u, 0u, 15u, 16u, 285u },
+    /* 3K 1.60 Full: RAW 152..3223 x 66..1970 (99.22 %), V magnification 75/64 without code 9 (measured) [emulated, 720x446, -0.1 %] */
+    { 1545u, 3072u, 1920u, 14u, 0u, 3072u, 381u, 3u, 15u, 16u, 0u, 75u, 64u, 446u },
     /* 4K 2.71: recording 4096 x 1510 = RAW columns 152..4247 x buffer rows 2..1511 (OB offset 58); Full
      * DEV column c <-> RAW 214 + c (RX = B0 64 px + 4 * 32 + 22), DEV row r <-> buffer 10 + 5r
      * [emulated, width 720] */
-    { 2031u, 4096u, 1510u,    0u,    0u, 3968u,  212u, 3u,  45u,  62u, 0u,  47u,  37u, 269u },   /* 4K Full 3/4: RAW 214..4181 x buffer 14..1497 (98.3 %), V 47/37 ~ 7 * 720/3968 (x1.27, 2029 x1.63, measured) without code 9 [emulated, 720x269, -0.1 %] */
+    /* 4K Full 3/4: RAW 214..4181 x buffer 14..1497 (98.3 %), V 47/37 ~ 7 * 720/3968 (x1.27, 2029 x1.63, measured) without code 9 [emulated, 720x269, -0.1 %] */
+    { 2031u, 4096u, 1510u, 0u, 0u, 3968u, 212u, 3u, 45u, 62u, 0u, 47u, 37u, 269u },
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
-static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
+static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec)
+{
+    if (!rec) return 0;
+    for (int i = 0; i < X5RC_N; i++)
+        if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i];
+    return 0;
+}
 extern int __attribute__((weak)) crop_x5_rec_req;   /* crop_rec: recording w<<16 | h, 0 = unchanged; menu choice */
 extern int __attribute__((weak)) crop_x5_rec;       /* crop_rec: applied just before the LV restart */
-static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* recording geometry in the te2 rows, height of the LCD output (te2 rows / running LV) */
+/* recording geometry in the te2 rows, height of the LCD output (te2 rows / running LV) */
+static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;
 volatile uint32_t lvfix_pwr_ev = 0;   /* mirror of fx_pwr_ev for crop_rec: no card write after the power switch */
 static volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* event counters for lvtest (lvfix_api.h LT_*), only incremented */
 /* Probe for a frozen LCD after switching between 1x1 sets - see HZ_* in lvfix_api.h. Active only with the debug kit (without the kit nothing).
@@ -576,7 +684,9 @@ static void hz_ev(uint32_t code, uint32_t arg)   /* called from hooks and tasks:
 static volatile uint32_t face1_set = 0, face1_rest = 0, face1_bad = 0, face1_miss = 0, face1_cur = 0, face1_rb = 0, face1_rb2 = 0;
 volatile uint32_t lvfix_face3[FACE3_N] = { 0u };   /* export (lvtest), indices FACE3_* in lvfix_api.h */
 volatile uint32_t lvfix_te2rec = 0;   /* mirror of x5t_rec for crop_rec (waits before the x5 init like lvfix_te2w) */
-static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed the output (LCD hang) */
+/* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed
+ * the output (LCD hang) */
+static inline uint32_t x5_out_eff(void)
 {
     uint32_t o = x5t_out;
     int pend = (&crop_x5_w && &crop_x5_w_req && crop_x5_w != crop_x5_w_req) || (&crop_x5_rec && &crop_x5_rec_req && crop_x5_rec != crop_x5_rec_req);
@@ -595,13 +705,27 @@ static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, lw, h, at; } x5w_t;
 #define X5WT_N 7
 static const x5w_t x5wt[X5WT_N] = {
-    { 1643u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 11u, 20u, 10u, 17u, 404u, 1632u, 1632u, 3264u, 3264u, 800u, 2u },   /* 3.3K / 3K / 2.8K / 2.5K / 2K 3:2 Full: 2 x (368 + border 24) rows, RD step 5; LCD V see k5_vfrac */
-    { 1649u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 135u, 136u, 10u, 17u, 412u, 1632u, 1632u, 3264u, 3264u, 480u, 2u },   /* 3.3K 16:9 Full on HDMI without the wide canvas: = 1643 with RD step 9 (2 x (208 + 24) rows) */
-    { 1641u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u, 90u, 127u, 1u, 25u, 36u, 1u, 1u, 405u, 2032u, 2032u, 2032u, 0u, 1184u, 0u },   /* 2K 1:1: one block 2032 px, every row; output in the native buffers, pyramid in the FIRE slots (L1 3.57 MB > 2.62 MB), no copy */
-    { 1803u, 904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 56u, 0u, 1u, 1u, 15u, 28u, 320u, 1792u, 1792u, 3584u, 3584u, 704u, 2u },   /* 3.5K Full: 2 x (320 + 24) rows, RD step 5, LCD V 1:1 */
-    { 1905u, 984u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 45u, 61u, 0u, 1u, 1u, 30u, 61u, 320u, 1952u, 1952u, 3904u, 3904u, 704u, 2u },   /* UHD 2.50 Full: = 1803 with block width 1952 (smallest multiple of 32 covering the recording) */
-    { 1545u, 792u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 45u, 49u, 0u, 1u, 1u, 30u, 49u, 384u, 1568u, 1568u, 3136u, 3136u, 832u, 2u },   /* 3K 1.60 Full: = 1803 with block width 1568, block 384 rows */
-    { 2031u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 62u, 0u, 1u, 1u, 15u, 31u, 224u, 1984u, 1984u, 3968u, 3968u, 512u, 2u },   /* 4K 2.71 Full: blocks of 1984 px (chroma limit L0 lvlW + pad <= 2048), 224 rows, RD step 7 */
+    /* 3.3K / 3K / 2.8K / 2.5K / 2K 3:2 Full: 2 x (368 + border 24) rows, RD step 5; LCD V see k5_vfrac */
+    { 1643u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 11u, 20u, 10u, 17u, 404u, 1632u, 1632u, 3264u, 3264u,
+        800u, 2u },
+    /* 3.3K 16:9 Full on HDMI without the wide canvas: = 1643 with RD step 9 (2 x (208 + 24) rows) */
+    { 1649u, 824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 15u, 17u, 9u, 135u, 136u, 10u, 17u, 412u, 1632u, 1632u, 3264u,
+        3264u, 480u, 2u },
+    /* 2K 1:1: one block 2032 px, every row; output in the native buffers, pyramid in the FIRE slots (L1 3.57 MB > 2.62 MB), no copy */
+    { 1641u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u, 90u, 127u, 1u, 25u, 36u, 1u, 1u, 405u, 2032u, 2032u, 2032u, 0u,
+        1184u, 0u },
+    /* 3.5K Full: 2 x (320 + 24) rows, RD step 5, LCD V 1:1 */
+    { 1803u, 904u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 56u, 0u, 1u, 1u, 15u, 28u, 320u, 1792u, 1792u, 3584u, 3584u,
+        704u, 2u },
+    /* UHD 2.50 Full: = 1803 with block width 1952 (smallest multiple of 32 covering the recording) */
+    { 1905u, 984u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 45u, 61u, 0u, 1u, 1u, 30u, 61u, 320u, 1952u, 1952u, 3904u, 3904u,
+        704u, 2u },
+    /* 3K 1.60 Full: = 1803 with block width 1568, block 384 rows */
+    { 1545u, 792u, { 0x00380018u, 0x001C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u, 45u, 49u, 0u, 1u, 1u, 30u, 49u, 384u, 1568u, 1568u, 3136u, 3136u,
+        832u, 2u },
+    /* 4K 2.71 Full: blocks of 1984 px (chroma limit L0 lvlW + pad <= 2048), 224 rows, RD step 7 */
+    { 2031u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u, 45u, 62u, 0u, 1u, 1u, 15u, 31u, 224u, 1984u, 1984u, 3968u, 3968u,
+        512u, 2u },
 };
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* tile clock */
@@ -613,12 +737,14 @@ static volatile uint32_t x5_tof[2];   /* pyramid set A / B: 2 = live phase, 0 = 
 /* Without a lock EVERY copy hit "EDMAC timeout" 1 s (measured, SetEDmac 0x19/0x11 correct) => like mlv_lite: lock the EDMAC resources
  * (edmac_memcpy_res_lock = LockEngineResources of channels 0x19/0x11 + connection 6) AROUND each copy (held only ~ms => mlv_lite is not
  * blocked during REC), own 100 ms wait without NotifyBox, on timeout AbortEDmac on both channels (otherwise they stay hung). */
-extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h, void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
+extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h,
+    void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
 extern void edmac_copy_rectangle_adv_cleanup(void) __attribute__((weak));
 extern void edmac_memcpy_res_lock(void) __attribute__((weak));
 extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 static volatile uint32_t x5cp_pitch = 6528u;   /* copy pitch (3.3K 6528, 3.5K Full 7168) */
-static volatile uint32_t x5_cur_t = 0, x5_cur_po = 0, x5cp_src = 0, x5cp_dst = 0, x5cp_x = 0, x5cp_busy = 0, x5cp_n = 0, x5cp_skip = 0, x5cp_fail = 0, x5cp_last = 0, x5cp_max = 0;
+static volatile uint32_t x5_cur_t = 0, x5_cur_po = 0, x5cp_src = 0, x5cp_dst = 0, x5cp_x = 0, x5cp_busy = 0, x5cp_n = 0, x5cp_skip = 0, x5cp_fail = 0,
+                         x5cp_last = 0, x5cp_max = 0;
 static volatile uint32_t x5cp_req_t = 0, x5cp_stale = 0, x5_wm = 0, x5cp_flag = 0, x5cp_to = 0, x5cp_lk_last = 0, x5cp_lk_max = 0, x5cp_min = 0xFFFFFFFFu;
 static void *x5cp_sem = 0, *x5cp_done = 0;
 /* a1t_b0 = base offset of the RD source in B (112 = 64 px => RAW 142..3405).
@@ -658,10 +784,19 @@ static void ecs_scan(void)
     ecs_n = 0;
     for (uint32_t ch = 0; ch < 0x30u && ecs_n < 4u; ch++) {
         if (ch == 0x0Au) continue;
-        const uint32_t base = (ch < 0x10u) ? 0xC0F04000u + ch * 0x100u : (ch < 0x20u) ? 0xC0F26000u + (ch - 0x10u) * 0x100u : 0xC0F30000u + (ch - 0x20u) * 0x100u;
+        const uint32_t base = (ch < 0x10u)   ? 0xC0F04000u + ch * 0x100u
+                              : (ch < 0x20u) ? 0xC0F26000u + (ch - 0x10u) * 0x100u
+                                             : 0xC0F30000u + (ch - 0x20u) * 0x100u;
         const uint32_t a = MEM(base + 8u) & 0x1FFFFFFFu, da = DEVA_BASE_X5 & 0x1FFFFFFFu, dbb = DEVB_BASE_X5 & 0x1FFFFFFFu;
         if ((a >= da && a < da + 0x1000000u) || (a >= dbb && a < dbb + 0x1000000u)) {
-            uint32_t *e = ecs_r[ecs_n++]; e[0] = ch; e[1] = MEM(base); e[2] = MEM(base + 8u); e[3] = MEM(base + 0xCu); e[4] = MEM(base + 0x10u); e[5] = MEM(base + 0x14u); e[6] = MEM(base + 0x18u);
+            uint32_t *e = ecs_r[ecs_n++];
+            e[0] = ch;
+            e[1] = MEM(base);
+            e[2] = MEM(base + 8u);
+            e[3] = MEM(base + 0xCu);
+            e[4] = MEM(base + 0x10u);
+            e[5] = MEM(base + 0x14u);
+            e[6] = MEM(base + 0x18u);
         }
     }
     ecs_done++;
@@ -674,15 +809,27 @@ static void ecs_scan(void)
  * cpw = copy / half of the output (wd*2 B), wpb = output pitch (wp*2 B). */
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;   /* st = RD step (vertical) */
 static const o4p_t o4p_tab[] = {
-    { 1643u, 368u, 24u, 437u, 5992u, 105u * 5992u + 2856u, 3264u, 6528u, 5u },   /* K5: rA -159 / rB -54 (rB - rA = 5*(nb - h - 2m) = 105), lean off2b 0xFF424728 (emulated) */
-    { 1803u, 320u, 24u, 389u, 6552u, 105u * 6552u + 3136u, 3584u, 7168u, 5u },   /* 3.5K Full REC: rA -165 / rB -60, lean (3360 B) off1 29400, off2b 0xFF488A98 (emulated) */
-    { 1649u, 208u, 24u, 277u, 5992u, 189u * 5992u + 2856u, 3264u, 6528u, 9u },   /* K9: rA -339 / rB -150 (rB - rA = 9*(nb - h - 2m) = 189), RD 554 rows 1.63 MB, lean off1 50848 off2b 0xFF2E29C8 (emulated) */
-    { 1905u, 320u, 24u, 389u, 7000u, 105u * 7000u + 3416u, 3904u, 7808u, 5u },   /* X0 UHD Full: rA -159 / rB -54 (= K5), lean (3640 B) off1 31360, off2b 0xFF3BFF58 (emulated) */
+    /* K5: rA -159 / rB -54 (rB - rA = 5*(nb - h - 2m) = 105), lean off2b 0xFF424728 (emulated) */
+    { 1643u, 368u, 24u, 437u, 5992u, 105u * 5992u + 2856u, 3264u, 6528u, 5u },
+    /* 3.5K Full REC: rA -165 / rB -60, lean (3360 B) off1 29400, off2b 0xFF488A98 (emulated) */
+    { 1803u, 320u, 24u, 389u, 6552u, 105u * 6552u + 3136u, 3584u, 7168u, 5u },
+    /* K9: rA -339 / rB -150 (rB - rA = 9*(nb - h - 2m) = 189), RD 554 rows 1.63 MB, lean off1 50848 off2b 0xFF2E29C8 (emulated) */
+    { 1649u, 208u, 24u, 277u, 5992u, 189u * 5992u + 2856u, 3264u, 6528u, 9u },
+    /* X0 UHD Full: rA -159 / rB -54 (= K5), lean (3640 B) off1 31360, off2b 0xFF3BFF58 (emulated) */
+    { 1905u, 320u, 24u, 389u, 7000u, 105u * 7000u + 3416u, 3904u, 7808u, 5u },
     { 1545u, 384u, 24u, 453u, 5656u, 105u * 5656u + 2744u, 3136u, 6272u, 5u },   /* X0 3K Full: rA -159 / rB -54, lean (2968 B) off1 25312, off2b 0xFF460318 */
-    { 2031u, 224u, 24u, 293u, 7448u, 147u * 7448u + 3472u, 3968u, 7936u, 7u },   /* X0 4K Full 3/4: rA -301 / rB -154 (OB 58; base -243), step 7, lean off1 48272 off2b 0xFF2867A0, RD 586 x 3864 B = 2.16 MiB (3.6-3.9 ms) */
+    /* X0 4K Full 3/4: rA -301 / rB -154 (OB 58; base -243), step 7, lean off1 48272 off2b 0xFF2867A0, RD 586 x 3864 B = 2.16 MiB (3.6-3.9 ms) */
+    { 2031u, 224u, 24u, 293u, 7448u, 147u * 7448u + 3472u, 3968u, 7936u, 7u },
 };
-static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 0; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }   /* unknown set (1641 = no stacking) => entry 0; its users check x5_o4 first or need only the RAW pitch (the same) */
-static const o4p_t *volatile o4q = &o4p_tab[0];   /* O4 set of the running a1 session (set by a1a_begin; te2 rows are prepared from o4p_of(choice) before the set runs) */
+/* unknown set (1641 = no stacking) => entry 0; its users check x5_o4 first or need only the RAW pitch (the same) */
+static inline const o4p_t *o4p_of(uint32_t w)
+{
+    for (uint32_t i = 0; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++)
+        if (o4p_tab[i].set == w) return &o4p_tab[i];
+    return &o4p_tab[0];
+}
+/* O4 set of the running a1 session (set by a1a_begin; te2 rows are prepared from o4p_of(choice) before the set runs) */
+static const o4p_t *volatile o4q = &o4p_tab[0];
 /* X0 Full preview (wider / taller CENTER_Z, crop_rec czw) via the 3.5K Full REC path 1803: O4 two blocks side by side, RD step 5, lean;
  * 1905 = UHD 2.50 (RAW 4000 x 1596, pitch 7000, measured), 1545 = 3K 1.60 (3232 x 1980, pitch 5656, measured).
  * Preview during REC needs the OB shift in CENTER_Z (crop_rec CROP_X0_TOP): without it the data gap after HEAD3 (UHD 5.29 / 3K 4.70 ms,
@@ -700,10 +847,10 @@ static inline uint32_t x5_o4(uint32_t w) { return (w == 1643u || w == 1803u || w
 #define X5_35(w) ((w) == 1803u || X5_X0(w))   /* CENTER_Z sets (CENTER_Z readout, A1H_N35) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets whose LCD V magnification comes from k5_vfrac (RD step from o4p) */
 /* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; it read the full 1896 rows
- * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
- * [measured: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
- * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [measured]); the black level is fixed (lvfix_raw_partial: at the
- * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [measured]). */
+ * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV
+ * off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4 [measured: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4
+ * also in PREPARING (es2l_why; otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [measured]); the black level is fixed (lvfix_raw_partial: at
+ * the REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [measured]). */
 #define R5_SET(w) ((w) == 1641u || x5_o4(w))   /* sets with preview during REC = all sets */
 /* K5 / K9 LCD vertical: the DEV crop has recording / st rows, the LCD needs recording * 720 / width => always a magnification
  * (x1.10 .. x1.41). Canon's V code 9 (x2) + fraction froze the display (measured) => only the fraction magnifies (k5_vfrac). */
@@ -729,9 +876,12 @@ static const uint32_t o4_rd = 1, o4_pyr = 1;   /* R1 permanently (R1 = R2, measu
 /* O4-lean: input IN-A W (O4L_W, C0F38024 via crop_rec crop_x5_8024, written in STOP x5 like window P1S) + RD of only the needed part
  * of each row (full row 5992 B, IN-A takes 1632 px of it). Lean RD ONLY when the readback of 38024 lo equals the requested W (W and RD always
  * from the same frame). Window 383D4/DC, SSLT, pyramid, develop, te2 and copy unchanged. Lean is permanent (measured RD 18.4 -> 11.0 ms, same image). */
-#define O4L_W  0x056301B7u   /* W 1760 (multiple of 16 px => row 3080 B = 110 x 28 B, = 0 mod 8); with W 1736 / 3038 B the RD never finished, the pointer stopped exactly at the end of data */
+/* W 1760 (multiple of 16 px => row 3080 B = 110 x 28 B, = 0 mod 8); with W 1736 / 3038 B the RD never finished, the pointer stopped exactly at the end of data
+ */
+#define O4L_W  0x056301B7u
 #define O4L_RL 3080u
-#define O4L_W35  0x056301DFu   /* 3.5K Full REC (1803) W 1920 = end of IN-A window 13..472 x4 px (1888) + 32 px reserve (3.3K 1760 vs 1732); multiple of 32 px => row 3360 B = 120 x 28 B */
+/* 3.5K Full REC (1803) W 1920 = end of IN-A window 13..472 x4 px (1888) + 32 px reserve (3.3K 1760 vs 1732); multiple of 32 px => row 3360 B = 120 x 28 B */
+#define O4L_W35  0x056301DFu
 #define O4L_RL35 3360u
 #define O4L_WUHD  0x05630207u   /* UHD Full (1905) W 2080 = end of IN-A window 13..512 x4 px (2048) + 32 px; row 3640 B = 130 x 28 B */
 #define O4L_RLUHD 3640u
@@ -739,9 +889,14 @@ static const uint32_t o4_rd = 1, o4_pyr = 1;   /* R1 permanently (R1 = R2, measu
 #define O4L_RL3K  2968u
 #define O4L_W4K   0x05630227u   /* 4K Full (2031) W 2208 = end of IN-A window 32..539 x4 px (2156) + 52 px; row 3864 B = 138 x 28 B */
 #define O4L_RL4K  3864u
-static inline uint32_t o4l_w(uint32_t w) { return (w == 1803u) ? O4L_W35 : (w == 1905u) ? O4L_WUHD : (w == 1545u) ? O4L_W3K : (w == 2031u) ? O4L_W4K : O4L_W; }   /* lean IN-A W per set */
-static inline uint32_t o4l_rl(uint32_t w) { return (w == 1803u) ? O4L_RL35 : (w == 1905u) ? O4L_RLUHD : (w == 1545u) ? O4L_RL3K : (w == 2031u) ? O4L_RL4K : O4L_RL; }
-static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_bad = 0, o4l_rdn = 0, o4l_rdsum = 0, o4l_rdmin = 0xFFFFFFFFu, o4l_rdmax = 0, o4l_rbf = 0xFFFFFFFFu, o4l_rbq = 0, o4l_rb[4];
+/* lean IN-A W per set */
+static inline uint32_t o4l_w(uint32_t w) { return (w == 1803u) ? O4L_W35 : (w == 1905u) ? O4L_WUHD : (w == 1545u) ? O4L_W3K : (w == 2031u) ? O4L_W4K : O4L_W; }
+static inline uint32_t o4l_rl(uint32_t w)
+{
+    return (w == 1803u) ? O4L_RL35 : (w == 1905u) ? O4L_RLUHD : (w == 1545u) ? O4L_RL3K : (w == 2031u) ? O4L_RL4K : O4L_RL;
+}
+static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_bad = 0, o4l_rdn = 0, o4l_rdsum = 0, o4l_rdmin = 0xFFFFFFFFu, o4l_rdmax = 0,
+                         o4l_rbf = 0xFFFFFFFFu, o4l_rbq = 0, o4l_rb[4];
 /* A lean RD that does not finish before STOP is NOT counted in o4_unf (that switches the rest of the power-on to R2 via STOP 0x800 + o4_r1bad):
  * own counter, after 12 unfinished in a session back to full readout (o4l_stl). o4l_end = end of lean RD data (C0F30A08 pointer at rollback => o4l_unfend). */
 static volatile uint32_t o4l_ph = 0, o4l_cur = 0, o4l_unf = 0, o4l_unfend = 0, o4l_stl = 0, o4l_end = 0;
@@ -787,7 +942,8 @@ static volatile uint32_t r5_skipn = 0, r5_lskip = 0, r5_rbskip = 0, r5_ttlstop =
 #define R5_DLMAX 45u      /* ms: postpone the compression deadline while RD runs (in practice until STOP, which resets the postponement) */
 #define R5_CPRIO 0x0E     /* compress_task priority from waiting for RD until TTL_Start (Evf 0x0F, mlvl_cprio 0x10) */
 #define R5_DLSTK 10000u   /* us: compression deadline during REC at most STOP + 10 ms (normal RD ends by ~7.7 ms, max 10.1 ms, measured) */
-static volatile uint32_t r5_cpbn = 0, r5_hws = 0, r5_hwr = 0, r5_hwsmax = 0, r5_hwl = 0, r5_hwlr = 0, r5_hwp = 0;   /* probe: priority queries; HW end of compression at STOP / latch */
+/* probe: priority queries; HW end of compression at STOP / latch */
+static volatile uint32_t r5_cpbn = 0, r5_hws = 0, r5_hwr = 0, r5_hwsmax = 0, r5_hwl = 0, r5_hwlr = 0, r5_hwp = 0;
 /* stuck-RD probe: [0] RD start after STOP us, [1] latch, [2] START (10 us), [3] ctx+0x3C at RD start, [4] RD channel progress at the deadline (B),
  * [5] progress in STOP / at abort, [6] RD channel running, [7] aborted, [8]/[9] ch 0x13/0x14 running, [10] RD source, [11] frame in clip,
  * [12] ch4 running, [13] ch4 write vs slurp target, [14] slurp target */
@@ -810,7 +966,8 @@ static volatile uint32_t r5_ttlq[4], r5_dlremax = 0, r5_dlstop = 0, r5_dlrd = 0,
 extern int crop_p25 __attribute__((weak)), crop_p25_req __attribute__((weak));
 #define P25_X5_DT 1713u
 static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
-static volatile uint32_t r5_dlbe = R5_DLB;   /* R5_DLB - p25_dt() for this clip (PREPARING); the STOP x5 hook reads only this variable (hook code size unchanged) */
+/* R5_DLB - p25_dt() for this clip (PREPARING); the STOP x5 hook reads only this variable (hook code size unchanged) */
+static volatile uint32_t r5_dlbe = R5_DLB;
 #define R5_DLMIN 8500u   /* deadline never before the end of RD (~7.8 ms); 16:9 formula 5 874 */
 static inline uint32_t r5_ttl_on(void) { return (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) ? 1u : 0u; }   /* compression (SW) is running => gate for a1 / RD */
 /* TTL watchdog (measured: compression #5 hung although the RAW frame was complete and our RD ended before its start): when TTL runs > 36 ms
@@ -819,25 +976,36 @@ static inline uint32_t r5_ttl_on(void) { return (&mlvl_ttl[0] != 0 && mlvl_ttl[0
  * output at the end of the buffer => overflow (incompressible). MMIO reads only. */
 #define R5W_N 3u
 static volatile uint32_t r5w_n = 0, r5w_id = 0xFFFFFFFFu, r5w_k = 0, r5w[R5W_N][16];
-static volatile uint32_t r5_cpend = 0, r5_tfl = 0, r5_tw = 0, r5_twmax = 0, r5_rdskip = 0, r5_bufskip = 0, r5_tear = 0, r5_slrn0 = 0, r5_slrnrd = 0, r5_trn = 0, r5_tprev = 0;
+static volatile uint32_t r5_cpend = 0, r5_tfl = 0, r5_tw = 0, r5_twmax = 0, r5_rdskip = 0, r5_bufskip = 0, r5_tear = 0, r5_slrn0 = 0, r5_slrnrd = 0, r5_trn = 0,
+                         r5_tprev = 0;
 #define R5_TRN 48u
-static volatile uint32_t r5_tear_st = 0, r5_ttlp = 0;   /* torn frame without TTL running since the previous RD (= end of clip, compression no longer running): passive */
-typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la; uint8_t fl, x, n7, a7, ds, sd, x3; } r5t_t;   /* st/la = Canon START (C0F42000=1) / latch (C0F380F0=0) after STOP (10 us); ds = STOP hook - ISR ch4 (10 us); sd = duration of our STOP hook (10 us); x3 = ctx of evfReadOutDone: 1 +3C at the LCD copy (after VD), 2 +38 at the copy, 8 +38 in the STOP hook, 0x10 cleared by aw7_dl, 0x20 +3C already at the START hook, 0x40 +3C at RD start, 0x80 ctx not verified */   /* kc = end of the R copy to LCD after STOP (10 us), n7 = number of AW7 (pyramid set) since the last RD, a7 = AW7->RD (0.1 ms); c4e = ch4 lines of the new frame at RD END; times after STOP in 10 us (0xFFFF = none), c4 = ch4 lines at STOP; c4r = ch4 lines of the new frame at RD start, hw = RD start - last ch4 completion ISR (HW end of frame; 10 us); fl: 1 TTL running at the next STOP,
+/* torn frame without TTL running since the previous RD (= end of clip, compression no longer running): passive */
+static volatile uint32_t r5_tear_st = 0, r5_ttlp = 0;
+typedef struct {
+    uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la;
+    uint8_t fl, x, n7, a7, ds, sd, x3;
+} r5t_t;   /* st/la = Canon START (C0F42000=1) / latch (C0F380F0=0) after STOP (10 us); ds = STOP hook - ISR ch4 (10 us); sd = duration of our STOP hook (10 us); x3 = ctx of evfReadOutDone: 1 +3C at the LCD copy (after VD), 2 +38 at the copy, 8 +38 in the STOP hook, 0x10 cleared by aw7_dl, 0x20 +3C already at the START hook, 0x40 +3C at RD start, 0x80 ctx not verified */   /* kc = end of the R copy to LCD after STOP (10 us), n7 = number of AW7 (pyramid set) since the last RD, a7 = AW7->RD (0.1 ms); c4e = ch4 lines of the new frame at RD END; times after STOP in 10 us (0xFFFF = none), c4 = ch4 lines at STOP; c4r = ch4 lines of the new frame at RD start, hw = RD start - last ch4 completion ISR (HW end of frame; 10 us); fl: 1 TTL running at the next STOP,
                                                                               * 2 RD skipped (TTL), 4 RD skipped (buffer), 8 torn (slurp into the buffer being read during RD), 16 RD waited for TTL, 32 RD waited for the slurp, 64 ch4 running at STOP, 128 rewind */
 static r5t_t r5_tr[R5_TRN];
 static inline r5t_t *r5_tre(uint32_t i) { return &r5_tr[i < 40u ? i : 40u + ((i - 40u) & 7u)]; }
 static inline r5t_t *r5_trc(void) { return (r5_keep && r5_trn) ? r5_tre(r5_trn - 1u) : 0; }
-/* Whole-clip REC counters with preview (R5T samples only 40 + 8 frames) - only RAM and times the existing hooks already have (no extra MMIO reads, nothing in the
- * crop_rec engio hook). Clip = PREPARING (reset in r0_rec_cbr) .. STOPPED (log line "KC1" in the kit).
- * kc_c: [0] DeadLine (+3C after VD at the LCD copy, x3 & 1), [1] incomplete (ES2b / CB1 abort) with DL in the previous interval, [2] incomplete without DL, [3] incomplete
- *       without copy / ctx (DL unknown), [4] compression measured, [5] c > 0 (SW end via STOP), [6] compression not measured (2 completions in 1 interval), [7] RD n,
- *       [8] RD sum us, [9] RD max us
- * c = SW end of compression - nearest STOP (us): kc_ch[14] bins < -2.0 | -2.0 ... +1.0 in 0.25 ms steps | >= +1.0; H = ISR ch4 -> START: kc_hh[8] < 3.5 | 3.5 ... 5.0
+/* Whole-clip REC counters with preview (R5T samples only 40 + 8 frames) - only RAM and times the existing hooks already have (no extra MMIO reads, nothing in
+ * the crop_rec engio hook). Clip = PREPARING (reset in r0_rec_cbr) .. STOPPED (log line "KC1" in the kit). kc_c: [0] DeadLine (+3C after VD at the LCD copy, x3
+ * & 1), [1] incomplete (ES2b / CB1 abort) with DL in the previous interval, [2] incomplete without DL, [3] incomplete without copy / ctx (DL unknown), [4]
+ * compression measured, [5] c > 0 (SW end via STOP), [6] compression not measured (2 completions in 1 interval), [7] RD n, [8] RD sum us, [9] RD max us c = SW
+ * end of compression - nearest STOP (us): kc_ch[14] bins < -2.0 | -2.0 ... +1.0 in 0.25 ms steps | >= +1.0; H = ISR ch4 -> START: kc_hh[8] < 3.5 | 3.5 ... 5.0
  * in 0.25 steps | >= 5.0 ms. */
 static volatile uint32_t kc_c[10], kc_ch[14], kc_hh[8], kc_tid = 0, kc_sp = 0;
 static volatile int32_t kc_cmax = -100000;
-static inline void kc_ab(const r5t_t *pe) { if (!pe || (pe->x3 & 0x80u) || pe->kc == 0xFFFFu) kc_c[3]++; else if (pe->x3 & 1u) kc_c[1]++; else kc_c[2]++; }   /* incomplete k+1 vs DL(k) */
-static inline void kc_cnote(int32_t c) { kc_c[4]++; if (c > 0) kc_c[5]++; if (c > kc_cmax) kc_cmax = c; kc_ch[(c < -2000) ? 0 : (c >= 1000) ? 13 : 1 + (c + 2000) / 250]++; }
+/* incomplete k+1 vs DL(k) */
+static inline void kc_ab(const r5t_t *pe) { if (!pe || (pe->x3 & 0x80u) || pe->kc == 0xFFFFu) kc_c[3]++; else if (pe->x3 & 1u) kc_c[1]++; else kc_c[2]++; }
+static inline void kc_cnote(int32_t c)
+{
+    kc_c[4]++;
+    if (c > 0) kc_c[5]++;
+    if (c > kc_cmax) kc_cmax = c;
+    kc_ch[(c < -2000) ? 0 : (c >= 1000) ? 13 : 1 + (c + 2000) / 250]++;
+}
 static inline void kc_hnote(uint32_t h) { kc_hh[(h < 3500u) ? 0 : (h >= 5000u) ? 7 : 1 + (h - 3500u) / 250u]++; }
 /* Measured: in 3.3K 16:9 Full REC the AW7 (pyramid set) is missing every other frame, predicted by hw(k) >= ~4.0 ms (RD start after ISR ch4)
  * => suspected Blanking DeadLine (ROM): the VD CBR FF16AB00 sets ctx+0x3C while evfReadOutDone FF16C1F4 is still running (ctx+0x38 = 1, C218 -> C56C),
@@ -848,7 +1016,8 @@ static inline void kc_hnote(uint32_t h) { kc_hh[(h < 3500u) ? 0 : (h >= 5000u) ?
  * via ff33126c(handle, cbr, priv = ctx) -> ff33f9b4: table 0x5670C, 5 x {cbr, priv} => ctx = priv of the entry with cbr FF16AB00 (RAM read only).
  * Check before writing (aw7_dl): +0x30 == 4 (measured in all x5 modes). */
 #define EVF_CBRT 0x0005670Cu
-static volatile uint32_t evf_ctx = 0, evf_ctx_m = 0;   /* evf_ctx_m = number of entries with cbr FF16AB00 (expected 1; more = possibly a stale registration => ctx 0, write nothing) */
+/* evf_ctx_m = number of entries with cbr FF16AB00 (expected 1; more = possibly a stale registration => ctx 0, write nothing) */
+static volatile uint32_t evf_ctx = 0, evf_ctx_m = 0;
 static uint32_t evf_ctx_find(void)
 {
     uint32_t r = 0u, m = 0u;
@@ -859,11 +1028,12 @@ static uint32_t evf_ctx_find(void)
 }
 #define EVF_CTX evf_ctx
 static inline uint32_t evf_ctx_ok(void) { return evf_ctx != 0u; }
-/* aw7_dl (every ES2 clip; measured: AW7 present in even clips 40/40, cleared 103/140, no freeze). Measured: the next frame lacks AW7 <=> H = ISR ch4 -> Canon START
- * >= ~3.7 ms (VD arrived while the handler was still running => Blanking DeadLine set +0x3C => the next handler at C240 skips assigning sets 7-0xB). In a1 the SSLT
- * reads our RD from RAM after START (not the live sensor) => for our path the skip is spurious. After the R copy (~16 ms after STOP, after VD, before the next
- * handler): +0x3C == 1, +0x38 == 0, H >= AW7_HMIN (DeadLine, not HeadError with a timely handler end) and +0x30 == 4 => +0x3C = 0 (under cli).
- * Counters: cleared / kept (H < AW7_HMIN = suspected HeadError) / ctx not verified. */
+/* aw7_dl (every ES2 clip; measured: AW7 present in even clips 40/40, cleared 103/140, no freeze). Measured: the next frame lacks AW7 <=> H = ISR ch4 -> Canon
+ * START
+ * >= ~3.7 ms (VD arrived while the handler was still running => Blanking DeadLine set +0x3C => the next handler at C240 skips assigning sets 7-0xB). In a1 the
+ * SSLT reads our RD from RAM after START (not the live sensor) => for our path the skip is spurious. After the R copy (~16 ms after STOP, after VD, before the
+ * next handler): +0x3C == 1, +0x38 == 0, H >= AW7_HMIN (DeadLine, not HeadError with a timely handler end) and +0x30 == 4 => +0x3C = 0 (under cli). Counters:
+ * cleared / kept (H < AW7_HMIN = suspected HeadError) / ctx not verified. */
 #define AW7_HMIN 350u   /* 10 us units (3.5 ms) */
 static volatile uint32_t aw7_act = 0, aw7_clr = 0, aw7_keep = 0, aw7_nv = 0;
 /* Sampled times (every 4th frame of an ES2 clip, otherwise no clock reads): how much of the ISR->START window is ours */
@@ -877,10 +1047,13 @@ static void es2_rsample(volatile int32_t *q, uint32_t base, int32_t c4);
  * ROM: _EngDrvOut FF290C80 = write + shadow; shamem_read FF290D1C = 1 shadow read (cheap); SSLT_DRV_Start FF344F84: p1/p2 0x2D324+0x24/+0x28 reads ff509c6c
  * BEFORE writing C0F42000=1 (=> e2_hookA at latch must stay synchronous: registers read live by the HW are written only synchronously), then 11 writes
  * ff507ad4 and StartEDmac 0x13/0x14 => RD (e11) only after them.
- * In ES2 REC no diagnostics in the STOP->START window: the RD RAW source fingerprint (o4_hash, 2 x 24 uncached reads) and v1_stop (ch4 at STOP) only outside REC. */
+ * In ES2 REC no diagnostics in the STOP->START window: the RD RAW source fingerprint (o4_hash, 2 x 24 uncached reads) and v1_stop (ch4 at STOP) only outside
+ * REC. */
 static volatile uint32_t g1_hashn = 0, g1_v1n = 0, o4_hon = 0;
-static volatile uint32_t g1_hn = 0, g1_h35 = 0, g1_h37 = 0, g1_h40 = 0, g1_hmax = 0, g1_rdn = 0, g1_rd45 = 0, g1_rd48 = 0, g1_rdmax = 0;   /* H and RD after ISR ch4 over the whole clip */
-static volatile uint32_t aw_ag = 0, aw_d1 = 0, aw_d0 = 0, aw_ok = 0, aw_nv = 0;   /* +3C(k) vs AW7(k+1): match / 3C but AW7 / no 3C no AW7 / both ok / ctx not verified */
+/* H and RD after ISR ch4 over the whole clip */
+static volatile uint32_t g1_hn = 0, g1_h35 = 0, g1_h37 = 0, g1_h40 = 0, g1_hmax = 0, g1_rdn = 0, g1_rd45 = 0, g1_rd48 = 0, g1_rdmax = 0;
+/* +3C(k) vs AW7(k+1): match / 3C but AW7 / no 3C no AW7 / both ok / ctx not verified */
+static volatile uint32_t aw_ag = 0, aw_d1 = 0, aw_d0 = 0, aw_ok = 0, aw_nv = 0;
 static inline uint16_t r5_t10(uint32_t t, uint32_t t0) { uint32_t d = t - t0; return (d < 655340u) ? (uint16_t)(d / 10u) : (uint16_t)0xFFFFu; }
 #define R5_RCH 0x1Du
 #define R5_WCH 0x21u
@@ -889,10 +1062,11 @@ static volatile uint32_t o4_r1bad = 0, o4_cur = 0, o4_barm = 0, o4_bsrc = 0, o4_
 static volatile uint32_t o4_nfr = 0, o4_nA = 0, o4_nB = 0, o4_nBd = 0, o4_bskip = 0, o4_unf = 0, o4_geo_bad = 0, o4_cpdv = 0, o4_rb[7];
 static volatile int32_t o4_c4[2][3];      /* ch4 (ML slurp of frame N+1) at the RD CBR: [0] end of block A, [1] end of RD - RAW line: last, min, max */
 static volatile uint32_t o4_c4n[2][2];    /* number of samples (ch4 running), ch4 idle */
-static volatile uint32_t o4_pyn[5], o4_pyskip = 0, o4_job[5];   /* redirect of sel 7..B (AW + GR) to a level, outside the pool; job[0..4] of the develop at AW sel 0xD (readback) */
+/* redirect of sel 7..B (AW + GR) to a level, outside the pool; job[0..4] of the develop at AW sel 0xD (readback) */
+static volatile uint32_t o4_pyn[5], o4_pyskip = 0, o4_job[5];
 /* RAW2: second RAW buffer = mlv_lite fullsize_buffers[0] (passive export, 11 372 816 B at 3.3K 14 bit; idle outside REC).
- * v1_stop (STOP x5): r2_done = target of the last slurp (finished frame N); slr_hook: slurp N+1 into r2_done ^ 1 (only from the default RAW1, !REC, a1, O4 sets);
- * e2_hook_in: RD from r2_done. Independent of the order slurp x e2_hook_in (0.3-0.7 ms, not guaranteed). RAW2 is valid only after the 1st complete write
+ * v1_stop (STOP x5): r2_done = target of the last slurp (finished frame N); slr_hook: slurp N+1 into r2_done ^ 1 (only from the default RAW1, !REC, a1, O4
+ * sets); e2_hook_in: RD from r2_done. Independent of the order slurp x e2_hook_in (0.3-0.7 ms, not guaranteed). RAW2 is valid only after the 1st complete write
  * (r2_ok bit 1). */
 extern volatile uint32_t __attribute__((weak)) mlvl_fs0, mlvl_fs0_sz, mlvl_fs0_gen;
 static volatile uint32_t r2_act = 0, r2_fs = 0, r2_gen = 0, r2_tgt = 0, r2_done = 0, r2_wr = 0, r2_ok = 1, r2_n[2], r2_skip = 0, r2_inv = 0, r2_rd[2];
@@ -903,29 +1077,34 @@ static volatile uint32_t o4_c4x[2];   /* ch4 at the RD CBR outside the buffer be
  * without a fresh copy); RD RAW source fingerprint at start (e2_hook_in) and at RD end (CBR): a change = buffer overwritten during the read (RAW tear),
  * RAW1 / RAW2 separately. */
 static volatile uint32_t o4_ck = 0, o4_cpbuf = 0, o4_cpend_buf = 0, o4_cpend_t = 0, o4_race = 0, o4_nocp = 0, o4_mgmin = 0xFFFFFFFFu, o4_mgmax = 0;
-static volatile uint32_t o4_csmin = 0xFFFFFFFFu, o4_csmax = 0, o4_epo = 0, o4_etaw = 0, o4_etry = 0, o4_etmax = 0, o4_eto = 0, o4_erun = 0, o4_ekick = 0, o4_midl = 0;
+static volatile uint32_t o4_csmin = 0xFFFFFFFFu, o4_csmax = 0, o4_epo = 0, o4_etaw = 0, o4_etry = 0, o4_etmax = 0, o4_eto = 0, o4_erun = 0, o4_ekick = 0,
+                         o4_midl = 0;
 static volatile uint32_t o4_h0 = 0, o4_hsrc = 0, o4_rch[2], o4_rsm[2];
 /* Occasional tear: a bad O4 frame = RD did not report its end before STOP (o4_unf). Record (max 12 per power-on) + a line to BOOTFIX directly from rl_task. */
-typedef struct { uint32_t t, fr, age, st, rds, rdp, src, c13, c14, to, hpr, sl, cpb, rw, tk, t1, xs, old, dd, hb; } o4ev_t;   /* + e11 ticks / 1st tick / silent / stale, HPTimer dropped in the frame, bits */
+/* + e11 ticks / 1st tick / silent / stale, HPTimer dropped in the frame, bits */
+typedef struct { uint32_t t, fr, age, st, rds, rdp, src, c13, c14, to, hpr, sl, cpb, rw, tk, t1, xs, old, dd, hb; } o4ev_t;
 static o4ev_t o4_ev[12];
 static volatile uint32_t o4_evn = 0, o4_evp = 0, o4_thk = 0, o4_hpr = 0, o4_sl0 = 0, o4_rwn = 0, o4_rwunf = 0, o4_rwage = 0, o4_rwrd = 0, o4_hpbad = 0;
 static void o4_rwnote(void)   /* e6_rewind in O4 sets (ch13/14 running at SSLT stop) - when and whether RD was running */
 {
     o4_rwn++; o4_rwage = (uint32_t)get_us_clock() - o4_thk; o4_rwrd = MEM(0xC0F30A00u) & 1u; if (o4_barm) o4_rwunf++;
 }
-static volatile uint32_t a1t_zb = 0, a1t_zb_t0 = 0, a1t_nzb = 0, a1t_nzbg = 0;   /* black during the full view -> 5x transition (from the zoom press until crop_zm_done + 200 ms) */   /* a1t_ninv = black frame dropped (LV off) */   /* a1t_nclr = black right halves (live phase 1636) */
+/* black during the full view -> 5x transition (from the zoom press until crop_zm_done + 200 ms) */
+/* a1t_ninv = black frame dropped (LV off) */
+/* a1t_nclr = black right halves (live phase 1636) */
+static volatile uint32_t a1t_zb = 0, a1t_zb_t0 = 0, a1t_nzb = 0, a1t_nzbg = 0;
 /* Breakdown of the O4 R block copy (symptom: the right side occasionally slows down + horizontal tear on the right only; measured stale/race/no copy ~1 %,
  * copy duration max 128 ms): kick -> task wake-up (wake) -> lock (lock) -> EDMAC start -> CBR (edma) -> task notices (post). A race at GetRead is split into
- * RIGHT (EDMAC still running = tear) and LATE WAKE-UP (EDMAC done, task not yet = image OK, a counting artefact); no copy: requested (unfinished) / not requested.
- * Only reads times and counters, changes nothing (passive). */
+ * RIGHT (EDMAC still running = tear) and LATE WAKE-UP (EDMAC done, task not yet = image OK, a counting artefact); no copy: requested (unfinished) / not
+ * requested. Only reads times and counters, changes nothing (passive). */
 static volatile uint32_t x5cp_cbr_t = 0, o4_cbr_buf = 0, o4_race_t = 0, o4_race_l = 0, o4_nocp_k = 0, o4_nocp_s = 0, cpx_kaw = 0;
 static volatile uint32_t o4_race_tm = 0, cpx_menu = 0;   /* right race while the ML menu is open (measured: most races happen with the menu open) */
 /* Symptom: the right part jumps in the middle (in REC; not correlated with race/skip/stale). After every R copy (O4), passively:
  * (1) premature kick: develop still wrote into buffer b AFTER the kick (ch 0x0A running / pointer moved inside b) => R block from the previous content of b
  *     (2 frames old);
- * (2) L/R seam: Y of the last column of block A (B cpw-1) vs the 1st column of R (B cpw+1), lines 8..h-8 step 8; baseline = neighbouring columns inside the halves;
- *     best vertical shift of R -3..+3 lines => jump = seam >= 3x baseline and >= 6/sample. Outside REC / REC separately; ring of the last 12 jumps.
- *     ~0.6k uncached reads per copy. */
+ * (2) L/R seam: Y of the last column of block A (B cpw-1) vs the 1st column of R (B cpw+1), lines 8..h-8 step 8; baseline = neighbouring columns inside the
+ * halves; best vertical shift of R -3..+3 lines => jump = seam >= 3x baseline and >= 6/sample. Outside REC / REC separately; ring of the last 12 jumps. ~0.6k
+ * uncached reads per copy. */
 /* JAS: in REC the 0x10 branch => preview 0.65x (measured) => SSLT gain C0F42748 (0x400 = 1.0; after Shrek, RAW for MLV untouched)
  * = round(0x400*g_reg) in REC mode O4, restored on exit. Passive Y of block A of the develop (16x16 grid): mean + dark (mean of the 8 lowest),
  * 24 frames before REC vs frames 48-72 in REC.
@@ -933,7 +1112,8 @@ static volatile uint32_t o4_race_tm = 0, cpx_menu = 0;   /* right race while the
  * (g_reg, Y of block A, shadow 42748). */
 static volatile uint32_t jas_g = 0, jas_rb = 0, jas_klip = 0;
 static volatile uint32_t jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0;
-/* Symptom: slightly darker in REC after pressing (measured OFF clip 1 0.807 / clip 2 1.00): Y x10 per 0.5 s (12 frames) - 6 bins before REC, 16 bins (8 s) in REC. */
+/* Symptom: slightly darker in REC after pressing (measured OFF clip 1 0.807 / clip 2 1.00): Y x10 per 0.5 s (12 frames) - 6 bins before REC, 16 bins (8 s) in
+ * REC. */
 static uint32_t jt_pfz[6], jt_racc[16], jt_rn[16];
 static uint32_t jb_pfz[6], jb_racc[16];   /* same for the bottom half of block A */
 static volatile uint32_t jrm_t = 0, jrec_t = 0;   /* time of the first REC mode (r5_rm) and of the first frame in RECORDING => offset */
@@ -949,7 +1129,8 @@ static smj_t sm_j[12];
  * Fixed only via an input (develop buffer; outputs of the EEKO derivation are not forced): after the R copy blacken the last LCD crop line
  * (y0 + ch - 1, columns x0..x0+cw) => blending 0 with 0 = black. Loses 1 image line (~0.3 %). */
 static volatile uint32_t vl_n = 0, vl_r = 0, vl_skip = 0;
-static void vl_black(uint32_t b, uint32_t pitch, uint32_t h, uint32_t zbot)   /* zbot > 0 = bottom of the crop after scaling in the copy (X5HZ), otherwise y0 + ch */
+/* zbot > 0 = bottom of the crop after scaling in the copy (X5HZ), otherwise y0 + ch */
+static void vl_black(uint32_t b, uint32_t pitch, uint32_t h, uint32_t zbot)
 {
     if (!b || x5t_w != x5_wm) return;
     const x5rc_t *q = x5rc_find(x5t_w, x5t_rec);
@@ -957,7 +1138,8 @@ static void vl_black(uint32_t b, uint32_t pitch, uint32_t h, uint32_t zbot)   /*
     if (zbot) h = zbot + 1u;
     const uint32_t r = zbot ? zbot - 1u : (uint32_t)q->y0 + (uint32_t)q->ch - 1u;
     if (r >= h || r < 2u) { vl_skip++; return; }
-    for (uint32_t k = 0; k < 2u; k++) {   /* 2 lines (measured: VRAM bot-2 gave half of the line above => the LCD does not read 1 line; with 1 line a residue remained at the bottom right in 3.3K) */
+    /* 2 lines (measured: VRAM bot-2 gave half of the line above => the LCD does not read 1 line; with 1 line a residue remained at the bottom right in 3.3K) */
+    for (uint32_t k = 0; k < 2u; k++) {
         volatile uint32_t *p = (volatile uint32_t *)(b + (r - k) * pitch + 2u * (uint32_t)q->x0);
         for (uint32_t i = 0; i < (uint32_t)q->cw / 2u; i++) p[i] = 0u; }   /* UYVY: 2 px = 4 B, signed black = 0 */
     vl_n++; vl_r = r;
@@ -974,7 +1156,16 @@ static void cpx_note(uint32_t wake, uint32_t lock, uint32_t edma, uint32_t post,
     if (!(fl & 4u)) { if (edma > cpx_emax) cpx_emax = edma; if (edma > 5000u) cpx_e5++; if (post > cpx_pmax) cpx_pmax = post; if (post > 5000u) cpx_p5++; }
     const uint32_t tot = wake + lock + ((fl & 4u) ? 100000u : edma);
     int mi = 0; for (int i = 1; i < 6; i++) if (cpx_w[i].wake + cpx_w[i].lock + cpx_w[i].edma < cpx_w[mi].wake + cpx_w[mi].lock + cpx_w[mi].edma) mi = i;
-    if (tot > cpx_w[mi].wake + cpx_w[mi].lock + cpx_w[mi].edma) { cpx_t *e = &cpx_w[mi]; e->t = (uint32_t)get_ms_clock(); e->wake = wake; e->lock = lock; e->edma = (fl & 4u) ? 100000u : edma; e->post = post; e->kaw = cpx_kaw; e->fl = fl; }
+    if (tot > cpx_w[mi].wake + cpx_w[mi].lock + cpx_w[mi].edma) {
+        cpx_t *e = &cpx_w[mi];
+        e->t = (uint32_t)get_ms_clock();
+        e->wake = wake;
+        e->lock = lock;
+        e->edma = (fl & 4u) ? 100000u : edma;
+        e->post = post;
+        e->kaw = cpx_kaw;
+        e->fl = fl;
+    }
 }
 /* CPS1: measured in 1x1 playback the R copy transfer 0x19->0x11 took up to 62.8 ms (112x > 5 ms) = the whole decode time, 149 right races => the right half
  * tears; otherwise always <= 3 ms with the same clip/set. PASSIVE during playback (pml): was the decoder running when the copy started? and at the 1st wake-up
@@ -989,8 +1180,14 @@ static void cps_note(uint32_t d0, uint32_t el)
 {
     if (el <= 5000u) return;
     cps_slow++; cps_slowd0 += d0;
-    cps_s[0] = el; cps_s[1] = MEM(0x31318u); cps_s[2] = edmac_get_state(0x19u); cps_s[3] = (edmac_get_pointer(0x19u) & 0x1FFFFFFFu) - ((x5cp_src & 0x1FFFFFFFu) + x5cp_x);
-    cps_s[4] = edmac_get_state(0x11u); cps_s[5] = (edmac_get_pointer(0x11u) & 0x1FFFFFFFu) - ((x5cp_dst & 0x1FFFFFFFu) + x5cp_x); cps_s[6] = edmac_get_state(0x21u); cps_s[7] = edmac_get_state(0x2Bu);
+    cps_s[0] = el;
+    cps_s[1] = MEM(0x31318u);
+    cps_s[2] = edmac_get_state(0x19u);
+    cps_s[3] = (edmac_get_pointer(0x19u) & 0x1FFFFFFFu) - ((x5cp_src & 0x1FFFFFFFu) + x5cp_x);
+    cps_s[4] = edmac_get_state(0x11u);
+    cps_s[5] = (edmac_get_pointer(0x11u) & 0x1FFFFFFFu) - ((x5cp_dst & 0x1FFFFFFFu) + x5cp_x);
+    cps_s[6] = edmac_get_state(0x21u);
+    cps_s[7] = edmac_get_state(0x2Bu);
     if (!cps_cn_ok) {   /* CPS2: once per session (copy task, not a hook) */
         cps_cn_ok = 1; cps_run[0] = cps_run[1] = cps_run[2] = 0;
         for (uint32_t c = 0; c < 48u; c++) if (edmac_get_state(c) & 1u) cps_run[c >> 4] |= 1u << (c & 15u);
@@ -1012,9 +1209,12 @@ static const uint32_t kp_hi = 0x15;
 static const uint32_t kp_lo = 0x1a;
 static volatile uint32_t kp_want = 0x1a, kp_cur = 0x1a, kp_nses = 0, kp_rst = 0;
 static volatile uint32_t kp_n[2], kp_w5[2], kp_wmax[2], kp_rt[2], kp_nc[2];   /* cumulative per arm [0] kp_lo, [1] kp_hi (from finished sessions) */
-static void x5cp_rcbr(void *c) { (void)c; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_flag = 1; give_semaphore(x5cp_done); }   /* EDMAC end time + buffer */
+/* EDMAC end time + buffer */
+static void x5cp_rcbr(void *c) { (void)c; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_flag = 1; give_semaphore(x5cp_done); }
 static void x5cp_wcbr(void *c) { (void)c; }
-static void *r5cp_start(void)   /* like ML edmac_copy_rectangle_cbr_start (16 B/transfer, connection 6), but channels 0x1D -> 0x21 (free on 5D3 per edmac-memcpy.c); the channels must be idle */
+/* like ML edmac_copy_rectangle_cbr_start (16 B/transfer, connection 6), but channels 0x1D -> 0x21 (free on 5D3 per edmac-memcpy.c); the channels must be idle
+ */
+static void *r5cp_start(void)
 {
     if ((x5cp_w * x5cp_h) & 15u) return 0;   /* ML: w*h mod 16 (otherwise EDMAC cannot be stopped) */
     if (edmac_get_state(R5_RCH) || edmac_get_state(R5_WCH)) { r5cp_busy++; return 0; }
@@ -1045,7 +1245,8 @@ static void r5cp_cleanup(void)
  * boundary; copy only when gate C0F04010 = canvas (x5z_gate). */
 static volatile uint32_t x5z_p = 0, x5z_q = 0, x5z_y0 = 0, x5z_ch = 0, x5z_H = 0;   /* q > 0 = te2 with zoom (active copy geometry) */
 static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5cp_o4b = 0;
-static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* gate C0F04010 of the zoom canvas - the copy triples lines only when EEKO really runs with this canvas (te2 reads only cmd2) */
+/* gate C0F04010 of the zoom canvas - the copy triples lines only when EEKO really runs with this canvas (te2 reads only cmd2) */
+static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;
 volatile uint32_t lvfix_x5cv_n[X5F_N] = { 0u };   /* HDMI 1x1 canvas counters (export, indices X5F_* in lvfix_api.h) */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
 /* PH5: PASSIVE X5HZ copy during 1x1 playback (pml = ML channels 0x19/0x11, never in LV) - counter snapshot when a1 attaches (api_x5_attach 1),
@@ -1054,12 +1255,14 @@ static volatile uint32_t pz_s[4], pz_tmax = 0, pz_slow = 0, pz_err = 0, pz_pml =
 #define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB from +0x2000 */
 static void r5z_rcbr(void *c) { (void)c; r5z_rd = 1; }
 static void r5z_wcbr(void *c) { (void)c; r5z_wd = 1; if (x5cp_done) give_semaphore(x5cp_done); }
-static void r5z_set(struct edmac_info *e, uint32_t yn, uint32_t xn, uint32_t W, uint32_t y, int32_t off1, int32_t off2, int32_t off3)   /* ya = yb, off1a = off1b, off2a = off2b */
+/* ya = yb, off1a = off1b, off2a = off2b */
+static void r5z_set(struct edmac_info *e, uint32_t yn, uint32_t xn, uint32_t W, uint32_t y, int32_t off1, int32_t off2, int32_t off3)
 {
     memset(e, 0, sizeof(*e)); e->yn = yn; e->xn = xn; e->xa = W; e->xb = W; e->ya = y; e->yb = y;
     e->off1a = (uint32_t)off1; e->off1b = (uint32_t)off1; e->off2a = (uint32_t)off2; e->off2b = (uint32_t)off2; e->off3 = (uint32_t)off3;
 }
-static int r5z_xfer(uint32_t rch, uint32_t wch, uint32_t s, struct edmac_info *si, uint32_t d, struct edmac_info *di)   /* 0 = read and write finished (CBR), 1 channel busy, 2 timeout */
+/* 0 = read and write finished (CBR), 1 channel busy, 2 timeout */
+static int r5z_xfer(uint32_t rch, uint32_t wch, uint32_t s, struct edmac_info *si, uint32_t d, struct edmac_info *di)
 {
     if (edmac_get_state(rch) || edmac_get_state(wch)) return 1;
     r5z_rd = 0; r5z_wd = 0;
@@ -1076,13 +1279,17 @@ static int r5z_xfer(uint32_t rch, uint32_t wch, uint32_t s, struct edmac_info *s
     UnregisterEDmacCompleteCBR(wch); UnregisterEDmacAbortCBR(wch); UnregisterEDmacPopCBR(wch);
     return ok ? 0 : 2;
 }
-/* 1 class: source = line sr (period 0, 1st line of the class), k lines of the class per period with c copies each; target = line dr (1st output line of the class in period 0) + half offset off; n periods */
-static int x5z_class(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint32_t P, uint32_t sr, uint32_t dr, uint32_t off, uint32_t n, uint32_t p, uint32_t q, uint32_t k, uint32_t c)
+/* 1 class: source = line sr (period 0, 1st line of the class), k lines of the class per period with c copies each; target = line dr (1st output line of the
+ * class in period 0) + half offset off; n periods */
+static int x5z_class(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint32_t P, uint32_t sr, uint32_t dr, uint32_t off, uint32_t n, uint32_t p, uint32_t q,
+    uint32_t k, uint32_t c)
 {
     if (!k) return 0;
     struct edmac_info si, di;
-    r5z_set(&si, n - 1u, k - 1u, W, c - 1u, -(int32_t)W, (int32_t)(P - W), (int32_t)((p - k + 1u) * P) - (int32_t)W);   /* next line of the class / jump to the next period */
-    r5z_set(&di, n - 1u, 0u, W, k * c - 1u, (int32_t)(P - W), 0, (int32_t)((q - k * c + 1u) * P) - (int32_t)W);         /* k*c contiguous lines, then the period jump */
+    /* next line of the class / jump to the next period */
+    r5z_set(&si, n - 1u, k - 1u, W, c - 1u, -(int32_t)W, (int32_t)(P - W), (int32_t)((p - k + 1u) * P) - (int32_t)W);
+    /* k*c contiguous lines, then the period jump */
+    r5z_set(&di, n - 1u, 0u, W, k * c - 1u, (int32_t)(P - W), 0, (int32_t)((q - k * c + 1u) * P) - (int32_t)W);
     return r5z_xfer(rch, wch, b + sr * P, &si, b + dr * P + off, &di);
 }
 /* Scaling in buffer b (line 0 = b, pitch P, half W B): L crop lines y0..y0+ch-1 (left), R crop from line rb0 + y0 (left) => lines y0..y0+H-1
@@ -1103,7 +1310,11 @@ static int x5z_copy_buf(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint
 static int x5z_copy(uint32_t own)   /* from x5cp_task (channel lock held): copy of the O4 frame with scaling per the active geometry */
 {
     const uint32_t b = x5cp_o4b, W = x5cp_w, P = x5cp_pitch, y0 = x5z_y0, ch = x5z_ch, p = x5z_p, q = x5z_q;
-    if (!b || !P || W > P || !p || q <= p || ch % p || x5cp_src <= b || (x5cp_src - b) % P || (y0 + ch * q / p + ch) * P > X5Z_DEV_USABLE || (x5cp_src - b) / P < y0 + ch) { x5z_bad++; return 1; }
+    if (!b || !P || W > P || !p || q <= p || ch % p || x5cp_src <= b || (x5cp_src - b) % P || (y0 + ch * q / p + ch) * P > X5Z_DEV_USABLE ||
+        (x5cp_src - b) / P < y0 + ch) {
+        x5z_bad++;
+        return 1;
+    }
     const uint32_t t0 = (uint32_t)get_us_clock();
     const int e = x5z_copy_buf(own ? R5_RCH : 0x19u, own ? R5_WCH : 0x11u, b, W, P, (x5cp_src - b) / P, y0, ch, p, q);
     const uint32_t dt = (uint32_t)get_us_clock() - t0;
@@ -1117,11 +1328,23 @@ static void pz7_sample(void)   /* PZ7: from x5cp_task after the copy (channel lo
     if (!b || !P || !W || !ch || x5cp_src <= b) return;
     const uint32_t r0 = (x5cp_src - b) / P, u = (b & 0x1FFFFFFFu) | 0x40000000u;
     uint32_t h = 0;
-    for (uint32_t i = 0; i < 32u; i++) { const uint32_t a = u + (r0 + 2u + i * (ch - 4u) / 32u) * P + ((i * 131u) % (W - 8u) & ~3u); h = (h << 5 | h >> 27) ^ MEM(a); }
+    for (uint32_t i = 0; i < 32u; i++) {
+        const uint32_t a = u + (r0 + 2u + i * (ch - 4u) / 32u) * P + ((i * 131u) % (W - 8u) & ~3u);
+        h = (h << 5 | h >> 27) ^ MEM(a);
+    }
     const uint32_t now = (uint32_t)get_ms_clock();
     lvfix_pz7[0]++;
-    if (lvfix_pz7[0] > 1u && h == lvfix_pz7[5]) { if (!lvfix_pz7[4]) lvfix_pz7[6] = now; lvfix_pz7[4]++; if (lvfix_pz7[4] > lvfix_pz7[2]) { lvfix_pz7[2] = lvfix_pz7[4]; lvfix_pz7[3] = lvfix_pz7[6]; } }
-    else { if (lvfix_pz7[0] > 1u) lvfix_pz7[1]++; lvfix_pz7[4] = 0; }
+    if (lvfix_pz7[0] > 1u && h == lvfix_pz7[5]) {
+        if (!lvfix_pz7[4]) lvfix_pz7[6] = now;
+        lvfix_pz7[4]++;
+        if (lvfix_pz7[4] > lvfix_pz7[2]) {
+            lvfix_pz7[2] = lvfix_pz7[4];
+            lvfix_pz7[3] = lvfix_pz7[6];
+        }
+    } else {
+        if (lvfix_pz7[0] > 1u) lvfix_pz7[1]++;
+        lvfix_pz7[4] = 0;
+    }
     lvfix_pz7[5] = h;
 }
 static void x5cp_task(void)
@@ -1138,20 +1361,31 @@ static void x5cp_task(void)
         uint32_t t1 = (uint32_t)get_us_clock(); x5cp_lk_last = t1 - t0; if (x5cp_lk_last > x5cp_lk_max) x5cp_lk_max = x5cp_lk_last;
         /* mlv_lite takes the lock BEFORE RECORDING => we may wait the whole REC and afterwards copy stale data just before PauseLiveView
          * => re-check after taking the lock: LV running, O4 set, request younger than 50 ms. */
-        if ((RECORDING && !(own && r5_keep)) || !lv || LV_PAUSED || !x5_o4(x5_wm) || t1 - x5cp_req_t > 50000u) { x5cp_stale++; if (own) UnLockEngineResources(r5cp_lk); else edmac_memcpy_res_unlock(); x5cp_busy = 0; continue; }   /* in REC only own channels */
+        /* in REC only own channels */
+        if ((RECORDING && !(own && r5_keep)) || !lv || LV_PAUSED || !x5_o4(x5_wm) || t1 - x5cp_req_t > 50000u) {
+            x5cp_stale++;
+            if (own) UnLockEngineResources(r5cp_lk);
+            else edmac_memcpy_res_unlock();
+            x5cp_busy = 0;
+            continue;
+        }
         x5cp_flag = 0;
         const uint32_t ts = (uint32_t)get_us_clock();
         const uint32_t cps_d0 = (pml && MEM(0x31318u)) ? 1u : 0u;   /* CPS1: decoder running at copy start */
         void *r = 0;
-        const uint32_t zc = (x5z_q && x5cp_o4b) ? (((uint32_t)shamem_read(0xC0F04010u) == x5z_gate) ? 1u : 2u) : 0u;   /* 2 = EEKO still runs with the old canvas => normal copy */
+        /* 2 = EEKO still runs with the old canvas => normal copy */
+        const uint32_t zc = (x5z_q && x5cp_o4b) ? (((uint32_t)shamem_read(0xC0F04010u) == x5z_gate) ? 1u : 2u) : 0u;
         if (zc == 2u) x5z_gmis++;
         if (zc == 1u) {   /* X5HZ: line tripling (both transfers synchronous; write CBR = data in memory) */
             const int e = x5z_copy(own);
-            if (pml) { pz_pml++; if (!e) { if (x5z_tlast > pz_tmax) pz_tmax = x5z_tlast; if (x5z_tlast > 25000u) pz_slow++; } else pz_err = (uint32_t)e; }   /* PH5 counters */
+            /* PH5 counters */
+            if (pml) { pz_pml++; if (!e) { if (x5z_tlast > pz_tmax) pz_tmax = x5z_tlast; if (x5z_tlast > 25000u) pz_slow++; } else pz_err = (uint32_t)e; }
             if (pml && !e) pz7_sample();   /* PZ7 */
             if (!e) { r = (void *)1; x5cp_flag = 1; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_n++; if (own) r5cp_n++; }
             else { x5z_fail++; x5z_err = (uint32_t)e; x5cp_fail++; }
-        } else if ((r = own ? r5cp_start() : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0))) {   /* pitch of the set */
+        } else if ((r = own ? r5cp_start()
+                            : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x,
+                                  0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0))) { /* pitch of the set */
             uint32_t tw = (uint32_t)get_us_clock(), sn = 0;
             if (pml) { cps_n++; cps_d0n += cps_d0; }   /* CPS1 */
             while (!x5cp_flag && (uint32_t)get_us_clock() - tw < 100000u) {
@@ -1166,33 +1400,54 @@ static void x5cp_task(void)
         uint32_t dt = (uint32_t)get_us_clock() - t1;
         x5cp_last = dt; if (dt > x5cp_max) x5cp_max = dt; if (dt < x5cp_min) x5cp_min = dt;
         if (x5_o4(x5_wm)) { o4_cpend_buf = o4_cpbuf; o4_cpend_t = (uint32_t)get_us_clock();   /* copy into o4_cpbuf done */
-            if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) { e->kc = r5_t10(o4_cpend_t, r5_tprev);   /* new image on the LCD (preview cadence during REC) */
-                if (!(e->x3 & 0x80u) && evf_ctx_ok()) e->x3 |= (MEM(EVF_CTX + 0x3Cu) ? 1u : 0u) | (MEM(EVF_CTX + 0x38u) ? 2u : 0u); else e->x3 |= 0x80u;   /* +0x3C after VD */
+            /* new image on the LCD (preview cadence during REC) */
+            if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) { e->kc = r5_t10(o4_cpend_t, r5_tprev);
+                /* +0x3C after VD */
+                if (!(e->x3 & 0x80u) && evf_ctx_ok()) e->x3 |= (MEM(EVF_CTX + 0x3Cu) ? 1u : 0u) | (MEM(EVF_CTX + 0x38u) ? 2u : 0u); else e->x3 |= 0x80u;
                 if ((e->x3 & 0x81u) == 1u) { kc_c[0]++; lvfix_x5cv_n[X5F_DL]++; }   /* DeadLine count (whole clip; X5F_DL cumulative for lvtest) */
                 if (es2_ref_req) { es2_rsample(es2_ref, es2_ref_req, -1); es2_ref_req = 0; }   /* moved here from the STOP hook */
                 if (aw7_act && !fx_pwr_ev && (e->x3 & 1u) && !(e->x3 & 0x82u)) {   /* aw7_dl (nothing after the power switch) */
                     if (MEM(EVF_CTX + 0x30u) != 4u) aw7_nv++;
                     else if ((uint32_t)e->ds + (uint32_t)e->st < AW7_HMIN || !e->st) aw7_keep++;
-                    else { const int o = cli(); if (MEM(EVF_CTX + 0x3Cu) == 1u && !MEM(EVF_CTX + 0x38u)) { MEM(EVF_CTX + 0x3Cu) = 0u; aw7_clr++; e->x3 |= 0x10u; } sei(o); } } } }
-            if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* breakdown (passive); bit 8 = arm kp_hi */
+                    else {
+                        const int o = cli();
+                        if (MEM(EVF_CTX + 0x3Cu) == 1u && !MEM(EVF_CTX + 0x38u)) {
+                            MEM(EVF_CTX + 0x3Cu) = 0u;
+                            aw7_clr++;
+                            e->x3 |= 0x10u;
+                        }
+                        sei(o);
+                    }
+                }
+                }
+            }
+            /* breakdown (passive); bit 8 = arm kp_hi */
+            if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);
                 cpx_menu = (fl & 2u) ? 1u : 0u;
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
                 if (x5cp_flag) {
-                    vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h, zc == 1u ? x5z_y0 + x5z_H : 0u); }   /* with zoom: bottom of the magnified crop */ } }   /* recon; brightness */
+                    /* recon; brightness */
+                    vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h, zc == 1u ? x5z_y0 + x5z_H : 0u); }   /* with zoom: bottom of the magnified crop */ } }
         x5cp_busy = 0;
     }
 }
-static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* buffer po + AW time of its develop */   /* O4: from e2_hook_in a1 of frame k+1 -- develop k (buffer cur_po) is done => R block (DEV row
-                                 * O4_H + 2*O4_M .., left 3264 B) into the right half of rows 0..O4_H-1 of the same buffer; the LCD reads
-                                 * it ~41 ms after AW k (measured) => window ~17-30 ms, copy measured 2.9-14 ms */
+static void x5cp_kick_o4p(uint32_t po,
+    uint32_t taw) /* buffer po + AW time of its develop */ /* O4: from e2_hook_in a1 of frame k+1 -- develop k (buffer cur_po) is done => R block (DEV row
+                                                            * O4_H + 2*O4_M .., left 3264 B) into the right half of rows 0..O4_H-1 of the same buffer; the LCD
+                                                            * reads it ~41 ms after AW k (measured) => window ~17-30 ms, copy measured 2.9-14 ms */
 {
-    if ((RECORDING && !(r5_keep && r5cp_lk)) || !x5cp_sem || !x5cp_alive || x5cp_busy || !&edmac_copy_rectangle_cbr_start || !&edmac_memcpy_res_lock) { x5cp_skip++; return; }   /* during REC only our own channels */
+    /* during REC only our own channels */
+    if ((RECORDING && !(r5_keep && r5cp_lk)) || !x5cp_sem || !x5cp_alive || x5cp_busy || !&edmac_copy_rectangle_cbr_start || !&edmac_memcpy_res_lock) {
+        x5cp_skip++;
+        return;
+    }
     if (MEM(0xC0F04A00u) & 1u) { o4_cpdv++; return; }   /* develop output (ch 0x0A) still running => R block incomplete, skip the copy */
     uint32_t b = ((po & 1u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, d = (uint32_t)get_us_clock() - taw;
     if (d < o4_csmin) o4_csmin = d;
     if (d > o4_csmax) o4_csmax = d;
     o4_cpbuf = b; o4_cbr_buf = 0; cpx_kaw = d;   /* no CBR for this copy yet */
-    x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H; x5cp_o4b = b;   /* buffer base => tripling */
+    /* buffer base => tripling */
+    x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H; x5cp_o4b = b;
     x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; a1t_kne++; give_semaphore(x5cp_sem);
 }
 /* HP timers of the preview chain WITH a return-code check. Measured: "RD did not start" in 0.3 % of frames outside REC / 2.2 % during
@@ -1212,7 +1467,8 @@ static volatile uint32_t r0_np_now = 0, r0_np_n = 0;
  * after the power switch. All clips without preview (also 2K). */
 uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t r0_npcur = 0, r0_blk_on = 0, r0_blk_n = 0, r0_blk_re = 0, r0_hand = 0;   /* r0_hand = cover handed over to a1c without uncovering */
-static volatile uint32_t vr_out = 0, vr_n = 0, vr_bot = 0; static uint8_t vr_y[2][8], vr_u[2][8], vr_v[2][8];   /* recon of the VRAM bottom edge (filled by x5_vram_probe in lvfix_m0.inc) */
+/* recon of the VRAM bottom edge (filled by x5_vram_probe in lvfix_m0.inc) */
+static volatile uint32_t vr_out = 0, vr_n = 0, vr_bot = 0; static uint8_t vr_y[2][8], vr_u[2][8], vr_v[2][8];
 static volatile int hpk_depth = 0;
 /* ROM SetHPTimerAfterNow FF9F79D8: on 0x15 (OVERRUN) the ROM itself calls the overrun cbr (= cb) synchronously and returns 0x15,
  * so a retry would start a 2nd parallel chain (e11: 2x e11_go, copy R: 2x kick). 0x15 = counter only; retry only other errors
@@ -1239,7 +1495,8 @@ static void o4_etick(int last_expiry, void *priv)
     uint32_t b = ((o4_epo & 1u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, run = MEM(0xC0F04A00u) & 1u, p = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
     if (run) o4_erun = 1u;
     const uint32_t inend = (p >= b + (2u * O4_H + 2u * O4_M - 64u) * o4q->wpb && p < b + 0x880000u) ? 1u : 0u;   /* end of output - 64 rows */
-    const uint32_t stale = (!o4_erun && inend && p == o4_ep0) ? 1u : 0u;   /* pointer has not moved since AW (end of b from develop k-2) => develop k has not run yet */
+    /* pointer has not moved since AW (end of b from develop k-2) => develop k has not run yet */
+    const uint32_t stale = (!o4_erun && inend && p == o4_ep0) ? 1u : 0u;
     if (stale && !o4_estf) { o4_estf = 1u; o4_estale++; }
     if (run || stale || !(o4_erun || inend)) {
         if (++o4_etry < 60u) { hpk_arm(300, o4_etick, 1, 0); return; }
@@ -1273,7 +1530,8 @@ static void x5_sslt(uint32_t *regs, uint32_t *stack)
     const x5w_t *e5 = x5w_find(w); if (e5) w = e5->sw;   /* SSLT/pyramid always the full row */
     x5_S[0x14 / 4] = w + 16u;                       /* Ws: 1168 -> 1920 */
     x5_M[0x20 / 4] = w + 44u; x5_M[0x3C / 4] = w + 44u;   /* window: 1196 -> 1948 */
-    if (e5 && e5->h) { x5_S[0x1C / 4] = e5->h; x5_M[0x24 / 4] = e5->h + 8u; x5_M[0x40 / 4] = e5->h + 7u; x5hh_sl++; }   /* height (ROM 784 / 792 / 791), only height sets */
+    /* height (ROM 784 / 792 / 791), only height sets */
+    if (e5 && e5->h) { x5_S[0x1C / 4] = e5->h; x5_M[0x24 / 4] = e5->h + 8u; x5_M[0x40 / 4] = e5->h + 7u; x5hh_sl++; }
     regs[0] = (uint32_t)x5_S; regs[2] = (uint32_t)x5_M;
     x5_sl_n++; 
 }
@@ -1299,9 +1557,14 @@ static uint32_t pvg_q10(void)   /* shadow reads only */
     return g < 512u ? 512u : g > 4096u ? 4096u : g;
 }
 static inline void pvg_put(uint32_t g) { if ((g || pvg_cur) && &crop_pv_set && !fx_pwr_ev) { crop_pv_set(g); pvg_cur = g; } }
-extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_a1win;   /* lever B, test y1 of the window (crop_rec) */   /* window writes once per engio_write hook (crop_rec) */
+/* lever B, test y1 of the window (crop_rec) */
+/* window writes once per engio_write hook (crop_rec) */
+extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_a1win;
 extern int GetBatteryLevel(void);
-extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;   /* zoom mode, menu without bounce (crop_rec) */   /* hiding of the Canon zoom indicator in 1x1 (crop_rec) */   /* window X5C1 in x10, counter of hooks with the set suppressed (crop_rec) */
+/* zoom mode, menu without bounce (crop_rec) */
+/* hiding of the Canon zoom indicator in 1x1 (crop_rec) */
+/* window X5C1 in x10, counter of hooks with the set suppressed (crop_rec) */
+extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
 /* a1_fast + WINDOW STOP->START.
  * Measured in a1: SSTOP 0.19 -> LATCH 4.45 -> SSTART 4.70 ms (live 0.09 / 2.95 / 3.03), VD 3.89 => DeadLine => ctx+0x3C
  * => frozen output. Lever a1_fast (runtime .data, default 0, tester only) = moves OUR non-essential work out of the
@@ -1312,7 +1575,8 @@ extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_
  *  | F4 e12 (engio + e12_list) from the 4th frame OFF (e2_hookA rewrites the whole mapped TB set at latch;
  *    measured in player x1/1x3: e12 subst 1 per session). */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_fast = 0;
-#define A1F() (x5a1_on || og2_on)   /* also open gate preview (TB, live RAW): no e38/e7/e32 diagnostics, e12 from 4th frame; F1-F4 always in a1; a1_fast only logged */
+/* also open gate preview (TB, live RAW): no e38/e7/e32 diagnostics, e12 from 4th frame; F1-F4 always in a1; a1_fast only logged */
+#define A1F() (x5a1_on || og2_on)
 /* RAW ch4 in a1: per-frame measurement + lever V1.
  * Measured: ch4 writes 19.75 us/row even during RD (RD does not slow it), end of data t_e 41.1-41.3 ms after STOP (= RO); the frame stream
  * starts at t_s = VD - 0.135 ms (3.7-3.9 ms after STOP). Live: ML slurp (prearm ch4) 3.0-3.6 ms < t_s => ch4 complete. a1: slurp
@@ -1338,9 +1602,15 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_v1 = 0;
  * Both default 0, tester only. */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_tap = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) a1_p = 0;
-static volatile uint32_t a1p_on = 0, a1p_bad = 0, a1p_pre[3];   /* readback separately at the 1st write (pon) and at restore (prst): the post value was overwritten by the restore */
+/* readback separately at the 1st write (pon) and at restore (prst): the post value was overwritten by the restore */
+static volatile uint32_t a1p_on = 0, a1p_bad = 0, a1p_pre[3];
 static const uint32_t a1p_reg[3] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u };
-static inline void a1p_w(uint32_t r, uint32_t v) { uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u); *(volatile uint32_t *)r = v; if (sb) *(volatile uint32_t *)((r & 0x3FFFFu) | sb) = v; }
+static inline void a1p_w(uint32_t r, uint32_t v)
+{
+    uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
+    *(volatile uint32_t *)r = v;
+    if (sb) *(volatile uint32_t *)((r & 0x3FFFFu) | sb) = v;
+}
 /* H (measured: P alone has no effect, ch4 short also with taps 0x04/0x08 => the common carrier of the height = HIV):
  * HIV x5 = 08184 (V-1 = 0x563, init list only) + V-table ch 0x18 (desc RAM 0x329D8 xb 8 / yb 0x563 = 1380 x 8 B, SetEDmac every frame
  * AFTER the START list).
@@ -1422,7 +1692,9 @@ static volatile uint32_t a0_b8sv = 0, a0_580 = 0, a0_654 = 0, a0_db8 = 0, a0_b8w
 static volatile uint32_t a0_s3 = 0;
 static uint32_t x5a1_y1 = 0, x5a1_y2 = 0, x5a1_rawb = 0, x5a1_c4full = 0;   /* full ch4 transfer = xb x (yb + 1) */
 
-static inline void a1h_endnote(void)   /* end of the V-table of the frame that just ended (ch 0x18 address vs its table); 1 MMIO read; Canon aborts ch 0x18 only in StopPreproPath after the STOP list (FF494A04) */
+/* end of the V-table of the frame that just ended (ch 0x18 address vs its table); 1 MMIO read; Canon aborts ch 0x18 only in StopPreproPath after the STOP list
+ * (FF494A04) */
+static inline void a1h_endnote(void)
 {
     uint32_t b = a1h_curad & 0x1FFFFFFFu; a1h_curad = 0;
     if (!b) return;
@@ -1457,7 +1729,8 @@ static void a1p_stop(int nx)   /* from sw_stop_wait at the x5 STOP list (x5a1_st
     a1h_endnote();   /* also in live / native steps (x5a1_stop): reference 1380 */
     a1p_ph(nx ? 1u : 0u);
 }
-static void __attribute__((noinline)) a1h_sed(uint32_t *regs)   /* from sed_hook: only the ch 0x18 V-table (desc 0x329D8, flag 0x40000000); lvfix_on is 0 in 3.3K => outside sed_hook_b */
+/* from sed_hook: only the ch 0x18 V-table (desc 0x329D8, flag 0x40000000); lvfix_on is 0 in 3.3K => outside sed_hook_b */
+static void __attribute__((noinline)) a1h_sed(uint32_t *regs)
 {
     if (regs[0] != 0x18u || regs[2] != A1H_DESC || regs[3] != 0x40000000u) return;
     
@@ -1482,33 +1755,60 @@ static volatile uint32_t __attribute__((used, section(".data"))) x5a1_rdw = 0;
  * Live y1 30 gives SMO FIFO errors, y1 714 is OK (measured). Default 0, tester only. */
 static volatile uint32_t __attribute__((used, section(".data"))) x5_a1sw = 0;
 #define V1_N 400u
-typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;   /* f: b0..23 sf B (0xFFFFFF = other state) | b24 ch4 running at STOP | b25 abort V1 | b26 slurp: ch4 was running | b27 slurp: re-arm abort | b28 slurp seen */
+/* f: b0..23 sf B (0xFFFFFF = other state) | b24 ch4 running at STOP | b25 abort V1 | b26 slurp: ch4 was running | b27 slurp: re-arm abort | b28 slurp seen */
+typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;
 static v1_e v1_a[V1_N];
 static volatile uint32_t v1_cnt[3];   /* ch4 at STOP: full / short by 6336 (P+H) / other, over the whole step */
-static volatile uint32_t cz8_tstop = 0, cz8_n = 0, cz8_run = 0; static volatile int32_t cz8_so[16];   /* cz8: time of the x5 STOP (always), ch4 - base at STOP (always, native too) */
+/* cz8: time of the x5 STOP (always), ch4 - base at STOP (always, native too) */
+static volatile uint32_t cz8_tstop = 0, cz8_n = 0, cz8_run = 0; static volatile int32_t cz8_so[16];
 /* cz9: passive per-frame timeline in us since the x5 STOP: SSLT stop, latch (C0F380F0 = 0), SSLT start (C0F42000 = 1),
  * end of e2_hook_in, RD start, ML slurp; plus ch4 - base at STOP. 16 frames, printed in the CZ5 log line. Only get_us_clock
  * and RAM writes. The ML slurp comes ~3.0-3.4 ms after STOP, so the frame misses its start (measured). */
 typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
 static cz9_t cz9_r[16];
-#define CZ9_EV(f) do { if (cz8_tstop) { uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop; cz9_t *_e = &cz9_r[cz8_n & 15u]; if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); } } while (0)
-static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;   /* ch4 - RAW base at the x5 STOP (last 16 a1 frames) + running bits (CZ5 log line) */
-static volatile uint32_t v1_n = 0, v1_ts = 0, v1_full4 = 0, v1_rb = 0, v1_abmax = 0, v1_pin = 0xFFFFu, v1_pout = 0xFFFFu, v1_pfl = 0, v1_sfh = 6336u;   /* v1_sfh = expected short ch4 with P+H */
+#define CZ9_EV(f)                                                                  \
+    do {                                                                           \
+        if (cz8_tstop) {                                                           \
+            uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop;                    \
+            cz9_t *_e = &cz9_r[cz8_n & 15u];                                       \
+            if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); \
+        }                                                                          \
+    } while (0)
+/* ch4 - RAW base at the x5 STOP (last 16 a1 frames) + running bits (CZ5 log line) */
+static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;
+/* v1_sfh = expected short ch4 with P+H */
+static volatile uint32_t v1_n = 0, v1_ts = 0, v1_full4 = 0, v1_rb = 0, v1_abmax = 0, v1_pin = 0xFFFFu, v1_pout = 0xFFFFu, v1_pfl = 0, v1_sfh = 6336u;
 static void v1_reset(uint32_t full, uint32_t rb)   /* only from the tester task, BEFORE x5a1_on */
 {
     v1_n = 0; v1_ts = 0; v1_abmax = 0; v1_pin = 0xFFFFu; v1_pout = 0xFFFFu; v1_pfl = 0; v1_full4 = full; v1_rb = rb & 0x1FFFFFFFu; 
-    v1_sfh = (full > 6552u * a1h_n) ? full - ((6552u * a1h_n) & ~127u) : 0u;   /* stream 0x12 = area 3744 px (6552 B) x a1h_n, ch4 reports floor128 => 3.3K 6336, 3.5K 6608 */
+    /* stream 0x12 = area 3744 px (6552 B) x a1h_n, ch4 reports floor128 => 3.3K 6336, 3.5K 6608 */
+    v1_sfh = (full > 6552u * a1h_n) ? full - ((6552u * a1h_n) & ~127u) : 0u;
 }
-static void v1_stop(void)   /* from sw_stop_wait (x5 STOP list) only with x5a1_on && !fx_pwr_ev: 2 MMIO reads + get_us_clock; AbortEDmac only with a1_v1 and only while ch4 runs */
+/* from sw_stop_wait (x5 STOP list) only with x5a1_on && !fx_pwr_ev: 2 MMIO reads + get_us_clock; AbortEDmac only with a1_v1 and only while ch4 runs */
+static void v1_stop(void)
 {
-    uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, a = MEM(0xC0F04408u) & 0x1FFFFFFFu, full = v1_full4, rb = (r2_act && r2_tgt) ? r2_fs : v1_rb, sf = 0xFFFFFFu;   /* base = ch4 target */
+    /* base = ch4 target */
+    uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, a = MEM(0xC0F04408u) & 0x1FFFFFFFu, full = v1_full4,
+             rb = (r2_act && r2_tgt) ? r2_fs : v1_rb, sf = 0xFFFFFFu;
     if (full && rb && a >= rb && a - rb <= full) { uint32_t o = a - rb; if (!run && o == full) sf = 0; else if (run && o < full) sf = full - o; }
-    { uint32_t k = v1_son++ & 15u; v1_so[k] = (int32_t)(a - rb); if (run) v1_srun |= 1u << k; else v1_srun &= ~(1u << k); }   /* CZ5 */   /* missing bytes of frame N at the RD start of frame N (e2_hook); last "other" offset */
+    /* CZ5 */
+    /* missing bytes of frame N at the RD start of frame N (e2_hook); last "other" offset */
+    { uint32_t k = v1_son++ & 15u; v1_so[k] = (int32_t)(a - rb); if (run) v1_srun |= 1u << k; else v1_srun &= ~(1u << k); }
     if (!sf) v1_cnt[0]++; else if (sf == v1_sfh) v1_cnt[1]++; else v1_cnt[2]++;   /* full / short by v1_sfh (6336 / 6608) / other */
     uint32_t fl = (sf & 0xFFFFFFu) | (run << 24) | v1_pfl, i = v1_n;
     if (a1_v1 && run && (RECORDING || r5_rm)) r5_v1++;
-    if (a1_v1 && run && !RECORDING && !r5_rm) { uint32_t ta = (uint32_t)get_us_clock(); AbortEDmac(4u); uint32_t d = (uint32_t)get_us_clock() - ta; if (d > v1_abmax) v1_abmax = d; fl |= 1u << 25; }
-    if (i < V1_N) { v1_a[i].f = fl; v1_a[i].tin = (uint16_t)(v1_pin > 0xFFFFu ? 0xFFFFu : v1_pin); v1_a[i].tout = (uint16_t)(v1_pout > 0xFFFFu ? 0xFFFFu : v1_pout); }
+    if (a1_v1 && run && !RECORDING && !r5_rm) {
+        uint32_t ta = (uint32_t)get_us_clock();
+        AbortEDmac(4u);
+        uint32_t d = (uint32_t)get_us_clock() - ta;
+        if (d > v1_abmax) v1_abmax = d;
+        fl |= 1u << 25;
+    }
+    if (i < V1_N) {
+        v1_a[i].f = fl;
+        v1_a[i].tin = (uint16_t)(v1_pin > 0xFFFFu ? 0xFFFFu : v1_pin);
+        v1_a[i].tout = (uint16_t)(v1_pout > 0xFFFFu ? 0xFFFFu : v1_pout);
+    }
     v1_n = i + 1u; v1_pin = 0xFFFFu; v1_pout = 0xFFFFu; v1_pfl = 0; v1_ts = t;
     if (r2_act && r2_wr) { r2_done = r2_tgt & 1u; r2_ok |= 1u << r2_done; }   /* ch4 has written frame N into the target of the last slurp => RD reads it */
     r2_wr = 0;
@@ -1546,8 +1846,11 @@ static const uint32_t gd1_on = 1, gd1_rect = 1, gd1_msk = 1;
 static volatile uint32_t gd1_q = 0, gd1_nat = 0, gd1_why = 0, gd1_rq = 0, gd1_rok = 0, gd1_lx = 0, gd1_ly = 0, gd1_lw = 0, gd1_lh = 0;
 extern volatile int kib_pwr_off __attribute__((weak));              /* defined in the ML core (falsecolor.c) */
 volatile int lvfix_a1cover = 0;   /* cover active => lvplay / bs_end do not clear the BMP to transparent (lvplay: weak extern) */
-volatile int lvfix_nobnc = 0;   /* set by lvplay (weak) before stream_end when a playback phase or a restart into a non-1x3 mode follows => ser_var_end without lv_bounce (ser_var_end clears it) */
-volatile uint32_t lvfix_ctl_n = 0;   /* crop_rec (weak): copy of ctl_loops - handshake "ctl_task has processed the new crop_lv_target" instead of a fixed 300 ms before the restart */
+/* set by lvplay (weak) before stream_end when a playback phase or a restart into a non-1x3 mode follows => ser_var_end without lv_bounce (ser_var_end clears
+ * it) */
+volatile int lvfix_nobnc = 0;
+/* crop_rec (weak): copy of ctl_loops - handshake "ctl_task has processed the new crop_lv_target" instead of a fixed 300 ms before the restart */
+volatile uint32_t lvfix_ctl_n = 0;
 static uint32_t fx298_nbn = 0;   /* count of stream_end without bounce */
 static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* episode, cap, counters, duration of the last cover */
 /* ZC1: zoom transition in 1x1 (magnifier full frame -> 5x, 10x -> full frame, half-shutter 10x). Measured the image froze and broke up
@@ -1613,7 +1916,16 @@ static void hd7_hb_job(void)
 static void rt_ppr_job(uint32_t *job);   /* REC test lever PPR (at is13_cache) */
 /* hook on the develop job start (SSDEV_StartSsDevelopPath 0xFF34310C, r0 handle, r1 job 0x46690, once per frame): fixes the histogram
  * windows before the job reaches EEKO; the job itself stays Canon's */
-static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack; (void)pc; if (fx_pwr_ev) return; x5hb_job(); hd7_hb_job(); rt_ppr_job((uint32_t *)regs[1]); x5j_all++; }
+static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)stack;
+    (void)pc;
+    if (fx_pwr_ev) return;
+    x5hb_job();
+    hd7_hb_job();
+    rt_ppr_job((uint32_t *)regs[1]);
+    x5j_all++;
+}
 
 static volatile int      sslt_ret     = -1;
 
@@ -1999,7 +2311,8 @@ static uint32_t rc_is_hard(uint32_t *b)   /* geometry key / arbitration => alway
         if (b[2 * n] == 0xC0F06804u || b[2 * n] == 0xC0F30E0Cu) return 1;
     return 0;
 }
-static inline int rc_poskind(uint32_t r) { return (pset_idx(r) >= 0 || r == 0xC0F0713Cu || r == 0xC0F07150u || r == 0xC0F08184u || r == 0xC0F06804u); }   /* incl. 6804 */
+/* incl. 6804 */
+static inline int rc_poskind(uint32_t r) { return (pset_idx(r) >= 0 || r == 0xC0F0713Cu || r == 0xC0F07150u || r == 0xC0F08184u || r == 0xC0F06804u); }
 /* During REC even the "hard" lists (6804) take the fast path: a full scan of the big uncached list 40453160 cost up to 98 us
  * under bus load (spanning) in the STOP->START window; the bad windows exceed the threshold by only 30-110 us. 6804 does not
  * change during REC => watch the value at the learned position (change => full scan + relearn). E0C (arbitration) only when
@@ -2024,16 +2337,19 @@ static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((align
  * again at use time and the ctl_task watchdog (lfp_tick) drops the key when the x1 STOP cadence breaks (LV pause, x5, Canon menu). */
 volatile uint32_t lvfix_lfp_c[4] = { 0, 0, 0, 0 };   /* LV: lists returned at once / learning starts / rq lists learned / learned-position passes */
 volatile uint32_t lvfix_lfe_c[2] = { 0, 0 };   /* LFE1: [0] _EngDrvOut returned at once, [1] passed on */
-volatile uint32_t lvfix_owa[4] = { 0, 0, 0, 0 };   /* STOP->START window outside REC per second (wd_step): [0] sum of max/s, [1] seconds, [2] sum of mean/s, [3] max (lvtest per step) */
+/* STOP->START window outside REC per second (wd_step): [0] sum of max/s, [1] seconds, [2] sum of mean/s, [3] max (lvtest per step) */
+volatile uint32_t lvfix_owa[4] = { 0, 0, 0, 0 };
 volatile uint32_t lvfix_lfp_m[2] = { 0, 0 };   /* failing steady conditions (bits, see lfp_step): OR since the kit cleared it / last frame */
 static volatile uint32_t lfp_k = 0, lfp_brk = 0;   /* key / x1 STOP cadence broken (set by lfp_tick, taken by lfp_step) */
 static void lfp_step(void);
 static uint32_t lfp_now(void);
-static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;   /* state captured before it is cleared (LVR log ~3 s after REC); torn frames over the whole clip */
+/* state captured before it is cleared (LVR log ~3 s after REC); torn frames over the whole clip */
+static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;
 static uint8_t rc_rq[RC_N];
 static volatile uint32_t eng_rwin = 0;   /* EngDrvOut writes in the window during REC (engio_hook returns immediately) */
 /* STOP->START window OUTSIDE REC per second (max, count > 2.6 ms, > 2.7 ms = wd_late, pyramid repeats) - 16 s before REC into LVR */
-static volatile uint32_t ow_max = 0, ow_26 = 0, ow_i = 0, ow_snap_ok = 0, ow_sum = 0, ow_n = 0, ow_mean_last = 0;   /* sum/count for the per-second window mean */
+/* sum/count for the per-second window mean */
+static volatile uint32_t ow_max = 0, ow_26 = 0, ow_i = 0, ow_snap_ok = 0, ow_sum = 0, ow_n = 0, ow_mean_last = 0;
 static uint16_t ow_r[16][4], ow_snap[16][4];
 /* crop_rec adtg_hook cache (~340-446 us in the window) outside REC only in 1x3 (lvfix_on, LV, not menu) - ON by design
  * (measured ABAB: ON 0.55 pyramid repeats/s vs OFF 7-11/s); outside 1x3 / during REC / in menu crop_aclive = 0. After each
@@ -2041,27 +2357,37 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * for the full computations => LVR (last 12) + BOOTFIX in pairs. */
 extern volatile int crop_aclive __attribute__((weak));
 /* AC720 (constant): the Canon 720p HFR STOP->START window (2.5-2.75 ms) is ~70 % CPU, part of it ours;
- * the crop_rec adtg_hook runs there WITHOUT its cache (crop_aclive is 1 only in 1x3) - in 1x3 LV it cost 340-446 us/frame and the cache cut it to ~107 [measured: CM7/CM8].
- * The HFR skip rate follows the STOP->START time (R1: rho 1.0, ~1.3-1.5 skips/us above ~2620 us at 59.94). wd_step therefore keeps the cache
- * also in Canon 720p HFR LV x1 outside REC / menu / player session (same crop_rec flush rules: preset / ISO / zoom signature, gap > 300 ms, menu). Applied 5x/s.
- * CONSTANT (lever lvfix_ac720_on removed): [measured: 59.94 + 48] STOP->START -352 / -400 us, PL1 490 -> 993-1000 / 485 -> 987-991, 0 mismatches;
+ * the crop_rec adtg_hook runs there WITHOUT its cache (crop_aclive is 1 only in 1x3) - in 1x3 LV it cost 340-446 us/frame and the cache cut it to ~107
+ * [measured: CM7/CM8]. The HFR skip rate follows the STOP->START time (R1: rho 1.0, ~1.3-1.5 skips/us above ~2620 us at 59.94). wd_step therefore keeps the
+ * cache also in Canon 720p HFR LV x1 outside REC / menu / player session (same crop_rec flush rules: preset / ISO / zoom signature, gap > 300 ms, menu).
+ * Applied 5x/s. CONSTANT (lever lvfix_ac720_on removed): [measured: 59.94 + 48] STOP->START -352 / -400 us, PL1 490 -> 993-1000 / 485 -> 987-991, 0 mismatches;
  * [measured: 59.94 + 50] PL1 445-753 -> 1000, START -320..-345 us, TK2: free CPU +14..+16 ms/s, Evf -18..-19 ms/s.
  * To undo: drop the hfr720 arm below. */
-extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
-                                                           * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
+extern int crop_mood_hfr(int cfg)
+    __attribute__((weak)); /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
+                            * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
-extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
+extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)),
+    crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
 #define CM_RN 24u
 typedef struct { uint8_t post, s; uint16_t pyr, n27, wmax, hit, miss, mism, mnew, mfull, mchg, mlong, fl; } cmph_t;
 static uint32_t cm_c0[5];   /* crop_rec counters at phase start (new key, full cache, content change, long list, flush) */
-static inline uint32_t cm_cc(int i) { return !&crop_ac_mnew ? 0u : i == 0 ? crop_ac_mnew : i == 1 ? crop_ac_mfull : i == 2 ? crop_ac_mchg : i == 3 ? crop_ac_mlong : crop_ac_fl; }
+static inline uint32_t cm_cc(int i)
+{
+    return !&crop_ac_mnew ? 0u : i == 0 ? crop_ac_mnew : i == 1 ? crop_ac_mfull : i == 2 ? crop_ac_mchg : i == 3 ? crop_ac_mlong : crop_ac_fl;
+}
 static cmph_t cm_r[CM_RN];
-static volatile uint32_t cm_n = 0, cm_s = 0, cm_pyr = 0, cm_n27 = 0, cm_wmax = 0, cm_h0 = 0, cm_m0 = 0, cm_x0 = 0, cm_post = 0;   /* cm_post: phase started within 5 s after REC end (on |= 2) */
-static void cm_close(uint32_t now, uint32_t ch, uint32_t cmi, uint32_t cx)   /* close the phase (also an interrupted one >= 5 s), the pair goes straight to BOOTFIX */
+/* cm_post: phase started within 5 s after REC end (on |= 2) */
+static volatile uint32_t cm_n = 0, cm_s = 0, cm_pyr = 0, cm_n27 = 0, cm_wmax = 0, cm_h0 = 0, cm_m0 = 0, cm_x0 = 0, cm_post = 0;
+/* close the phase (also an interrupted one >= 5 s), the pair goes straight to BOOTFIX */
+static void cm_close(uint32_t now, uint32_t ch, uint32_t cmi, uint32_t cx)
 {
     cmph_t *e = &cm_r[cm_n % CM_RN]; cm_n++;
-    e->post = (uint8_t)cm_post; e->s = (uint8_t)cm_s; e->pyr = (uint16_t)(cm_pyr > 65535u ? 65535u : cm_pyr); e->n27 = (uint16_t)(cm_n27 > 65535u ? 65535u : cm_n27);
+    e->post = (uint8_t)cm_post;
+    e->s = (uint8_t)cm_s;
+    e->pyr = (uint16_t)(cm_pyr > 65535u ? 65535u : cm_pyr);
+    e->n27 = (uint16_t)(cm_n27 > 65535u ? 65535u : cm_n27);
     e->wmax = (uint16_t)(cm_wmax > 65535u ? 65535u : cm_wmax); e->hit = (uint16_t)((ch - cm_h0) > 65535u ? 65535u : ch - cm_h0);
     e->miss = (uint16_t)((cmi - cm_m0) > 65535u ? 65535u : cmi - cm_m0); e->mism = (uint16_t)((cx - cm_x0) > 65535u ? 65535u : cx - cm_x0);
     {   uint16_t *cc[5] = { &e->mnew, &e->mfull, &e->mchg, &e->mlong, &e->fl };   /* crop_rec cache counters */
@@ -2074,20 +2400,27 @@ static void rov_fast(uint32_t *regs)
 {
     uint32_t *b = (uint32_t *)regs[0];
     const uint32_t rec = (RECORDING && lvfix_on) ? 1u : RECORDING ? 0u : lfp_now();   /* 1 = REC, >= 2 = LFP1 steady live 1x3 outside REC */
-    if (rec != rc_rec) { if (rec >= 2u) lvfix_lfp_c[1]++; rc_rec = rec; rc_used = 0; rq.n = 0; }      /* new REC / end of REC / new LFP1 key => forget; also the fast rq path */
+    /* new REC / end of REC / new LFP1 key => forget; also the fast rq path */
+    if (rec != rc_rec) { if (rec >= 2u) lvfix_lfp_c[1]++; rc_rec = rec; rc_used = 0; rq.n = 0; }
     if (!rec || !b || ((uint32_t)b & 3)) { rov_fast_b(regs); return; }
     int ri = -1;
     for (uint32_t i = 0; i < rc_used; i++) if (rc_a[i] == (uint32_t)b) { ri = (int)i; break; }
     if (ri >= 0 && !rc_crit[ri] && rc_scan[ri] >= RC_LEARN && !rc_sub[ri]) { rc_skip++;
         if (!rc_rq[ri]) { rc_rq[ri] = 1; const uint32_t a = (uint32_t)b & 0x0FFFFFFFu, n = rq.n;   /* learn the fast path (once per list and REC) */
-            if (n < RQ_N && a != (0xFF95C360u & 0x0FFFFFFFu) && a != (0xFF95C2F8u & 0x0FFFFFFFu) && a != (0xFF95FD6Cu & 0x0FFFFFFFu)) { rq.a[n] = (uint32_t)b; rq.n = n + 1u; if (rec >= 2u) lvfix_lfp_c[2] = n + 1u; } }
+            if (n < RQ_N && a != (0xFF95C360u & 0x0FFFFFFFu) && a != (0xFF95C2F8u & 0x0FFFFFFFu) && a != (0xFF95FD6Cu & 0x0FFFFFFFu)) {
+                rq.a[n] = (uint32_t)b;
+                rq.n = n + 1u;
+                if (rec >= 2u) lvfix_lfp_c[2] = n + 1u;
+            }
+        }
         return; }
     if (ri >= 0 && rc_scan[ri] >= RC_LEARN && !rc_oth[ri] && rc_np[ri]) {   /* fast path (substitution or sensitive register), also the hard lists */
         int ok = 1, ig = init_gate();
         for (uint32_t j = 0; j < rc_np[ri]; j++) {
             uint32_t m = rc_pos[ri][j], r = b[2 * m], v = b[2 * m + 1];
             int k = pset_idx(r);
-            if (k >= 0) { pset_seen[k]++; if (ig && PSET_KEY(v) && (rec == 1u || pset_armed)) { b[2 * m + 1] = PSET_MAP(v); pset_subn[k]++; } continue; }   /* outside REC as the full path (pset_armed) */
+            /* outside REC as the full path (pset_armed) */
+            if (k >= 0) { pset_seen[k]++; if (ig && PSET_KEY(v) && (rec == 1u || pset_armed)) { b[2 * m + 1] = PSET_MAP(v); pset_subn[k]++; } continue; }
             if (r == 0xC0F0713Cu) { h3_seen++; if (pset_armed && ig && H3_KEY(v)) { b[2 * m + 1] = H3_NEW; h3_sub++; } continue; }
             if (r == 0xC0F07150u) { h4_seen++; if (pset_armed && ig && v == H4_NAT) { b[2 * m + 1] = H4_NEW; h4_sub++; } continue; }
             if (r == 0xC0F06804u) { if (v != rc_val[ri][j]) { ok = 0; break; } continue; }   /* geometry unchanged */
@@ -2099,7 +2432,18 @@ static void rov_fast(uint32_t *regs)
         if (ok) { rc_fast++; if (rec >= 2u) lvfix_lfp_c[3]++; return; }
         rc_relearn++; rc_scan[ri] = 0; rc_sub[ri] = 0; rc_np[ri] = 0;
     }
-    if (ri < 0 && rc_used < RC_N) { ri = (int)rc_used; rc_a[ri] = (uint32_t)b; rc_scan[ri] = 0; rc_sub[ri] = 0; rc_crit[ri] = rc_is_crit(b); rc_hard[ri] = rc_is_hard(b); rc_oth[ri] = 0; rc_np[ri] = 0; rc_rq[ri] = 0; rc_used++; }
+    if (ri < 0 && rc_used < RC_N) {
+        ri = (int)rc_used;
+        rc_a[ri] = (uint32_t)b;
+        rc_scan[ri] = 0;
+        rc_sub[ri] = 0;
+        rc_crit[ri] = rc_is_crit(b);
+        rc_hard[ri] = rc_is_hard(b);
+        rc_oth[ri] = 0;
+        rc_np[ri] = 0;
+        rc_rq[ri] = 0;
+        rc_used++;
+    }
     uint32_t s0 = rov_subsum(), p0 = pset_sum();
     rov_fast_b(regs);
     if (ri >= 0) {
@@ -2216,7 +2560,8 @@ static volatile uint32_t r4b_ew = 0;   /* the waiting compression wants a wake-u
  * released TTL before the preview RD finished (end 8.6-9.9 ms); without overlap 0 of ~180. RD and TTL also share read conn 1.
  * => in an ES2 clip the TTL deadline does not release while RD runs (r5_rdrun); the end of RD releases it (e2_rd_done).
  * Fallback: semaphore lvfix_ttl_wait 45 ms; r5_rdrun is also cleared in STOP. */
-static volatile uint32_t r5_rdrun = 0, r5_dldefer = 0, r5_dlre = 0, r5_dlforce = 0;   /* defer the deadline by 1 ms at most 4x (RD without e2_rd_done = rewind/abort), then the compression runs */
+/* defer the deadline by 1 ms at most 4x (RD without e2_rd_done = rewind/abort), then the compression runs */
+static volatile uint32_t r5_rdrun = 0, r5_dldefer = 0, r5_dlre = 0, r5_dlforce = 0;
 /* ch4 pitch from the slurp descriptor (SetEDmac(4) xb = raw_info.pitch). A fixed 0xE38 = 2080 * 14/8 with uncompressed
  * 12/10 bit (PACK32 during REC: 3120 / 2600 B) would give r 0.857x / 0.714x => r < ch4_early 2375 => ch4 abort EVERY frame.
  * 14 bit unchanged. */
@@ -2339,9 +2684,9 @@ static volatile uint32_t lvfix_k4[13] = { 0 }, lvfix_k4h[4] = { 0 };
  * Canon's write ISR, 348/348 in LV within <= 2 us) BEFORE ML re-arms => ML arms a stopped channel, E40 recovers by itself.
  * Own budget 3/clip, >= 2 frames between hits. Always on (measured with provocation: off => 3/3 dead, on => 1/1 recovered,
  * 0 false hits). Nothing after the power switch. */
-static volatile uint32_t lvfix_k4r[16] = { 0 };   /* per clip: [0] 1 = active (constant) [1] STOP with (i) [2] slurp with (ii) [3] hits [4] ok [5] fail [6] max us until bit0 0 [7] dropped [8] pre-state
-                                             (bit0 | 0x34 << 8 | 4EE20 << 16) [9] frame of the last hit [10] stuck again within 8 frames [11] budget exhausted
-                                             TOTAL: [12] [13] reserved [14] clips with (i) [15] reserved */
+static volatile uint32_t lvfix_k4r[16] = { 0 }; /* per clip: [0] 1 = active (constant) [1] STOP with (i) [2] slurp with (ii) [3] hits [4] ok [5] fail [6] max us
+                                           until bit0 0 [7] dropped [8] pre-state (bit0 | 0x34 << 8 | 4EE20 << 16) [9] frame of the last hit [10] stuck again
+                                           within 8 frames [11] budget exhausted TOTAL: [12] [13] reserved [14] clips with (i) [15] reserved */
 static volatile uint32_t k4r_i = 0, k4r_n = 0, k4r_last = 0, k4r_clip = 0;
 static volatile uint32_t rs_n;   /* forward declaration (defined below) - clip frame counter for the budget */
 static inline uint32_t k4_st(void) { return (MEM(0xC0F04400u) & 1u) | (((uint32_t)shamem_read(0xC0F04434u) & 0xFFu) << 8) | ((MEM(0x4EE20u) & 0xFFu) << 16); }
@@ -2380,7 +2725,8 @@ int lvfix_k4_player(void)
  * [measured: part 24]: ch4 running at the moment of RAW off without RH 9/10 sessions, with RH 0/8; hold 11-27 ms, not idle 0, guard 0.
  * Released by lvfix_rh_hold(0) before RAW on; a hold forgotten with RAW on is released by es_gate 2 s after it was set (counter [5]).
  * Nothing during REC or after the power switch. */
-volatile uint32_t lvfix_rh[6] = { 0 };   /* [0] holds, [1] ML slurps skipped, [2] our LV armings skipped (a3 / es2l), [3] ms to idle (last), [4] not idle within 200 ms, [5] released by the 2 s guard */
+/* [0] holds, [1] ML slurps skipped, [2] our LV armings skipped (a3 / es2l), [3] ms to idle (last), [4] not idle within 200 ms, [5] released by the 2 s guard */
+volatile uint32_t lvfix_rh[6] = { 0 };
 static volatile uint32_t rh_on = 0, rh_t = 0, rh_vs = 0;
 static inline int rh_hold(void) { return rh_on && !RECORDING; }
 int lvfix_rh_hold(int on)   /* lvplay pl_raw: 1 before RAW off => ms until ch4 idle (-1 = REC / power switch / not idle within 200 ms); 0 before RAW on */
@@ -2390,7 +2736,8 @@ int lvfix_rh_hold(int on)   /* lvplay pl_raw: 1 before RAW off => ms until ch4 i
     rh_vs = 0; rh_t = (uint32_t)get_ms_clock(); rh_on = 1; lvfix_rh[0]++;
     for (;;) {
         const uint32_t d = (uint32_t)get_ms_clock() - rh_t;
-        if (rh_vs && !(MEM(0xC0F04400u) & 1u)) { lvfix_rh[3] = d; return (int)d; }   /* a vsync has passed under the hold (no arming in flight) and ch4 is idle */
+        /* a vsync has passed under the hold (no arming in flight) and ch4 is idle */
+        if (rh_vs && !(MEM(0xC0F04400u) & 1u)) { lvfix_rh[3] = d; return (int)d; }
         if (d >= 200u || fx_pwr_ev) { rh_on = 0; lvfix_rh[4]++; return -1; }   /* not idle: release, the player continues as before RH (K4P) */
         msleep(5);
     }
@@ -2430,7 +2777,9 @@ static volatile uint32_t slr_t = 0, slr_n = 0; static int slr_ret = -99, slr_ins
 extern void raw_lv_vsync(void);
 extern WEAK_FUNC(ret_0) uint32_t mlvl_next_raw(void);
 /* ES during REC is always on; ES arms only with es_ok (edmac_raw_slurp hook installed). */
-#define R5_TTLMAX 39500u   /* REC with preview only when RD end + T_c <= this (us after STOP); measured: 16:9 3.3K breaks from 41.2 ms, OK <= 40.4 */   /* 16:9 Full REC with preview during REC overloads the bus (measured) - experiment only */
+/* REC with preview only when RD end + T_c <= this (us after STOP); measured: 16:9 3.3K breaks from 41.2 ms, OK <= 40.4 */
+/* 16:9 Full REC with preview during REC overloads the bus (measured) - experiment only */
+#define R5_TTLMAX 39500u
 static volatile uint32_t es_site = 0, es_ok = 0, es_dst = 0, es_w = 0, es_h = 0, es_ing = 0;
 static volatile uint32_t es_arm = 0, es_skip = 0, es_flow = 0, es_lost = 0, es_mis = 0, es_mab = 0, es_busy = 0, es_tmin = 0, es_tmax = 0;
 static int es_ret = -99;
@@ -2445,10 +2794,13 @@ static int es_ret = -99;
  * ES2b: if ch4 is still writing the old (incomplete) target in the STOP hook, the stream has already ended => abort at once =>
  * ES arms the next frame => only 1 frame is lost instead of a cascade.
  * ES2 + ES2b are always on in 3.3K 16:9 Full clips. Only during REC in R5 (r5_keep); nothing after the power switch. */
-static volatile uint32_t es2_n = 0, es2_late = 0, es2_nov = 0, es2_busy = 0, es2_reg = 0, es2_nd0 = 0, es2_vsn = 0xFFFFFFFFu, es2_tarm = 0, es2_dtn = 0, es2_ab_n = 0, es2_ab_f = 0, es2_ab_mv = 0;
+static volatile uint32_t es2_n = 0, es2_late = 0, es2_nov = 0, es2_busy = 0, es2_reg = 0, es2_nd0 = 0, es2_vsn = 0xFFFFFFFFu, es2_tarm = 0, es2_dtn = 0,
+                         es2_ab_n = 0, es2_ab_f = 0, es2_ab_mv = 0;
 static volatile int32_t es2_dtmin = 0, es2_dtmax = 0;
-static volatile uint32_t es2_now = 0, es2_act = 0;   /* es2_now = r0_rec_no selected 16:9 full readout with preview (only via ES2); es2_act = this clip (PREPARING -> STOPPED) */
-static volatile uint32_t es2_ivn = 0, es2_ivbad = 0, es2_tprev = 0; static volatile int32_t es2_ivmin = 0, es2_ivmax = 0;   /* R2: interval STOP->STOP minus 41 708 us (Evf delay) */
+/* es2_now = r0_rec_no selected 16:9 full readout with preview (only via ES2); es2_act = this clip (PREPARING -> STOPPED) */
+static volatile uint32_t es2_now = 0, es2_act = 0;
+/* R2: interval STOP->STOP minus 41 708 us (Evf delay) */
+static volatile uint32_t es2_ivn = 0, es2_ivbad = 0, es2_tprev = 0; static volatile int32_t es2_ivmin = 0, es2_ivmax = 0;
 static volatile uint32_t es2_tisr = 0;   /* time of the last ch4 completion ISR (= HW end of frame), reference axis for RD vs. the stream (R5T hw) */
 /* Passive probe (1 RAM read of ctx): is VD (Blanking DeadLine sets ctx+0x3C while its handler runs) already set before our
  * START hook? Measured: RD +0.5 ms only when the START hook comes >= ~4.03 ms after the ISR. x3 0x20 = +3C set already at the
@@ -2462,7 +2814,8 @@ static void g1_hnote(uint32_t now, r5t_t *e)   /* called from the engio START ho
     kc_hnote(h);   /* KC1: histogram of H in 0.25 ms bins */
     if (evf_ctx_ok() && MEM(EVF_CTX + 0x3Cu)) { e->x3 |= 0x20u; g1_vdst++; }
 }
-static void g1_rdnote(uint32_t now, r5t_t *e)   /* called from e11 at RD start during REC: RD start after the ch4 ISR (us); the next frame's stream starts at ~5.37 ms (measured) */
+/* called from e11 at RD start during REC: RD start after the ch4 ISR (us); the next frame's stream starts at ~5.37 ms (measured) */
+static void g1_rdnote(uint32_t now, r5t_t *e)
 {
     const uint32_t d = now - es2_tisr;
     if (!es2_tisr || d >= 20000u) return;
@@ -2484,7 +2837,8 @@ static volatile uint32_t r5_rdlate_n = 0;
  * (loss at the start), row 9 black = end missing; reference = 1 complete frame of the clip. */
 static volatile uint32_t es2_skrd_n = 0, es2_clip = 0, es2_pk_n = 0, es2_ref_ok = 0, es2_done_dst = 0;
 static volatile int32_t es2_pk[4][4], es2_ref[4];   /* [c4 / -1, mean of row 9, row 10, left OB row 300] */
-static volatile int32_t es2_pc[4][5]; static volatile uint32_t es2_pc_n = 0, es2_pc_late = 0;   /* incomplete frame: [frame, RD after previous ISR (10 us), START (10 us), HW gate (always 0), fl]; late = RD >= 4.8 ms */
+/* incomplete frame: [frame, RD after previous ISR (10 us), START (10 us), HW gate (always 0), fl]; late = RD >= 4.8 ms */
+static volatile int32_t es2_pc[4][5]; static volatile uint32_t es2_pc_n = 0, es2_pc_late = 0;
 static int es2_rmean(uint32_t base, int y, int x0, int x1, int dx)
 {
     if (!base || y < 0 || y >= (int)raw_info.height || x1 > (int)raw_info.width || x1 <= x0 || dx <= 0) return -1;
@@ -2492,7 +2846,13 @@ static int es2_rmean(uint32_t base, int y, int x0, int x1, int dx)
     for (int x = x0; x < x1; x += dx) { sum += (uint32_t)raw_get_pixel_ex(b, x, y); n++; }
     return n ? (int)(sum / n) : -1;
 }
-static void es2_rsample(volatile int32_t *q, uint32_t base, int32_t c4) { q[0] = c4; q[1] = es2_rmean(base, 9, 200, 3200, 100); q[2] = es2_rmean(base, 10, 200, 3200, 100); q[3] = es2_rmean(base, 300, 16, 136, 8); }
+static void es2_rsample(volatile int32_t *q, uint32_t base, int32_t c4)
+{
+    q[0] = c4;
+    q[1] = es2_rmean(base, 9, 200, 3200, 100);
+    q[2] = es2_rmean(base, 10, 200, 3200, 100);
+    q[3] = es2_rmean(base, 300, 16, 136, 8);
+}
 static void es2_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame */
 {
     (void)ctx;
@@ -2509,7 +2869,8 @@ static void es2_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a fr
     es2_done_dst = sw_dst4;   /* slot of the frame just completed (complete) = reference */
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es2_tarm = now | 1u; es2_n++;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
 }
-static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !fx_pwr_ev) { RegisterEDmacCompleteCBR(4, es2_cbr, 0); es2_reg++; } }   /* ML overwrites it on each of its slurps */
+/* ML overwrites it on each of its slurps */
+static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !fx_pwr_ev) { RegisterEDmacCompleteCBR(4, es2_cbr, 0); es2_reg++; } }
 /* E40: 3x3 40p (crop_rec row id 1, 39 fps: A 397 / B 1551; lvfix_on 0) during REC: broken frames = ch4 armed LATE (the ML slurp
  * comes only after the stream starts: slurp median 2.65 ms after STOP for fl4 frames vs 2.26 ms, above 2.63 ms 100 % fl4; the tail
  * grows with bit depth) => frame without its start.
@@ -2521,12 +2882,10 @@ static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !f
  * E40 does not remove the phase-1/2 lock (see F-E below); the HeadError itself is fixed by the 39 fps timing (B 1551).
  * Counters lvfix_e40[] = read-only state for lvtest (REC+ E40, phase-1/2 detector) and lvdbg. Nothing after the power switch
  * (fx_pwr_ev). */
-static volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 constant [1] E40 clip [2] ISR [3] armed [4] late (< 20 ms after STOP) [5] no vsync [6] ch4 running [7] nd 0
-                                               [8] x1 STOPs during REC [9] STOP with our arming (ch4 waiting)
-                                               [10] STOP with arming, ch4 stopped [11] ML slurp skipped [12] ML slurp normal
-                                               [13] min arming after STOP (us) [14] max
-                                               [15] STOP with ch4 without our arming (fl 4 / 8)
-                                               [16] F-E: ISR rejected (last STOP fl 4/8) [17..19] reserved */
+static volatile uint32_t lvfix_e40[20] = { 0 }; /* [0] 1 = E40 constant [1] E40 clip [2] ISR [3] armed [4] late (< 20 ms after STOP) [5] no vsync [6] ch4
+                                             running [7] nd 0 [8] x1 STOPs during REC [9] STOP with our arming (ch4 waiting) [10] STOP with arming, ch4 stopped
+                                             [11] ML slurp skipped [12] ML slurp normal [13] min arming after STOP (us) [14] max [15] STOP with ch4 without our
+                                             arming (fl 4 / 8) [16] F-E: ISR rejected (last STOP fl 4/8) [17..19] reserved */
 /* F-E: E40 assumes that ch4 completion = end of frame. In the phase-1/2 lock (Canon HeadError 2-cycle) this does not hold: a
  * capture armed by the ML slurp after the stream start is skewed and ends in the MIDDLE of the next frame => E40 armed from a
  * completion 20.0-24.24 ms after STOP => the next capture spans two frames => BROKEN in 2/3 of the lock (measured). Clean arming
@@ -2537,15 +2896,16 @@ static volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 constant [1] E4
 static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tstop = 0, e40_tarm = 0, e40_ok = 0;
 /* ES720: ES for the Canon 720p 3x3 HFR presets during REC — arm ch4 for the next mlv_lite slot
  * right at the 720p STOP list instead of the late ML slurp (vsync_func runs only after Canon's whole ReadOutDone handler [K state-object.c:194-210], 1.8-3.4 ms
- * after STOP, while the next stream starts T_d 3.02 (59.94) / 3.11 (48) / 3.18 (50) / > 3.24 (45) ms after STOP [measured: TIM fit, 2 estimates]; LV share of late
- * slurps vs clips with -3: < 0.15 0/24, > 0.40 25/32 + all 4 dead clips [measured, 100 clips]). Constant: measured 48p -3 5/0/7 (live re-arms
- * 5/0/6), with ES720 0 errors / 0 live re-arms / 0 dead clips in all four presets incl. the 59.94 20 s REC (1 235 frames), our ch4 running at the next STOP 0 of > 3 600
+ * after STOP, while the next stream starts T_d 3.02 (59.94) / 3.11 (48) / 3.18 (50) / > 3.24 (45) ms after STOP [measured: TIM fit, 2 estimates]; LV share of
+ * late slurps vs clips with -3: < 0.15 0/24, > 0.40 25/32 + all 4 dead clips [measured, 100 clips]). Constant: measured 48p -3 5/0/7 (live re-arms 5/0/6), with
+ * ES720 0 errors / 0 live re-arms / 0 dead clips in all four presets incl. the 59.94 20 s REC (1 235 frames), our ch4 running at the next STOP 0 of > 3 600
  * armings. The same arming in LV hurt the LCD => REC only. */
-volatile uint32_t lvfix_es720[20];   /* per clip (PREPARING): [0] 1 = constant [1] clip active [2] 720p STOPs during REC [3] no vsync since the last STOP [4] OUR ch4 still running
-                                      * at STOP (premise "done at STOP" fails) [5] foreign ch4 running at STOP (late ML slurp / lock) [6] nd 0 [7] armed at STOP [8] max / [9] sum us of
-                                      * the arming [10] shadow 04408 != target after arming [11] ML slurp skipped (es_gate) [12] running ch4 finished within the wait
-                                      * [13] aborted (stood still) [14] abort did not take [15] 0 B ch4 at STOP (left to K4 in the ML slurp) [16] K4 at the ML slurp [17] of them stopped
-                                      * [18] K4 budget exhausted [19] max us of c4_stop_abort at STOP; lvtest declares the same size */
+volatile uint32_t
+    lvfix_es720[20]; /* per clip (PREPARING): [0] 1 = constant [1] clip active [2] 720p STOPs during REC [3] no vsync since the last STOP [4] OUR ch4 still
+                      * running at STOP (premise "done at STOP" fails) [5] foreign ch4 running at STOP (late ML slurp / lock) [6] nd 0 [7] armed at STOP [8] max
+                      * / [9] sum us of the arming [10] shadow 04408 != target after arming [11] ML slurp skipped (es_gate) [12] running ch4 finished within the
+                      * wait [13] aborted (stood still) [14] abort did not take [15] 0 B ch4 at STOP (left to K4 in the ML slurp) [16] K4 at the ML slurp [17]
+                      * of them stopped [18] K4 budget exhausted [19] max us of c4_stop_abort at STOP; lvtest declares the same size */
 static volatile uint32_t es720_act = 0, es720_sn = 0, es720_vsn = 0xFFFFFFFFu, es720_armed = 0, es720_k4n = 0, es720_k4l = 0;
 static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a frame (3x3 40p during REC), like es2_cbr */
 {
@@ -2561,10 +2921,12 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a fr
     if (!nd) { lvfix_e40[7]++; return; }   /* buffer_full / end of REC */
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its empty CBR) */
     ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
-    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; e40_tarm = now | 1u; lvfix_e40[3]++;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
+    /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
+    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; e40_tarm = now | 1u; lvfix_e40[3]++;
     { const uint32_t d = now - e40_tstop; if (d < lvfix_e40[13]) lvfix_e40[13] = d; if (d > lvfix_e40[14]) lvfix_e40[14] = d; }
 }
-static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML overwrites it on each of its slurps */
+/* ML overwrites it on each of its slurps */
+static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }
 /* A3 (5.7K 2.46 at 23.976 outside REC, with the Canon preview, the 1x3 live preview or the preview from RAM): crop_rec 2.46 has
  * HEAD3 = RAW end - 24 rows and B 2600 (row 16.04 us). Measured per x1 STOP: the next sensor stream starts ~2.95 ms after the STOP;
  * with the Canon preview the ML slurp (ch4 arming) comes 2.8..3.1 ms after the STOP and an aligned capture completes ~0.17 ms before
@@ -2657,32 +3019,62 @@ static volatile uint32_t og12_sl = 0, og12_slv = 0, og12_hs[16], og12_hsl[16];  
  * the capture path; Canon starts PACK32 on its own right after arming the write DMA in the MEM1 path (START list {C0F08090=1}). With the
  * lever PACK32 starts in our START hook (C0F42000=1, after the STOP list and after ch4 is armed), register + Canon shadow as engio_write,
  * and the START list of that frame runs as a copy without the C0F08090 pair (as dec_sup), so a running PACK32 is never started twice. */
-static volatile uint32_t og14_arm = 0, og14_pend = 0, og14_c[9];   /* arm: ch4 armed at this STOP; pend: PACK32 started, START list not yet seen
-                                                                * c: [0] PACK32 started early [1] START list substituted [2] pending, START list not substituted (REC / changed)
-                                                                * [3] sum of us after STOP [4] max [5] shadow C0F37014 [6] shadow C0F08090 before [7] no START list [8] bad list copy */
+static volatile uint32_t og14_arm = 0, og14_pend = 0,
+                         og14_c[9]; /* arm: ch4 armed at this STOP; pend: PACK32 started, START list not yet seen
+                                     * c: [0] PACK32 started early [1] START list substituted [2] pending, START list not substituted (REC / changed)
+                                     * [3] sum of us after STOP [4] max [5] shadow C0F37014 [6] shadow C0F08090 before [7] no START list [8] bad list copy */
 static uint32_t og14_l[26];   /* START list FF95C2F8 without the C0F08090 pair */
 void lvfix_og14_stat(uint32_t *o) { for (int k = 0; k < 9; k++) o[k] = og14_c[k]; o[9] = 1u; }   /* lvtest (10 words) */
-void lvfix_og12_stat(uint32_t *o) { const int c = cli(); for (int k = 0; k < 8; k++) o[k] = k < 2 ? og12_c[k] : 0u; for (int k = 0; k < 4; k++) o[8 + k] = og12_l[k];
+void lvfix_og12_stat(uint32_t *o)
+{
+    const int c = cli();
+    for (int k = 0; k < 8; k++) o[k] = k < 2 ? og12_c[k] : 0u;
+    for (int k = 0; k < 4; k++) o[8 + k] = og12_l[k];
     for (int k = 12; k < 45; k++) o[k] = 0u;   /* 12..44 free */
-    for (int k = 0; k < 16; k++) { o[45 + k] = og12_hs[k]; o[61 + k] = og12_hsl[k]; } o[77] = 15u; sei(c); }   /* lvtest (78 words) */
+    for (int k = 0; k < 16; k++) { o[45 + k] = og12_hs[k]; o[61 + k] = og12_hsl[k]; } o[77] = 15u; sei(c);
+} /* lvtest (78 words) */
 #define OGR_N 80u
 static uint32_t ogr_tb[OGR_N][2]; static volatile uint32_t ogr_n = 0, ogr_nn = 0, ogr_m = 0, ogr_ok = 0, ogr_rec = 0, ogr_t = 0, ogr_fr = 0;
 static volatile uint32_t ogr_c[5];   /* [0] replayed frames [1] computed frames [2] computed != table [3] table overflow [4] new table */
-static void __attribute__((noinline)) ogr_play(void) { const uint32_t n = ogr_n; for (uint32_t i = 0; i < n; i++) *(volatile uint32_t *)ogr_tb[i][0] = ogr_tb[i][1]; }
+static void __attribute__((noinline)) ogr_play(void)
+{
+    const uint32_t n = ogr_n;
+    for (uint32_t i = 0; i < n; i++) *(volatile uint32_t *)ogr_tb[i][0] = ogr_tb[i][1];
+}
 static volatile uint32_t og8_c[4];    /* [0] arms by the replica [1] of them with a register rewritten [2] OR mask of rewritten indices [3] max us */
 static volatile uint32_t og8_n[10];   /* rewrites per register: 0x0C 0x10 0x14 0x18 0x1C 0x20 0x24 0x28, 0x04 flags, C0F05010 connection */
 static volatile uint32_t og6rw_c[4];   /* [0] rewinds at the deadline [1] of them failed (still running) [2] max us [3] rewinds at the SSLT stop during REC */
 static volatile uint32_t og5rs_pend = 0, og5rs_c[4];   /* e11 frame tag waiting for the START list; [0] pending set in the START hook
                                                         * [1] timer armed at the START list [2] dropped (x1 STOP / stale tag) [3] HP timer error */
-void lvfix_og5rs_stat(uint32_t *o) { for (int k = 0; k < 4; k++) o[k] = og5rs_c[k]; o[4] = 1u; o[5] = 0; o[6] = 0; o[7] = 0; o[8] = og5rv_c; o[9] = 1u; for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k]; o[14] = 1u; for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k]; o[18] = 1u; for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k]; o[23] = 1u; for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k]; o[34] = og9_c[0]; o[35] = og9_c[1]; o[36] = 1u;
+void lvfix_og5rs_stat(uint32_t *o)
+{
+    for (int k = 0; k < 4; k++) o[k] = og5rs_c[k];
+    o[4] = 1u;
+    o[5] = 0;
+    o[6] = 0;
+    o[7] = 0;
+    o[8] = og5rv_c;
+    o[9] = 1u;
+    for (int k = 0; k < 4; k++) o[10 + k] = og6rw_c[k];
+    o[14] = 1u;
+    for (int k = 0; k < 3; k++) o[15 + k] = og7_c[k];
+    o[18] = 1u;
+    for (int k = 0; k < 4; k++) o[19 + k] = og8_c[k];
+    o[23] = 1u;
+    for (int k = 0; k < 10; k++) o[24 + k] = og8_n[k];
+    o[34] = og9_c[0];
+    o[35] = og9_c[1];
+    o[36] = 1u;
     for (int k = 37; k < 61; k++) o[k] = 0;   /* 37..60 free */
     o[61] = 1u; for (int k = 0; k < 5; k++) o[62 + k] = ogr_c[k]; o[67] = ogr_n; o[68] = 0; o[69] = 0; o[70] = 0;   /* 68..70 free */
-}   /* lvtest (71 words) */
+} /* lvtest (71 words) */
 static volatile uint32_t es246_sn = 0, es246_vsn = 0xFFFFFFFFu;   /* x1 STOPs in the 2.46 mode / value at the last vsync (es_gate) */
-static volatile uint32_t a3_cr[12];   /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
-                                       * [3] running capture finished within the wait [4] abort did not take [5] no vsync since the last STOP [6] nd 0 / no ML slurp yet
-                                       * [7] 0 B ch4 at the STOP (normal logic) [8] max us of the arming [9] STOPs during REC (all) [10] ch4 running at a REC STOP [11] reserved */
-static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;   /* lvtest REC mode: timeline of the first A3_RN REC frames only, frozen until the next reset */
+static volatile uint32_t
+    a3_cr[12]; /* during REC (reset with A3): [0] STOPs during REC with ES246 [1] armed [2] torn = our capture still waiting at the STOP => aborted
+                * [3] running capture finished within the wait [4] abort did not take [5] no vsync since the last STOP [6] nd 0 / no ML slurp yet
+                * [7] 0 B ch4 at the STOP (normal logic) [8] max us of the arming [9] STOPs during REC (all) [10] ch4 running at a REC STOP [11] reserved */
+/* lvtest REC mode: timeline of the first A3_RN REC frames only, frozen until the next reset */
+static volatile uint32_t a3_reconly = 0, a3_sawrec = 0, a3_hold = 0;
 static volatile a3e_t a3_dummy;   /* entry for arming while the ring is not written */
 static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs);   /* defined before sw_stop_wait (needs c4_stop_abort) */
 static volatile uint32_t a3_dst = 0;  /* target of the last ML slurp in this mode (es_gate); 0 = not known (og2_tick clears it outside the mode) */
@@ -2719,7 +3111,8 @@ static volatile struct { uint32_t h7f,      /* mode prefilters active in this fr
 /* H7Q register mask: a clear bit = the register is not in lfe_reg, so nothing of ours can act on it. A set bit only means "decide on the full path". */
 #define EH_KI(r) (((r) >> 3) ^ ((r) >> 11))   /* low 8 bits; none of the registers Canon writes in the 720p STOP->START window falls on a set bit by accident */
 #define EH_KM(r) ((eh_f.km[(EH_KI(r) >> 5) & 7u] >> (EH_KI(r) & 31u)) & 1u)
-static inline void eh_off(void) { eh_f.h7f = 0; }   /* the memory route (e2_arm / e3) is being armed: e12_map works on whole register blocks, outside the mask */
+/* the memory route (e2_arm / e3) is being armed: e12_map works on whole register blocks, outside the mask */
+static inline void eh_off(void) { eh_f.h7f = 0; }
 static volatile uint32_t a3_hin[16], a3_hrd[16], a3_hrl[16];   /* A3H (all x1 STOPs since the reset): our START hook / RD start after the STOP in bins of
                                                                 * 75 us from 2000 us (0 = below 2075, 15 = from 3125); a3_hrl = RD bin of a frame whose capture
                                                                 * armed by us at its STOP was still running at the next STOP (lost the start of the stream) */
@@ -2740,7 +3133,14 @@ static void a3_reset(void)
     for (int k = 0; k < 16; k++) { og12_hs[k] = 0; og12_hsl[k] = 0; }   /* OG13LV */
     og12_slv = 0;
     for (int k = 0; k < 9; k++) og14_c[k] = 0;   /* OG14PK */
-    og5rv_c = 0; for (int k = 0; k < 4; k++) og6rw_c[k] = 0; for (int k = 0; k < 3; k++) og7_c[k] = 0; for (int k = 0; k < 4; k++) og8_c[k] = 0; for (int k = 0; k < 10; k++) og8_n[k] = 0; og9_c[0] = 0; og9_c[1] = 0; for (int k = 0; k < 5; k++) ogr_c[k] = 0;
+    og5rv_c = 0;
+    for (int k = 0; k < 4; k++) og6rw_c[k] = 0;
+    for (int k = 0; k < 3; k++) og7_c[k] = 0;
+    for (int k = 0; k < 4; k++) og8_c[k] = 0;
+    for (int k = 0; k < 10; k++) og8_n[k] = 0;
+    og9_c[0] = 0;
+    og9_c[1] = 0;
+    for (int k = 0; k < 5; k++) ogr_c[k] = 0;
     sei(o);
 }
 static inline volatile a3e_t *a3_cur(uint32_t now, uint32_t *d)   /* entry of the last x1 STOP and the time since it (0 = none / older than 60 ms) */
@@ -2763,7 +3163,8 @@ static void a3_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 finished a cap
     if (e->tc == 0xFFFFu) { e->tc = (uint16_t)d; if (e->tsl == 0xFFFFu) a3_c[12]++; }
     if (e->nc < 255u) e->nc++;
 }
-static inline void a3_reg_cbr(void) { if (a3_on && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, a3_cbr, 0); }   /* ML overwrites it on each of its slurps (its own CBR is empty) */
+/* ML overwrites it on each of its slurps (its own CBR is empty) */
+static inline void a3_reg_cbr(void) { if (a3_on && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, a3_cbr, 0); }
 static inline void a3_mark(int k)   /* 0 = our START hook (e2_hook_in), 1 = RD start, 2 = RD end */
 {
     if (!a3_on || fx_pwr_ev || a3_hold) return;
@@ -2785,10 +3186,23 @@ static inline void a3d_mark(int k, uint32_t now)   /* 0 = e11 armed, 1 = e11 tic
     if (d >= 45000u) return;
     volatile uint16_t *q = a3d_r[(a3_ri - 1u) % A3_RN];
     if (k == 0) { q[0] = (uint16_t)d; q[1] = 0xFFFFu; q[2] = 0xFFFFu; q[3] = 0u; a3d_lt = now; return; }
-    if (k == 1) { if (q[1] == 0xFFFFu) q[1] = (uint16_t)d; const uint32_t g = now - a3d_lt; if (g > q[3] && g < 0xFFFFu) q[3] = (uint16_t)g; a3d_lt = now; return; }
+    if (k == 1) {
+        if (q[1] == 0xFFFFu) q[1] = (uint16_t)d;
+        const uint32_t g = now - a3d_lt;
+        if (g > q[3] && g < 0xFFFFu) q[3] = (uint16_t)g;
+        a3d_lt = now;
+        return;
+    }
     if (q[2] == 0xFFFFu) q[2] = (uint16_t)d;
 }
-void lvfix_a3d_ring(uint16_t *o) { const int s = cli(); for (uint32_t k = 0; k < A3_RN; k++) for (uint32_t j = 0; j < 4u; j++) o[4u * k + j] = a3d_r[k][j]; sei(s); }   /* lvtest (64 x 4) */
+/* lvtest (64 x 4) */
+void lvfix_a3d_ring(uint16_t *o)
+{
+    const int s = cli();
+    for (uint32_t k = 0; k < A3_RN; k++)
+        for (uint32_t j = 0; j < 4u; j++) o[4u * k + j] = a3d_r[k][j];
+    sei(s);
+}
 static inline void a3_slurp_note(void *dst)   /* es_gate (ML vsync): slurp target, time after the x1 STOP, ch4 state */
 {
     if (!a3_on || fx_pwr_ev) return;
@@ -2820,7 +3234,8 @@ static inline __attribute__((always_inline)) void ch4_idle_wait(uint32_t ta)
 static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl);
 static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the preview from RAM: arm ch4 for the next frame now */
 {
-    og2_dbd = og2_dbl; og2_dbl = a3_dst & 0x1FFFFFFFu;   /* D2: the frame completed at this STOP is in the target armed at the previous one; next = LV buffer unless armed below */
+    /* D2: the frame completed at this STOP is in the target armed at the previous one; next = LV buffer unless armed below */
+    og2_dbd = og2_dbl; og2_dbl = a3_dst & 0x1FFFFFFFu;
     if (!es_ok || !a3_dst || !es_w || !es_h) { a3_c[18]++; return; }
     if (rh_hold()) { lvfix_rh[2]++; return; }   /* RH: raw hold before / during RAW off - no arming (lvfix_rh_hold) */
     if (run) {   /* still capturing at the STOP = started inside the stream (the next stream would complete it skewed) => abort; nothing flows now */
@@ -2831,9 +3246,12 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
         a3_c[17]++; e->fl |= A3F_ABST;
     }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its empty CBR) */
-    uint32_t t = a3_dst;   /* D2: frame completed in the LV buffer => the next one into fs0 (re-checked against mlv_lite here: freed / reallocated => LV buffer) */
-    if (og2_dbf && og2_dbd != og2_dbf && !r5_rm && &mlvl_fs0 && (mlvl_fs0 & 0x1FFFFFFFu) == og2_dbf && mlvl_fs0_gen == og2_dbg) { t = (a3_dst & 0xE0000000u) | og2_dbf; lvfix_og2dbc[0]++; }
-    else if (og2_dbf) lvfix_og2dbc[1]++;
+    /* D2: frame completed in the LV buffer => the next one into fs0 (re-checked against mlv_lite here: freed / reallocated => LV buffer) */
+    uint32_t t = a3_dst;
+    if (og2_dbf && og2_dbd != og2_dbf && !r5_rm && &mlvl_fs0 && (mlvl_fs0 & 0x1FFFFFFFu) == og2_dbf && mlvl_fs0_gen == og2_dbg) {
+        t = (a3_dst & 0xE0000000u) | og2_dbf;
+        lvfix_og2dbc[0]++;
+    } else if (og2_dbf) lvfix_og2dbc[1]++;
     if (!RECORDING) { const uint32_t tf = (uint32_t)get_us_clock(); og8_set(t, &in, EDMAC_8_BYTES_PER_TRANSFER);   /* OG13LV 4 (a3_arm runs outside REC only) */
                        const uint32_t d = (uint32_t)get_us_clock() - tf; if (d > og8_c[3]) og8_c[3] = d; }
     else { ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)t, &in, EDMAC_8_BYTES_PER_TRANSFER); }
@@ -2849,10 +3267,20 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
     const uint32_t vs = es246_vsn == es246_sn; es246_sn++;   /* ES246: vsync of the previous frame done (mlvl_next_raw = target of the next vsync) */
     if (og14_pend) { og14_pend = 0u; og14_c[7]++; }   /* OG14PK: PACK32 started, but no START list in that frame */
     og14_arm = 0u;
-    if (og12_slv) { og12_slv = 0u; if (!rec) { const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u; og12_hs[k]++; if (run) og12_hsl[k]++; } }   /* START list of the previous frame vs its capture */
-    if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t lt = og12_d >= OG12_DL ? 2u : 0u; og12_l[lt]++; if (run) og12_l[lt + 1u]++; } }   /* OG12DL: capture of the previous frame vs its RD decision */
+    /* START list of the previous frame vs its capture */
+    if (og12_slv) {
+        og12_slv = 0u;
+        if (!rec) {
+            const uint32_t t = og12_sl, k = t < 2400u ? 0u : t >= 3150u ? 15u : (t - 2400u) / 50u;
+            og12_hs[k]++;
+            if (run) og12_hsl[k]++;
+        }
+    }
+    /* OG12DL: capture of the previous frame vs its RD decision */
+    if (og12_dv) { og12_dv = 0u; if (!rec) { const uint32_t lt = og12_d >= OG12_DL ? 2u : 0u; og12_l[lt]++; if (run) og12_l[lt + 1u]++; } }
     og12_ts = now | 1u;
-    if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }   /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
+    /* REC mode: ring = first A3_RN frames of the clip (torn captures sit at the start); clip counters go on */
+    if (rec) { a3_sawrec = 1u; a3_cr[9]++; if (run) a3_cr[10]++; if (a3_reconly && a3_ri >= A3_RN) a3_hold = 1u; }
     else if (a3_reconly && a3_sawrec) a3_hold = 1u;
     volatile a3e_t *e = &a3_dummy;
     if (!a3_hold && (!a3_reconly || rec)) {
@@ -2862,7 +3290,13 @@ static uint32_t a3_stop(void)   /* x1 STOP in the 2.46 mode: timeline entry (+ a
             if (p->trd != 0xFFFFu) { const uint32_t k = a3_bin(p->trd); a3_hrd[k]++; if ((p->fl & A3F_ARM) && run) a3_hrl[k]++; }
         }
         e = &a3_r[a3_ri % A3_RN];
-        e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r); e->rsl = 0xFFFFu; e->tin = 0xFFFFu; e->trd = 0xFFFFu; e->trde = 0xFFFFu; e->tsl = 0xFFFFu; e->tc = 0xFFFFu;
+        e->r0 = (uint16_t)(r > 0xFFFEu ? 0xFFFFu : r);
+        e->rsl = 0xFFFFu;
+        e->tin = 0xFFFFu;
+        e->trd = 0xFFFFu;
+        e->trde = 0xFFFFu;
+        e->tsl = 0xFFFFu;
+        e->tc = 0xFFFFu;
         e->fl = (uint8_t)((run ? A3F_RUN0 : 0u) | (og2_on ? A3F_OG2 : 0u) | (lvfix_on ? A3F_FIRE : 0u) | (rec ? A3F_REC : 0u)); e->nc = 0;
         a3_ri++; a3_tstop = now | 1u; a3_c[0]++;
         if (!run) a3_c[3]++;
@@ -2882,7 +3316,8 @@ static void e40_prep(void)   /* MLV PREPARING (task): E40 clip policy, every 3x3
     for (uint32_t k = 0; k < 20u; k++) lvfix_e40[k] = 0;
     lvfix_e40[13] = 0xFFFFFFFFu;
     e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0; e40_ok = 0;
-    k4r_i = 0; k4r_n = 0; k4r_last = 0; k4r_clip = 0; for (uint32_t k = 1; k <= 11u; k++) lvfix_k4r[k] = 0; lvfix_k4r[0] = 1u;   /* K4R: clip counters, [0] = 1 active */
+    /* K4R: clip counters, [0] = 1 active */
+    k4r_i = 0; k4r_n = 0; k4r_last = 0; k4r_clip = 0; for (uint32_t k = 1; k <= 11u; k++) lvfix_k4r[k] = 0; lvfix_k4r[0] = 1u;
     e40_act = (es_ok && !lvfix_on && lv_dispsize == 1 && r40) ? 1u : 0u;
     lvfix_e40[0] = 1u; lvfix_e40[1] = e40_act;   /* clip policy readback: 1 = E40 runs in this clip */
     if (e40_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
@@ -2941,14 +3376,15 @@ static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_a
  * with them on -3 in 720p REC) and the CH4R snapshots at PREPARING were removed. */
 volatile uint32_t lvfix_slw[6];   /* lvtest declares the same size */
 /* SLW720: the FX59 guard also in Canon 720p HFR LV (not REC = ES720). [measured] HP1 B LCD stall = the develop
- * repeats the same input (LCD snapshots L == M bitwise 9/9 stalls, the whole path keeps cycling) and the "disco mosaic" = develop with a shifted Bayer phase (corr(U,V) 0.86-0.98)
- * + rolled tiles; dose-response with the LV share of live ML re-arms of a running ch4 (45p B 0 => 0/33 stalls, 50p 0.37 1/32, 48p 0.49 8/22, 59.94 0.56 6/17); intervening in a
- * running ch4 in LV (ES720-LV aborts at STOP) made both worse [measured] = rule 1 of freeze #8: never re-arm / cut a live connection-0 stream.
- * At the ML LV slurp a running ch4 is watched <= 20 us: its address moves => the stream still flows => leave it and skip this ML slurp (es_gate); it stands => the rest
- * never comes => AbortEDmac(4) and ML arms a stopped ch4. Constant: measured
- * live re-arms of a running ch4 in LV 0 with the guard (S0 414 per mille of the slurps), HP1 B stall onsets S1 0 / 41 windows vs S0 1 / 23, no regression in the A arms,
- * 45p, REC (15/15 clips clean) = the freeze #8 rule 1 now holds in Canon 720p HFR too. Counters lvfix_s720[8] cumulative: [0] 1 = the guard ran [1] running at the slurp
- * [2] aborted [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
+ * repeats the same input (LCD snapshots L == M bitwise 9/9 stalls, the whole path keeps cycling) and the "disco mosaic" = develop with a shifted Bayer phase
+ * (corr(U,V) 0.86-0.98)
+ * + rolled tiles; dose-response with the LV share of live ML re-arms of a running ch4 (45p B 0 => 0/33 stalls, 50p 0.37 1/32, 48p 0.49 8/22, 59.94 0.56 6/17);
+ * intervening in a running ch4 in LV (ES720-LV aborts at STOP) made both worse [measured] = rule 1 of freeze #8: never re-arm / cut a live connection-0 stream.
+ * At the ML LV slurp a running ch4 is watched <= 20 us: its address moves => the stream still flows => leave it and skip this ML slurp (es_gate); it stands =>
+ * the rest never comes => AbortEDmac(4) and ML arms a stopped ch4. Constant: measured live re-arms of a running ch4 in LV 0 with the guard (S0 414 per mille of
+ * the slurps), HP1 B stall onsets S1 0 / 41 windows vs S0 1 / 23, no regression in the A arms, 45p, REC (15/15 clips clean) = the freeze #8 rule 1 now holds in
+ * Canon 720p HFR too. Counters lvfix_s720[8] cumulative: [0] 1 = the guard ran [1] running at the slurp [2] aborted [3] flowing => slurp skipped [4] abort did
+ * not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
 volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
 /* R59 (DIAGNOSTICS behind the switch lvfix_r59_on, .data, 0 = product: no stamp, no clock read; lvtest part 24 sets 1). Rule [measured]:
@@ -2963,9 +3399,11 @@ static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML sl
  * the HFR skip rate between boots (rho 1.0, 6 runs) => lvtest arms it only for the first 1.5 s of each 720p LV window (inside its 3 s grace). */
 volatile int __attribute__((used, section(".data"))) lvfix_r59_on = 0;
 volatile uint32_t lvfix_r59[8];
-static volatile uint32_t r59_ts = 0, r59_st = 0, r59_hp = 0, r59_tf = 0;   /* 720p STOP time (us | 1) / START seen / us in the rov hook / timing frame (STOP..START) */
+/* 720p STOP time (us | 1) / START seen / us in the rov hook / timing frame (STOP..START) */
+static volatile uint32_t r59_ts = 0, r59_st = 0, r59_hp = 0, r59_tf = 0;
 #define R59_US() MEM(0xC0242014u)   /* raw 20-bit us counter (timing frames) */
-static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }   /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
+/* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
+static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }
 static inline int r59_on(void) { return !RECORDING && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no REC, no player */
 static void r4b_tick(int last_expiry, void *priv)   /* R4b1: end of the fictitious RD (STOP + 8.9 ms), give only to a waiting compression */
 {
@@ -2974,8 +3412,16 @@ static void r4b_tick(int last_expiry, void *priv)   /* R4b1: end of the fictitio
     if (r5_rdrun && r5_keep) {   /* RD still running => compression is released only at its end (r4b_pend stays); all REC modes with preview */
         if (!r5_dlre) r5h_note();   /* probe of a hung RD (1st deferral) */
         if (r5_dlre && r5h_stuck()) r5_rdstkn++;   /* RD stuck => cancelled, compression at once (r5_rdrun 0) */
-        else { if (r5_dlre < R5_DLMAX) { if (r5_dlre >= r5_dlremax) r5_dlremax = r5_dlre + 1u; r5_dlre++; r5_dldefer++; const uint32_t hr = (uint32_t)SetHPTimerAfterNow(1000, r4b_tick, r4b_tick, 0); if (!(hr & 1u) || hr == 0x15u) return; }   /* RD without end: else compression waits for the 45 ms safeguard (5-7 frames no preview); 0x15 = cb ran, other error => go */
-        r5_dlforce++; }   /* RD hangs > 4 ms past the deadline => compression goes */
+        else {
+            if (r5_dlre < R5_DLMAX) {
+                if (r5_dlre >= r5_dlremax) r5_dlremax = r5_dlre + 1u;
+                r5_dlre++;
+                r5_dldefer++;
+                const uint32_t hr = (uint32_t)SetHPTimerAfterNow(1000, r4b_tick, r4b_tick, 0);
+                if (!(hr & 1u) || hr == 0x15u) return;
+            } /* RD without end: else compression waits for the 45 ms safeguard (5-7 frames no preview); 0x15 = cb ran, other error => go */
+            r5_dlforce++;
+        } /* RD hangs > 4 ms past the deadline => compression goes */
     }
     if (r5_dlre && !r5_rdrun) r5_dlrd++;   /* deferral ended by the end of RD after the deadline (STOP counts r5_dlstop) */
     r5_dlre = 0;
@@ -3003,7 +3449,8 @@ int lvfix_ttl_wait(uint32_t ms)   /* R4b1: mlv_lite compress_task before compres
         if (!r5_rdrun) lk = 0;   /* RD already cancelled, only wait */
     }
     r4b_ew = 0;   /* the wait lasts up to the next STOP (~42 ms); the deadline is watched by the HP timer (r5_dl); the semaphore is only a safeguard */
-    if (r) { o = cli(); const uint32_t late = r4b_wait ? 0u : 1u; r4b_wait = 0; sei(o); if (late) take_semaphore(r4b_sem, 10); }   /* give between the deadline and cli => consume it so nothing accumulates */
+    /* give between the deadline and cli => consume it so nothing accumulates */
+    if (r) { o = cli(); const uint32_t late = r4b_wait ? 0u : 1u; r4b_wait = 0; sei(o); if (late) take_semaphore(r4b_sem, 10); }
     uint32_t d = (uint32_t)get_us_clock() - t0; r4b_n++; r4b_sum += d; if (d > r4b_max) r4b_max = d; if (r) r4b_to++;
     return r ? 1 : 0;
 }
@@ -3040,7 +3487,8 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started, do not return the pri
     kb_key = k; kb_c[0]++;
     { const uint32_t s = now - k; if (s < 20000u) { kb_c[6] += s; if (s > kb_c[7]) kb_c[7] = s; } }   /* compression preparation tc0 -> hook (passive) */
     if (!pk || !r0_tstop || hw < 20000u || hw > 60000u) { kb_c[3]++; kb_c[1]++; kb_val = 1u; return 1; }   /* no estimate => FS5 */
-    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + KB_TAIL + KB_REZ);   /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
+    /* base tc0 (= base of hw); using "now" counted the preparation twice (measured: drop 25-55 % at c <= -0.8) */
+    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + KB_TAIL + KB_REZ);
     kb_c[5] = hw; kb_mlast = m; if (m < kb_mmin) kb_mmin = m;
     kb_val = (m >= 0) ? 1u : 0u; kb_c[kb_val ? 1 : 2]++;
     return (int)kb_val;
@@ -3072,11 +3520,19 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         k4r_i = 0u;
         if (run && !pd) { lvfix_k4r[2]++; k4r_fix(); }
     }
-    if (es720_act && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u) && MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) {   /* ES720: dead ch4 (0 B) => K4 before ML re-arms */
-        if (es720_k4n < 8u && es720_sn - es720_k4l >= 2u) { uint32_t d = 0; es720_k4n++; es720_k4l = es720_sn; lvfix_es720[16]++; if (k4_seq(&d)) lvfix_es720[17]++; }
-        else lvfix_es720[18]++;
+    /* ES720: dead ch4 (0 B) => K4 before ML re-arms */
+    if (es720_act && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u) && MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) {
+        if (es720_k4n < 8u && es720_sn - es720_k4l >= 2u) {
+            uint32_t d = 0;
+            es720_k4n++;
+            es720_k4l = es720_sn;
+            lvfix_es720[16]++;
+            if (k4_seq(&d)) lvfix_es720[17]++;
+        } else lvfix_es720[18]++;
     }
-    if (r5_keep && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u)) {   /* not with ES (ch4 = our early arming) */   /* ch4 still writing => wait before ML re-arms it (vsync task, max 2 ms) */
+    /* not with ES (ch4 = our early arming) */
+    /* ch4 still writing => wait before ML re-arms it (vsync task, max 2 ms) */
+    if (r5_keep && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u)) {
         const uint32_t tw0 = (uint32_t)get_us_clock(); uint32_t tw = 0;
         while ((MEM(0xC0F04400u) & 1u) && (tw = (uint32_t)get_us_clock() - tw0) < 2000u) { }
         tw = (uint32_t)get_us_clock() - tw0; r5_c4w++; r5_c4wsum += tw; if (tw > r5_c4wmax) r5_c4wmax = tw; if (MEM(0xC0F04400u) & 1u) r5_c4wto++;
@@ -3089,25 +3545,37 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         }
     }
     pvg_sl = 1u;
-    if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); pvg_sl = (tp == 0x12u) ? 0u : 1u; } }   /* a1_tap: RAW tap (a1 only, never REC) */
+    /* a1_tap: RAW tap (a1 only, never REC) */
+    if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); pvg_sl = (tp == 0x12u) ? 0u : 1u; } }
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++; lvfix_slw[RECORDING ? 1 : 0]++;   /* SLW */
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* actual slurp target (after the mlv_lite redirect during REC) */
     if (og2_rec) { og2_slr = regs[0] & 0x1FFFFFFFu; og2_sln++; }   /* og2 slurp target (double buffer redirected by mlv_lite during REC) */
     if (RECORDING) { r5t_t *e = r5_trc(); if (e && !e->sl && r0_tstop) e->sl = r5_t10(t0, r0_tstop); }   /* time axis: slurp after STOP */
     if (x5a1_on && x5_o4(x5_wm) && !RECORDING && !r5_rm && &mlvl_fs0) {   /* RAW2: slurp target = the buffer RD is not reading (r2_done ^ 1) */
-        uint32_t fs = mlvl_fs0 & 0x1FFFFFFFu, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, fsz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u, d = regs[0] & 0x1FFFFFFFu, r1 = v1_rb;
+        uint32_t fs = mlvl_fs0 & 0x1FFFFFFFu, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, fsz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u, d = regs[0] & 0x1FFFFFFFu,
+                 r1 = v1_rb;
         if (fs && r1 && fs != r1 && v1_full4 && fsz >= v1_full4 && d == r1) {   /* only from the default RAW1 (never override the mlv_lite redirect) */
-            if (g != r2_gen || fs != r2_fs) { r2_gen = g; r2_fs = fs; r2_ok = 1u; r2_inv++; if (r2_done) r2_done = 0; }   /* new fs0 => RAW2 invalid until the 1st write */
+            /* new fs0 => RAW2 invalid until the 1st write */
+            if (g != r2_gen || fs != r2_fs) { r2_gen = g; r2_fs = fs; r2_ok = 1u; r2_inv++; if (r2_done) r2_done = 0; }
             uint32_t nt = (r2_done & 1u) ^ 1u;
             regs[0] = nt ? fs : r1; r2_tgt = nt; r2_wr = 1u; r2_n[nt]++; r2_act = 1u;
         } else { r2_skip++; r2_tgt = 0; r2_wr = 1u; }
     }
     slr_b = es_ing ? 0u : (MEM(0xC0F04400u) & 1u);   /* is ch4 (raw_write_chan 4 on 5D3.123) still running? With ES our own arming runs => 0 */
-    if (x5a1_on && cz8_tstop) { uint32_t d = t0 - cz8_tstop; if (d < 20000u && d > r4a_slmax) r4a_slmax = d; }   /* R4a: slurp after x5 STOP in a1 (max per phase) */
+    /* R4a: slurp after x5 STOP in a1 (max per phase) */
+    if (x5a1_on && cz8_tstop) { uint32_t d = t0 - cz8_tstop; if (d < 20000u && d > r4a_slmax) r4a_slmax = d; }
     /* R4b1: the fictitious-RD reservation is made at the x5 STOP (sw_stop_wait), because the slurp comes only after the
      * compression post (CBR_VSYNC before raw_lv_vsync) */
-    if (RECORDING && r0_tstop) { uint32_t d = t0 - r0_tstop; r0_sln++; if (d < r0_slmin) r0_slmin = d; if (d > r0_slmax) r0_slmax = d; if (d > 3800u) r0_sllate++; if (slr_b) r0_slb++; }   /* R0 */
+    /* R0 */
+    if (RECORDING && r0_tstop) {
+        uint32_t d = t0 - r0_tstop;
+        r0_sln++;
+        if (d < r0_slmin) r0_slmin = d;
+        if (d > r0_slmax) r0_slmax = d;
+        if (d > 3800u) r0_sllate++;
+        if (slr_b) r0_slb++;
+    }
     CZ9_EV(sl);
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* slurp in a1 (time since x5 STOP) */
     if (!slr_b) { V1_OUT(0u); return; }
@@ -3118,8 +3586,12 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         const uint32_t a0 = MEM(0xC0F04408u), tw = (uint32_t)get_us_clock(); uint32_t mv = 0;
         while (MEM(0xC0F04400u) & 1u) { if (MEM(0xC0F04408u) != a0) { mv = 1u; break; } if ((uint32_t)get_us_clock() - tw >= 20u) break; }
         if (!(MEM(0xC0F04400u) & 1u)) c[5]++;   /* finished within 20 us => ML arms a stopped ch4 */
-        else if (mv) { c[3]++; if (es_ok) slr_skip = 1u; else lvfix_slw[2]++; }   /* flowing => leave it, es_gate skips this ML slurp (without es_gate: live re-arm as before) */
-        else {   /* standing => the rest never comes => clean abort, ML arms a stopped ch4 */
+        else if (mv) {
+            c[3]++;
+            if (es_ok) slr_skip = 1u;
+            else lvfix_slw[2]++;
+        } /* flowing => leave it, es_gate skips this ML slurp (without es_gate: live re-arm as before) */
+        else { /* standing => the rest never comes => clean abort, ML arms a stopped ch4 */
             AbortEDmac(4u);
             const uint32_t ta = (uint32_t)get_us_clock(); ch4_idle_wait(ta);
             c[(MEM(0xC0F04400u) & 1u) ? 4u : 2u]++;
@@ -3127,7 +3599,12 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         const uint32_t d = (uint32_t)get_us_clock() - t0; c[7] += d; if (d > c[6]) c[6] = d;
         V1_OUT(0u); return;
     }
-    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && og2_slw != 1u) || (ps.on && !pa_x5 && !pa_keep)) { lvfix_slw[RECORDING ? 3 : 2]++; V1_OUT(0u); return; }   /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
+    /* x5 1x1 only with slw_x5; player in a1 = live RAW keeps flowing; 5.8K / 5.7K 1.53 also while recording; SLW: live re-arm counted */
+    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && og2_slw != 1u) || (ps.on && !pa_x5 && !pa_keep)) {
+        lvfix_slw[RECORDING ? 3 : 2]++;
+        V1_OUT(0u);
+        return;
+    }
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
@@ -3148,18 +3625,34 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * registrations, 0 ISR) => as the 2.46 preview from RAM (a3_arm): arm ch4 for the next frame at the x5 STOP itself, after the abort,
  * to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp (SLW does not touch it). Set 1641 only, LV only.
  * lvfix_es2l: [0] x5 STOPs [1] armed [2] ch4 still running after v1_stop => aborted here [3] still running after the abort (skipped)
- * [4] no target / target is no longer the ML LV RAW buffer [5] ML slurp skipped (our arming waits) [6] our arming not used (lost / other target) [7] OR of failed conditions (1 a1 off, 2 other set, 4 REC, 8 player, 16 LV / zoom, 32 no slurp
- * gate, 64 power switch, 128 no slurp size) [8] last x5a1_wt [9] STOPs with a failed condition. */
+ * [4] no target / target is no longer the ML LV RAW buffer [5] ML slurp skipped (our arming waits) [6] our arming not used (lost / other target) [7] OR of
+ * failed conditions (1 a1 off, 2 other set, 4 REC, 8 player, 16 LV / zoom, 32 no slurp gate, 64 power switch, 128 no slurp size) [8] last x5a1_wt [9] STOPs
+ * with a failed condition. */
 volatile uint32_t lvfix_es2l[10] = { 0 };
 static volatile uint32_t es2l_dst = 0;
-static inline uint32_t es2l_why(void) { return (x5a1_on ? 0u : 1u) | (x5a1_wt == 1641u ? 0u : 2u) | (RECORDING ? 4u : 0u) | (ps.on ? 8u : 0u)   /* also in PREPARING (r5_rm): the 1st frame of a 2K 1:1 clip (see R5_SET) */
-                                         | ((lv && !LV_PAUSED && lv_dispsize == 5) ? 0u : 16u) | (es_ok ? 0u : 32u) | (fx_pwr_ev ? 64u : 0u); }   /* 0 = ES2L may run */
-static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hook (common to all modes) stays small; sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
+/* also in PREPARING (r5_rm): the 1st frame of a 2K 1:1 clip (see R5_SET) */
+static inline uint32_t es2l_why(void) {
+    return (x5a1_on ? 0u : 1u) | (x5a1_wt == 1641u ? 0u : 2u) | (RECORDING ? 4u : 0u) | (ps.on ? 8u : 0u) |
+           ((lv && !LV_PAUSED && lv_dispsize == 5) ? 0u : 16u) | (es_ok ? 0u : 32u) | (fx_pwr_ev ? 64u : 0u);
+} /* 0 = ES2L may run */
+/* noinline: rov_hook (common to all modes) stays small; sw_stop_wait, x5 STOP list, after v1_stop / e2_rollback (MMIO only, as a3_arm) */
+static void __attribute__((noinline)) es2l_stop_arm(void)
 {
     if (fx_pwr_ev) return;
     if (rh_hold()) { es2l_dst = 0; lvfix_rh[2]++; return; }   /* RH: raw hold before / during RAW off - no arming (lvfix_rh_hold) */
     lvfix_es2l[0]++;
-    { const uint32_t w = es2l_why(); if (w || !es_w || !es_h) { es2l_dst = 0; if (x5a1_on) { lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u); lvfix_es2l[8] = x5a1_wt; lvfix_es2l[9]++; } return; } }
+    {
+        const uint32_t w = es2l_why();
+        if (w || !es_w || !es_h) {
+            es2l_dst = 0;
+            if (x5a1_on) {
+                lvfix_es2l[7] |= w | ((!es_w || !es_h) ? 128u : 0u);
+                lvfix_es2l[8] = x5a1_wt;
+                lvfix_es2l[9]++;
+            }
+            return;
+        }
+    }
     const uint32_t nd = es2l_dst;
     /* the target must still be the ML LV RAW buffer: after a mode change / RAW off ML can free or move it (raw_lv_realloc_buffer)
      * => never arm a stale address; the next ML slurp sets a fresh one */
@@ -3190,11 +3683,36 @@ static void es_gate(void *dst, int w, int h)   /* replaces the BL edmac_raw_slur
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && (d == a || (a && a == og2_dbf))) { if (d != a) lvfix_og2dbc[6]++; es_skip++; if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++; if (e40_act) lvfix_e40[11]++; if (es720_act) lvfix_es720[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
+        /* ch4 = our arming (waiting / already writing) => do not re-arm; ES2L [5] ML slurp skipped */
+        if (run && (d == a || (a && a == og2_dbf))) {
+            if (d != a) lvfix_og2dbc[6]++;
+            es_skip++;
+            if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[5]++;
+            if (e40_act) lvfix_e40[11]++;
+            if (es720_act) lvfix_es720[11]++;
+            if (p != a) es_flow++;
+            es_ing = 1u;
+            slr_hook(rg, 0, 0);
+            es_ing = 0;
+            return;
+        }
         if (!RECORDING && x5a1_wt == 1641u) lvfix_es2l[6]++;   /* ES2L: our arming not used (lost / other target) */
-        if (!run) { es_lost++; if (a == og2_dbf) { og2_dbl = d; lvfix_og2dbc[7]++; } }   /* arming was cancelled by someone else (or already finished) => normal slurp (D2: frame goes to the LV buffer) */
-        else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* different target, stream not flowing => abort, arm the ML target */
-        else { es_mis++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* different target and the stream already flows into ours => leave it */
+        /* arming was cancelled by someone else (or already finished) => normal slurp (D2: frame goes to the LV buffer) */
+        if (!run) { es_lost++; if (a == og2_dbf) { og2_dbl = d; lvfix_og2dbc[7]++; }
+        } else if (p == a) {
+            es_mis++;
+            es_mab++;
+            AbortEDmac(4u);
+            const uint32_t t = (uint32_t)get_us_clock();
+            while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) {}
+        } /* different target, stream not flowing => abort, arm the ML target */
+        else {
+            es_mis++;
+            es_ing = 1u;
+            slr_hook(rg, 0, 0);
+            es_ing = 0;
+            return;
+        } /* different target and the stream already flows into ours => leave it */
     }
     slr_hook(rg, 0, 0);
     if (slr_skip) { slr_skip = 0; return; }   /* SLW720: ch4 still flowing in LV => leave it, skip this ML slurp */
@@ -3223,16 +3741,20 @@ static volatile uint32_t dv_s_full = 0, dv_s_part = 0, dv_s_drop = 0, dv_s_other
  * Watchdog mode (watchdog only; the other mechanisms run unchanged): 0 Auto = ON without the debug kit (release), Log-only with lvdbg
  * (in dev do not mask errors; also measure the natural behaviour before intervening), 1 OFF, 2 Log-only (detection + log, no reinit), 3 ON.
  * All runtime .data (not saved, lvdbg persist 0) => always the default after a camera restart. */
-static volatile int __attribute__((used, section(".data"))) lvg_mode = 3;   /* watchdog ON also with the debug kit (preview recovery is required in the product); 0 = Auto */
+/* watchdog ON also with the debug kit (preview recovery is required in the product); 0 = Auto */
+static volatile int __attribute__((used, section(".data"))) lvg_mode = 3;
 #define LVG_GAP_MS 5000u    /* a source other than the last reinit (and the watchdog always) only after 5 s = the same failure is not repaired twice */
 #define LVG_MAX_MIN 6u      /* cap of reinits per 60 s from all sources (1..8; loop guard); currently max bs 2 + LAD 3 or PR 3 */
 #define LVG_WD_MAX 3u       /* watchdog: cap of reinits per LV session (lv edge 0->1 / Crop mood change) => GIVEUP */
 #define LVG_CHK_MS 3000u    /* FIRE health check after a reinit */
 enum { LVG_BOOT = 0, LVG_PR, LVG_LAD, LVG_OFF, LVG_WD, LVG_PLAY, LVG_TEST, LVG_SRC_N };
 static volatile uint32_t lvg_n[LVG_SRC_N], lvg_dn[LVG_SRC_N];   /* reinits done / refused by the budget (every call), per source */
-static volatile uint32_t lvg_relearn = 0, lvg_bad = 0, lvg_fail_run = 0, lvg_held = 0;   /* fail_run = consecutive reinits without recovery; held = the watchdog only logs from now on */          /* watchdog: relearn after a mode change / checks after a reinit that were UNHEALTHY */
+/* fail_run = consecutive reinits without recovery; held = the watchdog only logs from now on */
+/* watchdog: relearn after a mode change / checks after a reinit that were UNHEALTHY */
+static volatile uint32_t lvg_relearn = 0, lvg_bad = 0, lvg_fail_run = 0, lvg_held = 0;
 extern volatile int lvfix_dbgkit;   /* lvdbg present (defined at diag_attach) */
-static inline int lvg_eff(void) { const int m = lvg_mode; return m == 1 ? 0 : m == 2 ? 1 : m == 3 ? 2 : (lvfix_dbgkit ? 1 : 2); }   /* 0 OFF / 1 Log-only / 2 ON */
+/* 0 OFF / 1 Log-only / 2 ON */
+static inline int lvg_eff(void) { const int m = lvg_mode; return m == 1 ? 0 : m == 2 ? 1 : m == 3 ? 2 : (lvfix_dbgkit ? 1 : 2); }
 static int lvg_konfig(char *b, int n);   /* KONFIG / LVR segment (defined at the lvg_bounce arbiter) */
 /* LOG-ONLY liveness probe of the DISPLAYED buffer (LCD and HDMI according to ho_ext).
  * Why: in 1x1 2.8K 2.35 Half the preview froze for 4983 ms while the guard detected nothing: health is measured from lvfix counters
@@ -3251,8 +3773,9 @@ static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;
  * The single criterion for the boot screen, recovery after REC (pr_state) and api healthy. */
 static inline int fire_healthy(void)
 {
-    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen
-        && pyr_bad_s < PYR_BAD_SEC;   /* only PERSISTENT repetition (>= 3 s in a row) - short dropouts under load (saving after REC, writing to card) do not count */
+    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen &&
+           pyr_bad_s <
+               PYR_BAD_SEC; /* only PERSISTENT repetition (>= 3 s in a row) - short dropouts under load (saving after REC, writing to card) do not count */
 }
 /* Exported (lvplay weak): FIRE armed and live + the last n develop frames complete in a row (E2 counter of the STOP hook) + a frame
  * in the last 100 ms (an old run from before a restart during a gap does not count). Complements fire_healthy (which still decides
@@ -3288,7 +3811,9 @@ static void (* volatile sk_fn)(uint32_t) = 0;
 #ifndef LVFIX_BUILD
 #define LVFIX_BUILD "dev"   /* the build ID is supplied by the Makefile from `git describe` */
 #endif
-static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* sw_early = premature aborts r<2375 */   /* frames (STOP lists) since REC start, dropped at start */
+/* sw_early = premature aborts r<2375 */
+/* frames (STOP lists) since REC start, dropped at start */
+static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;
 #define SK_OK() (rs_n <= RS_START_N)
 /* Dropping bad frames at clip START also in the NATIVE mode (Crop mood 3x3 = crop_rec OFF, x1):
  * 3x3 clips (lvfix off, fix=0) - frames 1 and 3 have only 38 RAW rows (ch4 running at STOP, fl4), the rest complete => CE -3 /
@@ -3321,7 +3846,17 @@ static void hd_start_note(uint32_t *b)
     if (hd_tstop) { uint32_t d = t - hd_tstop; hd_lastwin = d; if (d < 100000u && d > hd_max) hd_max = d; }
     if (hd_tstart) { uint32_t g = t - hd_tstart; if (g < 2000000u) { if (g > 60000u) hd_skip++; if (g > hd_gapmax) hd_gapmax = g; } }
     hd_tstart = t; hd_n++;
-    if (!RECORDING && hd_tstop) { const uint32_t d = t - hd_tstop; if (d < 100000u) { if (d > 2700u) wd_late++; if (d > 2600u) ow_26++; if (d > ow_max) ow_max = d; ow_sum += d; ow_n++; } }   /* info; + sum/count (RAM only, no reads); window outside REC per second */
+    /* info; + sum/count (RAM only, no reads); window outside REC per second */
+    if (!RECORDING && hd_tstop) {
+        const uint32_t d = t - hd_tstop;
+        if (d < 100000u) {
+            if (d > 2700u) wd_late++;
+            if (d > 2600u) ow_26++;
+            if (d > ow_max) ow_max = d;
+            ow_sum += d;
+            ow_n++;
+        }
+    }
     DIAG_START(t);   /* moved to the kit */
     in_win = 0;
 }
@@ -3371,7 +3906,9 @@ static void sk_bad(int ab)   /* bad frame outside a timeout - (abort ch4 when ru
 /* SERIES D: vertical DECIMATION of the preview in the read descriptor RD 0x2A (the only coherent lever before develop).
  * Shrek/develop geometry UNCHANGED, only off1b/ya/yn/off3 change. */
 #define SV_LIVE   8192u   /* source = ML RAW buffer from row 0 (last live frame, real colours) - no checkerboard */
-static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;   /* decimation of the player session (api hw_rd) */   /* readback of RD 0x2A after SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
+/* decimation of the player session (api hw_rd) */
+/* readback of RD 0x2A after SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
+static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;
 static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hold = 1;
 /* player session state (display source ps.show = last decoded frame, uncached address) - shared with lvplay */
 static struct lvfix_play_state ps;
@@ -3457,9 +3994,14 @@ static void rb_fin(uint32_t i, uint32_t a, uint32_t z)   /* STOP hook: finish th
     if (id == rb_sid) { rb_sg[24]++; return; }
     if (id - rb_sid > 1u) rb_sg[24] += id - rb_sid - 1u;   /* 2+ completions in 1 interval: only the last one is measured */
     rb_sid = id;
-    const uint32_t s0 = lossless_seg[0], s1 = lossless_seg[1], s2 = lossless_seg[2], s3 = lossless_seg[3], s4 = lossless_seg[4], cb = (&lossless_cbr_t != 0) ? lossless_cbr_t : 0u;
-    if (!(s0 - a < 20000u && s1 - s0 < 20000u && s2 - s1 < 20000u && cb - s2 < 60000u && s3 - cb < 20000u && s4 - s3 < 20000u && z - s4 < 20000u)) { rb_sg[23]++; return; }
-    const uint32_t A = s0 - a, B = s1 - s0, C = s2 - s1, D = s3 - cb, E2 = s4 - s3, F = z - s4, hw = cb - s2, P = s2 - a, kp = (lossless_seg[7] == R5_CPRIO) ? 1u : 0u, w = lossless_seg[5] ? 1u : 0u;
+    const uint32_t s0 = lossless_seg[0], s1 = lossless_seg[1], s2 = lossless_seg[2], s3 = lossless_seg[3], s4 = lossless_seg[4],
+                   cb = (&lossless_cbr_t != 0) ? lossless_cbr_t : 0u;
+    if (!(s0 - a < 20000u && s1 - s0 < 20000u && s2 - s1 < 20000u && cb - s2 < 60000u && s3 - cb < 20000u && s4 - s3 < 20000u && z - s4 < 20000u)) {
+        rb_sg[23]++;
+        return;
+    }
+    const uint32_t A = s0 - a, B = s1 - s0, C = s2 - s1, D = s3 - cb, E2 = s4 - s3, F = z - s4, hw = cb - s2, P = s2 - a,
+                   kp = (lossless_seg[7] == R5_CPRIO) ? 1u : 0u, w = lossless_seg[5] ? 1u : 0u;
     volatile uint32_t *g = rb_sg;
     u->rb |= (uint8_t)(8u | w | (kp ? 32u : 0u)); u->tp = (uint16_t)(P / 10u); u->tq = rb_s8(A / 10u); u->tl = rb_s8((z - cb) / 10u);
     g[0]++; g[1] += w; RB_ACC(g[2], g[3], A); RB_ACC(g[4], g[5], B); RB_ACC(g[6], g[7], C);
@@ -3467,7 +4009,8 @@ static void rb_fin(uint32_t i, uint32_t a, uint32_t z)   /* STOP hook: finish th
     else { g[15]++; g[16] += D; g[17] += E2; g[18] += F; if (F > g[19]) g[19] = F; }
     g[20] += hw; if (hw < g[21]) g[21] = hw; if (hw > g[22]) g[22] = hw;
     { const r5t_t *e = r5_tre(i); if (e->rg == 0xFFFFu || !e->rg) { g[25]++; g[26] += P; } else g[27] += P; }   /* preparation without RD vs with RD */
-    { const uint32_t ts = a - r5_tprev, b = ts < 5000u ? 0u : ts < 6500u ? 1u : ts < 7500u ? 2u : 3u; g[28u + 2u * b]++; g[29u + 2u * b] += P; }   /* preparation by frame phase */
+    /* preparation by frame phase */
+    { const uint32_t ts = a - r5_tprev, b = ts < 5000u ? 0u : ts < 6500u ? 1u : ts < 7500u ? 2u : 3u; g[28u + 2u * b]++; g[29u + 2u * b] += P; }
 }
 static void rb_new(uint32_t i)   /* STOP hook: new record (RAM only) */
 {
@@ -3490,7 +4033,8 @@ static void rb_ehn(void)   /* engio hook right after e2_hook (1 clock read) */
     rbu_t *u = rb_uc(); if (u) u->eh = rb_s8(d / 10u);
     rb_e2[0]++; RB_ACC(rb_e2[1], rb_e2[2], d);
 }
-static void rb_pkn(const uint32_t *b)   /* rov hook (pair-list): START list of the RAW x5 path FF95FD04 = 12 pairs, first C0F37270=1, last C0F08090=1 (from ROM) */
+/* rov hook (pair-list): START list of the RAW x5 path FF95FD04 = 12 pairs, first C0F37270=1, last C0F08090=1 (from ROM) */
+static void rb_pkn(const uint32_t *b)
 {
     if (!r5_keep || !r5_tprev) return;
     rbu_t *u = rb_uc(); if (!u || u->pk) return;
@@ -3499,7 +4043,14 @@ static void rb_pkn(const uint32_t *b)   /* rov hook (pair-list): START list of t
     else if (a >= 0x1000u && !(a & 3u) && b[0] == 0xC0F37270u && b[1] == 1u && b[22] == 0xC0F08090u && b[23] == 1u) how = 16u;
     else return;
     u->pk = r5_t10((uint32_t)get_us_clock(), r5_tprev); u->rb |= (uint8_t)how; rb_pk[how ? 1 : 0]++;
-    { const r5t_t *e = r5_trc(); if (e && e->st) { const uint32_t d = u->pk >= e->st ? (uint32_t)(u->pk - e->st) : 0u; rb_pk[2]++; RB_ACC(rb_pk[3], rb_pk[4], d); } }
+    {
+        const r5t_t *e = r5_trc();
+        if (e && e->st) {
+            const uint32_t d = u->pk >= e->st ? (uint32_t)(u->pk - e->st) : 0u;
+            rb_pk[2]++;
+            RB_ACC(rb_pk[3], rb_pk[4], d);
+        }
+    }
 }
 /* STOP->START makes 112..117 engio hook calls, each a full engio_hook_b (measured); an SD write during
  * spanning delays the window by another 0.15 ms (measured): prefilter at the TOP of engio_hook during REC a1 - passes only C0F42000
@@ -3519,7 +4070,15 @@ static void kd1_upd(void);   /* defined after e3_done */
 static uint32_t c4_stop_abort(uint32_t t0, volatile uint32_t *mv)
 {
     uint32_t lp = MEM(0xC0F04408u), tl = t0, now = t0;
-    while (MEM(0xC0F04400u) & 1u) { now = (uint32_t)get_us_clock(); const uint32_t q = MEM(0xC0F04408u); if (q != lp) { lp = q; tl = now; (*mv)++; } else if (now - tl > 50u || now - t0 > 300u) break; }
+    while (MEM(0xC0F04400u) & 1u) {
+        now = (uint32_t)get_us_clock();
+        const uint32_t q = MEM(0xC0F04408u);
+        if (q != lp) {
+            lp = q;
+            tl = now;
+            (*mv)++;
+        } else if (now - tl > 50u || now - t0 > 300u) break;
+    }
     if (!(MEM(0xC0F04400u) & 1u)) return 0u;
     AbortEDmac(4u);
     const uint32_t ta = (uint32_t)get_us_clock(); ch4_idle_wait(ta);
@@ -3538,20 +4097,30 @@ static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl)   /* 
     v[9] = 0u;                                        /* connection: write ch4 <- port 0 */
     uint32_t m = 0;
     static const uint8_t ord[10] = { 9, 0, 1, 2, 3, 4, 5, 6, 7, 8 };   /* Canon order: connection, sizes 0x0C..0x28, flags */
-    for (int i = 0; i < 10; i++) { const uint32_t k = ord[i], r = og8_r[k]; if (OG8_SH(r) != v[k]) { MEM(r) = v[k]; OG8_SH(r) = v[k]; m |= 1u << k; og8_n[k]++; } }
+    for (int i = 0; i < 10; i++) {
+        const uint32_t k = ord[i], r = og8_r[k];
+        if (OG8_SH(r) != v[k]) {
+            MEM(r) = v[k];
+            OG8_SH(r) = v[k];
+            m |= 1u << k;
+            og8_n[k]++;
+        }
+    }
     const uint32_t a = nd & ~0x40000000u;
     MEM(0xC0F04408u) = a; OG8_SH(0xC0F04408u) = a;   /* as FF290C80 */
     t[0] = 0u;                                        /* as the SetEDmac wrapper */
     og8_c[0]++; if (m) { og8_c[1]++; og8_c[2] |= m; }
 }
-static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs)   /* a3_stop during REC (ES246, og2_rec); 1 = armed; nothing after the power switch (caller) */
+/* a3_stop during REC (ES246, og2_rec); 1 = armed; nothing after the power switch (caller) */
+static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t vs)
 {
     volatile uint32_t *const c = a3_cr;
     c[0]++;
     if (!vs) { c[5]++; return 0u; }   /* the previous frame's vsync did not run => mlv_lite target unknown => ML slurp path */
     if (run) {   /* our capture of the previous frame should have completed ~0.2 ms before this STOP */
         if (MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) { c[7]++; return 0u; }   /* 0 B = dead ch4: normal logic / K4 */
-        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);   /* writing its tail => wait <= 300 us; stands still = lost the start of the stream => abort */
+        /* writing its tail => wait <= 300 us; stands still = lost the start of the stream => abort */
+        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);
         if (ab == 0u) c[3]++;
         else { c[2]++; e->fl |= A3F_ABST; }   /* torn record (no drop: SK_MODE() is 0 in 2.46 without the live preview) */
         if (ab == 2u) { c[4]++; return 0u; }
@@ -3582,88 +4151,178 @@ static void sw_stop_wait(uint32_t *b)
         uint32_t run = MEM(0xC0F04400u) & 1u, r = sw_rows(), h = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u;
         r0_n++; if (run) r0_run++;
         if (r == 0xFFFFu) r0_inv++;
-        else { if (r < r0_rmin) r0_rmin = r; if (r > r0_rmax) r0_rmax = r; uint32_t d = h > r ? h - r : 0u; r0_b[d <= 2u ? 0 : d < 32u ? 1 : d < 256u ? 2 : 3]++; }
+        else {
+            if (r < r0_rmin) r0_rmin = r;
+            if (r > r0_rmax) r0_rmax = r;
+            uint32_t d = h > r ? h - r : 0u;
+            r0_b[d <= 2u ? 0 : d < 32u ? 1 : d < 256u ? 2 : 3]++;
+        }
         r0_tstop = (uint32_t)get_us_clock();
         if (es2_act && r5_keep && !fx_pwr_ev) {   /* R2 interval STOP->STOP; ES2 dt (arming - STOP hook, negative = before STOP); ES2b */
-            if (es2_tprev) { const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708; es2_ivn++; if (iv < es2_ivmin) es2_ivmin = iv; if (iv > es2_ivmax) es2_ivmax = iv; if (iv > 300 || iv < -300) es2_ivbad++; }
+            if (es2_tprev) {
+                const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708;
+                es2_ivn++;
+                if (iv < es2_ivmin) es2_ivmin = iv;
+                if (iv > es2_ivmax) es2_ivmax = iv;
+                if (iv > 300 || iv < -300) es2_ivbad++;
+            }
             es2_tprev = r0_tstop;
             const uint32_t armed = es2_tarm ? 1u : 0u;   /* ES2 armed the next frame before this STOP => a running ch4 = waiting for the new stream (OK) */
-            if (es2_tarm) { const int32_t dt = (int32_t)(es2_tarm - r0_tstop); es2_dtn++; if (dt < es2_dtmin) es2_dtmin = dt; if (dt > es2_dtmax) es2_dtmax = dt; es2_tarm = 0; }
+            if (es2_tarm) {
+                const int32_t dt = (int32_t)(es2_tarm - r0_tstop);
+                es2_dtn++;
+                if (dt < es2_dtmin) es2_dtmin = dt;
+                if (dt > es2_dtmax) es2_dtmax = dt;
+                es2_tarm = 0;
+            }
             if (run && !armed) {   /* ES2b: at STOP ch4 is still writing a frame armed late (ES / ML slurp) = incomplete => the cascade would continue */
                 const uint32_t ab = c4_stop_abort(r0_tstop, &es2_ab_mv);
                 if (ab) {   /* stands still => stream ended => abort at once */
                     es2_ab_n++; if (ab == 2u) es2_ab_f++; kc_ab(r5_trc());   /* KC1: DL(k) -> incomplete k+1 */
                     r5_skipn = 1u; es2_skrd_n++;   /* an incomplete frame never goes to the preview */
                     if (es2_pk_n < 4u) es2_rsample(es2_pk[es2_pk_n++], sw_dst4, (int32_t)r);   /* passive: where rows are missing */
-                    { const r5t_t *pe = r5_trc(); const int32_t hw = (pe && pe->hw != 0xFFFFu) ? (int32_t)pe->hw : -1; if (hw >= 480) es2_pc_late++;   /* RD of the preceding interval */
-                      if (es2_pc_n < 4u) { volatile int32_t *q = es2_pc[es2_pc_n++]; q[0] = (int32_t)r0_n; q[1] = hw; q[2] = pe ? (int32_t)pe->st : -1; q[3] = 0; q[4] = pe ? (int32_t)pe->fl : -1; } }
+                    /* RD of the preceding interval */
+                    { const r5t_t *pe = r5_trc(); const int32_t hw = (pe && pe->hw != 0xFFFFu) ? (int32_t)pe->hw : -1; if (hw >= 480) es2_pc_late++;
+                        if (es2_pc_n < 4u) {
+                            volatile int32_t *q = es2_pc[es2_pc_n++];
+                            q[0] = (int32_t)r0_n;
+                            q[1] = hw;
+                            q[2] = pe ? (int32_t)pe->st : -1;
+                            q[3] = 0;
+                            q[4] = pe ? (int32_t)pe->fl : -1;
+                        }
+                    }
                 }
             }
-            if (armed && !es2_ref_ok && r0_n > 5u && es2_done_dst) { es2_ref_req = es2_done_dst; es2_ref_ok = 1u; }   /* reference = complete frame; ~80 uncached reads only after the R copy (outside the ISR->START window) */
+            /* reference = complete frame; ~80 uncached reads only after the R copy (outside the ISR->START window) */
+            if (armed && !es2_ref_ok && r0_n > 5u && es2_done_dst) { es2_ref_req = es2_done_dst; es2_ref_ok = 1u; }
         }
         if (r5_keep && !es2_act && run && !fx_pwr_ev) {   /* other Full REC modes - break the chain of incomplete frames like ES2b (before ES below) */
             cb1_n++;
             const uint32_t ab = c4_stop_abort(r0_tstop, &cb1_mv);
             if (ab) { cb1_ab++; if (ab == 2u) cb1_f++; r5_skipn = 1u; kc_ab(r5_trc()); }   /* incomplete frame not to the preview; KC1 */
         }
-        if (r5_keep && &mlvl_ttl[0] != 0 && mlvl_ttl[0] && r0_tstop - mlvl_ttl[1] > 36000u && r5w_n < R5W_N && mlvl_ttl[3] != r5w_id && !fx_pwr_ev) {   /* TTL watchdog */
+        /* TTL watchdog */
+        if (r5_keep && &mlvl_ttl[0] != 0 && mlvl_ttl[0] && r0_tstop - mlvl_ttl[1] > 36000u && r5w_n < R5W_N && mlvl_ttl[3] != r5w_id && !fx_pwr_ev) {
             const uint32_t k = r5w_n++; r5w_id = mlvl_ttl[3]; r5w_snap((uint32_t *)r5w[k], mlvl_ttl[1]); r5w_k = k;
             SetHPTimerAfterNow(3000, r5w_tick, r5w_tick, 0);
         }
-        if (r5_keep && &mlvl_ttl[0] != 0) {   /* KC1: c = SW end of the last finished compression - nearest STOP (compression takes ~34 ms => |c| < 20 ms is unambiguous) */
+        /* KC1: c = SW end of the last finished compression - nearest STOP (compression takes ~34 ms => |c| < 20 ms is unambiguous) */
+        if (r5_keep && &mlvl_ttl[0] != 0) {
             const uint32_t tid = mlvl_ttl[3], z = mlvl_ttl[2];
-            if (tid != kc_tid && kc_sp) { if (tid - kc_tid > 1u) kc_c[6] += tid - kc_tid - 1u; kc_cnote(((int32_t)(z - kc_sp) > 20000) ? (int32_t)(z - r0_tstop) : (int32_t)(z - kc_sp)); }
+            if (tid != kc_tid && kc_sp) {
+                if (tid - kc_tid > 1u) kc_c[6] += tid - kc_tid - 1u;
+                kc_cnote(((int32_t)(z - kc_sp) > 20000) ? (int32_t)(z - r0_tstop) : (int32_t)(z - kc_sp));
+            }
             kc_tid = tid; kc_sp = r0_tstop; }
         if (r5_keep) {   /* timeline - finish the previous frame (TTL start/end relative to its STOP), start a new one */
             if (r5_trn) { r5t_t *e = r5_tre(r5_trn - 1u); const uint32_t a = (&mlvl_ttl[0] != 0) ? mlvl_ttl[1] : 0u, z = (&mlvl_ttl[0] != 0) ? mlvl_ttl[2] : 0u;
-                e->ts = a ? r5_t10(a, r5_tprev) : 0xFFFFu; e->te = z ? r5_t10(z, r5_tprev) : 0xFFFFu; if (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) e->fl |= 1u; e->fl |= (uint8_t)r5_tfl;
-                if (e->ts != 0xFFFFu && e->re && e->re != 0xFFFFu && e->ts >= e->re) { const uint32_t g = (uint32_t)(e->ts - e->re); r5_gn++; r5_gs += g; if (g > r5_gmax) r5_gmax = g; if (g > 100u) r5_g1++; } }   /* TTL start - RD end (10 us) */
+                e->ts = a ? r5_t10(a, r5_tprev) : 0xFFFFu;
+                e->te = z ? r5_t10(z, r5_tprev) : 0xFFFFu;
+                if (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) e->fl |= 1u;
+                e->fl |= (uint8_t)r5_tfl;
+                /* TTL start - RD end (10 us) */
+                if (e->ts != 0xFFFFu && e->re && e->re != 0xFFFFu && e->ts >= e->re) {
+                    const uint32_t g = (uint32_t)(e->ts - e->re);
+                    r5_gn++;
+                    r5_gs += g;
+                    if (g > r5_gmax) r5_gmax = g;
+                    if (g > 100u) r5_g1++;
+                }
+            }
             kd1_upd();   /* decision for the window of this frame */
             if (rb_on) { if (r5_trn) rb_fin(r5_trn - 1u, (&mlvl_ttl[0] != 0) ? mlvl_ttl[1] : 0u, (&mlvl_ttl[0] != 0) ? mlvl_ttl[2] : 0u); rb_new(r5_trn); }
-            r5t_t *n = r5_tre(r5_trn); memset(n, 0, sizeof(*n)); n->kc = 0xFFFFu; n->c4 = (uint16_t)(r > 0xFFFFu ? 0xFFFFu : r); if (run) n->fl |= 64u;   /* kc -1 = interval without a copy */
-            { const uint32_t d = es2_tisr ? r0_tstop - es2_tisr : 0xFFFFFFFFu; n->ds = (uint8_t)(d / 10u > 255u ? 255u : d / 10u);   /* ch4 ISR -> our STOP hook */
+            /* kc -1 = interval without a copy */
+            r5t_t *n = r5_tre(r5_trn); memset(n, 0, sizeof(*n)); n->kc = 0xFFFFu; n->c4 = (uint16_t)(r > 0xFFFFu ? 0xFFFFu : r); if (run) n->fl |= 64u;
+            /* ch4 ISR -> our STOP hook */
+            { const uint32_t d = es2_tisr ? r0_tstop - es2_tisr : 0xFFFFFFFFu; n->ds = (uint8_t)(d / 10u > 255u ? 255u : d / 10u);
               if (!evf_ctx_ok()) n->x3 = 0x80u; else if (MEM(EVF_CTX + 0x38u)) n->x3 = 8u; }
             if (r5_dlre) { r5_dlstop++; r5h_stop(); }   /* RD ran until STOP => STOP releases the compression; r5h_stop probe */
-            r5_trn++; r5_tprev = r0_tstop; r5_tfl = 0; r5_cpend = 0; r5_slrn0 = slr_n; r5_rdrun = 0; r5_dlre = 0;   /* RD of the previous interval is no longer valid */
+            /* RD of the previous interval is no longer valid */
+            r5_trn++; r5_tprev = r0_tstop; r5_tfl = 0; r5_cpend = 0; r5_slrn0 = slr_n; r5_rdrun = 0; r5_dlre = 0;
         }
-        if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* compression deadline = STOP + 44.6 ms - T_c - 0.7 ms (T_c ~ 1.8 + 5.17 ms/Mpx, measured) */
+        /* compression deadline = STOP + 44.6 ms - T_c - 0.7 ms (T_c ~ 1.8 + 5.17 ms/Mpx, measured) */
+        if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {
             const uint32_t kp = (uint32_t)mlvl_rx * (uint32_t)mlvl_ry / 1000u; r5_tc = 1800u + kp * 517u / 100u;
-            { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < r5_dlbe) ? r5_dlbe - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; if (r5_dl >= 3000u && r5_dl < R5_DLMIN) r5_dl = R5_DLMIN; if (r5_dl > R5_DLSTK) r5_dl = R5_DLSTK; }   /* deadline max STOP + R5_DLSTK; T_c x1.06 + 1 ms (measured 2.39 T_c 25.9 vs estimate 24.85) */
+            /* deadline max STOP + R5_DLSTK; T_c x1.06 + 1 ms (measured 2.39 T_c 25.9 vs estimate 24.85) */
+            {
+                const uint32_t tcl = r5_tc + r5_tc / 16u;
+                r5_dl = (tcl + 4000u < r5_dlbe) ? r5_dlbe - 1000u - tcl : 1u;
+            }
+            if (r5_dl > 30000u) r5_dl = 30000u;
+            if (r5_dl >= 3000u && r5_dl < R5_DLMIN) r5_dl = R5_DLMIN;
+            if (r5_dl > R5_DLSTK) r5_dl = R5_DLSTK;
+        }
         r5_hwp = 0; r5_ltdp = 0;
         if (r5_keep && r5_ttl_on()) { r5_ttlstop++; r5_ttlq[(r0_n >> 6) > 3u ? 3u : (r0_n >> 6)]++;   /* position in the clip (per 64 frames) */
             { const uint32_t hw = &lossless_cbr_t ? lossless_cbr_t : 0u;   /* has the HW end of this compression (CBR) already happened? */
-              if (hw && (int32_t)(hw - mlvl_ttl[1]) > 0) { r5_hws++; const int32_t d = (int32_t)(r0_tstop - hw); if (d > (int32_t)r5_hwsmax) r5_hwsmax = (uint32_t)d; } else { r5_hwr++; r5_hwp = 1u; } }
+                if (hw && (int32_t)(hw - mlvl_ttl[1]) > 0) {
+                    r5_hws++;
+                    const int32_t d = (int32_t)(r0_tstop - hw);
+                    if (d > (int32_t)r5_hwsmax) r5_hwsmax = (uint32_t)d;
+                } else {
+                    r5_hwr++;
+                    r5_hwp = 1u;
+                }
+            }
             if (r5_fsc && RECORDING && !fx_pwr_ev && !r5_skipn) { r5_ltdp = 1u; r5_ltdc[0]++; }   /* the latch decides (TTL tests again there) */
             else r5_skipn = 1u; }   /* compression still running => next frame without a1 (no C0F37/C0F08 writes) */
-        const uint32_t r5res = (r5_keep && x5a1_on && e3_left > 1u && r5_dl >= 3000u && !r5_skipn) ? 1u : 0u;   /* RD of this frame will run => compression waits for its end */
-        if (r5res && r4b_sem && &crop_cm_norec && crop_cm_norec && !fx_pwr_ev) {   /* fictive RD of the frame = STOP + 2.9 ... 8.9 ms (compression of the previous frame waits) */
+        /* RD of this frame will run => compression waits for its end */
+        const uint32_t r5res = (r5_keep && x5a1_on && e3_left > 1u && r5_dl >= 3000u && !r5_skipn) ? 1u : 0u;
+        /* fictive RD of the frame = STOP + 2.9 ... 8.9 ms (compression of the previous frame waits) */
+        if (r5res && r4b_sem && &crop_cm_norec && crop_cm_norec && !fx_pwr_ev) {
             r4b_arm++; r4b_pend = 1; if (r5res) r5_res++;
             if ((uint32_t)SetHPTimerAfterNow(r5res ? (int)r5_dl : 8900, r4b_tick, r4b_tick, 0) & 1u) { r4b_hpbad++; r4b_pend = 0; }
         }
     }
     if (x5a1_stop && (((uint32_t)b) & 0x0FFFFFFFu) == (x5a1_stop & 0x0FFFFFFFu)) {   /* x5 STOP list (0xFF95FD6C, same content as x1 0xFF95C360) */
         DIAG_LOG(LVFIX_LOG_CZ8, 0, 0, 0);   /* CZ8/CZ9 passive (debug kit): ch4 at x5 STOP + STOP time for the slurp */
-        if (a1s_end == 1u) { a1s_rb1 = (uint32_t)shamem_read(0xC0F383D4u); a1s_end = 2u; }   /* window shadow at the 1st STOP after a1 ends (crop_rec has already written it) */
-        a1p_stop(x5a1_on && (TB_ON() || a0_s3) && e2_state == 2u && e3_left > 1u);   /* prepro area in a1 / restore; gate = an a1 frame runs and the next one will be a1 (before e2_rollback); also outside TB: P+H are on the RAW side, not the Shrek input */
+        /* window shadow at the 1st STOP after a1 ends (crop_rec has already written it) */
+        if (a1s_end == 1u) { a1s_rb1 = (uint32_t)shamem_read(0xC0F383D4u); a1s_end = 2u; }
+        /* prepro area in a1 / restore; gate = an a1 frame runs and the next one will be a1 (before e2_rollback); also outside TB: P+H are on the RAW side, not
+         * the Shrek input */
+        a1p_stop(x5a1_on && (TB_ON() || a0_s3) && e2_state == 2u && e3_left > 1u);
         if (x5a1_on && !fx_pwr_ev) {   /* as in x1: end of the test frame (nothing after the power switch) */
-            if (!RECORDING || !r5_keep || !es2_act) v1_stop();   /* ch4 per frame + V1 switch (abort only while a1_v1 and ch4 run) - before the HW path rollback */
-            else { v1_ts = (uint32_t)get_us_clock(); g1_v1n++; }   /* during REC only the STOP time (latch latency in e2_hookA); ch4 statistics at STOP are in R0 */
+            /* ch4 per frame + V1 switch (abort only while a1_v1 and ch4 run) - before the HW path rollback */
+            if (!RECORDING || !r5_keep || !es2_act) v1_stop();
+            else {
+                v1_ts = (uint32_t)get_us_clock();
+                g1_v1n++;
+            } /* during REC only the STOP time (latch latency in e2_hookA); ch4 statistics at STOP are in R0 */
             if (e2_state == 2u) e2_rollback();
             else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
             pvg_put((r5_keep && pvg_sl && !ps.on && e3_left > 1u && !r5_skipn) ? pvg_q10() : 0u);   /* preview gain of the frame just finished */
-            if (r5_rm) { r5_done = r5_slr; if (!a1p_on && !a1h_on) r5_rmstops++; }   /* frame N is in the target of the last slurp; RAW REC mode confirmed (P/H restored) */
-            if (a1s_req) { if (&crop_x5_a1win) crop_x5_a1win = 1; a1s_req = 0; a1s_tarm = (uint32_t)get_us_clock(); e2_arm = 1; }   /* a1 window + start in the SAME hook (registers read live by HW are written only synchronously from the hook) */
-            if (O4L_SET(x5a1_wt) && &crop_x5_8024) { const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u && !r5_skipn) ? (int)o4l_w(x5a1_wt) : 0; if (crop_x5_8024 != v) { crop_x5_8024 = v; o4l_sw++; } }   /* O4L: IN-A W from the next frame (crop_rec writes it in the STOP->START window, like the a1 window) */
+            /* frame N is in the target of the last slurp; RAW REC mode confirmed (P/H restored) */
+            if (r5_rm) { r5_done = r5_slr; if (!a1p_on && !a1h_on) r5_rmstops++; }
+            /* a1 window + start in the SAME hook (registers read live by HW are written only synchronously from the hook) */
+            if (a1s_req) { if (&crop_x5_a1win) crop_x5_a1win = 1; a1s_req = 0; a1s_tarm = (uint32_t)get_us_clock(); e2_arm = 1; }
+            /* O4L: IN-A W from the next frame (crop_rec writes it in the STOP->START window, like the a1 window) */
+            if (O4L_SET(x5a1_wt) && &crop_x5_8024) {
+                const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u && !r5_skipn) ? (int)o4l_w(x5a1_wt) : 0;
+                if (crop_x5_8024 != v) {
+                    crop_x5_8024 = v;
+                    o4l_sw++;
+                }
+            }
             if (!RECORDING && x5a1_wt == 1641u) es2l_stop_arm();   /* ES2L: 2K 1:1 in LV - ch4 for the next frame armed now (not by the late ML slurp) */
         }
-        if (es_ok && r5_keep && RECORDING && x5a1_on && !fx_pwr_ev && es_w && es_h) {   /* ES: arm ch4 for the next frame right away (the stream starts ~3.7 ms after STOP) */
+        /* ES: arm ch4 for the next frame right away (the stream starts ~3.7 ms after STOP) */
+        if (es_ok && r5_keep && RECORDING && x5a1_on && !fx_pwr_ev && es_w && es_h) {
             const uint32_t nd = mlvl_next_raw();
             if (nd && !(MEM(0xC0F04400u) & 1u)) {
-                edmac_raw_slurp((void *)nd, (int)es_w, (int)es_h); es_dst = nd & 0x1FFFFFFFu; es_arm++; es2_reg_cbr();   /* ML replaced the CBR => register ours again */
+                /* ML replaced the CBR => register ours again */
+                edmac_raw_slurp((void *)nd, (int)es_w, (int)es_h); es_dst = nd & 0x1FFFFFFFu; es_arm++; es2_reg_cbr();
                 const uint32_t dt = (uint32_t)get_us_clock() - r0_tstop; if (!es_tmin || dt < es_tmin) es_tmin = dt; if (dt > es_tmax) es_tmax = dt;
             } else if (nd) es_busy++;
         }
-        if (r5_keep) { r5t_t *e = r5_trc(); if (e) { const uint32_t d = (uint32_t)get_us_clock() - r0_tstop; e->sd = (uint8_t)(d / 10u > 255u ? 255u : d / 10u); } }   /* duration of our STOP hook during REC */
+        /* duration of our STOP hook during REC */
+        if (r5_keep) {
+            r5t_t *e = r5_trc();
+            if (e) {
+                const uint32_t d = (uint32_t)get_us_clock() - r0_tstop;
+                e->sd = (uint8_t)(d / 10u > 255u ? 255u : d / 10u);
+            }
+        }
         return;
     }
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();
@@ -3678,7 +4337,14 @@ static void sw_stop_wait(uint32_t *b)
         if (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) rows = (p - 0x0C580000u) / 3808u;
         else if (p >= 0x11680000u && p < 0x11680000u + 0x880000u) rows = (p - 0x11680000u) / 3808u;
         const uint32_t e2full = (p != dv_lastp && rows != 0xFFFFu && rows >= LM->rows_full) ? 1u : 0u;   /* same class as dv_full */
-        if (p == dv_lastp) { dv_drop++; fx36_dvd++; } else if (rows == 0xFFFFu) dv_other++; else if (rows >= LM->rows_full) { dv_full++; ser_cf++; } else dv_part++;
+        if (p == dv_lastp) {
+            dv_drop++;
+            fx36_dvd++;
+        } else if (rows == 0xFFFFu) dv_other++;
+        else if (rows >= LM->rows_full) {
+            dv_full++;
+            ser_cf++;
+        } else dv_part++;
         dv_lastp = p; dv_lastrows = rows; ser_cs++;   /* cumulative (full develop frames / STOPs) */
         e2f_frame(e2full);
     }
@@ -3688,46 +4354,78 @@ static void sw_stop_wait(uint32_t *b)
         l13 = a; l14 = c; }
     {   static uint32_t c4run = 0;   /* K4 (a): run of x1 STOPs with ch4 still running outside FIRE (in FIRE ch4 running at STOP is normal, measured 98 %) */
         if (MEM(0xC0F04400u) & 1u) {
-            if (lvfix_on || (RECORDING && e40_act) || og2_slw == 2u || a3_on) c4run = 0;   /* E40: during REC ch4 running at STOP = our arming of the next frame;
-                                                                                 * 2.46 23.976 without the live 1x3 preview: 1x3 timing (HEAD3 = RAW end - 24) => running at STOP is normal, as in FIRE */
+            if (lvfix_on || (RECORDING && e40_act) || og2_slw == 2u || a3_on)
+                c4run = 0; /* E40: during REC ch4 running at STOP = our arming of the next frame;
+                            * 2.46 23.976 without the live 1x3 preview: 1x3 timing (HEAD3 = RAW end - 24) => running at STOP is normal, as in FIRE */
             else {
                 if (++c4run == 40u) lvfix_k4[11]++;
                 if (c4run >= K4_N && lv_dispsize == 1 && !ps.on && !RECORDING && !fx_pwr_ev) { k4_stop(0); if (!(MEM(0xC0F04400u) & 1u)) c4run = 0; }
             }
-        } else { if (!lvfix_on && c4run && c4run < K4_N) lvfix_k4h[c4run < 4u ? 0 : c4run < 8u ? 1 : c4run < 12u ? 2 : 3]++; c4run = 0; }   /* K4: natural ends of the runs */
+        } else {
+            if (!lvfix_on && c4run && c4run < K4_N) lvfix_k4h[c4run < 4u ? 0 : c4run < 8u ? 1 : c4run < 12u ? 2 : 3]++;
+            c4run = 0;
+        } /* K4: natural ends of the runs */
         {   static uint32_t w34 = 0;   /* K4 (b): stuck = shadow +0x34 != 0 with ch4 running in 3 consecutive STOPs (anywhere outside REC / player) */
-            if ((MEM(0xC0F04400u) & 1u) && shamem_read(0xC0F04434u) && !RECORDING && !ps.on && !fx_pwr_ev) { if (++w34 >= 3u) { k4_stop(1); if (!(MEM(0xC0F04400u) & 1u)) w34 = 0; } } else w34 = 0;
+            if ((MEM(0xC0F04400u) & 1u) && shamem_read(0xC0F04434u) && !RECORDING && !ps.on && !fx_pwr_ev) {
+                if (++w34 >= 3u) {
+                    k4_stop(1);
+                    if (!(MEM(0xC0F04400u) & 1u)) w34 = 0;
+                }
+            } else w34 = 0;
         }
     }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* conn 1 outside the test */
     if (e2_state == 2u) e2_rollback();
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
     if (og2_on && !fx_pwr_ev) og2_nstop();
-    const uint32_t a3r = (a3_on && !fx_pwr_ev) ? a3_stop() : 0u;   /* A3 timeline (recon); 1 = ES246 armed ch4 for the next mlv_lite slot during REC */   /* STOP period (also outside REC); during REC the RD reservation -> compression or next frame without a1 (lvfix_og.inc) */
+    /* A3 timeline (recon); 1 = ES246 armed ch4 for the next mlv_lite slot during REC */
+    /* STOP period (also outside REC); during REC the RD reservation -> compression or next frame without a1 (lvfix_og.inc) */
+    const uint32_t a3r = (a3_on && !fx_pwr_ev) ? a3_stop() : 0u;
     /* Wait for RAW + abort ONLY during REC. Running the wait/abort on every frame also outside REC caused preview lag after REC
      * and after reinit; the preview does not need RAW => outside REC the STOP list behaves as in FIRE. */
     if (!RECORDING) { rs_was = 0; return; }
-    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; hp_clip++; rq.hit = 0; eng_rwin = 0; rs_tear = 0; hp_log_on = 0; hp_log_n = 0; rq.on = 1u; }   /* new clip: reset the clip counters, pm, ch4 pitch of the clip */
+    /* new clip: reset the clip counters, pm, ch4 pitch of the clip */
+    if (!rs_was) {
+        rs_was = 1;
+        rs_n = 0;
+        rs_sk = 0;
+        sk_prev = 0;
+        pm_n = 0;
+        sw_p4clip = sw_pitch4;
+        hp_clip++;
+        rq.hit = 0;
+        eng_rwin = 0;
+        rs_tear = 0;
+        hp_log_on = 0;
+        hp_log_n = 0;
+        rq.on = 1u;
+    }
     rs_n++;
-    if (a3r) { DIAG_STOP(0, 0xFFDu, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }   /* ES246: ch4 = our arming (the fl logic below would abort it as "RAW too early") */
-    if (e40_act && !fx_pwr_ev) {   /* E40: x1 STOP during REC - time + counter for the ISR phase; with our arming ch4 waits for the next frame's stream = OK (not fl 4) */
+    /* ES246: ch4 = our arming (the fl logic below would abort it as "RAW too early") */
+    if (a3r) { DIAG_STOP(0, 0xFFDu, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }
+    /* E40: x1 STOP during REC - time + counter for the ISR phase; with our arming ch4 waits for the next frame's stream = OK (not fl 4) */
+    if (e40_act && !fx_pwr_ev) {
         const uint32_t armed = e40_tarm ? 1u : 0u, run = MEM(0xC0F04400u) & 1u;
         e40_tstop = (uint32_t)get_us_clock() | 1u; e40_sn++; e40_tarm = 0; lvfix_e40[8]++;
-        e40_ok = (run && !armed) ? 0u : 1u;   /* E (our arming waits) / H (ch4 stopped) = aligned capture; fl 4/8 = skewed => the ISR does not arm in this interval */
+        /* E (our arming waits) / H (ch4 stopped) = aligned capture; fl 4/8 = skewed => the ISR does not arm in this interval */
+        e40_ok = (run && !armed) ? 0u : 1u;
         if (armed && run) { lvfix_e40[9]++; DIAG_STOP(0, 0xFFEu, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }   /* fl 0, r 0xFFE = armed by E40 */
         if (armed) lvfix_e40[10]++;   /* the arming was cancelled elsewhere => normal logic below */
         else if (run) lvfix_e40[15]++;   /* ch4 runs without our arming (late ML slurp) => normal logic (fl 4) */
-        if (run && !armed && sw_rows() == 0u) {   /* K4R (i): ch4 armed by the ML slurp and 0 B over the whole interval = stuck (measured: 0 of 285000 clean STOPs) */
+        /* K4R (i): ch4 armed by the ML slurp and 0 B over the whole interval = stuck (measured: 0 of 285000 clean STOPs) */
+        if (run && !armed && sw_rows() == 0u) {
             lvfix_k4r[1]++; if (!k4r_clip) { k4r_clip = 1u; lvfix_k4r[14]++; }
             k4r_i = 1u;
-            if (sk_fn && SK_MODE()) { sk_fn(1); sk_n++; lvfix_k4r[7]++; }   /* a 0 B frame is not a recording (old content = garbage) => drop it; WITHOUT abort (=> 0x34 := 3) */
+            /* a 0 B frame is not a recording (old content = garbage) => drop it; WITHOUT abort (=> 0x34 := 3) */
+            if (sk_fn && SK_MODE()) { sk_fn(1); sk_n++; lvfix_k4r[7]++; }
             DIAG_STOP(4, 0, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return;
         }
     }
     /* A normal frame is ALWAYS fl=1 (ch4 still running, finishes within 400 us; measured over 5 runs); fl 4 (ch4 runs with ~30 rows)
      * and fl 0 (ch4 ended BEFORE STOP) appear only in failure sequences and do not finish clean => drop those too. */
     /* fl 0 = RAW already done before STOP: natively / at lower fps the NORMAL state => drop ONLY right after a bad frame */
-    if (!(MEM(0xC0F04400u) & 1u)) { DIAG_STOP(0, 0xFFFu, 0); if (sk_prev) sk_bad(0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }   /* only 1 frame after a failure, do not chain */
+    /* only 1 frame after a failure, do not chain */
+    if (!(MEM(0xC0F04400u) & 1u)) { DIAG_STOP(0, 0xFFFu, 0); if (sk_prev) sk_bad(0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }
     sk_prev = 0;
     uint32_t r = sw_rows();
     if (r == 0xFFFFu || r >= LM->ch4_max) { DIAG_STOP(8, 0xFFFu, 0); sk_bad(1); in_win = 1; DIAG_WIN(); return; }
@@ -3762,7 +4460,9 @@ static void sw_stop_wait(uint32_t *b)
         /* Measured: after a timeout at ~45 rows RAW no longer flows but ch4 would stay running => mlv_lite re-arms it live =>
          * a torn 11-13 MB buffer overflows the slot => -3 in pairs. Abort => clean re-arm; cost = bottom of this frame is stale. */
         fl |= sw_abort();
-        if (sk_fn && RECORDING && SK_MODE() && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; rs_sk++; }   /* only at the start of the clip */   /* keep a torn frame out of compression (whole REC, not only the 15 s log window) */
+        /* only at the start of the clip */
+        /* keep a torn frame out of compression (whole REC, not only the 15 s log window) */
+        if (sk_fn && RECORDING && SK_MODE() && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; rs_sk++; }
     }
     DIAG_STOP(fl, r, w);
     in_win = 1; DIAG_WIN();   /* window; measurement = debug kit */
@@ -3774,7 +4474,9 @@ static void sw_stop_wait(uint32_t *b)
 static volatile uint32_t e3_route;   /* defined below */
 static volatile uint32_t e2_arm, e3_left, d4_n;
 #define E12_N 1200
-static uint32_t *e12_a, *e12_v, *e12_nv; static uint8_t *e12_src, *e12_fr;   /* pool (instead of 16.8 kB of .bss) */ static volatile uint32_t e12_n = 0, e12_sub = 0;
+static uint32_t *e12_a, *e12_v, *e12_nv;
+static uint8_t *e12_src, *e12_fr; /* pool (instead of 16.8 kB of .bss) */
+static volatile uint32_t e12_n = 0, e12_sub = 0;
 #define E14_REG(r) ((r) == 0xC0F37000u || (r) == 0xC0F37004u || (r) == 0xC0F37008u || (r) == 0xC0F37010u || (r) == 0xC0F3702Cu || (r) == 0xC0F37074u)
 static uint32_t e12_map(uint32_t r, uint32_t v)
 {
@@ -3851,9 +4553,11 @@ static uint32_t dec_sup_stop[64], dec_sup_start[64];
 typedef struct { uint8_t idx; uint32_t r6804; uint16_t s, c, lcd, f2d, f2n; } hp1_set_t;
 static const hp1_set_t hp1_sets[4] = {
     { 6, 0x0456011Bu, 992, 1080, 364, 240, 143 },   /* 45 fps: 08184 1027 = HEAD3 1088 − 61, DEV 963, F-H 1028 rows [emulated] */
-    { 7, 0x0438011Bu, 896,  960, 324, 212, 142 },   /* 48 fps: = the 50 fps set (82 %); QW S 992 / C 1080 ❌ measured: init OK but develop / LCD stalled 4.6-5 s (window B − 08184 3.72 ms) */
+    /* 48 fps: = the 50 fps set (82 %); QW S 992 / C 1080 ❌ measured: init OK but develop / LCD stalled 4.6-5 s (window B − 08184 3.72 ms) */
+    { 7, 0x0438011Bu, 896,  960, 324, 212, 142 },
     { 8, 0x03DE011Bu, 896,  960, 324, 212, 142 },   /* 50 fps: F2 + R-B [measured: 11590 03BF04FF, 118B0 014302CF, 1A00C 0357076F, 26810 03A30010] */
-    { 9, 0x0343011Bu, 656,  720, 243, 160, 143 },   /* 59.94: te2 only (80 %); QW S 768 / C 840 ❌ measured: init OK but LCD stalled 5 s (window B − 08184 3.30 ms) */
+    /* 59.94: te2 only (80 %); QW S 768 / C 840 ❌ measured: init OK but LCD stalled 5 s (window B − 08184 3.30 ms) */
+    { 9, 0x0343011Bu, 656,  720, 243, 160, 143 },
 };
 #define HP1_S_NAT  656u            /* native 720p SSLT (+0x1C of ROM 0xFF967D5C) */
 #define HP1_VN     27u             /* te2 (2,4) V fraction without the decimation (R-B): C x 27/80 LCD rows */
@@ -3875,23 +4579,29 @@ static inline uint32_t hp1_lcd(void) { return hp1_cur ? hp1_cur->lcd : 404u; }
 static inline int hp1_pre(void) { return hp1_s() != HP1_S_NAT; }   /* the set changes the prepro input (SSLT shadow, slot 2, FACE2, pair lists, EngDrvOut) */
 static inline uint32_t hp1_tok(const hp1_set_t *t) { return t ? ((uint32_t)t->idx << 16) | t->c : 0u; }   /* crop_rec handshake (48 / 50 fps share C 960) */
 static inline uint32_t hp1_sig(void) { return ((hp1_c() - 1u) << 16) | 0x4FFu; }    /* C0F11590 after an init with the set: LCD input 1280 x C */
-static inline uint32_t hp1_sig8(void) { return ((hp1_lcd() - 1u) << 16) | 0x2CFu; }  /* C0F118B0: LCD output 720 x LCD rows (59.94: the only member that differs) */
-volatile uint32_t lvfix_hp1_need = 0;   /* HB1 export (crop_rec cm_hb_tick): the HP1 preview needs an LV init: 1 = native keys not seen yet (LV started before lvfix), 2 = set prepared, no slot 2 init since arming; 0 = nothing */
-volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec cm_hp1_wait): token idx << 16 | C wanted / prepared (te2 + histogram window), 0 = native */
+/* C0F118B0: LCD output 720 x LCD rows (59.94: the only member that differs) */
+static inline uint32_t hp1_sig8(void) { return ((hp1_lcd() - 1u) << 16) | 0x2CFu; }
+/* HB1 export (crop_rec cm_hb_tick): the HP1 preview needs an LV init: 1 = native keys not seen yet (LV started before lvfix), 2 = set prepared, no slot 2 init
+ * since arming; 0 = nothing */
+volatile uint32_t lvfix_hp1_need = 0;
+/* export (crop_rec cm_hp1_wait): token idx << 16 | C wanted / prepared (te2 + histogram window), 0 = native */
+volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;
 /* export (lvtest log): [0] SSLT key seen [1] SSLT shadow [2] slot key seen [3] slot written [4] slot read-back OK [5] lists with a key [6] list values
  * written in place [7] ROM list too long [8] ROM lists copied [9] EngDrvOut written [10] te2 on [11] te2 back [12] te2 key miss / foreign write
  * [13] init OK [14] init lost / no init (=> OFF until a mode change) [15] last 11590 | at INIT OK: [16] 1A00C [17] 04A10 [18] 11590 [19] 118B0 [20] 04010
  * [21] 08184 [22] 37A70 [23] 2E03C | [24] list values restored to native by hp1_off [25] in-place list table full
  * [26] FACE2 row 2 set [27] FACE2 restored to ROM [28] FACE2 refused (row 2 not ROM / ours => slot left native) [29] C0F11410 (FACE size) at INIT OK */
-volatile uint32_t lvfix_hp1[48];   /* [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184 there
-                                    * [42] token of the latched set; [43] 08184 of the latched set << 16 | 0x100 (latched at least once) | preset index, at INIT OK: [44] 38024
-                                    * [45] 383DC [46] 38070 (Canon derives them from the SSLT shadow), [47] SSLT shadow +0x1C written at the last substitution */
+volatile uint32_t
+    lvfix_hp1[48]; /* [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184
+                    * there [42] token of the latched set; [43] 08184 of the latched set << 16 | 0x100 (latched at least once) | preset index, at INIT OK: [44]
+                    * 38024 [45] 383DC [46] 38070 (Canon derives them from the SSLT shadow), [47] SSLT shadow +0x1C written at the last substitution */
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
 static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];
 static uint32_t hp1_sv[5];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C / +0x34 */
-static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
-                                                              * where rq may skip rov_hook_b) => hp1_off restores them [measured: 0x03C60207 stayed in 48 fps] */
+static uint32_t *hp1_ipl[4];
+static uint32_t hp1_ipn = 0; /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
+                              * where rq may skip rov_hook_b) => hp1_off restores them [measured: 0x03C60207 stayed in 48 fps] */
 static uint32_t hp1_rov(uint32_t *regs);
 /* HP1F (constant): a full hp1_rov
  * scan of EVERY list Canon writes (12 / frame in 720p, <= 256 pairs each) although the keys come only at init (measured: lists with a key 10 per session,
@@ -3907,7 +4617,8 @@ static uint32_t hp1_rov(uint32_t *regs);
  * lvfix_hp1f[16] (lvtest declares the same size): [0] window calls left at the last armed call [1] armed rov calls [2] fast returns
  * (known list, no key) [3] in-place index checks [4] full scans (window / unknown / not learned / canary) [5] windows opened [6] canary scans
  * [7] canary misses [8] values rewritten by the index check [9] known lists now [10] known table full [11] 720p frames with the engio prefilter
- * [12] engio calls filtered (H7Q: by the register mask, added once per frame) [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5 tracking / kit tap) [15] passed: HP1 keys */
+ * [12] engio calls filtered (H7Q: by the register mask, added once per frame) [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5
+ * tracking / kit tap) [15] passed: HP1 keys */
 #define HP1F_WIN 2048u   /* full-scan calls after an init event (~170 frames at 12 lists / frame) */
 #define HP1F_WIN0 24u    /* full-scan calls when HP1 is armed again (2 frames; the known lists are forgotten) */
 #define HP1F_KN  32u     /* list addresses seen without a key (12 lists / frame; room for double-buffered RAM lists) */
@@ -3917,7 +4628,8 @@ static uint16_t hp1f_ik[4][4]; static uint8_t hp1f_in[4];   /* learned pair indi
 static void hp1f_rov(uint32_t *regs);
 static void h7f_upd(void);
 static inline int hp1_arm(void) { return lvfix_hp1_on && hp1_cur && lvfix_hp1_te2 == hp1_tok(hp1_cur) && hp1_kseen == 3u && !hp1_dis; }
-static inline int hp1_live(void) { return hp1_cur && (uint32_t)shamem_read(0xC0F06804u) == hp1_cur->r6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [measured]) */
+/* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [measured]) */
+static inline int hp1_live(void) { return hp1_cur && (uint32_t)shamem_read(0xC0F06804u) == hp1_cur->r6804; }
 static inline int hp1_mode(void) { return hp1_tset() != 0; }   /* init hooks: any 720p HFR preset with a set (order vs the 6804 commit not measured) */
 /* === FH1: own HIV V-table for HP1 arm B ===
  * Canon 720p (PathDrive LVx1_60fps, Start FF49A678) uploads the HIV V-table EVERY frame after the START list: FF49AD1C
@@ -3946,22 +4658,24 @@ static inline int hp1_fhn(void) { return fh_n() > FH_N0; }   /* F-H needed: prep
 #define FH_STOP  0xFF966940u          /* 720p STOP list (pointer in RAM 0x33058); Canon aborts ch 0x18 only after it (FF49AE9C) */
 enum { FH_SEEN = 0, FH_SUB, FH_LSRC, FH_NOTAB, FH_M84, FH_STALE, FH_BUILD, FH_RES, FH_TAB, FH_CSRC,   /* 0..9 */
        FH_RBBAD, FH_VBAD, FH_PASS, FH_PASSYB, FH_STOPC, FH_DEFER, FH_NIDX };                             /* 10..15 */
-/* export (lvtest): [0] V key calls [1] substituted [2] last Canon regs[1] [3] lever on, no table (F2: or a table of the other set) [4] lever on, 08184 not the set's
- * (0x3C3 / F2 0x3A3) [5] substituted while Canon's source differs from the table source [6] build attempts [7] last build result (0 OK, -1 address,
- * -2 descriptor not native, -4 read-back) [8] own table (physical) [9] its source [10] read-back bad words [11] sample check mismatches (1x/s)
- * [12] last passed regs[1] [13] last passed descriptor yb [14] STOP lists matched by content at another address [15] builds deferred (both buffers
- * busy: the published one not yet taken by the hook) */
+/* export (lvtest): [0] V key calls [1] substituted [2] last Canon regs[1] [3] lever on, no table (F2: or a table of the other set) [4] lever on, 08184 not the
+ * set's (0x3C3 / F2 0x3A3) [5] substituted while Canon's source differs from the table source [6] build attempts [7] last build result (0 OK, -1 address, -2
+ * descriptor not native, -4 read-back) [8] own table (physical) [9] its source [10] read-back bad words [11] sample check mismatches (1x/s) [12] last passed
+ * regs[1] [13] last passed descriptor yb [14] STOP lists matched by content at another address [15] builds deferred (both buffers busy: the published one not
+ * yet taken by the hook) */
 volatile uint32_t lvfix_fh[FH_NIDX];   /* 16 words (lvtest declares the same size) */
 #define FH_WORDS (4u * FH_NMAX + 8u)
-static uint32_t *fh_buf[2];   /* 2 x own V-table <= FH_NMAX x 16 B + canary, 64-B aligned; EDMAC reads them => written only through the uncached alias.
-                               * v1.0: allocated at init from the heap below MEM1_LOW (fh_alloc, cam_dump_init) instead of 33 kB .bss in the module blob; 0 = none (Canon's table) */
+static uint32_t *fh_buf[2]; /* 2 x own V-table <= FH_NMAX x 16 B + canary, 64-B aligned; EDMAC reads them => written only through the uncached alias.
+                             * v1.0: allocated at init from the heap below MEM1_LOW (fh_alloc, cam_dump_init) instead of 33 kB .bss in the module blob; 0 = none
+                             * (Canon's table) */
 static void *fh_mem[2];
 static uint32_t fh_desc[2][11];   /* per buffer: copy of Canon's descriptor with yb = rows - 1 (read by SetEDmac on the CPU) */
 static volatile uint32_t fh_tn[2];   /* rows built into each buffer (0 = being built / none); the hook substitutes only a table with rows == 08184 + 1 */
 static inline uint32_t fh_phys(uint32_t k) { return (uint32_t)fh_buf[k] & 0x1FFFFFFFu; }
 static inline uint32_t fh_bi(uint32_t t) { return t == fh_phys(1u) ? 1u : 0u; }
 static volatile uint32_t fh_curn = 0;   /* rows of our table at fh_curad (0 = Canon's table) */
-static volatile uint32_t fh_src = 0, fh_curad = 0, fh_tab = 0, fh_utab = 0, fh_csrc = 0, fh_asrc = 0, fh_ta = 0, fh_tv = 0;   /* fh_tab published, fh_utab used by the last substitution */
+/* fh_tab published, fh_utab used by the last substitution */
+static volatile uint32_t fh_src = 0, fh_curad = 0, fh_tab = 0, fh_utab = 0, fh_csrc = 0, fh_asrc = 0, fh_ta = 0, fh_tv = 0;
 static void __attribute__((noinline)) fh_sed(uint32_t *regs)   /* sed_hook: 720p V-table ch 0x18 */
 {
     const uint32_t ch = regs[0], d = regs[2];
@@ -3978,8 +4692,8 @@ static void __attribute__((noinline)) fh_sed(uint32_t *regs)   /* sed_hook: 720p
     regs[1] = t | (regs[1] & 0x40000000u); regs[2] = (uint32_t)&fh_desc[k][0];
     fh_curad = t; fh_curn = p84 + 1u; fh_utab = t; lvfix_fh[FH_SUB]++; lvfix_fh[FH_PASS] = regs[1]; lvfix_fh[FH_PASSYB] = ((const uint32_t *)regs[2])[8];
 }
-static int __attribute__((noinline)) fh_isstop(uint32_t a)   /* rov_hook_b: 720p STOP list (exact address, or the same content elsewhere while a 720p V-table is pending);
-                                                                  * noinline: rov_hook keeps its layout (REC timing depends on it) */
+static int __attribute__((noinline)) fh_isstop(uint32_t a) /* rov_hook_b: 720p STOP list (exact address, or the same content elsewhere while a 720p V-table is
+                                                            * pending); noinline: rov_hook keeps its layout (REC timing depends on it) */
 {
     if (a == FH_STOP) return 1;
     if (!fh_curad || a < 0x1000u || (a & 3u) || a == 0xFF95C360u || a == 0xFF95FD6Cu) return 0;   /* x1 / x5 STOP lists have the same content */
@@ -3989,7 +4703,8 @@ static int __attribute__((noinline)) fh_isstop(uint32_t a)   /* rov_hook_b: 720p
 }
 static inline int fh_okad(uint32_t sa) { return sa >= 0x00100000u && !(sa & 3u) && sa + FH_N0 * 16u + 8u < 0x1F000000u; }
 static inline uint32_t fh_srow(uint32_t r) { return r < FH_N0 ? r : 2u * (FH_N0 - 1u) - r; }   /* mirror with parity: 692 -> 690, 693 -> 689, 963 -> 419 */
-static int fh_build(uint32_t sa)   /* ctl_task: own table from Canon's current one; 0 OK, 1 deferred (both buffers busy), -1 address, -2 descriptor not native, -4 read-back, -5 no buffers */
+/* ctl_task: own table from Canon's current one; 0 OK, 1 deferred (both buffers busy), -1 address, -2 descriptor not native, -4 read-back, -5 no buffers */
+static int fh_build(uint32_t sa)
 {
     if (!fh_buf[0] || !fh_buf[1]) { fh_tab = 0; return -5; }   /* allocation at init failed => Canon's table */
     const uint32_t n = fh_n(), pt = fh_tab, ut = fh_utab;   /* busy = used by the last substitution (the EDMAC may read it until the next SetEDmac)
@@ -4027,10 +4742,15 @@ static void fh_verify(uint32_t sa)   /* ctl_task 1x/s: sample rows + canary agai
     if (!t || n <= 900u) return;
     const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u), *d = (const volatile uint32_t *)(t | 0x40000000u);
     uint32_t bad = d[4u * n] != 0xF1F1CAFEu || d[4u * n + 7u] != 0xF1F1CAFEu;
-    for (uint32_t i = 0; i < 8u; i++) { const uint32_t r = i < 7u ? rr[i] : n - 1u, s = fh_srow(r); for (uint32_t k = 0; k < 4u; k++) if (d[4u * r + k] != q[4u * s + k]) bad++; }
+    for (uint32_t i = 0; i < 8u; i++) {
+        const uint32_t r = i < 7u ? rr[i] : n - 1u, s = fh_srow(r);
+        for (uint32_t k = 0; k < 4u; k++)
+            if (d[4u * r + k] != q[4u * s + k]) bad++;
+    }
     if (bad) { lvfix_fh[FH_VBAD]++; fh_csrc = 0; }   /* the table stays in use until the rebuild (next tick) */
 }
-static void __attribute__((noinline)) fh_tick(uint32_t now)   /* ctl_task 20x/s (after hp1_tick), also during REC; ctl_task only sleeps after the power switch */
+/* ctl_task 20x/s (after hp1_tick), also during REC; ctl_task only sleeps after the power switch */
+static void __attribute__((noinline)) fh_tick(uint32_t now)
 {
     const uint32_t sa = fh_src;
     if (!fh_okad(sa)) return;
@@ -4044,7 +4764,8 @@ static void __attribute__((noinline)) fh_tick(uint32_t now)   /* ctl_task 20x/s 
     }
     if ((int32_t)(now - fh_tv) >= 1000) { fh_tv = now | 1u; fh_verify(sa); }
 }
-static void __attribute__((noinline)) es720_stop(void)   /* rov_hook_b: 720p STOP list during REC in an ES720 clip (before the list is written); nothing after the power switch */
+/* rov_hook_b: 720p STOP list during REC in an ES720 clip (before the list is written); nothing after the power switch */
+static void __attribute__((noinline)) es720_stop(void)
 {
     volatile uint32_t *const c = lvfix_es720;
     const uint32_t t0 = (uint32_t)get_us_clock(), armed = es720_armed;
@@ -4054,7 +4775,8 @@ static void __attribute__((noinline)) es720_stop(void)   /* rov_hook_b: 720p STO
     if (MEM(0xC0F04400u) & 1u) {   /* still running at STOP */
         c[armed ? 4u : 5u]++;
         if (MEM(0xC0F04408u) == (uint32_t)shamem_read(0xC0F04408u)) { c[15]++; return; }   /* 0 B = dead ch4: K4 in the ML slurp (slr_hook) */
-        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);   /* writing the tail => wait <= 300 us; stands still => the stream ended => abort (ES2b) */
+        /* writing the tail => wait <= 300 us; stands still => the stream ended => abort (ES2b) */
+        uint32_t mv = 0; const uint32_t ab = c4_stop_abort(t0, &mv);
         c[ab == 0u ? 12u : ab == 1u ? 13u : 14u]++;
         { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[19]) c[19] = d; }
         if (ab == 2u) return;
@@ -4092,12 +4814,12 @@ static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 #define PL7_STOP  0xFF966940u   /* 720p STOP list (ROM; pointer in RAM 0x33058) */
 #define PL7_START 0xFF9668D8u   /* 720p START list (ROM) */
 enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, PL7_H, PL7_STALL, PL7_PROG, PL7_N };
-volatile uint32_t lvfix_pl7[PL7_N];   /* [0] 720p STOP lists in a session (ROM address) [1] the same list matched by content elsewhere [2] e2_rollback from them
-                                       * [3] dec_sup substitutions of the 720p STOP / START [4] LV restarts Pause/Resume [5] last restart: ms until LV runs again
-                                       * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p
-                                       * [8] reserved = 0 (sessions refused by the nat_enter liveness gate, removed;
-                                       *     the index stays because lvtest / lvdbg read [9])
-                                       * [9] streams ended by the progress watchdog (no frame end for SV_PROG_MS, any mode) */
+volatile uint32_t lvfix_pl7[PL7_N]; /* [0] 720p STOP lists in a session (ROM address) [1] the same list matched by content elsewhere [2] e2_rollback from them
+                                     * [3] dec_sup substitutions of the 720p STOP / START [4] LV restarts Pause/Resume [5] last restart: ms until LV runs again
+                                     * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p
+                                     * [8] reserved = 0 (sessions refused by the nat_enter liveness gate, removed;
+                                     *     the index stays because lvtest / lvdbg read [9])
+                                     * [9] streams ended by the progress watchdog (no frame end for SV_PROG_MS, any mode) */
 static inline int pl7_v720(void) { return video_mode_resolution == 1; }   /* Canon 720p */
 static int pl7_isstop(uint32_t a)   /* 720p STOP list: ROM address or the same content elsewhere (x1 / x5 lists are not used in 720p) */
 {
@@ -4107,21 +4829,24 @@ static int pl7_isstop(uint32_t a)   /* 720p STOP list: ROM address or the same c
     if (b[0] != 0xC0F37450u || b[1] != 0x80000000u || b[14] != 0xC0F08180u || b[15] != 0x80000000u || b[22] != 0xC0F08090u || b[24] != 0xFFFFFFFFu) return 0;
     lvfix_pl7[PL7_SEENC]++; return 1;
 }
-static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b outside REC, HW path (native) in Canon 720p; the original list address (before the dec_sup chain) */
+/* rov_hook_b outside REC, HW path (native) in Canon 720p; the original list address (before the dec_sup chain) */
+static void __attribute__((noinline)) pl7_rov(uint32_t *regs)
 {
     const uint32_t a = regs[0];
     if ((e2_arm || e3_left || e2_state) && !fx_pwr_ev && pl7_isstop(a)) {   /* end of the frame as sw_stop_wait does at the x1 STOP */
         if (e2_state == 2u) { e2_rollback(); lvfix_pl7[PL7_RB]++; }
         else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
     }
-    if (dec_sup == 1u || dec_sup == 2u) {   /* decode in live LV: 720p STOP / START = same content as x1 [from ROM] => the same copies without C0F08090 (dec_sup 3 empties all lists below) */
+    /* decode in live LV: 720p STOP / START = same content as x1 [from ROM] => the same copies without C0F08090 (dec_sup 3 empties all lists below) */
+    if (dec_sup == 1u || dec_sup == 2u) {
         static uint32_t empty7[2] = { 0xFFFFFFFFu, 0 };
         const uint32_t m = a & 0x0FFFFFFFu;
         if (m == (PL7_STOP & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_stop); lvfix_pl7[PL7_DSUP]++; }
         else if (m == (PL7_START & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_start); lvfix_pl7[PL7_DSUP]++; }
     }
 }
-static void __attribute__((noinline)) r59_rov(uint32_t a)   /* R59: rov_hook_b in Canon 720p with the switch on (noinline: rov_hook stays small, REC timing depends on its layout) */
+/* R59: rov_hook_b in Canon 720p with the switch on (noinline: rov_hook stays small, REC timing depends on its layout) */
+static void __attribute__((noinline)) r59_rov(uint32_t a)
 {
     if (!r59_on()) { r59_tf = 0; return; }
     volatile uint32_t *const c = lvfix_r59;
@@ -4143,8 +4868,11 @@ static void __attribute__((noinline)) r59_hp1(uint32_t *regs)   /* R59 timing fr
 static void __attribute__((noinline)) v720_rov(uint32_t a)   /* rov_hook_b in Canon 720p (noinline: rov_hook stays small, REC timing depends on its layout) */
 {
     if (lvfix_r59_on) r59_rov(a);   /* R59 (diagnostics): 720p STOP -> START list time (original address, before dec_sup / HP1 substitutions) */
-    if (a == FH_STOP) { eh_f.lvf1 = 0; h7f_upd(); }   /* not 3x3 40p: LVF1 is decided only at the x1 STOP, so after 40p -> 720p its decision stayed 1 and filtered
-                                                     * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
+    if (a == FH_STOP) {
+        eh_f.lvf1 = 0;
+        h7f_upd();
+    } /* not 3x3 40p: LVF1 is decided only at the x1 STOP, so after 40p -> 720p its decision stayed 1 and filtered
+       * the HP1 EngDrvOut keys too; HP1F: engio prefilter decision for this frame */
 }
 #define LFP_STEADY 24u
 static uint32_t lfp_now(void)   /* LFP1 key valid at use time (rov_hook / rov_fast): no bounce, decode or zoom right now */
@@ -4198,13 +4926,16 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
-    if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; }   /* ALL lists empty */
-    else if (dec_sup) {   /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten */
+    if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3;
+    } /* ALL lists empty */
+    else if (dec_sup) { /* while decoding in LV substitute the STOP/START list with a copy WITHOUT the C0F08090 (PACK32) pair; the ROM list cannot be rewritten
+                         */
         uint32_t a = regs[0] & 0x0FFFFFFFu;
         static uint32_t empty[2] = { 0xFFFFFFFFu, 0 };
         if (a == (0xFF95C360u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_stop); }
-        else if (a == (0xFF95C2F8u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_start); }
-        else if (dec_x5 && dec_sup == 1u) {   /* x5: STOP x5 0xFF95FD6C is bit-identical to x1 0xFF95C360 (ROM) => same copy; another list with C0F08090 (START x5 = RAM 0x32A30.., FF494248) => copy without PACK32 */
+        else if (a == (0xFF95C2F8u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_start);
+        } else if (dec_x5 && dec_sup == 1u) { /* x5: STOP x5 0xFF95FD6C is bit-identical to x1 0xFF95C360 (ROM) => same copy; another list with C0F08090 (START
+                                                 x5 = RAM 0x32A30.., FF494248) => copy without PACK32 */
             if (a == (0xFF95FD6Cu & 0x0FFFFFFFu)) { regs[0] = (uint32_t)dec_sup_stop; dec_x5n[0]++; }
             else if (regs[0] >= 0x1000u && !(regs[0] & 3u)) {
                 static uint32_t dl[132]; const uint32_t *b = (const uint32_t *)regs[0]; uint32_t q = 0, hit = 0;
@@ -4217,7 +4948,8 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
     if (e2_arm || e3_left || e3_route) { if (A1F() && e3_done >= 4u) a1f_e12skip++; else e12_list((uint32_t *)regs[0]); }
     }
-    if (lvfix_hp1_on) { if (r59_tf) r59_hp1(regs); else hp1f_rov(regs); }   /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame); R59 timing frame STOP->START */
+    /* HP1 (Canon 720p 50 fps): last, also during REC (37A70 / 37B8C every frame); R59 timing frame STOP->START */
+    if (lvfix_hp1_on) { if (r59_tf) r59_hp1(regs); else hp1f_rov(regs); }
     if (!lvfix_on) return;   /* LV fix menu switch */
     rov_fast(regs); return;
 }
@@ -4250,7 +4982,9 @@ static volatile int      prod_task_stop = 0;
 #define TE2_LCD_J 4u
 #define TE2_ZOOM_LCD_J 0u   /* in zoom the LCD reads (5,0) at x5 / (6,0) at x10 (measured; VramType 0 => mi2 0 in zoom);
                              * (5,1) HDMI info, (5,2)/(5,3) 480p / AV */
-#define TE2R_VIN  (lm_te2->dev_v)   /* height of the develop output of the mode the te2 row is written for (the selected target) */          /* +0x08 = resizer input (native 1274) */
+/* height of the develop output of the mode the te2 row is written for (the selected target) */
+/* +0x08 = resizer input (native 1274) */
+#define TE2R_VIN  (lm_te2->dev_v)
 static volatile uint32_t te2r_row=0;
 /* == Working copy of te2 for EEKO in uncached memory ==
  * EEKO reads te2 through the write-back D-cache (MPU region 2 = 0x01E00000-0x01EFFFFF) and nothing invalidates it at runtime, so cmd2
@@ -4521,7 +5255,8 @@ static inline uint32_t hp1_rmap(uint32_t r, uint32_t v)   /* pair list registers
     if (r == 0xC0F37A70u || r == 0xC0F37B8Cu || r == 0xC0F37AD0u) return v == 0x02B30207u ? ((hp1_p84() << 16) | 0x0207u) : v;
     return v;
 }
-static uint32_t __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_b (lever on): substitute in place (RAM list) or in a copy (ROM list); 1 = key in the list */
+/* rov_hook_b (lever on): substitute in place (RAM list) or in a copy (ROM list); 1 = key in the list */
+static uint32_t __attribute__((noinline)) hp1_rov(uint32_t *regs)
 {
     uint32_t *b = (uint32_t *)regs[0];
     if (!b || ((uint32_t)b & 3u) || !hp1_arm()) return 0;
@@ -4537,7 +5272,13 @@ static uint32_t __attribute__((noinline)) hp1_rov(uint32_t *regs)   /* rov_hook_
     }
     uint32_t i = 0; for (; i < hp1_ipn && hp1_ipl[i] != b; i++) ;
     if (i == hp1_ipn) { if (hp1_ipn < 4u) hp1_ipl[hp1_ipn++] = b; else { lvfix_hp1[25]++; return 1; } }   /* no return path => no rewrite */
-    for (uint32_t k = 0; k < q; k++) { const uint32_t n = hp1_rmap(b[2u * k], b[2u * k + 1u]); if (n != b[2u * k + 1u]) { b[2u * k + 1u] = n; lvfix_hp1[6]++; } }
+    for (uint32_t k = 0; k < q; k++) {
+        const uint32_t n = hp1_rmap(b[2u * k], b[2u * k + 1u]);
+        if (n != b[2u * k + 1u]) {
+            b[2u * k + 1u] = n;
+            lvfix_hp1[6]++;
+        }
+    }
     return 1;
 }
 static inline uint32_t hp1_rnat(uint32_t r, uint32_t v)   /* inverse of hp1_rmap (only our exact values) */
@@ -4550,7 +5291,13 @@ static void hp1_unrov(void)   /* hp1_off (ctl_task): in-place lists back to nati
 {
     for (uint32_t i = 0; i < hp1_ipn; i++) {
         uint32_t *b = hp1_ipl[i];
-        for (uint32_t q = 0; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) { const uint32_t n = hp1_rnat(b[2u * q], b[2u * q + 1u]); if (n != b[2u * q + 1u]) { b[2u * q + 1u] = n; lvfix_hp1[24]++; } }
+        for (uint32_t q = 0; q < 256u && b[2u * q] != 0xFFFFFFFFu; q++) {
+            const uint32_t n = hp1_rnat(b[2u * q], b[2u * q + 1u]);
+            if (n != b[2u * q + 1u]) {
+                b[2u * q + 1u] = n;
+                lvfix_hp1[24]++;
+            }
+        }
     }
     hp1_ipn = 0; hp1f_kn = 0; for (uint32_t i = 0; i < 4u; i++) hp1f_in[i] = 0;   /* HP1F: nothing learned survives a set change */
 }
@@ -4634,7 +5381,8 @@ static void __attribute__((noinline)) hp1_eng(uint32_t *regs)   /* engio_hook ou
     if (n == regs[1] || !hp1_live()) return;
     regs[1] = n; lvfix_hp1[9]++;
 }
-static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b (init): key counted in every 720p HFR preset with a set, shadow only when armed */
+/* sslt_hook_b (init): key counted in every 720p HFR preset with a set, shadow only when armed */
+static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)
 {
     const uint32_t a = regs[0];
     if (!a || (a & 3u) || !hp1_mode()) return;
@@ -4671,7 +5419,8 @@ static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (i
     if (!h) return;
     const uint32_t d = h + 8u;
     if ((uint32_t)MEM(d) != 2u) return;   /* slot 2 = 720p x1 (Canon rewrites it from ROM at every init [measured]) */
-    const int key = (uint32_t)MEM(d + 0x144u) == 720u && (uint32_t)MEM(d + 0x164u) == 720u && (uint32_t)MEM(d + 0x188u) == 650u;   /* native slot 2 (= ROM k2 [measured: HP1R]) */
+    /* native slot 2 (= ROM k2 [measured: HP1R]) */
+    const int key = (uint32_t)MEM(d + 0x144u) == 720u && (uint32_t)MEM(d + 0x164u) == 720u && (uint32_t)MEM(d + 0x188u) == 650u;
     if (!key || !hp1_mode()) { hp1_f2(0); return; }
     hp1_kseen |= 2u; lvfix_hp1[2]++;
     hp1f_open(HP1F_WIN);   /* HP1F: init => full scanning window */
@@ -4680,7 +5429,8 @@ static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (i
     for (uint32_t i = 0, r = hp1_s(); i < 5u; i++, r >>= 1) MEM(d + 0x44u + i * 0x34u) = r << 16;   /* pyramid V, lo16 0 (ROM k2 656 >> i) */
     MEM(d + 0x178u) = ((hp1_s() >> 1) << 16) | ((uint32_t)MEM(d + 0x178u) & 0xFFFFu);   /* +0x178 hi = S / 2 (ROM k2 328) */
     lvfix_hp1[3]++;
-    if ((uint32_t)MEM(d + 0x144u) == hp1_c() && (uint32_t)MEM(d + 0x164u) == hp1_c() && (uint32_t)MEM(d + 0x188u) == hp1_s() - 6u) lvfix_hp1[4]++;   /* read-back */
+    /* read-back */
+    if ((uint32_t)MEM(d + 0x144u) == hp1_c() && (uint32_t)MEM(d + 0x164u) == hp1_c() && (uint32_t)MEM(d + 0x188u) == hp1_s() - 6u) lvfix_hp1[4]++;
 }
 static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -4763,7 +5513,8 @@ static void hist_win_tick(int want)
     if (c < 0x1000u || c > 0x20000000u) { hw_bad++; return; }
     
     volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
-    uint32_t ho = HW_OUT; { const uint32_t hl = lcd_h_run(), ha = hl ? hl : lm_hw_out(LM); if (ha < ho) ho = ha; }   /* window inside the output of both modes (te2 already for the target, the old one still runs); also with the 2.46 s crop */
+    /* window inside the output of both modes (te2 already for the target, the old one still runs); also with the 2.46 s crop */
+    uint32_t ho = HW_OUT; { const uint32_t hl = lcd_h_run(), ha = hl ? hl : lm_hw_out(LM); if (ha < ho) ho = ha; }
     uint32_t nw[4] = { 0u, 0u, HW_W, ho - 1u };
     const int hd = lvfix_h2 && w[0] < 1920u && w[1] < 1080u && w[2] <= 1920u && w[3] <= 1080u;   /* Canon window of the HDMI canvas */
     if (lvfix_h2) {   /* active 480p line => smaller window */
@@ -4777,7 +5528,8 @@ static void hist_win_tick(int want)
             const int lcdw = (w[2] == 0x2D0u && w[3] <= 480u);   /* Canon okno LCD */
             if (!hw_have && !lcdw && !hd) { hw_bad++; }
             else {
-                if (!hw_have && hw_canon_lcd(w)) { for (int i = 0; i < 4; i++) hw_orig[i] = w[i]; hw_have = 1; }   /* save the original only from Canon's LCD window, once (HDMI / ours never) */
+                /* save the original only from Canon's LCD window, once (HDMI / ours never) */
+                if (!hw_have && hw_canon_lcd(w)) { for (int i = 0; i < 4; i++) hw_orig[i] = w[i]; hw_have = 1; }
                 if (hd && !lcdw) hw_hdmi++;
                 for (int i = 0; i < 4; i++) w[i] = nw[i];
                 hw_set++;
@@ -4853,7 +5605,8 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
     if (hz_ok()) lvfix_hz[(cnt == &pya_aw_n ? HZ_AW : HZ_GR) + (sel <= 16u ? sel : 16u)]++;   /* which producer is behind SSLT */
     if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* AllocateWrite of pyramid L0 = new set for SSLT */
         uint32_t a = x5_act();
-        if (x5_o4(a)) {   /* the pyramid set of this frame is "live" (2) until e2_hook_in (SSLT start of the same frame, FF16C220) puts the composed frame into it (0) */
+        /* the pyramid set of this frame is "live" (2) until e2_hook_in (SSLT start of the same frame, FF16C220) puts the composed frame into it (0) */
+        if (x5_o4(a)) {
             uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), pi = (pool == 0x50000000u) ? 1u : 0u;
             x5_tof[pi] = 2u; a1t_pi = pi; a1t_n7++; a1t_t7 = (uint32_t)get_us_clock();
         }
@@ -4861,19 +5614,33 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
     const x5w_t *xe = (!lvfix_on && sel == 0xDu) ? x5w_find(x5_act()) : 0;
     if (cnt == &pya_gr_n && !lvfix_on && sel == 0xDu && regs[0] && regs[1] && x5_o4(x5_wm) && lv_dispsize == 5) {   /* recon (read only) */
         const uint32_t on = (a1a_st == A1A_ON) ? 1u : 0u, pp = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
-        const uint32_t ba = DEVA_BASE_X5 + 0x2000u, bb = DEVB_BASE_X5 + 0x2000u, d = (pp >= ba && pp < ba + 0x1000000u) ? pp - ba : (pp >= bb && pp < bb + 0x1000000u) ? pp - bb : 0u;
+        const uint32_t ba = DEVA_BASE_X5 + 0x2000u, bb = DEVB_BASE_X5 + 0x2000u,
+                       d = (pp >= ba && pp < ba + 0x1000000u)   ? pp - ba
+                           : (pp >= bb && pp < bb + 0x1000000u) ? pp - bb
+                                                                : 0u;
         if (d > lgr_dmax[on]) lgr_dmax[on] = d;
-        if (!on) { lgr_n++; if (lgr_n == 10u) ecs_scan(); lgr_a = *(volatile uint32_t *)regs[0]; lgr_sz = *(volatile uint32_t *)regs[1]; if (lgr_sz > lgr_szmax) lgr_szmax = lgr_sz; lgr_pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); }
+        if (!on) {
+            lgr_n++;
+            if (lgr_n == 10u) ecs_scan();
+            lgr_a = *(volatile uint32_t *)regs[0];
+            lgr_sz = *(volatile uint32_t *)regs[1];
+            if (lgr_sz > lgr_szmax) lgr_szmax = lgr_sz;
+            lgr_pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
+        }
     }
-    if (cnt == &pya_gr_n && !lvfix_on && sel == 0xDu && a1t_blk_ok && lv_dispsize == 5 && regs[0] && regs[1] && !RECORDING && !r0_hold   /* never black during PREPARING/REC (live image) */
-        && ((xe && x5_full(xe->w) && !a1t_full_ok && (int32_t)(a1t_blk_until - (uint32_t)get_ms_clock()) > 0) || a1t_zb)) {   /* + transition to 5x (also the native set) */   /* live phase of 3.3K 16:9 => LCD reads a black frame (click and load) */
+    /* never black during PREPARING/REC (live image) */
+    if (cnt == &pya_gr_n && !lvfix_on && sel == 0xDu && a1t_blk_ok && lv_dispsize == 5 && regs[0] && regs[1] && !RECORDING && !r0_hold &&
+        ((xe && x5_full(xe->w) && !a1t_full_ok && (int32_t)(a1t_blk_until - (uint32_t)get_ms_clock()) > 0) || a1t_zb)) {
+        /* + transition to 5x (also the native set) */ /* live phase of 3.3K 16:9 => LCD reads a black frame (click and load) */
         uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
         if (pool == 0x4AE00000u || pool == 0x50000000u) {
-            *(volatile uint32_t *)regs[0] = a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK; *(volatile uint32_t *)regs[1] = a1t_blk_kind ? 0x488000u : A1T_BLK_SZ;
+            *(volatile uint32_t *)regs[0] = a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK;
+            *(volatile uint32_t *)regs[1] = a1t_blk_kind ? 0x488000u : A1T_BLK_SZ;
             regs[0] = (uint32_t)&pya_dummy[0]; regs[1] = (uint32_t)&pya_dummy[1];
             if (hz_ok()) {   /* is the LCD already x5 at the moment of redirection? (EEKO line from uncached memory, as in x5hb_job; RAM only) */
                 static uint32_t hz_x1 = 0;
-                const uint32_t e0 = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u), e1 = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u);
+                const uint32_t e0 = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u),
+                               e1 = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u);
                 if (e0 == 5u && e1 == 0u) { lvfix_hz[HZ_BLK5]++; hz_x1 = 0; }
                 else { lvfix_hz[HZ_BLK1]++; if (!hz_x1) { hz_x1 = 1; hz_ev(HZE_BLK1, ((e0 & 0xFFu) << 8) | (e1 & 0xFFu)); } }
             }
@@ -4884,20 +5651,39 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
         uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
         if (pool == 0x4AE00000u || pool == 0x50000000u) {
             if (cnt == &pya_aw_n) {   /* which pyramid set the develop reads (job[0]): composed frame (0) or live phase (2) */
-                uint32_t j0 = *(volatile uint32_t *)0x46690u | 0x40000000u, pj = (j0 >= 0x50000000u) ? 1u : 0u, po = (pool == 0x50000000u) ? 1u : 0u, t = x5_tof[pj];
+                uint32_t j0 = *(volatile uint32_t *)0x46690u | 0x40000000u, pj = (j0 >= 0x50000000u) ? 1u : 0u, po = (pool == 0x50000000u) ? 1u : 0u,
+                         t = x5_tof[pj];
                 if (t > 2u) t = 2u;
                 a1t_dq[po][t]++; x5_cur_t = t; x5_cur_po = po; a1t_taw = (uint32_t)get_us_clock();
-                for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);   /* readback: addresses L0..L4 the develop reads */
-                if (t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; o4_ep0 = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u; o4_estf = 0; hpk_arm(1000, o4_etick, 1, 0); }
+                /* readback: addresses L0..L4 the develop reads */
+                for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);
+                if (t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) {
+                    o4_epo = po;
+                    o4_etaw = a1t_taw;
+                    o4_etry = 0;
+                    o4_erun = 0;
+                    o4_ep0 = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
+                    o4_estf = 0;
+                    hpk_arm(1000, o4_etick, 1, 0);
+                }
             }
-            if (cnt == &pya_gr_n && x5_cur_t == 0u) {   /* passive: LCD (GetRead sel 0xD) reads the buffer - is a copy INTO it running right now? (H_COPYLATE) */
+            /* passive: LCD (GetRead sel 0xD) reads the buffer - is a copy INTO it running right now? (H_COPYLATE) */
+            if (cnt == &pya_gr_n && x5_cur_t == 0u) {
                 uint32_t b = ((pool == 0x50000000u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, d = (uint32_t)get_us_clock() - a1t_taw;
                 a1t_gr++;
                 if (x5cp_busy && x5cp_dst == b) a1t_race++;
                 {   /* LCD takes buffer b - does it hold a fresh R copy? */
-                    if (x5cp_busy && o4_cpbuf == b) { o4_race++; if (o4_cbr_buf == b) o4_race_l++; else { o4_race_t++; if (cpx_menu) o4_race_tm++; } }   /* real race / late wake-up; + in menu */
-                    else if (o4_cpend_buf == b) { uint32_t m = (uint32_t)get_us_clock() - o4_cpend_t; if (m < o4_mgmin) o4_mgmin = m; if (m > o4_mgmax) o4_mgmax = m; }
-                    else { o4_nocp++; if (o4_cpbuf == b) o4_nocp_k++; else o4_nocp_s++; }
+                    /* real race / late wake-up; + in menu */
+                    if (x5cp_busy && o4_cpbuf == b) { o4_race++; if (o4_cbr_buf == b) o4_race_l++; else { o4_race_t++; if (cpx_menu) o4_race_tm++; }
+                    } else if (o4_cpend_buf == b) {
+                        uint32_t m = (uint32_t)get_us_clock() - o4_cpend_t;
+                        if (m < o4_mgmin) o4_mgmin = m;
+                        if (m > o4_mgmax) o4_mgmax = m;
+                    } else {
+                        o4_nocp++;
+                        if (o4_cpbuf == b) o4_nocp_k++;
+                        else o4_nocp_s++;
+                    }
                 }
                 if (d < a1t_grdmin) a1t_grdmin = d;
                 if (d > a1t_grdmax) a1t_grdmax = d;
@@ -5034,7 +5820,16 @@ static void e6_rewind(void)
 static void e6_sslt_stop(void)   /* engio: C0F42000=0x80000000 (SSLT stop, every frame) */
 {
     if (e2_arm == 1u && !e6_first) { e7_block(1); e6_rewind(); e6_first = 1; return; }                  /* test start: clean beginning */
-    if (e6_first && (e3_left || e2_state) && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) { if (x5_o4(x5_wm)) o4_rwnote(); { r5t_t *e = r5_trc(); if (e && RECORDING) e->fl |= 128u; } if (RECORDING) og6rw_c[3]++; e6_rewind(); }   /* during the test: not finished => rewind */
+    /* during the test: not finished => rewind */
+    if (e6_first && (e3_left || e2_state) && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {
+        if (x5_o4(x5_wm)) o4_rwnote();
+        {
+            r5t_t *e = r5_trc();
+            if (e && RECORDING) e->fl |= 128u;
+        }
+        if (RECORDING) og6rw_c[3]++;
+        e6_rewind();
+    }
 }
 static volatile uint32_t e9_cw = 0, e9_last = 0;
 static void e2_hookA(void);
@@ -5062,14 +5857,19 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     /* E2 trigger = SSLT_DRV_Start ff344f84 -> ff507ad4: first _EngDrvOut C0F42000=1 (SSLT start, every frame, before the tail
      * start of EDMAC 0x13/0x14). A ROM hook at 0xFF344FD0 got kick 0 with ret 0 => a ROM patch there has no effect at runtime;
      * the engio hook demonstrably runs. */
-    if ((e2_arm || e3_left || e3_route) && ((regs[0] & 0xFFFFF000u) == 0xC0F38000u || (regs[0] & 0xFFFFF000u) == 0xC0F08000u || (regs[0] & 0xFFFFF000u) == 0xC0F05000u || E14_REG(regs[0]))) {
+    if ((e2_arm || e3_left || e3_route) &&
+        ((regs[0] & 0xFFFFF000u) == 0xC0F38000u || (regs[0] & 0xFFFFF000u) == 0xC0F08000u || (regs[0] & 0xFFFFF000u) == 0xC0F05000u || E14_REG(regs[0]))) {
         if (A1F() && e3_done >= 4u) a1f_e12skip++;   /* a1_fast: from the 4th frame on without e12 (at latch e2_hookA rewrites the whole mapped TB set) */
-        else { uint32_t v = regs[1], nv = e12_map(regs[0], v); if (nv != v) regs[1] = nv; e12_note(regs[0], v, nv, 1); } }
-    if ((regs[0] == 0xC0F08214u || regs[0] == 0xC0F08DB0u) && (e2_arm || e3_left || e2_state)) { e9_cw++; e9_last = regs[0] << 12 | (regs[1] & 0xFFFu); }   /* does Canon overwrite it? */
+        else { uint32_t v = regs[1], nv = e12_map(regs[0], v); if (nv != v) regs[1] = nv; e12_note(regs[0], v, nv, 1); }
+    }
+    /* does Canon overwrite it? */
+    if ((regs[0] == 0xC0F08214u || regs[0] == 0xC0F08DB0u) && (e2_arm || e3_left || e2_state)) { e9_cw++; e9_last = regs[0] << 12 | (regs[1] & 0xFFFu); }
     if (regs[0] == 0xC0F42000u && regs[1] == 0x80000000u && (e2_arm || e3_left || e2_state)) e6_sslt_stop();
-    if (RECORDING && r5_keep && r5_tprev && ((regs[0] == 0xC0F42000u && regs[1] == 1u) || (regs[0] == 0xC0F380F0u && regs[1] == 0u))) {   /* end of the evfReadOutDone handler (latch C568, START) */
+    /* end of the evfReadOutDone handler (latch C568, START) */
+    if (RECORDING && r5_keep && r5_tprev && ((regs[0] == 0xC0F42000u && regs[1] == 1u) || (regs[0] == 0xC0F380F0u && regs[1] == 0u))) {
         r5t_t *e = r5_trc(); if (e) { const uint32_t tn = (uint32_t)get_us_clock(); const uint16_t t = r5_t10(tn, r5_tprev);
-            if (regs[0] == 0xC0F42000u) { if (!e->st) { e->st = t; g1_hnote(tn, e); if (rb_on) rb_stn(tn, t); } } else if (!e->la) e->la = t; } }   /* H = ISR ch4 -> START (whole clip) */
+            /* H = ISR ch4 -> START (whole clip) */
+            if (regs[0] == 0xC0F42000u) { if (!e->st) { e->st = t; g1_hnote(tn, e); if (rb_on) rb_stn(tn, t); } } else if (!e->la) e->la = t; } }
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) e2_hookA();   /* before the latch */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* native start */
     if (og14_arm && regs[0] == 0xC0F42000u && regs[1] == 1u) og14_go();   /* OG14PK: PACK32 before our START hook body */
@@ -5140,7 +5940,14 @@ static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (regs[0] == 0x04u) {
         sw_dst4 = regs[1];   /* target of the ML RAW slurp */
         {   uint32_t ip = regs[2];   /* struct edmac_info (xb = RAW pitch at the current bit depth) */
-            if (ip >= 0x1000u && ip < 0x60000000u && !(ip & 3u)) { uint32_t xb = ((volatile uint32_t *)ip)[6]; if (xb >= 1000u && xb <= 8000u) { sw_pitch4 = xb; sw_p4n++; } } }
+            if (ip >= 0x1000u && ip < 0x60000000u && !(ip & 3u)) {
+                uint32_t xb = ((volatile uint32_t *)ip)[6];
+                if (xb >= 1000u && xb <= 8000u) {
+                    sw_pitch4 = xb;
+                    sw_p4n++;
+                }
+            }
+        }
         s4_note((uint32_t)PATCH_HOOK_CALLER(), regs[1], fr_on ? 1 : 0);
     }
     if (!lvfix_on) return;   /* master switch */
@@ -5446,7 +6253,8 @@ static inline uint32_t hivt_src(uint32_t r)
 }
 /* Save/restore of te2 rows (EEKO RAM) for the switch */
 #define TE2S_N 20   /* saved: crop +0x20..+0x2C, H decim/fraction +0x30/+0x38/+0x3C, topology +0xD0, inst1 H +0x10/+0x14, window +0x58..+0x64 */
-static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu, 0xD0u, 0x10u, 0x14u, 0x58u, 0x5Cu, 0x60u, 0x64u };
+static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu, 0xD0u, 0x10u, 0x14u,
+    0x58u, 0x5Cu, 0x60u, 0x64u };
 static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
 static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 /* HDMI rows (1,0..3): the row fields go through te2s (te2s_save); the canvas ratios +0x48..+0x54 are handled here as well
@@ -5458,7 +6266,8 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  *   the H ratio is chosen so that even an uncropped input (1920, EEKO patch not applied) gives <= 656 px: 24p 2.46 650x254, 16:9 453x251,
  *   25p 2.46 625x243, 16:9 440x237; all with 0 asserts, inside the native rectangle. */
 #define H2_NROW 4u
-static const uint16_t h2_key[H2_NROW][6] = {   /* native row key (1,j): +0x48 +0x4C +0x50 +0x54 (canvas ratios) +0xD8 +0xDC (pitch, x), from an eeko_main.bin dump */
+/* native row key (1,j): +0x48 +0x4C +0x50 +0x54 (canvas ratios) +0xD8 +0xDC (pitch, x), from an eeko_main.bin dump */
+static const uint16_t h2_key[H2_NROW][6] = {
     { 27u, 32u, 27u, 32u, 1920u, 150u }, { 11u, 16u, 11u, 16u, 1920u, 300u }, { 41u, 60u, 97u, 160u, 720u, 32u }, { 41u, 60u, 233u, 320u, 720u, 32u } };
 static const uint8_t h2_t0[2][4] = { { 27u, 32u, 9u, 32u }, { 11u, 16u, 11u, 48u } };   /* (1,0)/(1,1): H native, V = H/3 (desqueeze x3) */
 static const uint8_t h2_t1[4][8] = {   /* (1,2)/(1,3): key +0x30 +0x34 +0x40 +0x44 (LCD) -> H n/d, V n/d */
@@ -5500,7 +6309,8 @@ static const h3s_t h3_t[H3_N][2] = {   /* [mode][row (1,0) / (1,1) INFO] */
       {   0u,  0u, 1904u, 2266u, 2266u, 0u,   0u, 100u, 1920u, 1080u,  11u,  16u, 11u,  48u, 1320u, 519u, 300u, 228u, 0x02060A50u } },
     { { 278u,  0u, 1360u, 2266u, 2266u, 3u, 280u,   0u, 1372u, 2266u,   1u,   1u, 39u, 116u, 1372u, 761u, 274u, 159u, 0x02F80AB8u },   /* 24p 16:9 */
       { 278u,  0u, 1360u, 2266u, 2266u, 3u, 280u,   0u, 1372u, 2266u,  51u,  53u, 21u,  65u, 1320u, 732u, 300u, 122u, 0x02DB0A50u } },
-    { {  54u,  0u, 1808u, 2266u, 2266u, 3u,  54u,   0u, 1824u, 2266u,  33u,  34u, 15u,  46u, 1770u, 738u,  74u, 171u, 0x02E10DD4u },   /* 2.39 / 2.35 (width cap 1770) */
+    /* 2.39 / 2.35 (width cap 1770) */
+    { {  54u,  0u, 1808u, 2266u, 2266u, 3u,  54u,   0u, 1824u, 2266u,  33u,  34u, 15u,  46u, 1770u, 738u,  74u, 171u, 0x02E10DD4u },
       {  54u,  0u, 1808u, 2266u, 2266u, 3u,  54u,   0u, 1824u, 2266u,  21u,  29u,  8u,  33u, 1320u, 549u, 300u, 213u, 0x02240A50u } },
     { { 102u,  0u, 1712u, 2266u, 2266u, 3u, 102u,   0u, 1728u, 2266u,   1u,   1u, 39u, 116u, 1728u, 761u,  96u, 159u, 0x02F80D80u },   /* 2.20 */
       { 102u,  0u, 1712u, 2266u, 2266u, 3u, 102u,   0u, 1728u, 2266u,  55u,  72u,  9u,  35u, 1320u, 582u, 300u, 197u, 0x02450A50u } },
@@ -5508,7 +6318,8 @@ static const h3s_t h3_t[H3_N][2] = {   /* [mode][row (1,0) / (1,1) INFO] */
       { 182u,  0u, 1552u, 2266u, 2266u, 3u, 184u,   0u, 1566u, 2266u,  43u,  51u, 15u,  53u, 1320u, 641u, 300u, 167u, 0x02800A50u } },
     { { 318u, 84u, 1280u, 2160u, 2266u, 3u, 320u,  84u, 1292u, 2160u,   1u,   1u, 31u,  92u, 1292u, 727u, 314u, 176u, 0x02D60A18u },   /* UHD */
       { 318u, 84u, 1280u, 2160u, 2266u, 3u, 320u,  84u, 1292u, 2160u,   1u,   1u, 31u,  92u, 1292u, 727u, 314u, 124u, 0x02D60A18u } },
-    { {  38u,  0u, 1832u, 2138u, 2138u, 3u,  38u,   0u, 1848u, 2138u,  91u,  95u, 19u,  59u, 1770u, 688u,  74u, 196u, 0x02AF0DD4u },   /* 25p 2.46 (25c) (width cap 1770) */
+    /* 25p 2.46 (25c) (width cap 1770) */
+    { {  38u,  0u, 1832u, 2138u, 2138u, 3u,  38u,   0u, 1848u, 2138u,  91u,  95u, 19u,  59u, 1770u, 688u,  74u, 196u, 0x02AF0DD4u },
       {  38u,  0u, 1832u, 2138u, 2138u, 3u,  38u,   0u, 1848u, 2138u,   5u,   7u,  6u,  25u, 1320u, 513u, 300u, 231u, 0x02000A50u } },
     { { 294u,  0u, 1320u, 2138u, 2138u, 3u, 296u,   0u, 1332u, 2138u,   1u,   1u, 38u, 113u, 1332u, 718u, 294u, 181u, 0x02CD0A68u },   /* 25p 16:9 */
       { 294u,  0u, 1320u, 2138u, 2138u, 3u, 296u,   0u, 1332u, 2138u, 110u, 111u,  2u,   6u, 1320u, 712u, 300u, 132u, 0x02C70A50u } },
@@ -5525,7 +6336,8 @@ static int h3_raw(void)   /* mlv_lite "raw.video.enabled" (persistent setting; n
  * or RAW was turned off by the player, which holds the REC/LV key (lvfix_raw_hold). Measured: playback with RAW OFF in LV - of 14 writing
  * EDMAC channels only ch4 (RAW) disappeared, no new channel => NV12 does not run in LV without REC; T3 with RAW ON runs for hours; NV12
  * reads the window only during H.264. Both the set selection and the placement rule use this one function. */
-volatile uint32_t lvfix_raw_hold = 0;   /* exported (lvplay weak): 1 = RAW video turned off by the player, which holds the REC/LV key (Canon H.264 cannot start) */
+/* exported (lvplay weak): 1 = RAW video turned off by the player, which holds the REC/LV key (Canon H.264 cannot start) */
+volatile uint32_t lvfix_raw_hold = 0;
 static uint32_t h3_hold_n = 0;   /* h2_tick ticks in which T3 + RAW OFF was allowed only by the player exception (logged) */
 static int h3_t3_ok(void) { return h3_raw() || (lvfix_raw_hold && !RECORDING); }
 static inline void h3_clamp(uint32_t rw, uint32_t W, uint32_t H)   /* move the placement inside at once, valid for the new (and the old) size */
@@ -5548,13 +6360,16 @@ static inline void h3_clamp(uint32_t rw, uint32_t W, uint32_t H)   /* move the p
  * Fixed numerators: inst1 H 120 (native 120/119), inst1 V 640 (native 640/637). */
 typedef struct { uint8_t d0; uint16_t i1hd, i1vd, wx, wy, ww, wh; uint8_t hn, hd, vn, vd; uint16_t W, H, x, y; uint32_t gate; } h4s_t;
 static const h4s_t h4_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width: the window ends in the inst1 output <= 1888 */
-    { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },   /* 24p 2.46 (topology 0, same geometry as h3_t) */
+    /* 24p 2.46 (topology 0, same geometry as h3_t) */
+    { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },
     { 3u, 105u, 640u, 318u,   0u, 1554u, 2266u, 32u, 32u, 19u,  50u, 1554u,  861u, 182u, 109u, 0x035C0C24u },   /* 24p 16:9: inst1 120/105, window 318..1872 */
-    { 3u, 119u, 640u,  54u,   0u, 1824u, 2266u, 33u, 34u, 15u,  46u, 1770u,  738u,  74u, 171u, 0x02E10DD4u },   /* 2.39 / 2.35 = Same as LCD (window 54..1878, inst2 H 33/34 => 1770) */
+    /* 2.39 / 2.35 = Same as LCD (window 54..1878, inst2 H 33/34 => 1770) */
+    { 3u, 119u, 640u,  54u,   0u, 1824u, 2266u, 33u, 34u, 15u,  46u, 1770u,  738u,  74u, 171u, 0x02E10DD4u },
     { 3u, 116u, 640u, 106u,   0u, 1770u, 2266u, 32u, 32u, 32u,  93u, 1770u,  779u,  74u, 150u, 0x030A0DD4u },   /* 2.20: 120/116, window 106..1876 */
     { 3u, 111u, 640u, 196u,   0u, 1678u, 2266u, 32u, 32u, 31u,  86u, 1678u,  816u, 120u, 132u, 0x032F0D1Cu },   /* 2:1: 120/111, window 196..1874 */
     { 3u, 102u, 640u, 374u,  84u, 1506u, 2160u, 32u, 32u, 20u,  51u, 1506u,  847u, 206u, 116u, 0x034E0BC4u },   /* UHD: 120/102, window 374..1880 x rows 84.. */
-    { 3u, 119u, 640u,  38u,   0u, 1848u, 2138u, 91u, 95u, 19u,  59u, 1770u,  688u,  74u, 196u, 0x02AF0DD4u },   /* 25p 2.46 = Same as LCD (window 38..1886, inst2 H 91/95 => 1770) */
+    /* 25p 2.46 = Same as LCD (window 38..1886, inst2 H 91/95 => 1770) */
+    { 3u, 119u, 640u,  38u,   0u, 1848u, 2138u, 91u, 95u, 19u,  59u, 1770u,  688u,  74u, 196u, 0x02AF0DD4u },
     { 3u, 103u, 640u, 342u,   0u, 1538u, 2138u, 32u, 32u, 19u,  49u, 1538u,  829u, 190u, 125u, 0x033C0C04u },   /* 25p 16:9: 120/103, window 342..1880 */
 };
 /* === HDMI Fill width SHARP edge to edge (16:9 like 3:2 on the LCD) by shifting the row INPUT =========================
@@ -5572,21 +6387,25 @@ static const h4s_t h4_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width: the 
  * topology 3 + non-integer inst2 V => valid canvas row ~1792 px (measured: c1744-1762 clean / c1824-1836 stripe in 3 sets, stripe from
  * 1794, 2.20 at 1770 clean, 2.39 at 1824 "teeth"; topology 0 2.46 at 1920 clean).
  * => ALL topology-3 sets (h3_t / h4_t / h8_t) are <= 1770 wide (emulated 0 asserts, LCD/TFT unchanged): shift only for UHD /
- * 25p 16:9 (24p 16:9 / 2.39 / 2.20 / 2:1 use the full-width sets fw_tab; their h4_t sets serve only without the hook); 2.39 and 25p 2.46 (crop > 1770 at 1:1) use inst2 H downscale 33/34 and 91/95 (native mechanism, Canon HDMI 27/32);
- * 2.20 = h4_t 1770 (measured).
- * Exception UHD 16:9: 2160 rows => 1080 is an integer V ratio, written as 2/4 so that the filter words have the shape of 2.46 (2/6 at 1920,
- * measured clean); the cap belongs to the non-integer V filter, also with small numerators (8/17, 7/17, 3/8 at 1920 px: measured stripe). */
+ * 25p 16:9 (24p 16:9 / 2.39 / 2.20 / 2:1 use the full-width sets fw_tab; their h4_t sets serve only without the hook); 2.39 and 25p 2.46 (crop > 1770 at 1:1)
+ * use inst2 H downscale 33/34 and 91/95 (native mechanism, Canon HDMI 27/32); 2.20 = h4_t 1770 (measured). Exception UHD 16:9: 2160 rows => 1080 is an integer
+ * V ratio, written as 2/4 so that the filter words have the shape of 2.46 (2/6 at 1920, measured clean); the cap belongs to the non-integer V filter, also with
+ * small numerators (8/17, 7/17, 3/8 at 1920 px: measured stripe). */
 static const h4s_t h8_t[H3_N] = {   /* [mode as h3_t] row (1,0) Fill width with input shift; width cap 1770 */
     { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },   /* 24p 2.46: no shift (h8_sh 0) */
-    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 24p 16:9: full width from the LCD branch (fw_tab) */
+    /* 24p 16:9: full width from the LCD branch (fw_tab) */
+    { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.39/2.35: fw_tab */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.20: fw_tab */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2:1: fw_tab */
-    { 3u,  80u, 640u,   0u,  84u, 1920u, 2160u, 32u, 32u,  2u,   4u, 1920u, 1080u,   0u,   0u, 0x04370F00u },   /* UHD full screen: s 320 (640 B), inst1 120/80, inst2 V exactly 1/2 (see below) */
+    /* UHD full screen: s 320 (640 B), inst1 120/80, inst2 V exactly 1/2 (see below) */
+    { 3u,  80u, 640u,   0u,  84u, 1920u, 2160u, 32u, 32u,  2u,   4u, 1920u, 1080u,   0u,   0u, 0x04370F00u },
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 25p 2.46: no shift => h4_t (inst2 H cap) */
     { 3u,  90u, 640u,   8u,   0u, 1760u, 2138u, 32u, 32u, 51u, 115u, 1760u,  948u,  80u,  66u, 0x03B30DC0u },   /* 25p 16:9: s 288 (576 B), LCD crop 6 */
 };
-static const uint16_t h8_sh[H3_N] = { 0u, 0u, 0u, 0u, 0u, 320u, 0u, 288u };   /* shift only where it adds width and fw_tab has no set */   /* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
+/* shift only where it adds width and fw_tab has no set */
+/* s = x0 & ~15 (px; input shift 2s B, 32 B alignment) */
+static const uint16_t h8_sh[H3_N] = { 0u, 0u, 0u, 0u, 0u, 320u, 0u, 288u };
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} (ROM1.BIN); I-cache idx 0x400, not shared with any other ROM patch */
 #define HV8_ORIG 0xE92D4FFFu
 #define H8B_US 40000u   /* time budget of the band per rl_task tick (us). Smaller budgets stretch the repaint: 2000 => ~5 s, 6000 => 1.0-3.0 s (30-100 MB/s)
@@ -5623,7 +6442,8 @@ static void fw_frame(uint32_t *stack)
     volatile uint32_t *hw = (volatile uint32_t *)p;
     if (hw[0]) { hw[0] = 1u; hw[2] = 0u; hw[3] = 0u; hw[4] = 720u; hw[5] = 269u; }
 }
-static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* per frame, in the VRAM path task: RAM only, no MMIO, no waiting (never block a Canon task) */
+/* per frame, in the VRAM path task: RAM only, no MMIO, no waiting (never block a Canon task) */
+static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     (void)pc;
     if (t4_on == 1u) t4_frame(stack);
@@ -5637,18 +6457,20 @@ static void hv8_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* per fram
     }
     hv8_post = regs[0];
 }
-static void hv8_ensure(void)   /* h2_prep (ctl_task) and hv8_tick (rl_task): hook once per session, only with HDMI (HPD / lvfix_ext / hdmi_code); without it Fill = h4_t */
+/* h2_prep (ctl_task) and hv8_tick (rl_task): hook once per session, only with HDMI (HPD / lvfix_ext / hdmi_code); without it Fill = h4_t */
+static void hv8_ensure(void)
 {
     if (hv8_ret != -99) return;
     if (fx_pwr_ev) { hv8_ret = -97; return; }   /* nothing after the power switch */
     if (!(hp_phys() & 0x10u) && !(lvfix_ext & 1u) && hdmi_code < 5) return;   /* LCD: never (the HDMI rows are prepared even without HDMI) */
     if (RECORDING) return;
-    {   const int o = cli(); const int busy = hv8_ret != -99; if (!busy) hv8_ret = -98; sei(o); if (busy) return; }   /* ctl_task x rl_task: only one of them installs */
+    /* ctl_task x rl_task: only one of them installs */
+    {   const int o = cli(); const int busy = hv8_ret != -99; if (!busy) hv8_ret = -98; sei(o); if (busy) return; }
     hv8_ret = patch_hook_function(HV8_ADDR, HV8_ORIG, &hv8_hook, "lvfix: HDMI Fill input offset");
 }
-static int hv8_use(uint32_t m)   /* shifted set for mode m (h2_canvas): the hook is installed and the mode has a shift. HDMI 1080 goes through FUN_00512c14 EVERY
-                                  * frame from the start (seen 24.0/s also in 2.46, sub = seen with a shifted set) => no "already called" condition: it kept
-                                  * the unshifted Fill set at startup until the first switch (the hook is installed only in h2_prep) */
+static int hv8_use(uint32_t m) /* shifted set for mode m (h2_canvas): the hook is installed and the mode has a shift. HDMI 1080 goes through FUN_00512c14 EVERY
+                                * frame from the start (seen 24.0/s also in 2.46, sub = seen with a shifted set) => no "already called" condition: it kept
+                                * the unshifted Fill set at startup until the first switch (the hook is installed only in h2_prep) */
 {
     return hv8_ret == 0 && m < H3_N && h8_sh[m];
 }
@@ -5662,7 +6484,8 @@ static volatile uint32_t h4_req = 0, h4_live = 0;   /* requested Fill option (h2
 enum { W_I2VN, W_I2VD, W_I2HN, W_I2HD, W_I1HD, W_I1HN, W_I1VN, W_I1VD, W_VIN, W_D0, W_WX, W_WW, W_WY, W_WH };
 static const uint8_t h4w_off[H4W_N] = { 0x50u, 0x54u, 0x48u, 0x4Cu, 0x14u, 0x10u, 0x18u, 0x1Cu, 0x08u, 0xD0u, 0x58u, 0x60u, 0x5Cu, 0x64u };
 static volatile uint32_t h4tx_n = 0, h4tx_w = 0, h4tx_soft = 0, h4tx_hard = 0;
-static uint32_t h4_rs(uint32_t n, uint32_t d, uint32_t x, uint32_t *sev)   /* LESRSZ output (n/d, input x) as the builder computes it; traps: numerator 1 / > 0x400 */
+/* LESRSZ output (n/d, input x) as the builder computes it; traps: numerator 1 / > 0x400 */
+static uint32_t h4_rs(uint32_t n, uint32_t d, uint32_t x, uint32_t *sev)
 {
     if (!d) d = 1u;
     if (n == d) return x;
@@ -5736,7 +6559,8 @@ static const fw_t fw_tab[H3_N] = {   /* [mode as h3_t]; canvas 1920 x H, centred
     [4] = { 96u,  97u, 4u, 11u, 768u, 412u,   5u,  2u, 234u, 103u,  936u },   /* 2:1 */
 };
 static uint32_t fw_act = 0u, fw_lcd[4];   /* mode of the active set (0 none) / LCD fractions of the row before it */
-static void fw_frac(uint32_t a, uint32_t n, uint32_t d)   /* fraction n/d at a, a + 4: no intermediate value larger than both ends (cmd2 may land between the writes) */
+/* fraction n/d at a, a + 4: no intermediate value larger than both ends (cmd2 may land between the writes) */
+static void fw_frac(uint32_t a, uint32_t n, uint32_t d)
 {
     if (n > (uint32_t)MEM(a)) { te2_w(a + 4u, d); te2_w(a, n); } else { te2_w(a, n); te2_w(a + 4u, d); }
 }
@@ -5764,7 +6588,8 @@ static void fw_set(uint32_t rw, uint32_t m)   /* row (1,0) in topology 0 with th
     fw_frac(rw + 0x48u, t->hn, t->hd); fw_frac(rw + 0x50u, t->vn, t->vd);
 }
 static volatile uint32_t h2_n = 0, h2_seen = 0, h2_sub = 0, h2_miss = 0, h2_rb = 0, h2_fb = 0, h2_set = 0, h2_rest = 0;
-static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ratios of the HDMI rows from the current LCD branch fields (only fields read by cmd2) */
+/* te2_geom and partial restores: canvas ratios of the HDMI rows from the current LCD branch fields (only fields read by cmd2) */
+static void h2_canvas(uint32_t rw)
 {
     uint32_t k = 0; while (k < h2_n && h2_rw[k] != rw) k++;
     if (k >= h2_n) return;   /* LCD row (1,4) / x5 / no HDMI row */
@@ -5776,17 +6601,25 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
         const uint32_t a = MEM(rw + 0x30u), b = MEM(rw + 0x34u), c = MEM(rw + 0x40u), d = MEM(rw + 0x44u);
         int hit = 0;
         for (int i = 0; i < 4 && !hit; i++)
-            if (a == h2_t1[i][0] && b == h2_t1[i][1] && c == h2_t1[i][2] && d == h2_t1[i][3]) { hn = h2_t1[i][4]; hd = h2_t1[i][5]; vn = h2_t1[i][6]; vd = h2_t1[i][7]; hit = 1; }
+            if (a == h2_t1[i][0] && b == h2_t1[i][1] && c == h2_t1[i][2] && d == h2_t1[i][3]) {
+                hn = h2_t1[i][4];
+                hd = h2_t1[i][5];
+                vn = h2_t1[i][6];
+                vd = h2_t1[i][7];
+                hit = 1;
+            }
         if (!hit) h2_fb++;
     }
     if (j < 2u) {   /* set by LCD crop (table h3_t), otherwise the h2 set (topology 0, whole 2.46) */
         uint32_t kx = MEM(rw + 0x20u);
-        if (j == 0u && hv8_x0w && kx == hv8_x0w) kx = hv8_x0l;   /* LCD crop (1,0) shifted by us => logical key (te2_geom writes the logical one and clears hv8_x0w) */
+        /* LCD crop (1,0) shifted by us => logical key (te2_geom writes the logical one and clears hv8_x0w) */
+        if (j == 0u && hv8_x0w && kx == hv8_x0w) kx = hv8_x0l;
         const uint32_t ky = MEM(rw + 0x24u), kw = MEM(rw + 0x28u), kh = MEM(rw + 0x2Cu), kv = MEM(rw + 0x08u);
         uint32_t sh = 0u;   /* input shift of the set (px), 0 = none */
         int m = -1;
         for (int q = 0; q < H3_N && m < 0; q++) { const h3s_t *t = &h3_t[q][j];
-            if (t->kx0 == kx && t->ky0 == ky && t->kw == kw && t->kh == kh && t->kvin == kv && (!t->d0 || h3_t3_ok())) m = q; }   /* also with the player exception */
+            /* also with the player exception */
+            if (t->kx0 == kx && t->ky0 == ky && t->kw == kw && t->kh == kh && t->kvin == kv && (!t->d0 || h3_t3_ok())) m = q; }
         if (m < 0 && kv && (kx || ky || kw != 1904u)) h3_fb++;   /* crop without a set (or RAW OFF) => h2 set */
         uint32_t W, H, x, y, d0 = 0u, gate;
         const uint32_t ow[4] = { 0u, 100u, 1920u, 1080u };   /* native window (shared with NV12) */
@@ -5826,7 +6659,8 @@ static void h2_canvas(uint32_t rw)   /* te2_geom and partial restores: canvas ra
     } else { te2_w(rw + 0x48u, hn); te2_w(rw + 0x4Cu, hd); te2_w(rw + 0x50u, vn); te2_w(rw + 0x54u, vd); }   /* 480p (1,2)/(1,3) */
     h2_post[k] = (hn << 24) | (hd << 16) | (vn << 8) | vd; h2_set++; h2_set_t = (uint32_t)get_ms_clock();
 }
-static void h2_fix(void) { for (uint32_t k = 0; k < h2_n; k++) h2_canvas(h2_rw[k]); }   /* after a partial restore of the LCD fields (fx40 restore, safety net) */
+/* after a partial restore of the LCD fields (fx40 restore, safety net) */
+static void h2_fix(void) { for (uint32_t k = 0; k < h2_n; k++) h2_canvas(h2_rw[k]); }
 /* Switch Same as LCD <-> Fill width at runtime, without a restart. Both options use the same rows (1,0)/(1,1); they differ only in
  * the target set of (1,0) and in the "family bypass" (Same as LCD: inst1 V 1/1, inst2 H 1/1; Fill: 640/640, 32/32). Changing the
  * family changes two word pairs => only through the intermediate "2.46 current option" state (top 0, native window, inst1 H 120/119,
@@ -5839,7 +6673,8 @@ static void h4_park(uint32_t rw, uint32_t j)
     uint32_t t[H4W_N];
     fw_drop(rw);
     const int fl = (j == 0u && h4_on);
-    const uint32_t hn = fl ? h4_t[0].hn : h3_t[0][j].hn, hd = fl ? h4_t[0].hd : h3_t[0][j].hd, vn = fl ? h4_t[0].vn : h3_t[0][j].vn, vd = fl ? h4_t[0].vd : h3_t[0][j].vd;
+    const uint32_t hn = fl ? h4_t[0].hn : h3_t[0][j].hn, hd = fl ? h4_t[0].hd : h3_t[0][j].hd, vn = fl ? h4_t[0].vn : h3_t[0][j].vn,
+                   vd = fl ? h4_t[0].vd : h3_t[0][j].vd;
     h4_cur(rw, t);
     t[W_D0] = 0u; t[W_WX] = 0u; t[W_WY] = 100u; t[W_WW] = 1920u; t[W_WH] = 1080u; t[W_I1HN] = 120u; t[W_I1HD] = 119u;
     t[W_I1VN] = t[W_I1VD] = fl ? 640u : 1u;
@@ -5879,7 +6714,8 @@ static void h4_native(uint32_t rw, uint32_t k)   /* target = native row words fr
 {
     uint32_t i = 0; while (i < te2s_n && te2s_rw[i] != rw) i++;
     fw_drop(rw);
-    if (i >= te2s_n) { for (int q = 0; q < 4; q++) te2_w(rw + 0x48u + 4u * (uint32_t)q, h2_sv[k][q]); return; }   /* no saved row: restore only the canvas ratios */
+    /* no saved row: restore only the canvas ratios */
+    if (i >= te2s_n) { for (int q = 0; q < 4; q++) te2_w(rw + 0x48u + 4u * (uint32_t)q, h2_sv[k][q]); return; }
     uint32_t t[H4W_N];
     h4_cur(rw, t);
     for (uint32_t q = 0; q < TE2S_N; q++) for (uint32_t w = 0; w < H4W_N; w++) if (te2s_off[q] == h4w_off[w]) t[w] = te2s_w[i][q];
@@ -5916,7 +6752,8 @@ static void h2_restore(void)   /* full restores (LV fix OFF, native, power switc
 #define EEKO_SRC_A (0x01E176BCu | 0x40000000u)   /* crop source word (0x10), only checked for a clean state */
 #define EEKO_SRC_ORG  0x2010D108u
 static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0, eeko_src_was = 0;
-static volatile uint32_t c169_own = 0;   /* 1 = the EEKO patch was enabled by c169_tick (3x3 16:9) => the FIRE paths (off_tick, native_tick, fx8 safety net) leave it alone */
+/* 1 = the EEKO patch was enabled by c169_tick (3x3 16:9) => the FIRE paths (off_tick, native_tick, fx8 safety net) leave it alone */
+static volatile uint32_t c169_own = 0;
 /* LCD geometry by aspect ratio (derived: develop column = RAW - 154, desqueeze 3:1). 16:9 (crop_rec ratio 3) crops the recorded
  *   1360 columns at x0 278 (see te2_geom); other ratios crop the whole input and scale H/V by the descriptor desqueeze (714x283).
  *   Never use H fraction 1/1: it bypasses the whole block incl. V. */
@@ -6001,7 +6838,12 @@ static void te2_geom(uint32_t rw, int r)
         te2_w(rw + 0x34u, c->vdec); te2_w(rw + 0x40u, c->vn); te2_w(rw + 0x44u, c->vd);
     } else {
         te2_w(rw + 0x20u, 0u); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, MEM(rw + 0x00u)); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
-        for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) { te2_w(rw + 0x30u, te2s_w[i][10]); te2_w(rw + 0x38u, te2s_w[i][11]); te2_w(rw + 0x3Cu, te2s_w[i][12]); }
+        for (uint32_t i = 0; i < te2s_n; i++)
+            if (te2s_rw[i] == rw) {
+                te2_w(rw + 0x30u, te2s_w[i][10]);
+                te2_w(rw + 0x38u, te2s_w[i][11]);
+                te2_w(rw + 0x3Cu, te2s_w[i][12]);
+            }
         /* Output width must equal the LCD row pitch (720 px / 1440 B; 714 px gave skewed rows, Canon x10 outputs 720):
          * H fraction 90/119 => 952 x 90/119 = 720 exactly */
         te2_w(rw + 0x38u, 90u); te2_w(rw + 0x3Cu, 119u);   /* crop path (always) */
@@ -6034,12 +6876,14 @@ static void fx40_te2_restore(void);
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
-    if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;   /* source always checked (clean state) */
+    /* source always checked (clean state) */
+    if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;
         if (MEM(EEKO_L1_A) != EEKO_L1_O || MEM(EEKO_L2_A) != EEKO_L2_O) return;
         MEM(EEKO_L1_A) = EEKO_L1_N; MEM(EEKO_L2_A) = EEKO_L2_N;   /* LCD branch release */
         MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG;
-        if (MEM(EEKO_L1_A) == EEKO_L1_N) MEM(EEKO_L1_A) = EEKO_L1_O; if (MEM(EEKO_L2_A) == EEKO_L2_N) MEM(EEKO_L2_A) = EEKO_L2_O;   /* LCD branch release back */
+        /* LCD branch release back */
+        if (MEM(EEKO_L1_A) == EEKO_L1_N) MEM(EEKO_L1_A) = EEKO_L1_O; if (MEM(EEKO_L2_A) == EEKO_L2_N) MEM(EEKO_L2_A) = EEKO_L2_O;
         sync_caches(); eeko_crop_on = 0;
         fx40_t = (uint32_t)get_ms_clock(); fx40_n++; fx40_geo = (uint32_t)te2_geo;
         fx40_te2_restore(); }
@@ -6055,7 +6899,8 @@ static void te2s_save(uint32_t rw)
 static void lvfix_off_tick(void)
 {
     if (lvfix_on) return;
-    if (!c169_own) { fx40_why = 1; eeko_crop_patch(0); }   /* patch off BEFORE the te2 crop goes back to 0; a patch owned by c169_tick is restored only by c169_tick */
+    /* patch off BEFORE the te2 crop goes back to 0; a patch owned by c169_tick is restored only by c169_tick */
+    if (!c169_own) { fx40_why = 1; eeko_crop_patch(0); }
     lcd_out = 0; te2_geo = -2;
     h2_restore();   /* HDMI rows: canvas ratios back (other fields below via te2s) */
     if (te2s_n) {
@@ -6077,9 +6922,11 @@ static void lvfix_native_tick(uint32_t now)
 {
     static uint32_t t_nat = 0;
     static int tgt_l = -2;
-    {   const int tg = &crop_lv_target ? crop_lv_target : -1;   /* 2.5 s tolerance counts from applying the mode, not from the start of the native session: otherwise
-                                                                  * native_tick fought ctl_apply (patch on/off ~25x in 1.7 s before the bounce) */
-        if (tg != tgt_l) { tgt_l = tg; t_nat = 0; } }
+    {
+        const int tg = &crop_lv_target ? crop_lv_target : -1; /* 2.5 s tolerance counts from applying the mode, not from the start of the native session:
+                                                               * otherwise native_tick fought ctl_apply (patch on/off ~25x in 1.7 s before the bounce) */
+        if (tg != tgt_l) { tgt_l = tg; t_nat = 0; }
+    }
     if (!lv || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_nat = 0; return; }
     if (&crop_preset_index && crop_preset_index == 1 && !(&crop_lv_target && crop_lv_target == 1)) { t_nat = 0; return; }   /* 1x3 selected, not yet
                                        * applied (menu) => keep the preparation (te2 + patch): the apply
@@ -6112,10 +6959,12 @@ static void h2_prep(void)
     for (uint32_t j = 0; j < H2_NROW; j++) {
         const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u;   /* uncached alias */
         h2_seen++;
-        int ok = (uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u && (uint32_t)MEM(rw + 0x08u) == 1274u
-                 && (uint32_t)MEM(rw + 0xD8u) == h2_key[j][4] && (uint32_t)MEM(rw + 0xE0u) == h2_yn[j]   /* + y placement */
-                 && (j < 2u ? ((uint32_t)MEM(rw + 0xDCu) <= 300u && (uint32_t)MEM(rw + 0xD0u) == 0u) : (uint32_t)MEM(rw + 0xDCu) == h2_key[j][5])   /* x 0..300 (after a restore it waits for the gate), native topology */
-                 && (uint32_t)MEM(rw + 0x58u) == 0u && (uint32_t)MEM(rw + 0x5Cu) == 100u && (uint32_t)MEM(rw + 0x60u) == 1920u && (uint32_t)MEM(rw + 0x64u) == 1080u;   /* native window */
+        int ok = (uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u && (uint32_t)MEM(rw + 0x08u) == 1274u &&
+                 (uint32_t)MEM(rw + 0xD8u) == h2_key[j][4] && (uint32_t)MEM(rw + 0xE0u) == h2_yn[j] /* + y placement */
+                 && (j < 2u ? ((uint32_t)MEM(rw + 0xDCu) <= 300u && (uint32_t)MEM(rw + 0xD0u) == 0u)
+                            : (uint32_t)MEM(rw + 0xDCu) == h2_key[j][5]) /* x 0..300 (after a restore it waits for the gate), native topology */
+                 && (uint32_t)MEM(rw + 0x58u) == 0u && (uint32_t)MEM(rw + 0x5Cu) == 100u && (uint32_t)MEM(rw + 0x60u) == 1920u &&
+                 (uint32_t)MEM(rw + 0x64u) == 1080u; /* native window */
         for (uint32_t i = 0; i < 4u && ok; i++) if ((uint32_t)MEM(rw + 0x48u + 4u * i) != h2_key[j][i]) ok = 0;
         if (!ok || h2_n >= H2_NROW) { h2_miss++; continue; }
         const uint32_t k = h2_n;
@@ -6131,13 +6980,15 @@ static void h2_prep(void)
         else { te2_w(rw + 0x18u, 1u); te2_w(rw + 0x1Cu, 1u); }   /* as the LCD row */
         te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
         te2_geom(rw, te2_geo);   /* te2_geom calls h2_canvas */
-        const uint32_t rb = ((uint32_t)MEM(rw + 0x48u) << 24) | ((uint32_t)MEM(rw + 0x4Cu) << 16) | ((uint32_t)MEM(rw + 0x50u) << 8) | (uint32_t)MEM(rw + 0x54u);
+        const uint32_t rb =
+            ((uint32_t)MEM(rw + 0x48u) << 24) | ((uint32_t)MEM(rw + 0x4Cu) << 16) | ((uint32_t)MEM(rw + 0x50u) << 8) | (uint32_t)MEM(rw + 0x54u);
         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN && rb == h2_post[k]) h2_rb++;   /* read-back: input + canvas ratios */
         h2_sub++;
     }
     if (h2_n != H2_NROW) h2_bad = 1;   /* missing HDMI row => HDMI stays passive; the prepared rows are restored by the normal restore path */
 }
-static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)   /* noinline: out of line as before HP1 (GCC otherwise inlines it into ctl_task) */
+/* noinline: out of line as before HP1 (GCC otherwise inlines it into ctl_task) */
+static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)
 {
     if (!lvfix_on) return;   /* lvfix master switch */
         /* prepare our own Hiv-V table (once, static) */
@@ -6190,69 +7041,79 @@ static void __attribute__((noinline)) ctl_apply(uint32_t now, uint32_t since)   
             int r = fx7_ratio();
             const struct lvfix_mode *mq = lm_req();   /* target of the Frame rate option */
             if (r != te2_geo || mq != lm_te2) {
-                if (mq != lm_te2) { for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) < 2u) h4_park(h2_rw[k], h2_row_j(h2_rw[k]));   /* park the HDMI canvas BEFORE writing VIN */
-                    lm_te2 = mq; for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0x08u, TE2R_VIN); p25x_te2n++; }   /* VIN before the geometry (+0x2C = VIN) */
+                /* park the HDMI canvas BEFORE writing VIN */
+                if (mq != lm_te2) { for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) < 2u) h4_park(h2_rw[k], h2_row_j(h2_rw[k]));
+                    /* VIN before the geometry (+0x2C = VIN) */
+                    lm_te2 = mq; for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0x08u, TE2R_VIN); p25x_te2n++; }
                 for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r);
                 te2_geo = r; lcd_out = te2_lcd169(r); hist_win_tick(1); }
             lvfix_te2m = (lm_te2 == &lm_1x3_25) ? 1u : 0u;
         }
-        if (h4_req != h4_on && !RECORDING) {   /* live switch Same as LCD <-> Fill width (menu open; cmd2 only with the crop_rec bounce after the menu closes) */
+        /* live switch Same as LCD <-> Fill width (menu open; cmd2 only with the crop_rec bounce after the menu closes) */
+        if (h4_req != h4_on && !RECORDING) {
             if (h2_n && te2p_n && te2_geo != -2) h4_switch();
             else if (!h2_n) { h4_on = h4_req; h4_m = 0xFFu; }
         }
-        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !c169_own) {   /* KD1: the LCD row (1,4) only after C169 released it (same ctl_task tick, c169_tick runs first) */
+        /* KD1: the LCD row (1,4) only after C169 released it (same ctl_task tick, c169_tick runs first) */
+        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !c169_own) {
             /* Key 640/637/1274 is present in ALL x1 rows (1, 0..4), but the LCD reads only (1, 4) (measured 100/100).
              * (1,0)/(1,1) = HDMI canvas 1620x1080 / 1320x880, (1,2)/(1,3) = 656x388/466.
              * Emulation of cmd2 (FUN_01e17834): rewriting (1,0) gives a 1620x1911 canvas (C0F11450 0x07760653) in a 1080-line
              * buffer (native 1620x1080), (1,1) gives 1320x1557; the LCD (1,4) calibration 720x283 matches the camera => only the LCD row. */
             {   const uint32_t ii = TE2_LCD_I, jj = TE2_LCD_J;
-                    uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* UNCACHED alias: EEKO (another core) reads RAM; cached writes
-                                                                       * landed piecewise (32 B cache lines) => EEKO command 2 read a torn row (new crop, +0x2C.. old)
-                                                                       * => fraction 540x0 => ch5 0 lines => hang at startup */
-                    if ((uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u
-                        && (uint32_t)MEM(rw + 0x08u) == 1274u) {
-                        te2s_save(rw);   /* original values, restored on OFF */
-                        lm_te2 = lm_req();   /* te2 for the Frame rate target */
-                        te2_w(rw + 0x08u, TE2R_VIN);
-                        /* The LCD branch scales 2340 -> 480 by itself:
-                         * measured LCD = DEV x 0.377 (= 1/2 * 3/4) from row 0, 3 points
-                         * => the LCD does not go through the vertical scaling of inst1. Its input height is however
-                         * derived from the inst1 output (C0F11558+1) => inst1 1:1 (1/1 = BYPASS,
-                         * output 2340) and LCD: +0x34 decim 1->2 (/3), +0x40/+0x44 3/4 -> 8/13.
-                         * 2340/3 = 780 * 8/13 = 480. Fields verified in Ghidra and by a live dump
-                         * of the row (+0x30=1 +0x34=1 +0x38/3C=3/4 +0x40/44=3/4). */
-                        /* inst1 not bypassed (1/1 => 11548=80000000). A /4 decimation did not fix the overlay;
-                         * the bypass is the main change, natively inst1
-                         * is ALWAYS active in X1. 2339/2340 => output 2339, active down. */
-                        /* 2339/2340 = ERR70 (EekoSsrawToYuvLvPath.c:617 hAbortSem,
-                         * develop did not finish the frame). Small numbers like Canon: 1/2 (active down,
-                         * output 1170), then LCD /2 (native mode 1) and 32/39 => 480. */
-                        te2_w(rw + 0x18u, 1u);   /* back to 1/1 (bypass): an active inst1 gives ERR70 / frozen LCD */
-                        te2_w(rw + 0x1Cu, 1u);
-                        /* /4 (case 3, power of 2) instead of /3 (case 2, never used by Canon):
-                         * with /3 the right ~25 % of the width had zero chroma
-                         * (overlay) + pink noise at the border. EEKO FUN_01e05328:
-                         * 0=1:1 1=/2 2=/3 3=/4 4=/8 5=/16 9=x2. 2340/4 = 585 * 32/39 = 480. */
-                        te2_w(rw + 0x34u, DSQ_DECIM);   /* (was 1 = /2). With native /2 (and /4 + 3/4) the overlay stayed.
-                                                    * Overlay gone => decimation is at fault; it stays => inst1 bypass. */
-                        /* fractional V back to NATIVE 3/4: the overlay starts exactly at x=512
-                         * of the fractional scaler output with gain 1/4 (verified), always with a non-native
-                         * ratio (8/13, 32/39). 2340/4*3/4 = 438 lines (black bars 21+21). */
-                        /* native /2 + fraction 16/39 => 1170*16/39 = 480 (/2 + 3/4 = 877 lines
-                         * > display buffer => Memory.c:568 ERR). The fractional ratio does not cause the overlay
-                         * => this separates the decimation (/3,/4) from the inst1 bypass. */
-                        /* DESQUEEZE: 1x3 = each develop px = 3 sensor px horizontally. LCD H: 1904 -> /2 -> 3/4
-                         * = 714 (0.375) => for the correct ratio V = 0.375/3 = 0.125 = /2 * 1/4 => fraction 16/64.
-                         * 2266/2*16/64 = 283 lines (ratio 5712:2266 = 2.52:1); Canon centers the output itself
-                         * (438 lines => black bars 21+21) => black bars ~98/99 lines. */
-                        te2_w(rw + 0x40u, DSQ_NUM);
-                        te2_w(rw + 0x44u, DSQ_DEN);
-                        { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = te2_lcd169(r); }   /* output 720 => window 720; histogram window = output width of the crop path (mask 0x80 = histogram, window 720 > output 714) */
-                        hist_win_tick(1);   /* histogram window inside the output BEFORE the init */
-                        if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
-                        lvfix_te2m = (lm_te2 == &lm_1x3_25) ? 1u : 0u;   /* Frame rate target 25 */
-                        if (!te2r_row) te2r_row = rw;
-                        if (h2_on) h2_prep();   /* HDMI rows (1,0..3) with the same set + canvas ratios (te2_geo already valid) */
+                uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) |
+                              0x40000000u; /* UNCACHED alias: EEKO (another core) reads RAM; cached writes
+                                            * landed piecewise (32 B cache lines) => EEKO command 2 read a torn row (new crop, +0x2C.. old)
+                                            * => fraction 540x0 => ch5 0 lines => hang at startup */
+                if ((uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u && (uint32_t)MEM(rw + 0x08u) == 1274u) {
+                    te2s_save(rw); /* original values, restored on OFF */
+                    lm_te2 = lm_req(); /* te2 for the Frame rate target */
+                    te2_w(rw + 0x08u, TE2R_VIN);
+                    /* The LCD branch scales 2340 -> 480 by itself:
+                     * measured LCD = DEV x 0.377 (= 1/2 * 3/4) from row 0, 3 points
+                     * => the LCD does not go through the vertical scaling of inst1. Its input height is however
+                     * derived from the inst1 output (C0F11558+1) => inst1 1:1 (1/1 = BYPASS,
+                     * output 2340) and LCD: +0x34 decim 1->2 (/3), +0x40/+0x44 3/4 -> 8/13.
+                     * 2340/3 = 780 * 8/13 = 480. Fields verified in Ghidra and by a live dump
+                     * of the row (+0x30=1 +0x34=1 +0x38/3C=3/4 +0x40/44=3/4). */
+                    /* inst1 not bypassed (1/1 => 11548=80000000). A /4 decimation did not fix the overlay;
+                     * the bypass is the main change, natively inst1
+                     * is ALWAYS active in X1. 2339/2340 => output 2339, active down. */
+                    /* 2339/2340 = ERR70 (EekoSsrawToYuvLvPath.c:617 hAbortSem,
+                     * develop did not finish the frame). Small numbers like Canon: 1/2 (active down,
+                     * output 1170), then LCD /2 (native mode 1) and 32/39 => 480. */
+                    te2_w(rw + 0x18u, 1u); /* back to 1/1 (bypass): an active inst1 gives ERR70 / frozen LCD */
+                    te2_w(rw + 0x1Cu, 1u);
+                    /* /4 (case 3, power of 2) instead of /3 (case 2, never used by Canon):
+                     * with /3 the right ~25 % of the width had zero chroma
+                     * (overlay) + pink noise at the border. EEKO FUN_01e05328:
+                     * 0=1:1 1=/2 2=/3 3=/4 4=/8 5=/16 9=x2. 2340/4 = 585 * 32/39 = 480. */
+                    te2_w(rw + 0x34u, DSQ_DECIM); /* (was 1 = /2). With native /2 (and /4 + 3/4) the overlay stayed.
+                                                   * Overlay gone => decimation is at fault; it stays => inst1 bypass. */
+                    /* fractional V back to NATIVE 3/4: the overlay starts exactly at x=512
+                     * of the fractional scaler output with gain 1/4 (verified), always with a non-native
+                     * ratio (8/13, 32/39). 2340/4*3/4 = 438 lines (black bars 21+21). */
+                    /* native /2 + fraction 16/39 => 1170*16/39 = 480 (/2 + 3/4 = 877 lines
+                     * > display buffer => Memory.c:568 ERR). The fractional ratio does not cause the overlay
+                     * => this separates the decimation (/3,/4) from the inst1 bypass. */
+                    /* DESQUEEZE: 1x3 = each develop px = 3 sensor px horizontally. LCD H: 1904 -> /2 -> 3/4
+                     * = 714 (0.375) => for the correct ratio V = 0.375/3 = 0.125 = /2 * 1/4 => fraction 16/64.
+                     * 2266/2*16/64 = 283 lines (ratio 5712:2266 = 2.52:1); Canon centers the output itself
+                     * (438 lines => black bars 21+21) => black bars ~98/99 lines. */
+                    te2_w(rw + 0x40u, DSQ_NUM);
+                    te2_w(rw + 0x44u, DSQ_DEN);
+                    /* output 720 => window 720; histogram window = output width of the crop path (mask 0x80 = histogram, window 720 > output 714) */
+                    {
+                        int r = fx7_ratio();
+                        te2_geom(rw, r);
+                        te2_geo = r;
+                        lcd_out = te2_lcd169(r);
+                    }
+                    hist_win_tick(1); /* histogram window inside the output BEFORE the init */
+                    if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++; /* read-back */
+                    lvfix_te2m = (lm_te2 == &lm_1x3_25) ? 1u : 0u; /* Frame rate target 25 */
+                    if (!te2r_row) te2r_row = rw;
+                    if (h2_on) h2_prep(); /* HDMI rows (1,0..3) with the same set + canvas ratios (te2_geo already valid) */
                     }
                 }
             te2p_n++;
@@ -6401,7 +7262,8 @@ static void bars_tick(uint32_t now)
  * (146 OB + 8) is NOMINAL, NOT VERIFIED; check against an object edge in the image vs. the recording. */
 static volatile int bs_active;
 /* Our overlays are drawn only in live LV. The fatal error screen of the core (debug.c ml_fatal_step) is
- * a full black screen: none of our BMP drawing (masks, lines, Saving, a1 cover, intro) may redraw or erase it (COLOR_EMPTY = transparent = live LV shows through). */
+ * a full black screen: none of our BMP drawing (masks, lines, Saving, a1 cover, intro) may redraw or erase it (COLOR_EMPTY = transparent = live LV shows
+ * through). */
 extern volatile int __attribute__((weak)) ml_fatal_state;
 #define FATAL_UP (&ml_fatal_state && ml_fatal_state)
 #define MSK_RAW_X0  154
@@ -6424,8 +7286,9 @@ static void rl_erase(void)
 static void rl_tick(uint32_t now)
 {
     static uint32_t last = 0;
-    int want = rl_on && !fit169 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out
-            && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* with Fit the recording = the whole image => no lines */   /* with GD the recording frame is drawn by ML */
+    int want = rl_on && !fit169 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out &&
+               !(gd1_msk && gd1_on && gd1_rect && get_global_draw());
+        /* with Fit the recording = the whole image => no lines */ /* with GD the recording frame is drawn by ML */
     if (gui_menu_shown() || FATAL_UP) { rl_drawn = 0; return; }   /* the menu redraws the BMP itself; nothing while the fatal error screen is up */
     if (!want) { rl_erase(); return; }
     if (rl_drawn && now - last < 500u) return;
@@ -6451,7 +7314,14 @@ static void mask_tick(uint32_t now)
             && !c13x_of(lm_te2, te2_geo)   /* 2.39 / 2.35 via the te2 crop => LCD = only the recorded area, no mask needed */
             && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* with GD the mask is drawn by ML (black + mirror 0x80) */
     if (gui_menu_shown() || FATAL_UP) { msk_drawn = 0; return; }   /* the menu redraws the BMP itself; nothing while the fatal error screen is up */
-    if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
+    if (!want) {
+        if (msk_drawn) {
+            bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H);
+            bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H);
+            msk_drawn = 0;
+        }
+        return;
+    }
     if (msk_drawn && now - last < 500u) return;
     last = now;
     /* recorded columns = raw_info.active_area (raw.c takes them from crop_rec calc_skip_offsets); 16:9 426..1798 */
@@ -6470,7 +7340,8 @@ static void hm_lv_step(uint32_t now);   /* preview freeze watchdog (defined with
 /* the card watchdog is further down in the file, after ctl_task */
 /* POWER-OFF TIMELINE from rl_task (survives the module deinit; ctl_task ends at prod_task_stop, so the card watchdog
  * sees nothing after the deinit). If the camera is still alive >= 6 s after the power switch: times power switch -> shutreq -> lvfix deinit in/out,
- * LV/GUI state, ASIF/SoundDev/AudioIC (the player uses the DAC), SD driver, task table (state/wait). Only with DBG Card guard, whole file ML/LOGS/SHUTSEQ.TXT. */
+ * LV/GUI state, ASIF/SoundDev/AudioIC (the player uses the DAC), SD driver, task table (state/wait). Only with DBG Card guard, whole file ML/LOGS/SHUTSEQ.TXT.
+ */
 /* Canon histogram window for the reduced LCD output of the native 3x3 set (C169): state hfr_hw_* (same mechanism as hist_win_tick for FIRE).
  * nat_own = owner of te2 (1,4) in native 3x3 (taken only by whoever finds 0). */
 #define NAT_C169 2u
@@ -6552,15 +7423,20 @@ extern int __attribute__((weak)) crop_mood_c169(void);   /* crop_rec: 1 = Crop m
 static int lvg_bounce(int src, uint32_t why, int nat);
 static volatile int __attribute__((used, section(".data"))) c169_cfg = 1;   /* runtime gate (debug kit "3x3 16:9 real crop"), not saved */
 volatile uint32_t lvfix_c169 = 0;      /* export (crop_rec cm_c169_wait): kind (c169_t) with te2 + patch + window ready, 0 = native */
-volatile uint32_t lvfix_c169_ok = 1;   /* export (crop_rec): C169 allowed (cfg, LV fix ON, EEKO patch, no HDMI / AV, no safety block); 1 already before the first ctl_task tick (module init order is not defined) */
-static const uint8_t c169_fo[10] = { 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44 };   /* crop x, y, w, h, H / V decimator, H fraction, V fraction */
+/* export (crop_rec): C169 allowed (cfg, LV fix ON, EEKO patch, no HDMI / AV, no safety block); 1 already before the first ctl_task tick (module init order is
+ * not defined) */
+volatile uint32_t lvfix_c169_ok = 1;
+/* crop x, y, w, h, H / V decimator, H fraction, V fraction */
+static const uint8_t c169_fo[10] = { 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44 };
 static uint32_t c169_sv[10];           /* native values of the same fields */
 static volatile uint32_t c169_k = 0;   /* kind of the owned set (c169_t), 0 = not owned */
 static int c169_ltg = 0;               /* target kind of the previous tick (c169_dis lasts until the target changes) */
 static uint32_t c169_mm[5];            /* MMIO at the last init check: 11930 11934 110C0 11590 04010 */
-static volatile uint32_t c169_seen = 0, c169_sub = 0, c169_rb = 0, c169_miss = 0, c169_bad = 0, c169_rest = 0, c169_init = 0, c169_bn = 0, c169_ladn = 0, c169_vyp = 0;
+static volatile uint32_t c169_seen = 0, c169_sub = 0, c169_rb = 0, c169_miss = 0, c169_bad = 0, c169_rest = 0, c169_init = 0, c169_bn = 0, c169_ladn = 0,
+                         c169_vyp = 0;
 static volatile uint32_t c169_app = 0, c169_wt = 0, c169_nb = 0, c169_dis = 0, c169_lad_t = 0, c169_lreq = 0;
-static volatile uint32_t c169_ht = 0, c169_hn = 0, c169_hmax = 0, c169_hto = 0, c169_hwhy = 0;   /* KD1 hold (c169_hold): start, count, longest ms, timeouts, last release (1 re-init 2 LV not live x1 3 timeout) */
+/* KD1 hold (c169_hold): start, count, longest ms, timeouts, last release (1 re-init 2 LV not live x1 3 timeout) */
+static volatile uint32_t c169_ht = 0, c169_hn = 0, c169_hmax = 0, c169_hto = 0, c169_hwhy = 0;
 extern volatile int __attribute__((weak)) crop_reinit_now;   /* crop_rec: 1 = the LV re-init of a mode change follows right after its te2 wait */
 static inline uint32_t c169_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u + TE2_LCD_J * 0xE8u) | 0x40000000u; }   /* uncached alias */
 static int c169_rb_ok(void)
@@ -6591,30 +7467,41 @@ static uint32_t nat_out(void)   /* LCD output height of a native set with a redu
 int lvfix_raw_partial(void);   /* BLK1 (below) */
 static int c169_text(char *b, int n)   /* KONFIG, LVR and events (RAM only) */
 {
-    return snprintf(b, n, "C169 native LCD crop cfg %d can %d want %d owner %d kind %d nat %d | seen %d sub %d rb %d miss %d bad %d back %d | patch %x/%x/%x on %d | win %d"
-                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d off %d | K4 N %d Z %d acts %d (a %d b %d c %d) ok %d fail %d row40 %d | BLK1 40p %d | KD1 %d max %d to %d why %d",
-                    c169_cfg, (int)lvfix_c169_ok, c169_kind(), (int)c169_own, (int)c169_k, (int)nat_own,
-                    (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
-                    (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(c169_t[c169_k - 1u].out)) ? 1 : 0,
-                    (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
-                    (int)c169_bn, (int)c169_ladn, (int)c169_vyp,
-                    (int)K4_N, (int)K4_Z, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[10], (int)lvfix_k4[1], (int)lvfix_k4[2], (int)lvfix_k4[11], lvfix_raw_partial(), (int)c169_hn, (int)c169_hmax, (int)c169_hto, (int)c169_hwhy);   /* K4, BLK1, KD1 */
+    return snprintf(b, n,
+        "C169 native LCD crop cfg %d can %d want %d owner %d kind %d nat %d | seen %d sub %d rb %d miss %d bad %d back %d | patch %x/%x/%x on %d | win %d"
+        " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d off %d | K4 N %d Z %d acts %d (a %d b %d c %d) ok %d fail %d row40 %d | BLK1 40p %d | KD1 %d max %d to %d why %d",
+        c169_cfg, (int)lvfix_c169_ok, c169_kind(), (int)c169_own, (int)c169_k, (int)nat_own, (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss,
+        (int)c169_bad, (int)c169_rest, (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on,
+        (c169_own && hfr_hist_ok(c169_t[c169_k - 1u].out)) ? 1 : 0, (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2],
+        (unsigned)c169_mm[3], (unsigned)c169_mm[4], (int)c169_bn, (int)c169_ladn, (int)c169_vyp,
+        /* K4, BLK1, KD1 */
+        (int)K4_N, (int)K4_Z, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[10], (int)lvfix_k4[1], (int)lvfix_k4[2], (int)lvfix_k4[11],
+        lvfix_raw_partial(), (int)c169_hn, (int)c169_hmax, (int)c169_hto, (int)c169_hwhy);
 }
 #define c169_log(now, what) DIAG_LOG(LVFIX_LOG_C169, (now), (uint32_t)(what), 0)   /* log line = kit (c169_log_k), the product only has the tap */
 static int c169_on(uint32_t now, int kind)   /* take over the native row (1,4) => crop of set kind + read-back => patch; 1 = armed */
 {
     const uint32_t rw = c169_rw();
     c169_seen++;
-    if ((uint32_t)MEM(rw + 0x00u) != C169_W || (uint32_t)MEM(rw + 0x08u) != 1274u || (uint32_t)MEM(rw + 0x18u) != 640u || (uint32_t)MEM(rw + 0x1Cu) != 637u
-        || MEM(rw + 0x20u) || MEM(rw + 0x24u) || MEM(rw + 0x28u) || MEM(rw + 0x2Cu) || (uint32_t)MEM(rw + 0x38u) != 3u || (uint32_t)MEM(rw + 0x3Cu) != 4u) { c169_miss++; return 0; }   /* key = native 3x3 1080p (preset g_state2 = m0, measured) */
-    if (kind != C169_K33 && ((uint32_t)MEM(rw + 0x30u) != 1u || (uint32_t)MEM(rw + 0x34u) != 1u || (uint32_t)MEM(rw + 0x40u) != 3u || (uint32_t)MEM(rw + 0x44u) != 4u)) { c169_miss++; return 0; }   /* + native decimators / V fraction (emulated) for the sets that write them */
+    if ((uint32_t)MEM(rw + 0x00u) != C169_W || (uint32_t)MEM(rw + 0x08u) != 1274u || (uint32_t)MEM(rw + 0x18u) != 640u || (uint32_t)MEM(rw + 0x1Cu) != 637u ||
+        MEM(rw + 0x20u) || MEM(rw + 0x24u) || MEM(rw + 0x28u) || MEM(rw + 0x2Cu) || (uint32_t)MEM(rw + 0x38u) != 3u || (uint32_t)MEM(rw + 0x3Cu) != 4u) {
+        c169_miss++;
+        return 0;
+    } /* key = native 3x3 1080p (preset g_state2 = m0, measured) */
+    /* + native decimators / V fraction (emulated) for the sets that write them */
+    if (kind != C169_K33 &&
+        ((uint32_t)MEM(rw + 0x30u) != 1u || (uint32_t)MEM(rw + 0x34u) != 1u || (uint32_t)MEM(rw + 0x40u) != 3u || (uint32_t)MEM(rw + 0x44u) != 4u)) {
+        c169_miss++;
+        return 0;
+    }
     c169_k = (uint32_t)kind;
     const struct c169_set *t = &c169_t[c169_k - 1u];
     for (int k = 0; k < 10; k++) { c169_sv[k] = (uint32_t)MEM(rw + c169_fo[k]); if ((t->msk >> k) & 1u) te2_w(rw + c169_fo[k], t->v[k]); }
     if (!c169_rb_ok()) { c169_back(); c169_k = 0; c169_bad++; return 0; }
     c169_rb++;
     eeko_crop_patch(1);
-    if (!eeko_crop_on) { c169_back(); c169_k = 0; c169_bad++; return 0; }   /* EEKO words not clean => do not leave the crop without the patch (726 px, emulated) */
+    /* EEKO words not clean => do not leave the crop without the patch (726 px, emulated) */
+    if (!eeko_crop_on) { c169_back(); c169_k = 0; c169_bad++; return 0; }
     c169_own = 1; nat_own = NAT_C169; c169_sub++; c169_app = 0; c169_wt = now | 1u; c169_nb = 0; c169_ladn = 0; c169_lreq = 0;
     return 1;
 }
@@ -6638,11 +7525,13 @@ static void c169_off(void)   /* patch off (fx40_why 7) => te2 crop back => histo
  * (hv8_tick); restore: shift 0 atomically with the owner BEFORE restoring VIN (shift with VIN 1274 = read of 96 lines past the buffer end).
  * The EEKO crop patch must be OFF (row without LCD crop + patch = LCD branch 0x0, emulated).
  * Canon histogram window on HDMI (0,84,1620,911, measured) lies inside 1920x1080 => unchanged. Write only from ctl_task before the LV restart (crop_rec
- * waits for lvfix_c169 and restarts LV on a crop_mood_c169 change; player via crop_mood_play 2 | 0x2000). Nothing during REC, nothing after the power switch. */
+ * waits for lvfix_c169 and restarts LV on a crop_mood_c169 change; player via crop_mood_play 2 | 0x2000). Nothing during REC, nothing after the power switch.
+ */
 #define C169H_SHIFT (96u * 3808u)   /* variant 1: input shift = 96 lines x pitch of 1904 px (0x59400 B, 32 B aligned) */
 #define C169H_GATE  0x04370F00u     /* C0F04010 of the 1920x1080 canvas (on (1,0) only with the target set; native 04370CA8, measured) */
 #define C169H_NW    7
-static volatile int __attribute__((used, section(".data"))) c169h_cfg = 1;   /* lever (debug kit "3x3 16:9 on HDMI"): 0 OFF, 1 variant 1; not saved; default 1 (verified; with 0, 3x3 16:9 on HDMI shows the full 3:2 frame) */
+/* lever (debug kit "3x3 16:9 on HDMI"): 0 OFF, 1 variant 1; not saved; default 1 (verified; with 0, 3x3 16:9 on HDMI shows the full 3:2 frame) */
+static volatile int __attribute__((used, section(".data"))) c169h_cfg = 1;
 volatile uint32_t lvfix_c169h = 0;   /* export (lvplay): 1 = variant 1 set (1,0) written and owned => HDMI image = 16:9 band over the full screen; 0 = native */
 static volatile uint32_t c169h_own = 0, c169h_live = 0, c169h_livn = 0, c169h_dis = 0, c169h_wt0 = 0, c169h_nb = 0;
 static volatile uint32_t c169h_seen = 0, c169h_sub = 0, c169h_rb = 0, c169h_miss = 0, c169h_bad = 0, c169h_rest = 0, c169h_hookf = 0, c169h_bn = 0;
@@ -6655,7 +7544,11 @@ static const uint16_t c169h_wt[C169H_NW][3] = {   /* { offset, native, variant 1
     { 0x50u,   27u,   32u },   /* inst2 V bypass 32/32 */
     { 0x48u,   27u,   32u } }; /* inst2 H bypass 32/32, LAST */
 static inline uint32_t c169h_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u) | 0x40000000u; }   /* row (1,0), uncached alias */
-static inline int c169h_row10(void) { return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == TE2_LCD_I && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u; }   /* EEKO runs from (1,0) */
+/* EEKO runs from (1,0) */
+static inline int c169h_row10(void)
+{
+    return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == TE2_LCD_I && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u;
+}
 static int c169h_is(uint32_t rw, uint32_t col)   /* table words = column col (1 native, 2 variant 1); x is not checked for native (h2y_tick restores it) */
 {
     for (int k = col == 1u ? 1 : 0; k < C169H_NW; k++) if ((uint32_t)MEM(rw + c169h_wt[k][0]) != c169h_wt[k][col]) return 0;
@@ -6663,16 +7556,18 @@ static int c169h_is(uint32_t rw, uint32_t col)   /* table words = column col (1 
 }
 static int c169h_key(uint32_t rw)   /* native (1,0) 3x3 (EEKO dump), x 150 and no pending x restore (race with h2y_tick), no h2 rows */
 {
-    return !h2_n && !h3_xpend && c169h_is(rw, 1u) && (uint32_t)MEM(rw + 0xDCu) == 150u && (uint32_t)MEM(rw + 0x00u) == 1904u && (uint32_t)MEM(rw + 0x10u) == 120u
-        && (uint32_t)MEM(rw + 0x14u) == 119u && (uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x4Cu) == 32u && (uint32_t)MEM(rw + 0x54u) == 32u
-        && (uint32_t)MEM(rw + 0x58u) == 0u && (uint32_t)MEM(rw + 0x60u) == 1920u && (uint32_t)MEM(rw + 0x64u) == 1080u && (uint32_t)MEM(rw + 0xD8u) == 1920u && (uint32_t)MEM(rw + 0xE0u) == 0u;
+    return !h2_n && !h3_xpend && c169h_is(rw, 1u) && (uint32_t)MEM(rw + 0xDCu) == 150u && (uint32_t)MEM(rw + 0x00u) == 1904u &&
+           (uint32_t)MEM(rw + 0x10u) == 120u && (uint32_t)MEM(rw + 0x14u) == 119u && (uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x4Cu) == 32u &&
+           (uint32_t)MEM(rw + 0x54u) == 32u && (uint32_t)MEM(rw + 0x58u) == 0u && (uint32_t)MEM(rw + 0x60u) == 1920u && (uint32_t)MEM(rw + 0x64u) == 1080u &&
+           (uint32_t)MEM(rw + 0xD8u) == 1920u && (uint32_t)MEM(rw + 0xE0u) == 0u;
 }
 static void c169h_back(uint32_t rw)   /* reverse order back to native (every prefix emulated); x 150 only after the native gate */
 {
     for (int k = C169H_NW - 1; k >= 1; k--) if ((uint32_t)MEM(rw + c169h_wt[k][0]) != c169h_wt[k][1]) te2_w(rw + c169h_wt[k][0], c169h_wt[k][1]);
     if ((uint32_t)MEM(rw + 0xDCu) != 150u) h3_xpend = 1;
 }
-static uint32_t c169h_can(void)   /* lever, HDMI 1080 without AV, Crop mood -> HDMI preview Same as LCD / Fill width, LV fix ON, no safety block; variant 1 only with the shift hook */
+/* lever, HDMI 1080 without AV, Crop mood -> HDMI preview Same as LCD / Fill width, LV fix ON, no safety block; variant 1 only with the shift hook */
+static uint32_t c169h_can(void)
 {
     if (!c169h_cfg || c169h_dis || !lvfix_cfg || lvfix_blocked || fx8_off || !h2_on || hdmi_code < 5 || !(lvfix_ext & 0x15u) || (lvfix_ext & 0x22u)) return 0u;
     if (hv8_ret != 0 && hv8_ret != -99) return 0u;
@@ -6684,7 +7579,8 @@ static int c169h_on(uint32_t var)   /* take over the native (1,0) => set var (1 
     const uint32_t rw = c169h_rw();
     c169h_seen++;
     if (!c169h_key(rw)) { c169h_miss++; return 0; }
-    if (var == 1u) { hv8_ensure(); if (hv8_ret != 0) { c169h_hookf++; c169h_dis = 1; return 0; } }   /* variant 1 without the shift hook = band shifted by 96 lines => native instead */
+    /* variant 1 without the shift hook = band shifted by 96 lines => native instead */
+    if (var == 1u) { hv8_ensure(); if (hv8_ret != 0) { c169h_hookf++; c169h_dis = 1; return 0; } }
     for (int k = 0; k < C169H_NW; k++) if ((uint32_t)MEM(rw + c169h_wt[k][0]) != c169h_wt[k][1u + var]) te2_w(rw + c169h_wt[k][0], c169h_wt[k][1u + var]);
     if (!c169h_is(rw, 1u + var)) { c169h_back(rw); c169h_bad++; c169h_dis = 1; return 0; }
     c169h_rb++; c169h_sub++; c169h_own = var; lvfix_c169h = var; c169h_live = 0; c169h_wt0 = (uint32_t)get_ms_clock() | 1u; c169h_nb = 0;
@@ -6708,14 +7604,19 @@ static void c169h_tick(uint32_t now, uint32_t want)   /* called from c169_tick (
     if (c169h_own) {
         if (want != c169h_own) { c169h_off(); c169h_log(now, "OFF (to native)"); return; }
         if (!c169h_is(rw, 1u + c169h_own)) { c169h_bad++; c169h_dis = 1; c169h_off(); c169h_log(now, "(1,0) foreign write => OFF"); return; }
-        if (c169h_live || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on() || ps.on || !c169h_row10()) { c169h_wt0 = now | 1u; return; }
-        if (c169h_nb < 2u && now - c169h_wt0 >= 1500u) {   /* LV init ran without our set (set written only after the restart) => reinit through the arbiter, as the C169 LCD path */
+        if (c169h_live || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on() || ps.on || !c169h_row10()) {
+            c169h_wt0 = now | 1u;
+            return;
+        }
+        /* LV init ran without our set (set written only after the restart) => reinit through the arbiter, as the C169 LCD path */
+        if (c169h_nb < 2u && now - c169h_wt0 >= 1500u) {
             c169h_nb++; c169h_wt0 = now | 1u; c169h_log(now, "INIT lost (other gate) => lv_bounce");
             if (lvg_bounce(LVG_BOOT, 0x16Bu, 1)) c169h_bn++;
         }
         return;
     }
-    if (want && !c169_own && !eeko_crop_on && c169h_on(want)) c169h_log(now, want == 1u ? "ON T0 (set (1,0) + input shift before init)" : "ON T3 (topology 3, native win)");
+    if (want && !c169_own && !eeko_crop_on && c169h_on(want))
+        c169h_log(now, want == 1u ? "ON T0 (set (1,0) + input shift before init)" : "ON T3 (topology 3, native win)");
 }
 /* KD1: 1x3 Full from RAM (kind 4..6) and the selection moved to a set without the RAM crop while the LV still runs the RAM set (live 1x3 x1).
  * EEKO took the crop row at init and runs it together with the patch => keep both until the re-init: crop_rec about to re-init (crop_reinit_now,
@@ -6739,12 +7640,14 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
     const int ok_lcd = c169_cfg && eekocrop_cfg && lvfix_cfg && !lvfix_ext && !lvfix_blocked && !fx8_off && !c169_dis;
     const uint32_t ok_h = c169h_can();   /* C169-H: on HDMI 1080 instead of the LCD branch (that one requires !lvfix_ext) */
     lvfix_c169_ok = (ok_lcd || ok_h) ? 1u : 0u;
-    if (RECORDING) { c169_lreq = 0; return; }   /* the clip's set does not change during REC; a stall during REC is only logged, reinit during REC is impossible (lvg_bounce) */
+    /* the clip's set does not change during REC; a stall during REC is only logged, reinit during REC is impossible (lvg_bounce) */
+    if (RECORDING) { c169_lreq = 0; return; }
     c169h_tick(now, tgt == C169_K33 ? ok_h : 0u);   /* before the LCD branch; HDMI only for 3x3 16:9 (Full from RAM is LCD only) */
     const int want = tgt && ok_lcd;
     if (!c169_own) {
         lvfix_c169 = c169h_own ? C169_K33 : 0u;   /* C169-H: set (1,0) prepared (crop_rec cm_c169_wait) */
-        if (want && lv && !nat_own && !eeko_crop_on && !c169h_own && c169_on(now, tgt)) c169_log(now, "ON (crop te2 + patch before init)");   /* FIRE restores its patch in off_tick before us */
+        /* FIRE restores its patch in off_tick before us */
+        if (want && lv && !nat_own && !eeko_crop_on && !c169h_own && c169_on(now, tgt)) c169_log(now, "ON (crop te2 + patch before init)");
         return;
     }
     if (!want || tgt != (int)c169_k) {   /* another set: off now, the next tick takes the new one (crop_rec waits for it before the re-init) */
@@ -6757,15 +7660,27 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
     c169_ht = 0u;   /* KD1: the selection returned to the running set (no release) */
     if (c169_lreq) {   /* fx8_step: ch5 stalled 2 s with the C169 patch (LV x1, outside menu and player) */
         const uint32_t q = c169_lreq; c169_lreq = 0;
-        if (q == 1u) { c169_ladn = 1; c169_lad_t = now | 1u; c169_wt = now | 1u; c169_log(now, "LAD: ch5 stuck 2 s => lv_bounce + crop"); if (lvg_bounce(LVG_LAD, 0x169u, 1)) c169_bn++; }
-        else { c169_dis = 1; c169_vyp++; c169_off(); c169_log(now, "LAD again => C169 OFF until mode change (native + Canon bars per ui.cbars)"); lvg_bounce(LVG_LAD, 0x16Au, 1); }
+        if (q == 1u) {
+            c169_ladn = 1;
+            c169_lad_t = now | 1u;
+            c169_wt = now | 1u;
+            c169_log(now, "LAD: ch5 stuck 2 s => lv_bounce + crop");
+            if (lvg_bounce(LVG_LAD, 0x169u, 1)) c169_bn++;
+        } else {
+            c169_dis = 1;
+            c169_vyp++;
+            c169_off();
+            c169_log(now, "LAD again => C169 OFF until mode change (native + Canon bars per ui.cbars)");
+            lvg_bounce(LVG_LAD, 0x16Au, 1);
+        }
         return;
     }
     if (!c169_rb_ok()) { c169_bad++; c169_off(); c169_log(now, "te2 (1,4) foreign write => OFF"); return; }
     const struct c169_set *t = &c169_t[c169_k - 1u];
     if (lv && !LV_PAUSED) hfr_hist(t->out);
     lvfix_c169 = (eeko_crop_on && (hfr_hist_ok(t->out) || (!lv && hfr_hw_have))) ? c169_k : 0u;   /* LV stopped (Canon menu): the window stays from before */
-    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on()) { c169_wt = now | 1u; return; }   /* verify the init only in a quiet LV x1 (also under the intro screen: the reinit is hidden as with FIRE LVG_BOOT) */
+    /* verify the init only in a quiet LV x1 (also under the intro screen: the reinit is hidden as with FIRE LVG_BOOT) */
+    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on()) { c169_wt = now | 1u; return; }
     const uint32_t s = (uint32_t)shamem_read(0xC0F11590u);
     if (s == t->sig) {
         if (!c169_app) {
@@ -6790,28 +7705,28 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
  * (+48/+4C), V 19/30 (+50/+54), pitch 1280 (+D8), x 100 (+DC), y 42 (+E0) => canvas 1080 x 456 @100,42 in the 1280 x 540 HDMI buffer, gate C0F04010 0x01C70870
  * [measured = emulated]; the monitor shows the buffer x1.5 / x2 (Canon's 16:9 rectangle 1620 x 912, buffer pixel 0.75). The 3x3 HFR presets develop 1904 x DEV
  * square pixels (DEV 642 native, HP1 B 856 / 963) and Canon shows them as 16:9 => stretched x1.67 vertically (top 59-80 % of the record).
- * Fix = INPUTS of the EEKO derivation only (rule 8), like Canon's own rows: canvas H 32/32 (1280 = full width; inst2 H bypass as (2,4) H 1/1; "+4C >= +48" kept),
- * V 9/20 => canvas 1280 x VIN·9/20, centred: 720 -> 324 (screen 1920 x 648 = 2.963 vs develop 2.966), HP1 B C 960 -> 432 (2.222 vs 2.224), C 1080 -> 486
- * (1.975 vs 1.977) [emulated: 0 asserts, p5 0 / 1 equal, LCD branch bit-identical with lever 1]. Lever 2 = HP1 B also on HDMI: (2,0) gets the LCD part of HP1 (2,4)
- * (VIN C, +34 0, 27/80) — the TFT branch runs also on HDMI, so the LCD signature checked by hp1_tick is the same, and VIN C never meets 101/180 (538 rows > 480).
- * EEKO takes VIN / ratios only in cmd2 (init), but the placement x / y EVERY frame (FUN_01e1827e) => x / y are written only when they fit BOTH the running canvas
- * (gate) and the next one (written ratios); target y only after the gate shows our canvas, native x 100 only after our canvas is gone (R3, e2_720p_hdmi.py).
- * Histogram window (on HDMI on the canvas; Canon writes 0,0,1080,456 in ssdevInit at every init [measured]): EEKO finishes a frame only after the histogram's
- * CompleteReadOperation, so a window below a lower canvas (324 / 432 rows) stops the display path for good [measured: HDG1: canvas 456 rows (H 32/32 only)
- * 4/4 live, 324 / 273 rows 9/12 stopped, all at 59.94: 5 LvJobs held in VramStage, DisplayState 0; same race as X5H]. The tick (hd7_hist)
- * comes too late after an init => corrected synchronously in the develop job hook (hd7_hb_job, like x5hb_job): 0,0,1080,min(running, next) - 1
- * [measured: hook 4/4 live at 59.94 / 50, tick alone 4/4 stopped].
- * Never saved / restored. Bands: the HDMI buffers rotate and Canon writes only the canvas, so everything outside the current canvas keeps an older image
- * (different in each buffer = flicker [measured: left / top / bottom after every canvas change]) => once one of our canvases ran, the area
- * outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside REC).
- * Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC, never
- * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
- * Always on (constant): aspect fix of Canon's develop + HP1 B also on HDMI 1080 (not AV)
- * [measured: player 45 / 50, REC 45 / 50, LV 59.94 restart 2/2; errors only without HD7].
- * Arms 0 (Canon) / 1 (aspect only) were dropped: A1 stopped the display path after the 59.94 restart and had the stuck ch4 at the player's RAW off. */
+ * Fix = INPUTS of the EEKO derivation only (rule 8), like Canon's own rows: canvas H 32/32 (1280 = full width; inst2 H bypass as (2,4) H 1/1; "+4C >= +48"
+ * kept), V 9/20 => canvas 1280 x VIN·9/20, centred: 720 -> 324 (screen 1920 x 648 = 2.963 vs develop 2.966), HP1 B C 960 -> 432 (2.222 vs 2.224), C 1080 -> 486
+ * (1.975 vs 1.977) [emulated: 0 asserts, p5 0 / 1 equal, LCD branch bit-identical with lever 1]. Lever 2 = HP1 B also on HDMI: (2,0) gets the LCD part of HP1
+ * (2,4) (VIN C, +34 0, 27/80) — the TFT branch runs also on HDMI, so the LCD signature checked by hp1_tick is the same, and VIN C never meets 101/180 (538 rows
+ * > 480). EEKO takes VIN / ratios only in cmd2 (init), but the placement x / y EVERY frame (FUN_01e1827e) => x / y are written only when they fit BOTH the
+ * running canvas (gate) and the next one (written ratios); target y only after the gate shows our canvas, native x 100 only after our canvas is gone (R3,
+ * e2_720p_hdmi.py). Histogram window (on HDMI on the canvas; Canon writes 0,0,1080,456 in ssdevInit at every init [measured]): EEKO finishes a frame only after
+ * the histogram's CompleteReadOperation, so a window below a lower canvas (324 / 432 rows) stops the display path for good [measured: HDG1: canvas 456 rows (H
+ * 32/32 only) 4/4 live, 324 / 273 rows 9/12 stopped, all at 59.94: 5 LvJobs held in VramStage, DisplayState 0; same race as X5H]. The tick (hd7_hist) comes too
+ * late after an init => corrected synchronously in the develop job hook (hd7_hb_job, like x5hb_job): 0,0,1080,min(running, next) - 1 [measured: hook 4/4 live
+ * at 59.94 / 50, tick alone 4/4 stopped]. Never saved / restored. Bands: the HDMI buffers rotate and Canon writes only the canvas, so everything outside the
+ * current canvas keeps an older image (different in each buffer = flicker [measured: left / top / bottom after every canvas change]) => once one of our
+ * canvases ran, the area outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside
+ * REC). Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC,
+ * never after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1). Always on
+ * (constant): aspect fix of Canon's develop + HP1 B also on HDMI 1080 (not AV) [measured: player 45 / 50, REC 45 / 50, LV 59.94 restart 2/2; errors only
+ * without HD7]. Arms 0 (Canon) / 1 (aspect only) were dropped: A1 stopped the display path after the 59.94 restart and had the stuck ch4 at the player's RAW
+ * off. */
 volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
 volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
-static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */
+/* hd7_pend: placement not yet at its target (also after the restore) */
+static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;
 static volatile uint32_t hd7_ever = 0;   /* one of our canvases ran since boot => bands are cleaned for every later canvas */
 #define HD7_W  1280u   /* canvas width = HDMI buffer pitch of (2,0) */
 #define HD7_BH 540u    /* HDMI buffer rows in 720p */
@@ -6820,7 +7735,11 @@ static volatile uint32_t hd7_ever = 0;   /* one of our canvases ran since boot =
 static inline uint32_t hd7_rw(void) { return (TE2R_BASE + 2u * 0x488u) | 0x40000000u; }   /* te2 (2,0), uncached alias */
 static inline uint32_t hd7_h(uint32_t vin) { return vin * HD7_VN / HD7_VD; }
 static inline uint32_t hd7_tok(uint32_t b, uint32_t vin) { return 0x07000000u | (b << 20) | vin; }
-static inline int hd7_live(void) { return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == 2u && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u; }   /* EEKO runs row (2,0) */
+/* EEKO runs row (2,0) */
+static inline int hd7_live(void)
+{
+    return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == 2u && *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) == 0u;
+}
 static inline int hd7_hp1ok(void) { return (lvfix_ext & 0x15u) && !(lvfix_ext & 0x22u); }   /* HP1 B allowed on HDMI 1080 (not AV) */
 static int hd7_canvas(uint32_t *w, uint32_t *h)   /* running HDMI canvas from the gate while (2,0) is live; 0 = not live (no constraint) */
 {
@@ -6835,22 +7754,33 @@ static void hd7_geo(uint32_t b, uint32_t vin)   /* ratios + VIN for the next ini
 {
     const uint32_t rw = hd7_rw();
     te2_w(rw + 0x48u, 32u); te2_w(rw + 0x50u, HD7_VN); te2_w(rw + 0x54u, HD7_VD);
-    if (b) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD); te2_w(rw + 0x08u, vin); te2_w(rw + 0x0Cu, vin); }   /* LCD part first, then VIN */
-    else { te2_w(rw + 0x08u, 720u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x44u, 180u); te2_w(rw + 0x34u, 0u); }   /* VIN first, then the LCD part */
+    /* LCD part first, then VIN */
+    if (b) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD); te2_w(rw + 0x08u, vin); te2_w(rw + 0x0Cu, vin);
+    } else {
+        te2_w(rw + 0x08u, 720u);
+        te2_w(rw + 0x0Cu, 720u);
+        te2_w(rw + 0x40u, 101u);
+        te2_w(rw + 0x44u, 180u);
+        te2_w(rw + 0x34u, 0u);
+    } /* VIN first, then the LCD part */
     hd7_b = b; hd7_vin = b ? vin : 720u; hd7_pend = 1; lvfix_hd7[HD7_GEO]++;
 }
 static int hd7_rb(void)   /* read-back of the written geometry */
 {
     const uint32_t rw = hd7_rw();
-    return (uint32_t)MEM(rw + 0x08u) == hd7_vin && (uint32_t)MEM(rw + 0x0Cu) == hd7_vin && (uint32_t)MEM(rw + 0x34u) == 0u && (uint32_t)MEM(rw + 0x40u) == (hd7_b ? HP1_VN : 101u)
-        && (uint32_t)MEM(rw + 0x44u) == (hd7_b ? HP1_VD : 180u) && (uint32_t)MEM(rw + 0x48u) == 32u && (uint32_t)MEM(rw + 0x4Cu) == 32u && (uint32_t)MEM(rw + 0x50u) == HD7_VN
-        && (uint32_t)MEM(rw + 0x54u) == HD7_VD && (uint32_t)MEM(rw + 0xD8u) == HD7_W;
+    return (uint32_t)MEM(rw + 0x08u) == hd7_vin && (uint32_t)MEM(rw + 0x0Cu) == hd7_vin && (uint32_t)MEM(rw + 0x34u) == 0u &&
+           (uint32_t)MEM(rw + 0x40u) == (hd7_b ? HP1_VN : 101u) && (uint32_t)MEM(rw + 0x44u) == (hd7_b ? HP1_VD : 180u) && (uint32_t)MEM(rw + 0x48u) == 32u &&
+           (uint32_t)MEM(rw + 0x4Cu) == 32u && (uint32_t)MEM(rw + 0x50u) == HD7_VN && (uint32_t)MEM(rw + 0x54u) == HD7_VD && (uint32_t)MEM(rw + 0xD8u) == HD7_W;
 }
 static int hd7_take(void)   /* key = native (2,0) (placement may still be on its way back) */
 {
     const uint32_t rw = hd7_rw();
-    if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x34u) != 0u || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u
-        || (uint32_t)MEM(rw + 0x48u) != 27u || (uint32_t)MEM(rw + 0x4Cu) != 32u || (uint32_t)MEM(rw + 0x50u) != 19u || (uint32_t)MEM(rw + 0x54u) != 30u || (uint32_t)MEM(rw + 0xD8u) != HD7_W) { lvfix_hd7[HD7_KEYMISS]++; return 0; }
+    if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x34u) != 0u || (uint32_t)MEM(rw + 0x40u) != 101u ||
+        (uint32_t)MEM(rw + 0x44u) != 180u || (uint32_t)MEM(rw + 0x48u) != 27u || (uint32_t)MEM(rw + 0x4Cu) != 32u || (uint32_t)MEM(rw + 0x50u) != 19u ||
+        (uint32_t)MEM(rw + 0x54u) != 30u || (uint32_t)MEM(rw + 0xD8u) != HD7_W) {
+        lvfix_hd7[HD7_KEYMISS]++;
+        return 0;
+    }
     hd7_own = 1; hd7_ever = 1; lvfix_hd7[HD7_ON]++;
     return 1;
 }
@@ -6893,7 +7823,8 @@ static inline int hd7_ready(const hp1_set_t *s)   /* hp1_tick on HDMI: (2,0) pre
 {
     return s && hd7_own && hd7_b && hd7_vin == s->c && lvfix_hd7_te2 == hd7_tok(1u, s->c);
 }
-static void __attribute__((noinline)) hd7_tick(uint32_t now)   /* ctl_task 20x/s after hp1_tick; nothing during REC, nothing after the power switch (ctl_task) */
+/* ctl_task 20x/s after hp1_tick; nothing during REC, nothing after the power switch (ctl_task) */
+static void __attribute__((noinline)) hd7_tick(uint32_t now)
 {
     (void)now;
     {   const volatile uint32_t *st = (const volatile uint32_t *)(0x01E8053Cu | 0x40000000u);
@@ -6923,15 +7854,21 @@ static void __attribute__((noinline)) hd7_tick(uint32_t now)   /* ctl_task 20x/s
     if (lvfix_hd7_te2) lvfix_hd7[HD7_TOK] = lvfix_hd7_te2;
 }
 /* HP1 te2 (2,4) = LCD row of Canon 720p x1 [measured: 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
- * (+08, +0C), the /2 decimation +34 and the V fraction change (see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
+ * (+08, +0C), the /2 decimation +34 and the V fraction change (see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in
+ * 1080p). */
 static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
-static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == hp1_c() && (uint32_t)MEM(rw + 0x0Cu) == hp1_c() && (uint32_t)MEM(rw + 0x34u) == 0u
-                                && (uint32_t)MEM(rw + 0x40u) == HP1_VN && (uint32_t)MEM(rw + 0x44u) == HP1_VD; }
+static int hp1_rb_ok(void)
+{
+    const uint32_t rw = hp1_rw();
+    return (uint32_t)MEM(rw + 0x08u) == hp1_c() && (uint32_t)MEM(rw + 0x0Cu) == hp1_c() && (uint32_t)MEM(rw + 0x34u) == 0u &&
+           (uint32_t)MEM(rw + 0x40u) == HP1_VN && (uint32_t)MEM(rw + 0x44u) == HP1_VD;
+}
 static void hp1_off(void)
 {
     const uint32_t rw = hp1_rw();
     te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x34u, hp1_sv[4]); te2_w(rw + 0x0Cu, hp1_sv[3]); te2_w(rw + 0x08u, hp1_sv[0]);
-    if (hd7_live()) { hfr_hw_have = 0; lvfix_hd7[HD7_HREST]++; } else hfr_hist_rest();   /* HD7: HDMI row (2,0) runs => never Canon's LCD window on the HDMI canvas (Canon rewrites it at the next init) */
+    /* HD7: HDMI row (2,0) runs => never Canon's LCD window on the HDMI canvas (Canon rewrites it at the next init) */
+    if (hd7_live()) { hfr_hw_have = 0; lvfix_hd7[HD7_HREST]++; } else hfr_hist_rest();
     lvfix_hp1_te2 = 0;   /* disarm (hp1_arm) before the list restore */
     hp1_unrov();   /* RAM lists rewritten in place back to native together with te2 */
     hp1_own = 0; hp1_app = 0; nat_own = 0; lvfix_hp1_te2 = 0; lvfix_hp1[11]++;
@@ -6939,8 +7876,11 @@ static void hp1_off(void)
 static int hp1_on(uint32_t now, const hp1_set_t *set)   /* take over the native (2,4) row => latch the preset's set, C + 27/80 without decimation + read-back */
 {
     const uint32_t rw = hp1_rw();
-    if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x38u) != 9u || (uint32_t)MEM(rw + 0x3Cu) != 16u
-        || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u || (uint32_t)MEM(rw + 0x34u) != 0u) { lvfix_hp1[12]++; return 0; }   /* key = native 720p row */
+    if ((uint32_t)MEM(rw + 0x08u) != 720u || (uint32_t)MEM(rw + 0x0Cu) != 720u || (uint32_t)MEM(rw + 0x38u) != 9u || (uint32_t)MEM(rw + 0x3Cu) != 16u ||
+        (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u || (uint32_t)MEM(rw + 0x34u) != 0u) {
+        lvfix_hp1[12]++;
+        return 0;
+    } /* key = native 720p row */
     hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u; hp1_sv[3] = 720u; hp1_sv[4] = 0u;
     /* VIN in BOTH height fields: EEKO FUN_01e17834 takes the input W = row[p5], H = row[p5 + 2] (p5 = 5th cmd2 argument, state 0x01E8053C +0x90),
      * row (2,4) carries the pair twice (+00/+08 1280/720 and +04/+0C 1280/720), row (1,4) of 1080p only once (+04/+0C = 0) [from ROM: eeko_main].
@@ -6949,11 +7889,21 @@ static int hp1_on(uint32_t now, const hp1_set_t *set)   /* take over the native 
      * V 27/80 => LCD = C x 27/80 rows (960 -> 324 [measured], 1080 -> 364, 720 -> 243 [emulated and measured]). */
     hp1_cur = set; lvfix_hp1[42] = hp1_tok(set); lvfix_hp1[43] = (hp1_p84() << 16) | 0x100u | set->idx;   /* latch: all set hooks read hp1_cur */
     te2_w(rw + 0x08u, hp1_c()); te2_w(rw + 0x0Cu, hp1_c()); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD);
-    if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
-    hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[2]; lvfix_hp1[10]++;   /* [2] = slot 2 inits seen (59.94 writes no slot) */
+    if (!hp1_rb_ok()) {
+        te2_w(rw + 0x44u, 180u);
+        te2_w(rw + 0x40u, 101u);
+        te2_w(rw + 0x34u, 0u);
+        te2_w(rw + 0x0Cu, 720u);
+        te2_w(rw + 0x08u, 720u);
+        lvfix_hp1[12]++;
+        return 0;
+    }
+    /* [2] = slot 2 inits seen (59.94 writes no slot) */
+    hp1_own = 1; nat_own = NAT_HP1; hp1_app = 0; hp1_t_on = now | 1u; hp1_wt = now | 1u; hp1_sub0 = lvfix_hp1[2]; lvfix_hp1[10]++;
     return 1;
 }
-static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s (after c169_tick); nothing during REC, nothing after the power switch (ctl_task) */
+/* ctl_task 20x/s (after c169_tick); nothing during REC, nothing after the power switch (ctl_task) */
+static void __attribute__((noinline)) hp1_tick(uint32_t now)
 {
     const hp1_set_t *const ws = (lvfix_hp1_on && is_movie_mode()) ? hp1_tset() : 0;
     static const hp1_set_t *ws0 = 0;
@@ -6975,9 +7925,16 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     if (!lvfix_hp1_want || ws != hp1_cur) { hp1_off(); return; }   /* other preset => off; the next tick latches its set (crop_rec waits on the token) */
     if (!hp1_rb_ok()) { lvfix_hp1[12]++; hp1_dis = 1; hp1_off(); return; }   /* foreign write to (2,4) */
     if (lv && !LV_PAUSED && !lvfix_ext) hfr_hist(hp1_lcd());   /* HD7: on HDMI the window belongs to the canvas (hd7_hist) */
-    lvfix_hp1_te2 = (lvfix_ext ? hd7_ready(hp1_cur) : (hfr_hist_ok(hp1_lcd()) || (!lv && hfr_hw_have))) ? hp1_tok(hp1_cur) : 0u;   /* LV stopped (Canon menu): the window stays; HDMI: (2,0) + window by hd7_tick */
+    /* LV stopped (Canon menu): the window stays; HDMI: (2,0) + window by hd7_tick */
+    lvfix_hp1_te2 = (lvfix_ext ? hd7_ready(hp1_cur) : (hfr_hist_ok(hp1_lcd()) || (!lv && hfr_hw_have))) ? hp1_tok(hp1_cur) : 0u;
     {   /* check the init only in a quiet LV x1 with the 50 fps readout (not in the x5 part of a bounce); count the reason (passive) */
-        const uint32_t why = !lv ? 30u : LV_PAUSED ? 31u : lv_dispsize != 1 ? 32u : gui_menu_shown() ? 33u : (!display_is_on() && !lvfix_ext) ? 34u : ps.on ? 35u : 0u;
+        const uint32_t why = !lv                                ? 30u
+                             : LV_PAUSED                        ? 31u
+                             : lv_dispsize != 1                 ? 32u
+                             : gui_menu_shown()                 ? 33u
+                             : (!display_is_on() && !lvfix_ext) ? 34u
+                             : ps.on                            ? 35u
+                                                                : 0u;
         const uint32_t r6804 = why ? 0u : (uint32_t)shamem_read(0xC0F06804u);
         if (why || r6804 != hp1_cur->r6804) { if (why) lvfix_hp1[why]++; else { lvfix_hp1[36]++; lvfix_hp1[37] = r6804; } hp1_wt = now | 1u; return; }
     }
@@ -6987,26 +7944,35 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
         return;
     }
     const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u);
-    if ((uint32_t)shamem_read(0xC0F08184u) == hp1_p84() && sg == hp1_sig() && (uint32_t)shamem_read(0xC0F118B0u) == hp1_sig8()) {   /* HP4: + LCD output (59.94: 08184 / 11590 native) */   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
-                                                                             * = LCD 243 rows < histogram window 344 = LCD hang [measured] => native from the next init) */
+    if ((uint32_t)shamem_read(0xC0F08184u) == hp1_p84() && sg == hp1_sig() && (uint32_t)shamem_read(0xC0F118B0u) == hp1_sig8()) {
+        /* HP4: + LCD output (59.94: 08184 / 11590 native) */ /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
+                                                               * = LCD 243 rows < histogram window 344 = LCD hang [measured] => native from the next init) */
         if (!hp1_app) {
             hp1_app = 1; lvfix_hp1[13]++; lvfix_hp1[15] = sg;
             lvfix_hp1[16] = (uint32_t)shamem_read(0xC0F1A00Cu); lvfix_hp1[17] = (uint32_t)shamem_read(0xC0F04A10u); lvfix_hp1[18] = sg;
             lvfix_hp1[19] = (uint32_t)shamem_read(0xC0F118B0u); lvfix_hp1[20] = (uint32_t)shamem_read(0xC0F04010u);
-            lvfix_hp1[21] = (uint32_t)shamem_read(0xC0F08184u); lvfix_hp1[22] = (uint32_t)shamem_read(0xC0F37A70u); lvfix_hp1[23] = (uint32_t)shamem_read(0xC0F2E03Cu);
+            lvfix_hp1[21] = (uint32_t)shamem_read(0xC0F08184u);
+            lvfix_hp1[22] = (uint32_t)shamem_read(0xC0F37A70u);
+            lvfix_hp1[23] = (uint32_t)shamem_read(0xC0F2E03Cu);
             lvfix_hp1[29] = (uint32_t)shamem_read(0xC0F11410u);   /* FACE output size (h-1 << 16 | w-1): FACE2 => 0x011D01AB (428x286) */
-            lvfix_hp1[44] = (uint32_t)shamem_read(0xC0F38024u); lvfix_hp1[45] = (uint32_t)shamem_read(0xC0F383DCu); lvfix_hp1[46] = (uint32_t)shamem_read(0xC0F38070u);   /* F2: Canon's own derivation from S */
+            /* F2: Canon's own derivation from S */
+            lvfix_hp1[44] = (uint32_t)shamem_read(0xC0F38024u);
+            lvfix_hp1[45] = (uint32_t)shamem_read(0xC0F383DCu);
+            lvfix_hp1[46] = (uint32_t)shamem_read(0xC0F38070u);
         }
         return;
     }
     hp1_app = 0; lvfix_hp1[39]++; lvfix_hp1[40] = sg; lvfix_hp1[41] = (uint32_t)shamem_read(0xC0F08184u);
-    if ((int32_t)(now - hp1_wt) >= 1500) { lvfix_hp1[15] = sg; lvfix_hp1[14]++; hp1_dis = 1; hp1_off(); }   /* init ran without the whole set => native from the next init */
+    /* init ran without the whole set => native from the next init */
+    if ((int32_t)(now - hp1_wt) >= 1500) { lvfix_hp1[15] = sg; lvfix_hp1[14]++; hp1_dis = 1; hp1_off(); }
 }
-static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: display buffer bars outside the scaled output are black (Canon does not overwrite them); burst after init / menu, then 1x per 2 s */
+/* C169 / HFR60: display buffer bars outside the scaled output are black (Canon does not overwrite them); burst after init / menu, then 1x per 2 s */
+static void nat_bars_tick(uint32_t now)
 {
     static uint32_t nb_out = 0, nb_t0 = 0, nb_k = 0;
     static const uint16_t nb_bt[5] = { 0, 150, 400, 800, 1400 };   /* burst schedule (ms after the output change) */
-    const uint32_t out = (lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown()) ? nat_out() : 0u;   /* also in a player session (as FIRE bars_tick; otherwise stale VRAM stays in the bar) */
+    /* also in a player session (as FIRE bars_tick; otherwise stale VRAM stays in the bar) */
+    const uint32_t out = (lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown()) ? nat_out() : 0u;
     if (!out) { nb_out = 0; return; }
     if (out != nb_out) { nb_out = out; nb_t0 = now | 1u; nb_k = 0; }
     const uint32_t el = now - nb_t0;
@@ -7034,7 +8000,8 @@ static void face3_tick(void);   /* lvfix_m0.inc */
  * 84 returns recorded in December LV was already on (START/STOP pressed in photo mode). The loops without a running LV after photo mode are the
  * same state that froze the stills mode. LV time is counted in photo mode too => with LV on the gate opens at the mode change as before. */
 #define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms */
-static volatile uint32_t pg_wait = 0, pg_lvt = 0, pg_mvt = 0, pg_wait_ms = 0;   /* 1 = was in photo mode, not opened yet; LV on since; movie mode since; last wait for LV */
+/* 1 = was in photo mode, not opened yet; LV on since; movie mode since; last wait for LV */
+static volatile uint32_t pg_wait = 0, pg_lvt = 0, pg_mvt = 0, pg_wait_ms = 0;
 static int photo_gate_closed(void)   /* rl_task and ctl_task, every loop; RAM only */
 {
     if (!lvfix_photo_gate) return 0;
@@ -7055,17 +8022,20 @@ static void ctl_task(void *unused)
     (void)unused;
     uint32_t since = 0, last_flush = 0;
     int ctl_photo = 0;   /* 1 = the photo gate was closed (see lvfix_photo_gate) */
-    while (!prod_task_stop || fx_pwr_ev) {   /* after deinit during power-off the task only sleeps (the loop end used to wait for sq_done, which was never set with fx_cg_window 0) */
+    /* after deinit during power-off the task only sleeps (the loop end used to wait for sq_done, which was never set with fx_cg_window 0) */
+    while (!prod_task_stop || fx_pwr_ev) {
         uint32_t now = (uint32_t)get_ms_clock();
         if (prod_task_stop) { msleep(50); continue; }
         /* From the power switch event (89 LOCK_OFF / 91 OPEN_SLOT_COVER / 95 START_AS_CHECK) ctl_task ONLY SLEEPS. Writing to HW / Canon RAM
          * until SHUT_REQ (~2.2 s; hist_win_tick, bars_tick, mask_tick, lvfix_off/native_tick, hm_lv_step) while Canon stops LV and turns
          * off the display made the card LED hang (camera hang) more likely, the more activity after the switch (measured 18/18). */
         if (fx_pwr_ev) { msleep(50); continue; }
-        if (photo_gate_closed()) { photo_skip_ctl++; ctl_photo = 1; msleep(50); continue; }   /* photo mode: our LV work is for movie mode only (see lvfix_photo_gate) */
+        /* photo mode: our LV work is for movie mode only (see lvfix_photo_gate) */
+        if (photo_gate_closed()) { photo_skip_ctl++; ctl_photo = 1; msleep(50); continue; }
         if (ctl_photo) { ctl_photo = 0; since = 0; }   /* back in movie mode: the 1x3 session timing starts again, as after an LV stop */
         lm_sync();      /* refresh the current mode table (LM) */
-        DIAG_EV(LVFIX_EV_LVG2, now);   /* LVG2 (kit): log-only liveness of the displayed buffer (after the fx_pwr_ev guard above => never called after the power switch) */
+        /* LVG2 (kit): log-only liveness of the displayed buffer (after the fx_pwr_ev guard above => never called after the power switch) */
+        DIAG_EV(LVFIX_EV_LVG2, now);
         ctl_loops++; lvfix_ctl_n = ctl_loops;   /* ++ BEFORE lvfix_off_tick => +2 = a whole loop with the new target */
         lfp_tick();   /* LFP1: x1 STOP cadence watchdog */
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
@@ -7131,7 +8101,11 @@ static void cs_write(FILE *f)
 {
     cs_find();
     char h[96]; int hn;
-    if (!cs_buf || !cs_idx) { hn = snprintf(h, sizeof(h), "\n=== CONSOLE: not found (buf %x idx %x) ===\n", (unsigned)cs_buf, (unsigned)cs_idx); FIO_WriteFile(f, h, hn); return; }
+    if (!cs_buf || !cs_idx) {
+        hn = snprintf(h, sizeof(h), "\n=== CONSOLE: not found (buf %x idx %x) ===\n", (unsigned)cs_buf, (unsigned)cs_idx);
+        FIO_WriteFile(f, h, hn);
+        return;
+    }
     hn = snprintf(h, sizeof(h), "\n=== CONSOLE ML (last %d lines, oldest first) ===\n", (int)CS_H);
     FIO_WriteFile(f, h, hn);
     const volatile char *cb = (const volatile char *)cs_buf;
@@ -7211,8 +8185,10 @@ static volatile uint32_t lb_ph = 0, lb_n = 0;   /* lv_bounce phase (0 = none), n
  * (lvfix_zb_ph -> hooks.ev; nothing without the kit). */
 #include "lvfix_zb.h"
 volatile uint32_t lvfix_zb[ZB_N] = { 0 };   /* bounce ack/ms + gate counters (read by lvdbg, lvtest ZBS via weak) */
-volatile int __attribute__((used, section(".data"))) lvfix_lvg_stress = 0;   /* ZBS test-only: 1 = the LVG_MAX_MIN cap does not apply to source TEST (set only by lvtest ZBS, 0 at the end) */
-void lvfix_zb_ph(int src, int ph)   /* export, crop_rec weak: bounce phase 0 before x5, 1 after x5 wait, 2 before x1, 3 after x1 wait => kit (nothing without the kit) */
+/* ZBS test-only: 1 = the LVG_MAX_MIN cap does not apply to source TEST (set only by lvtest ZBS, 0 at the end) */
+volatile int __attribute__((used, section(".data"))) lvfix_lvg_stress = 0;
+/* export, crop_rec weak: bounce phase 0 before x5, 1 after x5 wait, 2 before x1, 3 after x1 wait => kit (nothing without the kit) */
+void lvfix_zb_ph(int src, int ph)
 {
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* nothing after the power switch */
     DIAG_EV(LVFIX_EV_ZB | ((ph & 0xF) << 16) | ((src & 0xF) << 20), (uint32_t)get_ms_clock());
@@ -7222,7 +8198,8 @@ int lvfix_zb_wait_x1(int min_ms, int max_ms)   /* ZB3 (export, crop_rec weak): -
     lvfix_zb[ZB_GSEEN]++; lvfix_zb[ZB_GW] = 0;
     if (fx_pwr_ev || ml_shutdown_requested || !lv || RECORDING) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_AB; return -1; }
     {   const char *tn = get_current_task_name();
-        if (!tn || streq(tn, "PropMgr") || streq(tn, "GuiMainTask")) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_TASK; return -1; } }   /* never block a Canon task */
+        /* never block a Canon task */
+        if (!tn || streq(tn, "PropMgr") || streq(tn, "GuiMainTask")) { lvfix_zb[ZB_GAB]++; lvfix_zb[ZB_GR] = ZBG_TASK; return -1; } }
     const uint32_t bad = zb_adr(); lvfix_zb[ZB_ADR] = bad;
     if (bad) { lvfix_zb[ZB_GADR]++; lvfix_zb[ZB_GR] = ZBG_ADR; return -1; }
     lvfix_zb[ZB_GSUB]++;
@@ -7242,14 +8219,16 @@ int lvfix_zb_wait_x1(int min_ms, int max_ms)   /* ZB3 (export, crop_rec weak): -
     return (int)dt;
 }
 static volatile uint32_t lvg_last_t = 0, lvg_last_src = 0xFFu, lvg_ring[8], lvg_ri = 0, lvg_dmask = 0, lvg_chk_t = 0, lvg_chk_src = 0;
-#define lvg_log(now, src, why, what) DIAG_LOG(LVFIX_LOG_LVG | (int)(((uint32_t)(src) & 0xFFu) << 8), (now), (why), (uint32_t)(what))   /* the log line is in the kit (lvg_log_k), the product only has the tap */
+/* the log line is in the kit (lvg_log_k), the product only has the tap */
+#define lvg_log(now, src, why, what) DIAG_LOG(LVFIX_LOG_LVG | (int)(((uint32_t)(src) & 0xFFu) << 8), (now), (why), (uint32_t)(what))
 static int lvg_gate(int src, uint32_t now)   /* budget (without LV state): 1 = allowed; a refusal is counted once per source episode */
 {
     const uint32_t bit = 1u << src, k = LVG_MAX_MIN;   /* 1..8 */
     uint32_t r = 0;   /* 1 = gap since the last reinit, 2 = cap per minute */
     if (lvg_last_t && (src != (int)lvg_last_src || src == LVG_WD) && (int32_t)(now - lvg_last_t) < (int32_t)LVG_GAP_MS) r |= 1u;
     if (lvg_ri >= k && (int32_t)(now - lvg_ring[(lvg_ri - k) & 7u]) < 60000) r |= 2u;
-    if (src == LVG_TEST && lvfix_lvg_stress) { lvfix_zb[ZB_SSEEN]++; if (r & 2u) { r &= ~2u; lvfix_zb[ZB_SSUB]++; } }   /* ZBS: test-only switch lifts the per-minute cap only for TEST (the 5 s gap from another source still applies) */
+    /* ZBS: test-only switch lifts the per-minute cap only for TEST (the 5 s gap from another source still applies) */
+    if (src == LVG_TEST && lvfix_lvg_stress) { lvfix_zb[ZB_SSEEN]++; if (r & 2u) { r &= ~2u; lvfix_zb[ZB_SSUB]++; } }
     if (!r) { lvg_dmask &= ~bit; return 1; }
     lvg_dn[src]++;
     if (!(lvg_dmask & bit)) { lvg_dmask |= bit; lvfix_tev[LT_LVG_DENY]++; lvg_log(now, src, r, "DEFERRED (budget: 1 gap after reinit, 2 cap per minute)"); }
@@ -7258,7 +8237,8 @@ static int lvg_gate(int src, uint32_t now)   /* budget (without LV state): 1 = a
 static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 also in native LV without lvfix (ladder off; PL_HW_ON is 0 there) */
 {
     if (fx_pwr_ev || ml_shutdown_requested) return 0;   /* nothing after the power switch (fx_pwr_ev or SHUT_REQ) */
-    if ((!PL_HW_ON && !nat) || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || lb_ph) return 0;   /* also a reinit after playback in native mode */
+    /* also a reinit after playback in native mode */
+    if ((!PL_HW_ON && !nat) || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || lb_ph) return 0;
     uint32_t now = (uint32_t)get_ms_clock();
     if (!lvg_gate(src, now)) return 0;
     lvg_log(now, src, why, "REINIT (state pre)");
@@ -7268,7 +8248,8 @@ static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 also in nativ
     lvfix_zb[ZB_SRC] = (uint32_t)src; lvfix_zb[ZB_WHY] = why;
     lb_ph = 2; lvfix_zb_ph(src, 0); uint32_t zt = (uint32_t)get_ms_clock(); int z = 5;   /* bounce ack + ms of both waits + phases for the kit */
     lvfix_zb[ZB_A5] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000); lvfix_zb[ZB_M5] = (uint32_t)get_ms_clock() - zt; lvfix_zb_ph(src, 1);
-    lb_ph = 3; if (lvfix_zb_wait_x1(100, 1000) < 0) msleep(100);   /* x1 only after Canon has finished x5 (ZB3; gate off / addresses do not match => fixed 100 ms) */
+    /* x1 only after Canon has finished x5 (ZB3; gate off / addresses do not match => fixed 100 ms) */
+    lb_ph = 3; if (lvfix_zb_wait_x1(100, 1000) < 0) msleep(100);
     lvfix_zb_ph(src, 2);
     lb_ph = 4; zt = (uint32_t)get_ms_clock(); z = 1;
     lvfix_zb[ZB_A1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000); lvfix_zb[ZB_M1] = (uint32_t)get_ms_clock() - zt;
@@ -7281,7 +8262,8 @@ static int lvg_bounce(int src, uint32_t why, int nat)   /* nat = 1 also in nativ
     return 1;
 }
 static int lvg_api_bounce(void) { return lvg_bounce(LVG_PLAY, 0, 0); }   /* api->lv_bounce (lvplay: return to 1x3 without a healthy FIRE within 3.5 s) */
-int lvfix_zbs_bounce(uint32_t why) { return lvg_bounce(LVG_TEST, why, 1); }   /* ZBS (lvtest weak): bounce from source TEST through the arbiter (also in native / 3x3); 1 = done, 0 = refused */
+/* ZBS (lvtest weak): bounce from source TEST through the arbiter (also in native / 3x3); 1 = done, 0 = refused */
+int lvfix_zbs_bounce(uint32_t why) { return lvg_bounce(LVG_TEST, why, 1); }
 static void lvg_tick(uint32_t now)   /* rl_task: result of the last reinit */
 {
     if (!lvg_chk_t || (int32_t)(now - lvg_chk_t) < (int32_t)LVG_CHK_MS) return;
@@ -7336,62 +8318,79 @@ static void swp_step(uint32_t now)   /* rl_task */
         if (!f) return;
         const uint32_t *e = swp_ev[swp_w];
         char b[320];
-        int n = snprintf(b, sizeof(b), "t=%d SWP1 %s #%d (cisteni senzoru, jen cteni RAM): rezim %d stav %d pojistka %d | posledni cisteni T %d C %d | Canon cas %d (T pred %d s) | RTC den %d %d:%02d:%02d | ztraceno %d\n",
-                               (int)e[0], swp_w ? "zmena" : "boot", (int)swp_w, (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (int)(e[6] - e[4]),
-                               (int)(e[7] / 1000000u), (int)(e[7] / 10000u % 100u), (int)(e[7] / 100u % 100u), (int)(e[7] % 100u), (int)swp_lost);   /* 15 conversions = 15 arguments */
+        int n = snprintf(b, sizeof(b),
+            "t=%d SWP1 %s #%d (cisteni senzoru, jen cteni RAM): rezim %d stav %d pojistka %d | posledni cisteni T %d C %d | Canon cas %d (T pred %d s) | RTC den %d %d:%02d:%02d | ztraceno %d\n",
+            (int)e[0], swp_w ? "zmena" : "boot", (int)swp_w, (int)e[1], (int)e[2], (int)e[3], (int)e[4], (int)e[5], (int)e[6], (int)(e[6] - e[4]),
+            /* 15 conversions = 15 arguments */
+            (int)(e[7] / 1000000u), (int)(e[7] / 10000u % 100u), (int)(e[7] / 100u % 100u), (int)(e[7] % 100u), (int)swp_lost);
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         FIO_WriteFile(f, b, n); FIO_CloseFile(f);
         swp_w++;
     }
 }
 static volatile uint32_t hf_kind, hf5_seen, hf5_sub, hf5_reset, hf_nsl, hf_sub, hf_bad;   /* described at hflat_sed (printed in KONFIG) */
-static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc); static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);   /* ADR1 (defined at the install) */
+/* ADR1 (defined at the install) */
+static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc); static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);
 static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFIG at start, LVR header) */
 {
-    int r = snprintf(b, n, " | LVG1 Preview guard mode %d active %d (0 OFF 1 Log-only 2 ON; kit %d) gap %d ms cap %d/min watch %d/LV check %d ms | reinit %d ok %d bad %d deferred %d detect %d giveup %d retrain %d test %d",
-                     (int)lvg_mode, lvg_eff(), (int)lvfix_dbgkit, (int)LVG_GAP_MS, (int)LVG_MAX_MIN, (int)LVG_WD_MAX, (int)LVG_CHK_MS,
-                     (int)lvfix_tev[LT_LVG], (int)lvfix_tev[LT_LVG_OK], (int)lvg_bad, (int)lvfix_tev[LT_LVG_DENY], (int)lvfix_tev[LT_LVG_DET], (int)lvfix_tev[LT_LVG_GIVEUP], (int)lvg_relearn, (int)wd_test_n);
+    int r = snprintf(b, n,
+        " | LVG1 Preview guard mode %d active %d (0 OFF 1 Log-only 2 ON; kit %d) gap %d ms cap %d/min watch %d/LV check %d ms | reinit %d ok %d bad %d deferred %d detect %d giveup %d retrain %d test %d",
+        (int)lvg_mode, lvg_eff(), (int)lvfix_dbgkit, (int)LVG_GAP_MS, (int)LVG_MAX_MIN, (int)LVG_WD_MAX, (int)LVG_CHK_MS, (int)lvfix_tev[LT_LVG],
+        (int)lvfix_tev[LT_LVG_OK], (int)lvg_bad, (int)lvfix_tev[LT_LVG_DENY], (int)lvfix_tev[LT_LVG_DET], (int)lvfix_tev[LT_LVG_GIVEUP], (int)lvg_relearn,
+        (int)wd_test_n);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | LVG2 display liveness (log-only, lever %d): samples %d, stalls >= 1 s %d (last %d ms), max %d ms (set %d, in REC %d, t %d), no address %d",
-                  1, (int)lvg2_n, (int)lvg2_ge1s, (int)lvg2_last_ms, (int)lvg2_max, (int)lvg2_last_w, (int)lvg2_last_rec, (int)lvg2_last_t, (int)lvg2_noaddr);
+    r += snprintf(b + r, n - r,
+        " | LVG2 display liveness (log-only, lever %d): samples %d, stalls >= 1 s %d (last %d ms), max %d ms (set %d, in REC %d, t %d), no address %d", 1,
+        (int)lvg2_n, (int)lvg2_ge1s, (int)lvg2_last_ms, (int)lvg2_max, (int)lvg2_last_w, (int)lvg2_last_rec, (int)lvg2_last_t, (int)lvg2_noaddr);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | src BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d ref %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HP1F fast path: armed calls %d fast %d index %d full %d windows %d canary %d miss %d | engio prefilter frames %d filtered %d",
-                  (int)lvfix_hp1f[1], (int)lvfix_hp1f[2], (int)lvfix_hp1f[3], (int)lvfix_hp1f[4], (int)lvfix_hp1f[5], (int)lvfix_hp1f[6], (int)lvfix_hp1f[7],
-                  (int)lvfix_hp1f[11], (int)lvfix_hp1f[12]);   /* 9 conversions = 9 arguments */
+    r += snprintf(b + r, n - r,
+        " | HP1F fast path: armed calls %d fast %d index %d full %d windows %d canary %d miss %d | engio prefilter frames %d filtered %d", (int)lvfix_hp1f[1],
+        (int)lvfix_hp1f[2], (int)lvfix_hp1f[3], (int)lvfix_hp1f[4], (int)lvfix_hp1f[5], (int)lvfix_hp1f[6], (int)lvfix_hp1f[7], (int)lvfix_hp1f[11],
+        (int)lvfix_hp1f[12]); /* 9 conversions = 9 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R59 diag switch %d: 720p STOP %d START %d (last %d us) timing frames %d (last rov hook %d us)",
-                  (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[3], (int)lvfix_r59[5], (int)lvfix_r59[7]);   /* 6 conversions = 6 arguments */
+                  /* 6 conversions = 6 arguments */
+                  (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[3], (int)lvfix_r59[5], (int)lvfix_r59[7]);
     if (r > n - 1) r = n - 1;
     /* ADR1: where this boot placed lvfix (the module block shifts per boot, high layout ~0xCA0000)
      * = only entries whose address is taken anyway (patched hooks / BL target) + a .bss / .data anchor; every other symbol offline: nm lvfix.mo + offset.
      * Cache set (32 B line, 8 kB way: bits 12..5) of each hot entry for the I-cache hypothesis HB. */
-    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x hp1_on %x eh_f %x | set %d %d %d",
-                  (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_hp1_on, (unsigned)(uint32_t)&eh_f,
-                  (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));   /* 9 conversions = 9 arguments */
+    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x hp1_on %x eh_f %x | set %d %d %d", (unsigned)(uint32_t)&rov_hook,
+        (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_hp1_on,
+        (unsigned)(uint32_t)&eh_f,
+        /* 9 conversions = 9 arguments */
+        (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | AC720 constant (FX875: crop_rec ADTG cache in 720p HFR LV x1)");
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | AD0 37AB8 width = IN-A (crop_rec FX938, 1x1 33K / CENTER_Z native Centre): lists %d replaced %d direct %d",
                   &crop_ad0_n[0] ? (int)crop_ad0_n[0] : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[1] : -1, &crop_ad0_n[0] ? (int)crop_ad0_n[2] : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K + 1x1 33K FX933, 12-8 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
-                  (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
+    r += snprintf(b + r, n - r,
+        " | HFLAT5 Hiv H Flat in x5 (X0 / 3.5K + 1x1 33K FX933, 12-8 b in REC): tables seen %d replaced %d slots %d kind %d again %d | x1 replaced %d wrong %d",
+        (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x | FACE3 out %x short %d released %d",
-                  (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2,
-                  (unsigned)lvfix_face3[FACE3_OUT], (int)lvfix_face3[FACE3_SHORT], (int)lvfix_face3[FACE3_REL]);
+    r += snprintf(b + r, n - r,
+        " | FACE1 image lvface in x5: set %d restored %d ROM mismatch %d size unknown %d | last develop %dx%d row %x / %x | FACE3 out %x short %d released %d",
+        (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb,
+        (unsigned)face1_rb2, (unsigned)lvfix_face3[FACE3_OUT], (int)lvfix_face3[FACE3_SHORT], (int)lvfix_face3[FACE3_REL]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | ZB3 gate x1 (lvg_stress %d): calls %d used %d ok %d cap %d aborted %d addr mismatch %d (mask %x) | last %d ms result %d max %d ms | stress seen %d cancelled %d | bounce %d timeouts %d last x5 %d/%d ms x1 %d/%d ms",
-                  (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB], (int)lvfix_zb[ZB_GADR],
-                  (unsigned)lvfix_zb[ZB_ADR], (int)lvfix_zb[ZB_GW], (int)lvfix_zb[ZB_GR], (int)lvfix_zb[ZB_GMAX], (int)lvfix_zb[ZB_SSEEN], (int)lvfix_zb[ZB_SSUB],
-                  (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);   /* 19 conversions = 19 arguments */
+    r += snprintf(b + r, n - r,
+        " | ZB3 gate x1 (lvg_stress %d): calls %d used %d ok %d cap %d aborted %d addr mismatch %d (mask %x) | last %d ms result %d max %d ms | stress seen %d cancelled %d | bounce %d timeouts %d last x5 %d/%d ms x1 %d/%d ms",
+        (int)lvfix_lvg_stress, (int)lvfix_zb[ZB_GSEEN], (int)lvfix_zb[ZB_GSUB], (int)lvfix_zb[ZB_GOK], (int)lvfix_zb[ZB_GTO], (int)lvfix_zb[ZB_GAB],
+        (int)lvfix_zb[ZB_GADR], (unsigned)lvfix_zb[ZB_ADR], (int)lvfix_zb[ZB_GW], (int)lvfix_zb[ZB_GR], (int)lvfix_zb[ZB_GMAX], (int)lvfix_zb[ZB_SSEEN],
+        (int)lvfix_zb[ZB_SSUB],
+        /* 19 conversions = 19 arguments */
+        (int)lvfix_zb[ZB_N0], (int)lvfix_zb[ZB_TO], (int)lvfix_zb[ZB_A5], (int)lvfix_zb[ZB_M5], (int)lvfix_zb[ZB_A1], (int)lvfix_zb[ZB_M1]);
     if (r > n - 1) r = n - 1;
     /* SWP1 at the end: the LVR header line (768 B) is already full, nothing earlier is displaced */
-    r += snprintf(b + r, n - r, " | SWP1 pasivni ano (cisteni senzoru, jen cteni RAM): udalosti %d zapsano %d ztraceno %d", (int)swp_n, (int)swp_w, (int)swp_lost);   /* 3 conversions = 3 arguments */
+    /* 3 conversions = 3 arguments */
+    r += snprintf(
+        b + r, n - r, " | SWP1 pasivni ano (cisteni senzoru, jen cteni RAM): udalosti %d zapsano %d ztraceno %d", (int)swp_n, (int)swp_w, (int)swp_lost);
     if (r > n - 1) r = n - 1;
     return r;
 }
@@ -7412,9 +8411,13 @@ static void fx5_step(uint32_t now)
     fx5_n++;
     if (fx5_n <= 20u && fio_ok()) {
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-        if (f) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX5 fix #%d mask %x (1=08B64 2=37AD0 4=08B6C 8=2E03C 16=08184) 8184 was %x | fz %d full/s %d\n",
-                                               (int)now, (int)fx5_n, (unsigned)bad, (unsigned)v84, (int)wd_frozen, (int)dv_s_full);
-                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+        if (f) {
+            char b[160];
+            int n = snprintf(b, sizeof(b), "t=%d FX5 fix #%d mask %x (1=08B64 2=37AD0 4=08B6C 8=2E03C 16=08184) 8184 was %x | fz %d full/s %d\n", (int)now,
+                (int)fx5_n, (unsigned)bad, (unsigned)v84, (int)wd_frozen, (int)dv_s_full);
+            FIO_WriteFile(f, b, n);
+            FIO_CloseFile(f);
+        }
     }
 }
 /* On the POWER-OFF REQUEST (prop PROP_TERMINATE_SHUT_REQ = 0, the ML core calls it synchronously before LV stops) restore
@@ -7429,7 +8432,8 @@ static void fx40_te2_restore(void)   /* crop geometry in te2 back to the saved F
         if (!hd) { te2_w(rw + 0x10u, te2s_w[i][14]); te2_w(rw + 0x14u, te2s_w[i][15]); te2_w(rw + 0x18u, 1u); te2_w(rw + 0x1Cu, 1u); }
         te2_w(rw + 0x20u, te2s_w[i][6]); te2_w(rw + 0x24u, te2s_w[i][7]); te2_w(rw + 0x28u, te2s_w[i][8]); te2_w(rw + 0x2Cu, te2s_w[i][9]);
         te2_w(rw + 0x30u, te2s_w[i][10]); te2_w(rw + 0x38u, te2s_w[i][11]); te2_w(rw + 0x3Cu, te2s_w[i][12]); if (!hd) te2_w(rw + 0xD0u, te2s_w[i][13]);
-        te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);   /* V back to the FIRE desqueeze (the crop path also changes V) */
+        /* V back to the FIRE desqueeze (the crop path also changes V) */
+        te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
     }
     h2_fix();   /* HDMI row canvas ratios to the restored LCD fields (shared decimation (1,2)/(1,3)) (emulated) */
     te2_geo = -2; lcd_out = 0;
@@ -7448,7 +8452,8 @@ static int fg_safe(uint32_t ins) { return (ins & 0xFFFF0000u) == 0xE92D0000u || 
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
 static volatile uint32_t apo_seen = 0, apo_last = 0xFFFFFFFFu, apo_zero = 0, apo_93 = 0;   /* auto power off counters (described at fx_pwr_enter) */
 /* HDMI stall check (described at bs_hdmi_stall): switch and counters (here because of KONFIG) */
-static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;   /* changes of the EDMAC0 end (ho1_tick, never reset); reinits because of HDMI; checks with dead HDMI */
+/* changes of the EDMAC0 end (ho1_tick, never reset); reinits because of HDMI; checks with dead HDMI */
+static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;
 /* CARD GATE: after the power switch ML must not touch the card. Measured: Auto cleaning Disable (Canon closes the card right
  * after the power switch) + a card write (FIOGRD within 200 ms + HP timer) = 6/6 failures (card LED hang / next boot only top LCD),
  * without that write 1/7; the remaining cases always had ANOTHER source (SD 160 MHz lock / ML core .cfg at SHUT_REQ) => mechanism =
@@ -7475,8 +8480,8 @@ KG_GATE(0) KG_GATE(1) KG_GATE(2) KG_GATE(3) KG_GATE(4) KG_GATE(5) KG_GATE(6) KG_
 static const kg_fn kg_g[KG_N] = { kg_g0, kg_g1, kg_g2, kg_g3, kg_g4, kg_g5, kg_g6, kg_g7, kg_g8, kg_g9 };
 static void kg_install(void)
 {
-    const uint32_t lo = 0x00069500u, hi = 0x00069500u + 0x80000u;   /* whole ML core image from RESTARTSTART (autoexec <= 512 kB; the core .text size varies by build, so no fixed end
-                                                                      * address); uniqueness checked by n == 1 */
+    const uint32_t lo = 0x00069500u, hi = 0x00069500u + 0x80000u; /* whole ML core image from RESTARTSTART (autoexec <= 512 kB; the core .text size varies by
+                                                                   * build, so no fixed end address); uniqueness checked by n == 1 */
     for (int i = 0; i < KG_N; i++) {
         uint32_t hit = 0, n = 0;
         for (uint32_t a = lo + 4u; a < hi; a += 4u) if (MEM(a) == kg_tgt[i] && MEM(a - 4u) == 0xE51FF004u) { hit = a; n++; }
@@ -7506,7 +8511,8 @@ static void fx_pwr_enter(int p)
      * the end of LV and power-off); with "1x3 LV fix" OFF the power-off completes, the EEKO patch was ruled out as the cause.
      * As pl_fast_stop in the player: from the power switch Canon gets its own LV (no substitutions), no waiting, no FIO. Valid until restart. */
     fx_pwr_ev = (uint32_t)p; lvfix_pwr_ev = 1u; eh_off();   /* engio_hook: straight to the fx_pwr_ev return */
-    if (&kib_pwr_off) kib_pwr_off = 1;     /* KIB: the core no longer writes the FC palette from now on (nothing after the power switch); only a variable write */
+    /* KIB: the core no longer writes the FC palette from now on (nothing after the power switch); only a variable write */
+    if (&kib_pwr_off) kib_pwr_off = 1;
     a1_fast = 0;   /* flag only */
     a1_v1 = 0;                              /* flag only */
     if (fx94_as0 < 0) {   /* the ML core does no file operations at SHUT_REQ (RAM only; autosave FIRST => module.autoload=1 is never saved) */
@@ -7516,8 +8522,12 @@ static void fx_pwr_enter(int p)
     /* HP timers / arming of the player HW path are stopped by cl->power => pl_fast_stop => api_hw_fast_stop (below) */
     /* on power-off restore NOTHING (let the live, coherent desqueezed state run to the end) */
     if (og2_on) { api_hw_fast_stop(); og2_on = 0; hg = &hg_13; }   /* open gate preview => only register writes + p1/p2, no waiting/FIO/timer */
-    if (x5a1_on) { api_hw_fast_stop(); x5a1_on = 0; hg = &hg_13; }   /* x5a1 tester step with the HW path in x5 => in the event hook restore Canon routing AT ONCE
-                                                                                  * (= the player's pl_fast_stop: only register writes + p1/p2, no waiting/FIO/timer) */
+    if (x5a1_on) {
+        api_hw_fast_stop();
+        x5a1_on = 0;
+        hg = &hg_13;
+    } /* x5a1 tester step with the HW path in x5 => in the event hook restore Canon routing AT ONCE
+       * (= the player's pl_fast_stop: only register writes + p1/p2, no waiting/FIO/timer) */
     if (cl && cl->power) cl->power(p);
 }
 static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
@@ -7529,7 +8539,8 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (p != 95 && p != 91 && p != 89) return;
     fx_pwr_enter(p);
 }
-PROP_HANDLER(PROP_ICU_AUTO_POWEROFF)   /* PropMgr: 1 permit, 2 prohibit, 3 prolong (ML menu, mlv_lite REC, lvtest T2) ignored; 0 = expired, 6 = HDMI-CEC power off */
+/* PropMgr: 1 permit, 2 prohibit, 3 prolong (ML menu, mlv_lite REC, lvtest T2) ignored; 0 = expired, 6 = HDMI-CEC power off */
+PROP_HANDLER(PROP_ICU_AUTO_POWEROFF)
 {
     const uint32_t v = buf[0];
     apo_seen++; apo_last = v;
@@ -7542,11 +8553,24 @@ PROP_HANDLER(PROP_HDMI_CHANGE)      { if (fx_pwr_ev) return; ho_conn = buf[0]; h
  * the return to movie (pg_log_step). Question: the ~1 s flash of the image with the AF box BEFORE our return cover - does Canon start
  * the movie LV before is_movie_mode() turns true (gate open)? */
 static volatile uint32_t ph2_t[8], ph2_e[8], ph2_n = 0;
-static inline void ph2_rec(uint32_t k, uint32_t v) { const uint32_t i = ph2_n & 7u; ph2_t[i] = (uint32_t)get_ms_clock(); ph2_e[i] = (k << 8) | (v & 0xFFu); ph2_n++; }
+static inline void ph2_rec(uint32_t k, uint32_t v)
+{
+    const uint32_t i = ph2_n & 7u;
+    ph2_t[i] = (uint32_t)get_ms_clock();
+    ph2_e[i] = (k << 8) | (v & 0xFFu);
+    ph2_n++;
+}
 PROP_HANDLER(PROP_SHOOTING_TYPE)    { if (fx_pwr_ev) return; ph2_rec(1u, buf[0]); }
 PROP_HANDLER(PROP_LV_ACTION)        { if (fx_pwr_ev) return; ph2_rec(2u, buf[0]); }   /* 1 = HDMI connected (also when mirroring) */
 PROP_HANDLER(PROP_HDMI_CHANGE_CODE) { if (fx_pwr_ev) return; ho_code = buf[0]; ho_ev++; }            /* HDMI mode (ML: 5 = 1080), log only */
-PROP_HANDLER(PROP_HOUTPUT_TYPE)     { if (fx_pwr_ev) return; const uint32_t h = (buf[0] & 0xFFu) | (len >= 8u ? (buf[1] & 0xFFu) << 8 : 0u); if ((h ^ ho_hout) & 0x200u) ho_ev++; ho_hout = h; }   /* buf[1] & 2 = mirroring, log only; event only when mirroring changes (DISP/INFO changes bit 0) */
+/* buf[1] & 2 = mirroring, log only; event only when mirroring changes (DISP/INFO changes bit 0) */
+PROP_HANDLER(PROP_HOUTPUT_TYPE)
+{
+    if (fx_pwr_ev) return;
+    const uint32_t h = (buf[0] & 0xFFu) | (len >= 8u ? (buf[1] & 0xFFu) << 8 : 0u);
+    if ((h ^ ho_hout) & 0x200u) ho_ev++;
+    ho_hout = h;
+}
 PROP_HANDLER(PROP_USBRCA_MONITOR)   { if (fx_pwr_ev) return; ho_rca = buf[0]; ho_ev++; hp_lcd = 0; ho_upd(); }    /* AV output (te2 rows (1,2)/(1,3)) */
 /* FX8 SAFETY (a stuck LCD branch => the camera cannot be powered off): patch on and the ch5 address (C0F04508) unchanged for 2 s
  * => patch off, te2 rows back, fx8_off (until power-off), lv_bounce. Outside x1 (x5/x10) the patch goes off at once (source 6 would break zoom). */
@@ -7568,14 +8592,18 @@ static void fx17_write(uint32_t now)
     if (!fx17_have || fx17_done || (int32_t)(now - fx17_wt) < 0 || !lv || ml_shutdown_requested || !fio_ok()) return;
     fx17_done = 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[520]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | mask %x | branch LCD %d canvas %d hdmi %d | +28 config %x +2C started %x | mi %x | row +CC %d +D0 %d | out %dx%d | power hook %d"
+    char b[520];
+    int n = snprintf(b, sizeof(b),
+        "t=%d FX17 %s | mask %x | branch LCD %d canvas %d hdmi %d | +28 config %x +2C started %x | mi %x | row +CC %d +D0 %d | out %dx%d | power hook %d"
         " | FX62 fit %d te2 %d lcd_out %d | 11588 %x 11590 %x 11308 %x 11314 %x 112C8 %x 110C0 %x | hook FX59 slurp %d\n",
-        (int)now, fx17_st[0] ? "STALLED" : "HEALTHY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5], (unsigned)fx17_st[6],
-        (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11], fx_pwr_ret,
-        fit169, te2_geo, (int)lcd_out, (unsigned)MEM(0xC0F11588u), (unsigned)MEM(0xC0F11590u), (unsigned)MEM(0xC0F11308u), (unsigned)MEM(0xC0F11314u),
+        (int)now, fx17_st[0] ? "STALLED" : "HEALTHY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5],
+        (unsigned)fx17_st[6], (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11], fx_pwr_ret, fit169, te2_geo,
+        (int)lcd_out, (unsigned)MEM(0xC0F11588u), (unsigned)MEM(0xC0F11590u), (unsigned)MEM(0xC0F11308u), (unsigned)MEM(0xC0F11314u),
         (unsigned)MEM(0xC0F112C8u), (unsigned)MEM(0xC0F110C0u), slr_ret);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-    n += snprintf(b + n, sizeof(b) - n, "FX76 mem: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory()); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    n += snprintf(b + n, sizeof(b) - n, "FX76 mem: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+    FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
 }
 /* FX8 LAD (ladder): after a 1x1 player session LV returns to 1x3, the patch is applied again and ch5 stalls 2 s (measured 3/3)
  * => the safety => sticky fx8_off => every later 1x3 without the patch = wrongly composed image, and ERR70 after power-off.
@@ -7599,26 +8627,38 @@ static void fx17_write(uint32_t now)
  * The line drops out only by random eviction (P ~ exp(-lambda*dt), lambda ~ 1/s) => a bounce ~100 ms after restore fails ~57 %, after ~2.5 s 6/6 ok.
  * The deterministic fix is the uncached te2 copy (r1_set / te2_w: EEKO reads a copy of te2 from uncached memory); LAD-OFF stays as a fallback
  * and its counter (LT_OFF) measures that the copy holds. */
-static uint32_t fx8_offw = 0, fx8_offb = 0, fx8_offr = 0, fx8_offt = 0;   /* fx8_offr = return value of lv_bounce_x, fx8_offt = time after the bounce (0 = not waiting for a result) */
-#define lad_off_log(now, what, p) DIAG_LOG(LVFIX_LOG_LADOFF, (now), (uint32_t)(what), (p))   /* the log line is in the kit (lad_off_log_k); the product only has the tap */
-static uint32_t fx8_st = 0, fx8_t = 0, fx8_nb = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;   /* fx8_st: 0 idle, 2 after a bounce with the patch */
-#define fx8_lad_log(now, what, p) DIAG_LOG(LVFIX_LOG_FX8LAD, (now), (uint32_t)(what), (p))   /* the log line is in the kit (fx8_lad_log_k); the product only has the tap */
+/* fx8_offr = return value of lv_bounce_x, fx8_offt = time after the bounce (0 = not waiting for a result) */
+static uint32_t fx8_offw = 0, fx8_offb = 0, fx8_offr = 0, fx8_offt = 0;
+/* the log line is in the kit (lad_off_log_k); the product only has the tap */
+#define lad_off_log(now, what, p) DIAG_LOG(LVFIX_LOG_LADOFF, (now), (uint32_t)(what), (p))
+/* fx8_st: 0 idle, 2 after a bounce with the patch */
+static uint32_t fx8_st = 0, fx8_t = 0, fx8_nb = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;
+/* the log line is in the kit (fx8_lad_log_k); the product only has the tap */
+#define fx8_lad_log(now, what, p) DIAG_LOG(LVFIX_LOG_FX8LAD, (now), (uint32_t)(what), (p))
 static void fx8_step(uint32_t now)
 {
     static uint32_t lp = 0, same = 0, mv = 0;   /* mv: ch5 changes after the LAD-OFF bounce */
     fx17_write(now);
     if (ps.on) fx8_pse = 0u; else if (ps_was) fx8_pse = now | 1u;   /* LAD: end of a player session (for the log) */
     ps_was = ps.on ? 1u : 0u;
-    if (ho_ext) { same = 0; mv = 0; fx8_offt = 0u; fx8_st = 0u; ho_lad++; return; }   /* external output: the EEKO LCD branch is still by design (ch5 C0F04508 unchanged) => no LAD bounce (restarts = monitor resync) */
+    /* external output: the EEKO LCD branch is still by design (ch5 C0F04508 unchanged) => no LAD bounce (restarts = monitor resync) */
+    if (ho_ext) { same = 0; mv = 0; fx8_offt = 0u; fx8_st = 0u; ho_lad++; return; }
     if (!eeko_crop_on) {   /* LAD-OFF: LCD stall after switching the patch OFF in native x1 (1x3 -> 3x3) */
         fx8_st = 0u;
         if (fx_pwr_ev) { fx8_offt = 0u; same = 0; return; }   /* nothing after the power switch (not even a log) */
-        const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on()
-                       && !(&crop_preset_index && (crop_preset_index == 12 || crop_preset_index == 13));   /* 5.8K / 5.7K 1.53 (7.4-15 fps) = outside the fixed mode => no bounce */
+        const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on() &&
+                       !(&crop_preset_index &&
+                           (crop_preset_index == 12 || crop_preset_index == 13)); /* 5.8K / 5.7K 1.53 (7.4-15 fps) = outside the fixed mode => no bounce */
         const uint32_t p = MEM(0xC0F04508u);
         if (fx8_offt) {   /* bounce result: 1 s to start up, then ch5 5 changes = solved / FX8_OFFN ticks still = not / otherwise no result after FX8_OK2_MS */
             if ((int32_t)(now - fx8_offt) < 1000) { lp = p; same = 0; mv = 0; return; }
-            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "no result (menu / REC / cap)", p); fx8_offt = 0u; same = 0; return; }
+            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) {
+                lvfix_tev[LT_OFF_BAD]++;
+                lad_off_log(now, "no result (menu / REC / cap)", p);
+                fx8_offt = 0u;
+                same = 0;
+                return;
+            }
             if (p == lp) same++; else { same = 0; mv++; }
             lp = p;
             if (mv >= 5u) { lvfix_tev[LT_OFF_OK]++; lad_off_log(now, "SOLVED: ch5 runs post-bounce", p); fx8_offt = 0u; same = 0; }
@@ -7628,7 +8668,8 @@ static void fx8_step(uint32_t now)
         if (fx40_n != fx8_offw && now - fx40_t < FX8_OFFWIN_MS && ok) {
             if (p == lp) same++; else same = 0;
             lp = p;
-            if (same >= FX8_OFFN && !lvg_gate(LVG_OFF, now)) same = 0;   /* reinit budget exhausted => wait another ~1.4 s (the FX8_OFFWIN_MS window keeps running) */
+            /* reinit budget exhausted => wait another ~1.4 s (the FX8_OFFWIN_MS window keeps running) */
+            if (same >= FX8_OFFN && !lvg_gate(LVG_OFF, now)) same = 0;
             if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++; fx8_offr = 0u; lvfix_tev[LT_OFF]++;
                 lad_off_log(now, "ch5 stuck after patch off => lv_bounce", p);
                 fx8_offr = (uint32_t)lvg_bounce(LVG_OFF, fx40_n, 1);
@@ -7640,7 +8681,14 @@ static void fx8_step(uint32_t now)
     /* The LAD-OFF bounce result is judged only while the patch is OFF. When the bounce brings the patch back ON (1x3 again), the LAD
      * watch above takes over ch5; a pending result must not wait for the next switch-off: there it was judged minutes later in an
      * unrelated player start as "no result" [measured: bounce at 7495 s, judged at 7813 s]. */
-    if (fx8_offt) { fx8_offt = 0u; same = 0; lvfix_tev[LT_OFF_ON]++; if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u)); }   /* counted: LAD-OFF episode closed (lvtest pending) */   /* nothing after the power switch */
+    /* counted: LAD-OFF episode closed (lvtest pending) */
+    /* nothing after the power switch */
+    if (fx8_offt) {
+        fx8_offt = 0u;
+        same = 0;
+        lvfix_tev[LT_OFF_ON]++;
+        if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u));
+    }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
     if (ml_shutdown_requested) { if (eeko_crop_on) fx40_why = 6u; eeko_crop_patch(0); same = 0; return; }
@@ -7653,20 +8701,37 @@ static void fx8_step(uint32_t now)
     uint32_t p = MEM(0xC0F04508u);
     if (p == lp) same++; else same = 0;
     lp = p;
-    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) { fx8_ok2++; lvfix_tev[LT_LAD_OK]++; fx8_lad_log(now, "SOLVED: no stall after patched bounce", p); fx8_st = 0u; }   /* LAD: FX8_OK2_MS without a new stall */
+    /* LAD: FX8_OK2_MS without a new stall */
+    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) {
+        fx8_ok2++;
+        lvfix_tev[LT_LAD_OK]++;
+        fx8_lad_log(now, "SOLVED: no stall after patched bounce", p);
+        fx8_st = 0u;
+    }
     if (same < 10u) return;
     same = 0;
     if (ps.on) {   /* player session: the player holds the display, ch5 may stand still; a fallback here made fx8_off stick => only log */
         fx8_psn++;
-        if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 fallback in player suppressed #%d (ch5 %x stuck 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+        if (fio_ok()) {
+            FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) {
+                char b[120];
+                int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 fallback in player suppressed #%d (ch5 %x stuck 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p);
+                FIO_WriteFile(f, b, n);
+                FIO_CloseFile(f);
+            }
+        }
         return;
     }
     if (!lvg_gate(LVG_LAD, now)) return;   /* another source reinitialized < 5 s ago / per-minute cap => change nothing, next check after 2 s of stall */
-    if (c169_own) { if (!c169_lreq) c169_lreq = c169_ladn ? 2u : 1u; return; }   /* C169: own ladder in c169_tick (bounce with crop, then C169 off); FIRE ladder / fallback unchanged */
-    if (!fx_pwr_ev) {   /* LAD: stall outside the player => reinit LV WITH the patch (EEKO loads it at init as at boot); the old fallback only if even that fails */
+    /* C169: own ladder in c169_tick (bounce with crop, then C169 off); FIRE ladder / fallback unchanged */
+    if (c169_own) { if (!c169_lreq) c169_lreq = c169_ladn ? 2u : 1u; return; }
+    /* LAD: stall outside the player => reinit LV WITH the patch (EEKO loads it at init as at boot); the old fallback only if even that fails */
+    if (!fx_pwr_ev) {
         if (fx8_st == 0u && fx8_nb < FX8_NB) {
             fx8_st = 2u; fx8_t = now; fx8_nb++; lvfix_tev[LT_LAD]++;
-            if (fx17_done && !fx17s_done) { fx17s_done = 1u; fx17_have = 0; fx17_done = 0; }   /* fx17 snapshot once also for a stall (the healthy 15 s snapshot after boot used it up) */
+            /* fx17 snapshot once also for a stall (the healthy 15 s snapshot after boot used it up) */
+            if (fx17_done && !fx17s_done) { fx17s_done = 1u; fx17_have = 0; fx17_done = 0; }
             if (!fx17_have) fx17_snap(now, 1);
             fx8_lad_log(now, "ch5 stuck 2 s ⇒ lv_bounce + PATCH", p);
             lvg_bounce(LVG_LAD, 1, 0); return;
@@ -7681,17 +8746,30 @@ static void fx8_step(uint32_t now)
     hist_win_tick(1);   /* histogram window back to 720 (normal path) */
     for (uint32_t i = 0; i < te2s_n; i++) { te2_w(te2s_rw[i] + 0x10u, te2s_w[i][14]); te2_w(te2s_rw[i] + 0x14u, te2s_w[i][15]);
         te2_w(te2s_rw[i] + 0x18u, 1u); te2_w(te2s_rw[i] + 0x1Cu, 1u);   /* inst1 back to the FIRE state (H native, V 1/1) */
-        te2_w(te2s_rw[i] + 0x30u, te2s_w[i][10]); te2_w(te2s_rw[i] + 0x38u, te2s_w[i][11]); te2_w(te2s_rw[i] + 0x3Cu, te2s_w[i][12]); }   /* H decimation/fraction back (otherwise the fallback leaves a "mixer" image with 90/119) */
-    for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0xD0u, te2s_w[i][13]);   /* canvas topology back (otherwise a canvas without crop triggers nothing) */   /* do NOT revert te2 (without the patch the crop fields are unused; restoring native rows + an immediate bounce = scrambled image) */
+        /* H decimation/fraction back (otherwise the fallback leaves a "mixer" image with 90/119) */
+        te2_w(te2s_rw[i] + 0x30u, te2s_w[i][10]); te2_w(te2s_rw[i] + 0x38u, te2s_w[i][11]); te2_w(te2s_rw[i] + 0x3Cu, te2s_w[i][12]); }
+    /* canvas topology back (otherwise a canvas without crop triggers nothing) */
+    /* do NOT revert te2 (without the patch the crop fields are unused; restoring native rows + an immediate bounce = scrambled image) */
+    for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0xD0u, te2s_w[i][13]);
     h2_fix();   /* h2_fix: canvas ratios for the restored LCD H fields */
-    if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 FALLBACK: ch5 %x stuck 2 s ⇒ patch off, te2 back, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+    if (fio_ok()) {
+        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+        if (f) {
+            char b[120];
+            int n = snprintf(b, sizeof(b), "t=%d FX8 FALLBACK: ch5 %x stuck 2 s ⇒ patch off, te2 back, lv_bounce\n", (int)now, (unsigned)p);
+            FIO_WriteFile(f, b, n);
+            FIO_CloseFile(f);
+        }
+    }
     lvg_bounce(LVG_LAD, 2, 0);
 }
-static volatile int bs_active; static int rr_busy(uint32_t now);   /* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
+/* the watchdog stays idle during the intro screen and the saving after REC (defined below) */
+static volatile int bs_active; static int rr_busy(uint32_t now);
 static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statistics 1x/s */
 {
     const int ac720 = hfr720() && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && !fx_pwr_ev && lv_dispsize == 1 && !ps.on;   /* AC720 */
-    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && crop_aclive) crop_aclive = 0; }   /* AC720: outside 1x3 off as before */
+    /* AC720: outside 1x3 off as before */
+    if (&crop_aclive) { if (ac720) { if (!crop_aclive) crop_aclive = 1; } else if (!lvfix_on && crop_aclive) crop_aclive = 0; }
     r1_tick(now, sec);   /* uncached te2 copy (r1_set) */
     if (sec) DIAG_EV(LVFIX_EV_APO, now);   /* kit event, once per second */
     fx8_step(now);    /* LCD stall detector (LAD / LAD-OFF) */
@@ -7703,20 +8781,48 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
         {   const uint32_t k = ow_i & 15u, om = ow_max;   /* window outside REC per second; 16 s snapshot at REC start (for the LVR line) */
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_mean_last = ow_n ? ow_sum / ow_n : 0u; ow_sum = 0; ow_n = 0;
-            lvfix_owa[0] += om; lvfix_owa[1]++; lvfix_owa[2] += ow_mean_last; if (om > lvfix_owa[3]) lvfix_owa[3] = om;   /* window telemetry (lvtest part 32 HDMI full, per step) */
+            /* window telemetry (lvtest part 32 HDMI full, per step) */
+            lvfix_owa[0] += om; lvfix_owa[1]++; lvfix_owa[2] += ow_mean_last; if (om > lvfix_owa[3]) lvfix_owa[3] = om;
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit && !ac720) {   /* crop_rec live counters, outside REC in 1x3 (AC720: the 720p arm above owns crop_aclive) */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
-                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
-                else {
-                    if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = 1;
-                                 for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i); }
+                /* an unfinished phase >= 5 s is counted too (dropping it lost the pairs) */
+                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) {
+                    if (crop_aclive) crop_aclive = 0;
+                    if (cm_s >= 5u) cm_close(now, ch, cmi, cx);
+                    cm_s = 0;
+                } else {
+                    if (!cm_s) {
+                        cm_h0 = ch;
+                        cm_m0 = cmi;
+                        cm_x0 = cx;
+                        cm_pyr = 0;
+                        cm_n27 = 0;
+                        cm_wmax = 0;
+                        cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u;
+                        crop_aclive = 1;
+                        for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i);
+                    }
                     cm_s++; cm_pyr += pyr_rep_s; cm_n27 += late; if (om > cm_wmax) cm_wmax = om;
                     if (cm_s >= CM_PH_S) cm_close(now, ch, cmi, cx);   /* shared helper */
                 }
             }
-            if (RECORDING) { if (!ow_snap_ok) { for (uint32_t j = 0; j < 16u; j++) for (int q = 0; q < 4; q++) ow_snap[j][q] = ow_r[(ow_i + j) & 15u][q]; ow_snap_ok = 1; } }
-            else { ow_snap_ok = 0; if (rq.on || (rq.n && rc_rec == 1u)) {   /* rq learned outside REC (LFP1) stays */ hp_log_on = rq.on; hp_log_n = rq.n; rq.on = 0; rq.n = 0; } } }
+            if (RECORDING) {
+                if (!ow_snap_ok) {
+                    for (uint32_t j = 0; j < 16u; j++)
+                        for (int q = 0; q < 4; q++) ow_snap[j][q] = ow_r[(ow_i + j) & 15u][q];
+                    ow_snap_ok = 1;
+                }
+            } else {
+                ow_snap_ok = 0;
+                if (rq.on || (rq.n && rc_rec == 1u)) { /* rq learned outside REC (LFP1) stays */
+                    hp_log_on = rq.on;
+                    hp_log_n = rq.n;
+                    rq.on = 0;
+                    rq.n = 0;
+                }
+            }
+        }
         uint32_t df = dv_full, dp = dv_part, dd = dv_drop, dox = dv_other; dv_full = dv_part = dv_drop = dv_other = 0;
         dv_s_full = df; dv_s_part = dp; dv_s_drop = dd; dv_s_other = dox;
         uint32_t fr = df + dp + dd + dox; frames_bad = (fr >= 10u && df * 2u < fr);   /* < 1/2 of frames complete */
@@ -7744,7 +8850,8 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
      * series; recovery after REC is handled elsewhere. */
     static uint32_t s_ep = 0, s_e1 = 0, s_pi = 0, s_68 = 0, wd_lvn = 0, wd_inc = 0, wd_clr = 0, wd_gave = 0; static int s_lv = 0;
     {   const uint32_t e1 = &crop_e1[0] ? crop_e1[0] : 0u, pi = &crop_preset_index ? (uint32_t)crop_preset_index : 0u,
-                       r68 = (lv && !LV_PAUSED && lv_dispsize == 1) ? (uint32_t)shamem_read(0xC0F06804u) : s_68;   /* 6804 only in x1 (when returning from x5 it switches before dispsize) */
+                       /* 6804 only in x1 (when returning from x5 it switches before dispsize) */
+                       r68 = (lv && !LV_PAUSED && lv_dispsize == 1) ? (uint32_t)shamem_read(0xC0F06804u) : s_68;
         const int lvn = lv ? 1 : 0, sess = (e1 != s_e1) || (pi != s_pi) || (r68 != s_68) || (lvn && !s_lv);
         if (sess || e2f_ep != s_ep) {
             if (wd_have) lvg_relearn++;
@@ -7760,8 +8867,16 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
     uint32_t cur[WD_NR]; int same = 1;
     for (int i = 0; i < WD_NR; i++) { cur[i] = shamem_read(wd_reg[i]); if (cur[i] != prev[i]) same = 0; prev[i] = cur[i]; }
     if (!wd_have) {
-        if (same && !frames_bad && !inj) { if (++wd_okrun >= 15u) { for (int i = 0; i < WD_NR; i++) wd_good[i] = cur[i]; wd_mask = (1u << WD_NR) - 1u; wd_have = 1; lvg_fail_run = 0; lvg_held = 0; } }   /* 3 s; a stable healthy state releases the watchdog hold */
-        else wd_okrun = 0;
+        /* 3 s; a stable healthy state releases the watchdog hold */
+        if (same && !frames_bad && !inj) {
+            if (++wd_okrun >= 15u) {
+                for (int i = 0; i < WD_NR; i++) wd_good[i] = cur[i];
+                wd_mask = (1u << WD_NR) - 1u;
+                wd_have = 1;
+                lvg_fail_run = 0;
+                lvg_held = 0;
+            }
+        } else wd_okrun = 0;
         return;
     }
     uint32_t why = (frames_bad || inj) ? 3u : (wd_frozen && !e3_left && !e2_arm ? 4u : 0u), wr = 0;
@@ -7770,13 +8885,30 @@ static void wd_step(uint32_t now, int sec)   /* registers 5x/s, develop statisti
     wd_clr = 0;
     if (++wd_badrun < 2u) return;                              /* deviation in 2 checks = 0.4 s */
     if (!wd_inc) { wd_inc = 1; wd_why = why; wd_why_reg = wr; lvfix_tev[LT_LVG_DET]++;
-        if (lvfix_tev[LT_LVG_DET] <= 24u) lvg_log(now, LVG_WD, (why << 24) | (wr & 0xFFFFFFu), eff == 1 ? "DETECT Log-only, no action (why>>24: 2 reg 3 develop 4 stuck)" : "DETECT (why>>24: 2 reg 3 develop 4 stuck)"); }
+        if (lvfix_tev[LT_LVG_DET] <= 24u)
+            lvg_log(now, LVG_WD, (why << 24) | (wr & 0xFFFFFFu),
+                eff == 1 ? "DETECT Log-only, no action (why>>24: 2 reg 3 develop 4 stuck)" : "DETECT (why>>24: 2 reg 3 develop 4 stuck)");
+    }
     if (eff == 1) return;                                      /* Log-only (debug kit): measure only */
     /* HOLD: 2 reinits in a row without recovery (BOOT, PLAY and WD) => the reinit does not fix the state => only log until FIRE recovers
      * by itself (stable learning 3 s, wd_have). Measured: repeated reinits (15, none ok) gave flicker + a pink image. The counter is
      * INDEPENDENT of the LV session (an LV restart from the player does not reset it). */
-    if (lvg_fail_run >= 2u) { if (!lvg_held) { lvg_held = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "HOLD: 2 reinits in a row without recovery - guard only logs (until stable)"); } return; }
-    if (wd_lvn >= LVG_WD_MAX) { if (!wd_gave) { wd_gave = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "GIVEUP: guard cap per LV session (idle until mode change)"); } return; }
+    if (lvg_fail_run >= 2u) {
+        if (!lvg_held) {
+            lvg_held = 1;
+            lvfix_tev[LT_LVG_GIVEUP]++;
+            lvg_log(now, LVG_WD, why, "HOLD: 2 reinits in a row without recovery - guard only logs (until stable)");
+        }
+        return;
+    }
+    if (wd_lvn >= LVG_WD_MAX) {
+        if (!wd_gave) {
+            wd_gave = 1;
+            lvfix_tev[LT_LVG_GIVEUP]++;
+            lvg_log(now, LVG_WD, why, "GIVEUP: guard cap per LV session (idle until mode change)");
+        }
+        return;
+    }
     if (lvg_bounce(LVG_WD, (why << 24) | (wr & 0xFFFFFFu), 0)) { wd_n++; wd_lvn++; wd_inc = 0; }   /* budget (5 s since any reinit) is checked by the arbiter */
 }
 /* === LOADING SCREEN AFTER POWER-ON + FIRE START CHECK ===
@@ -7788,7 +8920,9 @@ static CONFIG_INT("lvfix.bootscr", bs_on, 1);
 void PauseLiveView(void); int ResumeLiveView(void);
 extern int kib_global_draw_lv(int on) __attribute__((weak));   /* core (zebra.c): Global Draw in LV on/off, returns the previous value */
 static volatile int bs_gd_prev = 0;   /* Global Draw (bit 0) before the intro screen - restored in bs_end */
-static volatile int bs_active = 1, bs_closing = 0, bs_ended = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
+static volatile int bs_active = 1, bs_closing = 0, bs_ended = 0;
+static volatile uint32_t bs_close_t = 0;
+static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
 int lvfix_bs_over(void) { return !bs_active; }   /* export (ui.mo weak, read only): the intro screen is over (during it lvfix holds up to 9 patch slots) */
 #define bs_regs_log(why) DIAG_LOG(LVFIX_LOG_BSREGS, (uint32_t)(why), 0, 0)   /* the log line is in the kit (bs_regs_log_k); the product only has the tap */
 #define bs_ref_save() DIAG_LOG(LVFIX_LOG_BSREF, 0, 0, 0)   /* the log line is in the kit (bs_ref_save_k); the product only has the tap */
@@ -7802,7 +8936,15 @@ static uint16_t be_t[BE_N]; static uint8_t be_k[BE_N]; static volatile uint32_t 
 /* BE2 (passive): who draws over the intro. At every redraw the time (x10 ms) | mask of the check points that are not black (8 points of
  * bs_task) | colour of the first such point (palette index: Canon GUI or ML). RAM only; the debug kit prints it (BOOTFIX, line BOOT SCREEN). */
 volatile uint32_t lvfix_bepx[8] = { 0 };   /* [0] count, [1..7] the first 7: t10 << 16 | mask << 8 | colour */
-static void be_add(int k) { if (!bs_active) return; uint32_t i = be_n++; if (i < BE_N) { be_t[i] = (uint16_t)(((uint32_t)get_ms_clock()) / 10u); be_k[i] = (uint8_t)k; } }
+static void be_add(int k)
+{
+    if (!bs_active) return;
+    uint32_t i = be_n++;
+    if (i < BE_N) {
+        be_t[i] = (uint16_t)(((uint32_t)get_ms_clock()) / 10u);
+        be_k[i] = (uint8_t)k;
+    }
+}
 static void be_h0(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(0); }
 static void be_h1(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(1); }
 static void be_h2(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(2); }
@@ -7861,7 +9003,8 @@ static int bs_band_bad(void)   /* HDMI 1080: a cover's black OUTSIDE the 720x480
 static void bs_draw(uint32_t now)
 {
     if (gui_menu_shown() || FATAL_UP) return;   /* the intro must not overdraw the fatal error message */
-    BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bs_text(now); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); )   /* as in EOS M slim: hidden buffer, then all at once */
+    /* as in EOS M slim: hidden buffer, then all at once */
+    BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bs_text(now); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); )
 }
 /* INTRO: phase 1 = release name + version, phase 2 = Special thanks.
  * Loading itself takes ~1.2 s from module load (1x1, outside FIRE) / ~2.2-3.2 s (1x3) => the screen stays at least INTRO_MIN_MS (0 = never
@@ -7872,8 +9015,10 @@ static void bs_draw(uint32_t now)
 /* Special thanks: block 1 = people who worked on the 5D3 (git + Mercurial ML archive + forum, 5D3 projects), ordered by how much they did for
  * the 5D3 (5D3 commits / platform 5D3 / crop_rec / raw.c, our base branches first, MLV App tools last); block 2 = other ML developers (git, CREDITS.txt).
  * Ozcan Celik (Crop Mor3): showed that a custom LJ92 Huffman table works on the 5D3 (the table and algorithm of Smaller files are our own) - ranked like the
- * 5D3 contributors with a single feature-sized share. Layout checked against the RBF font widths and the watchdog check points - recheck when the text changes. */
-#define IS " \x87 "   /* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
+ * 5D3 contributors with a single feature-sized share. Layout checked against the RBF font widths and the watchdog check points - recheck when the text changes.
+ */
+/* name separator: small centred dot (glyph 0x87 of the ML RBF fonts term12 / argnor23); a separate literal, so the hex escape never runs into a name */
+#define IS " \x87 "
 static const char *const intro_names1[] = { "a1ex" IS "g3gg0" IS "Danne" IS "Arnaud Sintes" IS "Bilal Fakhouri",
                                             "names_are_hard" IS "Giovanni Condello" IS "Daniel Fort",
                                             "David Milligan" IS "Antony Pavlov" IS "Chris Miller" IS "Pawel Pluciennik",
@@ -7914,9 +9059,12 @@ static void bs_text(uint32_t now)
     } else {
         intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 50, "Special thanks");
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
-        for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 244 + 14 * i, intro_names2[i]);   /* 5 lines y 244..312 */
+        /* 5 lines y 244..312 */
+        for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 244 + 14 * i, intro_names2[i]);
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 322, "and the whole Magic Lantern community");
-        intro_center(FONT(FONT_SMALL, COLOR_YELLOW, COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* yellow like "THE KING IS BACK" */   /* build authors as a signature below the thanks (not on the 1st page) */
+        /* yellow like "THE KING IS BACK" */
+        /* build authors as a signature below the thanks (not on the 1st page) */
+        intro_center(FONT(FONT_SMALL, COLOR_YELLOW, COLOR_BLACK), 368, "by MajiQu & Claude Opus");
     }
     ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* loading icon at the bottom centre (gray, not bright) */
 }
@@ -8034,15 +9182,54 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); }
         boot_screen_keep();   /* Canon overwrote the palette => cover black again (counter boot_screen_reiso) */
-        int bad = 0, bcol = 0; for (int k = 0; k < 8; k++) { const int c = bmp_getpixel(px[k][0], px[k][1]); if (c != COLOR_BLACK) { if (!bad) bcol = c; bad |= 1 << k; } }   /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
+        /* BE2: maska + barva (rozhodnuti = bad != 0 jako driv) */
+        int bad = 0, bcol = 0;
+        for (int k = 0; k < 8; k++) {
+            const int c = bmp_getpixel(px[k][0], px[k][1]);
+            if (c != COLOR_BLACK) {
+                if (!bad) bcol = c;
+                bad |= 1 << k;
+            }
+        }
         if (!bad && bs_band_bad()) bad = 1;   /* HDMI detected later / borders (also top / bottom bands) overwritten */
-        {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
-        if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* plain black without text */
-        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (ia_cand && lv && !fx_pwr_ev) ia_on = 1; }   /* INTRO: phase 2 => redraw everything */
-        if (bad || !lt) { if (bad) { be_add(7); if (bs_active) { const uint32_t i = lvfix_bepx[0]++; if (i < 7u) lvfix_bepx[1u + i] = (((now / 10u) & 0xFFFFu) << 16) | (((uint32_t)bad & 0xFFu) << 8) | ((uint32_t)bcol & 0xFFu); } }   /* BE2 */
-            bs_draw(now); lt = now; }   /* only when needed (not every 500 ms) */
-        else {   /* text only (spinner) */
-            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u));   /* spinner + LED blink */
+        {
+            static int pl = -1, pp = -1;
+            int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0;
+            if (l != pl) {
+                be_add(l ? 9 : 10);
+                pl = l;
+            }
+            if (ps != pp) {
+                if (pp >= 0) be_add(ps ? 11 : 12);
+                pp = ps;
+            }
+        }
+        /* plain black without text */
+        if (bs_closing) {
+            static int cl = 0;
+            if (!cl) {
+                cl = 1;
+                BMP_LOCK(bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0);)
+            }
+            msleep(25);
+            continue;
+        }
+        /* INTRO: phase 2 => redraw everything */
+        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (ia_cand && lv && !fx_pwr_ev) ia_on = 1; }
+        /* BE2 */
+        if (bad || !lt) {
+            if (bad) {
+                be_add(7);
+                if (bs_active) {
+                    const uint32_t i = lvfix_bepx[0]++;
+                    if (i < 7u) lvfix_bepx[1u + i] = (((now / 10u) & 0xFFFFu) << 16) | (((uint32_t)bad & 0xFFu) << 8) | ((uint32_t)bcol & 0xFFu);
+                }
+            }
+            bs_draw(now); lt = now;
+        } /* only when needed (not every 500 ms) */
+        else { /* text only (spinner) */
+            /* spinner + LED blink */
+            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u));
         }
         msleep(25);
     }
@@ -8055,8 +9242,10 @@ static void bs_close(uint32_t now) { bs_closing = 1; bs_close_t = now; }
 static void bs_end(void) {
     DIAG_EV(LVFIX_EV_BOOTEND, 0);   /* the CL6 / KIB / KONFIG / BE log lines are in the kit */
     be_remove(); bs_active = 0; bs_ended = 1; if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* restore Global Draw */
-    if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */
-    boot_screen_end();   /* IE1: palette back only after the BMP is cleared (index 0 is black until then) = one switch black -> live, as the lvfix / lvplay covers */
+    /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */
+    if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);
+    /* IE1: palette back only after the BMP is cleared (index 0 is black until then) = one switch black -> live, as the lvfix / lvplay covers */
+    boot_screen_end();
     if (bs_fb_off) {
         if (!fb_by_bounce) canon_gui_enable_front_buffer(0);
         bs_fb_off = 0;
@@ -8102,12 +9291,17 @@ static int bs_hp1hold(uint32_t now)
 }
 /* HB2 (during the intro ("special thanks") the LCD blinks off / on <= 1 s in Canon 720p HFR, not in 1080p):
  * the HB1 restart (crop_rec cm_hb_tick, Pause/Resume) ran in the middle of the intro and Canon turns
- * the display off at PROP_LV_ACTION stop (src/powersave.c) - cm_hb_nd only skipped OUR display_off. [measured: BOOTFIX 720p: lv=0 5.03 s, resume 5.36 s, intro end 5.9 s].
- * Now crop_rec waits until the intro would end except for the HP1 hold (lvfix_bs_hb_ready), blanks the display, asks lvfix to end the intro
+ * the display off at PROP_LV_ACTION stop (src/powersave.c) - cm_hb_nd only skipped OUR display_off. [measured: BOOTFIX 720p: lv=0 5.03 s, resume 5.36 s, intro
+ * end 5.9 s]. Now crop_rec waits until the intro would end except for the HP1 hold (lvfix_bs_hb_ready), blanks the display, asks lvfix to end the intro
  * (lvfix_bs_end_req, done here in rl_task) and restarts LV behind the blanked display = one black transition intro -> HFR preview. */
 volatile int lvfix_bs_end_req = 0;
-volatile int lvfix_hb2_quiet = 0;   /* HB2Q (after the boot restart no "Loading live view", elsewhere the cover stays): crop_rec holds it for the HB2 restart only => ky_foreign */
-int lvfix_bs_hb_ready(void) { const uint32_t now = (uint32_t)get_ms_clock(); return bs_active && !bs_closing && bs_lv0 && now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now); }
+/* HB2Q (after the boot restart no "Loading live view", elsewhere the cover stays): crop_rec holds it for the HB2 restart only => ky_foreign */
+volatile int lvfix_hb2_quiet = 0;
+int lvfix_bs_hb_ready(void)
+{
+    const uint32_t now = (uint32_t)get_ms_clock();
+    return bs_active && !bs_closing && bs_lv0 && now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now);
+}
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -8115,11 +9309,17 @@ static void bootscr_step(uint32_t now)
     if (lvfix_bs_end_req) { lvfix_bs_end_req = 0; bs_end(); return; }   /* HB2: crop_rec blanked the display and restarts LV next */
     if (bs_closing) { if (now - bs_close_t >= 150u) bs_end(); return; }
     if (!bs_t0) bs_t0 = now ? now : 1u;
-    if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("CAP 15 s"); bs_close(now); return; }   /* alternate page: no time cap until a key */   /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
+    /* alternate page: no time cap until a key */
+    /* drawing in its own task bs_task (a reinit blocks rl_task ~1 s) */
+    if (now - bs_t0 > 15000u && !(ia_on && !ia_key)) { bs_regs_log("CAP 15 s"); bs_close(now); return; }
     if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_close(now); return; }   /* photo mode without LV / Canon playback: do not block */
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
-    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now) && !bs_hp1hold(now)) bs_close(now); return; }   /* outside FIRE / 1x3; INTRO minimum length; 5.8K: until the preview image */
+    /* outside FIRE / 1x3; INTRO minimum length; 5.8K: until the preview image */
+    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) {
+        if (now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now) && !bs_hp1hold(now)) bs_close(now);
+        return;
+    }
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* is refreshed 1x/s (wd_step) */
     const int fh = fire_healthy(), hdead = bs_hdmi_stall();
     int healthy = fh && !hdead;   /* with HDMI also a live canvas */
@@ -8212,12 +9412,13 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
                     if (e43_set == 2u && u - b0 < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
                     if (e43_set == 1u && u - b1 < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
                 }
-                if (ns && (mm[20] == 1u || mm[20] == 2u)) mm[20] = 3u - mm[20];   /* +0x50 = index of the set the message describes (1 / 2 [measured: LVP00–03]) */
+                /* +0x50 = index of the set the message describes (1 / 2 [measured: LVP00–03]) */
+                if (ns && (mm[20] == 1u || mm[20] == 2u)) mm[20] = 3u - mm[20];
             }
             pn_d(1u, m7, e43_set | ns << 8 | pn_same << 16);
         }
-    }
-    else if (e3_route && hg == &hg_x5) e42_msg++;   /* x5: Canon allocates/alternates the pyramid sets itself (alloc ~192/s) => NO substitution, only count messages */
+    } else if (e3_route && hg == &hg_x5)
+        e42_msg++; /* x5: Canon allocates/alternates the pyramid sets itself (alloc ~192/s) => NO substitution, only count messages */
     else if (e3_route) {
         uint32_t *mm = (uint32_t *)regs[0];
         if (mm && !((uint32_t)mm & 3u)) {
@@ -8250,14 +9451,16 @@ static volatile uint32_t e2_arm = 0, e2_state = 0, e2_t0 = 0, e2_rd_t = 0, e2_rd
 static volatile uint32_t e2_rows_after[4], e2_rows_i = 0;
 static uint32_t d8_mid13[48], d8_mid14[48]; static volatile uint32_t d4_n;   /* ch13/14 at the moment ch08 completes (mid-frame) */
 static struct edmac_info o4_ib;   /* descriptor of block B (= flat block A, different source) */
-static uint32_t o4_hash(uint32_t b)   /* fingerprint of the RAW frame in buffer b (phys.): 24 words, rows 100..1100 x columns L/R (ch4 writes it during RD if RD reads the same buffer) */
+/* fingerprint of the RAW frame in buffer b (phys.): 24 words, rows 100..1100 x columns L/R (ch4 writes it during RD if RD reads the same buffer) */
+static uint32_t o4_hash(uint32_t b)
 {
     static const uint16_t rr[6] = { 100u, 300u, 500u, 700u, 900u, 1100u }, cc[4] = { 600u, 1600u, 3400u, 5000u };
     uint32_t h = 0x811C9DC5u;
     for (int i = 0; i < 6; i++) for (int j = 0; j < 4; j++) h = (h ^ *(volatile uint32_t *)((0x40000000u | b) + rr[i] * 5992u + cc[j])) * 0x01000193u;
     return h;
 }
-static void o4_c4note(uint32_t k)   /* tear probe: RAW row that ch4 (ML slurp of frame N+1) is writing right now; k 0 = end of block A (R2), 1 = end of RD; EDMAC registers (not locked blocks) */
+/* tear probe: RAW row that ch4 (ML slurp of frame N+1) is writing right now; k 0 = end of block A (R2), 1 = end of RD; EDMAC registers (not locked blocks) */
+static void o4_c4note(uint32_t k)
 {
     if (!(MEM(0xC0F04400u) & 1u)) { o4_c4n[k][1]++; return; }
     int32_t r = ((int32_t)(MEM(0xC0F04408u) & 0x1FFFFFFFu) - (int32_t)o4_rawb) / (int32_t)o4q->xb;   /* pitch of the RAW set (5992 / 6552) */
@@ -8267,10 +9470,12 @@ static void o4_c4note(uint32_t k)   /* tear probe: RAW row that ch4 (ML slurp of
     if (!o4_c4n[k][0] || r > o4_c4[k][2]) o4_c4[k][2] = r;
     o4_c4n[k][0]++;
 }
-static void o4_btick(int last_expiry, void *priv)   /* R2: 2nd RD start (block B = right half) 50 us after the block A CBR (same pattern as sp_tick); only within the same frame and RD state */
+/* R2: 2nd RD start (block B = right half) 50 us after the block A CBR (same pattern as sp_tick); only within the same frame and RD state */
+static void o4_btick(int last_expiry, void *priv)
 {
     (void)last_expiry; (void)priv;
-    if (fx_pwr_ev || o4_barm != 2u || e2_state != 2u || o4_bfr != e3_done) { o4_bskip++; if (o4_barm == 2u) o4_barm = 0u; return; }   /* nothing after the power switch */
+    /* nothing after the power switch */
+    if (fx_pwr_ev || o4_barm != 2u || e2_state != 2u || o4_bfr != e3_done) { o4_bskip++; if (o4_barm == 2u) o4_barm = 0u; return; }
     SetEDmac(0x2Au, (void *)o4_bsrc, &o4_ib, 0x1000); StartEDmac(0x2Au, 2);   /* E18_CH (defined below) */
     uint32_t g = (uint32_t)get_us_clock() - o4_tA; if (g > o4_bgap) o4_bgap = g;
     o4_barm = 3u; o4_nB++;
@@ -8279,7 +9484,8 @@ static void o4_cbr(void)   /* from e2_rd_done: R2 end of block A => block B time
 {
     if (o4_barm == 1u) { o4_tA = (uint32_t)get_us_clock(); o4_c4note(0u); o4_nA++; o4_barm = 2u; SetHPTimerAfterNow(50, o4_btick, o4_btick, 0); }
     else if (o4_barm == 3u || o4_barm == 4u) { o4_c4note(1u); if (o4_barm == 4u) o4_nA++; else o4_nBd++; o4_barm = 0u;
-        if (o4_hon) { if (o4_hash(o4_rawb) != o4_h0) o4_rch[o4_hsrc & 1u]++; else o4_rsm[o4_hsrc & 1u]++; } }   /* did the RD source change during the read? Only when a fingerprint was taken at start */
+        /* did the RD source change during the read? Only when a fingerprint was taken at start */
+        if (o4_hon) { if (o4_hash(o4_rawb) != o4_h0) o4_rch[o4_hsrc & 1u]++; else o4_rsm[o4_hsrc & 1u]++; } }
 }
 static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n++; a3_mark(2);
     if (og2c_pend) { og2c_pend = 0u; og2c_miss = 0u; og2c_c[1]++; }   /* centred 2.46 RD completed */
@@ -8287,17 +9493,42 @@ static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n+
     if (og2_rec) og2_rddone();   /* during REC stop 08060/37270 immediately, then compression (lvfix_og.inc) */
     if (og2_rdb) {   /* D2: is ch4 writing the next frame into the buffer this RD has just read? (row of the write pointer = how far the seam could reach) */
         const uint32_t b = og2_rdb, a = MEM(0xC0F04408u) & 0x1FFFFFFFu; og2_rdb = 0;
-        if (og2_on && !RECORDING && (MEM(0xC0F04400u) & 1u) && a >= b && a - b < 2400u * 3640u) { const uint32_t r = (a - b) / 3640u; lvfix_og2dbc[8]++; lvfix_og2dbc[11] = r; if (r > lvfix_og2dbc[10]) lvfix_og2dbc[10] = r; }
-        else lvfix_og2dbc[9]++; }
-    if (r5_keep && RECORDING && !fx_pwr_ev) { *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u; r5_xoffn++; }   /* = W() from e2_rollback (hw_w, MMIO) */   /* DSUNPACK + crossbar stop right after RD (not only in STOP): otherwise part of the compression stream (read conn 1) leaks into our path (measured) */
-    if (r5_keep && r4b_pend) { r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; r5_rdgive++; } }   /* RD first => compression now */
+        if (og2_on && !RECORDING && (MEM(0xC0F04400u) & 1u) && a >= b && a - b < 2400u * 3640u) {
+            const uint32_t r = (a - b) / 3640u;
+            lvfix_og2dbc[8]++;
+            lvfix_og2dbc[11] = r;
+            if (r > lvfix_og2dbc[10]) lvfix_og2dbc[10] = r;
+        } else lvfix_og2dbc[9]++;
+    }
+    /* = W() from e2_rollback (hw_w, MMIO) */
+    /* DSUNPACK + crossbar stop right after RD (not only in STOP): otherwise part of the compression stream (read conn 1) leaks into our path (measured) */
+    if (r5_keep && RECORDING && !fx_pwr_ev) { *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u; r5_xoffn++; }
+    /* RD first => compression now */
+    if (r5_keep && r4b_pend) { r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; r5_rdgive++; } }
     if (r5_keep && RECORDING) { r5t_t *e = r5_trc(); if (e) { e->re = r5_t10(e2_rd_t, r0_tstop); e->c4e = (uint16_t)sw_rows();
-        if (e->rg && e->rg != 0xFFFFu && e->re != 0xFFFFu && e->re > e->rg) { const uint32_t d = 10u * (uint32_t)(e->re - e->rg); kc_c[7]++; kc_c[8] += d; if (d > kc_c[9]) kc_c[9] = d; } }   /* KC1: RD duration (whole clip) */   /* ch4 rows at the end of RD (FIFO lag) */ if (slr_n != r5_slrnrd && r5_slr == r5_done) { r5_tear++; if (e) e->fl |= 8u; if (&mlvl_ttl[0] && mlvl_ttl[3] == r5_ttlp) r5_tear_st++; }   /* also without TTL */
+        /* also without TTL */
+        if (e->rg && e->rg != 0xFFFFu && e->re != 0xFFFFu && e->re > e->rg) {
+            const uint32_t d = 10u * (uint32_t)(e->re - e->rg);
+            kc_c[7]++;
+            kc_c[8] += d;
+            if (d > kc_c[9]) kc_c[9] = d;
+        }
+        } /* KC1: RD duration (whole clip) */ /* ch4 rows at the end of RD (FIFO lag) */
+        if (slr_n != r5_slrnrd && r5_slr == r5_done) {
+            r5_tear++;
+            if (e) e->fl |= 8u;
+            if (&mlvl_ttl[0] && mlvl_ttl[3] == r5_ttlp) r5_tear_st++;
+        }
         r5_ttlp = &mlvl_ttl[0] ? mlvl_ttl[3] : 0u; }
     { uint32_t d = e2_rd_t - e2_t0; if (d < a0_rdmin) a0_rdmin = d; if (d > a0_rdmax) a0_rdmax = d; }   /* A0: RD duration per phase */
-    if (O4L_SET(x5a1_wt)) { uint32_t d = e2_rd_t - e2_t0; o4l_rdn++; o4l_rdsum += d; if (d < o4l_rdmin) o4l_rdmin = d; if (d > o4l_rdmax) o4l_rdmax = d; }   /* O4L: RD duration per phase */
+    /* O4L: RD duration per phase */
+    if (O4L_SET(x5a1_wt)) { uint32_t d = e2_rd_t - e2_t0; o4l_rdn++; o4l_rdsum += d; if (d < o4l_rdmin) o4l_rdmin = d; if (d > o4l_rdmax) o4l_rdmax = d; }
     if (o4_barm) o4_cbr();   /* O4 */
-    if (d4_n < 48u) { d8_mid13[d4_n] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31); d8_mid14[d4_n] = (MEM(0xC0F26408u) & 0x3FFFFFFFu) | ((MEM(0xC0F26400u) & 1u) << 31); } }
+    if (d4_n < 48u) {
+        d8_mid13[d4_n] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31);
+        d8_mid14[d4_n] = (MEM(0xC0F26408u) & 0x3FFFFFFFu) | ((MEM(0xC0F26400u) & 1u) << 31);
+    }
+}
 /* Memory path (Canon EEKO RshdShrek/RawToSsraw set): memory (port 2 = UNPACK24 08070) goes to INPUT B
  * (38804/38860, route 3881C=0x22, config block B = block A +0x800); output A (ch 0x13/0x14) reads input B via 38120=2 (+38018=1).
  * Input A stays on prepro (3801C=0x21, 38800) => prepro has a consumer. Routing BEFORE the per-frame latch 380F0 0->1 (ff50a2f0,
@@ -8320,7 +9551,15 @@ static inline void hw_w(uint32_t a, uint32_t v)
 #define W(a, v) hw_w((uint32_t)(a), (uint32_t)(v))
 static inline void wl_hw(uint32_t a, uint32_t v)   /* latch-set write (OG11LR: recorded in a computed frame) */
 {
-    if (ogr_rec) { const uint32_t i = ogr_nn++; if (i < OGR_N) { if (ogr_ok && (i >= ogr_n || ogr_tb[i][0] != a || ogr_tb[i][1] != v)) ogr_m++; ogr_tb[i][0] = a; ogr_tb[i][1] = v; } }   /* OG11LR */
+    /* OG11LR */
+    if (ogr_rec) {
+        const uint32_t i = ogr_nn++;
+        if (i < OGR_N) {
+            if (ogr_ok && (i >= ogr_n || ogr_tb[i][0] != a || ogr_tb[i][1] != v)) ogr_m++;
+            ogr_tb[i][0] = a;
+            ogr_tb[i][1] = v;
+        }
+    }
     hw_w(a, v);
 }
 static void __attribute__((noinline)) wl_w(uint32_t a, uint32_t v) { wl_hw(a, v); }   /* latch-set write (one copy: 72 call sites) */
@@ -8343,20 +9582,33 @@ static const uint32_t e7_r[] = { 0xC0F38004u, 0xC0F38008u, 0xC0F38018u, 0xC0F380
 static uint32_t (*e7_st)[E7_NR], (*e7_sp)[E7_NR];   /* start / STOP; MEM1: pool */
 static uint32_t (*e7_blk)[2][128]; static volatile uint32_t e7_bt[4];   /* 0 native start, 1 native stop, 2 test start frame 10, 3 test STOP frame 10 */
 static volatile int e7_idx = -1; 
-static void e7_regs(uint32_t (*t)[E7_NR], uint32_t i) { if (!t || i >= D4_N) return; uint32_t *o = t[i]; for (unsigned k = 0; k < E7_NR; k++) o[k] = MEM(e7_r[k]); }   /* only with the kit pool */
+/* only with the kit pool */
+static void e7_regs(uint32_t (*t)[E7_NR], uint32_t i)
+{
+    if (!t || i >= D4_N) return;
+    uint32_t *o = t[i];
+    for (unsigned k = 0; k < E7_NR; k++) o[k] = MEM(e7_r[k]);
+}
 static void e7_block(int w)
 {
     if (e7_bt[w] || !e7_blk) return;   /* only with the kit pool */
-    for (int k = 0; k < 128; k++) { e7_blk[w][0][k] = (uint32_t)shamem_read(0xC0F38000u + 4u * k); e7_blk[w][1][k] = (uint32_t)shamem_read(0xC0F38800u + 4u * k); }   /* MMIO C0F38 reads 0 (write-only) => shadow */
+    /* MMIO C0F38 reads 0 (write-only) => shadow */
+    for (int k = 0; k < 128; k++) {
+        e7_blk[w][0][k] = (uint32_t)shamem_read(0xC0F38000u + 4u * k);
+        e7_blk[w][1][k] = (uint32_t)shamem_read(0xC0F38800u + 4u * k);
+    }
     e7_bt[w] = (uint32_t)get_us_clock() | 1u;
 }
 /* UNMISTAKABLE PATTERN instead of a shifted scene: 1 RAW row (3640 B, 14 bit) with vertical stripes 0x00/0xFF every 140 B (80 px);
  * RD ch08 reads the SAME row 2342x (off1b = -xb) => if Shrek takes memory, pyramid and LCD = VERTICAL BLACK/WHITE STRIPES. */
-#define E10_PAT 4   /* 4 = checkerboard (e39_buf); 3 = 4 packings x 2 brightness levels; 2 = diagnostic pattern (13 brightness bands in 5D3 packing); 1 = stripes 0x00/0xFF; 0 = live RAW +300 rows */
+/* 4 = checkerboard (e39_buf); 3 = 4 packings x 2 brightness levels; 2 = diagnostic pattern (13 brightness bands in 5D3 packing); 1 = stripes 0x00/0xFF; 0 =
+ * live RAW +300 rows */
+#define E10_PAT 4
 static uint8_t e10_pat[3648] __attribute__((aligned(64)));
 /* pattern 3: 4 packings of 14 bit side by side (bands of 448 B = 256 px), each in 2 brightness levels: 0 ML (BE stream, bytes swapped in 16-bit words),
  * 1 BE stream (MSB-first), 2 LSB-first stream, 3 BE stream with swapped 32-bit words. A smooth band = correct packing. */
-/* OWN SOURCE: checkerboard 160 px x 160 rows (14-bit ML packing, 2080 x 2280) written into the ML RAW buffer (e39_fill); live RAW data are not valid during the test. */
+/* OWN SOURCE: checkerboard 160 px x 160 rows (14-bit ML packing, 2080 x 2280) written into the ML RAW buffer (e39_fill); live RAW data are not valid during the
+ * test. */
 static uint8_t *e39_buf = 0;
 static void e39_block(uint8_t *o, uint32_t v)
 {
@@ -8366,7 +9618,9 @@ static void e39_block(uint8_t *o, uint32_t v)
 }
 static int e39_fill(void)
 {
-    e39_buf = (uint8_t *)(MEM(0x25F1Cu + 0x34u) + 50u * 3640u);   /* from row 50 (2342 rows fit into 2400) */ //   /* alternative: ML RAW buffer (already allocated, 3640 x 2400) from row 100; srm_malloc in LV returns NULL */
+    e39_buf = (uint8_t *)(MEM(0x25F1Cu + 0x34u) + 50u * 3640u);
+        /* from row 50 (2342 rows fit into 2400) */   //   /* alternative: ML RAW buffer (already allocated, 3640 x 2400) from row 100; srm_malloc in LV returns
+                                                      //   NULL */
     if (!MEM(0x25F1Cu + 0x34u)) { e39_buf = 0; return 0; }
     static uint8_t t[2][3640] __attribute__((aligned(8)));
     for (int k = 0; k < 260; k++) { int sq = k / 20; e39_block(t[0] + 14 * k, (sq & 1) ? 12000u : 1500u); e39_block(t[1] + 14 * k, (sq & 1) ? 1500u : 12000u); }
@@ -8389,15 +9643,26 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
 {
     if (e2_arm != 1u || !e6_first) return;   /* only after the first rewind */
     if (MEM(0x0002D324u + 0x18u) != 0u) return;                 /* only the LV mode with output A */
-    if (og2_rec && RECORDING && (og2_skipn || r5_ttl_on())) {   /* H_LATCH: TTL running (or STOP decided without a1) => this frame without a1, no write to C0F37/C0F08 (e2_arm stays 1) */
+    /* H_LATCH: TTL running (or STOP decided without a1) => this frame without a1, no write to C0F37/C0F08 (e2_arm stays 1) */
+    if (og2_rec && RECORDING && (og2_skipn || r5_ttl_on())) {
         og2_skipn = 0; og2_rc[OG5_LSKIP]++;
-        uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); }   /* reservation without RD => compression immediately */
+        /* reservation without RD => compression immediately */
+        uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); }
         if (g) { give_semaphore(r4b_sem); r4b_give++; }
         return; }
-    if (r5_hwp) { r5_hwp = 0; const uint32_t hw = &lossless_cbr_t ? lossless_cbr_t : 0u; if (hw && &mlvl_ttl[0] && (int32_t)(hw - mlvl_ttl[1]) > 0) r5_hwl++; else r5_hwlr++; }   /* HW compression at the latch */
-    if (r5_skipn || (r5_keep && RECORDING && r5_ttl_on())) { r5_skipn = 0; r5_lskip++; { r5t_t *e = r5_trc(); if (e) e->fl |= 4u; }   /* TTL running => this frame without a1 (e2_arm stays 1) */
-        if (r5_ltdp) { r5_ltdp = 0; r5_ltdc[2]++; r5_ltdc[13] = r0_n; r5_ltdc[14] = (uint32_t)get_us_clock() - r0_tstop;   /* FS6: TTL did not finish even by the latch */
-            uint32_t g = 0; { const int o = cli(); if (r4b_pend) { r4b_pend = 0; r5_ltdc[3]++; if (r4b_wait) { r4b_wait = 0; g = 1u; } } sei(o); }   /* RD reservation without RD => compression immediately */
+    /* HW compression at the latch */
+    if (r5_hwp) {
+        r5_hwp = 0;
+        const uint32_t hw = &lossless_cbr_t ? lossless_cbr_t : 0u;
+        if (hw && &mlvl_ttl[0] && (int32_t)(hw - mlvl_ttl[1]) > 0) r5_hwl++;
+        else r5_hwlr++;
+    }
+    /* TTL running => this frame without a1 (e2_arm stays 1) */
+    if (r5_skipn || (r5_keep && RECORDING && r5_ttl_on())) { r5_skipn = 0; r5_lskip++; { r5t_t *e = r5_trc(); if (e) e->fl |= 4u; }
+        /* FS6: TTL did not finish even by the latch */
+        if (r5_ltdp) { r5_ltdp = 0; r5_ltdc[2]++; r5_ltdc[13] = r0_n; r5_ltdc[14] = (uint32_t)get_us_clock() - r0_tstop;
+            /* RD reservation without RD => compression immediately */
+            uint32_t g = 0; { const int o = cli(); if (r4b_pend) { r4b_pend = 0; r5_ltdc[3]++; if (r4b_wait) { r4b_wait = 0; g = 1u; } } sei(o); }
             if (g) { give_semaphore(r4b_sem); r4b_give++; } }
         return; }
     if (r5_ltdp) { r5_ltdp = 0; r5_ltdc[1]++;   /* FS6: TTL finished before the latch => frame with a1 */
@@ -8412,7 +9677,8 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
             if (a1_p1s && (y >> 16) != 0x801Eu) { a1s_wmiss++; return; }   /* window still live => e2_arm stays 1, routing only on the next frame */
             a1s_ok = 1; a1s_dl = a1s_tarm ? tn - a1s_tarm : 0u;
         }
-        if (v1_ts) { uint32_t d = tn - v1_ts; if (d > 3500u) a1_late++; if (d > a1_latemax) a1_latemax = d; if (d > r4a_latmax) r4a_latmax = d; }   /* R4a: max per phase */
+        /* R4a: max per phase */
+        if (v1_ts) { uint32_t d = tn - v1_ts; if (d > 3500u) a1_late++; if (d > a1_latemax) a1_latemax = d; if (d > r4a_latmax) r4a_latmax = d; }
     }
     { const uint32_t tn = (uint32_t)get_us_clock();
       ogr_rec = 0u;   /* OG11LR: replay the table, or compute (record / verify every 16th frame) */
@@ -8424,10 +9690,10 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
           if (ogr_ok && ((ogr_fr++ & 15u) != 8u)) { ogr_play(); ogr_c[0]++; goto ogr_tail; }
           ogr_rec = 1u; ogr_m = 0u; ogr_nn = 0u;
       } else ogr_ok = 0u; }
-    static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0, 0xA4,
-                                    0x3D0, 0x3D4, 0x3D8, 0x3DC,
-                                    /* EEKO FUN_01e0d8a8 = IN-B processing block 0x830..0x858 + 0xBC0..0xBCC: gains 3C/40, clip 50/54, 5C */
-                                    0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x3C0, 0x3C4, 0x3C8, 0x3CC };
+    static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0,
+        0xA4, 0x3D0, 0x3D4, 0x3D8, 0x3DC,
+        /* EEKO FUN_01e0d8a8 = IN-B processing block 0x830..0x858 + 0xBC0..0xBCC: gains 3C/40, clip 50/54, 5C */
+        0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x3C0, 0x3C4, 0x3C8, 0x3CC };
     if (!(A1F() && TB_ON()))   /* in TB IN-B is not started (e11) and output A <- input A => the A->B copy is skipped in a1_fast */
     for (unsigned i = 0; i < sizeof(blk) / 2; i++) WL(0xC0F38000u + 0x800u + blk[i], (uint32_t)shamem_read(0xC0F38000u + blk[i]));   /* block A -> B */
     /* LV block A = NON-pad mode (38888=0x20030, 38880 H-3): the last rows are pushed out by the next sensor frame; from memory nothing
@@ -8444,12 +9710,17 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     WL(0xC0F37074u, (e14_o[5] & ~0x3F00u) | 0xE00u);   /* ARM ff512f78/ff3c2f34: port 2 source selector [8:6]=2 */
     /* input B: q = W/4 = 520 (W = 2080 = full RAW row, xb 3640, no off1b gap), H = 2280; formulas from EEKO 09e08 */
     /* input 2080 px (38870 q_in-1 = 519), crop 3887C = start 16 | end 16+486 (output q=487 as output A); 38878/38884/388A0/388A4 = LV (copy of A) */
-    if (!(ser_on && (ser_fl & SV_NO_870))) { WL(0xC0F38870u, ser_on ? ser_r38870 : 0x08E70207u); WL(0xC0F3887Cu, ser_on ? ser_r3887C : ((16u + 486u) << 16 | 16u)); }   /* series values when ser_on */
+    /* series values when ser_on */
+    if (!(ser_on && (ser_fl & SV_NO_870))) {
+        WL(0xC0F38870u, ser_on ? ser_r38870 : 0x08E70207u);
+        WL(0xC0F3887Cu, ser_on ? ser_r3887C : ((16u + 486u) << 16 | 16u));
+    }
     if (ser_on && ser_xreg) WL(ser_xreg, ser_xval);   /* one IN-B variable (PA/PB/PC/BC) after the A->B copy and pad */
     if (ser_on && ser_xl) for (const uint32_t *xp = ser_xl; xp[0]; xp += 2) WL(xp[0], xp[1]);   /* coherent set */
     WL(0xC0F08214u, 0); WL(0xC0F08DB0u, 0);   /* EEKO FUN_01e13a72: open the port 2 feed; LV has 1 */
     if (a0_fb == 9u && !TB_ON()) {   /* a0_fb 9: Canon IN-B input (EEKO core emulation, Half): after the block A->B copy and pad B, before routing */
-        WL(0xC0F38820u, 0u); WL(0xC0F38824u, ((x5a1_rows - 1u) << 16) | 0x357u); WL(0xC0F38828u, 0u);   /* do NOT overwrite 3882C (CFA phase table 16x2 b): the A->B copy 0xDDDD8888 is right; 0xDDDFFFE8 (emulation artifact) gave white + lines */
+        /* do NOT overwrite 3882C (CFA phase table 16x2 b): the A->B copy 0xDDDD8888 is right; 0xDDDFFFE8 (emulation artifact) gave white + lines */
+        WL(0xC0F38820u, 0u); WL(0xC0F38824u, ((x5a1_rows - 1u) << 16) | 0x357u); WL(0xC0F38828u, 0u);
         WL(0xC0F38864u, 0x21u); WL(0xC0F38868u, 0x100020A0u); WL(0xC0F3886Cu, 0u);
         WL(0xC0F38870u, 0x01970206u); WL(0xC0F38874u, 1u); WL(0xC0F38878u, 0x02070001u); WL(0xC0F3887Cu, 0x02060000u);
         WL(0xC0F38880u, 0x01980000u); WL(0xC0F38884u, 0x01730000u); WL(0xC0F388A0u, 0x02070000u); WL(0xC0F388A4u, 0x02080000u);
@@ -8461,31 +9732,51 @@ static void e2_hookA(void)   /* engio: before the write C0F380F0=0 (latch) */
     a0_fb = (a0_b && x5a1_on && !RECORDING) ? a0_b : 0u;   /* A0: input variant for this frame (1 = B1, 2 = B2, 4 = B4) */
     if (a0_70w && a0_fb < 2u) { WL(0xC0F37070u, a0_37070); a0_70w = 0u; }   /* B2/B4 -> A/B1: 37070 back to the LV value */
     if (a0_78w && a0_fb != 4u) { WL(0xC0F08078u, a0_78); a0_78w = 0u; }      /* B4 -> other: 08078 back (shadow) */
-    if (a0_b8w && a0_fb != 8u) { WL(0xC0F08654u, a0_654); WL(0xC0F08DB8u, a0_db8); WL(0xC0F08580u, a0_580); a0_b8w = 0u; }   /* B8 -> other: "open" bits back (shadow) */
+    /* B8 -> other: "open" bits back (shadow) */
+    if (a0_b8w && a0_fb != 8u) { WL(0xC0F08654u, a0_654); WL(0xC0F08DB8u, a0_db8); WL(0xC0F08580u, a0_580); a0_b8w = 0u; }
     if (a0_fb == 8u) {   /* B8: full Canon open (FUN_01e13a72 case 0) */
-        if (!a0_b8sv) { a0_580 = (uint32_t)shamem_read(0xC0F08580u); a0_654 = (uint32_t)shamem_read(0xC0F08654u); a0_db8 = (uint32_t)shamem_read(0xC0F08DB8u); a0_b8sv = 1u; }
+        if (!a0_b8sv) {
+            a0_580 = (uint32_t)shamem_read(0xC0F08580u);
+            a0_654 = (uint32_t)shamem_read(0xC0F08654u);
+            a0_db8 = (uint32_t)shamem_read(0xC0F08DB8u);
+            a0_b8sv = 1u;
+        }
         WL(0xC0F08654u, 1u); WL(0xC0F08DB8u, 1u); WL(0xC0F08580u, a0_580 | 0x11u); a0_b8w = 1u; 
     }
     if (a0_fb == 4u) { if (!a0_78sv) { a0_78 = (uint32_t)shamem_read(0xC0F08078u); a0_78sv = 1u; } WL(0xC0F08078u, 0u); a0_78w = 1u; }   /* B4: + 08078 = 0 */
     if (a0_fb >= 2u) {   /* B2: + crossbar 37070[29:24] = 0x0E (target UNPACK24 <- memory input) as in Canon RawToSsrawToYuv */
-        if (!a0_70sv) { a0_37070 = (uint32_t)shamem_read(0xC0F37070u); a0_70sv = a0_37070 ? 1u : 2u; }   /* LV 0xE12 (measured); shadow 0 => unknown value => B2 does not write (= B1) */
+        /* LV 0xE12 (measured); shadow 0 => unknown value => B2 does not write (= B1) */
+        if (!a0_70sv) { a0_37070 = (uint32_t)shamem_read(0xC0F37070u); a0_70sv = a0_37070 ? 1u : 2u; }
         if (a0_70sv == 1u) { WL(0xC0F37070u, (a0_37070 & ~0x3F000000u) | 0x0E000000u); a0_70w = 1u; }
     }
     if (a0_fb) {   /* A0 B: UNPACK24 08070 on read conn 0 (EEKO RawToSsraw core, emulated: 08BB8 1, 08074 fmt, 08260 0, 08BC0 1); DSUNPACK/37270 stopped */
         WL(0xC0F37270u, 0x80000000u); WL(0xC0F08060u, 0x80000000u); WL(0xC0F08070u, 0x80000000u);
         WL(0xC0F08BB8u, 1u); WL(0xC0F08074u, E23_FMT); WL(0xC0F08260u, 0u); WL(0xC0F08BC0u, 1u); a0_used = 1u;
     } else {
-    if (a0_used) { WL(0xC0F08BC0u, 0u); WL(0xC0F08BB8u, 0u); WL(0xC0F08074u, 0u); WL(0xC0F05020u, 0u); }   /* A0: frame A after B => LV values of UNPACK24 + conn 0 (measured 0) */
+    /* A0: frame A after B => LV values of UNPACK24 + conn 0 (measured 0) */
+    if (a0_used) { WL(0xC0F08BC0u, 0u); WL(0xC0F08BB8u, 0u); WL(0xC0F08074u, 0u); WL(0xC0F05020u, 0u); }
     {   /* Canon "RAW processing" path: unpacker 08060 on conn 1, 37270/37274, 37010 bit0 */
         if (!e21_saved) { e21_o37274 = (uint32_t)shamem_read(0xC0F37274u); e21_saved = 1; }
         WL(0xC0F37010u, ((e14_o[3] & ~0x1C0u) | 0x80u) | 1u);
         WL(0xC0F37270u, 0x80000000u); WL(0xC0F37274u, 2u);
-        WL(0xC0F08060u, 0x80000000u); WL(0xC0F08064u, E23_FMT); WL(0xC0F08068u, 0); WL(0xC0F08104u, 0); WL(0xC0F08274u, 0); WL(0xC0F08BA8u, 1);   /* access mode p7=2 (Canon RawToSsraw: DM_EN 0, mode2 1) */
+        /* access mode p7=2 (Canon RawToSsraw: DM_EN 0, mode2 1) */
+        WL(0xC0F08060u, 0x80000000u); WL(0xC0F08064u, E23_FMT); WL(0xC0F08068u, 0); WL(0xC0F08104u, 0); WL(0xC0F08274u, 0); WL(0xC0F08BA8u, 1);
     }
     }
     /* LV per frame ff509c6c(p1=2 port1, p2=0x10011 IN-A) => port1/IN-A without consumer => backpressure => stall.
      * Canon memory path: p1=4 (port2), p2=0x40002 (IN-B + output A source = IN-B) => overwrite the SSLT state, Canon start/stop does the rest. */
-    if (ogr_rec) { ogr_rec = 0u; if (ogr_nn <= OGR_N) { if (ogr_ok && (ogr_m || ogr_nn != ogr_n)) ogr_c[2]++; ogr_n = ogr_nn; ogr_ok = 1u; ogr_c[1]++; } else { ogr_ok = 0u; ogr_c[3]++; } }
+    if (ogr_rec) {
+        ogr_rec = 0u;
+        if (ogr_nn <= OGR_N) {
+            if (ogr_ok && (ogr_m || ogr_nn != ogr_n)) ogr_c[2]++;
+            ogr_n = ogr_nn;
+            ogr_ok = 1u;
+            ogr_c[1]++;
+        } else {
+            ogr_ok = 0u;
+            ogr_c[3]++;
+        }
+    }
 ogr_tail:   /* OG11LR: replayed frames continue here (SSLT state + routing flags as in the computed frame) */
     if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
     if (TB_ON()) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; }   /* port 2 + IN-A */
@@ -8516,7 +9807,15 @@ static void e38_tick(int last_expiry, void *priv)
 {
     if ((!e38_on && !e38_cont) || fx_pwr_ev) { e38_loop = 0; return; }   /* nothing after the power switch */
     /* e38 ticks (cost in the Stop->Start window) */
-    if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* series (SV_NO_CH4AB): count only; during REC ch4 = recording => never abort */
+    /* series (SV_NO_CH4AB): count only; during REC ch4 = recording => never abort */
+    if (MEM(0xC0F04400u) & 1u) {
+        if (RECORDING || r5_rm) r5_ch4++;
+        else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++;
+        else {
+            AbortEDmac(4u);
+            e38_ab++;
+        }
+    }
     if (e38_cont || ++e38_n < 30u) hpk_arm(200, e38_tick, 2, 0); else { e38_on = 0; e38_loop = 0; }
 }
 static void e11_go(uint32_t now, int run13);
@@ -8537,9 +9836,23 @@ static void e11_tick(int last_expiry, void *priv)
         if (ttl && ds < 22000u) { if (!(r5_tfl & 16u)) { r5_tw++; r5_tfl |= 16u; if (e) e->fl |= 16u; } hpk_arm(100, e11_tick, 0, priv); return; }
         r5_cpend = 0;
         const uint32_t bufc = (slr_n != r5_slrn0 && r5_slr == r5_done) ? 1u : 0u;
-        const int32_t dh = (int32_t)(now - es2_tisr); const uint32_t late = (es2_act && es2_tisr && dh > (int32_t)R5_RDLATE && dh < 20000) ? 1u : 0u;   /* signed time */
+        /* signed time */
+        const int32_t dh = (int32_t)(now - es2_tisr); const uint32_t late = (es2_act && es2_tisr && dh > (int32_t)R5_RDLATE && dh < 20000) ? 1u : 0u;
         if (ttl || bufc || late) {   /* frame without RD: SSLT without data => rollback + rewind in STOP (as R4a); do not wait for compression any more */
-            if (ttl) { r5_rdskip++; if (e) e->fl |= 2u; } else if (bufc) { r5_bufskip++; if (e) e->fl |= 4u; } else { r5_rdlate_n++; if (e) { e->fl |= 4u; e->hw = r5_t10(now, es2_tisr); } }   /* rd 0..0 + hw = skipped late */
+            /* rd 0..0 + hw = skipped late */
+            if (ttl) {
+                r5_rdskip++;
+                if (e) e->fl |= 2u;
+            } else if (bufc) {
+                r5_bufskip++;
+                if (e) e->fl |= 4u;
+            } else {
+                r5_rdlate_n++;
+                if (e) {
+                    e->fl |= 4u;
+                    e->hw = r5_t10(now, es2_tisr);
+                }
+            }
             o4_barm = 0;
             if (r4b_pend) { r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; } }
             return;
@@ -8547,11 +9860,21 @@ static void e11_tick(int last_expiry, void *priv)
         if ((r5_tfl & 16u) && ds > r5_twmax) r5_twmax = ds;
         ConnectReadEDmac(E18_CH, 1u);
         if (es2_act) g1_rdnote(now, e);
-        r5_slrnrd = slr_n; if (e) { e->rg = r5_t10(now, r0_tstop); const uint32_t c = sw_rows(); e->c4r = (uint16_t)c; e->hw = es2_tisr ? r5_t10(now, es2_tisr) : 0xFFFFu; }   /* how many rows of the new frame ch4 already has at RD start (0 = RD before the stream) */
+        /* how many rows of the new frame ch4 already has at RD start (0 = RD before the stream) */
+        r5_slrnrd = slr_n;
+        if (e) {
+            e->rg = r5_t10(now, r0_tstop);
+            const uint32_t c = sw_rows();
+            e->c4r = (uint16_t)c;
+            e->hw = es2_tisr ? r5_t10(now, es2_tisr) : 0xFFFFu;
+        }
     }
-    if (og2_cpend) {   /* OG5: RD during REC: read conn 1 only here (HP timer interrupt => atomic vs compress_task) and only when TTL is not running and the reservation holds */
+    /* OG5: RD during REC: read conn 1 only here (HP timer interrupt => atomic vs compress_task) and only when TTL is not running and the reservation holds */
+    if (og2_cpend) {
         og2_cpend = 0;
-        if (r5_ttl_on() || !r4b_pend) {   /* TTL already running / deadline passed => frame without RD (SSLT without data => STOP rollback + rewind, LCD keeps the previous one), no write to C0F37/C0F08 */
+        /* TTL already running / deadline passed => frame without RD (SSLT without data => STOP rollback + rewind, LCD keeps the previous one), no write to
+         * C0F37/C0F08 */
+        if (r5_ttl_on() || !r4b_pend) {
             og2_rc[OG5_E11SK]++;
             r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; }
             return;
@@ -8570,7 +9893,18 @@ static void r5h_note(void)   /* from r4b_tick on the 1st deadline postponement (
     volatile int32_t *h = r5h[r5h_k];
     r5t_t *e = r5_trc();
     h[0] = (int32_t)(e2_t0 - r0_tstop); h[1] = e ? (int32_t)e->la : -1; h[2] = e ? (int32_t)e->st : -1; h[3] = (int32_t)r5_vdrd;
-    h[4] = (int32_t)((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu)); h[5] = -1; h[6] = -1; h[7] = 0; h[8] = -1; h[9] = -1; h[10] = (int32_t)(e2_src & 0x1FFFFFFFu); h[11] = (int32_t)r0_n; h[12] = -1; h[13] = 0; h[14] = 0; r5h_p = 1u;
+    h[4] = (int32_t)((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu));
+    h[5] = -1;
+    h[6] = -1;
+    h[7] = 0;
+    h[8] = -1;
+    h[9] = -1;
+    h[10] = (int32_t)(e2_src & 0x1FFFFFFFu);
+    h[11] = (int32_t)r0_n;
+    h[12] = -1;
+    h[13] = 0;
+    h[14] = 0;
+    r5h_p = 1u;
     r5h_ptr = MEM(E18_BASE + 8u); r5h_same = 0;
 }
 static void r5h_stop(void)   /* in STOP, when the postponement lasted until here */
@@ -8586,7 +9920,8 @@ static uint32_t r5h_stuck(void)   /* from r4b_tick (HP timer) after every 1 ms p
     const uint32_t p = MEM(E18_BASE + 8u);
     if (p != r5h_ptr) { r5h_ptr = p; r5h_same = 0; return 0; }
     if (++r5h_same < 2u) return 0;
-    const int32_t c13 = (MEM(0xC0F26300u) & 1u) ? 1 : 0, c14 = (MEM(0xC0F26400u) & 1u) ? 1 : 0, c4r = (MEM(0xC0F04400u) & 1u) ? 1 : 0;   /* + ch4 (write of the next frame) */
+    /* + ch4 (write of the next frame) */
+    const int32_t c13 = (MEM(0xC0F26300u) & 1u) ? 1 : 0, c14 = (MEM(0xC0F26400u) & 1u) ? 1 : 0, c4r = (MEM(0xC0F04400u) & 1u) ? 1 : 0;
     const uint32_t c4p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
     AbortEDmac(E18_CH);
     const uint32_t ta = (uint32_t)get_us_clock();
@@ -8594,28 +9929,60 @@ static uint32_t r5h_stuck(void)   /* from r4b_tick (HP timer) after every 1 ms p
     W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u);   /* as in e2_rd_done: the compression stream (read conn 1) must not leak into our path */
     r5_rdrun = 0;
     { r5t_t *e = r5_trc(); if (e) e->x3 |= 0x04u; }   /* R5T x3 4 = RD cancelled at the deadline (stuck) */
-    if (r5h_p && r5h_k < R5H_N) { volatile int32_t *h = r5h[r5h_k]; h[7] = 1; h[8] = c13; h[9] = c14; h[12] = c4r; h[13] = (int32_t)(c4p - (r5_slr & 0x1FFFFFFFu)); h[14] = (int32_t)(r5_slr & 0x1FFFFFFFu); h[5] = (int32_t)((p & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu)); h[6] = (MEM(E18_BASE) & 1u) ? 1 : 0; r5h_p = 0; r5h_k++; }
+    if (r5h_p && r5h_k < R5H_N) {
+        volatile int32_t *h = r5h[r5h_k];
+        h[7] = 1;
+        h[8] = c13;
+        h[9] = c14;
+        h[12] = c4r;
+        h[13] = (int32_t)(c4p - (r5_slr & 0x1FFFFFFFu));
+        h[14] = (int32_t)(r5_slr & 0x1FFFFFFFu);
+        h[5] = (int32_t)((p & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu));
+        h[6] = (MEM(E18_BASE) & 1u) ? 1 : 0;
+        r5h_p = 0;
+        r5h_k++;
+    }
     return 1;
 }
 static void e11_go(uint32_t now, int run13)   /* RD start */
 {
     if (r5_keep && RECORDING) r5_vdrd = (evf_ctx_ok() && MEM(EVF_CTX + 0x3Cu)) ? 1u : 0u;   /* probe: ctx+0x3C at RD start */
     if (r5_keep && RECORDING) r5_rdrun = 1u;   /* RD during REC running (until e2_rd_done / STOP) */
-    if (r5_keep && r4b_ew && r4b_wait && r4b_pend) { r4b_ew = 0; r4b_wait = 0; give_semaphore(r4b_sem); }   /* the compression may lock the engine resources now, then it waits for the RD end again */
-    if (r5_keep && RECORDING) { const uint32_t a = e2_src & 0x1FFFFFFFu; uint32_t k = 0; while (k < R5S_N && r5s_a[k] && r5s_a[k] != a) k++; if (k < R5S_N) { r5s_a[k] = a; r5s_c[k]++; } else r5s_x++; }   /* probe */
+    /* the compression may lock the engine resources now, then it waits for the RD end again */
+    if (r5_keep && r4b_ew && r4b_wait && r4b_pend) { r4b_ew = 0; r4b_wait = 0; give_semaphore(r4b_sem); }
+    /* probe */
+    if (r5_keep && RECORDING) {
+        const uint32_t a = e2_src & 0x1FFFFFFFu;
+        uint32_t k = 0;
+        while (k < R5S_N && r5s_a[k] && r5s_a[k] != a) k++;
+        if (k < R5S_N) {
+            r5s_a[k] = a;
+            r5s_c[k]++;
+        } else r5s_x++;
+    }
     if (run13) e11_ok++; else e11_to++;
     if (d4_n < 48u) e11_w[d4_n] = (now - e11_t) | (run13 ? 0 : 0x80000000u);
     if (a0_fb == 9u) { W(0xC0F08BB8u, 0u); W(0xC0F08BB8u, 1u); }   /* a0_fb 9: EEKO order: 08BB8 0->1 before the IN-B start */
     if (!TB_ON()) { W(0xC0F38804u, 1); W(0xC0F38860u, 1); W(0xC0F38808u, 1); }   /* via the journal (W); TB: do not start IN-B */
-    if (a0_fb) { if (a0_fb != 9u) { W(0xC0F08BB8u, 0u); W(0xC0F08BB8u, 1u); } W(0xC0F08070u, 1u); }   /* A0 B: EEKO start order: 08BB8 0->1, UNPACK24 before RD (a0_fb 9: 08BB8 already before IN-B) */
+    /* A0 B: EEKO start order: 08BB8 0->1, UNPACK24 before RD (a0_fb 9: 08BB8 already before IN-B) */
+    if (a0_fb) { if (a0_fb != 9u) { W(0xC0F08BB8u, 0u); W(0xC0F08BB8u, 1u); } W(0xC0F08070u, 1u); }
     else { W(0xC0F37270u, 1); W(0xC0F08060u, 1); }
     e2_t0 = (uint32_t)get_us_clock();
     if (og7_pend) { og7_pend = 0u; SetEDmac(E18_CH, (void *)og7_src, og7_inf, 0x1000); og7_c[1]++; }   /* OG7ED */
     StartEDmac(E18_CH, 2); a3_mark(1);
-    if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* series (SV_NO_CH4AB): count only; during REC ch4 = recording => never abort */
+    /* series (SV_NO_CH4AB): count only; during REC ch4 = recording => never abort */
+    if (MEM(0xC0F04400u) & 1u) {
+        if (RECORDING || r5_rm) r5_ch4++;
+        else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++;
+        else {
+            AbortEDmac(4u);
+            e38_ab++;
+        }
+    }
     CZ9_EV(rd);
     if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2, 0); } }   /* e38: the only timer; a1_fast without e38 */
-    if (d4_n == 10u && !e32_n && !A1F()) { e32_t0 = e2_t0; e32_src = e2_src; e32_on = 1; SetHPTimerAfterNow(500, e32_tick, e32_tick, 0); }   /* RD consumption timeline (e32), not in a1_fast */
+    /* RD consumption timeline (e32), not in a1_fast */
+    if (d4_n == 10u && !e32_n && !A1F()) { e32_t0 = e2_t0; e32_src = e2_src; e32_on = 1; SetHPTimerAfterNow(500, e32_tick, e32_tick, 0); }
 }
 static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0F42000=1 (after the Canon enables); body, wrapper e2_hook below */
 {
@@ -8625,50 +9992,131 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     uint32_t src = MEM(0x25F1Cu + 0x34u);
     if (src) src += E3_SHIFT * 3640u;
     src = e39_buf ? (0x40000000u | (uint32_t)e39_buf) : 0;
-    if (ser_on && (ser_fl & SV_SEQ) && ser_seq_n) src = 0x40000000u | (uint32_t)ser_seq[(e3_done / (ser_seq_hold ? ser_seq_hold : 1u)) % ser_seq_n];   /* next frame of the clip */
-    if (ser_on && (ser_fl & SV_SEQ) && ps.show) { src = 0x40000000u | ps.show; ps.shown_n++; if (ps.show != ps.show_last) { ps.show_last = ps.show; ps.show_new++; } }   /* stream: last decoded frame */
+    /* next frame of the clip */
+    if (ser_on && (ser_fl & SV_SEQ) && ser_seq_n) src = 0x40000000u | (uint32_t)ser_seq[(e3_done / (ser_seq_hold ? ser_seq_hold : 1u)) % ser_seq_n];
+    /* stream: last decoded frame */
+    if (ser_on && (ser_fl & SV_SEQ) && ps.show) {
+        src = 0x40000000u | ps.show;
+        ps.shown_n++;
+        if (ps.show != ps.show_last) {
+            ps.show_last = ps.show;
+            ps.show_new++;
+        }
+    }
     e2_src = src;
-    if (!src) { e3_left = 1; e2_state = 2; return; }   /* no source => 1 empty frame + NORMAL cleanup (state 9 left p1/p2 in memory mode => freeze even after reinit) */
+    /* no source => 1 empty frame + NORMAL cleanup (state 9 left p1/p2 in memory mode => freeze even after reinit) */
+    if (!src) { e3_left = 1; e2_state = 2; return; }
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; 
     inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u;
     inf.yb = hg->rd_yb(inf.yb);   /* native H + 62 rows (1x3: 2280 + 62 = 2342) */
     if (a0_fb == 6u && hg == &hg_x5 && x5a1_y2 > 16u) { inf.yb = x5a1_y2 + 2u; }   /* A0 B6: RD to the window end + 3 rows (y2 + 3 - 1) */
-    if (src && hg == &hg_x5) {   /* x5: row = full RAW row (38024 x 14 b = RAW pitch), IN-A crops the window itself; step/shift only in the read descriptor (0 CPU, RAW unchanged) */
+    /* x5: row = full RAW row (38024 x 14 b = RAW pitch), IN-A crops the window itself; step/shift only in the read descriptor (0 CPU, RAW unchanged) */
+    if (src && hg == &hg_x5) {
         uint32_t st = x5a1_step ? x5a1_step : 1u, xb = x5a1_xb, rows = inf.yb + 1u, ks = 0u;   /* no K in this path (ks = 0) */
-        if (pa_x5 && ps.on && ps.show) { src = 0x40000000u | ps.show; pa_n++; ps.shown_n++; if (ps.show != ps.show_last) { ps.show_last = ps.show; ps.show_new++; } }   /* player 1x1: slot = RAW replica (row 0 = ps.show), x5 shifts unchanged */
-        else if (x5_o4(x5_wm) && r5_rm) { if (r5_done) { src = 0x40000000u | r5_done; r5_srcn++; } else r5_srcno++; }   /* REC mode: frame N in the target of the last slurp (mlv_lite) */
-        else if (x5_o4(x5_wm) && r2_act && r2_done == 1u && (r2_ok & 2u)) { src = 0x40000000u | r2_fs; r2_rd[1]++; }   /* RAW2: finished frame N is in RAW2 */
-        else if (x5_o4(x5_wm)) r2_rd[0]++;
+        /* player 1x1: slot = RAW replica (row 0 = ps.show), x5 shifts unchanged */
+        if (pa_x5 && ps.on && ps.show) {
+            src = 0x40000000u | ps.show;
+            pa_n++;
+            ps.shown_n++;
+            if (ps.show != ps.show_last) {
+                ps.show_last = ps.show;
+                ps.show_new++;
+            }
+        } else if (x5_o4(x5_wm) && r5_rm) {
+            if (r5_done) {
+                src = 0x40000000u | r5_done;
+                r5_srcn++;
+            } else r5_srcno++;
+        } /* REC mode: frame N in the target of the last slurp (mlv_lite) */
+        else if (x5_o4(x5_wm) && r2_act && r2_done == 1u && (r2_ok & 2u)) {
+            src = 0x40000000u | r2_fs;
+            r2_rd[1]++;
+        } /* RAW2: finished frame N is in RAW2 */
+        else if (x5_o4(x5_wm))
+            r2_rd[0]++;
         uint32_t s2 = (uint32_t)((int32_t)src + x5a1_r0 * (int32_t)xb) - ks, span = ((rows - 1u) * st + 1u) * xb;
         uint32_t o4 = 0u;
-        if (x5_o4(x5_wm)) {   /* O4: block A = left half (source + a1t_b0), block B = right (+ O4_DB), each O4_NB rows of the RD step over the full RAW height */
+        /* O4: block A = left half (source + a1t_b0), block B = right (+ O4_DB), each O4_NB rows of the RD step over the full RAW height */
+        if (x5_o4(x5_wm)) {
             uint32_t dt = (uint32_t)get_us_clock() - a1t_t7;
             o4_rawb = src & 0x1FFFFFFFu;   /* start of RAW before r0 (= target of the ML slurp ch4) */
             s2 += a1t_b0;
-            if (rows == 2u * O4_NB - 1u && st == o4q->st && xb == o4q->xb) { o4 = 1u; o4_sb = s2 + O4_DB; span = O4_DB + ((O4_NB - 1u) * st + 1u) * xb; x5_tof[a1t_pi & 1u] = 0u; o4_nfr++; }
-            else o4_geo_bad++;   /* window/step differs from the plan => flat read L, output "live" (2) without copy */
-            if (RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e) { e->n7 = (uint8_t)(a1t_n7 > 255u ? 255u : a1t_n7); e->a7 = (uint8_t)(dt / 100u > 255u ? 255u : dt / 100u); }   /* pyramid set for this RD */
+            if (rows == 2u * O4_NB - 1u && st == o4q->st && xb == o4q->xb) {
+                o4 = 1u;
+                o4_sb = s2 + O4_DB;
+                span = O4_DB + ((O4_NB - 1u) * st + 1u) * xb;
+                x5_tof[a1t_pi & 1u] = 0u;
+                o4_nfr++;
+            } else o4_geo_bad++; /* window/step differs from the plan => flat read L, output "live" (2) without copy */
+            /* pyramid set for this RD */
+            if (RECORDING && r5_keep) {
+                r5t_t *e = r5_trc();
+                if (e) {
+                    e->n7 = (uint8_t)(a1t_n7 > 255u ? 255u : a1t_n7);
+                    e->a7 = (uint8_t)(dt / 100u > 255u ? 255u : dt / 100u);
+                }
                 const r5t_t *p = (r5_trn >= 2u) ? r5_tre(r5_trn - 2u) : 0;   /* +3C of the previous interval (after VD) => AW7 of this frame? */
-                if (p && p->kc != 0xFFFFu) { if (p->x3 & 0x80u) aw_nv++; else if (p->x3 & 1u) { if (!a1t_n7) aw_ag++; else aw_d1++; } else { if (!a1t_n7) aw_d0++; else aw_ok++; } } }
+                if (p && p->kc != 0xFFFFu) {
+                    if (p->x3 & 0x80u) aw_nv++;
+                    else if (p->x3 & 1u) {
+                        if (!a1t_n7) aw_ag++;
+                        else aw_d1++;
+                    } else {
+                        if (!a1t_n7) aw_d0++;
+                        else aw_ok++;
+                    }
+                }
+            }
             if (a1t_n7 == 1u && dt < 5000u) a1t_ord_ok++;
             else a1t_ord_bad++;
             if (dt < a1t_dtmin) a1t_dtmin = dt;
             if (dt > a1t_dtmax) a1t_dtmax = dt;
             a1t_n7 = 0;
-            if (!o4_ck && x5_cur_t == 0u && x5cp_alive) x5cp_kick_o4p(x5_cur_po, a1t_taw);   /* develop k-1 = O4 frame (AW sel 0xD) => copy of the R block to the upper right */
+            /* develop k-1 = O4 frame (AW sel 0xD) => copy of the R block to the upper right */
+            if (!o4_ck && x5_cur_t == 0u && x5cp_alive) x5cp_kick_o4p(x5_cur_po, a1t_taw);
             if (o4) { o4_thk = (uint32_t)get_us_clock(); o4_sl0 = slr_n; o4_hsrc = (r2_fs && o4_rawb == r2_fs) ? 1u : 0u;
-                      o4_hon = (!RECORDING || !es2_act) ? 1u : 0u; if (o4_hon) o4_h0 = o4_hash(o4_rawb); else g1_hashn++; }   /* during REC no fingerprint (24 uncached reads before the START write) */   /* + e2_hook_in time, slurps */   /* fingerprint of the RAW source at RD start */
+                      /* during REC no fingerprint (24 uncached reads before the START write) */
+                      /* + e2_hook_in time, slurps */
+                      /* fingerprint of the RAW source at RD start */
+                      o4_hon = (!RECORDING || !es2_act) ? 1u : 0u; if (o4_hon) o4_h0 = o4_hash(o4_rawb); else g1_hashn++; }
         }
         if (xb && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {
-            src = s2; e2_src = s2; inf.xb = xb; inf.off1b = xb * (st - 1u); 
-            if (o4 && o4_cur == 1u) {   /* R1: 1 start, 2 tiles (xn 1, yn 0): A O4_NB rows from sA, skip off2b, B O4_NB rows from sB (emulated o4_geom model); xn 0 + yn (negative off3) finished only 2/48 */
-                const uint32_t i24 = (O4L_SET(x5a1_wt) && xb == o4q->xb && st == o4q->st) ? ((uint32_t)shamem_read(0xC0F38024u) & 0xFFFFu) : 0u, rl = (i24 == (o4l_w(x5a1_wt) & 0xFFFFu)) ? o4l_rl(x5a1_wt) : xb;   /* W/row per set (3.5K 1920 / 3360 B) */   /* O4L: read length per IN-A W of this frame */
-                if (O4L_SET(x5a1_wt)) { if (o4l_rbf == 0xFFFFFFFFu) o4l_rbf = (uint32_t)shamem_read(0xC0F38024u); if (rl != xb) o4l_nl++; if (o4l_req && rl == xb) o4l_mis++; if (!o4l_req && rl != xb) o4l_bad++; }
+            src = s2; e2_src = s2; inf.xb = xb; inf.off1b = xb * (st - 1u);
+            /* R1: 1 start, 2 tiles (xn 1, yn 0): A O4_NB rows from sA, skip off2b, B O4_NB rows from sB (emulated o4_geom model); xn 0 + yn (negative off3)
+             * finished only 2/48 */
+            if (o4 && o4_cur == 1u) {
+                /* W/row per set (3.5K 1920 / 3360 B) */
+                /* O4L: read length per IN-A W of this frame */
+                const uint32_t i24 = (O4L_SET(x5a1_wt) && xb == o4q->xb && st == o4q->st) ? ((uint32_t)shamem_read(0xC0F38024u) & 0xFFFFu) : 0u,
+                               rl = (i24 == (o4l_w(x5a1_wt) & 0xFFFFu)) ? o4l_rl(x5a1_wt) : xb;
+                if (O4L_SET(x5a1_wt)) {
+                    if (o4l_rbf == 0xFFFFFFFFu) o4l_rbf = (uint32_t)shamem_read(0xC0F38024u);
+                    if (rl != xb) o4l_nl++;
+                    if (o4l_req && rl == xb) o4l_mis++;
+                    if (!o4l_req && rl != xb) o4l_bad++;
+                }
                 o4l_cur = (rl != xb) ? 1u : 0u; o4l_end = (o4_sb + (O4_NB - 1u) * st * xb + rl) & 0x1FFFFFFFu;
-                inf.xn = 1u; inf.xa = rl; inf.xb = rl; inf.ya = 0u; inf.yb = O4_NB - 1u; inf.off1b = xb * st - rl; inf.off1a = inf.off1b; inf.off2a = 0u; inf.yn = 0u; inf.off3 = 0u;   /* rl = xb => same as the plain flat read (off1 xb*(st-1)) */
-                inf.off2b = (uint32_t)((int32_t)o4_sb - (int32_t)(s2 + (O4_NB - 1u) * st * xb + rl));   /* -11 777 416 = 0xFF4C4A78 (rl = xb); O4L rl 3038 => 0xFF4C5602 (emulated o4_lean_geom) */
+                /* rl = xb => same as the plain flat read (off1 xb*(st-1)) */
+                inf.xn = 1u;
+                inf.xa = rl;
+                inf.xb = rl;
+                inf.ya = 0u;
+                inf.yb = O4_NB - 1u;
+                inf.off1b = xb * st - rl;
+                inf.off1a = inf.off1b;
+                inf.off2a = 0u;
+                inf.yn = 0u;
+                inf.off3 = 0u;
+                /* -11 777 416 = 0xFF4C4A78 (rl = xb); O4L rl 3038 => 0xFF4C5602 (emulated o4_lean_geom) */
+                inf.off2b = (uint32_t)((int32_t)o4_sb - (int32_t)(s2 + (O4_NB - 1u) * st * xb + rl));
                 o4_barm = 4u;
-            } else if (o4) { o4l_cur = 0u; inf.yb = O4_NB - 1u; o4_bsrc = o4_sb; o4_bfr = e3_done; o4_barm = 1u; }   /* R2: block A now, block B from the CBR (o4_btick) */
+            } else if (o4) {
+                o4l_cur = 0u;
+                inf.yb = O4_NB - 1u;
+                o4_bsrc = o4_sb;
+                o4_bfr = e3_done;
+                o4_barm = 1u;
+            } /* R2: block A now, block B from the CBR (o4_btick) */
         } else { x5a1_rd_bad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* outside RAM => 1 empty frame + normal cleanup */
     }
     if (src && ps.on && hg == &hg_nat && hr_step > 1u) {   /* 1x3 clip in native: reader only; Shrek/develop geometry native */
@@ -8679,60 +10127,95 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     og5_i0 = 0u;   /* OG5SV: set below only for a centred RD during REC */
     uint32_t og2c_cur = 0u;   /* this frame's RD uses the centred 2.46 shape */
     if (src && og2_on && hg == &hg_nat) {   /* live RAW open gate / anamorphic full-res; Shrek/develop/LCD geometry native (H + 62 rows) */
-        if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++; }   /* OG5: during REC the completed buffer of the mlv_lite double buffer (slurp target before this STOP; TTL compresses the same one), not raw_info.buffer */
-        else if (og2_k == 3u && !RECORDING && og2_dbd && og2_dbd == og2_dbf) { src = 0x40000000u | og2_dbf; lvfix_og2dbc[2]++; }   /* D2: frame of this STOP in fs0 */
-        else if (og2_k == 3u && !RECORDING) lvfix_og2dbc[3]++;
+        /* OG5: during REC the completed buffer of the mlv_lite double buffer (slurp target before this STOP; TTL compresses the same one), not raw_info.buffer
+         */
+        if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++;
+        } else if (og2_k == 3u && !RECORDING && og2_dbd && og2_dbd == og2_dbf) {
+            src = 0x40000000u | og2_dbf;
+            lvfix_og2dbc[2]++;
+        } /* D2: frame of this STOP in fs0 */
+        else if (og2_k == 3u && !RECORDING)
+            lvfix_og2dbc[3]++;
         og2_rdb = (og2_k == 3u && !RECORDING) ? (src & 0x1FFFFFFFu) : 0u;   /* D2: buffer this RD reads (seam check at the RD end) */
         const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* request captured at session start */
         /* Full: row j of input IN-A = RAW og2_r0 + 3j (+ og2_c0 B only OG); Centre (only OG): 1:1 centre of the area, RAW columns 1920..3999
          * (3360 B), rows 1323..2672 (native active centre 1111.5 / 672.5 <-> RAW 3035.5 / 1994.5; even => CFA parity), step 1 */
-        const uint32_t s2 = ctr ? src + 1323u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));   /* Centre row 1323 (Bayer phase) */
+        /* Centre row 1323 (Bayer phase) */
+        const uint32_t s2 = ctr ? src + 1323u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));
         const uint32_t span = ctr ? (rows - 1u) * p + 3640u : ((rows - 1u) * 3u + 1u) * p + 1024u;   /* farthest byte read from s2 */
         if (p && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {   /* as in x5: read only within RAM (uncached alias) */
             src = s2; e2_src = s2; 
             if (ctr) inf.off1b = p - 3640u;   /* 6748 B = rest of the RAW row; xb 3640 (2080 px) */
-            else if (og2_k == 1u) {   /* 259 tiles of 14 B with a 28 B skip + last 14 B = 3640 B (2080 px) per row; next by 3 RAW rows: off3 = 3*10388 - (259*42 + 14) = 20 272 */
+            else if (og2_k == 1u) { /* 259 tiles of 14 B with a 28 B skip + last 14 B = 3640 B (2080 px) per row; next by 3 RAW rows: off3 = 3*10388 - (259*42 +
+                                       14) = 20 272 */
                 inf.xa = 14u; inf.xn = 259u; inf.off2a = 28u; inf.off2b = 28u; inf.xb = 14u; inf.ya = 0u; inf.yb = 0u;
                 inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; inf.off3 = 3u * p - (259u * 42u + 14u);
-            } else if ((og2_k == 2u || (og2_k == 3u && !og2c_off)) && og2_t3ok && rows == 1350u) {   /* centred (OG2_A3_T / OG2_A2_T): group 0 = A0 black tail step 3,
-                                     * off2a back to RAW R0, B0 image; group 1 = A1 + B1 image step 3 continuing into the black tail */
+            } else if ((og2_k == 2u || (og2_k == 3u && !og2c_off)) && og2_t3ok &&
+                       rows == 1350u) { /* centred (OG2_A3_T / OG2_A2_T): group 0 = A0 black tail step 3,
+                                         * off2a back to RAW R0, B0 image; group 1 = A1 + B1 image step 3 continuing into the black tail */
                 const uint32_t b0 = (uint32_t)((int32_t)s2 - og2_r0 * (int32_t)p);   /* RAW row 0 of this frame's buffer */
                 const uint32_t T = og2_k == 3u ? OG2_A3_T : OG2_A2_T, Z = og2_k == 3u ? OG2_A3_Z : OG2_A2_Z;
                 src = b0 + Z * p; e2_src = src;
                 inf.xa = p; inf.xb = p; inf.xn = 1u; inf.yn = 1u; inf.ya = T - 1u; inf.yb = rows / 2u - T - 1u;
                 inf.off1a = 2u * p; inf.off1b = 2u * p; inf.off2b = 2u * p; inf.off3 = 2u * p;
-                inf.off2a = (uint32_t)((int32_t)(OG2_A3_R0 * p) - (int32_t)((Z + 3u * (T - 1u) + 1u) * p));   /* 2.46: -11 589 760 = 0xFF4F2780, 1.53: -14 181 440 = 0xFF279BC0 */
+                /* 2.46: -11 589 760 = 0xFF4F2780, 1.53: -14 181 440 = 0xFF279BC0 */
+                inf.off2a = (uint32_t)((int32_t)(OG2_A3_R0 * p) - (int32_t)((Z + 3u * (T - 1u) + 1u) * p));
                 og2c_cur = og2_k == 3u;   /* guard and seam counters: 2.46 only */
                 if (og2c_cur && og2_rec && RECORDING) { og5_pp = p; og5_i0 = (b0 + OG2_A3_R0 * p) & 0x1FFFFFFFu; }   /* OG5SV */
-            } else if (og2_k == 3u) {   /* 5.7K 2.46 (OG2_A3_YN, lvfix_og.inc): yn iterations of row a + off2a 2p, row b + off3 2p = image rows step 3, then the final
-                                     * block 2 x (yb + 1) contiguous rows of the black tail (off1a = off1b = off2b = 0) => last RAW row 2958, inside the 13.5 MB
-                                     * Canon default RAW buffer (a plain step 3 over H + 62 rows would read up to row 4024 = 14.65 MB) */
+            } else if (og2_k == 3u) { /* 5.7K 2.46 (OG2_A3_YN, lvfix_og.inc): yn iterations of row a + off2a 2p, row b + off3 2p = image rows step 3, then the
+                                       * final block 2 x (yb + 1) contiguous rows of the black tail (off1a = off1b = off2b = 0) => last RAW row 2958, inside
+                                       * the 13.5 MB Canon default RAW buffer (a plain step 3 over H + 62 rows would read up to row 4024 = 14.65 MB) */
                 inf.xa = p; inf.xb = p; inf.xn = 1u; inf.ya = 0u; inf.yn = OG2_A3_YN; inf.yb = rows / 2u - OG2_A3_YN - 1u;
                 inf.off1a = 0u; inf.off1b = 0u; inf.off2a = 2u * p; inf.off2b = 0u; inf.off3 = 2u * p;
-            } else inf.off1b = 2u * p;   /* full rows of 3640 B, step 3 (same shape as the 1x3 clip) */
+            } else inf.off1b = 2u * p; /* full rows of 3640 B, step 3 (same shape as the 1x3 clip) */
         } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* outside RAM => 1 empty frame + normal cleanup */
     }
     og2_cpend = 0u;   /* OG5: flag only for the e11 chain of this frame */
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* during REC connect conn 1 only at RD start, only when TTL is not running (e11_tick) */
     else if (og2_rec && RECORDING) og2_cpend = 1u;   /* OG5: the same rule for og2 during REC (e11_tick) */
     else ConnectReadEDmac(E18_CH, a0_fb ? 0u : (E21_DS ? 1u : 0u));   /* A0 B: read conn 0 (C0F05020 = idx 0xE, emulated) */
-    /* Canon RAW processing C0F05024=0xD => conn 1 */   /* ConnectRead base = C0F05020 (ROM literal ffa03098) => Canon C0F05020=0xC = CONN 0 <- ch 0x28; conn 8 = live chain */
+    /* Canon RAW processing C0F05024=0xD => conn 1 */ /* ConnectRead base = C0F05020 (ROM literal ffa03098) => Canon C0F05020=0xC = CONN 0 <- ch 0x28; conn 8 =
+                                                         live chain */
     if (o4_barm == 1u) o4_ib = inf;   /* R2: block B = the same flat descriptor */
-    if ((og2_rec && og2_k == 3u && RECORDING) || OG13_LV) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }   /* OG7ED: set at the RD start */
+    /* OG7ED: set at the RD start */
+    if ((og2_rec && og2_k == 3u && RECORDING) || OG13_LV) { if (og7_pend) og7_c[2]++; og7_src = src; og7_inf = &inf; og7_pend = 1u; og7_c[0]++; }
     else { og7_pend = 0u; SetEDmac(E18_CH, (void *)src, &inf, 0x1000); }   /* never a stale REC source outside the lever */
     if (og2c_cur) {   /* centred 2.46: readback of the 1st descriptor; guard outside REC (RD cancelled at the deadline during REC is normal) */
-        if (!og2c_c[0]) { og2c_c[4] = (uint32_t)shamem_read(E18_BASE + 0x0Cu); og2c_c[5] = (uint32_t)shamem_read(E18_BASE + 0x10u); og2c_c[6] = (uint32_t)shamem_read(E18_BASE + 0x14u); og2c_c[7] = (uint32_t)shamem_read(E18_BASE + 0x24u); }
+        if (!og2c_c[0]) {
+            og2c_c[4] = (uint32_t)shamem_read(E18_BASE + 0x0Cu);
+            og2c_c[5] = (uint32_t)shamem_read(E18_BASE + 0x10u);
+            og2c_c[6] = (uint32_t)shamem_read(E18_BASE + 0x14u);
+            og2c_c[7] = (uint32_t)shamem_read(E18_BASE + 0x24u);
+        }
         og2c_c[0]++;
         if (!RECORDING) { if (og2c_pend) { og2c_c[2]++; if (++og2c_miss >= 3u) { og2c_off = 1u; og2c_c[3] = 1u; } } og2c_pend = 1u; }
     } else og2c_pend = 0u;
     if (o4_barm && o4_rbn < 3u) { static const uint8_t ro[7] = { 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x28 }; o4_rbn++;   /* O4 readback, 3 frames per session */
         for (int k = 0; k < 7; k++) o4_rb[k] = (uint32_t)shamem_read(E18_BASE + ro[k]); }
-    if (o4l_rbq && o4_barm && --o4l_rbq == 0u) { o4l_rb[0] = shamem_read(E18_BASE + 0x10u); o4l_rb[1] = shamem_read(E18_BASE + 0x14u); o4l_rb[2] = shamem_read(E18_BASE + 0x18u); o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu); }   /* O4L readback */
+    /* O4L readback */
+    if (o4l_rbq && o4_barm && --o4l_rbq == 0u) {
+        o4l_rb[0] = shamem_read(E18_BASE + 0x10u);
+        o4l_rb[1] = shamem_read(E18_BASE + 0x14u);
+        o4l_rb[2] = shamem_read(E18_BASE + 0x18u);
+        o4l_rb[3] = shamem_read(E18_BASE + 0x1Cu);
+    }
     /* +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = effectively 0 (StartEDmac overwrites b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC; a3d_mark(0, e11_t);   /* e11 chain counters */
     e2_state = 2;   /* BEFORE arming (ROM FF9F79D8): on 0x15 the ROM calls e11_tick synchronously; with e2_state 0 the chain ended silently */
-    if ((og2_cpend && og2_k == 3u) || OG13_LV) { og5rs_pend = e11_gen; og5rs_c[0]++; }   /* OG5RS: the chain starts from the START list */
-    else { o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen); if (o4_hpr & 1u) { o4_hpbad++; if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)e11_gen); } } }   /* 0x15 = callback already ran, do not repeat */   /* return value (DryOS error = bit 0) */   /* start only after Canon's StartEDmac(0x13) (EEKO order 1ad9a) */
+    if ((og2_cpend && og2_k == 3u) || OG13_LV) { og5rs_pend = e11_gen; og5rs_c[0]++;
+    } /* OG5RS: the chain starts from the START list */
+    else {
+        o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen);
+        if (o4_hpr & 1u) {
+            o4_hpbad++;
+            if (o4_hpr == 0x15u) hpk_ovr[0]++;
+            else {
+                hpk_err[0]++;
+                hpk_arm(150, e11_tick, 0, (void *)e11_gen);
+            }
+        }
+    } /* 0x15 = callback already ran, do not repeat */ /* return value (DryOS error = bit 0) */ /* start only after Canon's StartEDmac(0x13) (EEKO order 1ad9a)
+                                                                                                 */
     e2_state = 2;
     if (!A1F()) e7_regs(e7_st, d4_n);   /* a1_fast: no diagnostic MMIO reads */
     if (d4_n == 10u && !A1F()) e7_block(2);
@@ -8770,9 +10253,12 @@ static void e2_rollback(void)   /* STOP list of every test frame */
     e2_ch13_stop = MEM(0xC0F26308u); e2_ch13_act = MEM(0xC0F26300u) & 1u;
     { uint32_t c13 = MEM(0xC0F26308u) & 0x3FFFFFFFu;
       if (hw_nat) { uint32_t st = 0;
-          if (pn_nL == 2u && pn_span) { if (c13 - (pn_L0[0] - pn_lo) < pn_span) st = 1; else if (c13 - (pn_L0[1] - pn_lo) < pn_span) st = 2; }   /* PN4: set windows from the
-                                     * lowest level (as the substitution): ch13 at STOP may still be in L1..L4 of the set (0x102EFFB0 = set B L2) - the old window [L0, + span)
-                                     * took it for the other set => false "change" => 2 messages without substitution = the first frame blinked [measured] */
+          if (pn_nL == 2u && pn_span) {
+              if (c13 - (pn_L0[0] - pn_lo) < pn_span) st = 1;
+              else if (c13 - (pn_L0[1] - pn_lo) < pn_span) st = 2;
+          } /* PN4: set windows from the
+             * lowest level (as the substitution): ch13 at STOP may still be in L1..L4 of the set (0x102EFFB0 = set B L2) - the old window [L0, + span)
+             * took it for the other set => false "change" => 2 messages without substitution = the first frame blinked [measured] */
           if (st) { if (pn_prev == st) { pn_eq++; pn_same = 1; } else if (pn_prev) { pn_chg++; pn_same = 0; } pn_prev = st; e43_set = st;
                     if (!pn_stuck && pn_eq + pn_chg >= PN_STUCK_N) pn_stuck = pn_chg ? 2u : 1u; }   /* PN2: decided once per session */
           pn_d(0u, c13, st | pn_same << 16); }
@@ -8792,19 +10278,39 @@ static void e2_rollback(void)   /* STOP list of every test frame */
             if (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) { ser_mb[i][0] = MEM(S + 0xCCu); ser_mb[i][1] = MEM(S + 0xD0u); ser_mb[i][2] = MEM(S + 0x54u); }
             else ser_mb[i][0] = ser_mb[i][1] = ser_mb[i][2] = 0xDEADu; } }
         else d4_int[i] = 0u; }   /* a1_fast: no reads */
-    if (o4_barm) { if (x5_o4(x5_wm)) o4_evcap(); if (o4l_cur) { o4l_unf++; if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++; } else o4_unf++; o4_barm = 0u; }   /* lean did not finish => own counter (not counted as a bad R1) */   /* RD O4 did not finish before STOP (R1 or block B) */
+    /* lean did not finish => own counter (not counted as a bad R1) */
+    /* RD O4 did not finish before STOP (R1 or block B) */
+    if (o4_barm) {
+        if (x5_o4(x5_wm)) o4_evcap();
+        if (o4l_cur) {
+            o4l_unf++;
+            if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++;
+        } else o4_unf++;
+        o4_barm = 0u;
+    }
     if (MEM(E18_BASE) & 1u) { AbortEDmac(E18_CH); e2_rdab++; }   /* ch 0x08 base C0F04800; abort counter */
     og2_rdrun = 0u;   /* OG5: RD of this frame finished / cancelled */
-    if (og2_rec && RECORDING && r5_ttl_on() && e3_left <= 1u) {   /* OG5 H_LATCH: session ends but TTL is running => e2_finish (writes C0F37/C0F08) only in STOP after TTL (og2_nstop) */
-        if (TB_ON()) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* C0F38 may be written here */
+    /* OG5 H_LATCH: session ends but TTL is running => e2_finish (writes C0F37/C0F08) only in STOP after TTL (og2_nstop) */
+    if (og2_rec && RECORDING && r5_ttl_on() && e3_left <= 1u) {
+        /* C0F38 may be written here */
+        if (TB_ON()) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }
         W(0xC0F38808u, 0); W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);
         e2_rb_t = (uint32_t)get_us_clock(); e2_arm = 0; e2_state = 0; og2_fpend = 1u; og2_rc[OG5_FPEND]++;
         return;
     }
-    if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* restore native C0F38 values (saved) */
+    /* restore native C0F38 values (saved) */
+    if (TB_ON() && e3_left <= 1u) {
+        W(0xC0F3801Cu, 0x21u);
+        W(0xC0F38088u, tbr_88());
+        W(0xC0F38080u, tbr_80());
+        W(0xC0F38090u, tbr_90());
+        W(0xC0F38094u, tbr_94());
+    }
     /* Abort-only replaced by rewinding ch13/14 to the SSLT stop (e6_rewind) */
     if (a0_fb == 5u || a0_fb == 7u) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); if (a0_70sv == 1u) W(0xC0F37070u, a0_37070); 
-        if (a0_fb == 7u) { W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); } }   /* fb 7: also UNPACK24 idle and conn 0 disconnected as in A (next frame e2_hookA + ConnectRead again) */   /* A0 fb 5: stop list UNPACK24 (ROM FFA203A4) before the 08070 stop; e2_hookA sets it again next frame */
+        /* fb 7: also UNPACK24 idle and conn 0 disconnected as in A (next frame e2_hookA + ConnectRead again) */
+        /* A0 fb 5: stop list UNPACK24 (ROM FFA203A4) before the 08070 stop; e2_hookA sets it again next frame */
+        if (a0_fb == 7u) { W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); } }
     if (r5_keep && RECORDING && r5_ttl_on()) r5_rbskip++;   /* TTL running => leave C0F37/C0F08 (08060/37270 already stopped after RD) */
     else if (og2_rec && RECORDING && r5_ttl_on()) og2_rc[OG5_RBSKIP]++;   /* OG5: same guard (08060/37270 stopped after RD in og2_rddone) */
     else { W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u); W(0xC0F08070u, 0x80000000u); }
@@ -8823,18 +10329,25 @@ static void e2_finish(void)   /* end of the test (STOP list of the last frame; a
 {
         {
             if (x5a1_on) { if (a1_p1s && &crop_x5_a1win) { crop_x5_a1win = 0; a1s_end = 1u; } }   /* P1S: live window from the next frame */
-            if (&crop_x5_8024 && (crop_x5_8024 == (int)O4L_W || crop_x5_8024 == (int)O4L_W35 || crop_x5_8024 == (int)O4L_WUHD || crop_x5_8024 == (int)O4L_W3K || crop_x5_8024 == (int)O4L_W4K)) crop_x5_8024 = 0;   /* + X0, 4K */   /* O4L: live frames back to W 3424 */
+            /* + X0, 4K */
+            /* O4L: live frames back to W 3424 */
+            if (&crop_x5_8024 && (crop_x5_8024 == (int)O4L_W || crop_x5_8024 == (int)O4L_W35 || crop_x5_8024 == (int)O4L_WUHD || crop_x5_8024 == (int)O4L_W3K ||
+                                     crop_x5_8024 == (int)O4L_W4K))
+                crop_x5_8024 = 0;
             e3_left = 0;
             W(0xC0F38120u, 0); W(0xC0F38018u, 0); W(0xC0F3881Cu, 0);   /* end: routing back BEFORE the next latch */
             if (e3_p_saved) { MEM(0x0002D324u + 0x24u) = e3_p1; MEM(0x0002D324u + 0x28u) = e3_p2; e3_p_saved = 0; }   /* SSLT p1/p2 restored */
             e6_first = 0; e6_bounce_req = 1;   /* after the test a full LV reinit (Canon sets everything up clean) */
             W(0xC0F08BA8u, 0); if (e21_saved) { W(0xC0F37274u, e21_o37274); e21_saved = 0; }
             W(0xC0F08214u, 1); W(0xC0F08DB0u, 1);
-            if (a0_used) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); a0_used = 0u; }   /* A0: UNPACK24 + conn 0 back to LV values (measured) */
+            /* A0: UNPACK24 + conn 0 back to LV values (measured) */
+            if (a0_used) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); a0_used = 0u; }
             if (a0_70w) { W(0xC0F37070u, a0_37070); a0_70w = 0u; }   /* A0: 37070 back to the LV value */
             if (a0_78w) { W(0xC0F08078u, a0_78); a0_78w = 0u; }      /* A0: 08078 back to the shadow value */
             if (a0_b8w) { W(0xC0F08654u, a0_654); W(0xC0F08DB8u, a0_db8); W(0xC0F08580u, a0_580); a0_b8w = 0u; }   /* A0: open bits back to the shadow values */
-            if (e13_saved) { for (int k = 5; k >= 0; k--) W(e14_r[k], e14_o[k]); e13_saved = 0; }   /* restore e14 registers (reverse order) */   /* back to LV (EEKO FUN_01e13acc) */
+            /* restore e14 registers (reverse order) */
+            /* back to LV (EEKO FUN_01e13acc) */
+            if (e13_saved) { for (int k = 5; k >= 0; k--) W(e14_r[k], e14_o[k]); e13_saved = 0; }
             e3_route = 0;
         }
 }
@@ -8859,7 +10372,8 @@ static uint32_t pf_take(uint16_t *out)
     return base;
 }
 /* Playback test variants (ser_var_t): HW path parameters for one test variant / player stream (ser_var_begin / poll / end). */
-typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; const uint32_t *xl; } ser_var_t;   /* xreg/xval: one extra register; xl = {reg,val}...,0 */
+/* xreg/xval: one extra register; xl = {reg,val}...,0 */
+typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; const uint32_t *xl; } ser_var_t;
 #define R7C_P43 ((16u + 486u) << 16 | 16u)
 #define R70_T1  0x08E701E6u
 static const ser_var_t ser_TB1 = { "TB1 IN-A from port 2", SV_NO_870 | SV_EXT_SRC | SV_TB, 48u, R70_T1, R7C_P43, 0, 0, 0 };
@@ -8887,7 +10401,14 @@ static void ser_capture(void)   /* in the middle of the test, from ser_task: mem
     if (cap_dev) for (uint32_t r = 0; r < 142u; r++) { memcpy(cap_dev + r * 3808u, (void *)(0x4C580000u + r * 16u * 3808u), 3808);
                                                     memcpy(cap_dev + CAP_DEV + r * 3808u, (void *)(0x51680000u + r * 16u * 3808u), 3808); }
     struct vram_info *v = get_yuv422_vram();
-    if (cap_v && v && v->vram) { cap_vw = v->width; cap_vp = v->pitch; cap_vh = v->height; cap_vsz = v->pitch * v->height; if (cap_vsz > CAP_V) cap_vsz = CAP_V; memcpy(cap_v, v->vram, cap_vsz); }
+    if (cap_v && v && v->vram) {
+        cap_vw = v->width;
+        cap_vp = v->pitch;
+        cap_vh = v->height;
+        cap_vsz = v->pitch * v->height;
+        if (cap_vsz > CAP_V) cap_vsz = CAP_V;
+        memcpy(cap_v, v->vram, cap_vsz);
+    }
     cap_have = 1;
 }
 static void ser_wfile(const char *suf, const void *a, uint32_t na, const void *b, uint32_t nb)
@@ -8904,19 +10425,28 @@ static uint32_t ser_dev_hash(void)   /* as wd_step: 64 Y samples of the last wri
     for (int k = 0; k < 64; k++) h = h * 31u + ((volatile uint8_t *)base)[(uint32_t)(k * 35 + 40) * 3808u + 1u + (uint32_t)(k & 15) * 234u];
     return h;
 }
-static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && (lv_dispsize == 1 || (x5a1_on && lv_dispsize == 5)) && !gui_menu_shown() && PL_HW_ON; }   /* x5 only during a tester step */
-static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms || !is_movie_mode()) return 0; msleep(100); } return 1; }
+/* x5 only during a tester step */
+static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && (lv_dispsize == 1 || (x5a1_on && lv_dispsize == 5)) && !gui_menu_shown() && PL_HW_ON; }
+static int ser_wait_lv(uint32_t ms)
+{
+    uint32_t t = (uint32_t)get_ms_clock();
+    while (!ser_ok_lv()) {
+        if ((uint32_t)get_ms_clock() - t > ms || !is_movie_mode()) return 0;
+        msleep(100);
+    }
+    return 1;
+}
 /* Full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call), then wait for LV
  * (max 3 s) and the first frames (700 ms, as crop_rec). Task context only. -1 = not allowed now, 0 = LV did not come back, 1 = OK;
  * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
 static void ky_keep(void);   /* lvfix_overlay.inc: keep the cover's palette isolation (no-op without a cover episode) */
-static void lv_rs_wait(uint32_t max_ms, int until_lv)   /* wait by the wall clock in 25 ms steps and keep a running cover's palette isolation
-                                                         * (the caller blocks rl_task, whose overlay_tick does it otherwise): measured 1x3 photo
-                                                         * return - Canon rewrote the palette during our re-init ("tab 1"), isolation back only after
-                                                         * the re-init => LV flashed under the cover. Wall clock, not a step count: an earlier version counted 28
-                                                         * steps of 25 ms = 1232 ms instead of 700 (re-init 2222 ms instead of ~1690).
-                                                         * With the preview from RAM the flash is Canon's squeezed 1x3 image: the RAM preview
-                                                         * starts again only >= 1.5 s after the re-init (measured: 3 returns 'tab 1', cover 5.2 s). */
+static void lv_rs_wait(uint32_t max_ms, int until_lv) /* wait by the wall clock in 25 ms steps and keep a running cover's palette isolation
+                                                       * (the caller blocks rl_task, whose overlay_tick does it otherwise): measured 1x3 photo
+                                                       * return - Canon rewrote the palette during our re-init ("tab 1"), isolation back only after
+                                                       * the re-init => LV flashed under the cover. Wall clock, not a step count: an earlier version counted 28
+                                                       * steps of 25 ms = 1232 ms instead of 700 (re-init 2222 ms instead of ~1690).
+                                                       * With the preview from RAM the flash is Canon's squeezed 1x3 image: the RAM preview
+                                                       * starts again only >= 1.5 s after the re-init (measured: 3 returns 'tab 1', cover 5.2 s). */
 {
     const uint32_t t0 = (uint32_t)get_ms_clock();
     while (!fx_pwr_ev && (uint32_t)get_ms_clock() - t0 < max_ms && !(until_lv && lv && !LV_PAUSED)) { msleep(25); ky_keep(); }
@@ -8966,7 +10496,13 @@ static void ser_emergency(void)   /* test did not finish => cleanup from the tas
 {
     e2_arm = 0; e3_left = 0;
     if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);
-    if (TB_ON()) { hw_w(0xC0F3801Cu, 0x21u); hw_w(0xC0F38088u, tbr_88()); hw_w(0xC0F38080u, tbr_80()); hw_w(0xC0F38090u, tbr_90()); hw_w(0xC0F38094u, tbr_94()); }
+    if (TB_ON()) {
+        hw_w(0xC0F3801Cu, 0x21u);
+        hw_w(0xC0F38088u, tbr_88());
+        hw_w(0xC0F38080u, tbr_80());
+        hw_w(0xC0F38090u, tbr_90());
+        hw_w(0xC0F38094u, tbr_94());
+    }
     hw_w(0xC0F08060u, 0x80000000u); hw_w(0xC0F37270u, 0x80000000u); hw_w(0xC0F08070u, 0x80000000u);
     hw_w(0xC0F38808u, 0); hw_w(0xC0F38804u, 0x80000000u); hw_w(0xC0F38860u, 0);
     e2_finish();
@@ -9012,7 +10548,8 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing arme
 static int ser_var_poll(uint32_t now)   /* 1 = finished */
 {
     const ser_var_t *v = svx.v;
-    if (ps.on && ps.photo) {   /* photo mode: the LV-end hook stops the HW path; wait for it (LV ends within ~50 ms), stop it ourselves only if it did not come */
+    /* photo mode: the LV-end hook stops the HW path; wait for it (LV ends within ~50 ms), stop it ourselves only if it did not come */
+    if (ps.on && ps.photo) {
         if (PS_HW_ARMED() && now - ps.photo < 500u) return 0;
         if (PS_HW_ARMED()) api_hw_fast_stop();
         svx.ok = 0; return 1; }
@@ -9024,7 +10561,8 @@ static int ser_var_poll(uint32_t now)   /* 1 = finished */
         return 1;
     }
     if (now - svx.t_arm > svx.tmo) { svx.ok = 0; ser_emergency(); return 1; }
-    if ((hw_nat || hg == &hg_x5) && !e3_done && now - svx.t_arm > 4000u) {   /* the test did not start in native mode (or in x5) => emergency cleanup (otherwise the timeout would be hours) */
+    /* the test did not start in native mode (or in x5) => emergency cleanup (otherwise the timeout would be hours) */
+    if ((hw_nat || hg == &hg_x5) && !e3_done && now - svx.t_arm > 4000u) {
         DIAG_LOG(LVFIX_LOG_SP | (2 << 8), 0, 0, 0);
         svx.ok = 0; ser_emergency(); return 1; }
     if (ps.on && ps.shut) { svx.ok = 0; return 1; }   /* power-off: deinit has already cancelled the routing (ser_emergency) */
@@ -9055,13 +10593,17 @@ static void ser_var_end(void)
     /* meta: MB per frame + write journal */
     if (!ps.on) {   static char mb[8192]; int m = 0;
         m += snprintf(mb + m, sizeof(mb) - m, "SER1 %s fl %x frames %d | cap fr %d set %d L0a %x L0b %x dev %x V %x w %d pitch %d h %d\nMB i S+CC S+D0 S+54\n",
-                      v->name, (unsigned)v->fl, (int)v->frames, (int)cap_fr, (int)cap_set, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v, (int)cap_vw, (int)cap_vp, (int)cap_vh);
-        for (uint32_t i = 0; i < n && m < (int)sizeof(mb) - 64; i++) m += snprintf(mb + m, sizeof(mb) - m, "MB %d %x %x %x\n", (int)i, (unsigned)ser_mb[i][0], (unsigned)ser_mb[i][1], (unsigned)ser_mb[i][2]);
+            v->name, (unsigned)v->fl, (int)v->frames, (int)cap_fr, (int)cap_set, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v,
+            (int)cap_vw, (int)cap_vp, (int)cap_vh);
+        for (uint32_t i = 0; i < n && m < (int)sizeof(mb) - 64; i++)
+            m += snprintf(mb + m, sizeof(mb) - m, "MB %d %x %x %x\n", (int)i, (unsigned)ser_mb[i][0], (unsigned)ser_mb[i][1], (unsigned)ser_mb[i][2]);
         ser_wfile("M.TXT", mb, m, 0, 0); m = 0;
         m += snprintf(mb + m, sizeof(mb) - m, "JR (our writes: reg last count T0stin) n=%d full=%d\n", (int)jr_n, (int)jr_full);
         for (uint32_t h = 0; h < JR_N && m < (int)sizeof(mb) - 64; h++) if (jr_a[h]) {
             int i = ot_find(jr_a[h]);
-            if (i >= 0) m += snprintf(mb + m, sizeof(mb) - m, "JR %x %x %d %x%s\n", (unsigned)jr_a[h], (unsigned)jr_v[h], (int)jr_c[h], (unsigned)ot_base[i], jr_v[h] != ot_base[i] ? " !=" : "");
+            if (i >= 0)
+                m += snprintf(mb + m, sizeof(mb) - m, "JR %x %x %d %x%s\n", (unsigned)jr_a[h], (unsigned)jr_v[h], (int)jr_c[h], (unsigned)ot_base[i],
+                    jr_v[h] != ot_base[i] ? " !=" : "");
             else m += snprintf(mb + m, sizeof(mb) - m, "JR %x %x %d -\n", (unsigned)jr_a[h], (unsigned)jr_v[h], (int)jr_c[h]);
         }
         char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02dV%XM.TXT", ser_idx, (unsigned)ser_vi);
@@ -9073,8 +10615,10 @@ static void ser_var_end(void)
     if (ps.on && (ps.shut || ps.photo)) { lvfix_nobnc = 0; return; }   /* power-off / photo mode: no LV reinit */
     if (ps.on && cl && cl->release) cl->release();
     SER_PH("reinit LV + check");
-    const int nb = (ps.on && lvfix_nobnc) ? 1 : 0; lvfix_nobnc = 0; if (nb) fx298_nbn++;   /* player restarts right away => reinit here is not needed (CBR unregistered, e2 stopped, RAW off) */
-    int b1 = nb ? 1 : ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* player: skip the 3.5 s check (LV was clean on the first attempt in 7/7 runs) */
+    /* player restarts right away => reinit here is not needed (CBR unregistered, e2 stopped, RAW off) */
+    const int nb = (ps.on && lvfix_nobnc) ? 1 : 0; lvfix_nobnc = 0; if (nb) fx298_nbn++;
+    /* player: skip the 3.5 s check (LV was clean on the first attempt in 7/7 runs) */
+    int b1 = nb ? 1 : ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();
     DIAG_LOG(LVFIX_LOG_SP | (6 << 8), (uint32_t)nb, (uint32_t)b1, 0);
     if (!h) {
         int b2 = ser_bounce(); h = ser_check();
@@ -9085,7 +10629,8 @@ static void ser_var_end(void)
 }
 /* x5a1_y1/y2/rawb/c4full are declared with the A0 variables (e2_hook_in reads them) */
 static uint32_t x5a1_pre[10];   /* shadow registers before step a1 (return check after Pause/Resume) */
-static const uint32_t x5a1_prr[10] = { 0xC0F3801Cu, 0xC0F38080u, 0xC0F38088u, 0xC0F38090u, 0xC0F38094u, 0xC0F38024u, 0xC0F383D4u, 0xC0F383DCu, 0xC0F37010u, 0xC0F37074u };
+static const uint32_t x5a1_prr[10] = { 0xC0F3801Cu, 0xC0F38080u, 0xC0F38088u, 0xC0F38090u, 0xC0F38094u, 0xC0F38024u, 0xC0F383D4u, 0xC0F383DCu, 0xC0F37010u,
+    0xC0F37074u };
 typedef struct { uint32_t n, ms, al, jobs, c3c, f[4], run13, run14, run4, smp, alg, mis, unk, chg, d_n, d_0a, d_13, d_2a, d_4, sl_n, sl_b, sl_a, sl_t; } x5a_st;
 /* === Tester functions (only from the tester task, never from a hook): H (HIV 1733 rows), L2K (gain IN-A), L1C (grab L0/L1) === */
 static void a1h_reset(void)   /* counters H / L2 / readback P per step */
@@ -9093,11 +10638,13 @@ static void a1h_reset(void)   /* counters H / L2 / readback P per step */
     a1h_notab = 0; a1h_vsub = 0;
     a1h_e1733 = 0; a1h_e1380 = 0; a1h_eoth = 0; a1h_pre84 = 0;
 }
-static inline uint32_t a1h_srow(uint32_t r, uint32_t mode)   /* source row of the table: r < 1380 copy; I+R 1378/1379 by parity; I+M mirror 2*1379 - r (parity kept) */
+/* source row of the table: r < 1380 copy; I+R 1378/1379 by parity; I+M mirror 2*1379 - r (parity kept) */
+static inline uint32_t a1h_srow(uint32_t r, uint32_t mode)
 {
     return r < A1H_N0 ? r : (mode == 2u ? (A1H_N0 - 2u) + (r & 1u) : 2u * (A1H_N0 - 1u) - r);
 }
-static int a1h_prep(uint32_t mode, uint32_t n)   /* own V table n x 8 B (1733 3.3K / 1700 3.5K); 0 OK, -1 no Canon table, -2 descriptor not native, -3 memory, -4 copy, -5 n */
+/* own V table n x 8 B (1733 3.3K / 1700 3.5K); 0 OK, -1 no Canon table, -2 descriptor not native, -3 memory, -4 copy, -5 n */
+static int a1h_prep(uint32_t mode, uint32_t n)
 {
     a1h_tab = 0; a1h_mode = 0; 
     if (n < A1H_N0 || n > A1H_NMAX) return -5;
@@ -9107,7 +10654,9 @@ static int a1h_prep(uint32_t mode, uint32_t n)   /* own V table n x 8 B (1733 3.
     for (uint32_t k = 0; k < 11u; k++) a1h_desc[k] = MEM(A1H_DESC + 4u * k);
     if (a1h_desc[6] != 8u || a1h_desc[8] != A1H_N0 - 1u) return -2;   /* native xb 8 / yb 0x563 (measured descriptor: 0 0 0 0 0 0 8 0 563 0 0) */
     a1h_desc[8] = n - 1u;
-    if (!a1h_mem) a1h_mem = fio_malloc(A1H_NMAX * 8u + 64u);   /* max size (3.5K), allocated once per module load */   /* -> AllocateMemory (_alloc_dma_memory), not shoot_malloc (src/mem.c) */
+    /* max size (3.5K), allocated once per module load */
+    /* -> AllocateMemory (_alloc_dma_memory), not shoot_malloc (src/mem.c) */
+    if (!a1h_mem) a1h_mem = fio_malloc(A1H_NMAX * 8u + 64u);
     if (!a1h_mem) return -3;
     uint32_t a = (((uint32_t)a1h_mem & 0x1FFFFFFFu) + 31u) & ~31u, bad = 0, crc = 0;
     const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u);
@@ -9119,8 +10668,12 @@ static int a1h_prep(uint32_t mode, uint32_t n)   /* own V table n x 8 B (1733 3.
     } else
     for (uint32_t r = 0; r < n; r++) { uint32_t sr = a1h_srow(r, mode); d[2u * r] = q[2u * sr]; d[2u * r + 1u] = q[2u * sr + 1u]; }
     d[2u * n] = 0xA1A1CAFEu; d[2u * n + 1u] = 0xA1A1CAFEu;   /* canary */
-    for (uint32_t r = 0; r < n; r++) { uint32_t sr = a1h_srow(r, mode); if (mode != 3u && (d[2u * r] != q[2u * sr] || d[2u * r + 1u] != q[2u * sr + 1u])) bad++; crc = crc * 31u + d[2u * r] + d[2u * r + 1u]; }
-    
+    for (uint32_t r = 0; r < n; r++) {
+        uint32_t sr = a1h_srow(r, mode);
+        if (mode != 3u && (d[2u * r] != q[2u * sr] || d[2u * r + 1u] != q[2u * sr + 1u])) bad++;
+        crc = crc * 31u + d[2u * r] + d[2u * r + 1u];
+    }
+
     if (bad) return -4;
     a1h_csrc = sa; a1h_tab = a; a1h_mode = mode; return 0;
 }
@@ -9134,28 +10687,52 @@ static void a1s_reset(void)
  * STOP list x5 (address + content = x1), RAW buffer */
 static int x5a1_prep(char *t, int sz, const char *tag)
 {
-    pn_80 = (uint32_t)shamem_read(0xC0F38080u); pn_88 = (uint32_t)shamem_read(0xC0F38088u); pn_90 = (uint32_t)shamem_read(0xC0F38090u); pn_94 = (uint32_t)shamem_read(0xC0F38094u);
+    pn_80 = (uint32_t)shamem_read(0xC0F38080u);
+    pn_88 = (uint32_t)shamem_read(0xC0F38088u);
+    pn_90 = (uint32_t)shamem_read(0xC0F38090u);
+    pn_94 = (uint32_t)shamem_read(0xC0F38094u);
     for (int i = 0; i < 10; i++) x5a1_pre[i] = (uint32_t)shamem_read(x5a1_prr[i]);
     uint32_t i24 = x5a1_pre[5], win = ((i24 & 0xFFFFu) + 1u) * 4u, hin = ((i24 >> 16) & 0x1FFFu) + 1u, xb = win * 14u / 8u;
     uint32_t d4 = x5a1_pre[6], dc = x5a1_pre[7], x1 = (d4 & 0x7FFFu) * 4u, y1 = (d4 >> 16) & 0x7FFFu, x2 = (dc & 0x7FFFu) * 4u, y2 = (dc >> 16) & 0x7FFFu;
-    if (a1_p1s && x5_a1sw && y1 > 30u && y2 > y1) { y2 = 30u + (y2 - y1); y1 = 30u; }   /* P1S: the a1 window is set only by the STOP hook => RD rows from the a1 window */
+    /* P1S: the a1 window is set only by the STOP hook => RD rows from the a1 window */
+    if (a1_p1s && x5_a1sw && y1 > 30u && y2 > y1) { y2 = 30u + (y2 - y1); y1 = 30u; }
     uint32_t i70 = (uint32_t)shamem_read(0xC0F38070u), r1c = x5a1_pre[0];
     struct edmac_info i4 = edmac_get_info(4u);
-    uint32_t rp = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u, rh = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u, rw = (int)raw_info.width > 0 ? (uint32_t)raw_info.width : 0u;
+    uint32_t rp = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u, rh = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u,
+             rw = (int)raw_info.width > 0 ? (uint32_t)raw_info.width : 0u;
     uint32_t rb = MEM(0x25F1Cu + 0x34u), rbi = (uint32_t)raw_info.buffer;
     uint32_t q5 = x5r_ptr(0x32958u), same = 0;
-    if (q5 >= 0xFF000000u && !(q5 & 3u)) { same = 1; for (uint32_t k = 0; k < 24u; k++) if (MEM(q5 + 4u * k) != MEM(0xFF95C360u + 4u * k)) { same = 0; break; } if (same && MEM(q5 + 96u) != 0xFFFFFFFFu) same = 0; }
-    uint32_t o18 = MEM(0x0002D324u + 0x18u), p1 = MEM(0x0002D324u + 0x24u), p2 = MEM(0x0002D324u + 0x28u), rows = (x5a1_rdw && y2) ? y2 + 35u : hin + 32u;   /* rdw: window end + 3 + 32 */
-    int g_raw = (win == rw && xb == rp && xb == (uint32_t)i4.xb && (uint32_t)i4.yb + 1u == rh && rb >= 0x40100000u && rb < 0x5F000000u && (rb & 0x1FFFFFFFu) == (rbi & 0x1FFFFFFFu)) ? 1 : 0;
-    int g_win = (x2 > x1 && y2 > y1 && (i70 & 0xFFFFu) + 1u == (x2 - x1) / 4u && ((i70 >> 16) & 0x1FFFu) + 1u == y2 - y1 && PN_H() == y2 - y1 && y2 + 3u <= rows && rows <= rh) ? 1 : 0;
-    int g_pad = ((pn_80 >> 16) + 3u == (pn_94 >> 16) && (pn_80 & 0xFFFFu) == 2u && pn_88 == 0x00020030u && pn_90 == 0u && (pn_94 & 0xFFFFu) == 0u && r1c == 0x21u) ? 1 : 0;
+    if (q5 >= 0xFF000000u && !(q5 & 3u)) {
+        same = 1;
+        for (uint32_t k = 0; k < 24u; k++)
+            if (MEM(q5 + 4u * k) != MEM(0xFF95C360u + 4u * k)) {
+                same = 0;
+                break;
+            }
+        if (same && MEM(q5 + 96u) != 0xFFFFFFFFu) same = 0;
+    }
+    /* rdw: window end + 3 + 32 */
+    uint32_t o18 = MEM(0x0002D324u + 0x18u), p1 = MEM(0x0002D324u + 0x24u), p2 = MEM(0x0002D324u + 0x28u), rows = (x5a1_rdw && y2) ? y2 + 35u : hin + 32u;
+    int g_raw = (win == rw && xb == rp && xb == (uint32_t)i4.xb && (uint32_t)i4.yb + 1u == rh && rb >= 0x40100000u && rb < 0x5F000000u &&
+                    (rb & 0x1FFFFFFFu) == (rbi & 0x1FFFFFFFu))
+                    ? 1
+                    : 0;
+    int g_win = (x2 > x1 && y2 > y1 && (i70 & 0xFFFFu) + 1u == (x2 - x1) / 4u && ((i70 >> 16) & 0x1FFFu) + 1u == y2 - y1 && PN_H() == y2 - y1 &&
+                    y2 + 3u <= rows && rows <= rh)
+                    ? 1
+                    : 0;
+    int g_pad =
+        ((pn_80 >> 16) + 3u == (pn_94 >> 16) && (pn_80 & 0xFFFFu) == 2u && pn_88 == 0x00020030u && pn_90 == 0u && (pn_94 & 0xFFFFu) == 0u && r1c == 0x21u) ? 1
+                                                                                                                                                           : 0;
     int g_st = (o18 == 0u && p1 == 2u && p2 == 0x10011u && q5 == 0xFF95FD6Cu && same) ? 1 : 0;
     int ok = g_raw && g_win && g_pad && g_st && x5_act() == x5a1_wt;   /* target width */
     x5a1_c4full = g_raw ? (uint32_t)i4.xb * ((uint32_t)i4.yb + 1u) : 0u;
     x5a1_xb = xb; x5a1_rows = rows; x5a1_y1 = y1; x5a1_y2 = y2; x5a1_rawb = rb; x5a1_stop = (q5 == 0xFF95FD6Cu && same) ? q5 : 0u;
-    snprintf(t, sz, "  %s a1 prep: 38024 %x (in %dx%d, row %d B) | RAW %x %dx%d pitch %d ch4 xb %d yb %d | win %d..%d x %d..%d 38070 %x | RD rows %d (rdw ? y2+35 : in+32) dy %d rtop %d | pad 80 %x 88 %x 90 %x 94 %x 801C %x | SSLT out %d p1 %x p2 %x | STOP x5 %x data=x1 %d | gate raw %d win %d pad %d state %d ⇒ %s\n",
-             tag, (unsigned)i24, (int)win, (int)hin, (int)xb, (unsigned)rb, (int)rw, (int)rh, (int)rp, (int)i4.xb, (int)i4.yb, (int)x1, (int)x2, (int)y1, (int)y2, (unsigned)i70, (int)rows, 0, (int)x5a1_rtop,
-             (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (unsigned)r1c, (int)o18, (unsigned)p1, (unsigned)p2, (unsigned)q5, (int)same, g_raw, g_win, g_pad, g_st, ok ? "OK" : "NO");
+    snprintf(t, sz,
+        "  %s a1 prep: 38024 %x (in %dx%d, row %d B) | RAW %x %dx%d pitch %d ch4 xb %d yb %d | win %d..%d x %d..%d 38070 %x | RD rows %d (rdw ? y2+35 : in+32) dy %d rtop %d | pad 80 %x 88 %x 90 %x 94 %x 801C %x | SSLT out %d p1 %x p2 %x | STOP x5 %x data=x1 %d | gate raw %d win %d pad %d state %d ⇒ %s\n",
+        tag, (unsigned)i24, (int)win, (int)hin, (int)xb, (unsigned)rb, (int)rw, (int)rh, (int)rp, (int)i4.xb, (int)i4.yb, (int)x1, (int)x2, (int)y1, (int)y2,
+        (unsigned)i70, (int)rows, 0, (int)x5a1_rtop, (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (unsigned)r1c, (int)o18, (unsigned)p1,
+        (unsigned)p2, (unsigned)q5, (int)same, g_raw, g_win, g_pad, g_st, ok ? "OK" : "NO");
     return ok;
 }
 /* === "a1 engine": product HW path for 3.3K full (a1) without the tester diagnostics ===
@@ -9174,7 +10751,8 @@ static void a1e_kill(void)   /* emergency (timer / did not start): routing away 
 static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 1 = armed (P1S: start in the next STOP x5); -1 no LV, -2 gate, -3 no RAW */
 {
     if (fx_pwr_ev || RECORDING || !lv || LV_PAUSED || lv_dispsize != 5 || x5_act() != x5a1_wt || a1e_on) {
-        snprintf(t, sz, "  %s a1e: LV not ready (pwr %d rec %d lv %d pause %d ds %d x5_act %d on %d)\n", tag, (int)fx_pwr_ev, (int)RECORDING, (int)lv, (int)LV_PAUSED, (int)lv_dispsize, (int)x5_act(), (int)a1e_on);
+        snprintf(t, sz, "  %s a1e: LV not ready (pwr %d rec %d lv %d pause %d ds %d x5_act %d on %d)\n", tag, (int)fx_pwr_ev, (int)RECORDING, (int)lv,
+            (int)LV_PAUSED, (int)lv_dispsize, (int)x5_act(), (int)a1e_on);
         a1e_fail++; return -1; }
     if (!x5a1_prep(t, sz, tag)) { a1e_fail++; return -2; }
     uint8_t *src = (uint8_t *)MEM(0x25F1Cu + 0x34u);   /* last live RAW frame (SV_LIVE) */
@@ -9189,7 +10767,12 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     hg = &hg_x5; x5a1_on = 1; ser_on = 1;
     /* arming = ser_var_begin (SV_NO_870 | SV_TB | SV_LIVE | SV_NO_CH4AB) without diagnostics */
     memset(jr_a, 0, sizeof(jr_a)); jr_n = 0; jr_full = 0;
-    ser_fl = SV_NO_870 | (a0_s3 ? 0u : SV_TB) | SV_LIVE | SV_NO_CH4AB; ser_r38870 = 0;   /* non-TB (IN-B) only in session B3 */ ser_r3887C = 0; ser_xreg = 0; ser_xval = 0; ser_xl = 0;
+    ser_fl = SV_NO_870 | (a0_s3 ? 0u : SV_TB) | SV_LIVE | SV_NO_CH4AB;
+    ser_r38870 = 0; /* non-TB (IN-B) only in session B3 */
+    ser_r3887C = 0;
+    ser_xreg = 0;
+    ser_xval = 0;
+    ser_xl = 0;
     ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0; cap_have = 0;
     e7_idx = -1; e38_cont = 0; e38_on = 0;   /* e38 is not armed */
     e39_buf = src;
@@ -9200,7 +10783,8 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     eh_off();
     return 1;
 }
-static void a1e_stop_req(void) { if (e3_left > 1u) e3_left = 1u; }   /* run out: the STOP x5 hook does e2_finish (+ P1S window back); repeat until a1e_poll (race with e3_left-- in the hook) */
+/* run out: the STOP x5 hook does e2_finish (+ P1S window back); repeat until a1e_poll (race with e3_left-- in the hook) */
+static void a1e_stop_req(void) { if (e3_left > 1u) e3_left = 1u; }
 static void a1e_end(void)   /* cleanup from the task after a1e_poll == 1 (WITHOUT Pause/Resume, H_NOREINIT, measured) */
 {
     UnregisterEDmacCompleteCBR(E18_CH); e38_cont = 0; a1s_req = 0;
@@ -9222,10 +10806,12 @@ static void a1e_end(void)   /* cleanup from the task after a1e_poll == 1 (WITHOU
  * without a known request, 2048 O4 R1 RD did not finish 24x, 4096 other 3.5K test variant, 8192 PREPARING of an mlv_lite clip
  * (R0), 16384 end of the 10 s A0 A/B3 session. */
 static uint32_t a1a_tc = 0, a1a_tlv = 0, a1a_lvok = 0, a1a_raw = 0, a1a_slw = 0, a1a_nfail = 0, a1a_t0 = 0, a1a_tsr = 0, a1a_logon = 0;
-static uint32_t a1a_bb = 0, a1a_bl = 0, a1a_btl = 0, a1a_sbb = 0, a1a_sbl = 0, a1a_sbt = 0;   /* WAIT markers: what blocked the calm since LV x5 (bits as a1a_why), the last one, when last; s* = snapshot at the a1 start */
+/* WAIT markers: what blocked the calm since LV x5 (bits as a1a_why), the last one, when last; s* = snapshot at the a1 start */
+static uint32_t a1a_bb = 0, a1a_bl = 0, a1a_btl = 0, a1a_sbb = 0, a1a_sbl = 0, a1a_sbt = 0;
 static uint32_t a1a_al0 = 0, a1a_tf = 0, a1a_jok = 0, a1a_hp = 0, a1a_lst = 0, a1a_lkill = 0, a1a_lv[16];
 static char a1a_tb[640];
-static uint32_t a1a_alloc(void) { uint32_t S = MEM(0x25E50u); return (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) ? MEM(S + 0xCCu) : 0u; }   /* MEMNAVI alloc */
+/* MEMNAVI alloc */
+static uint32_t a1a_alloc(void) { uint32_t S = MEM(0x25E50u); return (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) ? MEM(S + 0xCCu) : 0u; }
 static void a1a_off(void)   /* mode left: RAW LV and slw_x5 back (only what the automaton itself enabled) */
 {
     if (a1a_raw) { raw_lv_release(); a1a_raw = 0; }
@@ -9246,24 +10832,87 @@ static void a1a_begin(uint32_t now)
     {   const int ka = (kp_cur == kp_hi) ? 1 : 0;   /* previous session into the totals of its arm (before the reset) */
         kp_n[ka] += cpx_n; kp_w5[ka] += cpx_w5; if (cpx_wmax > kp_wmax[ka]) kp_wmax[ka] = cpx_wmax; kp_rt[ka] += o4_race_t; kp_nc[ka] += o4_nocp; }
     if (x5_o4(x5a1_wt)) { kp_nses++; kp_want = kp_hi;   /* always kp_hi */
-        if (x5cp_alive && x5cp_sem && kp_cur != kp_want && !x5cp_quit) { x5cp_quit = 1; kp_rst++; give_semaphore(x5cp_sem); } }   /* the task ends, m0_tick recreates it with kp_want */
+        /* the task ends, m0_tick recreates it with kp_want */
+        if (x5cp_alive && x5cp_sem && kp_cur != kp_want && !x5cp_quit) { x5cp_quit = 1; kp_rst++; give_semaphore(x5cp_sem); } }
     o4_race_tm = 0; hpt_d0 = HPT_DISC; e11_xs = 0; e11_old = 0; e11_oldage = 0; e11_tkmax = 0;
     o4_estale = 0;
-    for (int q = 0; q < 2; q++) { sm_n[q] = 0; sm_pre[q] = 0; sm_jmp[q] = 0; sm_sh[q] = 0; sm_k3[q] = 0; sm_k8[q] = 0; sm_tex[q] = 0; } sm_jn = 0; memset(sm_j, 0, sizeof(sm_j));
-    o4_cbr_buf = 0; o4_race_t = 0; o4_race_l = 0; o4_nocp_k = 0; o4_nocp_s = 0; cpx_n = 0; cpx_wmax = 0; cpx_lmax = 0; cpx_emax = 0; cpx_pmax = 0; cpx_w5 = 0; cpx_e5 = 0; cpx_p5 = 0; memset(cpx_w, 0, sizeof(cpx_w));
+    for (int q = 0; q < 2; q++) {
+        sm_n[q] = 0;
+        sm_pre[q] = 0;
+        sm_jmp[q] = 0;
+        sm_sh[q] = 0;
+        sm_k3[q] = 0;
+        sm_k8[q] = 0;
+        sm_tex[q] = 0;
+    }
+    sm_jn = 0;
+    memset(sm_j, 0, sizeof(sm_j));
+    o4_cbr_buf = 0;
+    o4_race_t = 0;
+    o4_race_l = 0;
+    o4_nocp_k = 0;
+    o4_nocp_s = 0;
+    cpx_n = 0;
+    cpx_wmax = 0;
+    cpx_lmax = 0;
+    cpx_emax = 0;
+    cpx_pmax = 0;
+    cpx_w5 = 0;
+    cpx_e5 = 0;
+    cpx_p5 = 0;
+    memset(cpx_w, 0, sizeof(cpx_w));
     cps_n = 0; cps_d0n = 0; cps_slow = 0; cps_slowd0 = 0; memset((void *)cps_s, 0, sizeof(cps_s)); cps_cn_ok = 0;   /* CPS1/CPS2 */
-    o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
+    o4_cpbuf = 0;
+    o4_cpend_buf = 0;
+    o4_race = 0;
+    o4_nocp = 0;
+    o4_mgmin = 0xFFFFFFFFu;
+    o4_mgmax = 0;
+    o4_csmin = 0xFFFFFFFFu;
+    o4_csmax = 0;
+    o4_etmax = 0;
+    o4_eto = 0;
+    o4_ekick = 0;
+    o4_midl = 0;
     o4_rch[0] = o4_rch[1] = 0; o4_rsm[0] = o4_rsm[1] = 0;
-    r2_act = 0; r2_tgt = 0; r2_done = 0; r2_wr = 0; r2_ok = 1u; r2_n[0] = r2_n[1] = 0; r2_rd[0] = r2_rd[1] = 0; r2_skip = 0; r2_inv = 0; o4_c4x[0] = o4_c4x[1] = 0;
+    r2_act = 0;
+    r2_tgt = 0;
+    r2_done = 0;
+    r2_wr = 0;
+    r2_ok = 1u;
+    r2_n[0] = r2_n[1] = 0;
+    r2_rd[0] = r2_rd[1] = 0;
+    r2_skip = 0;
+    r2_inv = 0;
+    o4_c4x[0] = o4_c4x[1] = 0;
     o4_barm = 0; o4_rbn = 0; o4_nfr = 0; o4_nA = 0; o4_nB = 0; o4_nBd = 0; o4_bskip = 0; o4_unf = 0; o4_geo_bad = 0; o4_cpdv = 0; o4_bgap = 0;
     for (int q = 0; q < 6; q++) o4_c4[q / 3][q % 3] = 0;
     for (int q = 0; q < 4; q++) o4_c4n[q / 2][q % 2] = 0;
     for (int q = 0; q < 7; q++) o4_rb[q] = 0;
     x5_cur_t = 2u; x5cp_n = 0; x5cp_to = 0; x5cp_skip = 0; x5cp_fail = 0; x5cp_stale = 0; x5cp_min = 0xFFFFFFFFu; x5cp_max = 0; x5cp_last = 0; x5cp_lk_max = 0;
     a1a_s8180n = 0;
-    int hp = a1h_on ? -9 : a1h_prep(1u, (x5a1_wt == 1905u) ? A1H_NUHD : (x5a1_wt == 1545u) ? A1H_N3K : (x5a1_wt == 2031u) ? A1H_N4K : X5_35(x5a1_wt) ? A1H_N35 : A1H_N);   /* + X0 */   /* own V table H (1733 rows / 3.5K 1789 rows) only while the sed hook is not using it */
+    /* + X0 */
+    /* own V table H (1733 rows / 3.5K 1789 rows) only while the sed hook is not using it */
+    int hp = a1h_on ? -9
+                    : a1h_prep(1u, (x5a1_wt == 1905u)   ? A1H_NUHD
+                                   : (x5a1_wt == 1545u) ? A1H_N3K
+                                   : (x5a1_wt == 2031u) ? A1H_N4K
+                                   : X5_35(x5a1_wt)     ? A1H_N35
+                                                        : A1H_N);
     a1a_hp = (uint32_t)hp; a1a_jok = hp == 0 ? 1u : 0u;
-    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = (x5a1_wt == 1641u) ? 1u : o4q->st; c.r0 = (x5a1_wt == 1641u) ? 349 : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0) : (x5a1_wt == 1803u) ? -165 : x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0);   /* RAW row of DEV row 0, less the OB shift of the readout */ c.v1 = 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u;   /* prepro area 3744 x a1h_n: 3.3K 0x06C403A7, 3.5K 0x06FC03A7 */ c.h = a1a_jok ? 1u : 0u; c.p1s = 1u;
+    a1e_cfg_t c;
+    c.frames = 0x7FFFFFFFu;
+    c.step = (x5a1_wt == 1641u) ? 1u : o4q->st;
+    c.r0 = (x5a1_wt == 1641u)   ? 349
+           : (x5a1_wt == 1643u) ? -159 - (&crop_33k_top_ap ? crop_33k_top_ap : 0)
+           : (x5a1_wt == 1649u) ? -335 - (&crop_33k_top_ap ? crop_33k_top_ap : 0)
+           : (x5a1_wt == 1803u) ? -165
+                                : x0_r0(x5a1_wt) - (&crop_x0_top_ap ? crop_x0_top_ap : 0); /* RAW row of DEV row 0, less the OB shift of the readout */
+    c.v1 = 1u;
+    c.tap = a1a_jok ? 0x12u : 0x10u;
+    c.p = a1a_jok ? (((a1h_n - 1u) << 16) | 0x3A7u) : 0u; /* prepro area 3744 x a1h_n: 3.3K 0x06C403A7, 3.5K 0x06FC03A7 */
+    c.h = a1a_jok ? 1u : 0u;
+    c.p1s = 1u;
     a1s_reset(); a1h_reset(); a1p_bad = 0;
     a1a_al0 = a1a_alloc();
     if (&crop_a1_live) crop_a1_live = 1;   /* BEFORE arming: crop_rec waits for 0 before an LV restart */
@@ -9281,17 +10930,26 @@ static void a1a_begin(uint32_t now)
 static uint32_t o4l_ts = 0, o4l_s[12];
 static void o4l_snap(uint32_t now)
 {
-    o4l_ts = now; o4l_s[0] = e3_done; o4l_s[1] = e6_rw; o4l_s[2] = e6_rw_fail; o4l_s[3] = a1a_alloc(); o4l_s[4] = a1t_ord_ok; o4l_s[5] = a1t_ord_bad; o4l_s[6] = o4_geo_bad;
+    o4l_ts = now;
+    o4l_s[0] = e3_done;
+    o4l_s[1] = e6_rw;
+    o4l_s[2] = e6_rw_fail;
+    o4l_s[3] = a1a_alloc();
+    o4l_s[4] = a1t_ord_ok;
+    o4l_s[5] = a1t_ord_bad;
+    o4l_s[6] = o4_geo_bad;
     o4l_s[7] = o4l_nl; o4l_s[8] = o4l_mis; o4l_s[9] = o4l_bad; o4l_s[10] = o4l_unf; o4l_s[11] = o4l_unfend;
     o4l_stl = 0;
     o4l_rdn = 0; o4l_rdsum = 0; o4l_rdmin = 0xFFFFFFFFu; o4l_rdmax = 0; o4l_rbf = 0xFFFFFFFFu; o4l_rbq = 3u; for (int q = 0; q < 4; q++) o4l_rb[q] = 0;
     r4a_latmax = 0; r4a_slmax = 0;
 }
 #define o4l_log(now, end) DIAG_LOG(LVFIX_LOG_O4L, (now), (end), 0)   /* the line is formatted by the kit (o4l_log_k), the product only taps */
-static void o4l_tick(uint32_t now)   /* a1a_tick in ON: lean read from the 1st tick (phase 7); after 12 unfinished lean RDs per session back to full read (o4l_stl) */
+/* a1a_tick in ON: lean read from the 1st tick (phase 7); after 12 unfinished lean RDs per session back to full read (o4l_stl) */
+static void o4l_tick(uint32_t now)
 {
     if (O4L_SET(x5a1_wt) && (o4_cur == 1u || !x5_o4(x5a1_wt)) && !o4l_ph) { o4l_ph = 7u; o4l_snap(now); }
-    if (o4l_ph == 7u && !o4l_stl && o4l_unf - o4l_s[10] >= 12u) o4l_stl = 1u;   /* fallback: lean keeps not finishing => next clips without lean (cover), not a full RD during REC */
+    /* fallback: lean keeps not finishing => next clips without lean (cover), not a full RD during REC */
+    if (o4l_ph == 7u && !o4l_stl && o4l_unf - o4l_s[10] >= 12u) o4l_stl = 1u;
     o4l_req = (o4l_ph == 7u && O4L_SET(x5a1_wt) && (o4_cur == 1u || !x5_o4(x5a1_wt)) && (!RECORDING || r5_keep) && !o4l_stl) ? 1u : 0u;
 }
 static void a1a_end(uint32_t now, uint32_t kill)   /* from a task: after the hook finished (kill 0) / after the emergency cleanup (kill 1) */
@@ -9299,8 +10957,20 @@ static void a1a_end(uint32_t now, uint32_t kill)   /* from a task: after the hoo
     o4l_req = 0u; if (o4l_ph) o4l_log(now, 1u); o4l_ph = 0;   /* O4L: session line to the log */
     a0_b = 0u; a0_s3 = 0u;   /* A0 (e2_finish restored the LV values) */
     uint32_t dt = now - a1a_t0;
-    a1a_lv[0] = e3_done; a1a_lv[1] = dt; a1a_lv[2] = a1a_tsr ? now - a1a_tsr : 0u; a1a_lv[3] = e2_rdab; a1a_lv[4] = e6_rw; a1a_lv[5] = a1_late; a1a_lv[6] = a1_latemax;
-    a1a_lv[7] = v1_cnt[0]; a1a_lv[8] = v1_cnt[1]; a1a_lv[9] = v1_cnt[2]; a1a_lv[10] = a1h_e1733; a1a_lv[11] = a1h_e1380 + a1h_eoth; a1a_lv[12] = dt >= 100000u ? (a1a_alloc() - a1a_al0) / (dt / 1000u) : dt ? (a1a_alloc() - a1a_al0) * 1000u / dt : 0u;   /* no overflow even over hours */
+    a1a_lv[0] = e3_done;
+    a1a_lv[1] = dt;
+    a1a_lv[2] = a1a_tsr ? now - a1a_tsr : 0u;
+    a1a_lv[3] = e2_rdab;
+    a1a_lv[4] = e6_rw;
+    a1a_lv[5] = a1_late;
+    a1a_lv[6] = a1_latemax;
+    /* no overflow even over hours */
+    a1a_lv[7] = v1_cnt[0];
+    a1a_lv[8] = v1_cnt[1];
+    a1a_lv[9] = v1_cnt[2];
+    a1a_lv[10] = a1h_e1733;
+    a1a_lv[11] = a1h_e1380 + a1h_eoth;
+    a1a_lv[12] = dt >= 100000u ? (a1a_alloc() - a1a_al0) / (dt / 1000u) : dt ? (a1a_alloc() - a1a_al0) * 1000u / dt : 0u;
     a1a_lv[13] = a1a_why; a1a_lv[14] = a1s_wmiss; a1a_lv[15] = a1p_on;
     a1e_end();
     if (&crop_a1_live) crop_a1_live = 0;
@@ -9312,7 +10982,8 @@ static void a1a_end(uint32_t now, uint32_t kill)   /* from a task: after the hoo
 /* The live phase of an O4 set (start of an LV session, before a1 kicks in) writes only the left half (measured: left part live,
  * right part noise) => the right half of both output buffers is cleared (a1t_clear_r). CPU write to uncached memory, from rl_task,
  * only outside a1. */
-static void a1t_fill_blk(void)   /* black frame for the LCD in the live phase (0x00000000 words), ~4 MB uncached, from rl_task; nobody else uses the area in 3.3K */
+/* black frame for the LCD in the live phase (0x00000000 words), ~4 MB uncached, from rl_task; nobody else uses the area in 3.3K */
+static void a1t_fill_blk(void)
 {
     volatile uint32_t *p = (volatile uint32_t *)(a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK);   /* 2K: own location */
     const uint32_t hz_t0 = (uint32_t)get_us_clock(); hz_ev(HZE_FILL0, (uint32_t)lv_dispsize);   /* event: fill in the middle of a transition? */
@@ -9340,7 +11011,8 @@ static void a1t_clear_r(void)   /* right half of the output of both buffers */
  * slurp (sw_stop_wait / slr_hook), T_c from mlv_lite; 1 line to BOOTFIX ~3 s after the clip. */
 static volatile uint32_t r0_tprep = 0, r0_wait = 0, r0_was = 0, r0_npre = 0, r0_nto = 0, r0_tstopped = 0, r0_logp = 0, r0_trec = 0, r0_nhto = 0, r0_mode = 0;
 static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
-int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite: ratio measurement in the menu not concurrent with the a1 RD (read conn 1 = lossless TTL); also the OG2 preview */
+/* mlv_lite: ratio measurement in the menu not concurrent with the a1 RD (read conn 1 = lossless TTL); also the OG2 preview */
+int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }
 /* BLK1: FIRE 1x3 waits for the RAW write-out only during REC (sw_stop_wait) => outside REC the RAW buffer is shifted by the rest
  * of the previous frame => OB is not valid for black-level autodetection; mlv_lite measures it at REC start, still before
  * RECORDING => a fixed black goes to RAWI.
@@ -9419,11 +11091,13 @@ extern void __attribute__((weak)) lvinfo_zoom_clear(void);     /* core: clear th
  * the bars, meter and Dim letterbox (outside the recorded rectangle) is done by rl_task on the next tick (<= 100 ms);
  * zm2_t keeps them hidden until Canon zoom really switches (cap 700 ms). */
 static volatile uint32_t zm2_t = 0, zm2_clr = 0; static volatile int zm2_y1 = 0, zm2_y2 = 480;
-static volatile uint32_t zm2_k = 0;   /* time the user entered the magnifier from x1; kept until LV is back at x1 (overlay_tick), so a cover can tell it from the short x5 bounces of crop_rec */
+/* time the user entered the magnifier from x1; kept until LV is back at x1 (overlay_tick), so a cover can tell it from the short x5 bounces of crop_rec */
+static volatile uint32_t zm2_k = 0;
 int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);   /* core (cropmarks.c); prototype also in lvfix_m0.inc */
 static int gd1_lupa(void)
 {
-    if (zm2_t && lv_dispsize == 1) return 1;   /* magnifier pressed, Canon not switched yet => cropmarks rect = full display (mlv_lite <= 50 ms), core Dim does not redraw */
+    /* magnifier pressed, Canon not switched yet => cropmarks rect = full display (mlv_lite <= 50 ms), core Dim does not redraw */
+    if (zm2_t && lv_dispsize == 1) return 1;
     if (lv_dispsize <= 1 || x5_act()) return 0;
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
     if (lv_dispsize == 5 && (cpi == 3 || cpi == 5) && !(&crop_zm && crop_zm)) return 0;
@@ -9437,7 +11111,9 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
         /* lvfix_h2: HDMI 1080 with FIRE 1x3 => image of row (1,0) = 1620 x VIN*9/32 at 150,220 (emulated); BMP on HDMI = ML axes
          * (x0 -45 = 150/2 - 120, y0 -30, scale 2, see src/vram.c). Recorded columns (raw_info) as in the LCD mask, only scaled
          * 1620/1904. Otherwise (other HDMI modes, VGA, x5) ML takes the frame from the Canon geometry. */
-        if (x5hb_H && lv_dispsize == 5 && hdmi_code >= 5) {   /* x5 on HDMI: the Canon x5 Centre geometry leaves the right side uncovered => canvas 1x1 Full = whole recording => rectangle = canvas (5,0) x/y from te2, WxH from x5hb; BMP = HDMI/2 - (120, 30) */
+        /* x5 on HDMI: the Canon x5 Centre geometry leaves the right side uncovered => canvas 1x1 Full = whole recording => rectangle = canvas (5,0) x/y from
+         * te2, WxH from x5hb; BMP = HDMI/2 - (120, 30) */
+        if (x5hb_H && lv_dispsize == 5 && hdmi_code >= 5) {
             const uint32_t rw5 = (TE2R_BASE + 5u * 0x488u) | 0x40000000u, tx = MEM(rw5 + 0xDCu), ty = MEM(rw5 + 0xE0u);
             if (tx + x5hb_W <= 1920u && ty + x5hb_H <= 1080u) {
                 *x = (int)tx / 2 - 120; *y = (int)ty / 2 - 30; *w = (int)x5hb_W / 2; *h = (int)x5hb_H / 2; hf2_src = 4;
@@ -9453,7 +11129,8 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
         if (!lvfix_h2 || !lvfix_on || !pset_armed || lv_dispsize != 1 || hdmi_code < 5 || !h2_n) return 0;
         {   const int j = hv3_set_row();   /* target of the set (also during a te2 transition), not the settled canvas */
             if (j >= 0) {   /* HV3 set: the canvas is exactly the recording (crop 1:1 / 2.46 whole) */
-                *x = (int)h3_tx[j] / 2 - 120; *y = (int)h3_ty[j] / 2 - 30; *w = (int)h3_W[j] / 2; *h = (int)h3_H[j] / 2;   /* BMP 960x540 x2, tx 240 (src/vram.c) */
+                /* BMP 960x540 x2, tx 240 (src/vram.c) */
+                *x = (int)h3_tx[j] / 2 - 120; *y = (int)h3_ty[j] / 2 - 30; *w = (int)h3_W[j] / 2; *h = (int)h3_H[j] / 2;
                 gd1_rok++; gd1_lx = (uint32_t)*x; gd1_ly = (uint32_t)*y; gd1_lw = (uint32_t)*w; gd1_lh = (uint32_t)*h;
                 hf2_src = 1;
                 return 1;
@@ -9471,7 +11148,8 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
         return 1;
     }
     int rx = 0, ry = 0, rw = 0, rh = 0;
-    if (gd1_lupa()) { rw = 720; rh = 480; hf2_src = 5; }   /* magnifier (gd1_lupa) => rectangle = whole display => no area outside (cropmarks Dim / Black draw nothing) */
+    /* magnifier (gd1_lupa) => rectangle = whole display => no area outside (cropmarks Dim / Black draw nothing) */
+    if (gd1_lupa()) { rw = 720; rh = 480; hf2_src = 5; }
     else if (lvfix_on && pset_armed && lv_dispsize == 1) {   /* 1x3 FIRE */
         rh = (int)HW_OUT; ry = (480 - rh) / 2; rx = 0; rw = 720;
         const int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
@@ -9523,8 +11201,15 @@ static void p25_pred(int c, int x5, p25p_t *p)   /* prediction from the crop_p25
     else if (x5) { p->a = 472; p->b = 2121; p->h3 = -1; }
     else { p->a = 385; p->b = 2600; }
 }
-static int p25_fps1k(uint32_t a, uint32_t b) { const uint32_t ab = a * b; return ab ? (int)((2400000000u / ab) * 10u + ((2400000000u % ab) * 10u) / ab) : 0; }   /* 24e9 / (A*B) without 64-bit division */
-static int p25_fpsm(uint32_t dn, uint32_t dt_us) { if (!dn || dt_us < 100000u) return 0; const uint32_t per = (dt_us + dn / 2u) / dn; return per ? (int)((1000000000u + per / 2u) / per) : 0; }   /* fps x1000 from the period */
+/* 24e9 / (A*B) without 64-bit division */
+static int p25_fps1k(uint32_t a, uint32_t b) { const uint32_t ab = a * b; return ab ? (int)((2400000000u / ab) * 10u + ((2400000000u % ab) * 10u) / ab) : 0; }
+/* fps x1000 from the period */
+static int p25_fpsm(uint32_t dn, uint32_t dt_us)
+{
+    if (!dn || dt_us < 100000u) return 0;
+    const uint32_t per = (dt_us + dn / 2u) / dn;
+    return per ? (int)((1000000000u + per / 2u) / per) : 0;
+}
 static int gd1_yrow(int y, int x0, int w)   /* mean Y of 16 samples of one row of the displayed buffer (UYVY, pitch 1440), -1 = not possible */
 {
     const uint32_t b = *(volatile uint32_t *)(*(volatile uint32_t *)0x24758u + 4u);   /* YUV422_LV_BUFFER_DISPLAY_ADDR */
@@ -9542,20 +11227,36 @@ static const char *r0_rec_no(void)   /* NULL = REC in 1x1 allowed; otherwise the
     if (!r0_en) return "1x1: REC not available yet";
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
-    const int c33 = (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;   /* 3.3K Centre (not the crop_zm magnifier) (Preview Centre = native x5 centre, without a1 - as 3.5K Centre) */
+    /* 3.3K Centre (not the crop_zm magnifier) (Preview Centre = native x5 centre, without a1 - as 3.5K Centre) */
+    const int c33 =
+        (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;
     if (!c35 && !c33 && !R5_SET(a)) return "1x1 REC: use Preview Full or Centre";
     if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)";
-    if (R5_SET(a)) {   /* Full REC (K5 1643 / 3.5K 1803): REC with preview is decided by the compression budget, not by the aspect ratio (not only h*100 <= w*45 = 2.39/2.35) */
+    /* Full REC (K5 1643 / 3.5K 1803): REC with preview is decided by the compression budget, not by the aspect ratio (not only h*100 <= w*45 = 2.39/2.35) */
+    if (R5_SET(a)) {
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
-        const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
+        const uint32_t rw = rq                          ? (rq >> 16)
+                            : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx
+                                                        : 0u,
+                       rh = rq                          ? (rq & 0xFFFFu)
+                            : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry
+                                                        : 0u;
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c model (measured: 2.39 25.2 / 3.5K 29.0 / 16:9 32.8 ms) */
-        const uint32_t shortr = a != 1641u /* 2K 1:1 keeps the ES2 path (verified with preview during REC) */ && (a == 1803u || rh <= 1400u || (a == 1643u && crop_rec_ycut() > 0)) ? 1u : 0u;   /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
+        /* + 16:9 3K/2.8K/2.5K with shortened readout (crop_rec) */
+        const uint32_t shortr =
+            a != 1641u /* 2K 1:1 keeps the ES2 path (verified with preview during REC) */ && (a == 1803u || rh <= 1400u || (a == 1643u && crop_rec_ycut() > 0))
+                ? 1u
+                : 0u;
         const uint32_t rde = shortr ? 8400u : 9000u;   /* end of RD: with shortened readout <= 8.4 ms, full readout <= 8.9 ms (measured, 16:9) */
         if (!rw || !rh) return "1x1 REC: recording size unknown - reopen LiveView";
         const int es169 = es_ok;   /* ES2 arms ch4 in the ISR => 3.3K 16:9 (full readout, blanking 4.42 ms) with preview */
         es2_now = (!shortr && es169) ? 1u : 0u;   /* ES2 only where needed (other Full REC unchanged = ES in STOP) */
-        if (!shortr && !es169) { r0_np_now = 1u; return 0; }   /* 3.3K 16:9 without preview */   /* measured: 2.8K 16:9 117 errors (model 35.7 ms), 3K 16:9 18 errors - full readout 1896 rows (not shortened like 2.39/2.35/3.5K) => without ES2 only 2.39/2.35 */
-        if (rde + tc + tc / 32u > R5_TTLMAX - p25_dt() && !es169) return "1x1 REC: this size is too large to record with preview.\nUse Preview Centre.";   /* 3.3K 16:9 (42.8 ms) */
+        /* 3.3K 16:9 without preview */
+        /* measured: 2.8K 16:9 117 errors (model 35.7 ms), 3K 16:9 18 errors - full readout 1896 rows (not shortened like 2.39/2.35/3.5K) => without ES2
+         * only 2.39/2.35 */
+        if (!shortr && !es169) { r0_np_now = 1u; return 0; }
+        /* 3.3K 16:9 (42.8 ms) */
+        if (rde + tc + tc / 32u > R5_TTLMAX - p25_dt() && !es169) return "1x1 REC: this size is too large to record with preview.\nUse Preview Centre.";
     }
     return 0;
 }
@@ -9564,8 +11265,11 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
     (void)ctx; (void)hdr;
     if (fx_pwr_ev) return;   /* nothing after the power switch */
     if (ev & (1u << 7)) { r0_npcur = 0u; rr_np++; }   /* PREPARING = RAW clip (the lock after REC waits for its STOPPED) */
-    if (ev & (1u << 3)) { rr_stop_t = (uint32_t)get_ms_clock() | 1u; rr_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; rr_ns = rr_np; }   /* mlv_lite finished the end of the clip (time, reallocation count); STOPPED closes all PREPARING (counters stay in sync) */
-    if (ev & (1u << 7)) { e40_prep(); es720_prep(); lvf1_prep(); }   /* es720 after e40 (exclusive) */   /* e40: clip policy for 3x3 40p; lvf1: LV segment before REC */
+    /* mlv_lite finished the end of the clip (time, reallocation count); STOPPED closes all PREPARING (counters stay in sync) */
+    if (ev & (1u << 3)) { rr_stop_t = (uint32_t)get_ms_clock() | 1u; rr_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; rr_ns = rr_np; }
+    /* es720 after e40 (exclusive) */
+    /* e40: clip policy for 3x3 40p; lvf1: LV segment before REC */
+    if (ev & (1u << 7)) { e40_prep(); es720_prep(); lvf1_prep(); }
     if (ev & (1u << 3)) e40_act = 0;
     og2_rec_prep(ev);   /* og2: open gate preview down before compression starts (read conn 1); STOPPED => allowed again */
     if ((ev & (1u << 7)) && &crop_cm_norec && crop_cm_norec) {   /* only 1x1 (1x3 / 3x3 unchanged) */
@@ -9576,16 +11280,81 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
         const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) { r0_np_n++; lvfix_tev[LT_NOPRV]++; }   /* REC without preview */
-        r0_npcur = np ? (x5_act() == 1641u ? 2u : X5_X0(x5_act()) ? 4u : 1u) : 0u;   /* 1 = K5 without preview (black BMP), 2 = 2K, 4 = X0 Full */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
-        const uint32_t keep = (!np && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && (!x5_o4(x5a1_wt) || o4_cur == 1u) && x5a1_on) ? 1u : 0u;   /* only Full REC; o4_cur only for O4 */
+        r0_npcur = np ? (x5_act() == 1641u ? 2u : X5_X0(x5_act()) ? 4u : 1u) : 0u; /* 1 = K5 without preview (black BMP), 2 = 2K, 4 = X0 Full */
+        r0_blk_n = 0;
+        r0_blk_re = 0;
+        r0_hand = 0;
+        /* only Full REC; o4_cur only for O4 */
+        const uint32_t keep = (!np && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && (!x5_o4(x5a1_wt) || o4_cur == 1u) && x5a1_on) ? 1u : 0u;
         if (r0_logp) { r0_lost++; r0_lostm = r0_keepm; }   /* the summary of the previous clip is not written yet (rr_busy) and is overwritten now */
-        r0_keepm = (np ? 1u : 0u) | (a1a_st == A1A_ON ? 0u : 4u) | (R5_SET(x5a1_wt) ? 0u : 8u) | (x5_act() == x5a1_wt ? 0u : 16u) | ((!x5_o4(x5a1_wt) || o4_cur == 1u) ? 0u : 32u) | (x5a1_on ? 0u : 64u) | (keep ? 0x100u : 0u);
+        r0_keepm = (np ? 1u : 0u) | (a1a_st == A1A_ON ? 0u : 4u) | (R5_SET(x5a1_wt) ? 0u : 8u) | (x5_act() == x5a1_wt ? 0u : 16u) |
+                   ((!x5_o4(x5a1_wt) || o4_cur == 1u) ? 0u : 32u) | (x5a1_on ? 0u : 64u) | (keep ? 0x100u : 0u);
         r0_ka1 = (a1a_st == A1A_ON) ? (int32_t)(t0 - a1a_t0) : -1;   /* ms from A1 ON at PREPARING */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;
         cb1_n = 0; cb1_ab = 0; cb1_f = 0; cb1_mv = 0;
-        es2_n = 0; es2_late = 0; es2_nov = 0; es2_busy = 0; es2_reg = 0; es2_nd0 = 0; es2_vsn = 0xFFFFFFFFu; es2_tarm = 0; es2_dtn = 0; es2_dtmin = 0; es2_dtmax = 0; es2_ab_n = 0; es2_ab_f = 0; es2_ab_mv = 0; es2_tisr = 0; r5_rdlate_n = 0;
+        es2_n = 0;
+        es2_late = 0;
+        es2_nov = 0;
+        es2_busy = 0;
+        es2_reg = 0;
+        es2_nd0 = 0;
+        es2_vsn = 0xFFFFFFFFu;
+        es2_tarm = 0;
+        es2_dtn = 0;
+        es2_dtmin = 0;
+        es2_dtmax = 0;
+        es2_ab_n = 0;
+        es2_ab_f = 0;
+        es2_ab_mv = 0;
+        es2_tisr = 0;
+        r5_rdlate_n = 0;
         es2_ivn = 0; es2_ivbad = 0; es2_tprev = 0; es2_ivmin = 0; es2_ivmax = 0;
-        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_ttlq[0] = r5_ttlq[1] = r5_ttlq[2] = r5_ttlq[3] = 0; r5_dlremax = 0; r5_dlstop = 0; r5_dlrd = 0; r5_gn = 0; r5_gs = 0; r5_gmax = 0; r5_g1 = 0; r5_cpend = 0; r5_tfl = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
+        r5_dl = 0;
+        r5_tc = 0;
+        r5_rmstops = 0;
+        r5_res = 0;
+        r5_eng = 0;
+        r5w_n = 0;
+        r5w_id = 0xFFFFFFFFu;
+        r5w_k = R5W_N;
+        r5_xoffn = 0;
+        r5_skipn = 0;
+        r5_lskip = 0;
+        r5_rbskip = 0;
+        r5_ttlstop = 0;
+        r5_ttlq[0] = r5_ttlq[1] = r5_ttlq[2] = r5_ttlq[3] = 0;
+        r5_dlremax = 0;
+        r5_dlstop = 0;
+        r5_dlrd = 0;
+        r5_gn = 0;
+        r5_gs = 0;
+        r5_gmax = 0;
+        r5_g1 = 0;
+        r5_cpend = 0;
+        r5_tfl = 0;
+        r5_c4w = 0;
+        r5_c4wsum = 0;
+        r5_c4wmax = 0;
+        r5_c4wto = 0;
+        r5_c4abn = 0;
+        r5_c4abf = 0;
+        r5_tw = 0;
+        r5_twmax = 0;
+        r5_rdskip = 0;
+        r5_bufskip = 0;
+        r5_tear = 0;
+        r5_tear_st = 0;
+        r5_ttlp = 0;
+        r5_trn = 0;
+        r5_rdgive = 0;
+        r5_dlgive = 0;
+        r5_srcn = 0;
+        r5_srcno = 0;
+        r5_ch4 = 0;
+        r5_v1 = 0;
+        r5_twait = 0;
+        r5cp_n = 0;
+        r5cp_busy = 0;
         es2_act = (keep && es2_now) ? 1u : 0u;
         r5_dldefer = 0; r5_rdrun = 0; r5_dlre = 0; r5_dlforce = 0;
         r5_dlbe = R5_DLB - p25_dt();   /* p25: compression deadline from STOP by the frame length of the clip (25p: 1713 us earlier) */
@@ -9594,36 +11363,68 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         for (uint32_t k = 0; k < R5S_N; k++) { r5s_a[k] = 0; r5s_c[k] = 0; } r5s_x = 0;
         aw_ag = 0; aw_d1 = 0; aw_d0 = 0; aw_ok = 0; aw_nv = 0;
         evf_ctx = evf_ctx_find(); es2_ref_req = 0; aw7_clr = 0; aw7_keep = 0; aw7_nv = 0;
-        g1_hashn = 0; g1_v1n = 0; g1_hn = 0; g1_h35 = 0; g1_h37 = 0; g1_h40 = 0; g1_hmax = 0; g1_rdn = 0; g1_rd45 = 0; g1_rd48 = 0; g1_rdmax = 0; g1_vdst = 0; g1_vdrd = 0; g1_lvd = 0; g1_lnvd = 0;
+        g1_hashn = 0;
+        g1_v1n = 0;
+        g1_hn = 0;
+        g1_h35 = 0;
+        g1_h37 = 0;
+        g1_h40 = 0;
+        g1_hmax = 0;
+        g1_rdn = 0;
+        g1_rd45 = 0;
+        g1_rd48 = 0;
+        g1_rdmax = 0;
+        g1_vdst = 0;
+        g1_vdrd = 0;
+        g1_lvd = 0;
+        g1_lnvd = 0;
         es2_pc_n = 0; es2_pc_late = 0;
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* per-clip samples from zero */
         if (es2_act) es2_clip++;
         r5_fsc = keep; r5_ltdp = 0; memset((void *)r5_ltdc, 0, sizeof(r5_ltdc));   /* clip policy of REC with preview (FS5 + FS6), overview at R5_DLMAX */
         kb_arm = (keep && x5_act() == 2031u) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;
         memset((void *)kb_c, 0, sizeof(kb_c)); kb_cpk0 = (&mlvl_cpk[0] != 0) ? mlvl_cpk[0] : 0u;
-        memset((void *)kc_c, 0, sizeof(kc_c)); memset((void *)kc_ch, 0, sizeof(kc_ch)); memset((void *)kc_hh, 0, sizeof(kc_hh)); kc_cmax = -100000; kc_sp = 0; kc_tid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
+        memset((void *)kc_c, 0, sizeof(kc_c));
+        memset((void *)kc_ch, 0, sizeof(kc_ch));
+        memset((void *)kc_hh, 0, sizeof(kc_hh));
+        kc_cmax = -100000;
+        kc_sp = 0;
+        kc_tid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;
         rb_on = (keep && dh_ev) ? 1u : 0u; if (&lossless_seg_on != 0) lossless_seg_on = rb_on;   /* only with the debug kit */
-        memset((void *)rb_sg, 0, sizeof(rb_sg)); rb_sg[21] = 0xFFFFFFFFu; memset((void *)rb_ehk, 0, sizeof(rb_ehk)); rb_emax = -1000000; memset((void *)rb_e2, 0, sizeof(rb_e2));
-        memset((void *)rb_pk, 0, sizeof(rb_pk)); memset((void *)rb_nn, 0, sizeof(rb_nn)); memset((void *)rb_wst, 0, sizeof(rb_wst)); rb_tst = 0; rb_sid = (&lossless_seg[0] != 0) ? lossless_seg[6] : 0u;
+        memset((void *)rb_sg, 0, sizeof(rb_sg));
+        rb_sg[21] = 0xFFFFFFFFu;
+        memset((void *)rb_ehk, 0, sizeof(rb_ehk));
+        rb_emax = -1000000;
+        memset((void *)rb_e2, 0, sizeof(rb_e2));
+        memset((void *)rb_pk, 0, sizeof(rb_pk));
+        memset((void *)rb_nn, 0, sizeof(rb_nn));
+        memset((void *)rb_wst, 0, sizeof(rb_wst));
+        rb_tst = 0;
+        rb_sid = (&lossless_seg[0] != 0) ? lossless_seg[6] : 0u;
         r5_ltdc[15] = (keep ? 0x31u : 0u) | (es2_act ? 8u : 0u);   /* clip policy readback: 1 policy, 16 FS5, 32 FS6, 8 ES2 */
         aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* aw7_dl = every ES2 clip (constant; measured AW7 40/40, no freeze) */
-        if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW side into REC mode from the next STOP (synchronous) */
+        /* RAW side into REC mode from the next STOP (synchronous) */
+        if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
         kd1_act = 0; memset((void *)kd1_c, 0, sizeof(kd1_c)); kd1_arm = keep; kd1_c[3] = kd1_arm;   /* kd1: no switch = every clip with the preview policy */
         /* min. 150 ms (> 1 rl_task tick): otherwise a1a_begin in progress in rl_task would set ON only after our test;
          * then wait for STOP (reason 8192 -> hook -> a1a_end) */
-        if (keep) {   /* wait (raw_rec_task may block here) until 3 a1 STOPs ran in REC mode (P/H restored, native branch) => mlv_lite raw detect sees native RAW */
+        /* wait (raw_rec_task may block here) until 3 a1 STOPs ran in REC mode (P/H restored, native branch) => mlv_lite raw detect sees native RAW */
+        if (keep) {
             while (r5_rmstops < 3u && (uint32_t)get_ms_clock() - t0 < 700u && !fx_pwr_ev && x5a1_on) msleep(20);
             r0_wait = (uint32_t)get_ms_clock() - t0;
             if (r5_rmstops < 3u) r5_twait++;
         } else {
-        while (((a1a_st == A1A_ON || a1a_st == A1A_STOP) || (uint32_t)get_ms_clock() - t0 < 150u) && (uint32_t)get_ms_clock() - t0 < 1500u && !fx_pwr_ev) msleep(20);
-        r0_wait = (uint32_t)get_ms_clock() - t0;
-        if (a1a_st == A1A_ON || a1a_st == A1A_STOP) r0_nto++;   /* not finished => the clip goes on, the a1 state machine kills it with reason 128 */
+            while (((a1a_st == A1A_ON || a1a_st == A1A_STOP) || (uint32_t)get_ms_clock() - t0 < 150u) && (uint32_t)get_ms_clock() - t0 < 1500u && !fx_pwr_ev)
+                msleep(20);
+            r0_wait = (uint32_t)get_ms_clock() - t0;
+            if (a1a_st == A1A_ON || a1a_st == A1A_STOP) r0_nto++; /* not finished => the clip goes on, the a1 state machine kills it with reason 128 */
         }
     }
-    if ((ev & (1u << 3)) && r0_hold) { r0_hold = 0; r0_tstopped = (uint32_t)get_ms_clock() | 1u; r0_logp = 1u; r5_rm = 0;   /* RAW side back (r5_keep only after !RECORDING in r0_tick) */
-        lvfix_tev[LT_CLIP11]++; lvfix_tev[LT_PART] += es2_act ? es2_ab_n : r0_b[1] + r0_b[2] + r0_b[3];   /* incomplete frames: es2_ab_n (ES2) or R0 rows at STOP */
+    /* RAW side back (r5_keep only after !RECORDING in r0_tick) */
+    if ((ev & (1u << 3)) && r0_hold) { r0_hold = 0; r0_tstopped = (uint32_t)get_ms_clock() | 1u; r0_logp = 1u; r5_rm = 0;
+        /* incomplete frames: es2_ab_n (ES2) or R0 rows at STOP */
+        lvfix_tev[LT_CLIP11]++; lvfix_tev[LT_PART] += es2_act ? es2_ab_n : r0_b[1] + r0_b[2] + r0_b[3];
         if (r5_keep) lvfix_tev[LT_PSKIP] += r5_lskip + r5_rdskip + r5_bufskip; }
 }
 static int rr_busy(uint32_t now);
@@ -9633,7 +11434,8 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
     if (r5_keep && !r0_hold && !RECORDING) { r5_keep = 0; r5_rm = 0; if (&crop_x5_a1rec) crop_x5_a1rec = 0; }   /* end of clip */
     if (r0_hold && !RECORDING) {   /* safeguard: STOPPED did not arrive => release after 20 s without REC */
         uint32_t tl = (r0_trec && (int32_t)(r0_trec - r0_tprep) > 0) ? r0_trec : r0_tprep;
-        if ((int32_t)(now - tl) > 20000) { r0_hold = 0; r0_nhto++;   /* signed: now from a1_ticks can be older than r0_tprep = t0 | 1 (raw_rec_task) => unsigned would fire the safeguard at once */
+        /* signed: now from a1_ticks can be older than r0_tprep = t0 | 1 (raw_rec_task) => unsigned would fire the safeguard at once */
+        if ((int32_t)(now - tl) > 20000) { r0_hold = 0; r0_nhto++;
             r0_tstopped = now | 1u; r0_logp = 1u; r5_rm = 0; }
     }
     /* Cover from PREPARING (a1 goes down before REC starts) through FINISHING up to STOPPED (r0_hold); with RECORDING only, the
@@ -9644,24 +11446,41 @@ static void r0_tick(uint32_t now)   /* rl_task 10x/s (a1a_tick) */
             int bad = r0_blk_on ? 0 : 1;
             for (int i = 0; i < 6 && !bad; i++) if (bmp_getpixel(px[i][0], px[i][1]) != COLOR_BLACK) bad = 1;
             if (!bad && bs_band_bad()) bad = 1;
-            if (bad) { if (bs_hd()) bs_fill(COLOR_BLACK); else bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++;   /* LCD: y 32..448 (the 16:9 image; Canon's bars stay);
-                                     * HDMI: the image fills the whole height => the whole BMP (32..448 left the live image visible above and below) */ r0_blk_on = 1u; r0_blk_n++;
+            if (bad) {
+                if (bs_hd()) bs_fill(COLOR_BLACK);
+                else bmp_fill(COLOR_BLACK, 0, 32, 720, 416);
+                if (r0_blk_on)
+                    r0_blk_re++; /* LCD: y 32..448 (the 16:9 image; Canon's bars stay);
+                                  * HDMI: the image fills the whole height => the whole BMP (32..448 left the live image visible above and below) */
+                r0_blk_on = 1u;
+                r0_blk_n++;
                 /* Once, with the cover, tell what the preview does during REC (plain black is not usable); text y 176..227 avoids the
                  * check points (y 150 / 240) */
                 const uint32_t fc = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER;
-                bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : r0_npcur == 4u ? "No preview while recording (Full)" : "No preview while recording (3.3K 16:9 Full)");
-                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording"); }
+                bmp_printf(fc, 360, 176,
+                    r0_npcur == 2u   ? "No preview while recording (2K 1:1)"
+                    : r0_npcur == 4u ? "No preview while recording (Full)"
+                                     : "No preview while recording (3.3K 16:9 Full)");
+                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording");
+            }
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
-            const int take = (x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* a1c in the same tick (a1_ticks: a1a_tick -> a1c_tick) keeps covering */
-            if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bs_fill(COLOR_EMPTY); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* the area of the fill above */
+            /* a1c in the same tick (a1_ticks: a1a_tick -> a1c_tick) keeps covering */
+            const int take = (x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;
+            /* the area of the fill above */
+            if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bs_fill(COLOR_EMPTY); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }
             r0_blk_on = 0u;
         }
     }
     if (r0_nlog >= 30u || r0_hold || RECORDING) return;
-    if (r0_logp && (int32_t)(now - r0_tstopped) >= 3000 && !rr_busy(now)) { r0_logp = 0; DIAG_EV(LVFIX_EV_R0LOG, now); return; }   /* the R0 line is written by the kit */
-    if (&mlvl_tc[0] != 0 && mlvl_tc[0] != r0_tcm && !gui_menu_shown() && lv && !LV_PAUSED && &crop_cm_norec && crop_cm_norec) { r0_tcm = mlvl_tc[0]; DIAG_EV(LVFIX_EV_R0MENU, now); }
+    /* the R0 line is written by the kit */
+    if (r0_logp && (int32_t)(now - r0_tstopped) >= 3000 && !rr_busy(now)) { r0_logp = 0; DIAG_EV(LVFIX_EV_R0LOG, now); return; }
+    if (&mlvl_tc[0] != 0 && mlvl_tc[0] != r0_tcm && !gui_menu_shown() && lv && !LV_PAUSED && &crop_cm_norec && crop_cm_norec) {
+        r0_tcm = mlvl_tc[0];
+        DIAG_EV(LVFIX_EV_R0MENU, now);
+    }
 }
-static int a1a_rawok(void)   /* part of the g_raw gate (x5a1_prep) that does not hold after an LV restart with RAW video OFF: ML raw_info.buffer = live Canon RAW buffer */
+/* part of the g_raw gate (x5a1_prep) that does not hold after an LV restart with RAW video OFF: ML raw_info.buffer = live Canon RAW buffer */
+static int a1a_rawok(void)
 {
     const uint32_t rb = MEM(0x25F1Cu + 0x34u), rbi = (uint32_t)raw_info.buffer;
     return rb >= 0x40100000u && rb < 0x5F000000u && (rb & 0x1FFFFFFFu) == (rbi & 0x1FFFFFFFu);
@@ -9679,13 +11498,25 @@ static void a1a_tick(uint32_t now)
         /* The DEVA area is ours only while LV runs - outside LV Canon uses it (measured: after the Canon MENU green = overwritten black
          * frame) => at lv 0 / pause drop the black frame and do NOT write; another mode (1x3 FIRE) overwrites it too => refill only
          * while LV runs in 3.3K. */
-        const uint32_t in33 = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* all of 3.3K (native / zoom do not use DEVA); CENTER_Z not measured => excluded */
-        if (!in33 || !lvrun) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }
-        else if (x5_o4(x5_wm)) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }   /* O4 output (DEV row 744+) overwrites the black frame at DEVA + 0x4A4000 => no black start in the O4 sets */
-        else if (a1t_blk_ok && a1t_blk_kind != (x5_wm == 1641u ? 1u : 0u)) { a1t_ninv++; a1t_blk_ok = 0; }   /* different kind of black => refill */
-        else if (!a1t_blk_ok) { a1t_blk_kind = (x5_wm == 1641u) ? 1u : 0u; a1t_fill_blk(); a1t_blk_ok = 1; }
+        /* all of 3.3K (native / zoom do not use DEVA); CENTER_Z not measured => excluded */
+        const uint32_t in33 = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;
+        if (!in33 || !lvrun) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0;
+        } else if (x5_o4(x5_wm)) {
+            if (a1t_blk_ok) a1t_ninv++;
+            a1t_blk_ok = 0;
+        } /* O4 output (DEV row 744+) overwrites the black frame at DEVA + 0x4A4000 => no black start in the O4 sets */
+        else if (a1t_blk_ok && a1t_blk_kind != (x5_wm == 1641u ? 1u : 0u)) {
+            a1t_ninv++;
+            a1t_blk_ok = 0;
+        } /* different kind of black => refill */
+        else if (!a1t_blk_ok) {
+            a1t_blk_kind = (x5_wm == 1641u) ? 1u : 0u;
+            a1t_fill_blk();
+            a1t_blk_ok = 1;
+        }
         {   static uint32_t on5p = 2u;   /* 2 = unknown (1st tick) - at camera start the first tick comes only in the live x5 phase (measured) */
-            const uint32_t on5 = (lv && !LV_PAUSED && lv_dispsize == 5) ? 1u : 0u;   /* without !RECORDING: during REC the black-start window is NOT renewed (measured: black for the whole clip) */
+            /* without !RECORDING: during REC the black-start window is NOT renewed (measured: black for the whole clip) */
+            const uint32_t on5 = (lv && !LV_PAUSED && lv_dispsize == 5) ? 1u : 0u;
             if (!on5 || on5p != 1u) a1t_blk_until = now + 8000u;   /* 8 s window from the start of the live x5 phase (also the 1st tick inside it) */
             on5p = on5; }
         a1t_full_ok = (a1a_st == A1A_ON && e3_done >= 2u) ? 1u : 0u;
@@ -9698,20 +11529,28 @@ static void a1a_tick(uint32_t now)
     const uint32_t mode = (is_movie_mode() && x5_full(x5_act())) ? 1u : 0u;
     const uint32_t hold = (&crop_a1_hold && crop_a1_hold) ? 1u : 0u;
     if (a1a_st == A1A_ON || a1a_st == A1A_STOP) {
-        if (!x5a1_on) { a1a_why |= 64u; a1a_end(now, 1u); return; }   /* engine already stopped by the LV-end hook (dg_hook, e.g. VIDEO -> FOTO) => cleanup only */
+        /* engine already stopped by the LV-end hook (dg_hook, e.g. VIDEO -> FOTO) => cleanup only */
+        if (!x5a1_on) { a1a_why |= 64u; a1a_end(now, 1u); return; }
         if (e2_state == 3u && !e3_left) {   /* hook finished (e2_finish: routing + window restored) => clean up from the task */
-            if (!a1a_why) {   /* stop from a key (lvfix_keypress -> a1e_stop_req): the hook finished before the tick saw kreq (reason 0) => fill in reason + request time */
-                a1a_why = (gui_menu_shown() ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u);   /* 32 = player */
+            /* stop from a key (lvfix_keypress -> a1e_stop_req): the hook finished before the tick saw kreq (reason 0) => fill in reason + request time */
+            if (!a1a_why) {
+                /* 32 = player */
+                a1a_why =
+                    (gui_menu_shown() ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u);
                 if (!a1a_why) a1a_why = 1024u;
                 if (a1a_kreq && a1a_tk) a1a_tsr = a1a_tk;
                 a1a_kreq = 0; a1a_tk = 0;
             }
             a1a_end(now, 0u); return;
         }
-        uint32_t k = !lvok ? (RECORDING ? 128u : 64u) : (a1a_st == A1A_STOP && now - a1a_tsr > 500u) ? 256u : (a1a_st == A1A_ON && !e3_done && now - a1a_t0 > 4000u) ? 512u : 0u;
+        uint32_t k = !lvok                                                    ? (RECORDING ? 128u : 64u)
+                     : (a1a_st == A1A_STOP && now - a1a_tsr > 500u)           ? 256u
+                     : (a1a_st == A1A_ON && !e3_done && now - a1a_t0 > 4000u) ? 512u
+                                                                              : 0u;
         if (k) {
             a1a_why |= k;
-            if (!lvok) { api_hw_fast_stop(); a1e_nkill++; } else a1e_kill();   /* LV going away => register writes only; LV running => ser_emergency (+ abort RD) */
+            /* LV going away => register writes only; LV running => ser_emergency (+ abort RD) */
+            if (!lvok) { api_hw_fast_stop(); a1e_nkill++; } else a1e_kill();
             a1a_end(now, 1u); return;
         }
         if (a1a_st == A1A_ON) {
@@ -9723,9 +11562,16 @@ static void a1a_tick(uint32_t now)
             if (w & 2048u) o4_r1bad = 1u;
             if (w) { a1a_why = w; a1a_st = A1A_STOP; a1a_tsr = (a1a_kreq && a1a_tk) ? a1a_tk : now; a1a_kreq = 0; a1a_tk = 0; }
             else if (!a1a_logon && e3_done >= 24u) { a1a_logon = 1; a1a_log_on(now); }
-            else if (!a1a_s8180n && e3_done >= 48u) { a1a_s8180n = 1; }   /* HIV state in a1 (native 3.5K 0x80000000, 3.3K 1) */
-            else if ((x5_o4(x5a1_wt) || x5a1_wt == 1641u) && !o4_midl && e3_done >= 720u) { o4_midl = 1; DIAG_EV(LVFIX_EV_O4LOG, now); }   /* O4 lines after 30 s (also when it is turned off without a STOP) */
-            else if (o4_evp < o4_evn && o4_evp < 12u) { DIAG_EV(LVFIX_EV_O4EV | (int)(o4_evp << 16), now); o4_evp++; }   /* bad frame logged at once */
+            else if (!a1a_s8180n && e3_done >= 48u) { a1a_s8180n = 1;
+            } /* HIV state in a1 (native 3.5K 0x80000000, 3.3K 1) */
+            else if ((x5_o4(x5a1_wt) || x5a1_wt == 1641u) && !o4_midl && e3_done >= 720u) {
+                o4_midl = 1;
+                DIAG_EV(LVFIX_EV_O4LOG, now);
+            } /* O4 lines after 30 s (also when it is turned off without a STOP) */
+            else if (o4_evp < o4_evn && o4_evp < 12u) {
+                DIAG_EV(LVFIX_EV_O4EV | (int)(o4_evp << 16), now);
+                o4_evp++;
+            } /* bad frame logged at once */
         }
         if (a1a_st == A1A_STOP) a1e_stop_req();   /* repeat (race with e3_left-- in the hook) */
         return;
@@ -9733,26 +11579,31 @@ static void a1a_tick(uint32_t now)
     if (!mode) { if (a1a_st != A1A_OFF) a1a_off(); return; }
     if (a1a_st == A1A_OFF) {
         if (!a1a_raw) { raw_lv_request(); a1a_raw = 1; }   /* RAW in LV (ch4) = a1 source; released by a1a_off */
-        slw_x5 = 1; slw_max = 0; a1a_slw = 1;   /* slow mode (slw) also in x5 (a1e_begin sets it as well); in the mode the state machine owns it, a1a_off returns 0 */
+        /* slow mode (slw) also in x5 (a1e_begin sets it as well); in the mode the state machine owns it, a1a_off returns 0 */
+        slw_x5 = 1; slw_max = 0; a1a_slw = 1;
         a1a_st = A1A_WAIT; a1a_tc = 0; a1a_lvok = 0;
     }
     if (!lvok) { a1a_tc = 0; a1a_lvok = 0; a1a_nfail = 0; if (a1a_st == A1A_FAULT) a1a_st = A1A_WAIT; return; }
     if (!a1a_lvok) { a1a_lvok = 1; a1a_tlv = now; a1a_bb = 0; a1a_bl = 0; a1a_btl = 0; }
     if (a1a_st == A1A_FAULT) return;
-    {   const uint32_t wb = 0u | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u) | (r0_hold ? 8192u : 0u)   /* the same conditions, bits as in a1a_why */
+    /* the same conditions, bits as in a1a_why */
+    {   const uint32_t wb = 0u | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | ((ps.on && !pa_x5 && !pa_keep) ? 32u : 0u) | (r0_hold ? 8192u : 0u)
                          ;   /* RAW is only a start gate (below) */
-        if (wb) { a1a_bb |= wb; a1a_bl = wb; a1a_btl = now; a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; } }   /* with the player attached a1 may start again */   /* start also under the menu; R0: not from PREPARING to STOPPED */
+        /* with the player attached a1 may start again */
+        /* start also under the menu; R0: not from PREPARING to STOPPED */
+        if (wb) { a1a_bb |= wb; a1a_bl = wb; a1a_btl = now; a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; } }
     if (!a1a_tc) { a1a_tc = now ? now : 1u; return; }
     const uint32_t st = A1A_SETTLE;   /* 400 ms */
     if ((int32_t)(now - a1a_tc) < (int32_t)st) return;   /* signed (a1a_tc = now ? now : 1 - no risk here, same rule as elsewhere) */
-    if (!a1a_rawok()) { a1a_bb |= 0x10000u; a1a_bl = 0x10000u; a1a_btl = now; return; }   /* the settle time already ran in parallel with RAW => RAW is only a start gate (settle not reset; mark bit 0x10000 as in a1a_bb) */
+    /* the settle time already ran in parallel with RAW => RAW is only a start gate (settle not reset; mark bit 0x10000 as in a1a_bb) */
+    if (!a1a_rawok()) { a1a_bb |= 0x10000u; a1a_bl = 0x10000u; a1a_btl = now; return; }
     a1a_sbb = a1a_bb; a1a_sbl = a1a_bl; a1a_sbt = a1a_btl ? a1a_btl - a1a_tlv : 0u; a1a_bb = 0; a1a_bl = 0; a1a_btl = 0;   /* mark for the A1 ON log line */
     a1a_sset = st;
     a1a_begin(now);
 }
 /* Black cover over the BMP from the live LV phase (x1 after a restart, x5 before a1 - the live O4 phase draws only the left half)
- * until the first A1_BOOT_N a1 frames are done (overlay_hold; it also hides the start flash). Without it 1x1 visibly configures twice: first only the left half, then
- * a flash, then the whole image. A black start in DEV memory is not possible (the LCD reads ch 0x15 up to the end of the O4 output
+ * until the first A1_BOOT_N a1 frames are done (overlay_hold; it also hides the start flash). Without it 1x1 visibly configures twice: first only the left
+ * half, then a flash, then the whole image. A black start in DEV memory is not possible (the LCD reads ch 0x15 up to the end of the O4 output
  * => >= 4.9 MB, ~3.4 MB free). Only in a1 mode (Full), not in REC / PREPARING, player (ps.on - lvplay draws), tester, FAULT;
  * the ML menu and boot screen are not covered (they cover themselves); nothing after the power switch; at most 5 s per episode
  * (a1 did not start => uncover, again only after a new LV / live a1). */
@@ -9773,8 +11624,8 @@ static void a1c_tick(uint32_t now)
     const int lvrun = lv && !LV_PAUSED ? 1 : 0;
     const int a1live = (a1a_st == A1A_ON && !ky_hold(KT_C11A)) ? 1 : 0;
     if (!lvrun || a1live) a1c_cap = 0;
-    const int want = is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
-                     && !ps.on && !ps.ui_lock && a1a_st != A1A_FAULT && !a1live && !a1c_cap;   /* ui_lock = the black Loading screen of the player (xs) covers itself */
+    const int want = is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold && !ps.on &&
+                     !ps.ui_lock && a1a_st != A1A_FAULT && !a1live && !a1c_cap; /* ui_lock = the black Loading screen of the player (xs) covers itself */
     if (want && !a1c_t0) { a1c_t0 = now ? now : 1u; a1c_n++; }
     if (want && (int32_t)(now - a1c_t0) > 5000) { a1c_cap = 1; a1c_ncap++; }   /* limit: a1 did not start */
     lvfix_a1cover = want && !a1c_cap;
@@ -9783,7 +11634,9 @@ static void a1c_tick(uint32_t now)
         static const short px[4][2] = { { 4, 4 }, { 715, 475 }, { 360, 240 }, { 100, 300 } };
         int bad = 0; for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         if (!bad && bs_band_bad()) bad = 1;   /* HDMI: bands outside the 720x480 window */
-        if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) a1c_rd++; }   /* on HDMI the whole BMP (bs_fill) */   /* as bs_draw: hidden buffer, then at once */
+        /* on HDMI the whole BMP (bs_fill) */
+        /* as bs_draw: hidden buffer, then at once */
+        if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) a1c_rd++; }
         return;
     }
     if (a1c_t0) {   /* end of the episode (a1 live / limit / REC / player / other mode) => uncover */
@@ -9809,7 +11662,10 @@ static struct semaphore *dec_sem = 0; static void *dec_lock = 0; static volatile
 /* MMIO sampling during decode (paused vs live LV) - what changes / differs in LV */
 static int dec_samp = 0;
 #define SMP_N 112
-static uint32_t smp_reg(int i) { return i < 64 ? 0xC0F37000u + 4u * (uint32_t)i : i < 96 ? 0xC0F08080u + 4u * (uint32_t)(i - 64) : 0xC0F05000u + 4u * (uint32_t)(i - 96); }
+static uint32_t smp_reg(int i)
+{
+    return i < 64 ? 0xC0F37000u + 4u * (uint32_t)i : i < 96 ? 0xC0F08080u + 4u * (uint32_t)(i - 64) : 0xC0F05000u + 4u * (uint32_t)(i - 96);
+}
 static uint32_t smp_f[SMP_N], smp_mn[SMP_N], smp_mx[SMP_N], smp_ch[SMP_N], smp_pass = 0;
 static void dec_done_cbr(int *c) { dec_done_t = (uint32_t)get_us_clock(); dec_done_n++; give_semaphore(dec_sem); }
 static void dec_read_cbr(int *c) { dec_rd_n++; }
@@ -9834,24 +11690,37 @@ static uint32_t dec_rdch = 0x2Bu, dec_wrch = 0x21u;   /* channels for own = 1 */
 static int dec_full = 0; static uint32_t dec_w37074 = 0;
 /* shadows after Setup (C0F37000-373FC, C0F08000-085FC, C0F13000-130FC) + applying the {reg,val} list right after Setup */
 #define SN_N 704
-static uint32_t sn_reg(int i) { return i < 256 ? 0xC0F37000u + 4u * (uint32_t)i : i < 640 ? 0xC0F08000u + 4u * (uint32_t)(i - 256) : 0xC0F13000u + 4u * (uint32_t)(i - 640); }
+static uint32_t sn_reg(int i)
+{
+    return i < 256 ? 0xC0F37000u + 4u * (uint32_t)i : i < 640 ? 0xC0F08000u + 4u * (uint32_t)(i - 256) : 0xC0F13000u + 4u * (uint32_t)(i - 640);
+}
 static uint32_t *dec_snap = 0; 
 #define DEC_AP_N 4   /* only [0] is used (C0F08BF0 in ser_dec_live); the SN_N (704) capacity of the old list experiments: git log -S dec_ap_n */
 static uint32_t dec_ap_r[DEC_AP_N], dec_ap_v[DEC_AP_N]; static int dec_ap_n = 0;   /* {reg,val} applied right after Setup */
 static uint32_t p0v[3][4];   /* P0: shadow of 5008/5010/521C + MEM(0x4F328) before / after Setup / after Cleanup */
-static void p0_take(int k) { p0v[k][0] = (uint32_t)shamem_read(0xC0F05008u); p0v[k][1] = (uint32_t)shamem_read(0xC0F05010u); p0v[k][2] = (uint32_t)shamem_read(0xC0F0521Cu); p0v[k][3] = MEM(0x4F328u); }
+static void p0_take(int k)
+{
+    p0v[k][0] = (uint32_t)shamem_read(0xC0F05008u);
+    p0v[k][1] = (uint32_t)shamem_read(0xC0F05010u);
+    p0v[k][2] = (uint32_t)shamem_read(0xC0F0521Cu);
+    p0v[k][3] = MEM(0x4F328u);
+}
 static void *dec_lk[4]; static uint32_t dec_lk_key[4];
 static void *ser_lock_for(uint32_t rd, uint32_t wr)   /* own ResLock for a channel pair (cached) */
 {
     uint32_t key = rd << 8 | wr | (dec_full ? 0x10000u : 0u);
     for (int i = 0; i < 4; i++) if (dec_lk[i] && dec_lk_key[i] == key) return dec_lk[i];
     for (int i = 0; i < 4; i++) if (!dec_lk[i]) {
-        uint32_t ids[9] = { edmac_channel_to_index(wr), 0x10000u | edmac_channel_to_index(rd), MEM(0x31D9Cu) ? 0x30035u : 0x30005u, 0x230000u, 0x5001Bu, 0x50011u, 0x5001Eu, 0x20000u, 0x90000u };
-        dec_lk[i] = CreateResLockEntry(ids, dec_full ? 9 : 7); dec_lk_key[i] = key; return dec_lk[i];
+            uint32_t ids[9] = { edmac_channel_to_index(wr), 0x10000u | edmac_channel_to_index(rd), MEM(0x31D9Cu) ? 0x30035u : 0x30005u, 0x230000u, 0x5001Bu,
+                0x50011u, 0x5001Eu, 0x20000u, 0x90000u };
+            dec_lk[i] = CreateResLockEntry(ids, dec_full ? 9 : 7);
+            dec_lk_key[i] = key;
+            return dec_lk[i];
     }
     return 0;
 }
-static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint32_t W, uint32_t H, int own, uint32_t pitch, uint32_t *t_us, int *err_out, int *tl_out, uint32_t *lk_out)
+static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint32_t W, uint32_t H, int own, uint32_t pitch, uint32_t *t_us, int *err_out,
+    int *tl_out, uint32_t *lk_out)
 {
     if (!dec_sem) dec_sem = create_named_semaphore("ser_dec", 0);
     if (own == 1) dec_lock = ser_lock_for(dec_rdch, dec_wrch);
@@ -9897,7 +11766,15 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
         for (int i = 0; i < SMP_N; i++) { uint32_t v = MEM(smp_reg(i)); smp_f[i] = smp_mn[i] = smp_mx[i] = v; smp_ch[i] = 0; }
         uint32_t last[SMP_N]; for (int i = 0; i < SMP_N; i++) last[i] = smp_f[i];
         while (dec_done_n == n0 && (uint32_t)get_us_clock() - t0 < 400000u) {
-            for (int i = 0; i < SMP_N; i++) { uint32_t v = MEM(smp_reg(i)); if (v < smp_mn[i]) smp_mn[i] = v; if (v > smp_mx[i]) smp_mx[i] = v; if (v != last[i]) { smp_ch[i]++; last[i] = v; } }
+            for (int i = 0; i < SMP_N; i++) {
+                uint32_t v = MEM(smp_reg(i));
+                if (v < smp_mn[i]) smp_mn[i] = v;
+                if (v > smp_mx[i]) smp_mx[i] = v;
+                if (v != last[i]) {
+                    smp_ch[i]++;
+                    last[i] = v;
+                }
+            }
             smp_pass++;
         }
         r = take_semaphore(dec_sem, 200);
@@ -9906,7 +11783,14 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
     {   int lk = 0;   /* counters 0x4F320.. after Cleanup */
-        for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != rc_pre[k]) lk = 1; if (!rc72_dec) { rc72_pre[k] = rc_pre[k]; rc72_post[k] = v; } }
+        for (int k = 0; k < 16; k++) {
+            uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k);
+            if (v != rc_pre[k]) lk = 1;
+            if (!rc72_dec) {
+                rc72_pre[k] = rc_pre[k];
+                rc72_post[k] = v;
+            }
+        }
         rc72_leak += (uint32_t)lk; rc72_dec++; }
     MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
     p0_take(2);
@@ -9932,7 +11816,8 @@ static void dec_sup_build(uint32_t *d, uint32_t rom)
     }
     d[n] = 0xFFFFFFFFu; d[n + 1] = 0;
 }
-static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)   /* decode in live LV, 1 = OK */
+/* decode in live LV, 1 = OK */
+static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)
 {
     static int built = 0; if (!built) { dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u); built = 1; }
     uint32_t sv[8]; for (int q = 0; q < 8; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
@@ -9940,7 +11825,8 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
     dec_ap_r[0] = 0xC0F08BF0u; dec_ap_v[0] = 0u; dec_ap_n = 1;
     dec_x5 = (pa_x5 || hg == &hg_x5 || lv_dispsize == 5) ? 1u : 0u;   /* in x5 different STOP/START lists (x1 path unchanged: dec_x5 0) */
     dec_sup = 1u; dec_w37074 = 0; dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 0;
-    if (dec_x5 && pa_x5) pa_wr6n[1]++;   /* always WR 0x21; WR 0x21 is shared with the R copy (0x1D->0x21) => during decode (45 ms) the copy waited for the lock => the right half tore */
+    /* always WR 0x21; WR 0x21 is shared with the R copy (0x1D->0x21) => during decode (45 ms) the copy waited for the lock => the right half tore */
+    if (dec_x5 && pa_x5) pa_wr6n[1]++;
     int err, tl; uint32_t lk;
     int dr = ser_decode(src_unc, sz, dst_unc, W, H, 1, pitch, tus, &err, &tl, &lk);
     EngDrvOut(0xC0F08BF0u, bf0); dec_ap_n = 0;
@@ -9957,7 +11843,8 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
  * measured cover 1x3 2.0 s, 3x3 3.6 s, 1x1 2.3-3.1 s instead of 5.9 s). */
 #define RR_TEXT "Saving..."   /* TODO: replace with an icon */
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
-static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
+/* user-facing message; developer messages stay NotifyBox */
+static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }
 /* REC_READY is derived from state, not from a fixed time. A fixed 6 s wait was empirical; everything that must finish after
  * a clip now has its own signal:
  *   MLV  mlv_lite finished the clip end = cbr STOPPED for the last PREPARING (slot flush, SD writer, free_buffers, bits, UI,
@@ -9974,15 +11861,19 @@ static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(
  * The REC overlay ends only at REC_READY and LV assembled (lvfix_overlay.inc); under the cover overlay_keylock swallows keys,
  * outside the cover rr_busy does (lvfix_keypress). */
 #define RR_CAP_MS     15000u   /* cap (safety limit) */
-#define RR_CAP_FIN_MS 35000u   /* cap while mlv_lite has not finished the clip end (SD writer up to 30 s); mlv_lite would not start REC anyway (key only from RAW_IDLE) */
+/* cap while mlv_lite has not finished the clip end (SD writer up to 30 s); mlv_lite would not start REC anyway (key only from RAW_IDLE) */
+#define RR_CAP_FIN_MS 35000u
 #define RR_FIRE_N     12u      /* full develop frames in a row (12 / 23.976 fps = 0.5 s) instead of the 1 s window of pr_state (2.2 s) */
-extern int mlvl_rec_state(void) __attribute__((weak));   /* mlv_lite: bits 0-2 RAW state, 8 SD writer, 16 Movie Restart pending, 32 reallocation pending, 64 memory held, 0x80 REC start in progress */
-volatile uint32_t lvfix_kp1[3] = { 0 };   /* [0] keys blocked while REC starts [1] last one [2] REC lock / cover released because Canon left LV (playback / menu) */
+/* mlv_lite: bits 0-2 RAW state, 8 SD writer, 16 Movie Restart pending, 32 reallocation pending, 64 memory held, 0x80 REC start in progress */
+extern int mlvl_rec_state(void) __attribute__((weak));
+/* [0] keys blocked while REC starts [1] last one [2] REC lock / cover released because Canon left LV (playback / menu) */
+volatile uint32_t lvfix_kp1[3] = { 0 };
 /* PLAY / MENU / Q right after REC must not reach Canon before the clip runs: Canon would leave LV under the start, the clip ends with 0 frames and
  * the "Saving" lock then waits up to 15 s for a live view that only the swallowed keys could bring back. */
 static int rec_starting(void) { const int st = &mlvl_rec_state ? mlvl_rec_state() : 0; return (st & 0x80) || (st & 7) == 1; }
 static int canon_left_lv(void) { return !lv && !RECORDING && (is_play_mode() || is_menu_mode()); }
-static int rr_fire_fast(void)   /* = fire_healthy without the 1 s window: armed, live, n full in a row, frame < 100 ms and >= FIRE_FULL_MIN fps since epoch start (e2f, STOP hook) */
+/* = fire_healthy without the 1 s window: armed, live, n full in a row, frame < 100 ms and >= FIRE_FULL_MIN fps since epoch start (e2f, STOP hook) */
+static int rr_fire_fast(void)
 {
     if (!lvfix_fire_run_ok((int)RR_FIRE_N)) return 0;
     const uint32_t n = e2f_nfr, dt = e2f_tl - e2f_t0;   /* frames of the epoch, us from the 1st frame of the epoch to the last */
@@ -9994,16 +11885,20 @@ static uint32_t rr_why(uint32_t now)   /* REC_READY: 0 = ready, otherwise RRW_* 
     if (rr_recend && now - rr_recend < RR_CAP_FIN_MS) {   /* episode after the clip end */
         if (rr_raw) {
             const int st = &mlvl_rec_state ? mlvl_rec_state() : -1;
-            if ((int32_t)(rr_ns - rr_npl) < 0 || (st >= 0 && ((st & 7) == 3 || (st & 0x18)))) w |= RRW_MLV;   /* STOPPED missing / FINISHING / SD writer / Movie Restart */
-            else if ((&mlvl_mem[0] && !mlvl_mem[10] && mlvl_mem[0] == rr_m0) || (st >= 0 && (st & 0x20))) w |= RRW_MEM;   /* reallocation after REC not done yet / pending */
+            /* STOPPED missing / FINISHING / SD writer / Movie Restart */
+            if ((int32_t)(rr_ns - rr_npl) < 0 || (st >= 0 && ((st & 7) == 3 || (st & 0x18)))) w |= RRW_MLV;
+            else if ((&mlvl_mem[0] && !mlvl_mem[10] && mlvl_mem[0] == rr_m0) || (st >= 0 && (st & 0x20)))
+                w |= RRW_MEM; /* reallocation after REC not done yet / pending */
         }
         if (!lv || LV_PAUSED || lb_ph) w |= RRW_LV;
-        if (canon_left_lv()) w &= ~(uint32_t)(RRW_MEM | RRW_LV);   /* both come back only with LV, and the user needs the keys to return there (checked again in LV) */
+        /* both come back only with LV, and the user needs the keys to return there (checked again in LV) */
+        if (canon_left_lv()) w &= ~(uint32_t)(RRW_MEM | RRW_LV);
     }
     if (pr_state && lv && !LV_PAUSED && !(pr_state == 1u && rr_fire_fast())) w |= RRW_FIRE;   /* pr_state: FIRE recovery after LV start */
     return w;
 }
-static int rr_busy(uint32_t now)   /* 1 = camera not ready after REC => swallow REC / LV key, keep the REC cover; the single source of truth (cover, key lock, keys, OSD) */
+/* 1 = camera not ready after REC => swallow REC / LV key, keep the REC cover; the single source of truth (cover, key lock, keys, OSD) */
+static int rr_busy(uint32_t now)
 {
     if (RECORDING || !is_movie_mode()) return 0;   /* nothing during REC (stopping a clip is never blocked), nothing outside movie mode */
     const uint32_t w = rr_why(now);
@@ -10081,7 +11976,14 @@ static char hd_line[5][96];
  * running" (RAW cannot be stopped). On a freeze the ring is written to BOOTFIX: menu/GUI mode, lv/pause, sw/full per s, fz,
  * ch4 state/pointer/size (C0F04410 yb<<16|xb), 6804. */
 #define HT_N 30
-typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;   /* lcd, dvd per s; 0x13/0x14 stalls per s, pointer of 0x13 */
+/* lcd, dvd per s; 0x13/0x14 stalls per s, pointer of 0x13 */
+typedef struct {
+    uint32_t t, ch4st, ch4p, ch4sz, r6804;
+    uint16_t sw, full;
+    uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14;
+    uint32_t p13, p14, h18;
+    uint16_t lmax;
+} ht_t;
 static ht_t ht[HT_N]; static volatile uint32_t ht_n = 0;
 static void hm_lv_step(uint32_t now)
 {
@@ -10089,8 +11991,10 @@ static void hm_lv_step(uint32_t now)
     if (now - t1 >= 1000u) { sws = sw_n - sw1; cfs = ser_cf - cf1; hds = hd_n - hd1; sw1 = sw_n; cf1 = ser_cf; hd1 = hd_n; t1 = now;
         ht_t *e = &ht[ht_n % HT_N]; ht_n++;
         e->t = now; e->ch4st = MEM(0xC0F04400u); e->ch4p = MEM(0xC0F04408u); e->ch4sz = MEM(0xC0F04410u); e->r6804 = (uint32_t)shamem_read(0xC0F06804u);
-        e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);   /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, Canon RAM) */
-        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));   /* 8 = lcd being measured (DIAG only) */
+        /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, Canon RAM) */
+        e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);
+        /* 8 = lcd being measured (DIAG only) */
+        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));
         e->lcd = 0; e->dvd = (uint8_t)(fx36_dvd - dd1); dd1 = fx36_dvd;
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);
         pyr_rep_s = e->s13;   /* health criterion */
@@ -10101,7 +12005,16 @@ static void hm_lv_step(uint32_t now)
     uint32_t rl_age = rl_beat ? now - rl_beat : 0;
     int scope = lvfix_on && lv && !RECORDING && !LV_PAUSED && !gui_menu_shown() && !ps.on && !ser_on && !bs_active && lv_dispsize == 1;
     int bad = scope && (sws == 0u || cfs * 2u < sws || wd_frozen || fz_half || rl_age >= 3000u);   /* also half of the image */
-    if (!bad) { bad_since = 0; if (hd_since) { hd_since = 0; hd_log = 0; if (hd_shown && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 60, 720, 150); hd_shown = 0; } return; }
+    if (!bad) {
+        bad_since = 0;
+        if (hd_since) {
+            hd_since = 0;
+            hd_log = 0;
+            if (hd_shown && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 60, 720, 150);
+            hd_shown = 0;
+        }
+        return;
+    }
     if (!bad_since) bad_since = now ? now : 1u;
     if (now - bad_since < 3000u) return;
     if (!hd_since) hd_since = bad_since;
@@ -10112,11 +12025,14 @@ static void hm_lv_step(uint32_t now)
     char d[64]; int n = 0; d[0] = 0;
     if (wd_have) for (int i = 0; i < WD_NR && n < 48; i++) { uint32_t v = (uint32_t)shamem_read(wd_reg[i]);
         if (v != wd_good[i]) n += snprintf(d + n, sizeof(d) - n, " %x:%x", (unsigned)(wd_reg[i] & 0xFFFFFu), (unsigned)v); }
-    snprintf(hd_line[0], sizeof(hd_line[0]), "%s LV FREEZE %ds rl %dms lb %d/%d", LVFIX_BUILD, (int)((now - hd_since) / 1000u), (int)rl_age, (int)lb_ph, (int)lb_n);
-    snprintf(hd_line[1], sizeof(hd_line[1]), "sw/s %d full/s %d hd/s %d rows %d fz %d half %d", (int)sws, (int)cfs, (int)hds, (int)dv_lastrows, (int)wd_frozen, (int)fz_half);
-    snprintf(hd_line[2], sizeof(hd_line[2]), "lvg %d have %d n %d why %d bad %d | pr %d", lvg_eff(), (int)wd_have, (int)wd_n, (int)wd_why, (int)wd_badrun, (int)pr_state);
-    snprintf(hd_line[3], sizeof(hd_line[3]), "ch4 %x p %x sz %x 0A %x 6804 %x SD %x/%x", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04408u), (unsigned)MEM(0xC0F04410u),
-             (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
+    snprintf(
+        hd_line[0], sizeof(hd_line[0]), "%s LV FREEZE %ds rl %dms lb %d/%d", LVFIX_BUILD, (int)((now - hd_since) / 1000u), (int)rl_age, (int)lb_ph, (int)lb_n);
+    snprintf(hd_line[1], sizeof(hd_line[1]), "sw/s %d full/s %d hd/s %d rows %d fz %d half %d", (int)sws, (int)cfs, (int)hds, (int)dv_lastrows, (int)wd_frozen,
+        (int)fz_half);
+    snprintf(hd_line[2], sizeof(hd_line[2]), "lvg %d have %d n %d why %d bad %d | pr %d", lvg_eff(), (int)wd_have, (int)wd_n, (int)wd_why, (int)wd_badrun,
+        (int)pr_state);
+    snprintf(hd_line[3], sizeof(hd_line[3]), "ch4 %x p %x sz %x 0A %x 6804 %x SD %x/%x", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04408u),
+        (unsigned)MEM(0xC0F04410u), (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
     snprintf(hd_line[4], sizeof(hd_line[4]), "diff%s", wd_have ? (n ? d : " none") : " (wd not learned)");
     int fnt = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK);
     if (hd_shown) for (int k = 0; k < 5; k++) bmp_printf(fnt, 0, 60 + 24 * k, "%s            ", hd_line[k]);
@@ -10158,7 +12074,8 @@ static unsigned int lvfix_keypress_raw(unsigned int raw)
 {
     const struct event *e = (const struct event *)raw;
     if (!e || e->param != -7 || fx_pwr_ev) return 1;   /* only MLEV_REDRAW (gui-common.h); everything else passes unchanged */
-    const int gm = CR86_GM(), mn = gui_menu_shown() ? 1 : 0, pt = MEM((uint32_t)&canon_gui_enable_front_buffer) == 0xE12FFF1Eu, fb = canon_gui_front_buffer_disabled();
+    const int gm = CR86_GM(), mn = gui_menu_shown() ? 1 : 0, pt = MEM((uint32_t)&canon_gui_enable_front_buffer) == 0xE12FFF1Eu,
+              fb = canon_gui_front_buffer_disabled();
     const int k = gm != 86 ? 4 : pt ? 2 : mn ? 3 : fb ? 0 : 1;
     lvfix_cr86[k]++;
     if (k <= 1) lvfix_cr86[5u + (cr86_li++ & 3u)] = (uint32_t)get_ms_clock();
@@ -10172,38 +12089,76 @@ static void zm2_enter(void)   /* entering the user magnifier from x1 (zoom key o
 static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC hang monitor; player keys are handled by lvplay (runs after lvfix) */
 {
     if (ia_on && !ia_key && key) { ia_key = 1; return 0; }   /* alternate intro page: any key ends it (flag only) */
-    if (lvfix_photo_gate && !is_movie_mode())   /* photo mode: covers, "Saving", REC guards and zoom logic are for movie LV (their state is not tracked here); only the intro screen keeps keys */
+    /* photo mode: covers, "Saving", REC guards and zoom logic are for movie LV (their state is not tracked here); only the intro screen keeps keys */
+    if (lvfix_photo_gate && !is_movie_mode())
         return (key && !kl_unpress(key) && bs_active && !RECORDING && !gui_menu_shown()) ? 0 : 1;
     if (ps.on || (ps.ui_lock && key)) return 1;   /* player session / Loading screen: keys belong to lvplay */
-    if ((key == MODULE_KEY_TRASH || (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden()))   /* MC2: MENU on the top level closes the ML menu too */
-        && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = (uint32_t)get_ms_clock() | 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
-                                     * overlay_tick closes the ML menu (under the black when the image after it is not composed yet) */
-    {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? overlay_keylock() : 0;   /* key lock: overlay + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
-        if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* under the overlay nothing can be clicked (incl. REC / PLAY / MENU);
-                                     * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */
-    if ((key == MODULE_KEY_PLAY || key == MODULE_KEY_MENU || key == MODULE_KEY_Q) && !gui_menu_shown() && rec_starting()) { lvfix_kp1[0]++; lvfix_kp1[1] = key; return 0; }
-    if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* Canon focus box hidden under our overlay (see lvfix_hs_blk) */
-    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { lvfix_rrs[RRS_NEAT]++; prod_note(1200, RR_TEXT); return 0; }   /* "Saving" lock; counter (lvtest) */
+    /* MC2: MENU on the top level closes the ML menu too */
+    if ((key == MODULE_KEY_TRASH || (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden())) && gui_menu_shown() && lv &&
+        !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) {
+        mc_pend = (uint32_t)get_ms_clock() | 1u;
+        lvfix_mc1[0]++;
+        return 0;
+    } /* MC1: flag only;
+       * overlay_tick closes the ML menu (under the black when the image after it is not composed yet) */
+    /* key lock: overlay + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
+    {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? overlay_keylock() : 0;
+        if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; }
+    } /* under the overlay nothing can be clicked (incl. REC / PLAY / MENU);
+       * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */
+    if ((key == MODULE_KEY_PLAY || key == MODULE_KEY_MENU || key == MODULE_KEY_Q) && !gui_menu_shown() && rec_starting()) {
+        lvfix_kp1[0]++;
+        lvfix_kp1[1] = key;
+        return 0;
+    }
+    /* Canon focus box hidden under our overlay (see lvfix_hs_blk) */
+    if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() &&
+        (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) {
+        lvfix_hs_blk++;
+        return 0;
+    }
+    /* "Saving" lock; counter (lvtest) */
+    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) {
+        lvfix_rrs[RRS_NEAT]++;
+        prod_note(1200, RR_TEXT);
+        return 0;
+    }
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* stopping a clip is never blocked (1x1 and elsewhere) */
-    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* 10x + magnifier key => straight to the whole frame */
+    /* 10x + magnifier key => straight to the whole frame */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {
         zc_req(3u); return 0;   /* flags only (no blocking in the key hook); under the black cover crop_rec does 10x -> 5x in its polling (ZC1) */
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !LV_PAUSED && lv_dispsize == 10 && !gui_menu_shown() && is_movie_mode() && !RECORDING && !x5_act() && !ky_st && zr_og()) { zr_req(); return 0; }   /* ZR2: 10x -> x1 under the cover (overlay_tick) */
-    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; prod_note(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* 5x/10x */
-    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* 1x1; test REC only with Fast + 3.5K Centre, CF only */
+    /* ZR2: 10x -> x1 under the cover (overlay_tick) */
+    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !LV_PAUSED && lv_dispsize == 10 && !gui_menu_shown() && is_movie_mode() && !RECORDING && !x5_act() && !ky_st &&
+        zr_og()) {
+        zr_req();
+        return 0;
+    }
+    /* 5x/10x */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {
+        a1a_nrec++;
+        prod_note(2000, "3.3K zoom view: exit the zoom to record");
+        return 0;
+    }
+    /* 1x1; test REC only with Fast + 3.5K Centre, CF only */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {
         const char *no = r0_rec_no();
         if (no) { a1a_nrec++; r0_nno++; prod_note(3000, no); return 0; }
         r0_nok++; hm_key(key); return 1;   /* mlv_lite starts the clip; a1 goes down in PREPARING (r0_rec_cbr) */
     }
     /* MENU / PLAY / magnifier do not stop our preview (from RAM, 1x1) here: Canon's raw image showed until the cover, the Canon menu or the zoom came.
      * It ends together with Canon's LV: LV-end hook (dg_hook) or the tick after the zoom switch; the player stops it under its cover (lvfix_og_run). */
-    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) zm2_enter();   /* entering the user magnifier: flags only */
-    if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* "3.3K full": flags only (no blocking in the key hook); waiting and cleanup are done by the state machine in rl_task */
-        if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* whole frame => native 5x (crop_rec); the Canon key does NOT pass */
+    /* entering the user magnifier: flags only */
+    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) zm2_enter();
+    /* "3.3K full": flags only (no blocking in the key hook); waiting and cleanup are done by the state machine in rl_task */
+    if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {
+        /* whole frame => native 5x (crop_rec); the Canon key does NOT pass */
+        if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {
             zc_req(1u);   /* ZC1: black cover first (a1c_tick), then crop_zm_req + a1 stop */
             return 0;
         }
-        if (key == MODULE_KEY_PLAY && &lvplay_takes_play && lvplay_takes_play()) a1k_pn++;   /* lvplay swallows PLAY => LV keeps running, the player attaches to the running a1 */
+        /* lvplay swallows PLAY => LV keeps running, the player attaches to the running a1 */
+        if (key == MODULE_KEY_PLAY && &lvplay_takes_play && lvplay_takes_play()) a1k_pn++;
     }
     hm_key(key);
     return 1;
@@ -10219,7 +12174,8 @@ static int api_hivt_ready(void) { return hivt_ready; }
 static void api_fire_stats(uint32_t *full, uint32_t *rows, uint32_t *armed) { *full = dv_s_full; *rows = dv_lastrows; *armed = pset_armed; }
 static int api_fb_bounce(void) { return fb_by_bounce; }
 static int api_fio_ok(void) { return fio_ok(); }
-static void api_hw_mode(int kind) { if (a1e_on && hg == &hg_x5) { hr_step = 1; return; } hg = kind == LVM_NAT ? &hg_nat : &hg_13; hr_step = 1; }   /* a1 owns hg_x5 (LVM_X5 / session end in x5 changes nothing) */
+/* a1 owns hg_x5 (LVM_X5 / session end in x5 changes nothing) */
+static void api_hw_mode(int kind) { if (a1e_on && hg == &hg_x5) { hr_step = 1; return; } hg = kind == LVM_NAT ? &hg_nat : &hg_13; hr_step = 1; }
 static void api_hw_rd(uint32_t step, int32_t row0)
 {
     if (step < 1u || step > 5u) step = 1u;
@@ -10228,28 +12184,34 @@ static void api_hw_rd(uint32_t step, int32_t row0)
 }
 static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow (BEFORE any write of ours) + learning the pyramid sets from develop messages */
 {
-    pn_80 = (uint32_t)shamem_read(0xC0F38080u); pn_88 = (uint32_t)shamem_read(0xC0F38088u); pn_90 = (uint32_t)shamem_read(0xC0F38090u); pn_94 = (uint32_t)shamem_read(0xC0F38094u);
+    pn_80 = (uint32_t)shamem_read(0xC0F38080u);
+    pn_88 = (uint32_t)shamem_read(0xC0F38088u);
+    pn_90 = (uint32_t)shamem_read(0xC0F38090u);
+    pn_94 = (uint32_t)shamem_read(0xC0F38094u);
     uint32_t H = PN_H();
     const int v720 = pl7_v720();   /* PL720: Canon 720p IN-A height = native 663 / HP1 S + 7 (663..999) */
     DIAG_LOG(LVFIX_LOG_SP | (10 << 8), 0, 0, 0);
-    if (H < (v720 ? 600u : 1000u) || H > (v720 ? 1100u : 1400u) || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {   /* other relation than in 1x3 => do not touch LV */
+    /* other relation than in 1x3 => do not touch LV */
+    if (H < (v720 ? 600u : 1000u) || H > (v720 ? 1100u : 1400u) || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {
         snprintf(msg, n, "%s LiveView: unexpected IN-A %x/%x", v720 ? "720p" : "1080p", (unsigned)pn_80, (unsigned)pn_94); return 0; }
     if (v720) lvfix_pl7[PL7_H] = H;
     /* The pyramid sets classify the Shrek set at every STOP; the develop message is substituted only in a session where Shrek is stuck on one
      * set (PN2: Canon 720p HFR); alternating sessions (native 1080p / 720p: dev subst 0 in 269/269 sessions [measured]) never substitute.
-     * The MEMNAVI alloc / VD rate of the learning window are diagnostics only. PL720 has NO liveness gate here: an earlier gate "alloc <= VD + 2 => refuse" refused
-     * healthy LV - during the player preparation alloc ~= VD in every 720p session, also in those that then played [measured: nat_enter
-     * windows: VD 75-92 alloc 75-92 refused, VD 50/72 alloc 57/79 played; HR1 and LZ1 healthy right before and after], HP1 B runs with
-     * alloc = fps and a live LCD [measured: 59.94 3 windows x 5 s, LZ1 0 repeats] - and it missed the only real stall (59.94: alloc
-     * 79-105/s, LZ1 14/45 repeats [measured]). A session that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the
-     * reveal watchdog (lvplay PL9). */
+     * The MEMNAVI alloc / VD rate of the learning window are diagnostics only. PL720 has NO liveness gate here: an earlier gate "alloc <= VD + 2 => refuse"
+     * refused healthy LV - during the player preparation alloc ~= VD in every 720p session, also in those that then played [measured: nat_enter windows: VD
+     * 75-92 alloc 75-92 refused, VD 50/72 alloc 57/79 played; HR1 and LZ1 healthy right before and after], HP1 B runs with alloc = fps and a live LCD
+     * [measured: 59.94 3 windows x 5 s, LZ1 0 repeats] - and it missed the only real stall (59.94: alloc 79-105/s, LZ1 14/45 repeats [measured]). A session
+     * that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the reveal watchdog (lvplay PL9). */
     const uint32_t t0 = (uint32_t)get_ms_clock(), vd0 = MEM(0x25EF4u), al0 = a1a_alloc();
     pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_lo = 0; pn_learn = 1;
     for (;;) { const uint32_t t = (uint32_t)get_ms_clock() - t0; if (t >= 1500u || pn_nL == 2u) break; msleep(20); }
     pn_learn = 0;
-    if (pn_nL == 1u && (pn_L0[0] == 0x0CE00000u || pn_L0[0] == 0x12000000u)) { pn_L0[1] = pn_L0[0] == 0x0CE00000u ? 0x12000000u : 0x0CE00000u; pn_nL = 2u; }   /* PN2: the develop
-                                     * messages showed one set only (720p 48p: "learned 1, A 0x0CE00000" [measured: P05]) - the native pair is 0x0CE00000 / 0x12000000 in every
-                                     * native session measured (1080p, 720p, HFR) => the other one completes it, otherwise the stuck set is never classified */
+    if (pn_nL == 1u && (pn_L0[0] == 0x0CE00000u || pn_L0[0] == 0x12000000u)) {
+        pn_L0[1] = pn_L0[0] == 0x0CE00000u ? 0x12000000u : 0x0CE00000u;
+        pn_nL = 2u;
+    } /* PN2: the develop
+       * messages showed one set only (720p 48p: "learned 1, A 0x0CE00000" [measured: P05]) - the native pair is 0x0CE00000 / 0x12000000 in every
+       * native session measured (1080p, 720p, HFR) => the other one completes it, otherwise the stuck set is never classified */
     const uint32_t dvd = MEM(0x25EF4u) - vd0, dal = a1a_alloc() - al0;
     if (pn_nL == 2u) { uint32_t d = pn_L0[1] > pn_L0[0] ? pn_L0[1] - pn_L0[0] : pn_L0[0] - pn_L0[1]; pn_span = d <= 0x6000000u ? d : 0u; }
     DIAG_LOG(LVFIX_LOG_SP | (11 << 8), dvd, dal, (uint32_t)get_ms_clock() - t0);
@@ -10262,14 +12224,43 @@ static void api_nat_report(void)   /* set journal (STOP = c13 => Shrek set; DEV 
 }
 static void api_session(int on)   /* player session: "series" HW path (ser_on), logs into the lvplay summary */
 {
-    if (on) { ser_vi = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* do not inherit e43 from the previous session */
-    else { DIAG_LOG(LVFIX_LOG_SP | (13 << 8), 0, 0, 0);
-           rc72_dec = 0; rc72_leak = 0;
-           hr_step = 1; ser_on = a1e_on ? 1u : 0u; sp_cl = 0; }   /* a1 (x5) keeps running => keep its ser_on */
+    /* do not inherit e43 from the previous session */
+    if (on) {
+        ser_vi = 0;
+        ser_nv = 1;
+        ser_t_start = (uint32_t)get_ms_clock();
+        e43_set = 0;
+        hr_step = 1;
+        hr_n = 0;
+        hr_skip = 0;
+        hr_row0 = 0;
+        sp_cl = cl != 0;
+        ser_on = 1;
+    } else {
+        DIAG_LOG(LVFIX_LOG_SP | (13 << 8), 0, 0, 0);
+        rc72_dec = 0;
+        rc72_leak = 0;
+        hr_step = 1;
+        ser_on = a1e_on ? 1u : 0u;
+        sp_cl = 0;
+    } /* a1 (x5) keeps running => keep its ser_on */
 }
 static ser_var_t api_v;
-static int api_stream_begin(const char *name, uint32_t frames) { api_v = ser_TB1; api_v.fl |= SV_SEQ; api_v.frames = frames; api_v.name = name; return ser_var_begin(&api_v); }
-static void api_hw_status(uint32_t *arm, uint32_t *st, uint32_t *left, uint32_t *bounce_req) { *arm = e2_arm; *st = e2_state; *left = e3_left; *bounce_req = e6_bounce_req; }
+static int api_stream_begin(const char *name, uint32_t frames)
+{
+    api_v = ser_TB1;
+    api_v.fl |= SV_SEQ;
+    api_v.frames = frames;
+    api_v.name = name;
+    return ser_var_begin(&api_v);
+}
+static void api_hw_status(uint32_t *arm, uint32_t *st, uint32_t *left, uint32_t *bounce_req)
+{
+    *arm = e2_arm;
+    *st = e2_state;
+    *left = e3_left;
+    *bounce_req = e6_bounce_req;
+}
 static void api_hw_finish_soon(void) { if (e3_left > 1u) e3_left = 1u; }
 static void api_hw_fast_stop(void)   /* IMMEDIATELY turn off all our redirections (no waiting, no EDMAC abort, no FIO).
                                       * With only e3_left = 1 the engio substitution + HP timer 200 us (AbortEDmac ch4) kept running while Canon
@@ -10278,7 +12269,14 @@ static void api_hw_fast_stop(void)   /* IMMEDIATELY turn off all our redirection
     e38_cont = 0; e38_on = 0; e32_on = 0;   /* the source protection HP timer (AbortEDmac(4) every 200 us) stops on its own */
     pa_x5 = 0; pa_keep = 0; pa_set = 0;   /* do NOT restore the RAW request after the power switch */
     e2_arm = 0;
-    if (TB_ON()) { hw_w(0xC0F3801Cu, 0x21u); hw_w(0xC0F38088u, tbr_88()); hw_w(0xC0F38080u, tbr_80()); hw_w(0xC0F38090u, tbr_90()); hw_w(0xC0F38094u, tbr_94()); }   /* restore the IN-A registers (C0F380xx) from the native shadow */
+    /* restore the IN-A registers (C0F380xx) from the native shadow */
+    if (TB_ON()) {
+        hw_w(0xC0F3801Cu, 0x21u);
+        hw_w(0xC0F38088u, tbr_88());
+        hw_w(0xC0F38080u, tbr_80());
+        hw_w(0xC0F38090u, tbr_90());
+        hw_w(0xC0F38094u, tbr_94());
+    }
     if (e3_route || e3_left || e2_state) {
         hw_w(0xC0F08060u, 0x80000000u); hw_w(0xC0F37270u, 0x80000000u); hw_w(0xC0F08070u, 0x80000000u);
         hw_w(0xC0F38808u, 0); hw_w(0xC0F38804u, 0x80000000u); hw_w(0xC0F38860u, 0);
@@ -10286,7 +12284,8 @@ static void api_hw_fast_stop(void)   /* IMMEDIATELY turn off all our redirection
     }
     e2_state = 0; e3_left = 0; e3_route = 0; ser_fl = 0; ps.show = 0; ser_on = 0;
 }
-static int api_dec_paused(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t *tus, uint32_t *mask)   /* calibration: full lock, pitch from Setup */
+/* calibration: full lock, pitch from Setup */
+static int api_dec_paused(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t *tus, uint32_t *mask)
 {
     uint32_t lk; int err, tl;
     dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
@@ -10299,7 +12298,9 @@ static uint32_t api_lv_sec(uint32_t k, uint32_t *o, int n)   /* per-second LV re
     uint32_t hn = ht_n;
     if (o && n > 0 && k + 1u < hn && hn - k <= HT_N) {   /* the last record (hn - 1) may be being filled => only older ones */
         const ht_t *e = &ht[k % HT_N];
-        const uint32_t v[12] = { e->t, e->sw, e->full, e->lcd, e->s13, 0u, 0u, e->fz, e->lvp, e->r6804, 0u, e->s14 };   /* [10] counter without a writer removed => 0 */   /* [5]/[6] HeadError/DeadLine: measurement removed => 0 */
+        /* [10] counter without a writer removed => 0 */
+        /* [5]/[6] HeadError/DeadLine: measurement removed => 0 */
+        const uint32_t v[12] = { e->t, e->sw, e->full, e->lcd, e->s13, 0u, 0u, e->fz, e->lvp, e->r6804, 0u, e->s14 };
         for (int i = 0; i < n && i < 12; i++) o[i] = v[i];
     }
     return hn;
@@ -10315,7 +12316,8 @@ static void api_dec_diag(uint32_t *o, int n)   /* last decode; see lvfix_api.h *
 static uint32_t api_x5_geo(uint32_t *o, int n)
 {
     if (a1a_st != A1A_ON || !a1e_on || hg != &hg_x5 || e3_done < 2u || !x5a1_xb || fx_pwr_ev) return 0;
-    if (pa_keep && pa_set) { for (int i = 0; o && i < n && i < 5; i++) o[i] = pa_g[i]; return pa_set; }   /* during a session: frame from the reservation (RAW OFF) */
+    /* during a session: frame from the reservation (RAW OFF) */
+    if (pa_keep && pa_set) { for (int i = 0; o && i < n && i < 5; i++) o[i] = pa_g[i]; return pa_set; }
     const int32_t r0 = x5a1_r0, st = (int32_t)(x5a1_step ? x5a1_step : 1u), xb = (int32_t)x5a1_xb;
     int32_t hi;
     if (x5_o4(x5a1_wt)) { const int32_t rb = r0 + (int32_t)(o4q->db / (uint32_t)xb); hi = (rb > r0 ? rb : r0) + ((int32_t)o4q->nb - 1) * st + 2; }
@@ -10325,16 +12327,19 @@ static uint32_t api_x5_geo(uint32_t *o, int n)
     for (int i = 0; o && i < n && i < 5; i++) o[i] = v[i];
     return x5a1_wt;
 }
-static void pa_release(void)   /* end of the reservation: source live, RAW request of the state machine back (from a task / rl_task, not after the power switch) */
+/* end of the reservation: source live, RAW request of the state machine back (from a task / rl_task, not after the power switch) */
+static void pa_release(void)
 {
     pa_x5 = 0; pa_keep = 0; pa_set = 0;
     if (pa_rawrel) { pa_rawrel = 0; if (is_movie_mode() && !a1a_raw && a1a_st != A1A_OFF && !fx_pwr_ev) { raw_lv_request(); a1a_raw = 1; } }
 }
-static int api_x5_attach(int on)   /* 1 attach, 0 detach, -1 = detach + stop a1 and wait (<= 1.5 s; before Pause/Resume, LV must not vanish under our routing) */
+/* 1 attach, 0 detach, -1 = detach + stop a1 and wait (<= 1.5 s; before Pause/Resume, LV must not vanish under our routing) */
+static int api_x5_attach(int on)
 {
     if (on < 0) {
         pa_release();
-        if (a1a_st == A1A_ON) { a1a_tk = (uint32_t)get_ms_clock() | 1u; a1a_kreq = 1; }   /* like the MENU/PLAY key (reason 4): the hook finishes the frame, the state machine cleans up */
+        /* like the MENU/PLAY key (reason 4): the hook finishes the frame, the state machine cleans up */
+        if (a1a_st == A1A_ON) { a1a_tk = (uint32_t)get_ms_clock() | 1u; a1a_kreq = 1; }
         uint32_t t = (uint32_t)get_ms_clock(); while ((a1a_st == A1A_ON || a1a_st == A1A_STOP) && (uint32_t)get_ms_clock() - t < 1500u) msleep(50);
         DIAG_LOG(LVFIX_LOG_SP | (14 << 8), t, 0, 0);
         return (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 0 : 1;
@@ -10343,7 +12348,9 @@ static int api_x5_attach(int on)   /* 1 attach, 0 detach, -1 = detach + stop a1 
         DIAG_LOG(LVFIX_LOG_SP | (15 << 8), 0, 0, 0);
         pa_release(); return 1;
     }
-    if (on == 2) {   /* session start: do not stop a1 because of ps.on; release RAW of the state machine (the decoder shares PACK32 with live RAW: C0F37014 = RAW_TYPE is written by ML raw_lv_vsync + slr_hook every frame, ML raw.c) */
+    /* session start: do not stop a1 because of ps.on; release RAW of the state machine (the decoder shares PACK32 with live RAW: C0F37014 = RAW_TYPE is written
+     * by ML raw_lv_vsync + slr_hook every frame, ML raw.c) */
+    if (on == 2) {
         if (RECORDING || !api_x5_geo(pa_g, 5)) return 0;
         pa_set = x5a1_wt; pa_keep = 1;
         if (a1a_raw) { raw_lv_release(); a1a_raw = 0; pa_rawrel = 1; }
@@ -10397,7 +12404,8 @@ static volatile uint32_t dg_estop = 0, dg_emm = 9;   /* LV end stopped our RAM p
  * In 1005 Adds over 50 sessions otherwise only ch4 (822x) or nothing (179x). => abort ONLY OUR channels; Canon stops its LV
  * channels at LV end itself (including the ones lvfix only reprograms for FIRE: 0x0A/0x0B/0x12/0x18/8/9/0x13/0x14).
  * A foreign channel running into ExMem1 is only recorded in the guard log line. */
-static volatile uint32_t dg_last_lv = 0, dg_last_flo = 0, dg_last_fhi = 0, dg_last_rlo = 0, dg_last_rhi = 0, dg_f6p = 0, dg_fn = 0;   /* lv in the hook, foreign left alone, foreign still running after the wait, ch6 pointer, Adds with a foreign channel */
+/* lv in the hook, foreign left alone, foreign still running after the wait, ch6 pointer, Adds with a foreign channel */
+static volatile uint32_t dg_last_lv = 0, dg_last_flo = 0, dg_last_fhi = 0, dg_last_rlo = 0, dg_last_rhi = 0, dg_f6p = 0, dg_fn = 0;
 static uint32_t edm_base(uint32_t ch) { return (ch >> 4 == 0 ? 0xC0F04000u : ch >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((ch & 0xFu) << 8); }
 static inline int dg_inrange(uint32_t p) { p &= 0x3FFFFFFFu; return p >= 0x0AE00000u && p < 0x15000000u; }
 static inline int dg_ours(uint32_t ch)   /* channels programmed by our code (ML core, lvfix, mlv_lite via ML memcpy) */
@@ -10458,16 +12466,36 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     for (uint32_t ch = 0; ch < 0x30u; ch++) {
         const uint32_t b = edm_base(ch);
         if (!(MEM(b) & 1u) || !dg_inrange(MEM(b + 8u))) continue;
-        if (dg_ours(ch)) { AbortEDmac(ch); dg_aborts++; na++; if (ch < 32u) lo |= 1u << ch; else hi |= 1u << (ch - 32u); }
-        else { if (ch < 32u) flo |= 1u << ch; else fhi |= 1u << (ch - 32u); if (ch == 6u) dg_f6p = MEM(b + 8u); if (ch == 0x19u) lvfix_dg_ttl++; }   /* leave foreign channels alone */
+        if (dg_ours(ch)) { AbortEDmac(ch); dg_aborts++; na++; if (ch < 32u) lo |= 1u << ch; else hi |= 1u << (ch - 32u);
+        } else {
+            if (ch < 32u) flo |= 1u << ch;
+            else fhi |= 1u << (ch - 32u);
+            if (ch == 6u) dg_f6p = MEM(b + 8u);
+            if (ch == 0x19u) lvfix_dg_ttl++;
+        } /* leave foreign channels alone */
     }
     dg_mask_lo |= lo; dg_mask_hi |= hi; dg_last_lo = lo; dg_last_hi = hi; dg_last_n = na;
     dg_last_flo = flo; dg_last_fhi = fhi; if (flo | fhi) dg_fn++;
     uint32_t t0 = (uint32_t)get_us_clock(), busy = (lo | hi) ? 1u : 0u;   /* wait only for ours */
-    while (busy && (uint32_t)get_us_clock() - t0 < 5000u) { busy = 0; for (uint32_t ch = 0; ch < 0x30u; ch++) { const uint32_t b = edm_base(ch); if (dg_ours(ch) && (MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { busy = 1; break; } } }
+    while (busy && (uint32_t)get_us_clock() - t0 < 5000u) {
+        busy = 0;
+        for (uint32_t ch = 0; ch < 0x30u; ch++) {
+            const uint32_t b = edm_base(ch);
+            if (dg_ours(ch) && (MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) {
+                busy = 1;
+                break;
+            }
+        }
+    }
     uint32_t w = (uint32_t)get_us_clock() - t0; if (w > dg_wait_max) dg_wait_max = w;
     uint32_t rlo = 0, rhi = 0;   /* which foreign channels are still running after the wait (state reads only) */
-    for (uint32_t ch = 0; ch < 0x30u && (flo | fhi); ch++) { const uint32_t m = ch < 32u ? (flo & (1u << ch)) : (fhi & (1u << (ch - 32u))); if (m && (MEM(edm_base(ch)) & 1u)) { if (ch < 32u) rlo |= m; else rhi |= m; } }
+    for (uint32_t ch = 0; ch < 0x30u && (flo | fhi); ch++) {
+        const uint32_t m = ch < 32u ? (flo & (1u << ch)) : (fhi & (1u << (ch - 32u)));
+        if (m && (MEM(edm_base(ch)) & 1u)) {
+            if (ch < 32u) rlo |= m;
+            else rhi |= m;
+        }
+    }
     dg_last_rlo = rlo; dg_last_rhi = rhi;
 }
 static volatile uint32_t hw_checks = 0, hpw_bad = 0, hw_bad_h = 0, hw_bad_lv = 0;
@@ -10516,7 +12544,8 @@ int lvfix_hdog_ok(void)   /* export (crop_rec weak) */
     lvfix_hdog_n[1]++;
     return 0;
 }
-static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* displayed buffer (consts.h 5D3) */
+/* displayed buffer (consts.h 5D3) */
+static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }
 static volatile uint32_t h2_lat = 0;   /* number of captures of the option */
 /* Measured: boot in 1x3 16:9 Fill (D0 3) => switch to 2.46 (D0 0) => HDMI "top3 1" for another 50 s => the player turned RAW
  * off => h2_bad => FIRE lost (313 ms after session start) => "LV not ready 15 s". Cause: h3_t3 was set when writing a set
@@ -10532,10 +12561,13 @@ static void h2_tick(void)   /* rl_task 10x/s: adopt the choice only when nothing
 {
     const int c = &crop_mood_hdmi2 ? crop_mood_hdmi2() : 0;
     const uint32_t q = (c == 1 || c == 2) ? 1u : 0u, f = (c == 2) ? 1u : 0u;   /* 2 = Fill width (H2 + crops (1,0) across 1920) */
-    if ((q != h2_on || f != h4_on) && !RECORDING && !te2p_n) { h2_on = q; h4_on = f; h4_req = f; h2_lat++; h2_bad = 0; }
-    else if (q && h2_on) h4_req = f;   /* Same as LCD <-> Fill width at runtime is done by ctl_apply (ctl_task); Native <-> H2 only without preparation (restart) */
+    if ((q != h2_on || f != h4_on) && !RECORDING && !te2p_n) { h2_on = q; h4_on = f; h4_req = f; h2_lat++; h2_bad = 0;
+    } else if (q && h2_on)
+        h4_req = f; /* Same as LCD <-> Fill width at runtime is done by ctl_apply (ctl_task); Native <-> H2 only without preparation (restart) */
     h3_t3 = h3_t3_now();   /* row state, not "since preparation" (same value as "top3" in the HDMI2 log) */
-    if (h3_t3 && h2_n && !RECORDING && !h3_raw()) { if (h3_t3_ok()) h3_hold_n++; else { h2_bad = 1; h3_noraw++; } }   /* player exception (lvfix_raw_hold) */   /* RAW video OFF with topology 3 (window shared with NV12/H.264) => H1 (FIRE off on HDMI, te2 restored) */
+    /* player exception (lvfix_raw_hold) */
+    /* RAW video OFF with topology 3 (window shared with NV12/H.264) => H1 (FIRE off on HDMI, te2 restored) */
+    if (h3_t3 && h2_n && !RECORDING && !h3_raw()) { if (h3_t3_ok()) h3_hold_n++; else { h2_bad = 1; h3_noraw++; } }
 }
 /* H2 - HDMI2 log line (together with HDMI1): choice, preparation counters, HDMI row canvas ratios (before -> after), active row,
  * output EDMAC canvas (ch 0, measured) and LCD (ch 5), Y luma of the displayed HDMI buffer at 3 points (image / band below
@@ -10553,7 +12585,8 @@ static volatile uint32_t h2b_n = 0, h2b_key = 0xFFFFFFFFu, h2b_done = 0, h2b_ski
  * a sample taken mid-transfer is not aligned to 0x800 => dropped; the base is valid after >= 2 matches. Reads EDMAC registers only
  * (not the locked blocks). */
 #define H4B_N 6u
-static uint32_t h4b_a[H4B_N], h4b_c[H4B_N]; static volatile uint32_t h4b_n = 0, h2b_fill = 0xFFFFFFFFu;   /* last black of the band (Canon word from (1860,1000)) */
+/* last black of the band (Canon word from (1860,1000)) */
+static uint32_t h4b_a[H4B_N], h4b_c[H4B_N]; static volatile uint32_t h4b_n = 0, h2b_fill = 0xFFFFFFFFu;
 /* After start in Fill the bands showed the old "zoomed" native image for several seconds (measured: 33 skipped ~ 3.3 s learning the base
  * (>= 2 matches), done after 4..10 s at 160 rows/tick of the DISPLAYED buffer only) => bands of ALL verified buffers every tick, with the
  * time cap H8B_US. Verified base: from the KNOWN list of 4 rotating 1920x1080 HDMI buffers (measured on EDMAC0) after 1 confirmation
@@ -10568,7 +12601,14 @@ static void h4b_add(uint32_t a, int disp)   /* a = physical base (without 0x4000
 {
     for (uint32_t k = 0; k < h4b_n; k++) if (h4b_a[k] == a) { if (disp) h4b_d[k] = 1u; else if (h4b_c[k] < 1000000u) h4b_c[k]++; return; }
     if (disp && !h8b_kn_has(a)) return;   /* a displayed buffer outside the list does not create a base by itself */
-    if (h4b_n < H4B_N) { h4b_a[h4b_n] = a; h4b_c[h4b_n] = disp ? 0u : 1u; h4b_d[h4b_n] = disp ? 1u : 0u; h8b_cur[h4b_n] = 0u; h8b_fw[h4b_n] = 0xFFFFFFFFu; h4b_n++; }
+    if (h4b_n < H4B_N) {
+        h4b_a[h4b_n] = a;
+        h4b_c[h4b_n] = disp ? 0u : 1u;
+        h4b_d[h4b_n] = disp ? 1u : 0u;
+        h8b_cur[h4b_n] = 0u;
+        h8b_fw[h4b_n] = 0xFFFFFFFFu;
+        h4b_n++;
+    }
 }
 static void h4b_learn(uint32_t end)
 {
@@ -10582,14 +12622,16 @@ static int h4b_ver(uint32_t k)
     if ((a & 0x7FFu) || a < 0x08000000u || a + 1920u * 1080u * 2u > 0x20000000u) return 0;
     return h8b_kn_has(a) ? (h4b_c[k] >= 1u || h4b_d[k]) : (h4b_c[k] >= 2u && h4b_d[k]);
 }
-    /* crop_rec: restores the 1x1 set after HDMI verification (counter, switch) */   /* crop_rec: x5 entry deferred (output unverified) / set -> Centre (external output) */
+/* crop_rec: restores the 1x1 set after HDMI verification (counter, switch) */ /* crop_rec: x5 entry deferred (output unverified) / set -> Centre (external
+                                                                                  output) */
 static void hp_tick(void)   /* rl_task 10x/s - HPD always; te2 EEKO row + OutputType path only in running LV (see hp_ext) */
 {
     {   const uint32_t h = MEM(HP_HPD_HDMI), a = MEM(HP_HPD_AV), w = hp_phys();
         if (h > 1u || a > 1u) hp_bad++;   /* a value other than 0/1 => not a bool master property - not counted (log only) */
         if (w != hp_hw) { hp_hw = w; hp_lcd = 0; hp_logq = 1; } }   /* physical change => verify the LCD again */
     if (!lv || LV_PAUSED || RECORDING) { hp_cand = 0xFFFFFFFFu; return; }
-    const uint32_t i = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u), j = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u), o = hp_pdm();
+    const uint32_t i = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u), j = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u),
+                   o = hp_pdm();
     if (i >= 7u || j >= 5u) { hp_cand = 0xFFFFFFFFu; return; }
     const uint32_t v = (o << 24) | (i << 16) | j;
     if (v != hp_cand) { hp_cand = v; return; }
@@ -10604,7 +12646,8 @@ static void hp_tick(void)   /* rl_task 10x/s - HPD always; te2 EEKO row + Output
 /* At start on the LCD, the LCD used to be verified only after 4.8 s (measured), so FIRE did not arm at start (armed 0; preparation runs in
  * the x5 phase, where row (5,0) does not prove the LCD) => LVG reinit. So the LCD is also verified by the Evf OutputType 0 path (0x5643C,
  * zoom canvas 0x56424) with HPD 0 - measured: 5111x 0 on LCD x1/x5/x10, 3 on HDMI. */
-int lvfix_out_lcd(void) { return (ho_ext || lvfix_ext || hp_ext || hp_phys()) ? 0 : (hp_lcd || hp_pdm() == 0u) ? 1 : -1; }   /* HPD and path read live (crop_rec init runs before LV) */
+/* HPD and path read live (crop_rec init runs before LV) */
+int lvfix_out_lcd(void) { return (ho_ext || lvfix_ext || hp_ext || hp_phys()) ? 0 : (hp_lcd || hp_pdm() == 0u) ? 1 : -1; }
 /* BLACK BANDS on HDMI with H2: EEKO writes only the canvas rows (y 220..857 / 228..747); the rest of the displayed buffer keeps the last
  * native frame (measured on HDMI2: Y band 30..85 > image 13..24). Each displayed HDMI buffer (MEM(MEM(0x24758+4)+4), 3..4 rotate, measured)
  * is filled once after 1x3 x1 settles, outside the canvas rows, with the word from Canon's native column (x 60 - columns 0..149 are written
@@ -10645,16 +12688,23 @@ static void h8b_fill(uint32_t *d, uint32_t n, uint32_t f)   /* fill n words (unc
 static void hv8_tick(void)   /* rl_task 10x/s, after h2y_tick: input shift = 2s only when EEKO runs with the shifted set (gate C0F04010 = gate h8_t) */
 {
     if (fx_pwr_ev) return;   /* nothing after the power switch (the shift stays coherent with te2, LV ends) */
-    if (hv8_ret == -99 && h2_n == H2_NROW && lv && !LV_PAUSED) hv8_ensure();   /* HPD not known yet at h2_prep => shifted set only at the next preparation/switch */
+    /* HPD not known yet at h2_prep => shifted set only at the next preparation/switch */
+    if (hv8_ret == -99 && h2_n == H2_NROW && lv && !LV_PAUSED) hv8_ensure();
     uint32_t add = 0u, m = 0xFFu, ch = 0u;
     if (c169h_own) ch = c169h_shift((uint32_t)shamem_read(0xC0F04010u));   /* C169-H: liveness of set (1,0) (also T3 without hook); T0 => shift 96 rows */
     else c169h_live = 0u;
     if (hv8_ret == 0 && lv && !LV_PAUSED) {
         const uint32_t g = (uint32_t)shamem_read(0xC0F04010u);   /* EDMAC0 canvas - EEKO writes it every frame from the last cmd2 (emulated) */
-        for (uint32_t q = 1; q < H3_N; q++) if (h8_sh[q] && h8_t[q].gate == g && (g != C169H_GATE || (h4_on && h4_m == q && !c169h_own && lv_dispsize == 1))) { add = 2u * h8_sh[q]; m = q; break; }
+        for (uint32_t q = 1; q < H3_N; q++)
+            if (h8_sh[q] && h8_t[q].gate == g && (g != C169H_GATE || (h4_on && h4_m == q && !c169h_own && lv_dispsize == 1))) {
+                add = 2u * h8_sh[q];
+                m = q;
+                break;
+            }
         if (!add) add = ch;   /* 1920x1080 is shared by UHD (h8_t), C169-H and the x5 sets => UHD also needs its own set prepared */
     }
-    if (add == C169H_SHIFT || hv8_add == C169H_SHIFT) {   /* C169-H: atomic with the owner - c169h_off (ctl_task, higher priority) clears the shift before the VIN restore */
+    /* C169-H: atomic with the owner - c169h_off (ctl_task, higher priority) clears the shift before the VIN restore */
+    if (add == C169H_SHIFT || hv8_add == C169H_SHIFT) {
         const int o = cli(); if (add == C169H_SHIFT && c169h_own != 1u) add = 0u; if (add != hv8_add) { hv8_add = add; hv8_chg++; } sei(o);
     } else if (add != hv8_add) { hv8_add = add; hv8_chg++; }
     hv8_m = m;
@@ -10670,16 +12720,31 @@ static void h2b_tick(void)   /* black bands outside the canvas rectangle (see h2
      * measured => key = set gate */
     const uint32_t x5h_h = (x5hb_H && !RECORDING && lv && !LV_PAUSED && lv_dispsize == 5 && hdmi_code >= 5
                             && (uint32_t)shamem_read(0xC0F04010u) == (((x5hb_H - 1u) << 16) | (x5hb_W * 2u))) ? x5hb_H : 0u;   /* settled set gate only */
-    if (!x5h_h && (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u)) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }
+    if (!x5h_h &&
+        (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u)) {
+        h2b_n = 0;
+        h2b_key = 0xFFFFFFFFu;
+        return;
+    }
     const uint32_t rw = x5h_h ? ((TE2R_BASE + 5u * 0x488u) | 0x40000000u) : ((TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u);
     const uint32_t x0 = MEM(rw + 0xDCu), y0 = MEM(rw + 0xE0u), W = x5h_h ? x5hb_W : h3_W[j], H = x5h_h ? x5h_h : h3_H[j];
-    const int fl = x5h_h || (j == 0u && h4_on && h4_m != 0xFFu);   /* X5H: fill 0 (black) */   /* Fill canvas (width >= 1908, rows up to 0..1079) => check column 1860 / rows >= 1000 is image; HFR60-H: fill 0 */
+    /* X5H: fill 0 (black) */
+    /* Fill canvas (width >= 1908, rows up to 0..1079) => check column 1860 / rows >= 1000 is image; HFR60-H: fill 0 */
+    const int fl = x5h_h || (j == 0u && h4_on && h4_m != 0xFFu);
     if (x5h_h ? (x0 + W > 1920u || y0 + H > 1080u)
-           : (x0 != h3_tx[j] || y0 != h3_ty[j] || (uint32_t)shamem_read(0xC0F04010u) != h3_gate[j] || x0 + W > 1920u || (!fl && y0 + H > 1000u))) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }   /* settled set only (check rows >= 1000 outside the canvas) */
-    h4b_learn((y0 + H - 1u) * 3840u + 2u * (x0 + W));   /* HDMI buffer base = EDMAC0 end - set end (also for Same as LCD - the base does not depend on the set) */
+              : (x0 != h3_tx[j] || y0 != h3_ty[j] || (uint32_t)shamem_read(0xC0F04010u) != h3_gate[j] || x0 + W > 1920u || (!fl && y0 + H > 1000u))) {
+        h2b_n = 0;
+        h2b_key = 0xFFFFFFFFu;
+        return;
+    } /* settled set only (check rows >= 1000 outside the canvas) */
+    /* HDMI buffer base = EDMAC0 end - set end (also for Same as LCD - the base does not depend on the set) */
+    h4b_learn((y0 + H - 1u) * 3840u + 2u * (x0 + W));
     {   const uint32_t bd = ho1_disp(0x24758u + 4u);   /* Canon's displayed-buffer pointer = 2nd independent confirmation of the base */
         if ((bd & 0x40000000u) && !(bd & 0x7FFu)) h4b_add(bd & ~0x40000000u, 1); }
-    const uint32_t key = x5h_h ? (0x40000000u | ((x5t_set & 0x7Fu) << 23) | ((x0 & 0x3FEu) << 13) | ((y0 & 0x3FEu) << 2) | (x5h_h & 3u)) : ((h2_set << 16) | ((h2y_set & 0x7FFFu) << 1) | j);   /* new preparation / written placement / INFO row => again; HFR60-H has its own key */   /* X5HC: + placement x/y (centre only after the gate => bands again) */
+    /* new preparation / written placement / INFO row => again; HFR60-H has its own key */
+    /* X5HC: + placement x/y (centre only after the gate => bands again) */
+    const uint32_t key = x5h_h ? (0x40000000u | ((x5t_set & 0x7Fu) << 23) | ((x0 & 0x3FEu) << 13) | ((y0 & 0x3FEu) << 2) | (x5h_h & 3u))
+                               : ((h2_set << 16) | ((h2y_set & 0x7FFFu) << 1) | j);
     const uint32_t now = (uint32_t)get_ms_clock();
     if (key != h2b_key) {
         h2b_key = key;
@@ -10700,8 +12765,12 @@ static void h2b_tick(void)   /* black bands outside the canvas rectangle (see h2
         if (h8b_cur[k] >= 1080u) { ndone++; continue; }
         if (h8b_fw[k] == 0xFFFFFFFFu) {
             if (fl) h8b_fw[k] = 0u;
-            else if (h2b_y(b, 1860u, 1000u) > 16u || h2b_y(b, 1860u, 1060u) > 16u || h2b_y(b, 1900u, 1040u) > 16u) { h2b_skip++; h8b_cur[k] = 1080u; ndone++; continue; }
-            else h8b_fw[k] = *(volatile uint32_t *)(b + (1000u * 1920u + 1860u) * 2u);   /* Canon black (U Y V Y) */
+            else if (h2b_y(b, 1860u, 1000u) > 16u || h2b_y(b, 1860u, 1060u) > 16u || h2b_y(b, 1900u, 1040u) > 16u) {
+                h2b_skip++;
+                h8b_cur[k] = 1080u;
+                ndone++;
+                continue;
+            } else h8b_fw[k] = *(volatile uint32_t *)(b + (1000u * 1920u + 1860u) * 2u); /* Canon black (U Y V Y) */
         }
         h2b_fill = h8b_fw[k];
         act |= 1u << k;
@@ -10747,7 +12816,8 @@ static void h2b_tick(void)   /* black bands outside the canvas rectangle (see h2
 static void hf1_tick(void)
 {
     if (fx_pwr_ev) return;
-    if (hv3_hdmi_active() >= 0 || (c169h_live && lv_dispsize == 1 && hdmi_code >= 5) || (x5hb_H && x5hb_W > 1620u && lv_dispsize == 5 && hdmi_code >= 5)) {   /* C169-H, x5 canvas (T4): image wider than the ML os of 1620 px */
+    /* C169-H, x5 canvas (T4): image wider than the ML os of 1620 px */
+    if (hv3_hdmi_active() >= 0 || (c169h_live && lv_dispsize == 1 && hdmi_code >= 5) || (x5hb_H && x5hb_W > 1620u && lv_dispsize == 5 && hdmi_code >= 5)) {
         hf1_off_tk = 0;
         if (hv3_live_row() < 0) hf2_tr++;   /* set transition (te2 x/y not at target yet): keep HF1 on, only count */
         if (!hf1_state) { hf1_state = 1; hf1_on_n++; kib_hdmi_full_set(1); }
@@ -10769,17 +12839,25 @@ static void hf2_tick(uint32_t now)
     DIAG_EV(LVFIX_EV_HF2, now);   /* HF2 diag: ring of changes of the core cropmarks rectangle (kit, log GD1) */
 }
 
-/* HD7 bands: displayed HDMI buffers of 720p (pitch 2560 B, 540 rows) keep the previous native image outside our canvas (rows 42..497 of the native 1080 x 456 @42).
- * Base = EDMAC0 end (C0F04008 after the canvas) - canvas end, aligned 0x800 (as h4b_learn); verified = >= 2 EDMAC matches AND Canon's displayed-buffer pointer once,
- * or 1 match of a KNOWN HDMI buffer (h8b_kn). Fill 0 (black, signed chroma) of rows [0, y) and [y + H, 540) once per buffer and canvas; before the fill 6 band
- * pixels are sampled (Y > 24 = image there = Canon does not clear => HD7_BDIRTY, else HD7_BCLEAN). Writes only <= 1280 x 540 x 2 B from a verified base. */
+/* HD7 bands: displayed HDMI buffers of 720p (pitch 2560 B, 540 rows) keep the previous native image outside our canvas (rows 42..497 of the native 1080 x 456
+ * @42). Base = EDMAC0 end (C0F04008 after the canvas) - canvas end, aligned 0x800 (as h4b_learn); verified = >= 2 EDMAC matches AND Canon's displayed-buffer
+ * pointer once, or 1 match of a KNOWN HDMI buffer (h8b_kn). Fill 0 (black, signed chroma) of rows [0, y) and [y + H, 540) once per buffer and canvas; before
+ * the fill 6 band pixels are sampled (Y > 24 = image there = Canon does not clear => HD7_BDIRTY, else HD7_BCLEAN). Writes only <= 1280 x 540 x 2 B from a
+ * verified base. */
 #define HD7_NB 6u
 static uint32_t hd7_ba[HD7_NB], hd7_bc[HD7_NB], hd7_bd[HD7_NB], hd7_bk[HD7_NB], hd7_bp[HD7_NB]; static volatile uint32_t hd7_bn = 0, hd7_eprev = 0;
 static void hd7_badd(uint32_t a, int disp)
 {
     for (uint32_t k = 0; k < hd7_bn; k++) if (hd7_ba[k] == a) { if (disp) hd7_bd[k]++; else if (hd7_bc[k] < 1000000u) hd7_bc[k]++; return; }
     if (disp && !h8b_kn_has(a)) return;   /* a displayed pointer alone does not create a base */
-    if (hd7_bn < HD7_NB) { hd7_ba[hd7_bn] = a; hd7_bc[hd7_bn] = disp ? 0u : 1u; hd7_bd[hd7_bn] = disp ? 1u : 0u; hd7_bk[hd7_bn] = 0u; hd7_bp[hd7_bn] = 0u; hd7_bn++; }
+    if (hd7_bn < HD7_NB) {
+        hd7_ba[hd7_bn] = a;
+        hd7_bc[hd7_bn] = disp ? 0u : 1u;
+        hd7_bd[hd7_bn] = disp ? 1u : 0u;
+        hd7_bk[hd7_bn] = 0u;
+        hd7_bp[hd7_bn] = 0u;
+        hd7_bn++;
+    }
 }
 static int hd7_bver(uint32_t k)
 {
@@ -10787,12 +12865,14 @@ static int hd7_bver(uint32_t k)
     if ((a & 0x7FFu) || a < 0x08000000u || a + HD7_W * 2u * HD7_BH > 0x20000000u) return 0;
     return h8b_kn_has(a) ? (hd7_bc[k] >= 1u || hd7_bd[k]) : (hd7_bc[k] >= 2u && hd7_bd[k]);
 }
-static inline uint32_t hd7_px(uint32_t b, uint32_t x, uint32_t y) { return *(volatile uint8_t *)(b + (y * HD7_W + x) * 2u + 1u) > 24u; }   /* Y = odd byte of UYVY */
+/* Y = odd byte of UYVY */
+static inline uint32_t hd7_px(uint32_t b, uint32_t x, uint32_t y) { return *(volatile uint8_t *)(b + (y * HD7_W + x) * 2u + 1u) > 24u; }
 static void hd7_band(void)   /* rl_task 10x/s (ho1_tick): liveness counters while (2,0) runs + black outside the settled canvas; nothing during REC */
 {
     lvfix_hd7[HD7_HBJ] = hd7_hb_jn; lvfix_hd7[HD7_HBF] = hd7_hb_fix; lvfix_hd7[HD7_HBP] = hd7_hb_pre;   /* develop job hook (passive copy) */
     if (!hd7_live()) return;
-    {   const uint32_t e = MEM(0xC0F04008u); lvfix_hd7[HD7_TK]++; if (e != hd7_eprev) { hd7_eprev = e; lvfix_hd7[HD7_EDCH]++; } }   /* EDMAC0 (canvas) changes = HDMI image live */
+    /* EDMAC0 (canvas) changes = HDMI image live */
+    {   const uint32_t e = MEM(0xC0F04008u); lvfix_hd7[HD7_TK]++; if (e != hd7_eprev) { hd7_eprev = e; lvfix_hd7[HD7_EDCH]++; } }
     if (!hd7_ever || hd7_pend || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1) return;
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u), W = (g & 0xFFFFu) / 2u, H = (g >> 16) + 1u, rw = hd7_rw();
     const uint32_t x0 = MEM(rw + 0xDCu), y0 = MEM(rw + 0xE0u), pl = (x0 << 16) | y0;
@@ -10829,7 +12909,8 @@ static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
     hp_tick();  /* Canon te2 row (before ho_upd: bit 3 of lvfix_ext) */
     ho_upd();   /* end of REC / LV stop => effective gate (disconnect applies only with LV stopped) */
     DIAG_EV(LVFIX_EV_HP1, now);   /* HP1 log line (kit) */
-    {   const uint32_t a = MEM(0xC0F04008u); if (a != hv2_prev) { hv2_prev = a; hv2_chg++; hv2_live++; } hv2_tk++; }   /* EDMAC0 end (canvas) changes = HDMI image is live (hv2_live) */
+    /* EDMAC0 end (canvas) changes = HDMI image is live (hv2_live) */
+    {   const uint32_t a = MEM(0xC0F04008u); if (a != hv2_prev) { hv2_prev = a; hv2_chg++; hv2_live++; } hv2_tk++; }
     h2y_tick();   /* HDMI canvas centring (y only after cmd2 with the H2 ratios) */
     hv8_tick();   /* Fill input shift by gate */
     h2b_tick();   /* HDMI black bands (H2) */
@@ -10851,7 +12932,10 @@ extern void set_lv_zoom(int zoom);      /* core shoot.h */
 extern int is_manual_focus(void);       /* core focus.h */
 extern int liveview_display_idle(void); /* core zebra.h */
 #define HZ_MS 400u
-static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_zt = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0, hz_bl = 0;   /* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */   /* hz_mode 1 = x1 -> zoom by us, 5 = 1x1 -> native zoom by us; hz_zt = its target ds 5 / 10; hz_ndrop = request given up (kit log HZ1) */
+/* hz_why = reason bits of the last blocked press (hz_nblk: once per press, kit log HZ1) */
+/* hz_mode 1 = x1 -> zoom by us, 5 = 1x1 -> native zoom by us; hz_zt = its target ds 5 / 10; hz_ndrop = request given up (kit log HZ1) */
+static volatile uint32_t hz_t0 = 0, hz_mode = 0, hz_zt = 0, hz_t = 0, hz_n1 = 0, hz_n5 = 0, hz_nback = 0, hz_ndrop = 0, hz_why = 0, hz_nblk = 0, hz_tb = 0,
+                         hz_bl = 0;
 static uint32_t __attribute__((noinline)) hz_why_get(uint32_t now)   /* reason bits of a blocked press (kit log HZ1); only once per press */
 {
     return (!lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | (RECORDING ? 4u : 0u) | (gui_menu_shown() ? 8u : 0u) | (!is_movie_mode() ? 0x10u : 0u)
@@ -10903,7 +12987,17 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
  * 2 lvfix steps (boot screen .. 13X), 3 FIRE / REC / cover, 4 player tick and the rest of the loop; [1] ms | 1. RAM only. */
 volatile uint32_t lvfix_rl_ph[2];
 /* photo gate edges (see photo_close_n): RAM only */
-static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; lvfix_ph_hold = 1; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
+static void pg_close(uint32_t now)
+{
+    photo_close_n++;
+    pg_t_close = now | 1u;
+    lvfix_ph_hold = 1;
+    pg_pr_was = pr_state;
+    pr_state = 0;
+    rl_beat = 0;
+    hm_kt = 0;
+    hm_ks = 0;
+}
 /* The black covers of 1x1 (a1c) and of 1x1 REC (r0) hold Canon's GUI: no focus box / icons over them. Level 1 = the black covers only the image
  * (LCD y 32..448): the gate and the focus box eraser only, ML may still clear the bars. What Canon composed meanwhile (LV start, INFO, LV left
  * under the black) was held => show it when they end, not during REC / the intro. */
@@ -10938,7 +13032,9 @@ static void pg_overlay_show(void)   /* photo branch of rl_task: not while a clip
     if (gui_free()) { bs_fill(COLOR_EMPTY); redraw(); }
 }
 static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover waits for it */
-static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }   /* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - measured: 2nd+ return without power-off => cover ended by CAP after ~0.3 s (LV flashed under it) */
+/* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - measured: 2nd+ return without power-off =>
+ * cover ended by CAP after ~0.3 s (LV flashed under it) */
+static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }
 /* Return from photo mode = full LV re-init. Measured: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted
  * tiles, wide pink band, "ghost" below) although every lvfix check reported it healthy (FIRE 29 full/s 2266 rows, EEKO config 17 mi 1/4,
  * te2 / 6804 as after power-on); the full LV restart that mlv_lite does after a clip fixed it. Exact cause not found (all lvfix
@@ -10953,7 +13049,8 @@ static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt
  * Canon GUI). Runtime switch lvfix_photo_rs (.data, default 1); counters in the PH1 line. Gives up after 20 s (menu / REC held). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_rs = 1;
 static volatile uint32_t pg_rs_lv0 = 0, pg_rs_n = 0, pg_rs_bad = 0, pg_rs_skip = 0, pg_rs_ms = 0, pg_rs_t = 0, pg_rs_t0 = 0;
-static volatile uint32_t pg_rs_rdy = 0, pg_rs_why = 0, pg_rs_try = 0, pg_rs_chk = 0, pg_rs_ok = 0, pg_rs_rows = 0;   /* ready time, reasons waited (1 realloc running, 2 no realloc seen), attempts, health check after the re-init, time healthy, rows */
+/* ready time, reasons waited (1 realloc running, 2 no realloc seen), attempts, health check after the re-init, time healthy, rows */
+static volatile uint32_t pg_rs_rdy = 0, pg_rs_why = 0, pg_rs_try = 0, pg_rs_chk = 0, pg_rs_ok = 0, pg_rs_rows = 0;
 extern int crop_preset_index __attribute__((weak));   /* crop_rec: effective preset (0 = OFF) */
 extern volatile int crop_ph_nat __attribute__((weak));   /* crop_rec: 1 = the menu choice is not effective yet after photo mode */
 extern volatile uint32_t mlvl_e80[18] __attribute__((weak));   /* mlv_lite: [0] start, [1] end of the last realloc_buffers (ms | 1) */
@@ -10969,10 +13066,12 @@ static void pg_rs_step(uint32_t now)
         }
     }
     if (!pg_rs_req) return;
-    const int nat = &crop_ph_nat && crop_ph_nat;   /* PH4: crop_rec (shoot_task, can be blocked ~1 s after the return) has not applied the menu choice yet => do not decide
-                                     * from its preset. Before: dropped at once and the cover (it waits for pg_rs_req) ended on the native 3x3 image before 1x1 came [measured 0.8 s];
-                                     * 5.8K lost the same race. The request waits for it; 20 s guard below */
-    const int x11 = &crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5);   /* 1x1: the x5 entry of crop_rec is the re-init (no second one here) */
+    const int nat =
+        &crop_ph_nat && crop_ph_nat; /* PH4: crop_rec (shoot_task, can be blocked ~1 s after the return) has not applied the menu choice yet => do not decide
+                                      * from its preset. Before: dropped at once and the cover (it waits for pg_rs_req) ended on the native 3x3 image before 1x1
+                                      * came [measured 0.8 s]; 5.8K lost the same race. The request waits for it; 20 s guard below */
+    /* 1x1: the x5 entry of crop_rec is the re-init (no second one here) */
+    const int x11 = &crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5);
     const int ours = !x11 && (lvfix_on || (&crop_preset_index && crop_preset_index > 0) || og2_req());
     if (!lvfix_photo_rs || (!nat && !ours)) { pg_rs_req = 0; pg_rs_skip++; return; }
     const int off = RECORDING || !lv || LV_PAUSED || (lv_dispsize != 1 && lv_dispsize != 5) || gui_menu_shown() || bs_active || lb_ph || ps.on;
@@ -11003,16 +13102,21 @@ static void pg_log_step(uint32_t now)   /* rl_task (movie mode): 1 BOOTFIX line 
     if (!pg_log) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     char b[440];
-    int n = snprintf(b, sizeof(b), "t=%d PH1 foto hradlo: zavreno #%d t %d, otevreno #%d t %d (FOTO %d ms) | preskoceno rl %d ctl %d | pr_state pri zavreni %d | reinit LV ok %d spatne %d vynech %d pokus %d pripraveno t %d cekal %d start t %d posl %d ms konec t %d | zdravy t %d radku %d | kryt cerny #%d %d ms konec t %d | konec LV vypnul nahled %d (movie %d)\n",
-                     (int)now, (int)photo_close_n, (int)pg_t_close, (int)photo_open_n, (int)pg_t_open, (int)(pg_t_open - pg_t_close), (int)photo_skip_rl, (int)photo_skip_ctl, (int)pg_pr_was,
-                     (int)pg_rs_n, (int)pg_rs_bad, (int)pg_rs_skip, (int)pg_rs_try, (int)pg_rs_rdy, (int)pg_rs_why, (int)pg_rs_t0, (int)pg_rs_ms, (int)pg_rs_t, (int)pg_rs_ok, (int)pg_rs_rows,
-                     (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end, (int)dg_estop, (int)dg_emm);   /* 25 conversions = 25 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc, 4 crop_rec jeste nativ po FOTO) */
+    int n = snprintf(b, sizeof(b),
+        "t=%d PH1 foto hradlo: zavreno #%d t %d, otevreno #%d t %d (FOTO %d ms) | preskoceno rl %d ctl %d | pr_state pri zavreni %d | reinit LV ok %d spatne %d vynech %d pokus %d pripraveno t %d cekal %d start t %d posl %d ms konec t %d | zdravy t %d radku %d | kryt cerny #%d %d ms konec t %d | konec LV vypnul nahled %d (movie %d)\n",
+        (int)now, (int)photo_close_n, (int)pg_t_close, (int)photo_open_n, (int)pg_t_open, (int)(pg_t_open - pg_t_close), (int)photo_skip_rl,
+        (int)photo_skip_ctl, (int)pg_pr_was, (int)pg_rs_n, (int)pg_rs_bad, (int)pg_rs_skip, (int)pg_rs_try, (int)pg_rs_rdy, (int)pg_rs_why, (int)pg_rs_t0,
+        (int)pg_rs_ms, (int)pg_rs_t, (int)pg_rs_ok, (int)pg_rs_rows,
+        /* 25 conversions = 25 arguments (cekal: 1 realloc mlv_lite bezel, 2 zadny realloc, 4 crop_rec jeste nativ po FOTO) */
+        (int)ky_ph_n, (int)ky_ph_ms, (int)ky_ph_end, (int)dg_estop, (int)dg_emm);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n);
-    {   uint32_t t[8], e[8]; const uint32_t c = ph2_n; for (uint32_t k = 0; k < 8u; k++) { const uint32_t i = (c + k) & 7u; t[k] = ph2_t[i]; e[k] = ph2_e[i]; }   /* oldest first */
-        n = snprintf(b, sizeof(b), "t=%d PH2 udalosti Canonu (k:hodnota@ms; 1 typ 4=movie, 2 LV 0=start 1=stop) n %d | %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d | hradlo zavreno %d otevreno %d | prehravac ukoncen %d\n",
-                     (int)now, (int)c, (int)e[0], (int)t[0], (int)e[1], (int)t[1], (int)e[2], (int)t[2], (int)e[3], (int)t[3], (int)e[4], (int)t[4], (int)e[5], (int)t[5], (int)e[6], (int)t[6], (int)e[7], (int)t[7],
-                     (int)pg_t_close, (int)pg_t_open, (int)dg_pstop);   /* 21 conversions = 21 arguments */
+    /* oldest first */
+    {   uint32_t t[8], e[8]; const uint32_t c = ph2_n; for (uint32_t k = 0; k < 8u; k++) { const uint32_t i = (c + k) & 7u; t[k] = ph2_t[i]; e[k] = ph2_e[i]; }
+        n = snprintf(b, sizeof(b),
+            "t=%d PH2 udalosti Canonu (k:hodnota@ms; 1 typ 4=movie, 2 LV 0=start 1=stop) n %d | %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d %x@%d | hradlo zavreno %d otevreno %d | prehravac ukoncen %d\n",
+            (int)now, (int)c, (int)e[0], (int)t[0], (int)e[1], (int)t[1], (int)e[2], (int)t[2], (int)e[3], (int)t[3], (int)e[4], (int)t[4], (int)e[5],
+            (int)t[5], (int)e[6], (int)t[6], (int)e[7], (int)t[7], (int)pg_t_close, (int)pg_t_open, (int)dg_pstop); /* 21 conversions = 21 arguments */
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         FIO_WriteFile(f, b, n); }
     n = snprintf(b, sizeof(b), "t=%d PH6 hradlo FOTO cekalo ve videu na LV %d ms\n", (int)now, (int)pg_wait_ms);
@@ -11051,9 +13155,19 @@ static void rl_task(void *unused)
         {
           if (!ser_on && pf_have == 1u && e3_done >= 24u && e3_left) { pf_base_mid = pf_take(pf_mid); pf_have = 2; DIAG_EV(LVFIX_EV_E2DUMP, now); }
           if ((e2_arm || e3_left) && now - e7_tv >= 250u) { e7_tv = now; DIAG_EV(LVFIX_EV_E7V, now); }   /* LCD during the test */
-          if (e7_post && now - e7_post >= 1500u) { e7_post = 0; DIAG_EV(LVFIX_EV_E7V, now); e7_idx = -1; }   /* LCD 1.5 s after the reinit */   /* in the middle of E3 */
-          if (!ser_on && e2_state == 3u && e2_rows_i >= 4u) { UnregisterEDmacCompleteCBR(E18_CH); DIAG_EV(LVFIX_EV_E7V, now); DIAG_EV(LVFIX_EV_E2W, now); e2_state = 0; e2_arm = 0; e39_buf = 0; e38_cont = 0;
-              if (e6_bounce_req) { e6_bounce_req = 0; msleep(200); lvg_bounce(LVG_TEST, 6, 0); } e7_post = (uint32_t)get_ms_clock(); }
+          /* LCD 1.5 s after the reinit */
+          /* in the middle of E3 */
+          if (e7_post && now - e7_post >= 1500u) { e7_post = 0; DIAG_EV(LVFIX_EV_E7V, now); e7_idx = -1; }
+          if (!ser_on && e2_state == 3u && e2_rows_i >= 4u) {
+              UnregisterEDmacCompleteCBR(E18_CH);
+              DIAG_EV(LVFIX_EV_E7V, now);
+              DIAG_EV(LVFIX_EV_E2W, now);
+              e2_state = 0;
+              e2_arm = 0;
+              e39_buf = 0;
+              e38_cont = 0;
+              if (e6_bounce_req) { e6_bounce_req = 0; msleep(200); lvg_bounce(LVG_TEST, 6, 0); } e7_post = (uint32_t)get_ms_clock();
+          }
           if (!ser_on && e2_state == 9u) { DIAG_EV(LVFIX_EV_E2W, now); e2_state = 0; e2_arm = 0; }
         }
         DIAG_EV(LVFIX_EV_HEAPW, now);   /* heap header check (kit) */
@@ -11077,22 +13191,42 @@ static void rl_task(void *unused)
         DIAG_EV(LVFIX_EV_C13X, now);  /* 13X (kit): passive check of the 1x3 preview crop (1 BOOTFIX line per LV session and geometry) */
         lvfix_rl_ph[0] = 3u;
         /* FIRE restore after REC - 1: wait for running LV; 2 s measurement (dv_s_* 1x/s); unhealthy => lv_bounce (MENU => retry up to 10 s) */
-        if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* without callback: end of RECORDING */
+        /* without callback: end of RECORDING */
+        if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
         /* The same FIRE health check also after EVERY other LV start (Crop mood restart 3x3 -> 1x3, Canon MENU), not only after boot and REC:
          * after switching to 1x3 the preview stuttered = FIRE came up unhealthy (boot: 7..8 fps => 1 reinit). At boot bs handles it
          * (bs_active), after REC the callback; here the lv 0 -> 1 edge outside those. */
         {   static int lv_prev = 1; static uint32_t po_seen = 0;
-            if (po_seen != photo_open_n + pg_rs_n) { po_seen = photo_open_n + pg_rs_n; lv_prev = 0; if (pr_state == 1) pr_state = 0; }   /* back from photo mode / after its LV re-init = fresh LV start;
-                                     * pr_state 1 armed at the return's first LV edge would be evaluated right after our re-init (rl_task was blocked in it)
-                                     * with the old pr_t and the frame stats of the restart (full/s 5 / 0) => needless LVG PR reinit 100-170 ms after ours
-                                     * (LV flash between two covers) [measured in 1x3; also the "1st return after boot ~5 s" case] => re-arm fresh */
-            if (lv && !lv_prev && !bs_active && !RECORDING && !ps.on && lvfix_on && !pr_state) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
+            if (po_seen != photo_open_n + pg_rs_n) {
+                po_seen = photo_open_n + pg_rs_n;
+                lv_prev = 0;
+                if (pr_state == 1) pr_state = 0;
+            } /* back from photo mode / after its LV re-init = fresh LV start;
+               * pr_state 1 armed at the return's first LV edge would be evaluated right after our re-init (rl_task was blocked in it)
+               * with the old pr_t and the frame stats of the restart (full/s 5 / 0) => needless LVG PR reinit 100-170 ms after ours
+               * (LV flash between two covers) [measured in 1x3; also the "1st return after boot ~5 s" case] => re-arm fresh */
+            if (lv && !lv_prev && !bs_active && !RECORDING && !ps.on && lvfix_on && !pr_state) {
+                pr_state = 1;
+                pr_t = now;
+                pr_n++;
+                pr_bounce = 0;
+                pr_full0 = pr_rows0 = pr_full1 = 0;
+                pr_why = 0;
+            }
             lv_prev = lv; }
         if (pr_state && RECORDING) pr_state = 0;                       /* new clip before the restore => leave it */
-        if (pr_state && !lvfix_on) pr_state = 0;                       /* outside 1x3 (3x3, OFF) there is no FIRE to check; otherwise pr_state hung up to 10 s => "Saving" lock and LVR write ~10 s */
+        /* outside 1x3 (3x3, OFF) there is no FIRE to check; otherwise pr_state hung up to 10 s => "Saving" lock and LVR write ~10 s */
+        if (pr_state && !lvfix_on) pr_state = 0;
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = fire_healthy();
-            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_bad_s >= PYR_BAD_SEC) << 5); pr_pyr0 = pyr_rep_s; }
+            if (!pr_full0) {
+                pr_full0 = dv_s_full | 0x10000u;
+                pr_rows0 = dv_lastrows;
+                pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) |
+                         ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) |
+                         ((uint32_t)(pyr_bad_s >= PYR_BAD_SEC) << 5);
+                pr_pyr0 = pyr_rep_s;
+            }
             if (healthy) pr_state = 0;
             else if (lvg_bounce(LVG_PR, pr_why, 0)) { pr_bounce = 1; pr_state = 2; pr_t = now; }
             else if (now - pr_t >= 10000u) pr_state = 0;              /* menu open etc. => give up */
@@ -11101,8 +13235,10 @@ static void rl_task(void *unused)
          * After the reinit check the full health again (incl. pyramid); unhealthy => another reinit, max 3. */
         if (pr_state == 2 && now - pr_t >= 3000u) {
             pr_full1 = dv_s_full | 0x10000u; pr_pyr1 = pyr_rep_s;
-            if (!fire_healthy() && pr_bounce < 3u && lv && !LV_PAUSED && !RECORDING && lvfix_on && lvg_bounce(LVG_PR, 0x100u | pr_bounce, 0)) { pr_bounce++; pr_t = now; }
-            else pr_state = 0;
+            if (!fire_healthy() && pr_bounce < 3u && lv && !LV_PAUSED && !RECORDING && lvfix_on && lvg_bounce(LVG_PR, 0x100u | pr_bounce, 0)) {
+                pr_bounce++;
+                pr_t = now;
+            } else pr_state = 0;
         }
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
         rr_tick(now);     /* post-REC lock episode state (RAM only) - before the cover, which reads the end of "Saving" from it */
@@ -11112,7 +13248,8 @@ static void rl_task(void *unused)
             if (!hold) zm2_t = 0;
             const int prev = lvinfo_zoom_hide;
             lvinfo_zoom_hide = hold || gd1_lupa();
-            if (zm2_clr || (!prev && lvinfo_zoom_hide)) {   /* bar area at once; letterbox Dim only on the key press (rectangle before magnification) and only on the LCD */
+            /* bar area at once; letterbox Dim only on the key press (rectangle before magnification) and only on the LCD */
+            if (zm2_clr || (!prev && lvinfo_zoom_hide)) {
                 const int lb = zm2_clr && hdmi_code < 5, y1 = zm2_y1, y2 = zm2_y2;
                 zm2_clr = 0; 
                 BMP_LOCK( if (&lvinfo_zoom_clear) lvinfo_zoom_clear();
@@ -11123,8 +13260,16 @@ static void rl_task(void *unused)
         /* By design no yellow "Saving..." message at the top right: the end of a clip is covered by the "Saving clip" cover; outside the cover
          * (e.g. the FIRE check after an LV restart within 35 s after a clip) it was drawn without saving and drifted right on HDMI. */
         ld_hold_keep();
-        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0); if (!RECORDING && gui_free()) redraw();   /* with a cover active, the end of the cover opens the gate */
-                lvfix_cr86[12]++; if (CR86_GM() == 86 && !gui_menu_shown()) { lvfix_cr86[13]++; lvfix_cr86[14] = now; } } }   /* CR86: who opens the gate at GUI 86 */
+        /* with a cover active, the end of the cover opens the gate */
+        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) {
+            fb_by_bounce = 0;
+            if (!bs_active && !ps.gui_grab && !ky_st) {
+                canon_gui_enable_front_buffer(0);
+                if (!RECORDING && gui_free()) redraw();
+                /* CR86: who opens the gate at GUI 86 */
+                lvfix_cr86[12]++; if (CR86_GM() == 86 && !gui_menu_shown()) { lvfix_cr86[13]++; lvfix_cr86[14] = now; }
+            }
+        }
         {   static uint32_t fbw_t = 0;   /* CR86 FBW: here (runs in all modes incl. the player session), not in kib_ov_tick (which stops in 1x3/3x3) */
             if (lv && CR86_GM() == 86 && !gui_menu_shown() && !canon_gui_front_buffer_disabled()) {
                 lvfix_cr86[9]++; lvfix_cr86[11] = now;
@@ -11133,14 +13278,17 @@ static void rl_task(void *unused)
         if (!kg_on && ml_shutdown_requested && !RECORDING) kg_on = 2;   /* fallback: SHUT_REQ without a power-switch event / end of REC */
         lvfix_rl_ph[0] = 4u;
         if (cl && cl->tick) cl->tick(now);   /* player (lvplay) - pl_step + pl_draw */
-        for (int k = 0; k < LVFIX_DIAG_NSLOT; k++) { const struct lvfix_diag_hooks *h = dh[k]; if (h && h->tick) h->tick(now); }   /* kit (lvdbg/lvtest); prod: dh = 0 */
-        { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* 5x/s */
+        /* kit (lvdbg/lvtest); prod: dh = 0 */
+        for (int k = 0; k < LVFIX_DIAG_NSLOT; k++) { const struct lvfix_diag_hooks *h = dh[k]; if (h && h->tick) h->tick(now); }
+        /* 5x/s */
+        { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }
         lvg_tick(now);   /* check 3 s after a reinit */
         DIAG_EV(LVFIX_EV_AB1, now);   /* AB1: slow-session recon (kit, passive) */
         DIAG_EV(LVFIX_EV_TSR, now);   /* TS1: per-second time series (kit, passive) */
         if (was && !rec) { rr_raw = rr_np != rr_npl ? 1u : 0u; rr_npl = rr_np; rr_recend = now ? now : 1u; }   /* RAW clip = PREPARING since the previous end */
         was = rec;
-        DIAG_EV(LVFIX_EV_RLS | (rec ? LVFIX_EV_F_REC : 0), now);   /* REC log state machine LVR (rl_state) + LVR collection and write = kit (nothing without the kit) */
+        /* REC log state machine LVR (rl_state) + LVR collection and write = kit (nothing without the kit) */
+        DIAG_EV(LVFIX_EV_RLS | (rec ? LVFIX_EV_F_REC : 0), now);
     }
 }
 /* Debug kit present (lvdbg attached as slot 0 of the diag API) => other modules show their test menu items (lvplay); without lvdbg = release.
@@ -11152,9 +13300,12 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
     if (slot < 0 || slot >= LVFIX_DIAG_NSLOT || lvfix_blocked) return -1;
     if (slot == LVFIX_DIAG_SLOT_DBG && h) lvfix_dbgkit = 1;
     const struct lvfix_diag_hooks *o = dh[slot ^ 1];
-    if (h && o && ((h->engio && o->engio) || (h->edo && o->edo) || (h->rov && o->rov) || (h->ev && o->ev) || (h->stop && o->stop) || (h->win && o->win) || (h->start && o->start)
-                   || (h->ev2 && o->ev2) || (h->log && o->log))) return -2;
-    dh_engio = 0; dh_edo = 0; dh_rov = 0; dh_ev = 0; dh_stop = 0; dh_win = 0; dh_start = 0; dh_ev2 = 0; dh_log = 0;   /* switch: turn the taps off first (the hook reads the pointer once) */
+    if (h && o &&
+        ((h->engio && o->engio) || (h->edo && o->edo) || (h->rov && o->rov) || (h->ev && o->ev) || (h->stop && o->stop) || (h->win && o->win) ||
+            (h->start && o->start) || (h->ev2 && o->ev2) || (h->log && o->log)))
+        return -2;
+    /* switch: turn the taps off first (the hook reads the pointer once) */
+    dh_engio = 0; dh_edo = 0; dh_rov = 0; dh_ev = 0; dh_stop = 0; dh_win = 0; dh_start = 0; dh_ev2 = 0; dh_log = 0;
     dh[slot] = h;
     const struct lvfix_diag_hooks *a = dh[0], *b = dh[1];
     dh_engio = (a && a->engio) ? a->engio : (b && b->engio) ? b->engio : 0; eh_off();
@@ -11176,14 +13327,16 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
  * C0F42000 (0x80000000 SSLT stop -> e6, 1 = START -> e2_hook_in) and the x1 STOP / START lists (rov); from the 4th frame (e3_done >= 4,
  * e6_first) the TB set is no longer substituted (a1f_e12skip). OG2PF = from the x1 STOP list until C0F42000=1 the engio hook returns at
  * once except that set, edo returns at once, rov returns at once except the x1 STOP / START list. RAM only, live checks in the hooks. */
-static volatile uint32_t og2pf_c[10];   /* [0] x1 STOPs with the window active [1] engio filtered [2] engio passed (set) [3] edo filtered
-                                        * [4] rov lists filtered [5] window ended by C0F42000=1 [6] window ended by the live state [7] x1 STOPs with the lever on
-                                        * [8] windows active during REC [9] engio filtered during REC */
+static volatile uint32_t og2pf_c[10]; /* [0] x1 STOPs with the window active [1] engio filtered [2] engio passed (set) [3] edo filtered
+                                       * [4] rov lists filtered [5] window ended by C0F42000=1 [6] window ended by the live state [7] x1 STOPs with the lever on
+                                       * [8] windows active during REC [9] engio filtered during REC */
 static void og2pf_upd(void)   /* x1 STOP list (every frame), RAM only */
 {
     eh_f.og2pf = 0;
     og2pf_c[7]++;
-    if ((RECORDING && !og2_rec) || fx_pwr_ev || !a3_on || !og2_on || lvfix_on || ps.on || lv_dispsize != 1 || e3_done < 4u || !e6_first || dh_engio || dh_edo || dh_rov) return;
+    if ((RECORDING && !og2_rec) || fx_pwr_ev || !a3_on || !og2_on || lvfix_on || ps.on || lv_dispsize != 1 || e3_done < 4u || !e6_first || dh_engio || dh_edo ||
+        dh_rov)
+        return;
     eh_f.og2pf = 1u; og2pf_c[0]++; if (RECORDING) og2pf_c[8]++;
 }
 static inline int og2pf_live(void) { return (!RECORDING || og2_rec) && a3_on && og2_on && e3_done >= 4u; }   /* during REC only with ES246 (same lever) */
@@ -11191,7 +13344,8 @@ static int __attribute__((noinline)) og2pf_filt(const uint32_t *regs)   /* 1 = f
 {
     if (!og2pf_live()) { eh_f.og2pf = 0; og2pf_c[6]++; return 0; }
     const uint32_t r = regs[0];
-    if (r == 0xC0F42000u) { og2pf_c[2]++; if (regs[1] == 1u) { eh_f.og2pf = 0; og2pf_c[5]++; } return 0; }   /* SSLT stop (e6) / START (e2_hook_in) = end of the window */
+    /* SSLT stop (e6) / START (e2_hook_in) = end of the window */
+    if (r == 0xC0F42000u) { og2pf_c[2]++; if (regs[1] == 1u) { eh_f.og2pf = 0; og2pf_c[5]++; } return 0; }
     if (r == 0xC0F380F0u) { og2pf_c[2]++; return 0; }   /* latch -> e2_hookA */
     og2pf_c[1]++; if (RECORDING) og2pf_c[9]++; return 1;
 }
@@ -11212,10 +13366,15 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
     lvfix_lvf1[2]++;
     eh_f.lvf1 = 1u; lvfix_lvf1[1] = 1u; lvfix_lvf1[3]++;
 }
-static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured); RAM only */
+/* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured); RAM only */
+static void __attribute__((noinline)) h7f_upd(void)
 {
     lvfix_hp1f[12] += eh_f.fc; eh_f.fc = 0;   /* H7Q: calls filtered since the last STOP */
-    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
+    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) {
+        eh_f.h7f = 0;
+        eh_f.h7r = 0;
+        return;
+    }
     eh_f.h7f = 1u; lvfix_hp1f[11]++;
     eh_f.h7r = 1u;
 }
@@ -11227,7 +13386,10 @@ static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every 
 static int __attribute__((noinline)) h7r_rov(uint32_t a)
 {
     static uint32_t nx = 0;   /* the lists come in the same order every frame: position expected next */
-    if (RECORDING || PL_HW_ON || dec_sup || (e2_arm | e3_left | e3_route | e2_state) || dh_rov || !hp1f_a0 || hp1f_win || !hp1_arm()) { eh_f.h7r = 0; return 0; }
+    if (RECORDING || PL_HW_ON || dec_sup || (e2_arm | e3_left | e3_route | e2_state) || dh_rov || !hp1f_a0 || hp1f_win || !hp1_arm()) {
+        eh_f.h7r = 0;
+        return 0;
+    }
     if (a != FH_STOP && !(a == PL7_START && lvfix_r59_on) && a != 0xFF95C360u && a != 0xFF95C2F8u && ((hp1f_cn + 1u) & 1023u) >= 12u) {
         uint32_t k = nx < hp1f_kn ? nx : 0u;
         for (uint32_t i = 0; i < hp1f_kn; i++) {
@@ -11237,7 +13399,8 @@ static int __attribute__((noinline)) h7r_rov(uint32_t a)
     }
     return 0;
 }
-static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut (Canon 720p HFR LV, HP1 arm B); live state RAM only, like lvf1_filt */
+/* 1 = filter out _EngDrvOut (Canon 720p HFR LV, HP1 arm B); live state RAM only, like lvf1_filt */
+static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)
 {
     if (RECORDING) { eh_f.h7f = 0; return 0; }
     if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || dh_engio) { eh_f.h7f = 0; lvfix_hp1f[14]++; return 0; }
@@ -11248,12 +13411,14 @@ static int __attribute__((noinline)) h7f_filt(const uint32_t *regs)   /* 1 = fil
     }
     lvfix_hp1f[12]++; return 1;
 }
-static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = filter out _EngDrvOut; live state RAM only - REC / arming / mode change between STOPs => act 0 until the next STOP */
+/* 1 = filter out _EngDrvOut; live state RAM only - REC / arming / mode change between STOPs => act 0 until the next STOP */
+static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)
 {
     if (RECORDING) { eh_f.lvf1 = 0; return 0; }
     if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || dh_engio) { eh_f.lvf1 = 0; lvfix_lvf1[8]++; return 0; }
     const uint32_t r = regs[0]; lvfix_lvf1[4]++;
-    if (r != 0xC0F42000u && r != 0xC0F380F0u && r != 0xC0F383D4u && r != 0xC0F383DCu) { lvfix_lvf1[5]++; return 1; }   /* pass C0F42000 / e2_hook / x5 window registers (same set as the REC prefilter) */
+    /* pass C0F42000 / e2_hook / x5 window registers (same set as the REC prefilter) */
+    if (r != 0xC0F42000u && r != 0xC0F380F0u && r != 0xC0F383D4u && r != 0xC0F383DCu) { lvfix_lvf1[5]++; return 1; }
     lvfix_lvf1[6]++; return 0;
 }
 /* hook wrappers (time measurement in the STOP->START window) */
@@ -11279,30 +13444,40 @@ static void eh_km_init(void)   /* init, before the hooks are installed */
 {
     for (uint32_t i = 0; i < sizeof(lfe_reg) / sizeof(lfe_reg[0]); i++) eh_f.km[(EH_KI(lfe_reg[i]) >> 5) & 7u] |= 1u << (EH_KI(lfe_reg[i]) & 31u);
 }
-static void __attribute__((noinline)) engio_hook_m(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* the rest of engio_hook: calls the mode prefilters let through, and all other modes */
+/* the rest of engio_hook: calls the mode prefilters let through, and all other modes */
+static void __attribute__((noinline)) engio_hook_m(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (!RECORDING && !dh_engio && !hp1_own && lfp_now()) { if (!lfe_pass(regs[0])) { lvfix_lfe_c[0]++; return; } lvfix_lfe_c[1]++; }   /* LFE1 */
-    if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* REC prefilter */
+    /* REC prefilter */
+    if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) {
+        r5_eng++;
+        kd1_c[1]++;
+        return;
+    }
     if (RECORDING) {
-        if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */
+        /* during REC return at once (x5 tracking/window only outside REC); counts EDO in the window during REC; except og2_rec (OG2 path in a1) */
+        if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }
     }
     if (og2_rec && og2_k == 3u && RECORDING) {   /* OG9PF (2.46 only): only what engio_hook_b uses during REC */
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }
-    if (!eh_f.og2pf && !dh_engio && OG13_LV) {   /* OG13LV 8 (OG9PF in LV): outside the OG2PF window (x1 STOP -> C0F42000=1) only what engio_hook_b uses (with lvfix_on 0 it acts on nothing else) */
+    /* OG13LV 8 (OG9PF in LV): outside the OG2PF window (x1 STOP -> C0F42000=1) only what engio_hook_b uses (with lvfix_on 0 it acts on nothing else) */
+    if (!eh_f.og2pf && !dh_engio && OG13_LV) {
         const uint32_t r = regs[0], b = r & 0xFFFFF000u;
         if (b != 0xC0F38000u && b != 0xC0F08000u && b != 0xC0F05000u && r != 0xC0F42000u && !E14_REG(r)) { og9_c[0]++; return; }
         og9_c[1]++; }
     if (RECORDING && eh_f.og2pf && og2pf_filt(regs)) return;   /* OG2PF during REC (ES246); outside REC eh_pre */
     if (RECORDING) { if (r5_keep || og2_rec) { r5_eng++; hk_calls[1]++; if (kd1_act) kd1_c[2]++;
             engio_hook_b(regs, stack, pc); }
-        return; }   /* during REC return at once (Canon window measured +130 us otherwise); r5: a1 hook also during REC (no m15; x5: lvfix_on 0 => no engio_fast) */
+        /* during REC return at once (Canon window measured +130 us otherwise); r5: a1 hook also during REC (no m15; x5: lvfix_on 0 => no engio_fast) */
+        return; }
     { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* diag tap (lvtest Canon path log); 0 without the kit */
     if (lvfix_hp1_on) hp1_eng(regs);   /* HP1 (Canon 720p 50 fps, x1 entry) after the tap: the kit sees Canon's values */
     hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc);
 }
-static int __attribute__((noinline)) eh_pre(const uint32_t *regs)   /* mode prefilters outside REC; 1 = nothing of ours acts on this call (each filter checks the live state itself) */
+/* mode prefilters outside REC; 1 = nothing of ours acts on this call (each filter checks the live state itself) */
+static int __attribute__((noinline)) eh_pre(const uint32_t *regs)
 {
     if (RECORDING) return 0;
     if (eh_f.og2pf && og2pf_filt(regs)) return 1;
@@ -11328,15 +13503,26 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     if (eh_f.h7r && h7r_rov(regs[0])) return;   /* H7R: known list without a key in a steady 720p HFR frame */
-    if (a3_on && og12_ts && !og12_slv && !RECORDING && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) { og12_sl = (uint32_t)get_us_clock() - og12_ts; og12_slv = 1u; }   /* OG13LV: START list time (passive) */
+    /* OG13LV: START list time (passive) */
+    if (a3_on && og12_ts && !og12_slv && !RECORDING && (regs[0] & 0x0FFFFFFFu) == 0x0F95C2F8u) { og12_sl = (uint32_t)get_us_clock() - og12_ts; og12_slv = 1u; }
     if (og5rs_pend) { const uint32_t la = regs[0] & 0x0FFFFFFFu;   /* OG5RS: START list => RD chain; x1 STOP without a START list => drop */
         if (RECORDING ? la == 0x00033C38u : la == 0x0F95C2F8u) { if (RECORDING) og5rv_c++; og5rs_go(); }   /* OG5RV: VD list 33C38 (during REC only) */
         else if (la == 0x0F95C360u) { og5rs_pend = 0; og5rs_c[2]++; } }
     if (eh_f.og2pf && og2pf_rov(regs[0])) return;   /* OG2PF: only the x1 STOP / START list in the window */
-    if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* learned rc_skip list => return at once */
+    /* learned rc_skip list => return at once */
+    if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }
     if (!RECORDING && lvfix_on && lfp_now()) { const uint32_t b = regs[0], n = rq.n;   /* LFP1: the same outside REC in a steady live 1x3 */
         for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { lvfix_lfp_c[0]++; return; } }
-    { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* diag tap (outside REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); const uint32_t a3l = regs[0]; rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs);
+    {
+        void (*const t)(const uint32_t *) = dh_rov;
+        if (t && !RECORDING) t(regs);
+    } /* diag tap (outside REC) */
+    hk_calls[5]++;
+    if (in_win) rov_win++;
+    uint32_t t = hk_t0();
+    const uint32_t a3l = regs[0];
+    rov_hook_b(regs, stack, pc);
+    hk_t1(t, 5, regs);
     if (og14_pend && ((a3l ^ 0xFF95C2F8u) & 0x0FFFFFFFu) == 0u) { og14_pend = 0u;   /* OG14PK: START list without PACK32 (already running) */
         if (regs[0] == a3l && !RECORDING) { regs[0] = (uint32_t)og14_l; og14_c[1]++; } else og14_c[2]++; }
 }
@@ -11348,7 +13534,8 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
  * (8 words) (min/max/median/head). No reads outside the RAM table, no MMIO. */
 #define HF_N 2080u
 #define HF_SL 4u   /* measured: bad 6076/6486 = Canon reads the table from more than 2 addresses => key by CONTENT (signature), 4 slots */
-static uint16_t *hf_buf;   /* HF_SL x HF_N u16 (x5: 2 x HF_N5), 64-B aligned; v1.0: allocated at init (fh_alloc) instead of 16.6 kB .bss in the module blob; 0 = no flat table (Canon) */
+/* HF_SL x HF_N u16 (x5: 2 x HF_N5), 64-B aligned; v1.0: allocated at init (fh_alloc) instead of 16.6 kB .bss in the module blob; 0 = no flat table (Canon) */
+static uint16_t *hf_buf;
 static volatile uint32_t hf_nsl = 0;
 /* In x5 (X0 4K/UHD/3K, 3.5K = crop_preset_index 5) Canon uploads the Hivshd H table THE SAME way, only with another descriptor and length:
  * SetEDmac(0x18, r4[0x30]+0x1D40 / r4[0x30], desc 0x329AC, 0x40000000), 7488 B = 3744 u16 (ROM FF4942B4..C8, FF4943C4..D4) => in X0 12 bit
@@ -11368,7 +13555,19 @@ static volatile uint32_t hf_rdy[HF_SL], hf_rr = 0;   /* slot valid; next slot to
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
-static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
+static void hf_sort(uint16_t *a, uint32_t n)
+{
+    for (uint32_t gap = n / 2u; gap; gap /= 2u)
+        for (uint32_t i = gap; i < n; i++) {
+            uint16_t v = a[i];
+            uint32_t j = i;
+            while (j >= gap && a[j - gap] > v) {
+                a[j] = a[j - gap];
+                j -= gap;
+            }
+            a[j] = v;
+        }
+}
 static void hf_build(uint32_t k, uint32_t sa, uint32_t n)   /* n = table length (x1 2080, x5 3744); Flat: one value per Bayer phase (median) */
 {
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
@@ -11381,7 +13580,8 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t n)   /* n = table length 
         hf_med[k][ph] = hf_tmp[n / 4u];
         if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < n / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
     }
-    for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat; the colour shift during REC at 8 bit is corrected by the crop_rec black lift */
+    /* Flat; the colour shift during REC at 8 bit is corrected by the crop_rec black lift */
+    for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];
     if (n == HF_N5) { lvfix_hf5[2] = hf_med[k][0]; lvfix_hf5[3] = hf_med[k][1]; lvfix_hf5[4] = 2u; lvfix_hf5[5]++; }
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
@@ -11433,7 +13633,8 @@ static void hflat_sed(uint32_t *regs)
     if (kind == 1u) hf_seen++; else { hf5_seen++; lvfix_hf5[0] = hf5_seen; }
     if (!hf_buf) return;   /* allocation at init failed => Canon's table, no passive copy */
     const int pi = &crop_preset_index ? crop_preset_index : -1;
-    if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1) return;   /* x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
+    if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1)
+        return;   /* x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
                                                                 * during REC at 10/9/8 bit had vertical stripes (Canon H table x push) [measured] */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
     const uint32_t sa = regs[1] & ~0x40000000u, sig = hf_sigof(sa);
     /* x5 (1x1 33K presets and 3.5K): Flat. Measured in the 3.3K 2.35 Centre preview during REC (ISO 8000, 4 pictures): with the Smooth or the Canon
@@ -11448,8 +13649,31 @@ static void hflat_sed(uint32_t *regs)
     if (!act) return;
     regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) { hf5_sub++; lvfix_hf5[1] = hf5_sub; } else hf_sub++;
 }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); fh_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
-static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); t4_ssd(); DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0); ssd_hook_b(regs, stack, pc); }   /* x5_ssd_hook: k1 slot V row (after the passive capture) */   /* x5; x1 3x3 slot (passive) */
+/* a1h_sed (x5) / fh_sed (720p HP1 B): HIV V table, before the M0 record */
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    if (fx_pwr_ev) return;
+    lm_sync();
+    hk_calls[6]++;
+    if (in_win) sed_win++;
+    hflat_sed(regs);
+    a1h_sed(regs);
+    fh_sed(regs);
+    x5t0_sed(regs);
+    sed_hook_b(regs, stack, pc);
+}
+/* x5_ssd_hook: k1 slot V row (after the passive capture) */
+/* x5; x1 3x3 slot (passive) */
+static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    if (fx_pwr_ev) return;
+    lm_sync();
+    hk_calls[7]++;
+    x5_ssd_hook(regs);
+    t4_ssd();
+    DIAG_LOG(LVFIX_LOG_SSD, (uint32_t)regs, 0, 0);
+    ssd_hook_b(regs, stack, pc);
+}
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
 extern int GetSizeOfMaxRegion(int *max_region);   /* Canon (core: mem.c GetMaxRegionForAllocateMemory) */
@@ -11492,13 +13716,16 @@ static void fh_alloc(void)   /* F-H buffers at init (like the kit's diag pool): 
 }
 static unsigned int cam_dump_init(void)
 {
-    if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* ROM patches and MMIO only for 5D3 1.2.3; init error => ML disables the cbr + prop handlers, API returns 0 */
-    {   int mx = 0; mem1_free0 = (uint32_t)GetFreeMemForAllocateMemory(); if (!GetSizeOfMaxRegion(&mx)) mem1_max0 = (uint32_t)mx;   /* AllocateMemory state right after module load */
+    /* ROM patches and MMIO only for 5D3 1.2.3; init error => ML disables the cbr + prop handlers, API returns 0 */
+    if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }
+    /* AllocateMemory state right after module load */
+    {   int mx = 0; mem1_free0 = (uint32_t)GetFreeMemForAllocateMemory(); if (!GetSizeOfMaxRegion(&mx)) mem1_max0 = (uint32_t)mx;
         const struct lvfix_diag_hooks *k = dh[LVFIX_DIAG_SLOT_DBG]; if (k && k->init) k->init(); }   /* the kit allocates its diag pool (nothing in prod) */
     eh_km_init();
     fh_alloc();   /* F-H (HP1 B 720p) buffers, 2 x ~16.5 kB */
     sk_fn =((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* frames are dropped only at clip start (SK_OK) */
-    if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* MLV_REC_EVENT_STOPPED (1 << 3) */
+    /* MLV_REC_EVENT_STOPPED (1 << 3) */
+    if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) r0_cbr = mlv_rec_register_cbr((1u << 7) | (1u << 3), (void *)r0_rec_cbr, 0) ? 1u : 0u;
     r4b_sem = create_named_semaphore("lvfix_r4b", 0);
     ky_sem = create_named_semaphore("lvfix_overlay", 1);   /* palette lock (tick vs overlay_yield) */   /* r0_rec_cbr above: PREPARING / STOPPED */
@@ -11516,8 +13743,9 @@ static unsigned int cam_dump_init(void)
         task_create("lvfix_boot", 0x1d, 0x1000, bs_task, 0); }   /* right at module load */
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* black area for DMA clearing of the bars (UYVY 0) */
         if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
-    task_create("lvfix_rlog", 0x1f, 0x2000, rl_task, 0);   /* 15 s REC log; 8 kB stack (strings up to ~3.5 kB; heap is scarce). rl_task also runs the player tick (pl_tick)
-                                                            * and the autotest tick (lvtest t0_tick 588 B + clip header reads + FIO); 4 kB gave ML "stack overflow" (tskmon, free < 256) */
+    task_create("lvfix_rlog", 0x1f, 0x2000, rl_task,
+        0); /* 15 s REC log; 8 kB stack (strings up to ~3.5 kB; heap is scarce). rl_task also runs the player tick (pl_tick)
+             * and the autotest tick (lvtest t0_tick 588 B + clip header reads + FIO); 4 kB gave ML "stack overflow" (tskmon, free < 256) */
     for (int m = module_get_next_loaded(-1); m >= 0; m = module_get_next_loaded(m)) {
         const char *mn = module_get_name(m);
         if (mn && !strcmp(mn, "cam_dump")) { lvfix_blocked = 1; break; }
@@ -11529,7 +13757,8 @@ static unsigned int cam_dump_init(void)
     /* Created without a gate: a gated task that silently does not run leaves its log data empty. */
     task_create("b1455_ctl", 0x1d, 0x2000, ctl_task, 0);   /* control task, 50 ms */
 
-    fx_pwr_ret = patch_hook_function((uint32_t)&handle_common_events_startup, MEM((uint32_t)&handle_common_events_startup), &fx_pwr_hook, "lvfix: power switch (crop + player)");
+    fx_pwr_ret = patch_hook_function(
+        (uint32_t)&handle_common_events_startup, MEM((uint32_t)&handle_common_events_startup), &fx_pwr_hook, "lvfix: power switch (crop + player)");
     sslt_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
                                    "cam_dump RAMP: SSLT out-window +0x1c");
     engio_ret = patch_hook_function(ENGIO_HOOK_ADDR, ENGIO_HOOK_ORIG, &engio_hook,
@@ -11543,7 +13772,9 @@ static unsigned int cam_dump_init(void)
 
 
     ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: player ssdev message");   /* passive */
-    dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA guard");   /* expected instruction push {r3-fp,lr} (checked in ROM1.BIN) */   /* DMA guard (always active) */
+    /* expected instruction push {r3-fp,lr} (checked in ROM1.BIN) */
+    /* DMA guard (always active) */
+    dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA guard");
     e2_ret = 0;   /* ROM hook E2 not installed (it had no effect at runtime); triggered through the engio hook (C0F42000 = 1) */
     /* 0xFF290F9C, not F98: crop_rec hooks F98, a collision would break the 1x3 preset. */
     rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,
@@ -11563,12 +13794,20 @@ static unsigned int cam_dump_init(void)
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "lvfix: pyramid read");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "lvfix: pyramid write");
     {   uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* a fix, not diagnostics => always, installed in init with the other hooks */
-        uint32_t v = (uint32_t)&raw_lv_vsync, site = 0, ns = 0;   /* exactly 1 BL edmac_raw_slurp in raw_lv_vsync => redirected to es_gate (a patch slot instead of the slr_hook hook) */
+        /* exactly 1 BL edmac_raw_slurp in raw_lv_vsync => redirected to es_gate (a patch slot instead of the slr_hook hook) */
+        uint32_t v = (uint32_t)&raw_lv_vsync, site = 0, ns = 0;
         for (uint32_t i = 0; i < 96u; i++) { const uint32_t pc = v + 4u * i; if (MEM(pc) == BL_INSTR(pc, a)) { site = pc; ns++; } }
         const int32_t off = (int32_t)((uint32_t)&es_gate - site - 8u);
         if (ns != 1u) es_ret = -10 - (int)ns;
         else if (off < -0x2000000 || off >= 0x2000000) es_ret = -20;
-        else { es_ret = patch_instruction(site, MEM(site), BL_INSTR(site, &es_gate), "lvfix: slurp gate"); if (!es_ret) { es_site = site; es_ok = 1u; slr_ret = 0; } }
+        else {
+            es_ret = patch_instruction(site, MEM(site), BL_INSTR(site, &es_gate), "lvfix: slurp gate");
+            if (!es_ret) {
+                es_site = site;
+                es_ok = 1u;
+                slr_ret = 0;
+            }
+        }
         if (!es_ok) slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: wait for RAW channel 4") : -2; }
     if (&canon_gui_held && &canon_gui_hold_c[0]) {   /* last: the other hooks have priority for the patch slots */
         const int r = patch_hook_function(RW_ADDR, RW_ORIG, &rw_hook, "lvfix: Canon GUI under our overlays");

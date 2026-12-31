@@ -24,8 +24,19 @@ static inline uint32_t x5_act(void)
     return (x5w_find(w) && w == x5t_w) ? w : 0u;
 }
 static inline uint32_t og2_req(void) { return RAM13 ? 1u : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
-static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
-static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 0; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }
+static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec)
+{
+    if (!rec) return 0;
+    for (int i = 0; i < X5RC_N; i++)
+        if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i];
+    return 0;
+}
+static inline const o4p_t *o4p_of(uint32_t w)
+{
+    for (uint32_t i = 0; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++)
+        if (o4p_tab[i].set == w) return &o4p_tab[i];
+    return &o4p_tab[0];
+}
 static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
 static inline void hw_w(uint32_t a, uint32_t v)
 {
@@ -47,7 +58,7 @@ static inline int x0_r0(uint32_t w)   /* a1 r0 base of the X0 sets (DEV row 0 <-
     return (w == 2031u) ? -243      /* 4K step 7 (DEV 0 <-> buffer 14, d2 = OB row 0) */
          : -159;                    /* X0 Full step 5 (DEV 0 <-> RAW 66 = K5) */
 }
-static inline uint32_t x5_out_eff(void)   /* LCD output height for the histogram window / bars; while waiting for the LV restart (menu choice) the smaller of running and new - the window must not exceed the output (LCD hang) */
+static inline uint32_t x5_out_eff(void)
 {
     uint32_t o = x5t_out;
     int pend = (&crop_x5_w && &crop_x5_w_req && crop_x5_w != crop_x5_w_req) || (&crop_x5_rec && &crop_x5_rec_req && crop_x5_rec != crop_x5_rec_req);
@@ -62,8 +73,9 @@ static inline int decl_gate(void)
 }
 static inline int fire_healthy(void)
 {
-    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen
-        && pyr_bad_s < PYR_BAD_SEC;   /* only PERSISTENT repetition (>= 3 s in a row) - short dropouts under load (saving after REC, writing to card) do not count */
+    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen &&
+           pyr_bad_s <
+               PYR_BAD_SEC; /* only PERSISTENT repetition (>= 3 s in a row) - short dropouts under load (saving after REC, writing to card) do not count */
 }
 static inline int lvg_eff(void) { const int m = lvg_mode; return m == 1 ? 0 : m == 2 ? 1 : m == 3 ? 2 : (lvfix_dbgkit ? 1 : 2); }
 static inline uint32_t c169_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u + TE2_LCD_J * 0xE8u) | 0x40000000u; }

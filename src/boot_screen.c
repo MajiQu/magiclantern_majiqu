@@ -17,7 +17,8 @@ volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
  * opaque black, so neither Canon's live image nor its late icons show through, whoever draws into the BMP layer. */
 static int bs_keep(int c)
 {
-    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80) || c == COLOR_RED || c == COLOR_GRAY(40);   /* red: logo LED; gray 40: tail of the loading icon */
+    /* red: logo LED; gray 40: tail of the loading icon */
+    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80) || c == COLOR_RED || c == COLOR_GRAY(40);
 }
 
 static void bs_palette(int isolate)
@@ -76,7 +77,11 @@ static void bs_logo(int led_only, int led)
     {
         const uint8_t *r = ml_logo_rle[i];
         if (r[3] == 2) bmp_fill(led ? COLOR_RED : COLOR_BLACK, x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);
-        else if (!led_only) bmp_fill(r[3] == 1 ? COLOR_WHITE : r[3] == 3 ? COLOR_GRAY(80) : COLOR_GRAY(60), x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);   /* grays = anti-aliasing */
+        else if (!led_only)
+            bmp_fill(r[3] == 1   ? COLOR_WHITE
+                     : r[3] == 3 ? COLOR_GRAY(80)
+                                 : COLOR_GRAY(60),
+                x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);   /* grays = anti-aliasing */
     }
 }
 void boot_screen_led(int on) { bs_logo(1, on); }

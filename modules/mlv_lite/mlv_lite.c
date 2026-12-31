@@ -121,9 +121,10 @@ static int cam_dualcard = 0; /* For cameras with spanning capability */
 static const int resolution_presets_x[] = {   640,  960,  1280,  1600,  1920,  2240,  2560,  2880,  3072,  3520,  4096,  5796 };
 #define  RESOLUTION_CHOICES_X       CHOICES("640","960","1280","1600","1920","2240","2560","2880","3072","3520","4096","5796")
 
-static const int aspect_ratio_presets_num[]      = {    5,    4,    3,       8,      25,     239,     235,      22,    2,     185,     16,    5,    3,    4,     12,     1175,    1,    1 };
-static const int aspect_ratio_presets_den[]      = {    1,    1,    1,       3,      10,     100,     100,      10,    1,     100,      9,    3,    2,    3,     10,     1000,    1,    2 };
-static const char * aspect_ratio_choices[] =       {"5:1","4:1","3:1","2.67:1","2.50:1","2.39:1","2.35:1","2.20:1","2:1","1.85:1", "16:9","5:3","3:2","4:3","1.2:1","1.175:1","1:1","1:2"};
+static const int aspect_ratio_presets_num[] = { 5, 4, 3, 8, 25, 239, 235, 22, 2, 185, 16, 5, 3, 4, 12, 1175, 1, 1 };
+static const int aspect_ratio_presets_den[] = { 1, 1, 1, 3, 10, 100, 100, 10, 1, 100, 9, 3, 2, 3, 10, 1000, 1, 2 };
+static const char *aspect_ratio_choices[] = { "5:1", "4:1", "3:1", "2.67:1", "2.50:1", "2.39:1", "2.35:1", "2.20:1", "2:1", "1.85:1", "16:9", "5:3", "3:2",
+    "4:3", "1.2:1", "1.175:1", "1:1", "1:2" };
 
 static int should_restart_recording = 0;
 
@@ -219,7 +220,8 @@ static CONFIG_INT("raw.framed-preview-statistics", framed_preview_statistics, FR
 static CONFIG_INT("raw.warm.up", warm_up, 0);
 static CONFIG_INT("raw.use.srm.memory", use_srm_memory, 1);
 static CONFIG_INT("raw.small.hacks", small_hacks, 1);
-static CONFIG_INT("raw.more.hacks", more_hacks, 2);   /* More hacks on by default: lvface + aewb off during REC = +11..+14 MiB/s write speed (measured); a value saved in the config wins */
+/* More hacks on by default: lvface + aewb off during REC = +11..+14 MiB/s write speed (measured); a value saved in the config wins */
+static CONFIG_INT("raw.more.hacks", more_hacks, 2);
 static CONFIG_INT("raw.one.more.hack", one_more_hack, 0);
 
 static CONFIG_INT("raw.h264.proxy", h264_proxy_menu, 0);
@@ -404,7 +406,8 @@ static GUARDED_BY(settings_sem) int max_res_x = 0;
 static GUARDED_BY(settings_sem) int max_res_y = 0;
 static GUARDED_BY(settings_sem) float squeeze_factor = 0;
 static GUARDED_BY(settings_sem) int max_frame_size = 0;
-static GUARDED_BY(settings_sem) int max_frame_size_base = 0;   /* K163: slot without the real 14-bit margin - Smaller files thresholds (mlvl_huf[6]) stay as calibrated */
+/* K163: slot without the real 14-bit margin - Smaller files thresholds (mlvl_huf[6]) stay as calibrated */
+static GUARDED_BY(settings_sem) int max_frame_size_base = 0;
 static GUARDED_BY(settings_sem) int frame_size_uncompressed = 0;
 static GUARDED_BY(settings_sem) int configured_max_frame_size = 0;
 static GUARDED_BY(settings_sem) int configured_fullres_buf_size = 0;
@@ -473,15 +476,17 @@ static GUARDED_BY(settings_sem) void * fullsize_buffers[2];         /* original 
 /* Passive export of fullsize_buffers[0] (idle outside REC) for lvfix: in the 3.3K mode lvfix alternates the RAW slurp target outside REC;
  * mlv_lite behaviour unchanged. fs0 = 0 when it does not exist or equals raw_info.buffer (single buffering); gen++ on every change. */
 volatile uint32_t mlvl_fs0 = 0, mlvl_fs0_sz = 0, mlvl_fs0_gen = 0;
-volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* passive export of the recording framing (res_x/res_y, crop (skip_x + 7) & ~7 / skip_y & ~1) - lets lvfix log whether the preview matches exactly */
+/* passive export of the recording framing (res_x/res_y, crop (skip_x + 7) & ~7 / skip_y & ~1) - lets lvfix log whether the preview matches exactly */
+volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;
 /* lvfix telemetry (REC 1x1, passive): T_c = lossless compression time per frame [us] + size; [0..3] menu (ratio measurement in standby) n/last/min/max,
- * [4..9] clip n/sum/min/max/over 41.7 ms/sum kB, [10] menu measurement skipped (lvfix a1 preview running = RD on read conn 1, same resource as TTL), [11] frames in clip,
- * [12] buffer_full at the end, [13] last size B, [14] compression errors during REC. Reset in PREPARING (except menu). */
+ * [4..9] clip n/sum/min/max/over 41.7 ms/sum kB, [10] menu measurement skipped (lvfix a1 preview running = RD on read conn 1, same resource as TTL), [11]
+ * frames in clip, [12] buffer_full at the end, [13] last size B, [14] compression errors during REC. Reset in PREPARING (except menu). */
 volatile uint32_t mlvl_tc[16] = { 0 };
 static volatile int cerr_stop = 0;   /* REC stopped after 3 compression errors in a row (message at the stop) */
 /* lvfix telemetry (without memory a REC gets no slots = empty clip + mlv_snd "fatal: no buffers"): [0] realloc_buffers, [1] of which out of memory,
- * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without memory,
- * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
+ * [2] state bits (prev ^ cur) of the last realloc caused by a state change, [3] release after REC, [4] release when RAW is off, [5] idle restore without
+ * memory, [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1
+ * shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
 volatile uint32_t mlvl_mem[11] = { 0 };
 /* Err 70 (5D3 1.2.3): the reserve for Canon's LV JPEG suite (mlvl_rsv) and the test lever mlvl_idle_nohold were removed: Err 70 came with the
  * reserve as well, and its cause is REC reaching Canon outside plain LiveView (see raw_rec_keypress_cbr). */
@@ -494,34 +499,44 @@ volatile uint32_t mlvl_mem[11] = { 0 };
  * [17] SRM blocks after the last realloc_buffers; [7], [8], [13], [14], [15] belonged to the lever (stay 0). Times = ms | 1. */
 volatile uint32_t mlvl_e80[18] = { 0 };
 /* REC key blocked outside plain LiveView or in 10x (raw_rec_keypress_cbr): [0] count, [1] state of the last one (bits 0-3 gui_state, 4 display on,
- * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory, 8 10x in a mode with its own RAW buffer, 9 LiveView off), [2] its time (ms | 1). Read by lvfix / lvtest / lvdbg / lossrec. */
+ * 5 LV paused, 6 ML menu, 7 mlv_lite holds memory, 8 10x in a mode with its own RAW buffer, 9 LiveView off), [2] its time (ms | 1). Read by lvfix / lvtest /
+ * lvdbg / lossrec. */
 volatile uint32_t mlvl_qrec[3] = { 0 };
 /* QLV1: START/STOP passed to Canon while its LiveView is off (Canon ends LV after 30 min without operation, START/STOP starts it again):
  * [0] count, [1] state (bits 0-3 gui_state, 4 display on), [2] time (ms | 1). Read by lossrec. */
 volatile uint32_t mlvl_qlv[3] = { 0 };
 static volatile uint32_t qlv_off = 0;   /* ms | 1 since Canon's LiveView is off (poll), 0 = LV on */
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
-static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }   /* user-facing message; developer messages stay NotifyBox */
+/* user-facing message; developer messages stay NotifyBox */
+static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }
 static volatile uint32_t e80_lvt = 0, e80_stt = 0;   /* t of the movie LV edge / last shooting type change (poll, passive) */
 /* Passive recon of SRM blocks: 5.8K REC is long only with 78 MB of SRM
  * (2 blocks => 5th slot), otherwise 39 MB; after og1_tick ("SRM 3 -> 2") a block can get lost between reallocs. Ring of 6 events x 6 words: [0] count,
- * then { t ms | reason << 28 (1 allocation, 2 og1_tick, 3 REC start, 4 before release), number of SRM suite blocks, address of block 1 and 2, raw_info.buffer, fullsize_buffers[0] }.
- * RAM only, no HW reads, printed by lvdbg (debug kit). mlv_lite behaviour unchanged. */
+ * then { t ms | reason << 28 (1 allocation, 2 og1_tick, 3 REC start, 4 before release), number of SRM suite blocks, address of block 1 and 2, raw_info.buffer,
+ * fullsize_buffers[0] }. RAM only, no HW reads, printed by lvdbg (debug kit). mlv_lite behaviour unchanged. */
 static volatile uint32_t mlvl_srm[1 + 6 * 6] = { 0 };
 static void srm1_rec(uint32_t why)
 {
     uint32_t n = 0, a0 = 0, a1 = 0;
     if (srm_mem_suite) { struct memChunk * c = GetFirstChunkFromSuite(srm_mem_suite);
-        while (c && n < 16u) { const uint32_t a = (uint32_t)GetMemoryAddressOfMemoryChunk(c); if (n == 0) a0 = a; else if (n == 1) a1 = a; n++; c = GetNextMemoryChunk(srm_mem_suite, c); } }
+        while (c && n < 16u) {
+            const uint32_t a = (uint32_t)GetMemoryAddressOfMemoryChunk(c);
+            if (n == 0) a0 = a;
+            else if (n == 1) a1 = a;
+            n++;
+            c = GetNextMemoryChunk(srm_mem_suite, c);
+        }
+    }
     const uint32_t o = 1u + (mlvl_srm[0] % 6u) * 6u;
     mlvl_srm[o] = ((uint32_t)get_ms_clock() & 0x0FFFFFFFu) | (why << 28); mlvl_srm[o + 1] = n; mlvl_srm[o + 2] = a0; mlvl_srm[o + 3] = a1;
     mlvl_srm[o + 4] = (uint32_t)raw_info.buffer; mlvl_srm[o + 5] = (uint32_t)fullsize_buffers[0];
     mlvl_srm[0]++;
 }
 /* State for the lvfix REC lock after a clip (REC_READY), READ ONLY - mlv_lite behaviour unchanged.
- * Bits: 0-2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD writer (spanning) running (after the 30 s end-of-clip timeout
- * also after STOPPED), 16 Movie Restart pending, 32 memory realloc pending (polling in ShootTask - REC earlier = realloc at start + 2nd realloc in PREPARING), 64 memory held (shoot | SRM),
- * 0x80 REC key accepted, the recording task has not reached RECORDING yet (at most 5 s: a task that was never created must not hold it). */
+ * Bits: 0-2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD writer (spanning) running (after the 30 s end-of-clip
+ * timeout also after STOPPED), 16 Movie Restart pending, 32 memory realloc pending (polling in ShootTask - REC earlier = realloc at start + 2nd realloc in
+ * PREPARING), 64 memory held (shoot | SRM), 0x80 REC key accepted, the recording task has not reached RECORDING yet (at most 5 s: a task that was never created
+ * must not hold it). */
 static volatile int mlvl_rlc = 0;   /* copy of `realloc` from raw_rec_polling_cbr (export only) */
 /* REC key accepted, but raw_rec_task is not in RAW_PREPARING yet: it waits for settings_sem, which the 4x/s standby refresh can hold while
  * LiveView restarts. raw_recording_state still says IDLE then (it must: the refresh relies on it), so the keys have to check this too. */
@@ -538,24 +553,27 @@ extern int (*menu_open_locked)(void) __attribute__((weak));
 static int rec_busy(void) { return !RAW_IS_IDLE || rec_pending(); }
 int mlvl_rec_state(void)
 {
-    return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0)
-         | (rec_pending() ? 0x80 : 0);
+    return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) |
+           ((shoot_mem_suite || srm_mem_suite) ? 64 : 0) | (rec_pending() ? 0x80 : 0);
 }
 /* og1_tick (RAW buffer for modes larger than the default buffer): [0] attempts, [1] of which RAW buffer obtained,
- * [2] raw_info.buffer after the attempt, [3] RAW request B (w*h*14/8 from shadow 6800/6804), [4] mlv_lite SRM buffers before, [5] after, [6] ms of the last attempt (cumulative since power-on) */
+ * [2] raw_info.buffer after the attempt, [3] RAW request B (w*h*14/8 from shadow 6800/6804), [4] mlv_lite SRM buffers before, [5] after, [6] ms of the last
+ * attempt (cumulative since power-on) */
 volatile uint32_t mlvl_og1[7] = { 0 };
 /* The core (src/exmem.c srm_alloc_internal) takes all SRM blocks from Canon and FREES the 1st one; it reuses it (use-after-free)
- * ONLY when the whole shoot memory is allocated at that moment (shoot_full_suite), otherwise it drops it. In 5.8K / 5.7K 1.53 the RAW buffer (raw.c fio_malloc = 1 SRM block)
- * allocates SRM by itself - at LV start or after mlv_lite released its memory after REC (nobody holds shoot) => 2 blocks remain: RAW 1 + mlv_lite 1 => 4 slots => 5.8K REC 10-13 frames
- * (measured). When mlv_lite allocates SRM while holding the whole shoot memory (og1_tick 3 -> 2), mlv_lite gets 2 => 5 slots => 153 / 154 frames (measured).
- * Fix: same procedure as og1_tick (free mlv_lite SRM, RAW release + request, SRM again) also when the RAW buffer ALREADY exists, but mlv_lite holds < 2 blocks and holds the whole shoot
- * memory; once per mlv_lite allocation (mlvl_mem[0]), at most 8 per power-on. [0] attempts, [1] mlv_lite SRM blocks after the last one. */
+ * ONLY when the whole shoot memory is allocated at that moment (shoot_full_suite), otherwise it drops it. In 5.8K / 5.7K 1.53 the RAW buffer (raw.c fio_malloc
+ * = 1 SRM block) allocates SRM by itself - at LV start or after mlv_lite released its memory after REC (nobody holds shoot) => 2 blocks remain: RAW 1 +
+ * mlv_lite 1 => 4 slots => 5.8K REC 10-13 frames (measured). When mlv_lite allocates SRM while holding the whole shoot memory (og1_tick 3 -> 2), mlv_lite gets
+ * 2 => 5 slots => 153 / 154 frames (measured). Fix: same procedure as og1_tick (free mlv_lite SRM, RAW release + request, SRM again) also when the RAW buffer
+ * ALREADY exists, but mlv_lite holds < 2 blocks and holds the whole shoot memory; once per mlv_lite allocation (mlvl_mem[0]), at most 8 per power-on. [0]
+ * attempts, [1] mlv_lite SRM blocks after the last one. */
 static volatile uint32_t mlvl_og1b[2] = { 0 };
 /* 5.8K short clips: compression is healthy (115 ms, never stuck), but after ~3 frames vsync finds no free slot => buffer_full (measured).
- * Passive slot snapshot (RAM reads only, in vsync) - mlvl_sl[0] at the 1st frame of the clip (before slot selection), mlvl_sl[1] at the 1st slot selection failure.
- * slot word = state (4 b: 0 FREE 1 RESERVED 2 CAPTURING 3 LOCKED 4 FULL 5 WRITING 6 META) | size in 64 KiB << 4 (12 b) | (ptr >> 16) << 16; 0xFFFFFFFF = no slot.
- * [16] total_slot_count, [17] valid_slot_count, [18] capture_slot. mlvl_vs: [0] vsync during REC, [1] frames sent to compression, [2] buffer_full returns,
- * [3] invalid settings (FINISHING), [4] no slot, [5] frame_count at the 1st failure (0..5 per clip); [6] slot 0 returned after the menu measurement (since power-on). */
+ * Passive slot snapshot (RAM reads only, in vsync) - mlvl_sl[0] at the 1st frame of the clip (before slot selection), mlvl_sl[1] at the 1st slot selection
+ * failure. slot word = state (4 b: 0 FREE 1 RESERVED 2 CAPTURING 3 LOCKED 4 FULL 5 WRITING 6 META) | size in 64 KiB << 4 (12 b) | (ptr >> 16) << 16; 0xFFFFFFFF
+ * = no slot. [16] total_slot_count, [17] valid_slot_count, [18] capture_slot. mlvl_vs: [0] vsync during REC, [1] frames sent to compression, [2] buffer_full
+ * returns, [3] invalid settings (FINISHING), [4] no slot, [5] frame_count at the 1st failure (0..5 per clip); [6] slot 0 returned after the menu measurement
+ * (since power-on). */
 #define SL1_N 16
 static volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
 static volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] 5.8K clips without sound (since power-on) */
@@ -595,7 +613,14 @@ volatile uint32_t mlvl_rd2[4] = { 0 };
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D and newer have a fixed black level) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
-    if (RAW_IS_IDLE) { mlvl_tc[0]++; mlvl_tc[1] = us; if (!mlvl_tc[2] || us < mlvl_tc[2]) mlvl_tc[2] = us; if (us > mlvl_tc[3]) mlvl_tc[3] = us; mlvl_tc[13] = sz > 0 ? (uint32_t)sz : 0; return; }
+    if (RAW_IS_IDLE) {
+        mlvl_tc[0]++;
+        mlvl_tc[1] = us;
+        if (!mlvl_tc[2] || us < mlvl_tc[2]) mlvl_tc[2] = us;
+        if (us > mlvl_tc[3]) mlvl_tc[3] = us;
+        mlvl_tc[13] = sz > 0 ? (uint32_t)sz : 0;
+        return;
+    }
     if (sz < 0) mlvl_tc[14]++;
     mlvl_tc[4]++; mlvl_tc[5] += us; if (!mlvl_tc[6] || us < mlvl_tc[6]) mlvl_tc[6] = us; if (us > mlvl_tc[7]) mlvl_tc[7] = us; if (us > 41708u) mlvl_tc[8]++;
     if (sz > 0) { mlvl_tc[9] += (uint32_t)sz >> 10; mlvl_tc[13] = (uint32_t)sz; }
@@ -607,43 +632,58 @@ int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spannin
 int mlvl_bpp(void) { return BPP; }
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec: extra readout rows removed at the BOTTOM (3.3K / 3.5K Full REC), 0 = unchanged */
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix: the a1 preview is running (RD from RAM on read conn 1) */
-extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix: RAW buffer incomplete outside REC (full-scene 1x3) => black level autodetection from it is invalid */
+/* lvfix: RAW buffer incomplete outside REC (full-scene 1x3) => black level autodetection from it is invalid */
+extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);
 /* Global Draw ON = our lvfix HW preview + ML overlays. lvfix_native_preview != 0 => no Framing
- * (CPU preview = lag), overlays off during REC (only with GD in menu), no Frozen LV; lvfix_gd_rect = recording rectangle on the LCD for ML cropmarks. Without lvfix (WEAK) = original behaviour. */
+ * (CPU preview = lag), overlays off during REC (only with GD in menu), no Frozen LV; lvfix_gd_rect = recording rectangle on the LCD for ML cropmarks. Without
+ * lvfix (WEAK) = original behaviour. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
 extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
 extern WEAK_FUNC(ret_0) void kib_crop_rect_is_image(int on);   /* core: the rectangle is our preview => cropmarks draw nothing outside it */
-extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix: length of the RD ANAM read from the start of the RAW buffer (setup_buffers: zeroed reserve after the frame) */
-extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* crop_rec: recording resolution of the selected Crop mood, until the live LV shows it */
+/* lvfix: length of the RD ANAM read from the start of the RAW buffer (setup_buffers: zeroed reserve after the frame) */
+extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);
+/* crop_rec: recording resolution of the selected Crop mood, until the live LV shows it */
+extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);
 /* The live raw_info under the menu does not reflect the recording mode yet - 5.8K / 5.7K 1.53 has no RAW buffer (it is created only by og1_tick,
  * ~1-2.5 s, measured), 1x1 after confirming in the menu in x1 (x5 only after the menu is closed) => the RAW video resolution would update late.
- * So the menu shows the RECORDING resolution of the selected mode from crop_rec. DISPLAY only; settings, buffers and recording still use raw_info. 1 = taken from crop_rec. */
+ * So the menu shows the RECORDING resolution of the selected mode from crop_rec. DISPLAY only; settings, buffers and recording still use raw_info. 1 = taken
+ * from crop_rec. */
 static int menu_res(int *w, int *h) { *w = res_x; *h = res_y; return crop_mood_rec_res(w, h, raw_info.buffer ? 1 : 0); }
 extern WEAK_FUNC(ret_0) const char * crop_mood_ar(int ai);   /* crop_rec: real ratio of the Crop mood recording while it drives this index (display only) */
 extern int get_global_draw_setting(void);
-static volatile uint32_t mlvl_gd[6] = { 0 };   /* for the lvfix log: [0] should_preview queries, [1] returned 0 by the gate, [2] Framing drawn, [3] cropmarks from lvfix, [4] GD killed during REC, [5] Frozen LV skipped */
+/* for the lvfix log: [0] should_preview queries, [1] returned 0 by the gate, [2] Framing drawn, [3] cropmarks from lvfix, [4] GD killed during REC, [5] Frozen
+ * LV skipped */
+static volatile uint32_t mlvl_gd[6] = { 0 };
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix: TTL vs STOP timing measurement (variable reads only, task context) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
 extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix: REC clip with preview (lvfix policy) => do not restore the priority after TTL_Start */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix: compress_task priority from waiting for RD until TTL_Start (0 = unchanged) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix: RD x TTL handshake on read conn 1 */
 static volatile uint32_t mlvl_a38[16] = { 0 };
-static volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix telemetry (Full writes ~6 MB at a time, Centre ~12 MB): per thread [0..3] writes with 1/2/3/4+ frames, [4..7] kB, [8..11] ms in FIO,
-                                               * [12] group ended: frame not ready, [13] non-contiguous, [14] end of queue, [15] cut short before overflow (frame_limit) */
-static volatile uint32_t mlvl_sdw[7] = { 0 };   /* lvfix telemetry (a clip went to CF only, SD without .M00): since power-on [0] REC starts with spanning, [1] SD writer not created (task_create),
-                                         * [2] task_create code of the last failure, [3] SD file not created (File create error), [4] SD header not written, [5] REC stopped by Require SD card, [6] SD write failed during REC - RAM only */
+static volatile uint32_t mlvl_wg[2 * 16] = {
+    0
+}; /* lvfix telemetry (Full writes ~6 MB at a time, Centre ~12 MB): per thread [0..3] writes with 1/2/3/4+ frames, [4..7] kB, [8..11] ms in FIO,
+    * [12] group ended: frame not ready, [13] non-contiguous, [14] end of queue, [15] cut short before overflow (frame_limit) */
+static volatile uint32_t mlvl_sdw[7] = {
+    0
+}; /* lvfix telemetry (a clip went to CF only, SD without .M00): since power-on [0] REC starts with spanning, [1] SD writer not created (task_create),
+    * [2] task_create code of the last failure, [3] SD file not created (File create error), [4] SD header not written, [5] REC stopped by Require SD card, [6]
+    * SD write failed during REC - RAM only */
 volatile uint32_t mlvl_wbusy[2] = { 0 };   /* write_frames running now (0 = CF, 1 = SD with spanning) - read by the lvfix STOP hook */
-static volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix telemetry (buffer_full 3.3K 16:9 Full vs Centre): writes per thread (0 = CF, 1 = SD with spanning) - [4t] kB, [4t+1] ms in FIO_WriteFile, [4t+2] ms outside writes, [4t+3] writes */
+/* lvfix telemetry (buffer_full 3.3K 16:9 Full vs Centre): writes per thread (0 = CF, 1 = SD with spanning) - [4t] kB, [4t+1] ms in FIO_WriteFile, [4t+2] ms
+ * outside writes, [4t+3] writes */
+static volatile uint32_t mlvl_wr[2 * 4] = { 0 };
 /* BUF1: slot layout for COMPRESSED output. REC length = C / deficit,
- * C = what fits in the buffer (measured 3.3K 16:9: 119-141 MiB = ~26 frames of 280 MB): the chunk tail (< max_frame_size) stayed unused and the group was split at 32 MiB by a 64 B gap.
- * BUF1: group = whole chunk (the writer enforces the per-write limit 0xFFFE*512 B) + the tail goes into the 1st reserved slot of the group, further reserved ones after it with zero
- * size (= the invariant free_slot already creates) => shrink_slot appends the tail, and the tail + compression savings form another free slot.
- * BUF1 always with OUTPUT_COMPRESSION (without compression the original ML layout). */
+ * C = what fits in the buffer (measured 3.3K 16:9: 119-141 MiB = ~26 frames of 280 MB): the chunk tail (< max_frame_size) stayed unused and the group was split
+ * at 32 MiB by a 64 B gap. BUF1: group = whole chunk (the writer enforces the per-write limit 0xFFFE*512 B) + the tail goes into the 1st reserved slot of the
+ * group, further reserved ones after it with zero size (= the invariant free_slot already creates) => shrink_slot appends the tail, and the tail + compression
+ * savings form another free slot. BUF1 always with OUTPUT_COMPRESSION (without compression the original ML layout). */
 /* BUF1 passive stats (RAM only): [0] BUF1 in the layout of the last build, [1] 1 | small_hacks << 8 | more_hacks << 16 (readback at init and build),
  * [2] clips (PREPARING) since power-on, [3] free slots at build, [4] KiB in free slots, [5] used tails KiB, [6] unused tails KiB (incl. chunks < slot),
  * [7] chunks, [8..15] chunk sizes KiB (2 per word: lo even, hi odd; first 16), [16] frames queued at REC end, [17] KiB in buffer at REC end
  * (slots CAPTURING/FULL/WRITING), [18] min. free slots per clip (0xFFFFFFFF = not measured), [19]/[20] max. duration of one write CF / SD ms,
- * [21] max. compressed frame B, [22] writes > 0xFFFE*512 B (must be 0), [23] groups ended by the 0xFFFE*512 B limit, [24] max_frame_size B. [16..23] reset in PREPARING. */
+ * [21] max. compressed frame B, [22] writes > 0xFFFE*512 B (must be 0), [23] groups ended by the 0xFFFE*512 B limit, [24] max_frame_size B. [16..23] reset in
+ * PREPARING. */
 static volatile uint32_t mlvl_bst[25] = { 0 };
 /* SL1 (read-only telemetry for lvtest): [0] slot-only rebuilds after a slot size change (full-size buffer kept), [1] full rebuilds after
  * a slot size change (the full rebuild picks another full-size buffer), [2] max_frame_size of the current layout B,
@@ -658,18 +698,22 @@ volatile uint32_t __attribute__((used)) mlvl_cw[5] = { 0 };
 static volatile uint32_t mlvl_lvf[3] = { 0 };
 /* Suspend AEWB at REC start (More hacks 2, 5D3 1.2.3) the Canon way, as the AEWB member cb FF0FFBF0 does:
  * TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354) => aewbLvComAct 0xC (WriteMovieGeroData
- * = array in RAM, ResetFaceAEL = AEL flags) -> IN 5 -> aewbSuspend with the right ctx -> st9 (ROM FF240B94); order of Canon's multicast (AEWB member 3 BEFORE LVFACE member 4).
- * Replaces the upstream direct aewbSuspend FF23FF10 with ctx MEM(0x25F94) = the lvface object ("Invalid Handle"; only unregistering the AEWB tick takes effect; state "ctx" 2/10 would write 0
- * to lvface +0x28 and keep the tick). Measured A/B over 24 + 24 REC: st9 24/24 right after the post and during REC, CPU unchanged (353 vs 352 per mille), AeWb restored after REC in both
- * (~88 ms/s), analog bit-depth push (8 b, 7 EV) 12/12. Only with Gmt st6 and AEWB st4/5, otherwise and on post error the upstream direct aewbSuspend (counter). Undone by the LV restart after REC.
- * Read-only: [0] post OK, [1] post error => direct, [2] guard (Gmt != st6 / AEWB not in st4/5 / object) => direct, [3] AEWB state before (last REC),
- * [4] AEWB state right after the post (last), [5] st9 after the post (cumulative), [6] Gmt state before (last). Reset only at power-on. */
+ * = array in RAM, ResetFaceAEL = AEL flags) -> IN 5 -> aewbSuspend with the right ctx -> st9 (ROM FF240B94); order of Canon's multicast (AEWB member 3 BEFORE
+ * LVFACE member 4). Replaces the upstream direct aewbSuspend FF23FF10 with ctx MEM(0x25F94) = the lvface object ("Invalid Handle"; only unregistering the AEWB
+ * tick takes effect; state "ctx" 2/10 would write 0 to lvface +0x28 and keep the tick). Measured A/B over 24 + 24 REC: st9 24/24 right after the post and
+ * during REC, CPU unchanged (353 vs 352 per mille), AeWb restored after REC in both
+ * (~88 ms/s), analog bit-depth push (8 b, 7 EV) 12/12. Only with Gmt st6 and AEWB st4/5, otherwise and on post error the upstream direct aewbSuspend (counter).
+ * Undone by the LV restart after REC. Read-only: [0] post OK, [1] post error => direct, [2] guard (Gmt != st6 / AEWB not in st4/5 / object) => direct, [3] AEWB
+ * state before (last REC), [4] AEWB state right after the post (last), [5] st9 after the post (cumulative), [6] Gmt state before (last). Reset only at
+ * power-on. */
 static volatile uint32_t mlvl_aws_c[7] = { 0 };
 #define BUF1_WMAX (0xFFFE * 512)   /* CFDMA: max. FFFF sectors at once (originally the group split in add_mem_suite) */
 static int buf1_act = 0;           /* layout of the slots being built now (add_mem_suite) */
 static int configured_buf1 = -1;   /* layout of the current slots (output change with / without compression at the same sizes => rebuild the slots) */
 static void buf1_cfg(void) { mlvl_bst[1] = 1u | ((uint32_t)(small_hacks & 0xFF) << 8) | ((uint32_t)(more_hacks & 0xFF) << 16); }
-volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix: [0] TTL (lossless) running now, [1] start us, [2] end us, [3] count - lvfix does not attach RD to read conn 1 while TTL runs */   /* lvfix: 1st VIDF frameNumber mismatch (ASSERT 3803) - [0] count, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/neighbours/fs */
+/* lvfix: [0] TTL (lossless) running now, [1] start us, [2] end us, [3] count - lvfix does not attach RD to read conn 1 while TTL runs */
+/* lvfix: 1st VIDF frameNumber mismatch (ASSERT 3803) - [0] count, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/neighbours/fs */
+volatile uint32_t mlvl_ttl[4] = { 0 };
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -906,7 +950,9 @@ static inline int pre_recorded_frames()
 
 static void refresh_cropmarks()
 {
-    {   int x, y, w, h;   /* our preview => recording rectangle from lvfix (mirror 0x80 => zebras/peaking/FC only inside the image; nothing outside it, the black is inside the image); with GD OFF ML draws nothing */
+    /* our preview => recording rectangle from lvfix (mirror 0x80 => zebras/peaking/FC only inside the image; nothing outside it, the black is inside the
+     * image); with GD OFF ML draws nothing */
+    {   int x, y, w, h;
         if (lvfix_gd_rect(&x, &y, &w, &h)) { mlvl_gd[3]++; kib_crop_rect_is_image(1); set_movie_cropmarks(x, y, w, h); return; } }
     kib_crop_rect_is_image(0);   /* RAW geometry / reset => outside the rectangle per Outside frame (Black / Clear); unknown => nothing */
     if (lv_dispsize > 1 || raw_rec_should_preview() || !raw_video_enabled)
@@ -975,7 +1021,8 @@ void update_cropping_offsets()
 
     int sx = left_margin + (max_res_x - res_x) / 2;
     int sy = top_margin  + (max_res_y - res_y) / 2;
-    { const int yc = crop_rec_ycut(); if (yc > 0) sy = COERCE(sy + yc / 2, top_margin, raw_info.active_area.y2 - res_y); }   /* keep the crop centred on the rows actually read: without it sy (234) was measured cut/2 above the preview frame (x5rc 2.39 294, 2.35 284) */
+    /* keep the crop centred on the rows actually read: without it sy (234) was measured cut/2 above the preview frame (x5rc 2.39 294, 2.35 284) */
+    { const int yc = crop_rec_ycut(); if (yc > 0) sy = COERCE(sy + yc / 2, top_margin, raw_info.active_area.y2 - res_y); }
 
     if (FRAMING_PANNING)
     {
@@ -996,7 +1043,8 @@ void update_cropping_offsets()
 
     skip_x = sx;
     skip_y = sy;
-    mlvl_rx = res_x; mlvl_ry = res_y; mlvl_sx = (skip_x + 7) & ~7; mlvl_sy = skip_y & ~1;   /* passive export for lvfix (mv640crop below is not used on 5D3 1x1) */
+    /* passive export for lvfix (mv640crop below is not used on 5D3 1x1) */
+    mlvl_rx = res_x; mlvl_ry = res_y; mlvl_sx = (skip_x + 7) & ~7; mlvl_sy = skip_y & ~1;
     
     refresh_cropmarks();
     
@@ -1484,7 +1532,8 @@ static MENU_UPDATE_FUNC(aspect_ratio_update_info)
         int den = aspect_ratio_presets_den[aspect_ratio_index];
         int sq100 = (int)roundf(squeeze_factor*100);
         int res_y_corrected = calc_res_y(res_x, max_res_y*squeeze_factor, num, den, 1.0f);
-        MENU_SET_HELP("%dx%d. Stretch by %s%d.%02dx to get %dx%d (%s) in post.", res_x, res_y, FMT_FIXEDPOINT2(sq100), res_x, res_y_corrected, aspect_ratio_choices[aspect_ratio_index]);
+        MENU_SET_HELP("%dx%d. Stretch by %s%d.%02dx to get %dx%d (%s) in post.", res_x, res_y, FMT_FIXEDPOINT2(sq100), res_x, res_y_corrected,
+            aspect_ratio_choices[aspect_ratio_index]);
     }
 }
 
@@ -1501,7 +1550,8 @@ static MENU_UPDATE_FUNC(resolution_update)
 
     int vw, vh; const int cm = menu_res(&vw, &vh);   /* recording size of the selected Crop mood */
     MENU_SET_VALUE("%dx%d", vw, vh);
-    if (cm) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; }   /* max_res_x / ratio from the live readout = a different mode */
+    /* max_res_x / ratio from the live readout = a different mode */
+    if (cm) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; }
     int crop_factor = calc_crop_factor();
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
     if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
@@ -1575,8 +1625,16 @@ static MENU_UPDATE_FUNC(aspect_ratio_update)
     
     refresh_raw_settings(0);
 
-    {   int vw, vh; const int cm = menu_res(&vw, &vh); const char * a = crop_mood_ar(aspect_ratio_index);   /* Crop mood writes e.g. 1:2 = max height => show the real ratio */
-        if (cm || a) { if (a) MENU_SET_VALUE("%s", a); MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; } }   /* no "Could not get" from the live readout of a different mode */
+    /* Crop mood writes e.g. 1:2 = max height => show the real ratio */
+    {   int vw, vh; const int cm = menu_res(&vw, &vh); const char * a = crop_mood_ar(aspect_ratio_index);
+        /* no "Could not get" from the live readout of a different mode */
+        if (cm || a) {
+            if (a) MENU_SET_VALUE("%s", a);
+            MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh);
+            write_speed_update(entry, info);
+            return;
+        }
+    }
     int num = aspect_ratio_presets_num[aspect_ratio_index];
     int den = aspect_ratio_presets_den[aspect_ratio_index];
     int selected_y = calc_res_y(res_x, max_res_y, num, den, squeeze_factor);
@@ -1620,7 +1678,11 @@ static MENU_UPDATE_FUNC(output_format_update)
         if (!raw_digital_gain_ok())
         {
             if (bitdepth && crop_preset_index)
-                MENU_SET_WARNING(MENU_WARN_INFO, "Crop mood Bit depth (analog, %s) is used instead - 14-bit container.", OUTPUT_8BIT ? "8-bit" : OUTPUT_9BIT ? "9-bit" : OUTPUT_10BIT ? "10-bit" : "12-bit");
+                MENU_SET_WARNING(MENU_WARN_INFO, "Crop mood Bit depth (analog, %s) is used instead - 14-bit container.",
+                    OUTPUT_8BIT    ? "8-bit"
+                    : OUTPUT_9BIT  ? "9-bit"
+                    : OUTPUT_10BIT ? "10-bit"
+                                   : "12-bit");
             else if (video_mode_resolution == 1)   /* Canon 720p HFR presets: no digital gain above 728 rows (see raw_digital_gain_ok) */
                 MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "45-59.94 fps (Canon 720p presets) record 14-bit lossless.");
             else
@@ -2069,10 +2131,12 @@ int setup_buffers()
      * todo: double-check (for now, allocate a bit more, just in case)
      */
     /* 1x1 Crop mood: always 14 bit - lvfix slurps RAW into fullsize_buffers[0] outside REC (PACK32 14 b); with 12/10 b it would be shorter
-     * (3424 x 1898 x 12/8 = 9 748 128 < 11 372 816) => lvfix would disable that slurp => the 3.3K preview tear comes back. During REC only a part is used (pitch x height). */
+     * (3424 x 1898 x 12/8 = 9 748 128 < 11 372 816) => lvfix would disable that slurp => the 3.3K preview tear comes back. During REC only a part is used
+     * (pitch x height). */
     int fullres_buf_size = raw_info.width * (raw_info.height + 2) * (crop_cm_norec ? 14 : BPP)/8;
-    /* lvfix 5.7K 1.53 preview from RAM during REC: RD reads up to lvfix_og_rdspan() B from the start of the RAW buffer (past the end of the frame) => fullres buffer that much longer,
-     * reserve after the frame zeroed (below) - otherwise RD reads the start of the slot lying after the buffer (white noise at the bottom, every other frame, measured). 0 = unchanged. */
+    /* lvfix 5.7K 1.53 preview from RAM during REC: RD reads up to lvfix_og_rdspan() B from the start of the RAW buffer (past the end of the frame) => fullres
+     * buffer that much longer, reserve after the frame zeroed (below) - otherwise RD reads the start of the slot lying after the buffer (white noise at the
+     * bottom, every other frame, measured). 0 = unchanged. */
     const int og_span = (int)lvfix_og_rdspan();
     if (og_span > fullres_buf_size) fullres_buf_size = (og_span + 63) & ~63;
 
@@ -2110,7 +2174,8 @@ int setup_buffers()
         /* current configuration still valid, nothing to do */
         if (configured_buf1 == want) return 2;
 
-        /* BUF1: only the slot layout differs (output with / without compression) => fullres buffers unchanged, slots rebuilt (only when idle / PREPARING, nobody uses the slots) */
+        /* BUF1: only the slot layout differs (output with / without compression) => fullres buffers unchanged, slots rebuilt (only when idle / PREPARING,
+         * nobody uses the slots) */
         if (!setup_slots(fullres_buf_size, want))
         {
             configured_max_frame_size = 0;   /* the next call rebuilds everything */
@@ -2168,8 +2233,10 @@ int setup_buffers()
         printf("Could not allocate full-size buffers.\n");
         return 0;
     }
-    if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* export for lvfix: only a real 2nd buffer */
-    {   const int fs_raw = raw_info.height * raw_info.pitch;   /* the slurp writes only the frame (pitch x height); fill the reserve after it once (nobody writes there) */
+    /* export for lvfix: only a real 2nd buffer */
+    if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }
+    /* the slurp writes only the frame (pitch x height); fill the reserve after it once (nobody writes there) */
+    {   const int fs_raw = raw_info.height * raw_info.pitch;
         if (og_span > fs_raw && fullres_buf_size > fs_raw && fullsize_buffers[0] != fullsize_buffers[1])
         {
             og_tail_black(UNCACHEABLE((uint8_t *)fullsize_buffers[0] + fs_raw), fullres_buf_size - fs_raw);
@@ -2527,7 +2594,8 @@ void show_recording_status()
                             if (idle_percent[thread]) { STR_APPEND(msg, ", %d%% idle", idle_percent[thread]); }
                             else { STR_APPEND(msg,", %dms idle", idle_time[thread]); }
                         }
-                        bmp_printf (FONT(FONT_SMALL, COLOR_WHITE, COLOR_BG_DARK), rl_x+rl_icon_width+5, rl_y+5+font_med.height+font_small.height*thread, "%s  ", msg);
+                        bmp_printf(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BG_DARK), rl_x + rl_icon_width + 5,
+                            rl_y + 5 + font_med.height + font_small.height * thread, "%s  ", msg);
                     }
                 }
             }
@@ -2536,13 +2604,14 @@ void show_recording_status()
 }
 
 /* og1_tick: RAW LV buffer for open gate / anamorphic full-res.
- * (raw.c:686-740, exmem.c _srm_malloc) RAW request w*h*14/8 > default buffer 13 524 992 B (raw.c:110: 0x4E000000 - 0x4D31A000; open gate 40.8 MB, anam. full-res
- * 13.9 MB) => raw.c fio_malloc(0x2727000) = one whole SRM buffer. When mlv_lite holds SRM (srm_malloc_suite(0) = all free ones, "Use SRM memory" ON, allocated at LV start
- * in another mode and then the preset switched), fio_malloc returns 0, raw_lv_buffer_size is set anyway => raw.c never retries (raw.c:723) => RAW null, no slurp.
- * Fix in the module (core unchanged): when idle (RAW idle, GUI idle or ML menu, LV x1 not paused, state stable for 1 s) with RAW null + request > default + SRM held:
- * 1) free ONLY the mlv_lite SRM suite (shoot stays; invalidate slots and fullres buffer - setup_buffers rebuilds them), 2) RAW request release -> request
- * (counter 1 -> 0 => raw_lv_disable zeroes the size; 0 -> 1 => raw_lv_enable allocates SRM; mlv_lite always holds a request while RAW video runs => the pair is balanced),
- * 3) SRM suite again (the rest). Max 3 attempts per entry into such a mode; never runs outside modes with RAW > default (condition = exactly the allocation condition in raw.c). */
+ * (raw.c:686-740, exmem.c _srm_malloc) RAW request w*h*14/8 > default buffer 13 524 992 B (raw.c:110: 0x4E000000 - 0x4D31A000; open gate 40.8 MB, anam.
+ * full-res 13.9 MB) => raw.c fio_malloc(0x2727000) = one whole SRM buffer. When mlv_lite holds SRM (srm_malloc_suite(0) = all free ones, "Use SRM memory" ON,
+ * allocated at LV start in another mode and then the preset switched), fio_malloc returns 0, raw_lv_buffer_size is set anyway => raw.c never retries
+ * (raw.c:723) => RAW null, no slurp. Fix in the module (core unchanged): when idle (RAW idle, GUI idle or ML menu, LV x1 not paused, state stable for 1 s) with
+ * RAW null + request > default + SRM held: 1) free ONLY the mlv_lite SRM suite (shoot stays; invalidate slots and fullres buffer - setup_buffers rebuilds
+ * them), 2) RAW request release -> request (counter 1 -> 0 => raw_lv_disable zeroes the size; 0 -> 1 => raw_lv_enable allocates SRM; mlv_lite always holds a
+ * request while RAW video runs => the pair is balanced), 3) SRM suite again (the rest). Max 3 attempts per entry into such a mode; never runs outside modes
+ * with RAW > default (condition = exactly the allocation condition in raw.c). */
 static uint32_t og1_need(void)   /* RAW request in B (0 = fits the default buffer) - same formula as raw_lv_get_resolution (columns x 8) */
 {
     const uint32_t tl = shamem_read(0xC0F06800), br = shamem_read(0xC0F06804);
@@ -2559,21 +2628,23 @@ void og1_tick(void)   /* from raw_rec_polling_cbr (ShootTask) after realloc, onl
     const int base = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && srm_mem_suite, menu = gui_menu_shown() ? 1 : 0;
     const int idle = base && gui_state == GUISTATE_IDLE && !menu;   /* case (b) only outside the menu */
     /* Without a RAW buffer raw_update_params fails => RAW video
-     * keeps res_x / res_y of the previous mode until og1_tick allocates the buffer; waiting for the menu to close added ~5 s. So case (a) also runs in the open ML menu
-     * (idle as in the core gui-common.c: menu || GUISTATE_IDLE; running in ShootTask excludes a race with the crop_rec apply). Limit 3 attempts per ENTRY into the mode
-     * (a per-power-on limit left RAW null for good on the next entry). */
+     * keeps res_x / res_y of the previous mode until og1_tick allocates the buffer; waiting for the menu to close added ~5 s. So case (a) also runs in the open
+     * ML menu (idle as in the core gui-common.c: menu || GUISTATE_IDLE; running in ShootTask excludes a race with the crop_rec apply). Limit 3 attempts per
+     * ENTRY into the mode (a per-power-on limit left RAW null for good on the next entry). */
     const int idle_a = base && (gui_state == GUISTATE_IDLE || menu);
     static uint32_t need_prev = 0, tries = 0;
     if (need && !need_prev) tries = 0;
     need_prev = need;
     static uint32_t og1b_gen = 0xFFFFFFFFu;   /* mlv_lite allocation (mlvl_mem[0]) for which case (b) already ran */
     const int a = idle_a && !raw_info.buffer && tries < 3;   /* (a) RAW buffer missing (mlv_lite holds the SRM) */
-    const int b = !a && idle && raw_info.buffer && shoot_mem_suite && srm_mem_suite->num_chunks < 2 && og1b_gen != mlvl_mem[0] && mlvl_og1b[0] < 8u;   /* (b) mlv_lite holds < 2 SRM blocks, see mlvl_og1b */
+    /* (b) mlv_lite holds < 2 SRM blocks, see mlvl_og1b */
+    const int b = !a && idle && raw_info.buffer && shoot_mem_suite && srm_mem_suite->num_chunks < 2 && og1b_gen != mlvl_mem[0] && mlvl_og1b[0] < 8u;
     const int ok = a || b;
     if (!ok) { t0 = 0; return; }
     const uint32_t k = shamem_read(0xC0F06804);
     if (!t0 || k != key) { t0 = now | 1; key = k; return; }
-    if ((int32_t)(now - t0) < (menu ? 400 : 1000)) return;   /* state stable for 1 s (signed timestamps); 400 ms in the menu (LV already restarted after SET, crop_rec runs in ShootTask) */
+    /* state stable for 1 s (signed timestamps); 400 ms in the menu (LV already restarted after SET, crop_rec runs in ShootTask) */
+    if ((int32_t)(now - t0) < (menu ? 400 : 1000)) return;
     t0 = 0;
     if (b) { og1b_gen = mlvl_mem[0]; mlvl_og1b[0]++; }   /* (b) does not use up the 3 attempts of (a) */
     else { mlvl_og1[0]++; tries++; }   /* mlvl_og1[0] = attempts since power-on (log), tries = per entry into the mode (limit) */
@@ -2760,7 +2831,8 @@ else
 }
 */
         
-    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && lvfix_native_preview()) mlvl_gd[5]++;   /* Frozen LV would silence the LV/HD EDMAC = our LCD image */
+    /* Frozen LV would silence the LV/HD EDMAC = our LCD image */
+    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && lvfix_native_preview()) mlvl_gd[5]++;
     if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && !lvfix_native_preview())
     {
         for (int channel = 0; channel < 32; channel++)
@@ -2808,7 +2880,8 @@ static REQUIRES(RawRecTask)
 void hack_liveview(int unhack)
 {
     static int kgd = 0;   /* the decision at REC start also applies to unhack (idle_globaldraw dis/en is a counter => balanced) */
-    if (!unhack) { kgd = gd_early || gd1_kill_now(); if (kgd && !kill_gd) mlvl_gd[4]++; }   /* overlays during REC in our preview only after the measurement (cf. ASSERT 2828) */
+    /* overlays during REC in our preview only after the measurement (cf. ASSERT 2828) */
+    if (!unhack) { kgd = gd_early || gd1_kill_now(); if (kgd && !kill_gd) mlvl_gd[4]++; }
     if (kgd)
     {
         if (!unhack)
@@ -2878,7 +2951,8 @@ void hack_liveview(int unhack)
                 
                 if (err)
                 {
-                    NotifyBox(1000, "Hack error at %x:\nexpected %x, got %x", dialog_refresh_timer_addr, dialog_refresh_timer_orig_instr, *(volatile uint32_t*)dialog_refresh_timer_addr);
+                    NotifyBox(1000, "Hack error at %x:\nexpected %x, got %x", dialog_refresh_timer_addr, dialog_refresh_timer_orig_instr,
+                        *(volatile uint32_t *)dialog_refresh_timer_addr);
                     beep_custom(1000, 2000, 1);
                 }
             }
@@ -2891,11 +2965,11 @@ void hack_liveview(int unhack)
 }
 
 /* Stop lvface at REC start the way Canon's LVFACE member cb FF0DD4C0 does at every LV stop (ROM): TryPostEvent 0x17D54(MEM(B+4), B, 14, 0, 0xC),
- * B = MEM(0x240F4), only without its assert on a full queue => LVFACE task: LvComAct 0xC -> IN 2 -> the state machine itself picks lvfaceEnd (st2/3/4/6) / lvfaceStopEnd (st5:
- * DetectFace_StopInDRAM = Fencing_DisablePath + Fencing_Stop) -> st1; at the LV stop after REC st1 + IN 2 = lvfaceEmergencyEnd (harmless).
- * Replaces the direct lvfaceEnd FF16E318 from raw_rec_task (upstream): that does NOT stop the LVFACE state machine (st2-5 108/108) and releases the locks while the Fencing pass
- * on ch6 keeps running (6/108); the Canon path: st1 108/108, pass in flight after the call 0/108 (measured). Returns ctx for aewbSuspend = MEM(0x25F94) like the former
- * return value of the direct lvfaceEnd (AEWB unchanged, aewb 4 216/216 measured). */
+ * B = MEM(0x240F4), only without its assert on a full queue => LVFACE task: LvComAct 0xC -> IN 2 -> the state machine itself picks lvfaceEnd (st2/3/4/6) /
+ * lvfaceStopEnd (st5: DetectFace_StopInDRAM = Fencing_DisablePath + Fencing_Stop) -> st1; at the LV stop after REC st1 + IN 2 = lvfaceEmergencyEnd (harmless).
+ * Replaces the direct lvfaceEnd FF16E318 from raw_rec_task (upstream): that does NOT stop the LVFACE state machine (st2-5 108/108) and releases the locks while
+ * the Fencing pass on ch6 keeps running (6/108); the Canon path: st1 108/108, pass in flight after the call 0/108 (measured). Returns ctx for aewbSuspend =
+ * MEM(0x25F94) like the former return value of the direct lvfaceEnd (AEWB unchanged, aewb 4 216/216 measured). */
 static uint32_t lvface_end_canon(void)
 {
     const uint32_t b = MEM(0x240F4u);
@@ -2909,7 +2983,8 @@ static uint32_t lvface_end_canon(void)
     return MEM(0x25F94u);
 }
 
-static int sm_state(uint32_t x)   /* state of Canon's state machine of object X (as lvdbg tk2_sost(x, 1)): so = MEM(X+0xC) of class MEM(0x22F08), state so+0x1C; -1 invalid */
+/* state of Canon's state machine of object X (as lvdbg tk2_sost(x, 1)): so = MEM(X+0xC) of class MEM(0x22F08), state so+0x1C; -1 invalid */
+static int sm_state(uint32_t x)
 {
     if (x < 0x1000u || x >= 0x20000000u || (x & 3u)) return -1;
     const uint32_t so = MEM(x + 0xCu);
@@ -2925,7 +3000,8 @@ static int aewb_suspend_canon(void)   /* 1 = AEWB suspended the Canon way, 0 = t
     int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;   /* as the AEWB member cb FF0FFBF0, only without its assert */
     if (TryPostEvent(MEM(a + 4u), a, 14, 0, 0xC) & 1) { mlvl_aws_c[1]++; return 0; }
     mlvl_aws_c[0]++;
-    const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;   /* AeWb task (0x13) is above raw_rec_task (0x19) => usually processed immediately */
+    /* AeWb task (0x13) is above raw_rec_task (0x19) => usually processed immediately */
+    const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;
     return 1;
 }
 /* PH1 (lvplay 720p HFR player session): stop AEWB and lvface the Canon way exactly as More hacks does at REC start (COM_ACT 0xC,
@@ -2967,12 +3043,13 @@ void hack_liveview_more()
         cam_5d3_123 ? 0xff16e318 :
         0;
 
-        /* ROM 5D3 1.2.3 (aewbSuspend unchanged vs upstream; lvface on 5D3 1.2.3: see lvface_end_canon): both functions are Canon handlers called without arguments.
-         * lvfaceEnd (r2 random -> FF17B4F0(4, r2)) returns MEM(0x25F94) = the lvface state object; aewbSuspend gets it as ctx (correct would be
-         * MEM(0x24354), ctx+0xC = AEWB state machine) => AF_CTRL_Stop / AEWB_CTRL_Suspend reject it with "Invalid Handle" and the effective part is most likely only
-         * UnregisterVDInterruptCBR of AEWB (global handle MEM(0x292CC)) => the AE/WB tick is gone, the AEWB state machine stays in st4; Small hacks (aewb_enableaewb 0)
-         * only LOCKS AE/WB, the AeWb computation keeps running; Canon's suspend = COM_ACT 0xC (TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354)).
-         * Restore: Pause/ResumeLiveView at the end of every REC = LV restart, at LV start Canon itself calls aewbInit/aewbStart* + lvfaceStart. */
+        /* ROM 5D3 1.2.3 (aewbSuspend unchanged vs upstream; lvface on 5D3 1.2.3: see lvface_end_canon): both functions are Canon handlers called without
+         * arguments. lvfaceEnd (r2 random -> FF17B4F0(4, r2)) returns MEM(0x25F94) = the lvface state object; aewbSuspend gets it as ctx (correct would be
+         * MEM(0x24354), ctx+0xC = AEWB state machine) => AF_CTRL_Stop / AEWB_CTRL_Suspend reject it with "Invalid Handle" and the effective part is most likely
+         * only UnregisterVDInterruptCBR of AEWB (global handle MEM(0x292CC)) => the AE/WB tick is gone, the AEWB state machine stays in st4; Small hacks
+         * (aewb_enableaewb 0) only LOCKS AE/WB, the AeWb computation keeps running; Canon's suspend = COM_ACT 0xC (TryPostEvent 0x17D54(MEM(A+4), A, 14, 0,
+         * 0xC), A = MEM(0x24354)). Restore: Pause/ResumeLiveView at the end of every REC = LV restart, at LV start Canon itself calls aewbInit/aewbStart* +
+         * lvfaceStart. */
         WillSuspendAeWbTask = 1; // we are going to suspend AeWb task (check code around shutter_blanking_idle in crop_rec.c)
         msleep(20);
 
@@ -3065,30 +3142,33 @@ int choose_next_capture_slot()
 }
 
 /* 3.3K 16:9 Full with preview: compression of frame k waits for the preview RD (lvfix_ttl_wait) and ends only AFTER vsync k+1, which has already
- * taken slot k+1 (SLOT_CAPTURING) => shrink_slot(k) does not move the rest => ~3 MB hole between frames => write groups end as "non-contiguous" (CF 38/41, SD 27/30),
- * writes go 1 frame at a time (CF 1 frame 66 MiB/s vs Centre 4+ frames 80) and the buffer fragments (RESERVED); measured. The CAPTURING slot has not been
- * compressed yet (single compression task, queue order) and holds only the VIDF header (vsync) + 2 frame_add_checks guards => it can be moved: move the header,
- * set the guards again. mlvl_linkcap (0 = original ML behaviour). */
+ * taken slot k+1 (SLOT_CAPTURING) => shrink_slot(k) does not move the rest => ~3 MB hole between frames => write groups end as "non-contiguous" (CF 38/41, SD
+ * 27/30), writes go 1 frame at a time (CF 1 frame 66 MiB/s vs Centre 4+ frames 80) and the buffer fragments (RESERVED); measured. The CAPTURING slot has not
+ * been compressed yet (single compression task, queue order) and holds only the VIDF header (vsync) + 2 frame_add_checks guards => it can be moved: move the
+ * header, set the guards again. mlvl_linkcap (0 = original ML behaviour). */
 static const int mlvl_linkcap = 1;   /* constant (the kit reads it via mlvl_get_diag) */
 /* In steady REC the preview RD starts ~0.8 ms later (3.3 vs 2.5 ms
- * after STOP, measured) - Evf (START list) is delayed; compress_task had the same priority 0x0F as Evf and DryOS does not time-slice => compression one step lower (0x10), Evf preempts it.
- * mlvl_cprio (applies at module load; 0x0F = original ML). */
+ * after STOP, measured) - Evf (START list) is delayed; compress_task had the same priority 0x0F as Evf and DryOS does not time-slice => compression one step
+ * lower (0x10), Evf preempts it. mlvl_cprio (applies at module load; 0x0F = original ML). */
 static const int mlvl_cprio = 0x10;   /* constant (the kit reads it via mlvl_get_diag) */
 /* Measured: TTL starts 1.0-1.1 ms after the end of RD (min 0.4) => in 3.3K 16:9 Full
- * the compression ends > ~40.75 ms after STOP in 8/8 events, in 0/116 others => next frame without preview. Cause: compress_task (0x10) waits for Evf (0x0F) after the give at the end of RD.
- * Only when lvfix returns a priority (lvfix_ttl_prio): from waiting for RD until TTL_Start compress_task runs above Evf, right after TTL_Start (lossless_started_hook) back
- * to mlvl_cprio - finishing the compression (TTL_Stop/Finish) stays below Evf, the ISR->START window is unchanged. DryOS ChangeTaskPriority(id, prio) = kernel in RAM 0x8D5C
- * (ROM 0xFF9F951C; callers with the string "ChangeTaskPriority failed" 0xFF2BF5D8, 0xFF2C6074 via wrapper 0x17F54; 0 ok, 3 bad priority, 7 bad id);
- * a 2-instruction signature is checked before the 1st call. No other id than the own task can be hit: the kernel compares the whole taskId, otherwise returns 7. */
+ * the compression ends > ~40.75 ms after STOP in 8/8 events, in 0/116 others => next frame without preview. Cause: compress_task (0x10) waits for Evf (0x0F)
+ * after the give at the end of RD. Only when lvfix returns a priority (lvfix_ttl_prio): from waiting for RD until TTL_Start compress_task runs above Evf, right
+ * after TTL_Start (lossless_started_hook) back to mlvl_cprio - finishing the compression (TTL_Stop/Finish) stays below Evf, the ISR->START window is unchanged.
+ * DryOS ChangeTaskPriority(id, prio) = kernel in RAM 0x8D5C (ROM 0xFF9F951C; callers with the string "ChangeTaskPriority failed" 0xFF2BF5D8, 0xFF2C6074 via
+ * wrapper 0x17F54; 0 ok, 3 bad priority, 7 bad id); a 2-instruction signature is checked before the 1st call. No other id than the own task can be hit: the
+ * kernel compares the whole taskId, otherwise returns 7. */
 #define CTP_ADDR 0x8D5Cu
-static volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix telemetry: [0] raises, [1] restores, [2] errors (signature/kernel), [3] last return code, [4] run_prio before / [5] after the raise (last) */
+/* lvfix telemetry: [0] raises, [1] restores, [2] errors (signature/kernel), [3] last return code, [4] run_prio before / [5] after the raise (last) */
+static volatile uint32_t mlvl_cpb[6] = { 0 };
 static int cprio_up = 0;   /* compress_task is running with the priority from lvfix now (until TTL_Start) */
 static int cprio_ctp(int prio)
 {
     static int ok = -1;
     if (ok < 0) ok = (is_camera("5D3", "1.2.3") && MEM(CTP_ADDR) == 0xE2002001u && MEM(CTP_ADDR + 4u) == 0xE2422001u) ? 1 : 0;
     if (!ok) { mlvl_cpb[2]++; return -1; }
-    const int r = ((int (*)(int, int))CTP_ADDR)((int)(current_task->taskId << 1), prio);   /* id = taskId*2: the kernel (id >> 1) looks up the task and checks [task+0x40] == taskId (0xDCBC) */
+    /* id = taskId*2: the kernel (id >> 1) looks up the task and checks [task+0x40] == taskId (0xDCBC) */
+    const int r = ((int (*)(int, int))CTP_ADDR)((int)(current_task->taskId << 1), prio);
     mlvl_cpb[3] = (uint32_t)r; if (r) mlvl_cpb[2]++;
     return r;
 }
@@ -3099,10 +3179,10 @@ static void cprio_restore(void)   /* lossless_started_hook: right after TTL_Star
     if (!cprio_ctp(mlvl_cprio)) mlvl_cpb[1]++;
 }
 /* In a REC clip with preview (lvfix_ttl_keep, all 1x1 modes) the hook does NOT restore the priority after TTL_Start - the compression tail
- * (TTL_Stop/Finish) runs above Evf and ends before the next STOP; the fallback after the compression restores it. The earlier warning "do not raise the finishing
- * of the compression" (risk: RD after ISR >= 5.1 ms = lost rows) was derived, not measured; measured RD after ISR max 4.22 of 4.8 ms, watched by lvfix,
- * incomplete > 0 => revert. mlvl_cpk: [0] hook without restore, [1] after compression run_prio = raised (readback), [2] compressions with keep,
- * [3..6] end SW - HW (mlvl_ttl[2] - lossless_cbr_t) for all compressions during REC: n, sum us, max us, > 1 ms. */
+ * (TTL_Stop/Finish) runs above Evf and ends before the next STOP; the fallback after the compression restores it. The earlier warning "do not raise the
+ * finishing of the compression" (risk: RD after ISR >= 5.1 ms = lost rows) was derived, not measured; measured RD after ISR max 4.22 of 4.8 ms, watched by
+ * lvfix, incomplete > 0 => revert. mlvl_cpk: [0] hook without restore, [1] after compression run_prio = raised (readback), [2] compressions with keep, [3..6]
+ * end SW - HW (mlvl_ttl[2] - lossless_cbr_t) for all compressions during REC: n, sum us, max us, > 1 ms. */
 volatile uint32_t mlvl_cpk[7] = { 0 };
 static uint32_t cprio_val = 0;
 static const void * volatile huf_buf = 0;   /* recorded frame still to be sampled for Smaller files (0 = nothing), compress_task only */
@@ -3133,7 +3213,8 @@ static int ttl_split = 0;   /* this compression ran with the raised priority (al
 static void ttl_sw_end(uint32_t t)   /* software end of a compression: read connection 1 is free for the preview again, our priority goes back */
 {
     mlvl_ttl[2] = t; mlvl_ttl[3]++; mlvl_ttl[0] = 0;
-    if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* readback of the priority kept for the compression tail */
+    /* readback of the priority kept for the compression tail */
+    if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }
     cprio_restore();   /* also the fallback after an error before TTL_Start */
 }
 static void ttl_stopped(void)   /* lossless_stopped_hook */
@@ -3144,10 +3225,27 @@ static volatile uint32_t mlvl_linkcap_n = 0;
 /* Telemetry for the development kit: a single exported function instead of loose globals (fields described in mlvl_diag.h). */
 typedef char mlvl_sl_w_chk[(SL1_N + 3 == MLVL_DIAG_SL_W) ? 1 : -1];
 static const struct mlvl_diag mlvl_diag_tab = {
-    .ver = MLVL_DIAG_VER, .size = sizeof(struct mlvl_diag),
-    .srm = mlvl_srm, .og1b = mlvl_og1b, .sl = mlvl_sl, .vs = mlvl_vs, .fb1x = &mlvl_fb1x, .blk = mlvl_blk, .gd = mlvl_gd, .a38 = mlvl_a38,
-    .wg = mlvl_wg, .sdw = mlvl_sdw, .wr = mlvl_wr, .bst = mlvl_bst, .lvf = mlvl_lvf, .aws_c = mlvl_aws_c, .linkcap_n = &mlvl_linkcap_n, .linkcap = &mlvl_linkcap,
-    .cpb = mlvl_cpb, .cprio = &mlvl_cprio, .huf = mlvl_huf,
+    .ver = MLVL_DIAG_VER,
+    .size = sizeof(struct mlvl_diag),
+    .srm = mlvl_srm,
+    .og1b = mlvl_og1b,
+    .sl = mlvl_sl,
+    .vs = mlvl_vs,
+    .fb1x = &mlvl_fb1x,
+    .blk = mlvl_blk,
+    .gd = mlvl_gd,
+    .a38 = mlvl_a38,
+    .wg = mlvl_wg,
+    .sdw = mlvl_sdw,
+    .wr = mlvl_wr,
+    .bst = mlvl_bst,
+    .lvf = mlvl_lvf,
+    .aws_c = mlvl_aws_c,
+    .linkcap_n = &mlvl_linkcap_n,
+    .linkcap = &mlvl_linkcap,
+    .cpb = mlvl_cpb,
+    .cprio = &mlvl_cprio,
+    .huf = mlvl_huf,
 };
 const struct mlvl_diag *mlvl_get_diag(int ver) { return (ver >= 1 && ver <= MLVL_DIAG_VER) ? &mlvl_diag_tab : 0; }
 static void frame_add_checks(int slot_index);
@@ -3617,7 +3715,8 @@ static void huf_rec_start(void)
     if (output_format < OUTPUT_14BIT_LOSSLESS) why |= 4;
     if (!why && memcmp(ram, rom, 96)) why |= 1;
     if (!why && ljh_lengths_of(rom, rom + 16, Lc)) why |= 64;
-    if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size_base * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));   /* slot without the K163 margin in bit/px x100 (log; table thresholds below) */
+    /* slot without the K163 margin in bit/px x100 (log; table thresholds below) */
+    if (mlvl_rx > 0 && mlvl_ry > 0) mlvl_huf[6] = (uint32_t)((uint64_t)max_frame_size_base * 800u / ((uint64_t)mlvl_rx * (uint64_t)mlvl_ry));
     if (why) { mlvl_huf[2] = why; mlvl_huf[8] = (uint32_t)get_us_clock() - t0; return; }
 
     const ljh_table_t *best = (path && depth >= 8 && depth <= 12) ? ljh_fixed_for(path, depth) : 0;
@@ -3814,7 +3913,8 @@ static void huf_rec_adapt(int size)
 {
     if (!huf_ad) { huf_buf = 0; return; }
     if (power_off_started()) { huf_ad = 0; huf_buf = 0; return; }   /* nothing after the power switch */
-    if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size_base * 7u)   /* K163: base slot (the 14-bit margin does not move the threshold) */
+    /* K163: base slot (the 14-bit margin does not move the threshold) */
+    if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size_base * 7u)
     {
         if (huf_put(0)) { huf_kind = 0; memcpy(huf_Lcur, huf_Lc, LJH_NSYM); mlvl_huf[23] = 0; }
         mlvl_huf[19]++;
@@ -3917,7 +4017,16 @@ static void compress_task()
             ttl_split = 0;
             if (!RAW_IS_IDLE) {
                 const int bp = lvfix_ttl_prio();   /* compress_task above Evf only until TTL_Start */
-                if (bp) { mlvl_cpb[4] = current_task->run_prio; if (!cprio_ctp(bp)) { cprio_up = 1; ttl_split = 1; mlvl_cpb[0]++; mlvl_cpb[5] = current_task->run_prio; cprio_val = (uint32_t)current_task->run_prio; } }
+                if (bp) {
+                    mlvl_cpb[4] = current_task->run_prio;
+                    if (!cprio_ctp(bp)) {
+                        cprio_up = 1;
+                        ttl_split = 1;
+                        mlvl_cpb[0]++;
+                        mlvl_cpb[5] = current_task->run_prio;
+                        cprio_val = (uint32_t)current_task->run_prio;
+                    }
+                }
                 lvfix_ttl_wait(8);   /* during REC wait for the preview RD pass, deadline 8 ms -- recording has priority */
                 lvfix_ttlm_pre();   /* lvfix: TTL vs STOP timing measurement */
             }
@@ -3930,9 +4039,19 @@ static void compress_task()
                 res_x, res_y
             );
             if (mlvl_ttl[0]) ttl_sw_end((uint32_t)get_us_clock());   /* otherwise ended in ttl_stopped */
-            if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* compression end: software return minus hardware completion (lossless_cbr_t) */
-            mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* T_c up to the end of compression, taken before cprio_restore: restoring the priority lets Evf run and the measurement would include it (36.2 vs 33.3 ms measured) */
-            if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* buffer telemetry: largest frame of the clip */
+            /* compression end: software return minus hardware completion (lossless_cbr_t) */
+            if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) {
+                const uint32_t d = mlvl_ttl[2] - lossless_cbr_t;
+                mlvl_cpk[3]++;
+                mlvl_cpk[4] += d;
+                if (d > mlvl_cpk[5]) mlvl_cpk[5] = d;
+                if (d > 1000u) mlvl_cpk[6]++;
+            }
+            /* T_c up to the end of compression, taken before cprio_restore: restoring the priority lets Evf run and the measurement would include it (36.2
+             * vs 33.3 ms measured) */
+            mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);
+            /* buffer telemetry: largest frame of the clip */
+            if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;
             if (compressed_size <= 0) huf_buf = 0;
             if (!RAW_IS_IDLE && compressed_size > 0)   /* Smaller files telemetry (also with the option OFF = comparison) */
             {
@@ -4009,7 +4128,9 @@ static FAST void sl1_snap(int k)   /* slot snapshot at vsync, RAM reads only */
 {
     volatile uint32_t *s = mlvl_sl[k];
     for (int i = 0; i < SL1_N; i++)
-        s[i] = (i < total_slot_count) ? (((uint32_t)slots[i].status & 0xFu) | ((((uint32_t)slots[i].size >> 16) & 0xFFFu) << 4) | (((uint32_t)slots[i].ptr >> 16) << 16)) : 0xFFFFFFFFu;
+        s[i] = (i < total_slot_count)
+                   ? (((uint32_t)slots[i].status & 0xFu) | ((((uint32_t)slots[i].size >> 16) & 0xFFFu) << 4) | (((uint32_t)slots[i].ptr >> 16) << 16))
+                   : 0xFFFFFFFFu;
     s[SL1_N] = (uint32_t)total_slot_count; s[SL1_N + 1] = (uint32_t)valid_slot_count; s[SL1_N + 2] = (uint32_t)capture_slot;
 }
 
@@ -4378,18 +4499,17 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* bit depth telemetry */
     mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
 
-/* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
-if (cam_5d3_113 || cam_5d3_123)
-{
-    /* the white level of the analog bit depth reduction is set above, before the BPP rescale */
+    /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with
+     * raw_lv_settings_still_valid() in raw.c */
+    if (cam_5d3_113 || cam_5d3_123) {
+        /* the white level of the analog bit depth reduction is set above, before the BPP rescale */
 
-/* Set corrected iso when selected max iso preset in crop_rec.c */
-    if (lens_info.raw_iso == 0x0) 
-    {
-    if (isoauto == 0x1) lens_info.iso = 400;
-    if (isoauto == 0x2) lens_info.iso = 800;
-    if (isoauto == 0x3) lens_info.iso = 1600;
-    }
+        /* Set corrected iso when selected max iso preset in crop_rec.c */
+        if (lens_info.raw_iso == 0x0) {
+            if (isoauto == 0x1) lens_info.iso = 400;
+            if (isoauto == 0x2) lens_info.iso = 800;
+            if (isoauto == 0x3) lens_info.iso = 1600;
+        }
 }
     mlv_fill_idnt(&idnt_hdr, mlv_start_timestamp);
     mlv_fill_expo(&expo_hdr, mlv_start_timestamp);
@@ -4661,7 +4781,11 @@ void raw_video_rec_task(uint32_t thread)
         take_semaphore(settings_sem, 0);
         raw_recording_state = RAW_PREPARING;
         give_semaphore(settings_sem);
-        if (rec_start_t) { const int32_t g = (int32_t)((uint32_t)get_ms_clock() - rec_start_t); mlvl_rsg[0] = g > 0 ? g : 0; mlvl_rsg[1] = MAX(mlvl_rsg[1], mlvl_rsg[0]); }
+        if (rec_start_t) {
+            const int32_t g = (int32_t)((uint32_t)get_ms_clock() - rec_start_t);
+            mlvl_rsg[0] = g > 0 ? g : 0;
+            mlvl_rsg[1] = MAX(mlvl_rsg[1], mlvl_rsg[0]);
+        }
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;
         cerr_stop = 0;   /* lvfix: per-clip compression statistics */
@@ -4875,7 +4999,8 @@ void raw_video_rec_task(uint32_t thread)
         }
 
         written_total[thread] = written_chunk[thread] = write_mlv_chunk_headers(f, mlv_chunk, thread);
-        if (!written_chunk[thread])   /* header not written => no SD part (otherwise the thread would write frames into a .M00 without header); cleanup deletes the file */
+        /* header not written => no SD part (otherwise the thread would write frames into a .M00 without header); cleanup deletes the file */
+        if (!written_chunk[thread])
         {
             mlvl_sdw[4]++;
             sd_ready = -1;
@@ -4979,9 +5104,19 @@ void raw_video_rec_task(uint32_t thread)
                 {   mlv_vidf_hdr_t *vh = (mlv_vidf_hdr_t*)slots[slot_index].ptr;   /* lvfix: record the first mismatch BEFORE the ASSERT (passive) */
                     if (vh->frameNumber != (uint32_t) slots[slot_index].frame_number - 1 && !mlvl_a38[0]++) {
                         const int pi = slot_index > 0 ? slot_index - 1 : slot_index, ni = slot_index + 1 < total_slot_count ? slot_index + 1 : slot_index;
-                        mlvl_a38[1] = (uint32_t)slot_index; mlvl_a38[2] = (uint32_t)slots[slot_index].ptr; mlvl_a38[3] = (uint32_t)slots[slot_index].size; mlvl_a38[4] = (uint32_t)slots[slot_index].status;
-                        mlvl_a38[5] = (uint32_t)slots[slot_index].frame_number; mlvl_a38[6] = vh->frameNumber; mlvl_a38[7] = vh->blockSize; mlvl_a38[8] = (uint32_t)frame_count; mlvl_a38[9] = (uint32_t)get_ms_clock();
-                        mlvl_a38[10] = (uint32_t)slots[pi].ptr; mlvl_a38[11] = (uint32_t)slots[pi].frame_number; mlvl_a38[12] = (uint32_t)slots[ni].ptr; mlvl_a38[13] = (uint32_t)slots[ni].frame_number;
+                        mlvl_a38[1] = (uint32_t)slot_index;
+                        mlvl_a38[2] = (uint32_t)slots[slot_index].ptr;
+                        mlvl_a38[3] = (uint32_t)slots[slot_index].size;
+                        mlvl_a38[4] = (uint32_t)slots[slot_index].status;
+                        mlvl_a38[5] = (uint32_t)slots[slot_index].frame_number;
+                        mlvl_a38[6] = vh->frameNumber;
+                        mlvl_a38[7] = vh->blockSize;
+                        mlvl_a38[8] = (uint32_t)frame_count;
+                        mlvl_a38[9] = (uint32_t)get_ms_clock();
+                        mlvl_a38[10] = (uint32_t)slots[pi].ptr;
+                        mlvl_a38[11] = (uint32_t)slots[pi].frame_number;
+                        mlvl_a38[12] = (uint32_t)slots[ni].ptr;
+                        mlvl_a38[13] = (uint32_t)slots[ni].frame_number;
                         mlvl_a38[14] = (uint32_t)fullsize_buffers[0]; mlvl_a38[15] = (uint32_t)fullsize_buffers[1];
                     }
                 }
@@ -5004,7 +5139,8 @@ void raw_video_rec_task(uint32_t thread)
                 last_grouped = i;
             else
             {
-                if (slots[slot_index].ptr == slots[first_slot].ptr + group_size) mlvl_bst[23]++;   /* buffer telemetry: contiguous, but at the single-write limit */
+                /* buffer telemetry: contiguous, but at the single-write limit */
+                if (slots[slot_index].ptr == slots[first_slot].ptr + group_size) mlvl_bst[23]++;
                 gwhy = 13;
                 break;
             }
@@ -5094,10 +5230,18 @@ void raw_video_rec_task(uint32_t thread)
         
         last_write_timestamp = get_ms_clock();
         writing_time[thread] += last_write_timestamp - t0;
-        if (thread < 2 && (uint32_t)(last_write_timestamp - t0) > mlvl_bst[19 + thread]) mlvl_bst[19 + thread] = (uint32_t)(last_write_timestamp - t0);   /* buffer telemetry (passive): max. CF / SD write ms */
-        mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10); mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread]; mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread]; mlvl_wr[4 * thread + 3]++;   /* lvfix: per-thread write telemetry */
+        /* buffer telemetry (passive): max. CF / SD write ms */
+        if (thread < 2 && (uint32_t)(last_write_timestamp - t0) > mlvl_bst[19 + thread]) mlvl_bst[19 + thread] = (uint32_t)(last_write_timestamp - t0);
+        /* lvfix: per-thread write telemetry */
+        mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10);
+        mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread];
+        mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread];
+        mlvl_wr[4 * thread + 3]++;
         {   const int nv = num_frames - meta_slots, b = nv <= 1 ? 0 : nv >= 4 ? 3 : nv - 1;   /* lvfix: write speed by write size */
-            mlvl_wg[16 * thread + b]++; mlvl_wg[16 * thread + 4 + b] += (uint32_t)group_size >> 10; mlvl_wg[16 * thread + 8 + b] += (uint32_t)(last_write_timestamp - t0); }
+            mlvl_wg[16 * thread + b]++;
+            mlvl_wg[16 * thread + 4 + b] += (uint32_t)group_size >> 10;
+            mlvl_wg[16 * thread + 8 + b] += (uint32_t)(last_write_timestamp - t0);
+        }
 
         /* for detecting early stops */
         last_block_size = MOD(after_last_grouped - w_head, COUNT(writing_queue));
@@ -5458,18 +5602,18 @@ static MENU_UPDATE_FUNC(raw_playback_update)
         MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Record a video clip first.");
 }
 
-static struct menu_entry raw_video_menu[] =
+static struct menu_entry raw_video_menu[] = {
     {
-        {
-            .name = "RAW video",
-            .priv = &raw_video_enabled,
-            .max = 1,
-            .update = raw_main_update,
-            .submenu_width = 710,
-            .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
-            .help = "Record RAW video (MLV format).",
-            .help2 = "Press LiveView to start recording.",
-            .children = (struct menu_entry[]){
+        .name = "RAW video",
+        .priv = &raw_video_enabled,
+        .max = 1,
+        .update = raw_main_update,
+        .submenu_width = 710,
+        .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
+        .help = "Record RAW video (MLV format).",
+        .help2 = "Press LiveView to start recording.",
+        .children =
+            (struct menu_entry[]){
                 {
                     .name = "Resolution",
                     .priv = &resolution_index_x,
@@ -5485,32 +5629,23 @@ static struct menu_entry raw_video_menu[] =
                     .update = aspect_ratio_update,
                     .choices = aspect_ratio_choices,
                 },
-                {.name = "Data format",
-                 .priv = &output_format,
-                 .max = OUTPUT_FORMAT_MAX,   /* + fixed 11/10/9/8-bit lossless */
-                 .update = output_format_update,
-                 .choices = CHOICES(
-                     "14-bit",
-                     "12-bit",
-                     "10-bit",
-                     "14-bit lossless",
-                     "12-bit lossless",
-                     "11...8-bit lossless",
-                     "11-bit lossless",
-                     "10-bit lossless",
-                     "9-bit lossless",
-                     "8-bit lossless", ),
-                 .help = "Choose the output format (bit depth, compression) for the raw stream:",
-                 .help2 = "14-bit: native uncompressed format used in Canon firmware.\n"
-                          "12-bit: uncompressed, 2 LSB trimmed (nearly lossless on current sensor).\n"
-                          "10-bit: uncompressed, 4 LSB trimmed (small loss of detail in shadows).\n"
-                          "14-bit compressed with Canon's Lossless JPEG. Recommended ISO < 100.\n"
-                          "Signal divided by 4 before compression. Recommended ISO 100-1600.\n"
-                          "Signal divided by 8/16/32/64 before compression, depending on ISO.\n"
-                          "Signal divided by 8 before compression (11-bit), fixed.\n"
-                          "Signal divided by 16 before compression (10-bit), fixed.\n"
-                          "Signal divided by 32 before compression (9-bit), fixed.\n"
-                          "8-bit: smallest files, lowest quality, banding in shadows.\n"},
+                { .name = "Data format",
+                    .priv = &output_format,
+                    .max = OUTPUT_FORMAT_MAX, /* + fixed 11/10/9/8-bit lossless */
+                    .update = output_format_update,
+                    .choices = CHOICES("14-bit", "12-bit", "10-bit", "14-bit lossless", "12-bit lossless", "11...8-bit lossless", "11-bit lossless",
+                        "10-bit lossless", "9-bit lossless", "8-bit lossless", ),
+                    .help = "Choose the output format (bit depth, compression) for the raw stream:",
+                    .help2 = "14-bit: native uncompressed format used in Canon firmware.\n"
+                             "12-bit: uncompressed, 2 LSB trimmed (nearly lossless on current sensor).\n"
+                             "10-bit: uncompressed, 4 LSB trimmed (small loss of detail in shadows).\n"
+                             "14-bit compressed with Canon's Lossless JPEG. Recommended ISO < 100.\n"
+                             "Signal divided by 4 before compression. Recommended ISO 100-1600.\n"
+                             "Signal divided by 8/16/32/64 before compression, depending on ISO.\n"
+                             "Signal divided by 8 before compression (11-bit), fixed.\n"
+                             "Signal divided by 16 before compression (10-bit), fixed.\n"
+                             "Signal divided by 32 before compression (9-bit), fixed.\n"
+                             "8-bit: smallest files, lowest quality, banding in shadows.\n" },
                 {
                     .name = "Smaller files",
                     .priv = &mlvl_huff,
@@ -5545,51 +5680,70 @@ static struct menu_entry raw_video_menu[] =
                     .select = menu_open_submenu,
                     .icon_type = IT_ACTION,
                     .help = "Configure framed preview.",
-                    .children = (struct menu_entry[]){
-                        {.name = "Engine",
-                         .priv = &framed_preview_engine,
-                         .max = 1,
-                         .update = framed_preview_engine_update,
-                         .choices = CHOICES("legacy", "ultrafast"),
-                         .help = "Use legacy or ultrafast (cached) framed preview."},
+                    .children = (struct menu_entry[]){ { .name = "Engine",
+                                                           .priv = &framed_preview_engine,
+                                                           .max = 1,
+                                                           .update = framed_preview_engine_update,
+                                                           .choices = CHOICES("legacy", "ultrafast"),
+                                                           .help = "Use legacy or ultrafast (cached) framed preview." },
                         {
                             .name = "Comportment",
                             .select = menu_open_submenu,
                             .icon_type = IT_ACTION,
                             .help = "Setup ultrafast preview comportment.",
-                            .children = (struct menu_entry[]){
-                                {
-                                    .name = "Idle",
-                                    .select = menu_open_submenu,
-                                    .icon_type = IT_ACTION,
-                                    .help = "Setup idle preview comportment.",
-                                    .children = (struct menu_entry[]){
-                                        {.name = "Style",
-                                         .priv = &framed_preview_idle_style,
-                                         .max = 1,
-                                         .update = framed_preview_idle_style_update,
-                                         .choices = CHOICES("colored", "grayscaled"),
-                                         .help = "Setup idle preview coloring style."},
-                                        {.name = "Resolution",
-                                         .priv = &framed_preview_idle_resolution,
-                                         .max = 1,
-                                         .update = framed_preview_idle_resolution_update,
-                                         .choices = CHOICES("half", "quarter"),
-                                         .help = "Setup idle horizontal resolution."},
-                                        MENU_EOL},
-                                },
+                            .children = (struct menu_entry[]){ {
+                                                                   .name = "Idle",
+                                                                   .select = menu_open_submenu,
+                                                                   .icon_type = IT_ACTION,
+                                                                   .help = "Setup idle preview comportment.",
+                                                                   .children = (struct menu_entry[]){ { .name = "Style",
+                                                                                                          .priv = &framed_preview_idle_style,
+                                                                                                          .max = 1,
+                                                                                                          .update = framed_preview_idle_style_update,
+                                                                                                          .choices = CHOICES("colored", "grayscaled"),
+                                                                                                          .help = "Setup idle preview coloring style." },
+                                                                       { .name = "Resolution",
+                                                                           .priv = &framed_preview_idle_resolution,
+                                                                           .max = 1,
+                                                                           .update = framed_preview_idle_resolution_update,
+                                                                           .choices = CHOICES("half", "quarter"),
+                                                                           .help = "Setup idle horizontal resolution." },
+                                                                       MENU_EOL },
+                                                               },
                                 {
                                     .name = "Recording",
                                     .select = menu_open_submenu,
                                     .icon_type = IT_ACTION,
                                     .help = "Setup recording preview comportment.",
-                                    .children = (struct menu_entry[]){{.name = "Style", .priv = &framed_preview_recording_style, .max = 1, .update = framed_preview_recording_style_update, .choices = CHOICES("colored", "grayscaled"), .help = "Setup recording preview coloring style."}, {.name = "Resolution", .priv = &framed_preview_recording_resolution, .max = 1, .update = framed_preview_recording_resolution_update, .choices = CHOICES("half", "quarter"), .help = "Setup recording horizontal resolution."}, MENU_EOL},
+                                    .children = (struct menu_entry[]){ { .name = "Style",
+                                                                           .priv = &framed_preview_recording_style,
+                                                                           .max = 1,
+                                                                           .update = framed_preview_recording_style_update,
+                                                                           .choices = CHOICES("colored", "grayscaled"),
+                                                                           .help = "Setup recording preview coloring style." },
+                                        { .name = "Resolution",
+                                            .priv = &framed_preview_recording_resolution,
+                                            .max = 1,
+                                            .update = framed_preview_recording_resolution_update,
+                                            .choices = CHOICES("half", "quarter"),
+                                            .help = "Setup recording horizontal resolution." },
+                                        MENU_EOL },
                                 },
-                                MENU_EOL},
+                                MENU_EOL },
                         },
-                        {.name = "Timing", .priv = &framed_preview_timing, .max = 2, .update = framed_preview_timing_update, .choices = CHOICES("legacy", "tempered", "agressive"), .help = "Choose display timing configuration."},
-                        {.name = "Statistics", .priv = &framed_preview_statistics, .max = 1, .update = framed_preview_statistics_update, .choices = CHOICES("OFF", "ON"), .help = "Dump preview statistics in the console."},
-                        MENU_EOL},
+                        { .name = "Timing",
+                            .priv = &framed_preview_timing,
+                            .max = 2,
+                            .update = framed_preview_timing_update,
+                            .choices = CHOICES("legacy", "tempered", "agressive"),
+                            .help = "Choose display timing configuration." },
+                        { .name = "Statistics",
+                            .priv = &framed_preview_statistics,
+                            .max = 1,
+                            .update = framed_preview_statistics_update,
+                            .choices = CHOICES("OFF", "ON"),
+                            .help = "Dump preview statistics in the console." },
+                        MENU_EOL },
                 },
 #endif
                 {
@@ -5706,7 +5860,7 @@ static struct menu_entry raw_video_menu[] =
                     .priv = &one_more_hack,
                     .choices = CHOICES("OFF", "ON"),
                     .max = 1,
-                    .update = one_more_hack_update,   /* not available on 5D3 */
+                    .update = one_more_hack_update, /* not available on 5D3 */
                     .help = "CartridgeCancel.",
                     .advanced = 1,
                 },
@@ -5745,7 +5899,8 @@ static struct menu_entry raw_video_menu[] =
                 MENU_ADVANCED_TOGGLE,
                 MENU_EOL,
             },
-        }};
+    }
+};
 
 static REQUIRES(GuiMainTask)
 unsigned int raw_rec_keypress_cbr(unsigned int key)
@@ -5990,7 +6145,8 @@ static int raw_rec_should_preview(void)
         if (raw_active_height < 1300 && raw_active_width < 2000 && RAW_IS_IDLE) preview_mode = 1;
     }
     mlvl_gd[0]++;
-    if (lvfix_native_preview()) { mlvl_gd[1]++; return 0; }   /* our hardware preview = native display even with GD ON (Framing on the CPU = lag); behind the automatic path => config preview_mode unchanged */
+    /* our hardware preview = native display even with GD ON (Framing on the CPU = lag); behind the automatic path => config preview_mode unchanged */
+    if (lvfix_native_preview()) { mlvl_gd[1]++; return 0; }
 
     int prefer_framing_preview = 
         (res_x < max_res_x * 80/100) ? 1 :  /* prefer correct framing instead of large black bars */
@@ -6104,13 +6260,10 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
     // legacy engine:
     if (get_framed_preview_param(FRAMED_PREVIEW_PARAM__ENGINE) == FRAMED_PREVIEW_PARAM__ENGINE__LEGACY)
     {
-        raw_preview_fast_ex2(
-            RAW_IS_RECORDING ? fullsize_buffers[fi] : (void *)-1,
-            PREVIEW_HACKED && RAW_IS_RECORDING ? (void *)-1 : buffers->dst_buf,
-            -1,
-            -1,
+        raw_preview_fast_ex2(RAW_IS_RECORDING ? fullsize_buffers[fi] : (void *)-1, PREVIEW_HACKED && RAW_IS_RECORDING ? (void *)-1 : buffers->dst_buf, -1, -1,
             need_for_speed ? RAW_PREVIEW_GRAY_ULTRA_FAST :
-                           /*(shamem_read(0xC0F06804) == 0x93a011b || shamem_read(0xC0F06804) == 0x8d6011b || shamem_read(0xC0F06804) == 0x962011b || shamem_read(0xC0F06804) == 0x8f8011b) && */
+                           /*(shamem_read(0xC0F06804) == 0x93a011b || shamem_read(0xC0F06804) == 0x8d6011b || shamem_read(0xC0F06804) == 0x962011b ||
+                              shamem_read(0xC0F06804) == 0x8f8011b) && */
                 (RAW_IS_RECORDING && prevmode) ? RAW_PREVIEW_GRAY_ULTRA_FAST
                                                : /* 1x3 binning mode test */
                 RAW_PREVIEW_COLOR_HALFRES,
@@ -6251,7 +6404,8 @@ static unsigned int raw_rec_init()
 
     lossless_stopped_hook = ttl_stopped;
     lossless_started_hook = cprio_started;   /* lvfix: compress_task priority restore after TTL_Start */
-    ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);   /* lvfix: compress_task priority mlvl_cprio (one below Evf) */
+    /* lvfix: compress_task priority mlvl_cprio (one below Evf) */
+    ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);
 
     // reinject previously saved preview default values:
     set_framed_preview_param(FRAMED_PREVIEW_PARAM__ENGINE, framed_preview_engine);

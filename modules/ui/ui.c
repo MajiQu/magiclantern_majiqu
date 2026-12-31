@@ -128,7 +128,8 @@ static unsigned int rb_tick(unsigned int ctx)
 {
     if (power_off_started()) return CBR_RET_CONTINUE;
     bz_tick((uint32_t)get_ms_clock());   /* after the power-switch guard */
-    if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* external output: hide the background lines from the multi-aspect branch too (once per power-on) */
+    /* external output: hide the background lines from the multi-aspect branch too (once per power-on) */
+    if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }
     cb_relaid_tick((uint32_t)get_ms_clock());   /* external output: hide the LiveViewBackground lines in every NEW instance of the dialog */
     key_step((uint32_t)get_ms_clock());   /* button shortcuts */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* quick menu */
@@ -144,10 +145,19 @@ static unsigned int rb_tick(unsigned int ctx)
     if (!rb_boot) {
         if (rec || now < 8000u) return CBR_RET_CONTINUE;
         rb_boot = 1;
-        if (rb_mode && rb_user >= 1 && rb_user <= 7 && lvl != rb_user && lvl == rb_tgt(rb_user)) { set_backlight_level(rb_user); rb_fix++; return CBR_RET_CONTINUE; }
+        if (rb_mode && rb_user >= 1 && rb_user <= 7 && lvl != rb_user && lvl == rb_tgt(rb_user)) {
+            set_backlight_level(rb_user);
+            rb_fix++;
+            return CBR_RET_CONTINUE;
+        }
     }
     if (!rec) { rb_user = lvl; return CBR_RET_CONTINUE; }
-    if (rb_mode && rb_lcdmode() == 1 && (int32_t)(now - edge) >= 700 && rb_tgt(lvl) > lvl) { rb_lvl = lvl; set_backlight_level(rb_tgt(lvl)); rb_on = 1; rb_up++; }
+    if (rb_mode && rb_lcdmode() == 1 && (int32_t)(now - edge) >= 700 && rb_tgt(lvl) > lvl) {
+        rb_lvl = lvl;
+        set_backlight_level(rb_tgt(lvl));
+        rb_on = 1;
+        rb_up++;
+    }
     return CBR_RET_CONTINUE;
 }
 
@@ -233,7 +243,8 @@ static int kd_hit = 0, kd_miss = 0;                           /* double press re
  * (measured). A dial changes the Canon exposure (shutter / aperture / ISO), M-Fn and LIGHT do not => compare an exposure
  * signature at the 1st 0x52 of the pair with the one at decision time; a change = dial, not a double press. */
 static volatile uint32_t kd_s1 = 0, kd_s2 = 0; static int kd_whl = 0;
-static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }   /* RAM read only */
+/* RAM read only */
+static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }
 static volatile int kd_qm = 0;                                /* 0x52 / button actions ignored because the quick menu was running (dial = 0x52) */
 enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_N };
 static const char * const act_name[A_N] = { "Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter",
@@ -289,8 +300,18 @@ static unsigned int key_raw(unsigned int ctx)
     }
     if (e->param != 0x67) {
         const uint32_t tn = (uint32_t)get_ms_clock();
-        if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* dial while the quick menu runs != M-Fn / LIGHT double press (0x52 still goes to Canon) */
-        if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_s1 = kd_s2; kd_t2 = tn ? tn : 1; kd_s2 = kd_sig(); kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* never swallow 0x52; record the exposure signature */
+        /* dial while the quick menu runs != M-Fn / LIGHT double press (0x52 still goes to Canon) */
+        if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }
+        /* never swallow 0x52; record the exposure signature */
+        if (e->param == 0x52) {
+            kd_t1 = kd_t2;
+            kd_b1 = kd_b2;
+            kd_s1 = kd_s2;
+            kd_t2 = tn ? tn : 1;
+            kd_s2 = kd_sig();
+            kd_b2 = kd_oth && tn - kd_oth < 200u;
+            return 1;
+        }
         kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
     }
     if (!power_off_started() && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* only queues the key (no work in the GUI hook) */
@@ -316,8 +337,9 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         if (whl) kd_whl++;
         kd_t1 = kd_t2 = 0; kd_b1 = kd_b2 = 0;
         if (ok) { kd_hit++; key_seen[K_DBL]++;
-                  if (dbb_mode && dbb_mode < A_N && lv && !gui_menu_shown() && !RECORDING && liveview_display_idle() && key_req < 0 && !ui_qm_busy(now)) key_req = K_DBL; }
-        else if (t1) kd_miss++;
+            if (dbb_mode && dbb_mode < A_N && lv && !gui_menu_shown() && !RECORDING && liveview_display_idle() && key_req < 0 && !ui_qm_busy(now))
+                key_req = K_DBL;
+        } else if (t1) kd_miss++;
     }
     const int k = key_req;
     if (k >= 0) {
@@ -339,7 +361,8 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         redraw();
         ui_log("key");
     }
-    static int seen_prev = 0; static uint32_t seen_t = 0;   /* passive: do M-Fn / LIGHT / Creative arrive in LV? (also in Canon mode) - only for the log line, nothing without the kit */
+    /* passive: do M-Fn / LIGHT / Creative arrive in LV? (also in Canon mode) - only for the log line, nothing without the kit */
+    static int seen_prev = 0; static uint32_t seen_t = 0;
     if (ui_dl) {
         const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
         if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
@@ -348,7 +371,8 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
     if (!toast_up) return;
     if (now - toast_t >= 1200u || !lv || gui_menu_shown() || RECORDING) { toast_up = 0; redraw(); return; }
     const int f = FONT(FONT_LARGE, COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
-    bmp_printf(f, 360 - bmp_string_width(f, toast_s) / 2, 56, "%s", toast_s);   /* y 56: inside the top black bar of the 2.46:1 preview; away from the lvfix cover test points */
+    /* y 56: inside the top black bar of the 2.46:1 preview; away from the lvfix cover test points */
+    bmp_printf(f, 360 - bmp_string_width(f, toast_s) / 2, 56, "%s", toast_s);
 }
 
 static void ui_log(const char *what)
@@ -447,7 +471,10 @@ static void hs_apply(void)
     const int m = (hs_mode >= 0 && hs_mode <= 2) ? hs_mode : 0;
     if (hs_ret == 0 && hs_cur == m) return;
     if (hs_ret == 0) { unpatch_memory(HS_ADDR); hs_ret = -99; hs_cur = 0; }
-    if (m) { hs_ret = patch_instruction(HS_ADDR, HS_ORIG, hs_new[m], m == 1 ? "ui: Canon bottom bar on change" : "ui: Canon bottom bar never"); if (hs_ret == 0) hs_cur = m; }
+    if (m) {
+        hs_ret = patch_instruction(HS_ADDR, HS_ORIG, hs_new[m], m == 1 ? "ui: Canon bottom bar on change" : "ui: Canon bottom bar never");
+        if (hs_ret == 0) hs_cur = m;
+    }
 }
 
 static MENU_SELECT_FUNC(hs_select)
@@ -461,8 +488,11 @@ static MENU_SELECT_FUNC(hs_select)
 
 static MENU_UPDATE_FUNC(hs_update)
 {
-    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Could not be enabled (error %d), see ML/LOGS/UI.TXT." : "Could not be enabled (error %d).", hs_ret);   /* UI.TXT exists only with the debug kit */
-    else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the bars are gone.");
+    /* UI.TXT exists only with the debug kit */
+    if (hs_mode && hs_ret != 0)
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Could not be enabled (error %d), see ML/LOGS/UI.TXT." : "Could not be enabled (error %d).", hs_ret);
+    else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5)
+        MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the bars are gone.");
 }
 
 static MENU_SELECT_FUNC(cb_select)
@@ -474,7 +504,8 @@ static MENU_SELECT_FUNC(cb_select)
 
 static MENU_UPDATE_FUNC(cb_update)
 {
-    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Could not be enabled (error %d), see ML/LOGS/UI.TXT." : "Could not be enabled (error %d).", cb_ret);
+    if (cb_hide && cb_ret != 0)
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, ui_dl ? "Could not be enabled (error %d), see ML/LOGS/UI.TXT." : "Could not be enabled (error %d).", cb_ret);
     else if (!cb_hide) MENU_SET_HELP("Canon bars return at next LV layout change (LV start, DISP, zoom).");
 }
 
@@ -495,7 +526,9 @@ static struct menu_entry rb_menu[] = {
     },
 };
 
-#define KEY_CHOICES CHOICES("Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter", "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO")
+#define KEY_CHOICES                                                                                                                                        \
+    CHOICES("Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter", "Waveform", "Vectorscope", "Level", "Ghost image", \
+        "Dual ISO")
 #define KEY_HELP     "Canon: as usual. Other: toggles that LV overlay (and Global Draw)."
 static struct menu_entry qb_menu[] = {
     {
@@ -506,14 +539,16 @@ static struct menu_entry qb_menu[] = {
             /* icons as the stock ML items (not the cyan IT_DICE slider): grey = Canon as usual, green = our function */
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
-            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_BOOL_NEG,   /* 0 = Quick menu = ours => green */
+            /* 0 = Quick menu = ours => green */
+            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_BOOL_NEG,
               .help = "Quick menu (movie LV): Mode, Resolution, exposure, WB, Dual ISO...",
               .help2 = "Joystick: ^v item, <> value. SET applies. RATE/MENU closes." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .icon_type = IT_DICE_OFF, .help = KEY_HELP,
               .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
-            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = menu_open_submenu, .update = hsz_update, .icon_type = IT_BOOL,   /* HZ1/HZ5: green = Zoom; SET opens the 2 items (a toggle showed only "Zoom 10x") */
+            /* HZ1/HZ5: green = Zoom; SET opens the 2 items (a toggle showed only "Zoom 10x") */
+            { .name = "Half-shutter in LV",   .priv = &ui_hszoom, .max = 1, .select = menu_open_submenu, .update = hsz_update, .icon_type = IT_BOOL,
               .help = "Hold half-shutter (MF): 5x or 10x zoom in all modes; release = back.",
               .help2 = "While Zoom: Prefs > LiveView zoom tweaks zoom items are off.",
               .children = (struct menu_entry[]) {
@@ -563,7 +598,8 @@ static struct menu_entry ui_menu[] = {   /* Display > Canon screen (before: two 
 
 static unsigned int ui_init(void)
 {
-    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* ROM patches (0xFF65AC38, 0xFF633AF0) are valid only for the 5D3 1.2.3 */
+    /* ROM patches (0xFF65AC38, 0xFF633AF0) are valid only for the 5D3 1.2.3 */
+    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }
     cb_ext = cb_ext_now();   /* HDMI already at load => patch the master directly */
     cb_apply();
     hs_apply();   /* Canon bottom bar */
