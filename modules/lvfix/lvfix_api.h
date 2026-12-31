@@ -271,6 +271,14 @@ static inline void tasks_count(int *all, int *ml)
 
 #include "ld_spin.h"   /* loading icon (shared with crop_rec) */
 
+/* Histogram window hook of the native 3x3 LCD sets - export lvfix_hfrw[HFRW_N] (lvfix.c hfr_hb_job, lvtest line HW1). Cumulative counters unless noted. */
+enum { HFRW_JOBS,    /* develop jobs seen with the window held */
+       HFRW_FIX,     /* Canon's window corrected */
+       HFRW_PRE,     /* Canon's window before the last correction (y0 << 16 | h) */
+       HFRW_LAST,    /* develop jobs between the last correction and the control loop */
+       HFRW_MAX,     /* longest of them */
+       HFRW_OVER,    /* more than 4 of them = the display would have stopped without the hook */
+       HFRW_N };
 /* HD7: HDMI 1080 in Canon 720p 3x3 HFR - export lvfix_hd7[HD7_N] (lvfix.c block HD7, lvtest part 24 on HDMI). Cumulative counters unless noted. */
 enum { HD7_SEEN = 0, HD7_ON, HD7_KEYMISS, HD7_OFF, HD7_GEO, HD7_XW, HD7_YW, HD7_GODD, HD7_HW, HD7_RB,   /* 0..9: ticks with a target, taken, row (2,0) not native at take,
                                                                                                    * restored, geometry writes, x / y writes, odd gate while live, window writes, read-back bad */

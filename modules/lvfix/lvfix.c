@@ -1913,6 +1913,31 @@ static void hd7_hb_job(void)
         hd7_hb_fix++;
     }
 }
+/* Canon's histogram window in the reduced LCD output of the native 3x3 sets (C169 = row (1,4), HP1 = row (2,4)): state shared with hfr_hist (block C169).
+ * Same race as X5H and HD7: ssdevInit writes Canon's window at every LV start and EEKO uses it from about the 5th frame on (80 ms at 50 fps), while the
+ * control loop only looks every 50 ms + its own work. Lost once after a recording at 50 fps [measured: 5 LvJobs held, display off, EEKO mask 0x80 = waits for
+ * the histogram; a frame started with a wrong window never finishes] => corrected here in every develop job, RAM ctx only, order h -> w -> y0 -> x0.
+ * Never larger than the rows the owner asked for; the owner still saves and restores Canon's window. */
+static volatile uint32_t hfr_hw_have = 0, hfr_hw_lcd = 0;   /* window held for a native 3x3 set, its LCD rows */
+static volatile uint32_t hfr_hb_late = 0;                   /* develop jobs since the last correction, 0 = the control loop has been here */
+volatile uint32_t lvfix_hfrw[HFRW_N];                       /* export (lvtest), indices HFRW_* in lvfix_api.h */
+static void hfr_hb_job(void)
+{
+    if (!hfr_hw_have) return;
+    const uint32_t H = hfr_hw_lcd, mi = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u);
+    if ((mi != 1u && mi != 2u) || *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) != 4u) return;
+    const uint32_t c = MEM(0x2D30Cu);
+    if (c < 0x1000u || c >= 0x20000000u || (c & 3u)) return;
+    volatile uint32_t *hw = (volatile uint32_t *)(c + 0xA0u);
+    lvfix_hfrw[HFRW_JOBS]++;
+    if (hfr_hb_late) hfr_hb_late++;
+    if (hw[0] + hw[2] > 720u || hw[1] + hw[3] > H) {
+        lvfix_hfrw[HFRW_PRE] = (hw[1] << 16) | (hw[3] & 0xFFFFu);
+        const int o = cli(); hw[3] = H - 1u; hw[2] = 720u; hw[1] = 0u; hw[0] = 0u; sei(o);
+        lvfix_hfrw[HFRW_FIX]++;
+        hfr_hb_late = 1;
+    }
+}
 static void rt_ppr_job(uint32_t *job);   /* REC test lever PPR (at is13_cache) */
 /* hook on the develop job start (SSDEV_StartSsDevelopPath 0xFF34310C, r0 handle, r1 job 0x46690, once per frame): fixes the histogram
  * windows before the job reaches EEKO; the job itself stays Canon's */
@@ -1923,6 +1948,7 @@ static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (fx_pwr_ev) return;
     x5hb_job();
     hd7_hb_job();
+    hfr_hb_job();
     rt_ppr_job((uint32_t *)regs[1]);
     x5j_all++;
 }
@@ -7350,11 +7376,11 @@ static void hm_lv_step(uint32_t now);   /* preview freeze watchdog (defined with
  * sees nothing after the deinit). If the camera is still alive >= 6 s after the power switch: times power switch -> shutreq -> lvfix deinit in/out,
  * LV/GUI state, ASIF/SoundDev/AudioIC (the player uses the DAC), SD driver, task table (state/wait). Only with DBG Card guard, whole file ML/LOGS/SHUTSEQ.TXT.
  */
-/* Canon histogram window for the reduced LCD output of the native 3x3 set (C169): state hfr_hw_* (same mechanism as hist_win_tick for FIRE).
+/* Canon histogram window for the reduced LCD output of the native 3x3 set (C169): state hfr_hw_* (same mechanism as hist_win_tick for FIRE);
+ * after an LV start the develop job hook corrects it first (hfr_hb_job), this loop would be too late now and then.
  * nat_own = owner of te2 (1,4) in native 3x3 (taken only by whoever finds 0). */
 #define NAT_C169 2u
 static volatile uint32_t nat_own = 0;   /* owner of te2 (1,4) in native 3x3: 0 nobody, NAT_C169 (c169_tick) */
-static volatile uint32_t hfr_hw_have = 0;
 static uint32_t hfr_hw_ctx = 0, hfr_hw_o[4];
 static void hfr_hist(uint32_t lcd)   /* Canon histogram window (ctx MEM(0x2D30C) + 0xA0) inside the LCD output (like hist_win_tick for FIRE) */
 {
@@ -7362,6 +7388,13 @@ static void hfr_hist(uint32_t lcd)   /* Canon histogram window (ctx MEM(0x2D30C)
     if (c < 0x1000u || c > 0x20000000u) { return; }
     volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
     const uint32_t nw[4] = { 0u, 0u, 720u, lcd - 1u };
+    const uint32_t late = hfr_hb_late; hfr_hb_late = 0;
+    if (late) {   /* how late this loop would have been without the hook */
+        lvfix_hfrw[HFRW_LAST] = late;
+        if (late > lvfix_hfrw[HFRW_MAX]) lvfix_hfrw[HFRW_MAX] = late;
+        if (late > 4u) lvfix_hfrw[HFRW_OVER]++;
+    }
+    hfr_hw_lcd = lcd;
     if (w[0] == nw[0] && w[1] == nw[1] && w[2] == nw[2] && w[3] == nw[3]) return;
     if (!hfr_hw_have) {
         if (w[2] != 0x2D0u || w[3] > 480u) { return; }   /* only from Canon's own window (not foreign state) */
@@ -7369,7 +7402,6 @@ static void hfr_hist(uint32_t lcd)   /* Canon histogram window (ctx MEM(0x2D30C)
         hfr_hw_ctx = c; hfr_hw_have = 1;
     }
     for (int i = 0; i < 4; i++) w[i] = nw[i];
-    
 }
 static int hfr_hist_ok(uint32_t lcd)
 {

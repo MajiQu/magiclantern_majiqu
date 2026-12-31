@@ -2106,8 +2106,9 @@ static inline uint32_t reg_override_3X_tall(uint32_t reg, uint32_t old_val)
 #define HFR_H3_EARLIER 8
 /* 50 fps: HEAD4 (= SetParam) runs in the same Evf task as the STOP and keeps it busy for 405 us (max 593, measured). The original preset has it only
  * 12 rows (200 us) before HEAD3, so the STOP waited for SetParam and an earlier HEAD3 alone changed nothing. Native 720p has 71 rows, 48 and
- * 59.94 fps 70. -66 = 0x390 = 70 rows before HEAD3; 0 = original. HEAD4 must always stay before HEAD3. */
-volatile int __attribute__((used, section(".data"))) crop_h4_50 = -66;
+ * 59.94 fps 70; 66 rows earlier = 0x390 = 70 rows before HEAD3. Measured while recording, ABAB: 4-7 lost previews of 1000 with the original HEAD4,
+ * none of 1847 with this one. HEAD4 must always stay before HEAD3. */
+#define HFR50_H4_EARLIER 66
 
 static inline uint32_t reg_override_3x3_50p(uint32_t reg, uint32_t old_val)
 {
@@ -2143,7 +2144,7 @@ static inline uint32_t reg_override_3x3_50p(uint32_t reg, uint32_t old_val)
             
             /* HEAD4 timer */
         case 0xC0F07150:
-            return 0x3d2 + crop_h4_50 + reg_7150;
+            return 0x3d2 - HFR50_H4_EARLIER + reg_7150;
     }
     
     return reg_override_common(reg, old_val);
