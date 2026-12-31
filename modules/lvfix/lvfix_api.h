@@ -271,7 +271,7 @@ static inline void tasks_count(int *all, int *ml)
 
 #include "ld_spin.h"   /* loading icon (shared with crop_rec) */
 
-/* HD7 (02.12.2026): HDMI 1080 in Canon 720p 3x3 HFR - export lvfix_hd7[HD7_N] (lvfix.c block HD7, lvtest part 24 on HDMI). Cumulative counters unless noted. */
+/* HD7: HDMI 1080 in Canon 720p 3x3 HFR - export lvfix_hd7[HD7_N] (lvfix.c block HD7, lvtest part 24 on HDMI). Cumulative counters unless noted. */
 enum { HD7_SEEN = 0, HD7_ON, HD7_KEYMISS, HD7_OFF, HD7_GEO, HD7_XW, HD7_YW, HD7_GODD, HD7_HW, HD7_RB,   /* 0..9: ticks with a target, taken, row (2,0) not native at take,
                                                                                                    * restored, geometry writes, x / y writes, odd gate while live, window writes, read-back bad */
        HD7_BN, HD7_BVER, HD7_BFILL, HD7_BDIRTY, HD7_BCLEAN, HD7_EDCH, HD7_TK, HD7_LGATE, HD7_MI, HD7_P5,   /* 10..19: bases learned (now), verified (now), band fills, fills with image in the

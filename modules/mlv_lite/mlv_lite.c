@@ -318,7 +318,7 @@ static int raw_digital_gain_ok()
     {
         /* 5.8K 3:2 / 5.7K 1.53 (open gate / anamorphic full-res, 3930 / 3820 RAW rows): the 0x12 tap does not carry the whole frame
          * (same limit as the "increased resolution" heuristic below), ch4 is still running at the preview RD => stuck noisy preview
-         * [M FX905 / FX906 06.12.: ch4 at RD 69/75, 90/135, 152/157 only in sessions entered with 12-bit gain active, 0 in 7 without].
+         * [measured: ch4 at RD 69/75, 90/135, 152/157 only in sessions entered with 12-bit gain active, 0 in 7 without].
          * Decided by the preset (set by Crop mood already in the menu), because raw_info lags the mode switch by seconds. */
         return 0;
     }
@@ -335,7 +335,7 @@ static int raw_digital_gain_ok()
          * (raw type 0x12), which carries a whole frame only when the prepro area covers the slurp (raw.c: 8..12-bit lossless "will only
          * work every other frame"). Canon 720p prepro covers 692 lines, the 3x3 720p HFR presets read 835-1110 => every other frame was
          * compressed from a stale lower part (Compression error -3). Slurp height as raw_lv_get_resolution on the 5D3 (last - first - 1)
-         * > 728 => no digital gain (14-bit). Also covers Crop mood 3x3 Bit depth (14-bit lossless output + gain) [M FX798 ABAB A 5/20, B 0/20]. */
+         * > 728 => no digital gain (14-bit). Also covers Crop mood 3x3 Bit depth (14-bit lossless output + gain) [measured: A 5/20, B 0/20]. */
         const int h = (int)(shamem_read(0xC0F06804) >> 16) - (int)(shamem_read(0xC0F06800) >> 16) - 1;
         if (h > 728) return 0;
     }
@@ -371,7 +371,7 @@ extern int hdr_video_enabled(void);   /* core: HDR video alternates two ISOs */
 
 /* K163: the slot needs the 15 % margin only when a frame can compress ABOVE its RAW size: real 14-bit data (no digital
  * gain BPP_D, no crop_rec analog bit reduction - the test of raw_digital_gain_ok above) AND a high ISO.
- * [M] max frame / RAW 14 b: ISO 100 0.51, 1600 0.62, 3200 0.62, 6400 0.84, 8000 > 1 (bright scene, FX1106), 12800 0.999 + 3 x -3.
+ * [measured] max frame / RAW 14 b: ISO 100 0.51, 1600 0.62, 3200 0.62, 6400 0.84, 8000 > 1 (bright scene), 12800 0.999 + 3 x -3.
  * T5 flat-noise model x 1.10 scene detail: ISO 3200 0.94, 4000 0.97, 5000 0.99, 6400 1.02 => margin above ISO 3200;
  * Auto ISO (raw 0) can rise during REC, Dual ISO records its recovery ISO, HDR video alternates two ISOs => margin.
  * The idle poll (250 ms) keeps the layout for the current ISO; REC start fixes it for the clip (slot size is constant during REC). */
@@ -484,10 +484,10 @@ static volatile int cerr_stop = 0;   /* REC stopped after 3 compression errors i
  * [6] REC without buffers => realloc at start, [7] REC refused (still no memory), [8]/[9] shoot/SRM MB at the last REC start, [10] memory held now (1 shoot | 2 SRM - read by lvplay when it allocates). Cumulative since power-on. */
 volatile uint32_t mlvl_mem[11] = { 0 };
 /* Err 70 (5D3 1.2.3): the reserve for Canon's LV JPEG suite (mlvl_rsv) and the test lever mlvl_idle_nohold were removed: Err 70 came with the
- * reserve as well, and its cause is REC reaching Canon outside plain LiveView (see raw_rec_keypress_cbr; restore: git show fx1053:modules/mlv_lite/mlv_lite.c). */
-/* ── ERR80 (02.12.2026): photo -> movie changes Canon's shooting type while mlv_lite takes all
+ * reserve as well, and its cause is REC reaching Canon outside plain LiveView (see raw_rec_keypress_cbr). */
+/* ── ERR80: photo -> movie changes Canon's shooting type while mlv_lite takes all
  * shoot + SRM memory (realloc_buffers). The test lever mlvl_e80_gate (H1 hold the realloc until Canon settles, H2 free without UILOCK; default 0) was
- * archived on 05.12.2026 (Err80 is solved by the photo-mode fix, lvfix FX898; restore: git show archiv-pred-uklid-fx904:modules/mlv_lite/mlv_lite.c).
+ * removed (Err 80 is solved by the photo mode fix in lvfix).
  * Passive times (read by lvfix for the return from photo mode and by the lvdbg kit, line PV1): [0]/[1] start/end of realloc_buffers, [2]/[3] start/end of
  * free_buffers, [4] reallocs from the poll, [5] delay of the last one since the request (ms), [6] icu_uilock before the lock, [9] t of the movie LV edge
  * (0 = not running), [10] t of the last shooting_type change, [11] frees from the poll (RAW inactive), [12] icu_uilock before it, [16] shoot MB /
@@ -561,7 +561,7 @@ static volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
 static volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] 5.8K clips without sound (since power-on) */
 static volatile uint32_t mlvl_fb1x = 0;   /* free_buffers with a RAW buffer other than fullsize_buffers[1] (used to ASSERT) - lvdbg line SRM1 */
 /* Smaller files (menu RAW video): Huffman table of the lossless encoder (huf_rec_start / huf_rec_adapt, lj92_huff.h). Default ON
- * (camera FX900-FX902 [M]: 0 compression errors in 87 clips, never larger than Canon's table in mode 2, in-camera player decodes it). */
+ * (camera measured: 0 compression errors in 87 clips, never larger than Canon's table in mode 2, in-camera player decodes it). */
 extern int mlvl_huff __attribute__((section(".data")));
 CONFIG_INT("raw.smaller_files", mlvl_huff, 1);
 /* telemetry for the kit (mlvl_diag huf), per clip unless noted: [0] REC starts with the option ON (since power-on), [1] table used
@@ -571,7 +571,7 @@ CONFIG_INT("raw.smaller_files", mlvl_huff, 1);
  * [8] time at REC start (us), [9] frames compressed, [10] their size (KiB), [11] largest frame (B), [12] end of clip: 1 Canon's table
  * restored + read back, 2 read-back differs, 3 not restored (power switch), [13] checksum of our table, [14] table mode of the clip
  * (always 2 = table following the recorded frames; log field). [9..11] are filled with the option OFF too. [7], [15], [16] and reasons 2 / 8 / 16 / 32 / 2048
- * belonged to the archived LiveView statistics and ISO limit (archiv-pred-uklid-fx902).
+ * belonged to the archived LiveView statistics and ISO limit.
  * [6] = slot (max_frame_size) in bit/px x100 for every clip with the option ON.
  * Table following the recorded frames (huf_rec_adapt): [4] / [5] = estimate of the table in use from the last recorded frames
  * (per mille of Canon's / bit/px x100; 0 before the first decision), [17] decisions, [18] table switches, [19] emergency switches to
@@ -581,16 +581,16 @@ CONFIG_INT("raw.smaller_files", mlvl_huff, 1);
 static volatile uint32_t mlvl_huf[26] = { 0 };
 /* Smaller files: the clip starts with the fixed table of the bit depth (8-12 bit; 14 bit with Canon's) and then the table follows the RECORDED
  * frames (huf_rec_adapt in compress_task: first decision right after the first frame, then every 16 frames the best of Canon's / fixed / fitted
- * table) [M FX902-FX904: never larger than Canon's; vs fixed tables 0-19 % smaller, vs Crop Mor3's 0-26 %]. The test lever mlvl_huf_mode
- * (1 fixed only, 3 Crop Mor3 tables) was archived (restore: git show archiv-pred-uklid-fx904:modules/mlv_lite/mlv_lite.c). */
+ * table) [measured: never larger than Canon's; vs fixed tables 0-19 % smaller, vs Crop Mor3's 0-26 %]. The test lever mlvl_huf_mode
+ * (1 fixed only, 3 Crop Mor3 tables) was archived. */
 /* clip black level at 14 bit - [0] measured by raw.c at REC start, [1] written to RAWI, [2] replaced by the fixed value (cumulative since power-on) */
 static volatile uint32_t mlvl_blk[3] = { 0 };
 /* effective bit depth of the clip, for the log; at REC start [0] container BPP, [1] effective BPP_D (digital gain),
  * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white written to RAWI (in BPP), [4] output_format */
 volatile uint32_t mlvl_bits[5] = { 0 };
-/* RD2 (FX817): result of the raw detection at every REC start, read-only state for the test kit (lvtest: a REC that failed on raw detect
+/* RD2: result of the raw detection at every REC start, read-only state for the test kit (lvtest: a REC that failed on raw detect
  * created no file => no card protection) - [0] REC starts (written last), [1] ok, [2] tries, [3] ms. The per-reason core failure copy
- * (kib_rdh / kib_rdf, bpp, black, 6804) answered FX817-FX825 and was removed 02.12. (tag fx840); reasons stay in the kit (mlvl_rawdet_hook). */
+ * (kib_rdh / kib_rdf, bpp, black, 6804) was removed; reasons stay in the kit (mlvl_rawdet_hook). */
 volatile uint32_t mlvl_rd2[4] = { 0 };
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D and newer have a fixed black level) */
 static void mlvl_tc_note(uint32_t us, int sz)
@@ -645,7 +645,7 @@ static volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix telemetry (buffer_fu
  * (slots CAPTURING/FULL/WRITING), [18] min. free slots per clip (0xFFFFFFFF = not measured), [19]/[20] max. duration of one write CF / SD ms,
  * [21] max. compressed frame B, [22] writes > 0xFFFE*512 B (must be 0), [23] groups ended by the 0xFFFE*512 B limit, [24] max_frame_size B. [16..23] reset in PREPARING. */
 static volatile uint32_t mlvl_bst[25] = { 0 };
-/* SL1 (LR14, read-only telemetry for lvtest): [0] slot-only rebuilds after a slot size change (full-size buffer kept), [1] full rebuilds after
+/* SL1 (read-only telemetry for lvtest): [0] slot-only rebuilds after a slot size change (full-size buffer kept), [1] full rebuilds after
  * a slot size change (the full rebuild picks another full-size buffer), [2] max_frame_size of the current layout B,
  * [3] last slot_margin14 decision (0 / 1) | raw ISO << 8. Reset only at power-on. */
 volatile uint32_t __attribute__((used)) mlvl_slr[4] = { 0 };
@@ -1066,7 +1066,7 @@ void update_resolution_params()
         /* max frame size for the lossless routine also has unusual alignment requirements */
 /* is this working with reduced gain presets in crop_rec.c for 100d and eosm? Let´s try it out */
         /* 5D3: 85 % only above 16 MiB (5.8K). 3.3K 16:9 14-bit (10.5 MB) compresses over 85 % at ISO 12800: every frame
-         * overflowed its slot (error -3) and the clip held only empty frames [M FX1042] -- up to 16 MiB the slot is the full size. */
+         * overflowed its slot (error -3) and the clip held only empty frames [measured] -- up to 16 MiB the slot is the full size. */
         if ((max_frame_size > (cam_5d3_123 ? 16 : 10)*1024*1024) || (cam_eos_m || cam_100d))
         {
             /* at very high resolutions, restricting compressed frame size to 85%
@@ -1079,16 +1079,16 @@ void update_resolution_params()
             max_frame_size &= ~4095;
             max_frame_size_base = max_frame_size;
 
-            /* K163 (19.12.2026): real 14-bit data compresses ABOVE its uncompressed size in bright noisy areas. Canon's LJ92
+            /* K163: real 14-bit data compresses ABOVE its uncompressed size in bright noisy areas. Canon's LJ92
              * table (T5) codes a pixel whose difference is 512..1023 in 15 bits and 1024..2047 in 19 bits, so at ISO 8000-12800
-             * a bright frame goes over 14 bit/px: [M] FX1054 3.3K 16:9 ISO 12800 max 0.999 x RAW + 3 x error -3,
-             * FX1106 2.8K 2.35 Centre ISO 8000 3 x error -3 => REC stopped ("Frames too large"). Lower bit depths keep the
+             * a bright frame goes over 14 bit/px: measured: 3.3K 16:9 ISO 12800 max 0.999 x RAW + 3 x error -3,
+             * 2.8K 2.35 Centre ISO 8000 3 x error -3 => REC stopped ("Frames too large"). Lower bit depths keep the
              * 14-bit container slot (>= 14/12 of their data), so only real 14-bit gets a 15 % margin (T5 model of flat noise:
              * <= 1.10 x RAW up to ISO 25600 near white, + ~5 % scene detail). Slots shrink to the compressed size (shrink_slot)
              * and BUF1 reuses chunk tails, so the margin costs only the memory chunks smaller than the new slot
              * (7.16 MiB chunks: RAW 6.2-6.9 MiB modes keep ~194 instead of ~215 MiB of buffer; 20 % would also hit 1552x2328 / 2560x1440).
              * The margin is applied only where a frame can outgrow RAW (slot_margin14: ISO > 3200 / Auto / Dual ISO / HDR video):
-             * REC performance at low ISO stays as before K163 (user 22.12.). */
+             * REC performance at low ISO stays as before K163 (user). */
             const int m14 = cam_5d3_123 && slot_margin14();
             mlvl_slr[3] = (uint32_t)m14 | ((uint32_t)lens_info.raw_iso << 8);   /* SL1 telemetry */
             if (m14)
@@ -1281,8 +1281,8 @@ extern void EngDrvOutLV(uint32_t reg, uint32_t val);
 #include "../lvfix/pwr_ev.h"
 /* Crop mood 3x3 below 12 bit: the digital gain runs all the time (also outside REC) and Canon multiplies the coarse values back => the black level error turns
  * the shadows of the preview green (Y 30..60 U / V: 14 bit -8 / 6, 9 bit -11 / 3, 8 bit -14 / 1). Correction = black level of the greens C0F42738 (Canon
- * 0x08000800), picked from 11 rows measured per bit depth [M RC2Y]: shift 4.7 -> 1.8 (8 bit), 2.0 -> 1.2 (9 bit), 0.9 -> 0.4 (10 bit). The recording does
- * not change. Outside REC Canon rewrites C0F42734..44 (black, gains, push) in every frame, a single write is lost [M RC2Z] => once per frame in
+ * 0x08000800), picked from 11 rows measured per bit depth [measured]: shift 4.7 -> 1.8 (8 bit), 2.0 -> 1.2 (9 bit), 0.9 -> 0.4 (10 bit). The recording does
+ * not change. Outside REC Canon rewrites C0F42734..44 (black, gains, push) in every frame, a single write is lost [measured] => once per frame in
  * evfSetParamInterrupt (CBR_VSYNC_SETPARAM), the place where ML writes the push C0F42744 (digic_iso_step) for the same gain. */
 static volatile int dg_bpp = 14;   /* bit depth of the digital gain requested now */
 static void FAST dg_black(void)
@@ -2079,7 +2079,7 @@ int setup_buffers()
     int pre_recording_settings = pre_record | (rec_trigger << 8);
     const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 only with compressed output */
 
-    /* SL1 (LR14): only the slot size changed (the 14-bit margin follows ISO, slot_margin14). If the full rebuild below would pick the same
+    /* SL1: only the slot size changed (the 14-bit margin follows ISO, slot_margin14). If the full rebuild below would pick the same
      * full-size buffer (alloc_fullsize_buffer only chooses a chunk, it allocates nothing), rebuild the slots only, as BUF1 does: the same
      * layout, but the full-size buffer, its export to lvfix (mlvl_fs0_gen: 2.46 double buffer D2, RAW2) and its black tail stay untouched. */
     if (configured_max_frame_size && configured_max_frame_size != max_frame_size &&
@@ -2586,7 +2586,7 @@ void og1_tick(void)   /* from raw_rec_polling_cbr (ShootTask) after realloc, onl
     fullsize_buffers[0] = 0; fullsize_buffers[1] = 0; mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;
     srm_free_suite(srm_mem_suite); srm_mem_suite = 0;
     /* raw_lv_disable has ASSERT(!lv_raw_gain): with 12 / 10 / 8-bit lossless the standby digital gain is set (refresh_raw_settings), so turn it
-     * off first, as raw_video_disable does via restore_bit_depth (FX905 06.12.: ASSERT00 "!lv_raw_gain" raw.c:2795, 12 bit + 5.8K open gate);
+     * off first, as raw_video_disable does via restore_bit_depth (ASSERT00 "!lv_raw_gain" raw.c:2795, 12 bit + 5.8K open gate);
      * the next standby refresh (250 ms) sets it again because prev_bpp_d is 14 now. */
     setup_bit_depth_digital_gain(1);
     raw_lv_release();   /* 1 -> 0: raw_lv_disable => raw_lv_free_buffer (size 0) */
@@ -2928,9 +2928,9 @@ static int aewb_suspend_canon(void)   /* 1 = AEWB suspended the Canon way, 0 = t
     const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;   /* AeWb task (0x13) is above raw_rec_task (0x19) => usually processed immediately */
     return 1;
 }
-/* PH1 (FX1104, lvplay 720p HFR player session): stop AEWB and lvface the Canon way exactly as More hacks does at REC start (COM_ACT 0xC,
+/* PH1 (lvplay 720p HFR player session): stop AEWB and lvface the Canon way exactly as More hacks does at REC start (COM_ACT 0xC,
  * Canon's multicast order AEWB -> LVFACE), but without the REC counters and without the upstream direct aewbSuspend fallback (wrong ctx).
- * Why: the hitches of the 720p HFR player are bursts of 100 % CPU of Canon's LV tasks, AeWb ~29 % of them [M FX1102 DS3].
+ * Why: the hitches of the 720p HFR player are bursts of 100 % CPU of Canon's LV tasks, AeWb ~29 % of them [measured: DS3].
  * Restore = the LV restart at the end of the session (Canon calls aewbInit / aewbStart* + lvfaceStart at LV start), as after REC.
  * st: [0] Gmt state, [1] AEWB before, [2] AEWB after (9 = suspended), [3] LVFACE after (1 = stopped). Return: bit0 AEWB posted, bit1 LVFACE
  * posted; -1 guard (Gmt != st6 / AEWB not in st4/5 / object) = nothing done, -2 AEWB post error (queue full) = nothing done. */
@@ -3568,7 +3568,7 @@ static void edmac_cbr_w(void *ctx)
  * own table, unit test huf_unit.py). Written only when the RAM copy equals Canon's ROM table, read back; Canon's
  * table is restored at the end of every clip (not after the power switch - nothing after it, and RAM is lost at power-off). 5D3 1.2.3 only.
  * (A table fitted to the LiveView frame before REC was archived: LiveView before REC is 14-bit - crop_rec lowers the bit depth only during
- * REC - so those tables were larger than Canon's [M FX899]; restore: git show archiv-pred-uklid-fx902:modules/mlv_lite/mlv_lite.c) */
+ * REC - so those tables were larger than Canon's [measured]) */
 #define HUF_RAM 0x00058558u   /* RAM copy of ParameterTable 0x00030005 (Table0, Table1 at +0x30) */
 #define HUF_ROM 0xFFEA9BECu   /* Canon's table in ROM (2 x 48 B, CRC32 0x42E55C04) */
 static int huf_active = 0;    /* our table is in RAM for the running clip */
@@ -3777,17 +3777,17 @@ static void huf_apply(void)
 
 /* compress_task for every recorded frame, right after TTL_Start (cprio_started): 2 rows of the frame being compressed into the
  * histogram, a decision every HUF_AD_N frames. The first HUF_AD_FIRST frames of the clip give 32 rows together and the first decision
- * comes after the next frame, so the clip leaves the start table after 3 frames instead of 16 (FX903 [M]: the clip average = 16 frames of the start table
+ * comes after the next frame, so the clip leaves the start table after 3 frames instead of 16 (measured: the clip average = 16 frames of the start table
  * + the rest of the chosen one, e.g. 8 bit (16 x 574 + 189 x 432) / 205 = 443 vs 441 measured, ISO 6400 1010 vs 1010 - larger than Canon's
  * only because of the start). A recorded frame above 70 % of the slot with our table => Canon's table from the next
  * frame and no more changes in this clip. The frames carry their table in the header, so a change between two frames is valid.
  * H2F: this work must end before the next STOP; what is left waits behind Evf and delays the next compression. All 32 rows of the 1st frame
  * + the decision took 10.6-10.9 ms, the next compression started 7.8-8.3 ms after the STOP and ended just at the following one: 4K 2.71
- * Preview Full lost one preview frame at the REC start [M RC1, 2 x RC2L]. 16 rows alone fit, a decision with 2 rows fits, 16 rows + the
- * decision do not (start 8.0 ms) [M RC2M] => rows and the first decision never in the same frame.
- * T4W6 [M]: even the 2 rows, done after the compression, spilled over the STOP when it ended > 40.4 ms after its own STOP (the next one started
+ * Preview Full lost one preview frame at the REC start [measured 3x]. 16 rows alone fit, a decision with 2 rows fits, 16 rows + the
+ * decision do not (start 8.0 ms) [measured] => rows and the first decision never in the same frame.
+ * T4W6 [measured]: even the 2 rows, done after the compression, spilled over the STOP when it ended > 40.4 ms after its own STOP (the next one started
  * ~1.2 ms late in 59 of 83 such frames, with the option OFF in 0 of 43) => sampled while the encoder works.
- * Skipped 4K previews [M HW1]: after the compression 213 / 2182, while the encoder works 20 / 2260, option OFF 7 / 1089. */
+ * Skipped 4K previews [measured: HW1]: after the compression 213 / 2182, while the encoder works 20 / 2260, option OFF 7 / 1089. */
 static void huf_sample(void)
 {
     const void *buf = huf_buf;
@@ -3975,7 +3975,7 @@ static void compress_task()
                 {
                     shrink_slot(slot_index, MIN(compressed_size, max_frame_size - VIDF_HDR_SIZE - 4));
                     /* a lost frame (error < 0) becomes a NULL block: readers skip it (a gap in frame numbers = a skipped frame),
-                     * instead of a VIDF whose 448 B hold a cut LJ92 stream (FX1054: the player could not read the clip) */
+                     * instead of a VIDF whose 448 B hold a cut LJ92 stream (the player could not read the clip) */
                     if (compressed_size < 0) mlv_set_type((mlv_hdr_t*)slots[slot_index].ptr, "NULL");
                 }
                 
@@ -4603,8 +4603,8 @@ int cw_busy(void)
     return n;
 }
 
-/* CW1 (22.12.2026): wait_lv_frames returns at once when LiveView is already off (PLAY / MENU pressed during REC), so the end of REC
- * could reach free_buffers while the encoder was still writing into a slot ([M] RC1 Stress keys: ASSERT size < max_frame_size with lv 0).
+/* CW1: wait_lv_frames returns at once when LiveView is already off (PLAY / MENU pressed during REC), so the end of REC
+ * could reach free_buffers while the encoder was still writing into a slot ([measured] RC1 Stress keys: ASSERT size < max_frame_size with lv 0).
  * One frame takes < 50 ms (5.8K ~115 ms), a stuck one ends by the 1 s timeout in lossless.c; at most a few frames are queued. */
 #define CW_MAX_MS 2500
 static void cw_wait(void)
@@ -5766,10 +5766,10 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
         if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !RECORDING_H264 && !use_h264_proxy())
         {
             /* QLV1: Canon's LiveView off for >= 2 s with no dialog (Canon ends LV after 30 min without operation) => START/STOP only starts
-             * LiveView again, Canon has no H.264 without it => pass it. Blocked here since FX1052, LiveView could not be resumed (user 21.12.).
-             * QLV2 (LR6: still not resumed): also Canon's GUI mode 0x25 "press START/STOP to resume LV" (consts.h GUIMODE_MOVIE_PRESS_LV_TO_RESUME,
-             * Canon's prompt after its 30 min LV end; LR10: only the user presses it, not the core) whatever gui_state is; Canon MENU / PLAY / Q stay blocked.
-             * QLV3 (LR7 [M]: LV off -> mode 0x25 with gui_state 2; the 1st Force LiveView press came 1.35 s after LV off and was blocked by the
+             * LiveView again, Canon has no H.264 without it => pass it. Blocked here, LiveView could not be resumed (user).
+             * QLV2 (still not resumed): also Canon's GUI mode 0x25 "press START/STOP to resume LV" (consts.h GUIMODE_MOVIE_PRESS_LV_TO_RESUME,
+             * Canon's prompt after its 30 min LV end; only the user presses it, not the core) whatever gui_state is; Canon MENU / PLAY / Q stay blocked.
+             * QLV3 (measured: LV off -> mode 0x25 with gui_state 2; the 1st Force LiveView press came 1.35 s after LV off and was blocked by the
              * 2 s wait = one "Close the menu" flash, the 2nd passed and LV came back 4.4 s after it ended): mode 0x25 needs no wait. */
             const uint32_t qo = qlv_off, qn = (uint32_t)get_ms_clock(), gm = MEM(0x26574u);   /* CURRENT_GUI_MODE (5D3 1.2.3 consts.h; lvfix CR86_GM) */
             if (!lv && !LV_PAUSED && !gui_menu_shown() && (gm == 0x25u || (gui_state == GUISTATE_IDLE && qo && qn - qo >= 2000u)))

@@ -158,7 +158,7 @@ static void tskmon_update_runtime(struct task *task, uint32_t active_time)
 }
 
 #ifdef CONFIG_5D3_123
-/* SSC1 (21.12.2026, lossrec LR5 / LR6): this scan runs inside the DryOS dispatcher (my_task_dispatch_hook) with IRQs off and walked
+/* This scan runs inside the DryOS dispatcher (my_task_dispatch_hook) with IRQs off and walked
  * the whole free stack at once; once per second (do_this_every_second -> tskmon_stack_check_all) a 32 kB stack (livev_loprio_task)
  * took ~550 us and a 16 kB one ~300 us, which delayed HEAD3 (IRQ 0xD9) => Canon's START late => the first rows of the next frame
  * missing (pink 5.7K frame from RAM in a long LiveView without REC). Now at most TSKMON_SCAN_WORDS words per dispatch (~9 us);

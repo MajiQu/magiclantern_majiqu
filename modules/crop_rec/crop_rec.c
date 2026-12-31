@@ -63,7 +63,7 @@ static CONFIG_INT("crop.frameburst", frameburst, 0);
  * until STOPPED (black level in PREPARING and all recorded frames are dual as with stock); 1 = always dual (stock).
  * crop_diso_tb 1 = Timer B = 3 mod 4 (frame rows = TimerB+1 divisible by 4 => the 2+2 line pattern does not shift between
  * frames; Bilal 116abc38c, a1ex: 5D3 25p OK), only for presets that write Timer B themselves, not in Crop mood 1x1 (REC blocked).
- * Line fix is always on (26.11.: the "Stock" choice was removed; stock behaviour in 3x3 = Expo > Dual ISO > 3x3 modes OFF). */
+ * Line fix is always on (the "Stock" choice was removed; stock behaviour in 3x3 = Expo > Dual ISO > 3x3 modes OFF). */
 static CONFIG_INT("crop.diso_lv", crop_diso_lv, 0);   /* read by the debug kit via crop_get_diag */
 static const int crop_diso_tb = 1;   /* constant (the old config key crop.diso_tb is ignored) */
 static volatile int crop_diso_seen = 0, crop_diso_c0 = -1, crop_diso_prep = 0, crop_diso_prep_t = 0;   /* seen = the last CMOS[0] has iso1 != iso2 and flag 3 (dual_iso active) */
@@ -664,13 +664,13 @@ extern int crop_x5_w, crop_x5_w_req, crop_x5_rec, crop_x5_rec_req;   /* defined 
 static inline int cm_x5_pend(void) { return crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req || crop_czw != crop_czw_req || crop_c35t != crop_c35t_req; }   /* readout set / crop / variant waits for the LV restart; also the 3.5K 2.20 readout */
 static inline int cz_x0set(int w) { return w == 1905 || w == 1545 || w == 2031; }   /* lvfix CENTER_Z sets UHD / 3K / 4K Full (applied crop_x5_w) */
 static inline const czw_t *czw_cur(void) { return (crop_czw >= 1 && crop_czw <= 3 && video_mode_fps == 24) ? &czw_tab[crop_czw] : 0; }
-/* AD0 (FX938): width of the Canon x5 black / gain block 37AB8 = readout width (IN-A) in the 1x1 modes whose readout != 3744.
- * [M FX934-FX937]: the native x5 init list sets C0F37AD0 = 0x056303A7 (W 3744) in ALL
+/* AD0: width of the Canon x5 black / gain block 37AB8 = readout width (IN-A) in the 1x1 modes whose readout != 3744.
+ * [measured]: the native x5 init list sets C0F37AD0 = 0x056303A7 (W 3744) in ALL
  * modes, but 33K reads 3424 and UHD 4000 (IN-A 38024 above = readout) => that block adds horizontal rows + a pedestal; RAW (tap 0x10) clean;
  * visible in the Centre preview during REC at low bit depth (push x128). 37AD0 = IN-A (as natively: x1 0x05250207 = IN-A, 3.5K 3744 = IN-A)
- * => LCD rows 117 / 104 -> 6 / 7, RAW unchanged (0 incomplete frames, black 2047) [M FX937 ABAB, 2.8K 2.39 + UHD 2.50]. The other width
- * registers (HIV 08188..08434, 081DC, Hivshd H table width, statistics 37A70/37B8C) had no effect [M] => not written (archiv_kodu/2026_12_08_fx937_pw).
- * Only native Centre (crop_x5_w 0), x5, 33K and the CENTER_Z read-out variants UHD / 4K (W 4256) / 3K 1.60 (W 3232) [M FX938: 4K rows V 264 -> 8,
+ * => LCD rows 117 / 104 -> 6 / 7, RAW unchanged (0 incomplete frames, black 2047) [measured: 2.8K 2.39 + UHD 2.50]. The other width
+ * registers (HIV 08188..08434, 081DC, Hivshd H table width, statistics 37A70/37B8C) had no effect [measured] => not written.
+ * Only native Centre (crop_x5_w 0), x5, 33K and the CENTER_Z read-out variants UHD / 4K (W 4256) / 3K 1.60 (W 3232) [measured: 4K rows V 264 -> 8,
  * 3K 1.60 263 -> 8, RAW OK]; 3.5K (variant 0, W 3744) keeps the native value.
  * Written synchronously in engio_write_hook: substitution in Canon's list (native value only) + direct lazy write (Canon does not rewrite
  * 37AD0 at every restart); leaving these modes in x5 writes the native value back once. crop_ad0_n: [0] lists with 37AD0 [1] substituted [2] direct. */
@@ -1546,9 +1546,9 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         adtg_new[6]  = (struct adtg_new) {6, 0x8196, nrzi_encode(readout_end + 1 + reg_timing1) }; /* PowerSaveTiming ON (5D3) */
         
         adtg_new[7]  = (struct adtg_new) {6, 0x8173, nrzi_encode(fps_timer_b - 5 + reg_timing3) }; /* PowerSaveTiming OFF (6D/700D) */
-        /* PSFIX (27.11.): PowerSave OFF = wake-up of the sensor's analog chain. In the 1x3 family by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10 - 1
+        /* PSFIX: PowerSave OFF = wake-up of the sensor's analog chain. In the 1x3 family by Canon's NATIVE rule (ROM FF4F7C18): Frame - (360000 / timer A) / 10 - 1
          * = 36000 TG clocks (~1.5 ms) before the frame. Upstream fps_timer_b - 5 (~80 us in 1x3) left the black unsettled at the top of the frame: 10.5 s after every LV
-         * start with a cold sensor the RAW black of the top rows (left OB too) jumped by +150 DN, with Dual ISO a magenta preview [M FX764 ABAB: Canon rule 3/3 clean
+         * start with a cold sensor the RAW black of the top rows (left OB too) jumped by +150 DN, with Dual ISO a magenta preview [measured: Canon rule 3/3 clean
          * (OB -5..-9 DN, 30 s), fps_timer_b - 5 2/2 jump +143 / +161 DN]. Only the repaired mode (1x3 / anamorphic); other presets keep fps_timer_b - 5; if the power-save
          * window would be shorter than 8 lines (readout too close to the frame), fps_timer_b - 5 stays. The lists go out only at LV start (Canon cmd 4). */
         int ps_off = fps_timer_b - 5;
@@ -1628,12 +1628,12 @@ volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* ou
  * (The repeated pyramid after the menu is not caused by a full cache: expensive phases occur with 32 slots and without full
  * computations; the pyramid in those phases comes from player sessions.) */
 volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac_mlong = 0, crop_ac_fl = 0;
-/* LRU (03.12.2026, FX876 experiment => FX877 constant): the cache never evicted - after a flush (LV restart,
+/* LRU (constant): the cache never evicted - after a flush (LV restart,
  * preset switch: gap > 300 ms) the LV start-up lists (35-57 new keys) filled all 32 slots and the steady lists (~12 keys) then missed for good:
- * [M FX875, 720p HFR] windows with 15-34 % full computations had 91-97 % of them "full cache" and 0 flushes => START +100..+250 us, PL1 690-900.
- * CONSTANT since FX877: outside REC a miss with a full cache replaces the least recently used slot (stamp per hit / store); crop_ac_evict counts the
- * replacements. [M FX876 ABAB 59.94 + 48]: steady full computations 22-28 % -> 0 %, STOP->START -130..-175 us, 48 PL1 838-867 -> 987-995, only 5-7 evictions
- * per LV restart, 0 mismatches. During REC nothing changes (cap 16, cleared at every REC start). Return: tag fx876 (lever crop_ac_lru). */
+ * [measured: 720p HFR] windows with 15-34 % full computations had 91-97 % of them "full cache" and 0 flushes => START +100..+250 us, PL1 690-900.
+ * CONSTANT: outside REC a miss with a full cache replaces the least recently used slot (stamp per hit / store); crop_ac_evict counts the
+ * replacements. [measured: 59.94 + 48]: steady full computations 22-28 % -> 0 %, STOP->START -130..-175 us, 48 PL1 838-867 -> 987-995, only 5-7 evictions
+ * per LV restart, 0 mismatches. During REC nothing changes (cap 16, cleared at every REC start). */
 volatile uint32_t crop_ac_evict = 0;
 static uint32_t ac_use[AC_N], ac_tick = 0;   /* LRU stamps (outside REC) */
 #define ac_live crop_aclive
@@ -2445,7 +2445,7 @@ typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, cp7; cons
 /* 45 / 48 / 50 / 59.94 = original presets 3x3_1X_45p..60p in Canon 720p 50/60 (cp7). Recording = the FULL readout like the original ML
  * (mlv_lite Aspect 1:2 = max height): RAW height = 6804 hi - 6800 hi (0x1D) - 1, skip_top 0 in 720p (calc_skip_offsets), even
  * (mlv_lite max_res_y & ~1): 45 0x456 => 1080, 48 0x438 => 1050, 50 0x3DE => 960, 59.94 0x343 => 805 => 804 [K; 45 / 50 measured
- * 1920x1080 / 1920x960]. Until FX849 Crop mood forced the aspect 1.85 / 2.50 => 48 / 59.94 recorded 1038 / 768 (and the menu said
+ * 1920x1080 / 1920x960]. Earlier versions forced the aspect 1.85 / 2.50 => 48 / 59.94 recorded 1038 / 768 (and the menu said
  * 1040 / 800). Aspect ratio in hn = 1920 / h rounded (16:9, 1.83, 2:1, 2.39; decimal ratios without ":1" like the 1x1 / 1x3 names) - shown only. */
 static const cm_fr_t cm_frt[] = {
     { 0, 23976, "23.976",   0,    0,     0,     0, 1280, 0, 0 },   /* native Canon 1080p 23.976 (crop_rec OFF) */
@@ -2795,25 +2795,25 @@ volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held na
 int crop_mood_hflat(void) { return 2; }   /* exported (weak) for lvfix: 2 = Flat */
 static volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* writes during REC / restores of 0x7800 (debug kit log) */
 static volatile int pblk_on = 0;
-/* Centre preview of a 1x1 x5 preset at 8 bit during REC: one more lift step. Measured with the Flat x5 table (FX1084, ISO 8000, 2 rounds each),
+/* Centre preview of a 1x1 x5 preset at 8 bit during REC: one more lift step. Measured with the Flat x5 table (ISO 8000, 2 rounds each),
  * colour shift dU by lift 0 / +1 / +2: colour picture 3.3K -15 / -4.5 / +11.5, 3.5K -17.5 / -3.5 / +11.5; grey gradient 3.3K -2 / +2 / +4,
- * 3.5K -1 / +4 / +6 => +1 keeps |dU| <= 5 on both (FX1082, 2 more pictures: +1 gave -6..+1); the brightness returns to the level before REC.
- * Set by cm_sync (33K Preview Centre, CENTER_Z Preview Centre: 3.5K and since FX1107 X0 = 4K 2.71 / UHD 2.50 / 3K 1.60 -- UHD 2.50 Centre 8 bit
- * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [M T2 All step 193, FX1061 / FX1075 / FX1106]; X0 on the grey gradient
- * [M FX1107, 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1).
- * 9 / 10 bit [M RC2P, still grey picture, 3.3K, U / V against LV before REC, dark / middle / bright third]: without the step 10 bit -3/-2 -3/-2 -2/-1,
+ * 3.5K -1 / +4 / +6 => +1 keeps |dU| <= 5 on both (2 more pictures: +1 gave -6..+1); the brightness returns to the level before REC.
+ * Set by cm_sync (33K Preview Centre, CENTER_Z Preview Centre: 3.5K and X0 = 4K 2.71 / UHD 2.50 / 3K 1.60 -- UHD 2.50 Centre 8 bit
+ * without the step was green during REC in 3 gates, dU -22 / -49 / -37 [measured]; X0 on the grey gradient
+ * [measured: 2 rounds each, same in all 3 presets]: lift 0 / +1 / +2 / +3 = dU -8 / 0 / +4 / +7, dV -2 / +1 / +2 / +3 => +1).
+ * 9 / 10 bit [measured: still grey picture, 3.3K, U / V against LV before REC, dark / middle / bright third]: without the step 10 bit -3/-2 -3/-2 -2/-1,
  * 9 bit -6/-5 -5/-5 -4/-1; with it (G, B +1, R unchanged) 10 bit -1/0 -1/0 -1/0, 9 bit 0/-1 0/-1 -1/+1. UHD and 3.5K Centre had the same shift.
- * 8 bit [M RC2Q, same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
+ * 8 bit [measured: same picture, 3.3K / UHD / 3.5K]: 7AEC and 7B04 one more step => dark third dU +3 / +3 / +4, dV +1 / -1 / +2 (before +5 / -9), brightness 99 % (before 86 %). */
 #define PBLK_X5C 1
 static volatile int crop_pblk_x5c = 0;
 volatile uint32_t crop_pblk_bk[2] = { 0 };   /* last C0F42734 / 38 written during REC (lvtest readback) */
 volatile uint32_t crop_pblk_gv = 0, crop_pblk_rv = 0;   /* last G / R black value written during REC (lvtest readback) */
 /* 8 bit preview during REC: black level C0F42734 (blue << 16 | red) / 38 (green << 16 | green) subtracted right before the channel gains, Canon 0x800 each;
  * it acts in every preview path (the lift registers above only in 1x1 Centre), one unit = Y +1..+9, U / V 1..12 in the preview; the recorded raw is not touched.
- * [M RC2T, still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
+ * [measured: still grey picture, U / V against LV before REC, largest shift of the three brightness thirds, before -> after]:
  *   1x1 Full (3.3K, UHD, 4K, 2K)  -4.0 -> 3.6 (green gone), brightness of the middle third 83..86 % -> 95..96 %
  *   from RAM: 5.8K, 1x3 Full (2.46, 2.20)            -7.0 -> 2.0
- *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [M RC2W], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 %
+ *   1x3 live (Full LL, 2.39 / 2.35 / 16:9, HDMI)       8.8 -> 4.5 measured directly on LCD and HDMI [measured], middle third 98 % (LCD) / 91 % (HDMI) instead of 85 %
  *   1x1 Centre (on top of the lift)                   4.0 -> 3.6
  * 3x3 has no analog reduction, its digital one is corrected in mlv_lite (dg_black). How to compute a new preview: tools/grey_cal_fit.py. */
 static const uint32_t pblk8[5][2] = {
@@ -2822,9 +2822,9 @@ static const uint32_t pblk8[5][2] = {
     { 0x08000800, 0x07FF0800 },   /* 1x1 Centre */
     { 0x08000800, 0x08010800 },   /* from RAM: 5.8K, 5.7K 1.53, 1x3 Full */
     { 0x080007FF, 0x07FF07FF } }; /* 1x3 live: Full LL, 2.39 / 2.35 / 16:9, HDMI */
-/* The two live paths at 8 bit also depend on the analog ISO (the paths developed from the RAW and 3x3 do not) [M RC5H-RC5L, still grey gradient, the same shift in
+/* The two live paths at 8 bit also depend on the analog ISO (the paths developed from the RAW and 3x3 do not) [measured: still grey gradient, the same shift in
  * repeated runs]: without this Centre was red and +70 Y at ISO 400, +30 Y at 1600 / 3200, almost black at 12800; 1x3 live +75..110 Y at 100-400, red at 3200-8000, black at
- * 12800. Now [M RC5L, UHD / 3.3K / 3.5K Centre the same]: Centre middle and bright thirds |dY| <= 15, |dU| <= 5, |dV| <= 10, dark third |dY| <= 23; 1x3 live bright areas
+ * 12800. Now [measured: UHD / 3.3K / 3.5K Centre the same]: Centre middle and bright thirds |dY| <= 15, |dU| <= 5, |dV| <= 10, dark third |dY| <= 23; 1x3 live bright areas
  * |dY| <= 19 (12800: -32), areas close to black stay up to 44 Y brighter and reddish. Added to the values above; the recorded raw is not touched. Rows = ISO 100, 200 ... 12800. */
 static const signed char pblk_c[8][4] = {   /* 1x1 Centre: lifts 7AE0, 7AEC, 7AF8, 7B04 */
     { -9, -9, -10, -9 }, { -9, -10, -9, -10 }, { -11, -12, -11, -11 }, { -1, 0, 0, 0 }, { -8, -6, -4, -5 }, { -8, -7, -6, -6 }, { -1, -3, 0, -2 }, { 19, 20, 15, 15 } };
@@ -2967,7 +2967,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (pv_tap && !crop_x5_a1rec && !(&lvfix_pwr_ev && lvfix_pwr_ev)) crop_pv_set(0);   /* the clip ended without another lvfix frame => native gains */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* synchronously in the hook: Canon rewrites C0F42744 every frame */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
-    ad0_apply((uint32_t *) regs[0]);   /* AD0 (FX938): 37AB8 block width = IN-A in the 33K / CENTER_Z native Centre */
+    ad0_apply((uint32_t *) regs[0]);   /* AD0: 37AB8 block width = IN-A in the 33K / CENTER_Z native Centre */
     
     if (!reg_override_func)
     {
@@ -3879,8 +3879,8 @@ static inline int cm_33f(const cm_p11_t *p) { return p->x5w == 1643 && p->w > 19
 
 /* Temporary mode for the player (crop_mood_play): RAM only, the config crop.cm_mode is not changed
  * (power-off during playback => original mode after start). 0 = none, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2, 3 = 1x3 16:9, 4 = 1x1 preset,
- * 5 = 3x3 HFR row cm_play_h7 in Canon 720p (PS7, 04.12.2026: the 59.94 player session runs in 50p - in 59.94 LV Canon's tasks take 89-97 % CPU
- * and the decoder starves [M FX874-FX882]). */
+ * 5 = 3x3 HFR row cm_play_h7 in Canon 720p (PS7: the 59.94 player session runs in 50p - in 59.94 LV Canon's tasks take 89-97 % CPU
+ * and the decoder starves [measured]). */
 static volatile int cm_play_ovr = 0;
 static volatile int cm_play_h7 = CM_FR_H0 + 2;   /* cm_frt row of override 5 (CM_FR_H0 + pi; default 50p) */
 /* crop_mood_play | 0x1000 = override like a MENU CHOICE (Preview, sets 1649 / 2K / 3.5K, magnifier, 3x3 bit depth from the config),
@@ -3894,7 +3894,7 @@ static volatile int cm_play_fr = -1;   /* lvtest A_FR: Frame rate row 23.976 / 2
 static volatile int cm_play_p11 = -1;
 /* Geometry of the 1x3 player override = crop_mood_play(1 | g << 16) = the live LV of that preset: g 1 (2.39) / 2 (2.35) => ratios
  * cm_rt13[g] = g => read-out 0x093A011B, key cm_geo() = g; g 4 (2.20) / 5 (2:1) / 6 (UHD) => ratios 0 (read-out of 2.46) and key
- * cm_geo() = g (FX921). lvfix te2 c13x_t[g] crops the LCD to the clip columns; without it the clips did not reach the sides in the
+ * cm_geo = g. lvfix te2 c13x_t[g] crops the LCD to the clip columns; without it the clips did not reach the sides in the
  * player. 0 = 2.46 (4.1K = mode 3, gallery). RAM only; returning with crop_mood_play(0) => 0. */
 static volatile int cm_play_g13 = 0;
 /* When the player selects a 1x1 target (prep) in x1, polling would enter x5 by itself (end of crop_rec_polling_cbr:
@@ -4116,7 +4116,7 @@ static void cm_sync(void)
     }
     if (cm_ph_nat()) {   /* Crop mood = native (like upstream crop_rec "not in photo mode"). Without it the 1x1 preset and x5 set
                                * stayed effective => lvfix x5_act() and the engio hooks kept substituting x5 values into the PHOTO LV (noise,
-                               * flicker [M FX910 06.12. ]); before FX910 the x5 entry even put the photo LV into x5 => Err 70 [M FX909].
+                               * flicker [measured]); an earlier x5 entry even put the photo LV into x5 => Err 70 [measured].
                                * Back in movie mode cm_sync restores the choice (the return from photo does a full LV re-init in lvfix). */
         cm_nat();
         return;
@@ -4335,11 +4335,11 @@ static void cm_raw_find(void)
         if (!e->name || !streq(e->name, "RAW video")) continue;
         /* RF1: this runs in shoot_task while the modules are still being loaded. menu_add publishes "RAW video" before it links the submenu, and until
          * then only its first item (Resolution) is reachable => take both or try again on the next poll. Taking Resolution alone left Aspect ratio
-         * unknown until power-off and Crop mood never wrote it ([M] RC2K: 3.3K 16:9 recorded as 3264x1306, the 2.50 from the menu). */
+         * unknown until power-off and Crop mood never wrote it ([measured] 3.3K 16:9 recorded as 3264x1306, the 2.50 from the menu). */
         struct menu_entry * ar = cm_child(e, "Aspect ratio"), * res = cm_child(e, "Resolution");
         if (!ar || !res) { crop_raw_late++; return; }
         cm_raw_ar = ar; cm_raw_res = res;
-        if (cm_hfrm()) cm_mlv_set();   /* 3x3 HFR from the config: full readout (configs up to FX849 kept Aspect 1.85 / 2.50 in mlv_lite) */
+        if (cm_hfrm()) cm_mlv_set();   /* 3x3 HFR from the config: full readout (older configs kept Aspect 1.85 / 2.50 in mlv_lite) */
         return;
     }
 }
@@ -4710,7 +4710,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
         entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;
         MENU_SET_VALUE("15");
         MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-        MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps).");   /* verified on the camera: LV, REC 8-14 bit and playback (T2 All 24.11.2026) */
+        MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps).");   /* verified on the camera: LV, REC 8-14 bit and playback (T2 All) */
         return;
     }
     const int fi = cm_ogfi();
@@ -4720,7 +4720,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
     MENU_SET_HELP("%s", fi == 0 ? "7.4 fps: 14-bit ~155 MB/s > card write (~145): REC may stop."   /* measured at 7.4 fps 14 bit: frame ~21.5 MB, CF+SD wrote ~146 MB/s */
                       : fi == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
-                                       : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* 7.4 / 6 / 5 fps verified on the camera: Full + Centre, REC 8-14 bit, playback (T2 All 24.11.2026) */
+                                       : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* 7.4 / 6 / 5 fps verified on the camera: Full + Centre, REC 8-14 bit, playback (T2 All) */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
 {
@@ -4907,7 +4907,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; 0 without the module) - declared at the top.
- * One Crop mood item "Dual ISO" (26.11.: 3 choices, "Stock" removed; stock 3x3 = Expo > Dual ISO > 3x3 modes OFF):
+ * One Crop mood item "Dual ISO" (3 choices, "Stock" removed; stock 3x3 = Expo > Dual ISO > 3x3 modes OFF):
  *   OFF            Expo > Dual ISO off (dual_iso_set_enabled 0)
  *   Clean preview  dual ISO only during REC (from PREPARING), single ISO in the preview (crop_diso_lv 0) - recommended
  *   Always dual    dual also in the preview (stripes) (crop_diso_lv 1)
@@ -5230,7 +5230,7 @@ static struct menu_entry cm_menu[] =
         .select     = cm_mode_select,
         .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
-        .help2      = "1x1 = 1:1 readout (no binning). Q: settings.",   /* 06.12.: upstream name "1:1" for 1x1 */
+        .help2      = "1x1 = 1:1 readout (no binning). Q: settings.",   /* upstream name "1:1" for 1x1 */
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
             { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_upd, .icon_type = IT_DICE, .choices = cm_rch,
@@ -5816,13 +5816,13 @@ volatile uint32_t crop_zb[6] = { 0 };
 extern void __attribute__((weak)) lvfix_zb_ph(int src, int ph);
 extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
 #define CM_ZB_SRC 7   /* phase source = lvfix_api.h ZB_SRC_CR */
-/* RS7 (constant since FX848): a preset change
- * inside Canon 720p HFR (45 / 48 / 50 / 59.94) applied by the zoom bounce 1 -> 5 -> 1 froze once in ~30 [M FX846: ZB1 "zoom 1 -> 5 crop_preset 8",
- * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p (FX803 [R+E+M]: VIN 720 => HP1 LCD hang; the test and PL720
+/* RS7 (constant): a preset change
+ * inside Canon 720p HFR (45 / 48 / 50 / 59.94) applied by the zoom bounce 1 -> 5 -> 1 froze once in ~30 [measured: ZB1 "zoom 1 -> 5 crop_preset 8",
+ * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p ([from ROM, emulated and measured]: VIN 720 => HP1 LCD hang; the test and PL720
  * restart with Pause/Resume for that reason). In Canon 720p HFR (source or target preset): outside the ML menu (player / test /
  * quick list) the re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same
  * waits (lvfix handshake, te2, 25p, C169, HP1, HD7) and cm_x5_commit; SET in the open ML menu closes the menu for it and opens it again
- * (cm_lv_apply_reopen). Nothing after the power switch. FX847 [M] (lever crop_rs720 1):
+ * (cm_lv_apply_reopen). Nothing after the power switch. Measured (lever crop_rs720 1):
  * 16 preset changes, Pause -> LV 833-1563 ms, LV not back 0, Resume retried 0 => the lever became this constant (the zoom bounce stays only
  * outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] SET in the open menu (cm_lv_apply_reopen) [2] ms Pause -> LV running (last) [3] max
  * [4] LV not back within 3 s [5] Resume retried [6] refused (power switch) */
@@ -6211,7 +6211,7 @@ shown:
  * the compression (ALL-I / IPB) stays. Returns the kind in effect; -1 = other ROM / unknown setting, -2 = not now (no LV, REC, menu, photo),
  * -3 = power switch (nothing more was done), -4 = Canon refused the kind or the property did not come back (LV restarted unchanged).
  * LV is started by the property alone, not by ResumeLiveView: that one also restores the zoom from before the pause, and coming from 1x1
- * (which runs in x5) it would put Canon 720p into x5 - a zoom change in 720p HFR froze the camera [M FX846]. Canon starts LV in x1 and
+ * (which runs in x5) it would put Canon 720p into x5 - a zoom change in 720p HFR froze the camera [measured]. Canon starts LV in x1 and
  * a 1x1 choice enters x5 from the polling as after any other LV start.
  * 1x3 with the live develop (Full LL, HDMI, the player) is prepared by lvfix only in a running 1080p LV => LV starts native and the choice
  * stays pending (cm_change_pending); the caller applies it like any other change from 3x3.
@@ -6461,13 +6461,13 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
  * (cm_lv_apply 0, commit already with the verified output). Max 3x per 60 s (against a loop). Counter crop_hp_rearm. */
 volatile int crop_hp_rearm = 0;   /* export (lvfix weak): number of set re-arms done */
 extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: session / Loading / switch / player return */
-/* HB1 (02.12.2026): after power-on in Canon 720p HFR the LV starts before lvfix => Canon's preview of the HFR readout (stretched x1.67, LCD rect
- * 0x0 [M FX858]) until two LV inits (twice). lvfix_hp1_need says an init is needed (1 keys not seen, 2 set prepared).
+/* HB1: after power-on in Canon 720p HFR the LV starts before lvfix => Canon's preview of the HFR readout (stretched x1.67, LCD rect
+ * 0x0 [measured]) until two LV inits (twice). lvfix_hp1_need says an init is needed (1 keys not seen, 2 set prepared).
  * Restart = the menu-close path cm_lv_apply(0) (Pause/Resume in Canon 720p HFR with the waits incl. cm_hp1_wait; never the zoom bounce there -
- * FX507 / FX846 froze). UNDER the intro screen (FX862; lvfix holds the intro while
+ * it froze). UNDER the intro screen (lvfix holds the intro while
  * the need lasts, bs_hp1hold) after 300 ms of need and without blanking the display (cm_hb_nd: the intro covers LV, bs_task redraws it - the
  * intro's own UNHEALTHY reinit works the same way); after the intro (e.g. intro OFF) after 1.5 s with the display blanked as at a menu close. Only outside menu / REC /
- * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured FX861 / FX863); counters crop_hb (lvdbg KRYT2 line). */
+ * player / overlay, 1.5 s after the last one; at most 2 per preset (no loop). Always on (measured); counters crop_hb (lvdbg KRYT2 line). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1_need;
 extern WEAK_FUNC(ret_0) int lvfix_bs_over(void);   /* lvfix: the intro screen is over */
 extern WEAK_FUNC(ret_0) int lvfix_bs_hb_ready(void);   /* HB2 (lvfix): the intro would end now except for the HP1 hold */
@@ -6490,13 +6490,13 @@ static void cm_hb_tick(void)
     n++; crop_hb[0]++; tl = now; crop_hb[4] = now;
     if (intro) crop_hb[5]++;
     const int hb2 = intro && &lvfix_bs_end_req;
-    if (hb2) {   /* HB2 (03.12.2026): blank the display, let lvfix end the intro, then restart behind the blanked display - Canon turns
+    if (hb2) {   /* HB2: blank the display, let lvfix end the intro, then restart behind the blanked display - Canon turns
                   * the display off at the LV stop anyway, so this makes it one black transition intro -> HFR preview (was a blink mid-intro) */
-        if (&lvfix_hb2_quiet) lvfix_hb2_quiet = 1;   /* HB2Q (FX880): no "Loading live view" cover for this boot restart (other LV entries keep it) */
+        if (&lvfix_hb2_quiet) lvfix_hb2_quiet = 1;   /* HB2Q: no "Loading live view" cover for this boot restart (other LV entries keep it) */
         display_off(); lvfix_bs_end_req = 1;
         for (int i = 0; i < 20 && !lvfix_bs_over(); i++) msleep(50);
         cm_hb_nd = 0; }
-    else cm_hb_nd = intro;   /* lvfix without HB2: as FX863 (under the intro without our display_off) */
+    else cm_hb_nd = intro;   /* lvfix without HB2: under the intro without our display_off */
     cm_menu_applied = 1; cm_lv_apply(0); cm_hb_nd = 0;   /* = closing the ML menu by hand ("2x trash") */
     if (hb2 && &lvfix_hb2_quiet) lvfix_hb2_quiet = 0;   /* HB2Q: after display_on + settle (cm_lv_apply) the cover service is normal again */
 }
@@ -6722,7 +6722,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (zi_go && (lv_dispsize != 10 || get_ms_clock() - zi_go_t > 1500)) zi_go = 0;   /* x5 reached (or timeout) => zi follows the zoom again */
     if (crop_zm_xreq)
     {   /* magnifier in 10x (key blocked by lvfix) => 10x -> 5x directly with the target set; an x1 phase shows a white stripe */
-        const int from5 = (crop_zm_xreq == 2);   /* HZ5 (28.11.): half-shutter 5x released in native 5x => first native 10x, as the magnifier key there */
+        const int from5 = (crop_zm_xreq == 2);   /* HZ5: half-shutter 5x released in native 5x => first native 10x, as the magnifier key there */
         crop_zm_xreq = 0;
         if (from5 && lv && crop_zm && lv_dispsize == 5 && cm_mode == 3 && !cm_play_ovr && !RECORDING)
         {
@@ -6817,7 +6817,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (cm_p5_hold && (int)get_ms_clock() - cm_p5_hold_t > 10000) cm_p5_hold = 0;   /* safety timeout */
     /* is_movie_mode(): in photo mode cm_sync keeps the 1x1 preset (cm_fps_off is movie only) and the photo LV runs at x1 => without
      * this the block put the PHOTO LV into x5 with our set (cm_x5_commit, set_zoom, set_lv_zoom 5) => Err 70 right after switching to
-     * photo mode from 1x1 3.3K [M FX909 06.12., battery pull]; upstream guards its LV-start x5 the same way ("not in photo mode"). */
+     * photo mode from 1x1 3.3K [measured, battery pull]; upstream guards its LV-start x5 the same way ("not in photo mode"). */
     if (lv && is_movie_mode() && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* not between the selection and the player restart; only in running LV (after LV ends, e.g. Auto power off, no set_zoom) */
     {
         static int hp_t0 = 0;   /* output not verified yet (after power-on, before the 1st te2 row read in x1) => postpone the x5 entry with the set, max 3 s, then Centre */

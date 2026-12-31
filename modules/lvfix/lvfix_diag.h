@@ -80,17 +80,17 @@ enum {   /* hooks.log kinds (v3) */
 };
 enum {   /* hooks.ev events (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, state machine rl_state in lvfix) */
-    LVFIX_EV_R0LOG, LVFIX_EV_R0MENU, LVFIX_EV_A1STOP, LVFIX_EV_O4LOG, LVFIX_EV_O4EV,                    /* R0 1x1 clip summary, R0A, FX170, FX188, FX190 */
+    LVFIX_EV_R0LOG, LVFIX_EV_R0MENU, LVFIX_EV_A1STOP, LVFIX_EV_O4LOG, LVFIX_EV_O4EV,                    /* R0 1x1 clip summary, R0A, A1 stop, O4 */
     LVFIX_EV_BOOTEND = 0x20,   /* end of the intro - BOOTFIX CL6 / KIB / KONFIG / BE (bs_end) */
     LVFIX_EV_OSD, LVFIX_EV_CON, LVFIX_EV_PLY, LVFIX_EV_E2DUMP, LVFIX_EV_E7V, LVFIX_EV_E2W, LVFIX_EV_DG1,   /* On-screen stats, CON1, PLAY1, E2 dumps, DG1 */
     LVFIX_EV_HDLOG, LVFIX_EV_P25, LVFIX_EV_C13X, LVFIX_EV_TSR, LVFIX_EV_GD1, LVFIX_EV_KIBOV,             /* CL3/FX40, P25, 13X, TS1, GD1, KIB HG1/KEY1 */
     LVFIX_EV_M0,                                                                                       /* M0 mode recorder (m0_tick) */
     LVFIX_EV_DGSNAP,                                                                                   /* RC70: ch6/develop snapshot in dg_hook (RscMgr task - the kit only reads) */
     LVFIX_EV_ZB,                                                                                       /* ZB2: zoom bounce phase (bits 16-19 phase 0-3, 20-23 source LVG_* / ZB_SRC_CR); caller task (rl_task / lvplay / shoot_task); kit reads RAM only */
-    LVFIX_EV_X5SESS, LVFIX_EV_F10, LVFIX_EV_APO, LVFIX_EV_HEAPW, LVFIX_EV_HM, LVFIX_EV_LVG2,               /* FX168, FX171, APO2, PL37 heaps, CL2 HANG/HM2, LVG2 (ctl_task) */
+    LVFIX_EV_X5SESS, LVFIX_EV_F10, LVFIX_EV_APO, LVFIX_EV_HEAPW, LVFIX_EV_HM, LVFIX_EV_LVG2,               /* APO2, heaps, HM2, LVG2 (ctl_task) */
     LVFIX_EV_X5R, LVFIX_EV_CZ0, LVFIX_EV_OG0, LVFIX_EV_CZ5,                                 /* m0_tick recon X5T2b, CZ0, OG0, CZ5 */
     LVFIX_EV_RLS,                                                                                      /* end of every rl_task tick (F_REC = REC running) - state machine rl_state of the LVR REC log in the kit */
-    LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* recon X0 (UHD/4K/3K), FX302 R4 OB, FX297 E2, ZB1 (m0_tick / a1_ticks) */
+    LVFIX_EV_X0, LVFIX_EV_OB, LVFIX_EV_FX297, LVFIX_EV_ZB1,                                            /* recon X0 (UHD/4K/3K), OB, E2, ZB1 (m0_tick / a1_ticks) */
     LVFIX_EV_HP1, LVFIX_EV_HD1,                                                                        /* ho1_tick - HP1 line, recon HDMI1/HDMI2 */
     LVFIX_EV_X5H, LVFIX_EV_X5HZ,                                                                       /* X5H / X5HZ lines + X5HC dump (x5h_tick), Z-test result (x5z_ztest) */
     LVFIX_EV_AB1,                                                                                      /* AB1 recon of a slow session (rl_task, after lvg_tick) */

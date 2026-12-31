@@ -401,7 +401,7 @@ static int qd_riso_eff(int v)   /* effective recovery ISO code, computed like du
     return QD_LO + 8 * COERCE(((int)lens_info.iso_analog_raw - QD_LO) / 8 + qd_rel_ev(v), 0, 8);   /* 5D3 LV up to ISO 25600 */
 }
 static int qd_riso_set(int c) { return menu_set_value_from_script("Dual ISO", "Recovery ISO", (COERCE(c, QD_LO, QD_HI) - QD_LO) / 8) == 1; }
-/* NSI1 (26.11.; All fx745 [M]: Canon 1600 + Recovery 1600 ⇒ CMOS[0] 0x443, iso1 = iso2, dual +0 during REC):
+/* NSI1 (All measured: Canon 1600 + Recovery 1600 ⇒ CMOS[0] 0x443, iso1 = iso2, dual +0 during REC):
  * „the same“ = analog full stop of the Canon ISO code (split_iso like ML lens.c: 1250 / 1600 / 2000 ⇒ 1600) equals the Recovery ISO, as in dual_iso isoless_check
  * („Both ISOs are identical“). Only an ABSOLUTE Recovery ISO can be the same (set in the ML menu; REL1 writes a relative gap). The Canon dial / Canon menu
  * cannot be blocked (Canon property, rule 4: no blocking in Canon GUI hooks) => RATE shows „Same ISO: Q setup“ instead. */
@@ -413,7 +413,7 @@ static int qd_same(int raw)
     unsigned a = 0; int dg = 0; split_iso(raw, &a, &dg);
     return (int)a == qd_riso_eff(v);
 }
-/* REL1 (26.11.): Recovery ISO from RATE = relative gap ±1..±6 EV to the Canon analog ISO (dual_iso menu -12..-1)
+/* REL1: Recovery ISO from RATE = relative gap ±1..±6 EV to the Canon analog ISO (dual_iso menu -12..-1)
  * => it follows every later Canon ISO change, the two ISOs never become the same. Effective Recovery ISO kept within ISO 100 ... 12800 (MAX_ISO;
  * the LV table of dual_iso goes to 25600, dual_iso clamps there => at the very top the gap would shrink). */
 static int qd_gap_val(int g) { return g > 0 ? g - 7 : g - 6; }   /* gap in EV (-6..-1, +1..+6) => menu value (inverse of qd_rel_ev) */
@@ -437,7 +437,7 @@ static void qd_riso_step(int d)   /* LEFT/RIGHT on Recovery ISO: REL1 = relative
     if (v >= 0 && c == e) return;   /* end of the range */
     if (qd_riso_set(c)) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }
 }
-/* Dual ISO setup (QS1 26.11.: Q on the Dual ISO row while Dual ISO is on; SET on that row does nothing, so OFF stays OFF and changing
+/* Dual ISO setup (QS1: Q on the Dual ISO row while Dual ISO is on; SET on that row does nothing, so OFF stays OFF and changing
  * the mode does not ask for the ISOs again): 1/2 = choose the ISO for the highlights live (LEFT/RIGHT, full
  * stops 100 ... 6400), SET; 2/2 = the ISO for the shadows, SET => Canon ISO = the lower, Recovery ISO = the higher as a relative gap +n EV (REL1),
  * the Crop mood Dual ISO mode stays. While choosing, dual ISO is off, so the preview shows

@@ -34,7 +34,7 @@ static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anamorphic full-res, 3 = 
     if (cpi == 1 && RAM13 && r6804 == 0x0962011Bu && w == 2080u && h == 2400u && p == 3640u) return 3u;   /* 1x3 readout 2.46 23.976, Preview Full from RAM (live preview off) */
     return 0u;
 }
-/* MO1 (12.12.): the ML menu stopped the preview from RAM at once (next tick), while the menu draws a moment later => Canon's native
+/* MO1: the ML menu stopped the preview from RAM at once (next tick), while the menu draws a moment later => Canon's native
  * squeezed 1x3 / pink 5.8K image could show between the last RAM frame and the menu. The menu counts as a reason only after MO1_MS of
  * being shown (the menu is on the screen by then); a1 (1x1) does not stop under the ML menu at all. rl_task only (og2_tick). */
 #define MO1_MS 400u
@@ -86,7 +86,7 @@ static void og2_clear_tail(void)   /* anamorphic full-res: RAW rows past the fra
     if (!b || (b - 0x0D31A000u) < 0x00CE6000u) return;   /* only our own SRM allocation from raw.c (0x2727000 B), never Canon's default buffer */
     og_fill_black((uint8_t *)(0x40000000u | (b + 3820u * 3640u)), (4025u - 3820u) * 3640u);   /* 746 kB of the 41 MB allocation; from row 3820 (= raw_info.height; ch4 writes rows 0..3819).
                                      * Black 2047, not 0: 0 is below black and the develop drew the bottom LCD rows (~470..479) sometimes black, sometimes
-                                     * pink / grey (FX919 T2 263M: 5 snapshot rows Y 77 V +21; 05.12. / 07.12.); same class as lvplay PH4 / .THM staging */
+                                     * pink / grey (5 snapshot rows Y 77 V +21); same class as lvplay PH4 / .THM staging */
     og2_clr++; og2_t3ok = 1u;   /* the centred shape reads its top band from here */
 }
 static void og2_clear_tail3(void)   /* 5.7K 2.46 test: RAW rows 2400..OG2_A3_LAST (read by the RD tail / the centred top band) => black 2047; only inside the
@@ -281,13 +281,13 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10x/s */
 #define OG5_TC_AF  40000u   /* us: T_c 5.7K 1.53 */
 #define OG5_PMIN_AF 60000u  /* us: period 5.7K 1.53 (15 fps 66 650) */
 #define OG5_PMAX_AF 75000u
-/* 5.7K 2.46 (og2_k 3, 23.976, period 41.7 ms): T_c measured 24.0..26.8 ms (FX953..FX1016, also ISO 8000); the deadline uses
+/* 5.7K 2.46 (og2_k 3, 23.976, period 41.7 ms): T_c measured 24.0..26.8 ms (also ISO 8000); the deadline uses
  * max(OG5_TC_A3, max T_c of the clip) - OG5_REZ_A3 => ~14.2 ms after STOP (OG5RZ in lvfix.c).
  * RD 1350 rows as 1.53 (10.0..13.8 ms there, from ~STOP + 2.6) => some frames without preview during REC (RD cancelled / skipped). */
 #define OG5_TC_A3   26000u
 #define OG5_PMIN_A3 38000u
 #define OG5_PMAX_A3 46000u
-#define OG5_REZ_A3  1500u   /* us: 2.46 (OG5RZ; measured min. compression end -> STOP 1.69..1.81 ms, FX957 + FX1021) */
+#define OG5_REZ_A3  1500u   /* us: 2.46 (OG5RZ; measured min. compression end -> STOP 1.69..1.81 ms) */
 #define OG5_REZ     3000u   /* us: TTL end before the next STOP (compress_task wakeup + RD abort + STOP criterion - 0.8 ms) */
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 /* 7.4 fps during REC (period 135.1 ms; HEAD3 hi + 1 from crop_rec): by design REC keeps a preview (no REC without preview, and the
@@ -364,8 +364,8 @@ static void og2_rclip(void)
     og5_sv[8] = 0xFFFFFFFFu; og5_i0 = 0; og5e_n = 0; og5e_max = 0;
 }
 /* OG5E: the deadline is postponed only for a frame whose RD would be cancelled inside the image (= seam in the preview). It uses T_c_max = 26 ms, the
- * clip's measured maximum is 25.1..25.4 ms (UHD 16.4 ms), and the reserve is 1.5 ms => there is time to read the missing rows. Measured [RC4Y
- * 27.12.2026, REC right after REC]: 7 of 101 frames up to 87 rows short (~1 ms), RD 11.3 us per row instead of 9.7. The hard limit is
+ * clip's measured maximum is 25.1..25.4 ms (UHD 16.4 ms), and the reserve is 1.5 ms => there is time to read the missing rows. Measured
+ * (REC right after REC): 7 of 101 frames up to 87 rows short (~1 ms), RD 11.3 us per row instead of 9.7. The hard limit is
  * STOP + period - (T_c_max of this clip + OG5E_TC) - OG5E_REZ; before the first compression of the clip T_c is OG5_TC_A3. Returns the us to wait, 0 = release. */
 #define OG5E_TC     200u   /* us: added to the measured T_c_max */
 #define OG5E_REZ    900u   /* us: + OG5E_TC = 1.1 ms from the computed compression end to the next STOP; the wakeup + RD cancel take 0.2..0.65 ms of it

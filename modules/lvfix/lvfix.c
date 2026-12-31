@@ -147,16 +147,16 @@ static volatile uint32_t pn_L0[2], pn_nL = 0, pn_span = 0;             /* L0 add
 /* Substituting every frame (~4 fields) caused strobing. In native Canon ALTERNATES the sets (Shrek writes one, develop reads the finished
  * one from the previous frame) => substitute only when Shrek writes the same set twice in a row (as in 1x3 FIRE). Per-frame log for checks. */
 static volatile uint32_t pn_prev = 0, pn_same = 0, pn_chg = 0, pn_eq = 0;
-/* PN2 (07.12.2026): per-session decision from the first PN_STUCK_N classified STOPs. 1 = Shrek writes the SAME set every frame (Canon 720p
- * HFR / HP1 B: same 285-351x, change 0-2x [M FX923 P00-P04]; develop kept reading the other set 0x0CE00000 while Shrek wrote 0x12000000 =>
+/* PN2: per-session decision from the first PN_STUCK_N classified STOPs. 1 = Shrek writes the SAME set every frame (Canon 720p
+ * HFR / HP1 B: same 285-351x, change 0-2x [measured: P00-P04]; develop kept reading the other set 0x0CE00000 while Shrek wrote 0x12000000 =>
  * the LCD showed one still frame for the whole playback, PB2D 0 changes in 6/6 sessions = observed 6/6) => substitute every frame like
- * 1x3 FIRE. 2 = the sets alternate (native 1080p: same 0-3x, change 141-145x [M FX919 / FX922]; native 720p) => never substitute
+ * 1x3 FIRE. 2 = the sets alternate (native 1080p: same 0-3x, change 141-145x [measured]; native 720p) => never substitute
  * (PL90: substituting on the few isolated "same" STOPs of an alternating session = blink of an old frame). 0 = undecided. */
 #define PN_STUCK_N 8u
 static volatile uint32_t pn_stuck = 0;
-/* PN3 (07.12.2026, FX925 dumps LVP00–03 [M]): develop message of a native set = L0 Y/C +0x1C/+0x20, L1..L4 +0x24..+0x40 BELOW L0 (0x0AE00000..0x0B148000
+/* PN3 (dumps LVP00–03 [measured]): develop message of a native set = L0 Y/C +0x1C/+0x20, L1..L4 +0x24..+0x40 BELOW L0 (0x0AE00000..0x0B148000
  * for L0 0x0CE00000; 0x10000000..0x10348000 for L0 0x12000000), +0x4C = L0 + 0x500000, +0x50 = set index 1 / 2; the other set = all of them + 0x5200000.
- * FX924 matched only [L0, L0 + span) => 2 of 11 fields moved, L1..L4 stayed on the still frame (still frame dominant, the motion an overlay).
+ * An earlier version matched only [L0, L0 + span) => 2 of 11 fields moved, L1..L4 stayed on the still frame (still frame dominant, the motion an overlay).
  * pn_lo = L0 - lowest field of the learned message: the set window starts there. +0x44 / +0x48 (DEV) alternate by themselves and are not touched. */
 static volatile uint32_t pn_lo = 0;
 #define PN_DN 96
@@ -699,11 +699,11 @@ static inline uint32_t x5_o4(uint32_t w) { return (w == 1643u || w == 1803u || w
 #define O4L_SET(w) (x5_o4(w))   /* shortened RD rows: every stacked set */
 #define X5_35(w) ((w) == 1803u || X5_X0(w))   /* CENTER_Z sets (CENTER_Z readout, A1H_N35) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* sets whose LCD V magnification comes from k5_vfrac (RD step from o4p) */
-/* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; until fx1017 it read the full 1896 rows
+/* 2K 16:9 1:1 (set 1641) records with preview through R5 + ES2 (not shortr in r0_rec_no; it read the full 1896 rows
  * like 3.3K 16:9 Full, now crop_rec reads 120 rows less at the bottom as 2K Full, blanking ~6.8 ms). During REC the RAW geometry is native (prepro area and HIV off, 08184 0x563, tap 37014 not 0x12) and ES2 arms ch4
- * [M FX1005: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
- * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [M FX1005]); the black level is fixed (lvfix_raw_partial: at the
- * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [M FX998]). */
+ * [measured: 97/97 x5 STOPs, ES2 86/97]. The first frame of a clip is complete only when ES2L arms ch4 also in PREPARING (es2l_why;
+ * otherwise the late ML slurp armed it: 1st STOP 1875 of 1896 rows [measured]); the black level is fixed (lvfix_raw_partial: at the
+ * REC start the LV buffer still holds the a1 geometry, RAWI black 7163 [measured]). */
 #define R5_SET(w) ((w) == 1641u || x5_o4(w))   /* sets with preview during REC = all sets */
 /* K5 / K9 LCD vertical: the DEV crop has recording / st rows, the LCD needs recording * 720 / width => always a magnification
  * (x1.10 .. x1.41). Canon's V code 9 (x2) + fraction froze the display (measured) => only the fraction magnifies (k5_vfrac). */
@@ -1550,9 +1550,9 @@ volatile int lvfix_nobnc = 0;   /* set by lvplay (weak) before stream_end when a
 volatile uint32_t lvfix_ctl_n = 0;   /* crop_rec (weak): copy of ctl_loops - handshake "ctl_task has processed the new crop_lv_target" instead of a fixed 300 ms before the restart */
 static uint32_t fx298_nbn = 0;   /* count of stream_end without bounce */
 static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* episode, cap, counters, duration of the last cover */
-/* ZC1: zoom transition in 1x1 (magnifier full frame -> 5x, 10x -> full frame, half-shutter 10x). Measured FX783: the image froze and broke up
- * before the reconfiguration (a1 stops, crop_rec releases our set while LV still runs; the FX179 black of the LCD read did not trigger in
- * set 1643, 0 frames); FX784: a plain black BMP cover was repainted 3-6x per transition (Canon redraws the BMP on a zoom change) => gaps.
+/* ZC1: zoom transition in 1x1 (magnifier full frame -> 5x, 10x -> full frame, half-shutter 10x). Measured the image froze and broke up
+ * before the reconfiguration (a1 stops, crop_rec releases our set while LV still runs; the black fill of the LCD read did not trigger in
+ * set 1643, 0 frames); a plain black BMP cover was repainted 3-6x per transition (Canon redraws the BMP on a zoom change) => gaps.
  * The request is deferred: the key hook / hz_step only sets flags, overlay_tick (rl_task) starts the overlay KE_ZOOM (palette isolation,
  * Canon gate closed, GD OFF, no text) and only then hands the request to crop_rec (and stops a1). The cover lifts on LV_COMPOSED of the
  * target (native zoom: ds 5/10 stable + live; full frame: a1 live), only after crop_rec finished. zc_pend: 1 = 5x, 2 = 10x, 3 = 10x -> full,
@@ -1592,7 +1592,7 @@ static void x5hb_job(void)
         x5hb_fix++;
     }
 }
-/* HD7 (HDMI canvas in Canon 720p 3x3 HFR, block HD7 below): the same race as X5H with a lower canvas (324 / 432 rows under Canon's window 456) [M FX1091].
+/* HD7 (HDMI canvas in Canon 720p 3x3 HFR, block HD7 below): the same race as X5H with a lower canvas (324 / 432 rows under Canon's window 456) [measured].
  * Armed by hd7_tick (hd7_hb_h = rows of the lower of the running and the next canvas, 0 = off), EEKO row (2,0) only; RAM ctx only, order h -> w -> y0 -> x0. */
 static volatile uint32_t hd7_hb_h = 0, hd7_hb_jn = 0, hd7_hb_fix = 0, hd7_hb_pre = 0;
 static void hd7_hb_job(void)
@@ -2013,11 +2013,11 @@ static uint32_t rc_val[32][6];
  * Always on (measured ON median 2555 / max 2729 / 0 bad vs OFF 2645 / 2890 / 4 + ASSERT); rq.on = 1 at clip start. */
 #define RQ_N 12u
 static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((aligned(32)));
-/* LFP1 (constant since FX1036): outside REC in a steady live 1x3 develop on the LCD and on HDMI the same learned list fast path as during REC
+/* LFP1 (constant): outside REC in a steady live 1x3 develop on the LCD and on HDMI the same learned list fast path as during REC
  * (rq return at the start of rov_hook + learned positions). Without it rov costs ~230 us per STOP->START window outside REC (11 lists,
  * full scan each) and the live 1x3 window sat at ~3.0-3.15 ms, where the code layout of a build decided whether the LCD repeated
  * frames (pyramid). Measured ABAB in the same boot (2 boots, 6 + 6 windows): rov 230-233 -> 33-36 us, window 3009-3035 -> 2740-2756 us,
- * no image difference. HDMI (since FX1088; the 1x3 preview runs through lvfix there with HDMI preview Fill width / Same as LCD, otherwise
+ * no image difference. HDMI (the 1x3 preview runs through lvfix there with HDMI preview Fill width / Same as LCD, otherwise
  * lvfix_on 0 keeps it off): without LFP1 / LFE1 every 1x3 Full LL window on HDMI repeated 10-13 frames/s at a window max/s of 3446-3558 us;
  * with both on 0 frames/s at 2782-2911 us, same HDMI canvas (ABAB in one live view, 2.46 / 2.20 / UHD, 2 rounds each).
  * lfp_k = key of the steady state (0 = off), a new key every 128 frames (learn again); lfp_now() checks the state
@@ -2040,13 +2040,13 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * 20 s phase: seconds, pyramid repeats, windows > 2.7 ms, max window, hits / full computations / check mismatches + reasons
  * for the full computations => LVR (last 12) + BOOTFIX in pairs. */
 extern volatile int crop_aclive __attribute__((weak));
-/* AC720 (03.12.2026, FX873 experiment => FX875 constant): the Canon 720p HFR STOP->START window (2.5-2.75 ms) is ~70 % CPU, part of it ours;
- * the crop_rec adtg_hook runs there WITHOUT its cache (crop_aclive is 1 only in 1x3) - in 1x3 LV it cost 340-446 us/frame and the cache cut it to ~107 [M CM7/CM8].
+/* AC720 (constant): the Canon 720p HFR STOP->START window (2.5-2.75 ms) is ~70 % CPU, part of it ours;
+ * the crop_rec adtg_hook runs there WITHOUT its cache (crop_aclive is 1 only in 1x3) - in 1x3 LV it cost 340-446 us/frame and the cache cut it to ~107 [measured: CM7/CM8].
  * The HFR skip rate follows the STOP->START time (R1: rho 1.0, ~1.3-1.5 skips/us above ~2620 us at 59.94). wd_step therefore keeps the cache
  * also in Canon 720p HFR LV x1 outside REC / menu / player session (same crop_rec flush rules: preset / ISO / zoom signature, gap > 300 ms, menu). Applied 5x/s.
- * CONSTANT since FX875 (lever lvfix_ac720_on removed): [M FX873 ABAB 59.94 + 48] STOP->START -352 / -400 us, PL1 490 -> 993-1000 / 485 -> 987-991, 0 mismatches;
- * [M FX874 ABAB 59.94 + 50] PL1 445-753 -> 1000, START -320..-345 us, TK2: free CPU +14..+16 ms/s, Evf -18..-19 ms/s.
- * Return: tag fx874 (lever) or drop the hfr720 arm below. */
+ * CONSTANT (lever lvfix_ac720_on removed): [measured: 59.94 + 48] STOP->START -352 / -400 us, PL1 490 -> 993-1000 / 485 -> 987-991, 0 mismatches;
+ * [measured: 59.94 + 50] PL1 445-753 -> 1000, START -320..-345 us, TK2: free CPU +14..+16 ms/s, Evf -18..-19 ms/s.
+ * To undo: drop the hfr720 arm below. */
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* crop_rec: fps x1000 of the HFR preset it targets (0 = Canon fps; 3x3 39 = 38977); cfg 1 = menu choice (KONFIG);
                                                            * cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 of the running Frame rate row (0 = preset 14 inactive), 4 = capture count */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
@@ -2357,9 +2357,9 @@ static void k4_stop(int why)   /* why: 0 = a, 1 = b, 2 = c, 3 = p (player) */
     lvfix_k4[9] = (uint32_t)get_us_clock() - t0; lvfix_k4[7] = k4_st();
     if (MEM(0xC0F04400u) & 1u) lvfix_k4[2]++; else lvfix_k4[1]++;
 }
-/* K4P (FX1097): a stuck ch4 while lvplay switches RAW video off. K4 (c) acts only in the ML slurp and not in a player session (!ps.on);
+/* K4P: a stuck ch4 while lvplay switches RAW video off. K4 (c) acts only in the ML slurp and not in a player session (!ps.on);
  * after RAW video := 0 ML no longer slurps => nobody stops the channel and pl_raw(0) gave up after 2 x 4 s with "cannot stop RAW video"
- * [M FX1096 k17, 720p 50 HDMI: K4 pre bit0 1, 0x34 0, pointer - address 0; K4 c 85 ms after the session end stopped it within 1 us;
+ * [measured, 720p 50 HDMI: K4 pre bit0 1, 0x34 0, pointer - address 0; K4 c 85 ms after the session end stopped it within 1 us;
  * archive 9 of 1 469 sessions with RAW off]. lvplay calls this only after ch4 ran 300 ms without moving its pointer with RAW off (no ML
  * slurp re-arms it, a healthy transfer ends within one frame). Same K4 sequence (final sequence of Canon's write ISR) and 2 s limit.
  * Return: 0 = not allowed (REC / power switch), 1 = ch4 already idle, 2 = stopped, 3 = still running, 4 = 2 s limit. */
@@ -2371,13 +2371,13 @@ int lvfix_k4_player(void)
     k4_stop(3);
     return lvfix_k4[0] == n0 ? 4 : (MEM(0xC0F04400u) & 1u) ? 3 : 2;
 }
-/* RH (FX1104, always on since FX1105, raw hold): the player switches RAW video off only after ch4 has gone idle with no new arming.
+/* RH (always on, raw hold): the player switches RAW video off only after ch4 has gone idle with no new arming.
  * Cause [ROM + archive, research_2026_12_19_K4P_PACK32]: RAW off (mlv_lite raw_video_disable in ShootTask) is asynchronous to the ML slurp
  * (es_gate, ML vsync) and to our LV armings (a3_arm, es2l_stop_arm); a ch4 armed around RAW off gets no data (RAW type C0F37014 is written
  * only by raw_lv_vsync) and stays RUNNING (12 of 1 572 sessions) => K4P => the 1st decode of the session stands (2/2).
  * Hold = outside REC no new ch4 arming while RAW is still on (the RAW type is still written, the running transfer completes), then RAW off.
  * No slr_hook under the hold: its K4 (c) without a following transfer is exactly the state that stalls the decoder.
- * [M FX1104 ABAB part 24]: ch4 running at the moment of RAW off without RH 9/10 sessions, with RH 0/8; hold 11-27 ms, not idle 0, guard 0.
+ * [measured: part 24]: ch4 running at the moment of RAW off without RH 9/10 sessions, with RH 0/8; hold 11-27 ms, not idle 0, guard 0.
  * Released by lvfix_rh_hold(0) before RAW on; a hold forgotten with RAW on is released by es_gate 2 s after it was set (counter [5]).
  * Nothing during REC or after the power switch. */
 volatile uint32_t lvfix_rh[6] = { 0 };   /* [0] holds, [1] ML slurps skipped, [2] our LV armings skipped (a3 / es2l), [3] ms to idle (last), [4] not idle within 200 ms, [5] released by the 2 s guard */
@@ -2535,12 +2535,12 @@ static volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 constant [1] E4
  * arming (fl 4/8) do not arm in this interval (ML slurp as L0). The lock does not go away (F_LATE still CHYBA), only the clip is
  * not BROKEN. */
 static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tstop = 0, e40_tarm = 0, e40_ok = 0;
-/* ES720 (FX831): ES for the Canon 720p 3x3 HFR presets during REC — arm ch4 for the next mlv_lite slot
+/* ES720: ES for the Canon 720p 3x3 HFR presets during REC — arm ch4 for the next mlv_lite slot
  * right at the 720p STOP list instead of the late ML slurp (vsync_func runs only after Canon's whole ReadOutDone handler [K state-object.c:194-210], 1.8-3.4 ms
- * after STOP, while the next stream starts T_d 3.02 (59.94) / 3.11 (48) / 3.18 (50) / > 3.24 (45) ms after STOP [M FX822 TIM fit, 2 estimates]; LV share of late
- * slurps vs clips with -3: < 0.15 0/24, > 0.40 25/32 + all 4 dead clips [M 100 clips FX827-FX830]). Constant since FX835: FX831-FX834 [M] ABAB 48p -3 5/0/7 (live re-arms
+ * after STOP, while the next stream starts T_d 3.02 (59.94) / 3.11 (48) / 3.18 (50) / > 3.24 (45) ms after STOP [measured: TIM fit, 2 estimates]; LV share of late
+ * slurps vs clips with -3: < 0.15 0/24, > 0.40 25/32 + all 4 dead clips [measured, 100 clips]). Constant: measured 48p -3 5/0/7 (live re-arms
  * 5/0/6), with ES720 0 errors / 0 live re-arms / 0 dead clips in all four presets incl. the 59.94 20 s REC (1 235 frames), our ch4 running at the next STOP 0 of > 3 600
- * armings. The same arming in LV (ES720-LV, FX834) hurt the LCD (DEAD END #59) => REC only. */
+ * armings. The same arming in LV hurt the LCD => REC only. */
 volatile uint32_t lvfix_es720[20];   /* per clip (PREPARING): [0] 1 = constant [1] clip active [2] 720p STOPs during REC [3] no vsync since the last STOP [4] OUR ch4 still running
                                       * at STOP (premise "done at STOP" fails) [5] foreign ch4 running at STOP (late ML slurp / lock) [6] nd 0 [7] armed at STOP [8] max / [9] sum us of
                                       * the arming [10] shadow 04408 != target after arming [11] ML slurp skipped (es_gate) [12] running ch4 finished within the wait
@@ -2600,7 +2600,7 @@ static volatile uint32_t a3_on = 0;   /* og2_tick: 2.46 23.976 mode, LV x1, no l
 /* OG5RZ (2.46 during REC): reserve between the compression end and the next STOP OG5_REZ_A3 (1.5 ms) instead of OG5_REZ (3.0 ms).
  * A cancelled RD is not a frame without preview: the develop rewrites the LCD only down to the cancel => the bottom rows stay from an
  * older frame (seam at the bottom). The centred RD reaches the last image row (IN-A 1061) 12.2..14.8 ms after STOP (RD start 3.3..3.65 ms,
- * 9.5..10.2 us per row); with OG5_REZ the deadline was 12.7 ms. Measured FX1021 (ABAB, OG5SV = RD pointer at the cancel): 3.0 ms =>
+ * 9.5..10.2 us per row); with OG5_REZ the deadline was 12.7 ms. Measured (ABAB, OG5SV = RD pointer at the cancel): 3.0 ms =>
  * cancelled inside the image in 54..61 % of REC frames (up to 117 of 780 rows); 1.5 ms (deadline 14.2 ms) => 0 of 442 (+ 0 of 322),
  * compression end -> STOP >= 1.69 ms, compression running at STOP 0, clips complete. Slack 21..52 tail rows (~0.2..0.5 ms): a clip T_c
  * above ~26.2 ms moves the deadline earlier (OG5SV in lvtest flags a seam). */
@@ -2638,12 +2638,12 @@ static volatile uint32_t og9_c[2];   /* [0] returned at once [1] passed (REC, og
  * compares. Table new at activation and after a gap > 150 ms (LV restart / skipped frames). */
 static volatile uint32_t ogr_key = 0;
 /* OG12 (passive, 2.46 preview from RAM in LV outside REC): RD decision time (1st e11 tick that sees ch13) x capture still running at
- * the next x1 STOP (= rows lost). A late RD start (skipped or postponed) measured the same loss as no change (FX981) => no lever. */
+ * the next x1 STOP (= rows lost). A late RD start (skipped or postponed) measured the same loss as no change => no lever. */
 #define OG12_DL 2750u   /* us after the x1 STOP: late */
 static volatile uint32_t og12_ts = 0, og12_dv = 0, og12_d = 0;   /* x1 STOP time; decision of this frame waiting for the next STOP */
 static volatile uint32_t og12_c[2], og12_l[4];   /* c: [0] decisions [1] late; l: on time, of them lost, late, of them lost */
 /* OG13LV (bits, 2.46 preview from RAM in LV outside REC, steady session): the STOP->START window set measured during
- * REC applied in LV as well. FX981 [M]: in LV the capture loses its first rows when the Canon START sequence (after ch13) is delayed by
+ * REC applied in LV as well. Measured: in LV the capture loses its first rows when the Canon START sequence (after ch13) is delayed by
  * the LCD VD interrupt; our RD start time does not matter. In LV our code still sits in that sequence: the START hook (SetEDmac RD),
  * 2-3 HP ticks of the e11 poll (22-50 us ISR each) and the RD start before the START list, the full engio path for every Canon write
  * after C0F42000=1, the Canon ch4 calls at the x1 STOP. 1 = RD chain from the START list (OG5RS), 2 = SetEDmac RD at the RD start
@@ -2706,7 +2706,7 @@ static volatile uint32_t a3_c[20];    /* [0] x1 STOPs [1] aligned (rows >= h - A
 static volatile a3e_t a3_r[A3_RN];
 static volatile uint16_t a3d_r[A3_RN][4];   /* A3D record, see a3d_mark */
 static volatile uint32_t a3_ri = 0, a3_tstop = 0;
-/* EHF: everything the entry of engio_hook needs for each of the ~300 _EngDrvOut calls per frame, kept together. Measured (LR13): one more
+/* EHF: everything the entry of engio_hook needs for each of the ~300 _EngDrvOut calls per frame, kept together. Measured: one more
  * variable and two more saved registers at that entry delayed Canon's START by ~90 us in 720p HFR and in the 2.46 preview from RAM.
  * The module loader aligns .bss only to 16 bytes, so what one path reads lies in one group of 16. */
 static volatile struct { uint32_t h7f,      /* mode prefilters active in this frame (decided at the STOP list): Canon 720p HFR */
@@ -2925,7 +2925,7 @@ static void lvf1_prep(void)   /* MLV PREPARING (task): LV span before this REC =
  * => occasional hang.
  * => hook on ENTRY of edmac_raw_slurp (vsync, not STOP => the STOP->START window is unchanged): if ch4 is running, wait briefly
  * (SLW_WAIT_US), then AbortEDmac(4) and wait for it to stop (<= 200 us, like sw_stop_wait) => ML reprograms it already STOPPED.
- * Nothing during REC (handled at STOP). Canon 720p HFR REC (FX828 CZ3, tag fx828) [M]: a ch4 still running at the ML slurp was in its last quarter
+ * Nothing during REC (handled at STOP). Canon 720p HFR REC (CZ3) [measured]: a ch4 still running at the ML slurp was in its last quarter
  * (1-9 rows short) and never finished within 250 us (0/11); aborting it did not change the -3 errors (12 vs 11) => no wait / abort there. */
 #define SLW_WAIT_US 150u
 static struct lvfix_play_state ps;   /* forward declaration (defined below with the player) */
@@ -2935,31 +2935,31 @@ static struct lvfix_play_state ps;   /* forward declaration (defined below with 
  * 0 = unchanged behaviour; outside REC and player like 1x3. */
 static volatile int slw_x5 = 0;
 static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_ab = 0;
-/* SLW (FX821) counters of slr_hook - no condition, wait or write of the slurp path depends on them. lvfix_slw[6] (lvtest declares the same size):
+/* SLW counters of slr_hook - no condition, wait or write of the slurp path depends on them. lvfix_slw[6] (lvtest declares the same size):
  * [0]/[1] slr_hook calls outside / during REC (= slr_n), [2]/[3] a running ch4 re-armed live by the ML slurp outside / during REC (none of the
- * guards below applied), [4]/[5] a running ch4 aborted before the ML re-arm (slw_ab). The passive bins of the running ch4 (R720 lever, FX828:
- * with them on -3 in 720p REC) and the CH4R snapshots at PREPARING answered FX821 / FX828 and were removed 02.12. (code under tag fx840). */
+ * guards below applied), [4]/[5] a running ch4 aborted before the ML re-arm (slw_ab). The passive bins of the running ch4 (R720 lever,
+ * with them on -3 in 720p REC) and the CH4R snapshots at PREPARING were removed. */
 volatile uint32_t lvfix_slw[6];   /* lvtest declares the same size */
-/* SLW720 (FX835): the FX59 guard also in Canon 720p HFR LV (not REC = ES720). [M] HP1 B LCD stall = the develop
+/* SLW720: the FX59 guard also in Canon 720p HFR LV (not REC = ES720). [measured] HP1 B LCD stall = the develop
  * repeats the same input (LCD snapshots L == M bitwise 9/9 stalls, the whole path keeps cycling) and the "disco mosaic" = develop with a shifted Bayer phase (corr(U,V) 0.86-0.98)
  * + rolled tiles; dose-response with the LV share of live ML re-arms of a running ch4 (45p B 0 => 0/33 stalls, 50p 0.37 1/32, 48p 0.49 8/22, 59.94 0.56 6/17); intervening in a
- * running ch4 in LV (ES720-LV aborts at STOP) made both worse [M FX834] = rule 1 of freeze #8 (08.10.): never re-arm / cut a live connection-0 stream.
+ * running ch4 in LV (ES720-LV aborts at STOP) made both worse [measured] = rule 1 of freeze #8: never re-arm / cut a live connection-0 stream.
  * At the ML LV slurp a running ch4 is watched <= 20 us: its address moves => the stream still flows => leave it and skip this ML slurp (es_gate); it stands => the rest
- * never comes => AbortEDmac(4) and ML arms a stopped ch4. CONSTANT since LCW1 (02.12.; lever lvfix_slw720_on removed, code of the lever under tag fx836): FX835 + FX836 [M]
+ * never comes => AbortEDmac(4) and ML arms a stopped ch4. Constant: measured
  * live re-arms of a running ch4 in LV 0 with the guard (S0 414 per mille of the slurps), HP1 B stall onsets S1 0 / 41 windows vs S0 1 / 23, no regression in the A arms,
  * 45p, REC (15/15 clips clean) = the freeze #8 rule 1 now holds in Canon 720p HFR too. Counters lvfix_s720[8] cumulative: [0] 1 = the guard ran [1] running at the slurp
  * [2] aborted [3] flowing => slurp skipped [4] abort did not take [5] finished within 20 us [6] max / [7] sum us in the hook. Nothing during REC, nothing after the power switch. */
 volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
-/* R59 (02.12.2026, DIAGNOSTICS behind the switch lvfix_r59_on, .data, 0 = product: no stamp, no clock read; lvtest part 24 sets 1). Rule [M FX847]:
+/* R59 (DIAGNOSTICS behind the switch lvfix_r59_on, .data, 0 = product: no stamp, no clock read; lvtest part 24 sets 1). Rule [measured]:
  * every hook in the Canon 720p HFR ReadOutDone handler must be O(1) outside init; new code in
  * this hot path => measure the 720p START list time in HP1 B before and after. In Canon 720p HFR LV (x1, no REC, no player): dt 720p STOP list FF966940 ->
- * START list FF9668D8 [M FX847: B 2741 us with the old full scan, 2662-2696 with HP1F; A ~2580], and on timing frames (every 8th STOP; no START stamp
+ * START list FF9668D8 [measured: B 2741 us with the old full scan, 2662-2696 with HP1F; A ~2580], and on timing frames (every 8th STOP; no START stamp
  * there, the timing itself costs) the us spent in the HP1 rov hook (raw counter C0242014). RAM counters only; nothing after the power switch.
  * lvfix_r59[8] (lvtest declares the same size): [0] 1 = active [1] 720p STOPs [2] STARTs stamped [3] last dt STOP->START (us) [4] sum dt STOP->START
  * [5] timing frames [6] sum us in the HP1 rov hook over the timing frames [7] last of them. The slurp / SetEDmac(0x18) / SSLT stamps, hook call counts and
- * the engio timing of R5994 / R59B answered FX839-FX847 and were removed (tag fx847).
- * R59-lite (FX872, value 2): STOP -> START stamps only, no timing frames — the Canon STOP->START time predicts
+ * the engio timing of R5994 / R59B was removed.
+ * R59-lite (value 2): STOP -> START stamps only, no timing frames — the Canon STOP->START time predicts
  * the HFR skip rate between boots (rho 1.0, 6 runs) => lvtest arms it only for the first 1.5 s of each 720p LV window (inside its 3 s grace). */
 volatile int __attribute__((used, section(".data"))) lvfix_r59_on = 0;
 volatile uint32_t lvfix_r59[8];
@@ -3091,7 +3091,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     pvg_sl = 1u;
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); pvg_sl = (tp == 0x12u) ? 0u : 1u; } }   /* a1_tap: RAW tap (a1 only, never REC) */
     uint32_t t0 = (uint32_t)get_us_clock();
-    slr_t = t0; slr_n++; lvfix_slw[RECORDING ? 1 : 0]++;   /* SLW (FX821) */
+    slr_t = t0; slr_n++; lvfix_slw[RECORDING ? 1 : 0]++;   /* SLW */
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* actual slurp target (after the mlv_lite redirect during REC) */
     if (og2_rec) { og2_slr = regs[0] & 0x1FFFFFFFu; og2_sln++; }   /* og2 slurp target (double buffer redirected by mlv_lite during REC) */
     if (RECORDING) { r5t_t *e = r5_trc(); if (e && !e->sl && r0_tstop) e->sl = r5_t10(t0, r0_tstop); }   /* time axis: slurp after STOP */
@@ -3139,12 +3139,12 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
     V1_OUT((ab & 1u) << 27);
 }
-/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV read the full x5 readout (1896 rows, blanking 4.42 ms; since fx1018 crop_rec cuts 120 rows,
+/* ES2L: 2K 16:9 Preview 1:1 (set 1641) in LV read the full x5 readout (1896 rows, blanking 4.42 ms; crop_rec cuts 120 rows,
  * as 2K Full, so the next stream starts ~6 ms after STOP and ES2L is only the second guard). The ML slurp (Evf task, measured
  * ~3.0-3.4 ms after the x5 STOP with a1; the stream starts ~3.7 ms after it) armed ch4 inside the stream in some frames: the capture lost
- * its first rows (odd shift = Bayer phase) => magenta / noisy frames. [M CZ5 ch4 at the x5 STOP: fx928 always 11354496 B = the same
- * 1 row short in 16/16 frames (aligned), fx997 / fx1000 11184000..11354496 B = 0..27 rows lost; MZ1 0/6 vs 6/6 windows on the same scene.]
- * In a1 ch4 never completes (it stays 1 row short and v1_stop aborts it at every STOP) => no completion ISR (FX1000: 195 CBR
+ * its first rows (odd shift = Bayer phase) => magenta / noisy frames. [measured, ch4 at the x5 STOP: an older version always 11354496 B = the same
+ * 1 row short in 16/16 frames (aligned), later 11184000..11354496 B = 0..27 rows lost; MZ1 0/6 vs 6/6 windows on the same scene.]
+ * In a1 ch4 never completes (it stays 1 row short and v1_stop aborts it at every STOP) => no completion ISR (195 CBR
  * registrations, 0 ISR) => as the 2.46 preview from RAM (a3_arm): arm ch4 for the next frame at the x5 STOP itself, after the abort,
  * to the target of the last ML slurp (the LV RAW buffer); es_gate then skips the ML slurp (SLW does not touch it). Set 1641 only, LV only.
  * lvfix_es2l: [0] x5 STOPs [1] armed [2] ch4 still running after v1_stop => aborted here [3] still running after the abort (skipped)
@@ -3824,36 +3824,36 @@ static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
 }
 static volatile uint32_t dec_sup = 0;
 static uint32_t dec_sup_stop[64], dec_sup_start[64];
-/* === HP1 (28.11.2026): preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
+/* === HP1: preview of the 3x3 50 fps preset (original crop_rec 720p preset, Canon 1280x720) in the right aspect ratio ===
  * Canon 720p develops only 642 rows (slot 2 +0x164 720 x 107/120) and the LCD
  * shows them stretched x5/3 (top 67 % of the 960 recorded rows). L2 = higher canvas 1280 x C with a coherent INPUT set (emulated, 0 asserts):
  *   S (SSLT) 928, P84 (prepro rows - 1) 966; canvas C 960 => develop 856 rows (89 % of the recording), LCD 720x324.
- *   FX815 (30.11.): the canvas MUST be a multiple of 120 in Canon 720p: develop DEV = floor(C * 107/120) and i1 writes floor(DEV * 120/107) rows into the
+ *   the canvas MUST be a multiple of 120 in Canon 720p: develop DEV = floor(C * 107/120) and i1 writes floor(DEV * 120/107) rows into the
  *   canvas, the canvas write channel (EDMAC C0F26500, size from V144) waits for C rows. C 1025 => i1 1023 rows => the develop path never completes
- *   [M FX813/FX814: SsDevelop state 3 100 %, C0F26500 size 0x04000A00 stuck at 1022 written rows] [E cmd2 emulation calibrated on native 720 (C0F26510
- *   0x02CF0A00 = camera) and on FX814 B (0x04000A00 = camera): only C 960 in 900..1030 gives i1 == C at S 928; analysis_hp1_platno/emu_platno_sweep.py].
- * Where Canon writes the inputs in 720p [M FX795 Canon path log]: every frame pair list 37A70 / 37B8C; at every x1 entry pair list 08184 / 37AD0 and
+ *   [measured: SsDevelop state 3 100 %, C0F26500 size 0x04000A00 stuck at 1022 written rows] [emulated: cmd2 emulation calibrated on native 720 (C0F26510
+ *   0x02CF0A00 = camera) and on a stalled canvas (0x04000A00 = camera): only C 960 in 900..1030 gives i1 == C at S 928].
+ * Where Canon writes the inputs in 720p [measured: Canon path log]: every frame pair list 37A70 / 37B8C; at every x1 entry pair list 08184 / 37AD0 and
  * _EngDrvOut 2E02C / 2E03C / 38024 / 38070 / 38080 / 38094 / 383DC / 42014 / 4204C (each re-init rewrites them => no forced write needed); init hooks:
  * SSLT descriptor (+0x1C 656 => S) and SSDEV slot 2 (V144 = V164 = C, V188 = S - 6, pyramid S >> i, +0x178 hi S / 2 = ROM k2 0xFF93FC90 rules);
  * te2 (2,4) +0x08 = C, +0x40 / +0x44 = 27/80 (read by EEKO only in cmd2 at init => ctl_task before the bounce, crop_rec waits). Keys = native 720p x1
  * values (x5 / x10 values differ => untouched). Not changed: 6804, timers, HEAD3 / HEAD4 (DEAD END #24), EEKO outputs (rule 8; 11590 only read back).
- * Lever lvfix_hp1_on (.data, default 1 = product since FX850 (01.12. decision 2d: HP1 without a menu switch, the 3x3 HFR preview);
+ * Lever lvfix_hp1_on (.data, default 1 = product: HP1 without a menu switch, the 3x3 HFR preview;
  * 0 = arm A (Canon preview) only for lvtest; outside Canon 720p 3x3 HFR nothing changes (hp1_tset 0, the hooks only count keys); LCD only, LV fix ON.
  * Substitution only while armed (lever, te2 (2,4) + histogram window ready for C, SSLT and slot keys seen at an earlier init) and live 6804 = 50 fps. */
 /* HP1 sets per Canon 720p 3x3 HFR preset (HP4, FX830): emulated 0 asserts in Canon SSLT FF344BD0,
- * EEKO cmd2 slot 2, te2 FUN_01e17834 and SetEDmac ch 0x18; the emulation reproduces the 50 fps set measured on the camera (11/11 FX826/FX827 B2, 7/7 FX828).
+ * EEKO cmd2 slot 2, te2 FUN_01e17834 and SetEDmac ch 0x18; the emulation reproduces the 50 fps set measured on the camera (18/18).
  * Rules (all sets): S = 32·k, 08184 = S + 35 (Canon SSLT derives 38024 / 383DC / DSET itself) <= 6804 readout − 3; the HEAD3 − 08184 >= 59 margin is NOT a rule
- * (FX830 [M]: 48 fps with margin 126 had −3 in 5/5 clips, 45 fps with 61 none); the window (B − 08184)·A / 24 MHz is: OK 4.48 / 5.06 / 5.32 ms [M FX825-FX830],
- * develop / LCD stall 3.72 (48 QW) / 3.30 (59.94 QW) ms [M FX831], 2-cycle 3.95 ms (B1, FX822) => keep >= 4.48 ms,
- * canvas C = 120·k (FX815), DEV = ⌊C·107/120⌋ <= S − 14, LCD = ⌊C·27/80⌋ = 720·DEV/1904 (square pixels; the LCD shows the develop = top 80–89 % of the record),
- * te2 (2,4) VIN = C without the /2 decimation (R-B, FX820/FX826), FACE2 num/den for FaceYuv 286 rows from DEV [R FUN_01e04b94 + M 4 points].
- * All four sets verified on the camera for the LCD side in FX830 (INIT MMIO = emulation, F-H 100 % of the STOPs). */
+ * (measured: 48 fps with margin 126 had −3 in 5/5 clips, 45 fps with 61 none); the window (B − 08184)·A / 24 MHz is: OK 4.48 / 5.06 / 5.32 ms [measured],
+ * develop / LCD stall 3.72 (48 QW) / 3.30 (59.94 QW) ms [measured], 2-cycle 3.95 ms => keep >= 4.48 ms,
+ * canvas C = 120·k, DEV = ⌊C·107/120⌋ <= S − 14, LCD = ⌊C·27/80⌋ = 720·DEV/1904 (square pixels; the LCD shows the develop = top 80–89 % of the record),
+ * te2 (2,4) VIN = C without the /2 decimation, FACE2 num/den for FaceYuv 286 rows from DEV [from ROM: FUN_01e04b94; measured in 4 points].
+ * All four sets verified on the camera for the LCD side (INIT MMIO = emulation, F-H 100 % of the STOPs). */
 typedef struct { uint8_t idx; uint32_t r6804; uint16_t s, c, lcd, f2d, f2n; } hp1_set_t;
 static const hp1_set_t hp1_sets[4] = {
-    { 6, 0x0456011Bu, 992, 1080, 364, 240, 143 },   /* 45 fps: 08184 1027 = HEAD3 1088 − 61, DEV 963, F-H 1028 rows [E] */
-    { 7, 0x0438011Bu, 896,  960, 324, 212, 142 },   /* 48 fps: = the 50 fps set (82 %); QW S 992 / C 1080 ❌ FX831 [M]: init OK but develop / LCD stalled 4.6-5 s (window B − 08184 3.72 ms) */
-    { 8, 0x03DE011Bu, 896,  960, 324, 212, 142 },   /* 50 fps: F2 + R-B [M FX825–FX828: 11590 03BF04FF, 118B0 014302CF, 1A00C 0357076F, 26810 03A30010] */
-    { 9, 0x0343011Bu, 656,  720, 243, 160, 143 },   /* 59.94: te2 only (80 %); QW S 768 / C 840 ❌ FX831 [M]: init OK but LCD stalled 5 s (window B − 08184 3.30 ms) */
+    { 6, 0x0456011Bu, 992, 1080, 364, 240, 143 },   /* 45 fps: 08184 1027 = HEAD3 1088 − 61, DEV 963, F-H 1028 rows [emulated] */
+    { 7, 0x0438011Bu, 896,  960, 324, 212, 142 },   /* 48 fps: = the 50 fps set (82 %); QW S 992 / C 1080 ❌ measured: init OK but develop / LCD stalled 4.6-5 s (window B − 08184 3.72 ms) */
+    { 8, 0x03DE011Bu, 896,  960, 324, 212, 142 },   /* 50 fps: F2 + R-B [measured: 11590 03BF04FF, 118B0 014302CF, 1A00C 0357076F, 26810 03A30010] */
+    { 9, 0x0343011Bu, 656,  720, 243, 160, 143 },   /* 59.94: te2 only (80 %); QW S 768 / C 840 ❌ measured: init OK but LCD stalled 5 s (window B − 08184 3.30 ms) */
 };
 #define HP1_S_NAT  656u            /* native 720p SSLT (+0x1C of ROM 0xFF967D5C) */
 #define HP1_VN     27u             /* te2 (2,4) V fraction without the decimation (R-B): C x 27/80 LCD rows */
@@ -3869,7 +3869,7 @@ static inline const hp1_set_t *hp1_tset(void)   /* set of the current preset (Ca
     return 0;
 }
 static inline uint32_t hp1_s(void) { return hp1_cur ? hp1_cur->s : HP1_S_NAT; }
-static inline uint32_t hp1_p84(void) { return hp1_s() + 35u; }   /* 08184 / PSET hi = S + 35 (Canon SSLT rule, [E] 11 sets) */
+static inline uint32_t hp1_p84(void) { return hp1_s() + 35u; }   /* 08184 / PSET hi = S + 35 (Canon SSLT rule, [emulated] 11 sets) */
 static inline uint32_t hp1_c(void) { return hp1_cur ? hp1_cur->c : 720u; }
 static inline uint32_t hp1_lcd(void) { return hp1_cur ? hp1_cur->lcd : 404u; }
 static inline int hp1_pre(void) { return hp1_s() != HP1_S_NAT; }   /* the set changes the prepro input (SSLT shadow, slot 2, FACE2, pair lists, EngDrvOut) */
@@ -3883,7 +3883,7 @@ volatile uint32_t lvfix_hp1_want = 0, lvfix_hp1_te2 = 0;   /* export (crop_rec c
  * [13] init OK [14] init lost / no init (=> OFF until a mode change) [15] last 11590 | at INIT OK: [16] 1A00C [17] 04A10 [18] 11590 [19] 118B0 [20] 04010
  * [21] 08184 [22] 37A70 [23] 2E03C | [24] list values restored to native by hp1_off [25] in-place list table full
  * [26] FACE2 row 2 set [27] FACE2 restored to ROM [28] FACE2 refused (row 2 not ROM / ours => slot left native) [29] C0F11410 (FACE size) at INIT OK */
-volatile uint32_t lvfix_hp1[48];   /* FX812: [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184 there
+volatile uint32_t lvfix_hp1[48];   /* [30..36] why the init check waits (per tick), [37] last 6804, [38] no slot init, [39] set/signature mismatch, [40]/[41] last 11590/08184 there
                                     * [42] token of the latched set; [43] 08184 of the latched set << 16 | 0x100 (latched at least once) | preset index, at INIT OK: [44] 38024
                                     * [45] 383DC [46] 38070 (Canon derives them from the SSLT shadow), [47] SSLT shadow +0x1C written at the last substitution */
 static volatile uint32_t hp1_kseen = 0, hp1_dis = 0, hp1_own = 0, hp1_app = 0, hp1_wt = 0, hp1_t_on = 0, hp1_sub0 = 0;
@@ -3891,18 +3891,18 @@ static uint32_t hp1_sh[0x11Cu / 4u];      /* SSLT descriptor shadow */
 static uint32_t hp1_cp[2u * 256u + 2u];
 static uint32_t hp1_sv[5];                /* native te2 (2,4) +0x08 / +0x40 / +0x44 / +0x0C / +0x34 */
 static uint32_t *hp1_ipl[4]; static uint32_t hp1_ipn = 0;   /* RAM lists rewritten in place (the per-frame list must keep the value also during REC,
-                                                              * where rq may skip rov_hook_b) => hp1_off restores them [M FX799: 0x03C60207 stayed in 48 fps] */
+                                                              * where rq may skip rov_hook_b) => hp1_off restores them [measured: 0x03C60207 stayed in 48 fps] */
 static uint32_t hp1_rov(uint32_t *regs);
-/* HP1F (constant since FX848): a full hp1_rov
- * scan of EVERY list Canon writes (12 / frame in 720p, <= 256 pairs each) although the keys come only at init (FX839 [M]: lists with a key 10 per session,
- * in place 4, ROM copies 6) - 51 us per frame inside the Canon ReadOutDone handler (STOP -> START) in HP1 B [M FX840 R59B], where the slurp phase vs
+/* HP1F (constant): a full hp1_rov
+ * scan of EVERY list Canon writes (12 / frame in 720p, <= 256 pairs each) although the keys come only at init (measured: lists with a key 10 per session,
+ * in place 4, ROM copies 6) - 51 us per frame inside the Canon ReadOutDone handler (STOP -> START) in HP1 B [measured: R59B], where the slurp phase vs
  * T_d decides the LCD develop. The full scan (hp1_rov) runs only during a window of HP1F_WIN calls after every init event (SSLT / slot key;
  * HP1F_WIN0 when HP1 is armed again) and for every list address not seen yet; a list seen without a key returns at once; an
  * in-place list checks only its learned pair indices (same rewrite rule, same counters); ROM lists with a key are copied as before (never "known").
  * Canary: 12 calls in every 1024 take the full path; a key found in a list the fast path would skip is counted (miss, prediction 0) and handled as
  * before. WHAT is written is the same as the full scan - only when a list is tested. With HP1 arm B also the engio prefilter in Canon 720p HFR LV (h7f_filt:
  * Canon's EngDrvOut outside the LVF1 set and the HP1 keys return before hp1_eng / engio_hook_b, which in 720p LV without the player only sync the mode).
- * FX847 [M] ABAB lever 0 / 1 in the same boot (2 live switches + restart): 59.94 B develop 59-60 -> 208-239 /s (START list 2741 -> 2662-2696 us), 48 47-48 ->
+ * Measured with lever 0 / 1 in the same boot (2 live switches + restart): 59.94 B develop 59-60 -> 208-239 /s (START list 2741 -> 2662-2696 us), 48 47-48 ->
  * 140-192, 50 178-190 -> 228-255, 45 unchanged; REC and init after a restart OK, canary misses 0 => the lever (lvfix_hp1fast) became this constant.
  * lvfix_hp1f[16] (lvtest declares the same size): [0] window calls left at the last armed call [1] armed rov calls [2] fast returns
  * (known list, no key) [3] in-place index checks [4] full scans (window / unknown / not learned / canary) [5] windows opened [6] canary scans
@@ -3917,15 +3917,15 @@ static uint16_t hp1f_ik[4][4]; static uint8_t hp1f_in[4];   /* learned pair indi
 static void hp1f_rov(uint32_t *regs);
 static void h7f_upd(void);
 static inline int hp1_arm(void) { return lvfix_hp1_on && hp1_cur && lvfix_hp1_te2 == hp1_tok(hp1_cur) && hp1_kseen == 3u && !hp1_dis; }
-static inline int hp1_live(void) { return hp1_cur && (uint32_t)shamem_read(0xC0F06804u) == hp1_cur->r6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [M FX795]) */
+static inline int hp1_live(void) { return hp1_cur && (uint32_t)shamem_read(0xC0F06804u) == hp1_cur->r6804; }   /* 6804 (not lv_dispsize: the pair list commits 6804 before 08184 / 37AD0 / EngDrvOut [measured]) */
 static inline int hp1_mode(void) { return hp1_tset() != 0; }   /* init hooks: any 720p HFR preset with a set (order vs the 6804 commit not measured) */
-/* === FH1 (01.12.2026): own HIV V-table for HP1 arm B ===
+/* === FH1: own HIV V-table for HP1 arm B ===
  * Canon 720p (PathDrive LVx1_60fps, Start FF49A678) uploads the HIV V-table EVERY frame after the START list: FF49AD1C
- * SetEDmac(0x18, r4[0x34], desc 0x32F5C, 0x40000000), then StartEDmac(0x18, 2) [R]. r4[0x34] = factory table chosen by ISO / aperture
+ * SetEDmac(0x18, r4[0x34], desc 0x32F5C, 0x40000000), then StartEDmac(0x18, 2) [from ROM]. r4[0x34] = factory table chosen by ISO / aperture
  * (GetVShadingData FF337C38, 8 property slots; measured 0x01BF75A0) => the address is latched live, never hard-coded.
- * Descriptor 0x32F5C (data image, ROM literal FF49AE08 = its only user) = 0 0 0 0 0 0 0x10 0 0x2B3 0 0 = 692 rows x 16 B, a constant [R].
+ * Descriptor 0x32F5C (data image, ROM literal FF49AE08 = its only user) = 0 0 0 0 0 0 0x10 0 0x2B3 0 0 = 692 rows x 16 B, a constant [from ROM].
  * HP1 B raises 08184 to 0x3C3 (HIV wants 964 rows) but ch 0x18 delivers 692 => HIV starves: LCD bottom frozen from row ~314, RAW ch 4
- * never past ~688, raw detect black check fails in 10/10 B starts [M FX814-FX818]. Same class as FX165 "P without H" (x5, fixed by a1h_sed).
+ * never past ~688, raw detect black check fails in 10/10 B starts [measured]. Same class as "P without H" (x5, fixed by a1h_sed).
  * Fix = the missing member of the coherent input set: own table 964 x 16 B (rows 0..691 = Canon's current table, rows 692..963 mirrored
  * with parity r <- 1382 - r; never a repetition of the edge pair = B1511 pink) + own descriptor copy with yb 0x3C3, swapped in the SetEDmac
  * hook only for the 720p V key (ch 0x18, desc 0x32F5C, flag 0x40000000) while the HP1 lever is on and the 08184 shadow is 0x3C3
@@ -3935,9 +3935,9 @@ static inline int hp1_mode(void) { return hp1_tset() != 0; }   /* init hooks: an
  * Canon's source address changes (ISO / aperture); meanwhile the hook keeps the previous table (counted as stale). Two buffers: ctl_task builds
  * only into a buffer the EDMAC cannot be reading (neither published nor used by the last substitution) and publishes it; the hook switches
  * to it synchronously at the next SetEDmac (rule 7: nothing HW reads live is rewritten from a tick).
- * Always on (former lever lvfix_fh_on, constant since FX884); effective only with lvfix_hp1_on (HP1 arm B, default 1) and 08184 0x3C3 (HP1 sets only).
+ * Always on (former lever lvfix_fh_on, constant); effective only with lvfix_hp1_on (HP1 arm B, default 1) and 08184 0x3C3 (HP1 sets only).
  * Export lvfix_fh[] for lvtest (indices FH_*). The passive recon (descriptor / header / gain profile R1 R3, H / Mem1 keys R2 R6, end of ch 0x18 / ch 4
- * at the 720p STOP R5) answered FX819-FX824 and was removed 02.12. (code under tag fx840). */
+ * at the 720p STOP R5) was removed. */
 #define FH_N0    692u                 /* rows of Canon's 720p V-table (desc yb 0x2B3 + 1) */
 #define FH_NMAX  1028u                /* buffer rows = max 08184 + 1 of hp1_sets (45 fps 1027); fh_build refuses a larger set */
 static inline uint32_t fh_n(void) { return hp1_p84() + 1u; }   /* rows of the table for the latched set (yb = 08184) */
@@ -4075,19 +4075,19 @@ static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
     lvfix_es720[0] = 1u; lvfix_es720[1] = es720_act;
     if (es720_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
 }
-/* === PL720 (02.12.2026): MLV player (lvplay) in Canon 720p (Movie rec. size 1280x720 50/60) - ===
+/* === PL720: MLV player (lvplay) in Canon 720p (Movie rec. size 1280x720 50/60) ===
  * The player plays inside the RUNNING 720p LV (native 720p or a 3x3 HFR preset with HP1) through the native HW path (hg_nat: IN-A pad = shadow
  * + 3 rows, RD H + 62 rows, source = ps.show); lvplay starts such a session only in the 720p modes of its mask lvplay_pl720. The 1080p-only pieces of that
  * path are covered here, all gated by a session in Canon 720p (video_mode_resolution 1), so nothing changes in any other mode:
  *   - end of every HW path frame (e2_rollback) at the 720p STOP list FF966940 (x1 does it at FF95C360 in sw_stop_wait); the list is bitwise the
- *     x1 list [R ROM 02.12.] and the SSLT state is the same (SSLT init FF344BD0 gets r1 = 0 => +0x18 = 0, output A, in all 5 LV modes incl. the
- *     720p caller FF49A604 [R]) => e2_hookA / e2_hook / e2_rollback run unchanged;
+ *     x1 list [from ROM] and the SSLT state is the same (SSLT init FF344BD0 gets r1 = 0 => +0x18 = 0, output A, in all 5 LV modes incl. the
+ *     720p caller FF49A604 [from ROM]) => e2_hookA / e2_hook / e2_rollback run unchanged;
  *   - decoder list substitution (dec_sup: list without the C0F08090 PACK32 pair) also on the 720p STOP / START lists FF966940 / FF9668D8
- *     (bitwise copies of x1 FF95C360 / FF95C2F8 [R]);
+ *     (bitwise copies of x1 FF95C360 / FF95C2F8 [from ROM]);
  *   - LV reinit after the session = full restart Pause/Resume (= closing the Crop mood menu, crop_rec cm_lv_apply), NOT the zoom bounce: the
- *     x1 -> x5 -> x1 bounce in 720p HFR lost the timer override (freeze FX507 [M]) and HP1 + bounce gave the x5 hybrid 3/4 [M]; Pause/Resume
- *     re-inits HP1 [M FX836: 24 restarts];
- *   - nat_enter accepts the 720p IN-A height (38094 hi: native 663, HP1 S + 7 = 663..999 [M M0, FX826]).
+ *     x1 -> x5 -> x1 bounce in 720p HFR lost the timer override (freeze [measured]) and HP1 + bounce gave the x5 hybrid 3/4 [measured]; Pause/Resume
+ *     re-inits HP1 [measured: 24 restarts];
+ *   - nat_enter accepts the 720p IN-A height (38094 hi: native 663, HP1 S + 7 = 663..999 [measured]).
  * Counters lvfix_pl7[] (read by lvtest / the kit through a weak symbol). Nothing after the power switch. */
 #define PL7_STOP  0xFF966940u   /* 720p STOP list (ROM; pointer in RAM 0x33058) */
 #define PL7_START 0xFF9668D8u   /* 720p START list (ROM) */
@@ -4095,7 +4095,7 @@ enum { PL7_SEEN = 0, PL7_SEENC, PL7_RB, PL7_DSUP, PL7_RS, PL7_RSMS, PL7_RSBAD, P
 volatile uint32_t lvfix_pl7[PL7_N];   /* [0] 720p STOP lists in a session (ROM address) [1] the same list matched by content elsewhere [2] e2_rollback from them
                                        * [3] dec_sup substitutions of the 720p STOP / START [4] LV restarts Pause/Resume [5] last restart: ms until LV runs again
                                        * [6] restarts refused / LV not back [7] IN-A height H at the last nat_enter in 720p
-                                       * [8] reserved = 0 (FX849-FX870: sessions refused by the nat_enter liveness gate, removed in FX871;
+                                       * [8] reserved = 0 (sessions refused by the nat_enter liveness gate, removed;
                                        *     the index stays because lvtest / lvdbg read [9])
                                        * [9] streams ended by the progress watchdog (no frame end for SV_PROG_MS, any mode) */
 static inline int pl7_v720(void) { return video_mode_resolution == 1; }   /* Canon 720p */
@@ -4114,7 +4114,7 @@ static void __attribute__((noinline)) pl7_rov(uint32_t *regs)   /* rov_hook_b ou
         if (e2_state == 2u) { e2_rollback(); lvfix_pl7[PL7_RB]++; }
         else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
     }
-    if (dec_sup == 1u || dec_sup == 2u) {   /* decode in live LV: 720p STOP / START = same content as x1 [R] => the same copies without C0F08090 (dec_sup 3 empties all lists below) */
+    if (dec_sup == 1u || dec_sup == 2u) {   /* decode in live LV: 720p STOP / START = same content as x1 [from ROM] => the same copies without C0F08090 (dec_sup 3 empties all lists below) */
         static uint32_t empty7[2] = { 0xFFFFFFFFu, 0 };
         const uint32_t m = a & 0x0FFFFFFFu;
         if (m == (PL7_STOP & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty7 : dec_sup_stop); lvfix_pl7[PL7_DSUP]++; }
@@ -4156,7 +4156,7 @@ static void lfp_step(void)   /* LFP1: once per x1 STOP - live 1x3 develop outsid
 {
     static uint32_t st = 0, g0 = 0;
     if (fx_pwr_ev) { st = 0; lfp_k = 0; lvfix_lfp_m[1] = 1u << 12; return; }   /* after the power switch nothing more */
-    uint32_t m = 0;   /* bit = failing condition (bit 17 unused since FX1088, was: external display) */
+    uint32_t m = 0;   /* bit = failing condition (bit 17 unused, was: external display) */
     if (!lvfix_on) m |= 1u << 0;
     if (!lv) m |= 1u << 1;
     if (RECORDING) m |= 1u << 2;
@@ -4514,7 +4514,7 @@ static void ssd_apply(uint32_t d)
     
 }
 
-/* HP1 hook helpers (definitions at the HP1 block above rov_hook_b). Keys: native 720p x1 values [M M0 all four HFR presets, FX795 Canon path log]. */
+/* HP1 hook helpers (definitions at the HP1 block above rov_hook_b). Keys: native 720p x1 values [measured: all four HFR presets]. */
 static inline uint32_t hp1_rmap(uint32_t r, uint32_t v)   /* pair list registers */
 {
     if (r == 0xC0F08184u) return v == 0x2B3u ? hp1_p84() : v;
@@ -4647,10 +4647,10 @@ static void __attribute__((noinline)) hp1_sslt(uint32_t *regs)   /* sslt_hook_b 
     hp1_sh[0x1Cu / 4u] = hp1_s();
     regs[0] = (uint32_t)hp1_sh; lvfix_hp1[1]++; lvfix_hp1[47] = hp1_sh[0x1Cu / 4u];   /* F2: S of the set Canon derives 38024 / 383DC / DSET from */
 }
-/* FACE2 (FX802): stage FACE scales the develop output by row 2 of table 0x01E4C284 (slot 2 = 720p x1) into the
+/* FACE2: stage FACE scales the develop output by row 2 of table 0x01E4C284 (slot 2 = 720p x1) into the
  * FaceYuv image for lvface (must be exactly 428x286 = 183 612 B, rule FACE1). Slot V C (taller canvas) with the ROM row gives ~428x407 => FaceYuv never
- * completes => ColorCalc stays in state 3 => CLR request without a response (b 1, fl 0x26 [M FX801]) => AEWB never completes the next
- * zoom => Gmt state 5 = x5 hybrid [M FX799-FX801]. Input of the derivation, switched only in the ssd hook together with slot 2 (cmd2 / cmd3
+ * completes => ColorCalc stays in state 3 => CLR request without a response (b 1, fl 0x26 [measured]) => AEWB never completes the next
+ * zoom => Gmt state 5 = x5 hybrid [measured]. Input of the derivation, switched only in the ssd hook together with slot 2 (cmd2 / cmd3
  * read the row at every job with FaceYuv); back to ROM at every slot 2 init without our set (any 720p preset / Canon native). */
 static uint32_t hp1_f2_live = 0, hp1_f2w[2] = { 0, 0 };   /* FACE2 row 2 written by us: denominator / numerator (restore recognises them after a set change) */
 static int hp1_f2(int on)   /* 1 = row 2 holds the latched set's value (or restored when on 0) */
@@ -4670,8 +4670,8 @@ static void __attribute__((noinline)) hp1_ssd(uint32_t *regs)   /* ssd_hook_b (i
     uint32_t h1 = 0, h2 = 0; const uint32_t h = ssd_handle(regs[4], &h1, &h2);
     if (!h) return;
     const uint32_t d = h + 8u;
-    if ((uint32_t)MEM(d) != 2u) return;   /* slot 2 = 720p x1 (Canon rewrites it from ROM at every init [M FX800 klic 6 / zapis 2]) */
-    const int key = (uint32_t)MEM(d + 0x144u) == 720u && (uint32_t)MEM(d + 0x164u) == 720u && (uint32_t)MEM(d + 0x188u) == 650u;   /* native slot 2 (= ROM k2 [M FX792 HP1R]) */
+    if ((uint32_t)MEM(d) != 2u) return;   /* slot 2 = 720p x1 (Canon rewrites it from ROM at every init [measured]) */
+    const int key = (uint32_t)MEM(d + 0x144u) == 720u && (uint32_t)MEM(d + 0x164u) == 720u && (uint32_t)MEM(d + 0x188u) == 650u;   /* native slot 2 (= ROM k2 [measured: HP1R]) */
     if (!key || !hp1_mode()) { hp1_f2(0); return; }
     hp1_kseen |= 2u; lvfix_hp1[2]++;
     hp1f_open(HP1F_WIN);   /* HP1F: init => full scanning window */
@@ -4749,10 +4749,10 @@ static volatile uint32_t hw_orig[4], hw_have, hw_set, hw_bad, hw_now[4], hw_hdmi
  * The HDMI window is NEVER saved as the original (only the LCD window is restored) - the HDMI window on the LCD stalls it.
  * When switching back to HDMI, Canon rewrites it itself (ssdevInit). */
 static uint32_t lcd_h_run(void);   /* LCD height of the running set (LM) in te2 geometry (0 = desqueeze); defined next to te2_geom */
-/* HWO1 (26.11. [M] FX743 part 27 X0 on HDMI): hw_orig was saved as 0,0,720,449 = OUR x5 window (set 1547) taken for Canon's => every exit
+/* HWO1 [measured, X0 on HDMI]: hw_orig was saved as 0,0,720,449 = OUR x5 window (set 1547) taken for Canon's => every exit
  * from FIRE restored 449, and for set 1909 (x5 output 283 = FIRE 1x3 LCD 283) hist_win_tick(0) and x5_hist_tick fought over the window
  * (20x / 10x per s, the log sampled 449). lvfix windows (FIRE and x5) are always 0,0,720,out-1 with out <= 450; Canon's LCD windows are
- * 0,37,720,405 (1x3) and 0,0,720,480 (new ctx) [R comment above; M logs 20.-25.11.] => only a Canon window is saved as an original
+ * 0,37,720,405 (1x3) and 0,0,720,480 (new ctx) [from ROM: comment above; measured] => only a Canon window is saved as an original
  * (here and in x5_hist_tick), and while x5 holds the window (x5t_w) FIRE does not restore it (one owner). Not saving is the safe
  * direction: our window stays, and it always lies inside the output (no stall). */
 static int hw_canon_lcd(const volatile uint32_t *w) { return w[2] == 0x2D0u && w[3] <= 480u && !(w[0] == 0u && w[1] == 0u && w[3] < 480u); }
@@ -6785,31 +6785,30 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
         if (lvg_bounce(LVG_BOOT, 0x169u, 1)) c169_bn++;
     }
 }
-/* === HD7 (02.12.2026): HDMI 1080 in Canon 720p 3x3 HFR (presets 6..9) in the right aspect ratio ===
- * Canon's HDMI row te2 (2,0) [R eeko_main; E emu_hd720.py]: VIN 1280 x 720 (+00/+04, +08/+0C; p5 = 1 in 720p), LCD part V 101/180 (+40/+44), canvas H 27/32
+/* === HD7: HDMI 1080 in Canon 720p 3x3 HFR (presets 6..9) in the right aspect ratio ===
+ * Canon's HDMI row te2 (2,0) [from ROM: eeko_main; emulated]: VIN 1280 x 720 (+00/+04, +08/+0C; p5 = 1 in 720p), LCD part V 101/180 (+40/+44), canvas H 27/32
  * (+48/+4C), V 19/30 (+50/+54), pitch 1280 (+D8), x 100 (+DC), y 42 (+E0) => canvas 1080 x 456 @100,42 in the 1280 x 540 HDMI buffer, gate C0F04010 0x01C70870
- * [M FX507/FX509 = E]; the monitor shows the buffer x1.5 / x2 (Canon's 16:9 rectangle 1620 x 912, buffer pixel 0.75). The 3x3 HFR presets develop 1904 x DEV
+ * [measured = emulated]; the monitor shows the buffer x1.5 / x2 (Canon's 16:9 rectangle 1620 x 912, buffer pixel 0.75). The 3x3 HFR presets develop 1904 x DEV
  * square pixels (DEV 642 native, HP1 B 856 / 963) and Canon shows them as 16:9 => stretched x1.67 vertically (top 59-80 % of the record).
  * Fix = INPUTS of the EEKO derivation only (rule 8), like Canon's own rows: canvas H 32/32 (1280 = full width; inst2 H bypass as (2,4) H 1/1; "+4C >= +48" kept),
  * V 9/20 => canvas 1280 x VIN·9/20, centred: 720 -> 324 (screen 1920 x 648 = 2.963 vs develop 2.966), HP1 B C 960 -> 432 (2.222 vs 2.224), C 1080 -> 486
- * (1.975 vs 1.977) [E: 0 asserts, p5 0 / 1 equal, LCD branch bit-identical with lever 1]. Lever 2 = HP1 B also on HDMI: (2,0) gets the LCD part of HP1 (2,4)
+ * (1.975 vs 1.977) [emulated: 0 asserts, p5 0 / 1 equal, LCD branch bit-identical with lever 1]. Lever 2 = HP1 B also on HDMI: (2,0) gets the LCD part of HP1 (2,4)
  * (VIN C, +34 0, 27/80) — the TFT branch runs also on HDMI, so the LCD signature checked by hp1_tick is the same, and VIN C never meets 101/180 (538 rows > 480).
  * EEKO takes VIN / ratios only in cmd2 (init), but the placement x / y EVERY frame (FUN_01e1827e) => x / y are written only when they fit BOTH the running canvas
  * (gate) and the next one (written ratios); target y only after the gate shows our canvas, native x 100 only after our canvas is gone (R3, e2_720p_hdmi.py).
- * Histogram window (on HDMI on the canvas; Canon writes 0,0,1080,456 in ssdevInit at every init [M FX507]): EEKO finishes a frame only after the histogram's
- * CompleteReadOperation, so a window below a lower canvas (324 / 432 rows) stops the display path for good [M FX1091 HDG1: canvas 456 rows (H 32/32 only)
- * 4/4 live, 324 / 273 rows 9/12 stopped, all at 59.94: 5 LvJobs held in VramStage, DisplayState 0; same race as X5H FX510 -> FX512]. The tick (hd7_hist)
+ * Histogram window (on HDMI on the canvas; Canon writes 0,0,1080,456 in ssdevInit at every init [measured]): EEKO finishes a frame only after the histogram's
+ * CompleteReadOperation, so a window below a lower canvas (324 / 432 rows) stops the display path for good [measured: HDG1: canvas 456 rows (H 32/32 only)
+ * 4/4 live, 324 / 273 rows 9/12 stopped, all at 59.94: 5 LvJobs held in VramStage, DisplayState 0; same race as X5H]. The tick (hd7_hist)
  * comes too late after an init => corrected synchronously in the develop job hook (hd7_hb_job, like x5hb_job): 0,0,1080,min(running, next) - 1
- * [M FX1092 ABAB: hook 4/4 live at 59.94 / 50, tick alone 4/4 stopped].
+ * [measured: hook 4/4 live at 59.94 / 50, tick alone 4/4 stopped].
  * Never saved / restored. Bands: the HDMI buffers rotate and Canon writes only the canvas, so everything outside the current canvas keeps an older image
- * (different in each buffer = flicker [M H2 FX485, user FX1091: left / top / bottom after every canvas change]) => once one of our canvases ran, the area
+ * (different in each buffer = flicker [measured: left / top / bottom after every canvas change]) => once one of our canvases ran, the area
  * outside every later canvas (also Canon's native one) is filled black once per verified buffer and canvas (hd7_band, rl_task, outside REC).
  * Row (2,0) is read only by HDMI 1080 (LCD = (2,4)) => prepared also without HDMI (an HDMI init then starts with our geometry). Written only outside REC, never
  * after the power switch (ctl_task / rl_task sleep). crop_rec waits for lvfix_hd7_te2 == lvfix_hd7_want before the re-init (like HP1).
- * Always on (former lever lvfix_hd7_on, constant 2 since the cleanup FX1103): aspect fix of Canon's develop + HP1 B also on HDMI 1080 (not AV)
- * [M FX1096 part 24: player B 45 / 50, REC B 45 / 50, LV 59.94 restart 2/2; FX1097 HDMI 49/4/0 (errors only in the Canon arm A0) and LCD 78/2/0].
- * Arms 0 (Canon) / 1 (aspect only) were dropped: A1 stopped the display path after the 59.94 restart and had the stuck ch4 at the player's RAW off;
- * their code: git show fx1102:modules/lvfix/lvfix.c (lvfix_hd7_on). */
+ * Always on (constant): aspect fix of Canon's develop + HP1 B also on HDMI 1080 (not AV)
+ * [measured: player 45 / 50, REC 45 / 50, LV 59.94 restart 2/2; errors only without HD7].
+ * Arms 0 (Canon) / 1 (aspect only) were dropped: A1 stopped the display path after the 59.94 restart and had the stuck ch4 at the player's RAW off. */
 volatile uint32_t lvfix_hd7[HD7_N];   /* export (lvtest), indices HD7_* in lvfix_api.h */
 volatile uint32_t lvfix_hd7_want = 0, lvfix_hd7_te2 = 0;   /* export (crop_rec cm_hd7_wait): token 0x07000000 | B << 20 | VIN wanted / prepared, 0 = native */
 static volatile uint32_t hd7_own = 0, hd7_vin = 720u, hd7_b = 0, hd7_pend = 0, hd7_dis = 0;   /* hd7_pend: placement not yet at its target (also after the restore) */
@@ -6923,8 +6922,8 @@ static void __attribute__((noinline)) hd7_tick(uint32_t now)   /* ctl_task 20x/s
     lvfix_hd7_te2 = win ? lvfix_hd7_want : 0u;
     if (lvfix_hd7_te2) lvfix_hd7[HD7_TOK] = lvfix_hd7_te2;
 }
-/* HP1 te2 (2,4) = LCD row of Canon 720p x1 [M M0 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
- * (+08, +0C), the /2 decimation +34 and the V fraction change (FX811 +0C, FX812 +34 and 27/40, see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
+/* HP1 te2 (2,4) = LCD row of Canon 720p x1 [measured: 50 fps "te2 720p d1dc": +08 720, +0C 720, +38/+3C 9/16, +40/+44 101/180]. The two height fields
+ * (+08, +0C), the /2 decimation +34 and the V fraction change (see hp1_on). EEKO reads them only in cmd2 at init. Owner nat_own NAT_HP1 (C169 runs only in 1080p). */
 static inline uint32_t hp1_rw(void) { return (TE2R_BASE + 2u * 0x488u + 4u * 0xE8u) | 0x40000000u; }   /* uncached alias */
 static int hp1_rb_ok(void) { const uint32_t rw = hp1_rw(); return (uint32_t)MEM(rw + 0x08u) == hp1_c() && (uint32_t)MEM(rw + 0x0Cu) == hp1_c() && (uint32_t)MEM(rw + 0x34u) == 0u
                                 && (uint32_t)MEM(rw + 0x40u) == HP1_VN && (uint32_t)MEM(rw + 0x44u) == HP1_VD; }
@@ -6933,8 +6932,8 @@ static void hp1_off(void)
     const uint32_t rw = hp1_rw();
     te2_w(rw + 0x44u, hp1_sv[2]); te2_w(rw + 0x40u, hp1_sv[1]); te2_w(rw + 0x34u, hp1_sv[4]); te2_w(rw + 0x0Cu, hp1_sv[3]); te2_w(rw + 0x08u, hp1_sv[0]);
     if (hd7_live()) { hfr_hw_have = 0; lvfix_hd7[HD7_HREST]++; } else hfr_hist_rest();   /* HD7: HDMI row (2,0) runs => never Canon's LCD window on the HDMI canvas (Canon rewrites it at the next init) */
-    lvfix_hp1_te2 = 0;   /* FX800: disarm (hp1_arm) before the list restore */
-    hp1_unrov();   /* FX800: RAM lists rewritten in place back to native together with te2 */
+    lvfix_hp1_te2 = 0;   /* disarm (hp1_arm) before the list restore */
+    hp1_unrov();   /* RAM lists rewritten in place back to native together with te2 */
     hp1_own = 0; hp1_app = 0; nat_own = 0; lvfix_hp1_te2 = 0; lvfix_hp1[11]++;
 }
 static int hp1_on(uint32_t now, const hp1_set_t *set)   /* take over the native (2,4) row => latch the preset's set, C + 27/80 without decimation + read-back */
@@ -6944,10 +6943,10 @@ static int hp1_on(uint32_t now, const hp1_set_t *set)   /* take over the native 
         || (uint32_t)MEM(rw + 0x40u) != 101u || (uint32_t)MEM(rw + 0x44u) != 180u || (uint32_t)MEM(rw + 0x34u) != 0u) { lvfix_hp1[12]++; return 0; }   /* key = native 720p row */
     hp1_sv[0] = 720u; hp1_sv[1] = 101u; hp1_sv[2] = 180u; hp1_sv[3] = 720u; hp1_sv[4] = 0u;
     /* VIN in BOTH height fields: EEKO FUN_01e17834 takes the input W = row[p5], H = row[p5 + 2] (p5 = 5th cmd2 argument, state 0x01E8053C +0x90),
-     * row (2,4) carries the pair twice (+00/+08 1280/720 and +04/+0C 1280/720), row (1,4) of 1080p only once (+04/+0C = 0) [R ROM eeko_main].
-     * FX810: R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect [M FX811 p5 1, 11590 040004FF].
-     * R-B (FX820, constant since HP4): no /2 decimation (+0x34 0; its line memory of 1024 px leaves a band right of LCD x 576 at width 1280 [M FX817/818]),
-     * V 27/80 => LCD = C x 27/80 rows (960 -> 324 [M FX826-FX828], 1080 -> 364, 720 -> 243 [E; 243 M FX802]). */
+     * row (2,4) carries the pair twice (+00/+08 1280/720 and +04/+0C 1280/720), row (1,4) of 1080p only once (+04/+0C = 0) [from ROM: eeko_main].
+     * R1 before the EEKO start (deterministic) and still VIN 720 in 720p => p5 = 1 there (+0x0C), +0x08 alone has no effect [measured: p5 1, 11590 040004FF].
+     * R-B (constant since HP4): no /2 decimation (+0x34 0; its line memory of 1024 px leaves a band right of LCD x 576 at width 1280 [measured]),
+     * V 27/80 => LCD = C x 27/80 rows (960 -> 324 [measured], 1080 -> 364, 720 -> 243 [emulated and measured]). */
     hp1_cur = set; lvfix_hp1[42] = hp1_tok(set); lvfix_hp1[43] = (hp1_p84() << 16) | 0x100u | set->idx;   /* latch: all set hooks read hp1_cur */
     te2_w(rw + 0x08u, hp1_c()); te2_w(rw + 0x0Cu, hp1_c()); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, HP1_VN); te2_w(rw + 0x44u, HP1_VD);
     if (!hp1_rb_ok()) { te2_w(rw + 0x44u, 180u); te2_w(rw + 0x40u, 101u); te2_w(rw + 0x34u, 0u); te2_w(rw + 0x0Cu, 720u); te2_w(rw + 0x08u, 720u); lvfix_hp1[12]++; return 0; }
@@ -6962,7 +6961,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     ws0 = ws;
     const int ok0 = lvfix_cfg && (!lvfix_ext || hd7_hp1ok()) && !lvfix_blocked && !hp1_dis, ok = ok0 && hp1_kseen == 3u;   /* HD7: on HDMI 1080, not AV */
     lvfix_hp1_want = (ws && ok) ? hp1_tok(ws) : 0u;
-    /* HB1 (02.12.2026, after power-on in Canon 720p HFR the stretched Canon preview needed "2x trash" twice [M FX858: rect 0x0 until a restart]):
+    /* HB1 (after power-on in Canon 720p HFR the stretched Canon preview needed "2x trash" twice [measured: rect 0x0 until a restart]):
      * the LV starts before lvfix => its init is not seen (hp1_kseen 0); after the keys are seen the set applies only from the NEXT init, and at boot
      * nobody restarts LV (crop_rec RS7 does it at a menu close). crop_rec restarts LV (Pause/Resume) while this says an init is needed. */
     lvfix_hp1_need = (!ws || !ok0 || !lv || LV_PAUSED || lv_dispsize != 1 || RECORDING) ? 0u : hp1_kseen != 3u ? 1u
@@ -6977,7 +6976,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     if (!hp1_rb_ok()) { lvfix_hp1[12]++; hp1_dis = 1; hp1_off(); return; }   /* foreign write to (2,4) */
     if (lv && !LV_PAUSED && !lvfix_ext) hfr_hist(hp1_lcd());   /* HD7: on HDMI the window belongs to the canvas (hd7_hist) */
     lvfix_hp1_te2 = (lvfix_ext ? hd7_ready(hp1_cur) : (hfr_hist_ok(hp1_lcd()) || (!lv && hfr_hw_have))) ? hp1_tok(hp1_cur) : 0u;   /* LV stopped (Canon menu): the window stays; HDMI: (2,0) + window by hd7_tick */
-    {   /* check the init only in a quiet LV x1 with the 50 fps readout (FX802: not in the x5 part of a bounce); FX812: count the reason (passive) */
+    {   /* check the init only in a quiet LV x1 with the 50 fps readout (not in the x5 part of a bounce); count the reason (passive) */
         const uint32_t why = !lv ? 30u : LV_PAUSED ? 31u : lv_dispsize != 1 ? 32u : gui_menu_shown() ? 33u : (!display_is_on() && !lvfix_ext) ? 34u : ps.on ? 35u : 0u;
         const uint32_t r6804 = why ? 0u : (uint32_t)shamem_read(0xC0F06804u);
         if (why || r6804 != hp1_cur->r6804) { if (why) lvfix_hp1[why]++; else { lvfix_hp1[36]++; lvfix_hp1[37] = r6804; } hp1_wt = now | 1u; return; }
@@ -6989,7 +6988,7 @@ static void __attribute__((noinline)) hp1_tick(uint32_t now)   /* ctl_task 20x/s
     }
     const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u);
     if ((uint32_t)shamem_read(0xC0F08184u) == hp1_p84() && sg == hp1_sig() && (uint32_t)shamem_read(0xC0F118B0u) == hp1_sig8()) {   /* HP4: + LCD output (59.94: 08184 / 11590 native) */   /* FX803 F2: our 08184 AND the LCD input from the fresh te2 (stale EEKO te2 => 0x02CF04FF
-                                                                             * = LCD 243 rows < histogram window 344 = LCD hang [M FX802] => native from the next init) */
+                                                                             * = LCD 243 rows < histogram window 344 = LCD hang [measured] => native from the next init) */
         if (!hp1_app) {
             hp1_app = 1; lvfix_hp1[13]++; lvfix_hp1[15] = sg;
             lvfix_hp1[16] = (uint32_t)shamem_read(0xC0F1A00Cu); lvfix_hp1[17] = (uint32_t)shamem_read(0xC0F04A10u); lvfix_hp1[18] = sg;
@@ -7021,20 +7020,20 @@ static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: display buffer bars o
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_gate = 1;
 static volatile uint32_t photo_skip_ctl = 0, photo_skip_rl = 0;   /* loops skipped in photo mode (log) */
 /* Gate edges (rl_task). While the loops sleep in photo mode they miss the LV stop / start and the mode change, so on the way back the
- * LV start logic did not run [M FX893 05.12.: back in movie no overlay episode and no FIRE check, pink frames uncovered; the kit "HANG A"
+ * LV start logic did not run [measured: back in movie no overlay episode and no FIRE check, pink frames uncovered; the kit "HANG A"
  * text came from START/STOP pressed in photo mode]. Closing = software only (no HW: that is what broke the stills mode): forget the
  * pending FIRE check and the record-key guard. Opening (back in movie) = the edge trackers see a fresh LV start (lv_prev = 0). */
 static volatile uint32_t photo_close_n = 0, photo_open_n = 0, pg_t_close = 0, pg_t_open = 0, pg_pr_was = 0, pg_log = 0;
 /* export (crop_rec weak): 1 from the photo gate closing until the cover of the return to movie is up (overlay_tick) - crop_rec keeps Crop mood 1x1
- * native meanwhile, so Canon's first movie LV frames after the return are not composed with the 1x1 set before the cover draws (FX913 06.12.
- * [M]: "a broken piece flashes, then the cover"); 3 s safety release in movie (overlay_tick). RAM only. */
+ * native meanwhile, so Canon's first movie LV frames after the return are not composed with the 1x1 set before the cover draws
+ * (measured: a broken piece flashed, then the cover); 3 s safety release in movie (overlay_tick). RAM only. */
 volatile int lvfix_ph_hold = 0;
 static void face3_tick(void);   /* lvfix_m0.inc */
 /* The gate stays closed after photo mode until LiveView really runs (PG_LV_MS). Power-on in PHOTO mode without LV, then the lever to movie: the
- * loops used to start at the mode change, before the first LV start since power-on => camera frozen, battery out [M RC4Y 27.12.2026]; in all
+ * loops used to start at the mode change, before the first LV start since power-on => camera frozen, battery out [measured]; in all
  * 84 returns recorded in December LV was already on (START/STOP pressed in photo mode). The loops without a running LV after photo mode are the
- * same state that froze the stills mode on 05.12. LV time is counted in photo mode too => with LV on the gate opens at the mode change as before. */
-#define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms (RC3J) */
+ * same state that froze the stills mode. LV time is counted in photo mode too => with LV on the gate opens at the mode change as before. */
+#define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms */
 static volatile uint32_t pg_wait = 0, pg_lvt = 0, pg_mvt = 0, pg_wait_ms = 0;   /* 1 = was in photo mode, not opened yet; LV on since; movie mode since; last wait for LV */
 static int photo_gate_closed(void)   /* rl_task and ctl_task, every loop; RAM only */
 {
@@ -7206,7 +7205,7 @@ static volatile uint32_t lb_ph = 0, lb_n = 0;   /* lv_bounce phase (0 = none), n
  * object matrix + COM_ACT handlers from ROM) fails => the gate is not used (plain 100 ms). Waits only where msleep already runs
  * (lvg_bounce in rl_task / lvplay task; crop_rec cm_lv_apply_menu in shoot_task / lvplay task), never in PropMgr / GuiMainTask
  * (a Canon GUI/prop task must not block); power switch / SHUT_REQ => stop waiting at once without further reads,
- * end of LV / REC => stop waiting. Always on (former switch lvfix_zb_gate, constant since FX884 [M ZBS ABAB, STABLE_14 gate]); cap 1000 ms
+ * end of LV / REC => stop waiting. Always on (former switch lvfix_zb_gate, constant [measured: ZBS ABAB, STABLE_14 gate]); cap 1000 ms
  * + fallback to the old behaviour.
  * Counters lvfix_zb[] (lvfix_api.h ZB_*), ZB3 segment in KONFIG (lvg_konfig). Bounce phases go to the kit
  * (lvfix_zb_ph -> hooks.ev; nothing without the kit). */
@@ -7295,9 +7294,9 @@ static void lvg_tick(uint32_t now)   /* rl_task: result of the last reinit */
     if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_fail_run = 0; lvg_log(now, src, 0, "after: FIRE OK"); }
     else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "after: FIRE BAD"); }
 }
-/* SWP1 (FX885, 04.12.2026, at power-off the sensor-cleaning icon is often missing, sometimes only a black screen - for a long time).
+/* SWP1 (at power-off the sensor-cleaning icon is often missing, sometimes only a black screen - for a long time).
  * PASSIVE: RAM reads only (no MMIO, no Canon writes, no hook, no task, no patch slot),
- * from rl_task 1x/s; nothing after the power switch (rules 1/2: not even a read). Canon state verified in ROM 5D3 1.2.3 (04.12.):
+ * from rl_task 1x/s; nothing after the power switch (rules 1/2: not even a read). Canon state verified in ROM 5D3 1.2.3:
  *   power-off IDLEHandler ev 95 param 2 @FF35EDAC: FF1980E0 = MEM(0x26700 + 0x244) mode == 1, FF198210 = MEM(0x26700 + 0x24C) status == 0,
  *   otherwise no cleaning; base [0xFF197EA0] = 0x26700. IsPossibleActiveSweep FF5D606C -> ASCheckOverrun FF5D5F44: struct [0xFF5D6194] = 0x36300,
  *   [-1] 0x362FC timer state (7 = free; data image ROM 0xFFA26ABC = 7, then 4 / 3 / 10 / 60 = count limit / short s / long s / reset s).
@@ -7367,7 +7366,7 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     r += snprintf(b + r, n - r, " | R59 diag switch %d: 720p STOP %d START %d (last %d us) timing frames %d (last rov hook %d us)",
                   (int)lvfix_r59_on, (int)lvfix_r59[1], (int)lvfix_r59[2], (int)lvfix_r59[3], (int)lvfix_r59[5], (int)lvfix_r59[7]);   /* 6 conversions = 6 arguments */
     if (r > n - 1) r = n - 1;
-    /* ADR1 (FX872): where this boot placed lvfix (the module block shifts per boot: +0xC0 FX836 -> FX841, high layout ~0xCA0000)
+    /* ADR1: where this boot placed lvfix (the module block shifts per boot, high layout ~0xCA0000)
      * = only entries whose address is taken anyway (patched hooks / BL target) + a .bss / .data anchor; every other symbol offline: nm lvfix.mo + offset.
      * Cache set (32 B line, 8 kB way: bits 12..5) of each hot entry for the I-cache hypothesis HB. */
     r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x hp1_on %x eh_f %x | set %d %d %d",
@@ -7538,7 +7537,7 @@ PROP_HANDLER(PROP_ICU_AUTO_POWEROFF)   /* PropMgr: 1 permit, 2 prohibit, 3 prolo
 }
 /* external output: only store + recompute flags (prop handler: no waiting, no HW); nothing after the power switch */
 PROP_HANDLER(PROP_HDMI_CHANGE)      { if (fx_pwr_ev) return; ho_conn = buf[0]; ho_ev++; hp_lcd = 0; ho_upd(); }
-/* PH2 probe (FX915, passive, RAM only - rule 4: no waiting in Canon's property task): ring of the last 8 Canon events around photo <-> movie
+/* PH2 probe (passive, RAM only - rule 4: no waiting in Canon's property task): ring of the last 8 Canon events around photo <-> movie
  * (k 1 = PROP_SHOOTING_TYPE value 4 movie / 3 LV / 0 normal, k 2 = PROP_LV_ACTION 0 start / 1 stop) with ms time; written with the PH1 line after
  * the return to movie (pg_log_step). Question: the ~1 s flash of the image with the AF box BEFORE our return cover - does Canon start
  * the movie LV before is_movie_mode() turns true (gate open)? */
@@ -7640,7 +7639,7 @@ static void fx8_step(uint32_t now)
     }
     /* The LAD-OFF bounce result is judged only while the patch is OFF. When the bounce brings the patch back ON (1x3 again), the LAD
      * watch above takes over ch5; a pending result must not wait for the next switch-off: there it was judged minutes later in an
-     * unrelated player start as "no result" [M FX996 All: bounce at 7495 s, judged at 7813 s]. */
+     * unrelated player start as "no result" [measured: bounce at 7495 s, judged at 7813 s]. */
     if (fx8_offt) { fx8_offt = 0u; same = 0; lvfix_tev[LT_OFF_ON]++; if (!fx_pwr_ev) lad_off_log(now, "patch ON again before the result => LAD watches ch5", MEM(0xC0F04508u)); }   /* counted: LAD-OFF episode closed (lvtest pending) */   /* nothing after the power switch */
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
@@ -7800,10 +7799,9 @@ void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(ui
  * during the boot screen + our events (reinit, redraw by the watchdog, bmp_on by the watchdog, lv change). Written to BOOTFIX.TXT at the end. */
 #define BE_N 96
 static uint16_t be_t[BE_N]; static uint8_t be_k[BE_N]; static volatile uint32_t be_n = 0;
-/* BE2 (02.12.2026 noc, FX864 = smazani nasi vrstvy pri Resume HB1 + 2x o 1,2–1,4 s pozdeji; clrscr / FB enable /
- * NotifyBox jsou pod intrem NOP a BS1 drzi redraw jadra ⇒ pisatel neznamy). Pasivne: pri kazdem „nase_prekresleni“ cas (x10 ms) | maska bodu kontroly, ktere
- * nejsou cerne (8 bodu bs_task) | barva 1. takoveho bodu (index palety: Canon GUI vs. ML). Jen zapis do RAM pod intrem; vypisuje kit (BOOTFIX, radek BOOT SCREEN). */
-volatile uint32_t lvfix_bepx[8] = { 0 };   /* [0] pocet, [1..7] prvnich 7: t10 << 16 | maska << 8 | barva */
+/* BE2 (passive): who draws over the intro. At every redraw the time (x10 ms) | mask of the check points that are not black (8 points of
+ * bs_task) | colour of the first such point (palette index: Canon GUI or ML). RAM only; the debug kit prints it (BOOTFIX, line BOOT SCREEN). */
+volatile uint32_t lvfix_bepx[8] = { 0 };   /* [0] count, [1..7] the first 7: t10 << 16 | mask << 8 | colour */
 static void be_add(int k) { if (!bs_active) return; uint32_t i = be_n++; if (i < BE_N) { be_t[i] = (uint16_t)(((uint32_t)get_ms_clock()) / 10u); be_k[i] = (uint8_t)k; } }
 static void be_h0(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(0); }
 static void be_h1(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(1); }
@@ -8049,7 +8047,7 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
         msleep(25);
     }
 }
-/* IE1 (22.12.2026): every mode ends the intro the same way: bs_close = plain black without text (bs_task), bs_end 150 ms later. Before, only 1x3 FIRE did;
+/* IE1: every mode ends the intro the same way: bs_close = plain black without text (bs_task), bs_end 150 ms later. Before, only 1x3 FIRE did;
  * Crop mood OFF / 1x1 / 3x3 / 720p ended with the text still shown and the palette restored first. */
 /* Nothing of ours covers the screen and the ML menu is closed => Canon's GUI may be redrawn now (every other owner redraws at its own end) */
 static int gui_free(void) { return !lvfix_a1cover && !r0_blk_on && !ky_st && !bs_active && !ps.on && !ps.ui_lock && !gui_menu_shown() && !FATAL_UP; }
@@ -8091,7 +8089,7 @@ static int bs_oghold(uint32_t now)
     if ((int32_t)(now - bs_lv0) >= (int32_t)BS_OG_CAP) { bs_ogw = (now - bs_ogt) | 0x80000000u; bs_ogt = 0; return 0; }
     return 1;
 }
-/* HB1 (02.12.2026): starting in Canon 720p HFR the HP1 preview needs
+/* HB1: starting in Canon 720p HFR the HP1 preview needs
  * 1-2 LV inits, which crop_rec (cm_hb_tick) does UNDER the intro (Pause/Resume, the intro is drawn by bs_task) => hold the intro while
  * lvfix_hp1_need says an init is still needed; cap BS_OG_CAP from the hold start (like 5.8K), total intro cap 15 s unchanged.
  * The hold shows as a later intro end (CL6 INTRO line in BOOTFIX). */
@@ -8102,13 +8100,13 @@ static int bs_hp1hold(uint32_t now)
     if (!bs_hpt) bs_hpt = now | 1u;
     return (int32_t)(now - bs_hpt) < (int32_t)BS_OG_CAP;
 }
-/* HB2 (03.12.2026, during the intro ("special thanks") the LCD blinks off / on <= 1 s in Canon 720p HFR, not in 1080p):
+/* HB2 (during the intro ("special thanks") the LCD blinks off / on <= 1 s in Canon 720p HFR, not in 1080p):
  * the HB1 restart (crop_rec cm_hb_tick, Pause/Resume) ran in the middle of the intro and Canon turns
- * the display off at PROP_LV_ACTION stop (src/powersave.c) - cm_hb_nd only skipped OUR display_off. [M BOOTFIX 720p: lv=0 5,03 s, resume 5,36 s, intro end 5,9 s.]
+ * the display off at PROP_LV_ACTION stop (src/powersave.c) - cm_hb_nd only skipped OUR display_off. [measured: BOOTFIX 720p: lv=0 5.03 s, resume 5.36 s, intro end 5.9 s].
  * Now crop_rec waits until the intro would end except for the HP1 hold (lvfix_bs_hb_ready), blanks the display, asks lvfix to end the intro
  * (lvfix_bs_end_req, done here in rl_task) and restarts LV behind the blanked display = one black transition intro -> HFR preview. */
 volatile int lvfix_bs_end_req = 0;
-volatile int lvfix_hb2_quiet = 0;   /* HB2Q (FX880, 03.12.: after the boot restart no "Loading live view", elsewhere the cover stays): crop_rec holds it for the HB2 restart only => ky_foreign */
+volatile int lvfix_hb2_quiet = 0;   /* HB2Q (after the boot restart no "Loading live view", elsewhere the cover stays): crop_rec holds it for the HB2 restart only => ky_foreign */
 int lvfix_bs_hb_ready(void) { const uint32_t now = (uint32_t)get_ms_clock(); return bs_active && !bs_closing && bs_lv0 && now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now); }
 static void bootscr_step(uint32_t now)
 {
@@ -8142,12 +8140,12 @@ static void bootscr_step(uint32_t now)
  * without module.ignore_crashes = 1 (default 0) every 2nd start said "Camera was not shut down cleanly. Skipping module loading."
  * => delete it here once the start has finished: right when the intro screen ends (it ends only with a healthy LV, median 7.1 s,
  * n 113), or LCK_MIN_MS after boot when the intro screen is OFF. A crash (or power-off) during the start still disables the modules at
- * the next boot (the core protection stays). 27.11.: a fixed 10 s minimum left a ~3 s window with LV already visible (power-off there
+ * the next boot (the core protection stays). A fixed 10 s minimum left a ~3 s window with LV already visible (power-off there
  * => "Camera was not shut down cleanly. Skipping module loading." on a clean install, 2 of 5 quick restarts).
  * Only via fio_ok (not during REC, not after the power switch); gate closed => again on the next tick. */
 #define LCK_MIN_MS 10000u
 static volatile int lck_done = 0, lck_ret = -99;   /* lck_ret = return of FIO_RemoveFile (0 = deleted, otherwise there was no lock) */
-/* MP1 (03.12.2026, after power off / on the ML menu does not open where I left it): the ML core saves the config when the menu closes only if a
+/* MP1 (after power off / on the ML menu does not open where I left it): the ML core saves the config when the menu closes only if a
  * setting changed (menu.c config_dirty); the last top-level tab (CONFIG menu.first, set by menu_move without config_dirty) reaches the card in upstream only
  * through the save at shutdown - which lvfix disables at the power switch since FX94 (no card write after it, rules 1/2). => 1 s after the menu closes,
  * if menu.first differs from the last value we saved / loaded, save the config once (core config_save = the path of any changed setting).
@@ -8195,7 +8193,7 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             uint32_t u = mm[7] & ~0x40000000u;
             if (u >= 0x1000u && u < 0x20000000u) {
                 if (!pn_lo) { uint32_t lo = u; for (int k = 9; k <= 16; k++) { const uint32_t w = mm[k] & ~0x40000000u; if (w >= 0x1000u && w < lo) lo = w; }
-                              if (u - lo < 0x4000000u) pn_lo = u - lo; }   /* PN3: lowest pyramid level below L0 (0x2000000 [M]) */
+                              if (u - lo < 0x4000000u) pn_lo = u - lo; }   /* PN3: lowest pyramid level below L0 (0x2000000 [measured]) */
                 if (!pn_nL) { pn_L0[0] = u; pn_nL = 1; }
                 else if (pn_nL == 1u && u != pn_L0[0]) { pn_L0[1] = u; pn_nL = 2; }
             }
@@ -8214,7 +8212,7 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
                     if (e43_set == 2u && u - b0 < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
                     if (e43_set == 1u && u - b1 < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
                 }
-                if (ns && (mm[20] == 1u || mm[20] == 2u)) mm[20] = 3u - mm[20];   /* +0x50 = index of the set the message describes (1 / 2 [M LVP00–03]) */
+                if (ns && (mm[20] == 1u || mm[20] == 2u)) mm[20] = 3u - mm[20];   /* +0x50 = index of the set the message describes (1 / 2 [measured: LVP00–03]) */
             }
             pn_d(1u, m7, e43_set | ns << 8 | pn_same << 16);
         }
@@ -8774,7 +8772,7 @@ static void e2_rollback(void)   /* STOP list of every test frame */
       if (hw_nat) { uint32_t st = 0;
           if (pn_nL == 2u && pn_span) { if (c13 - (pn_L0[0] - pn_lo) < pn_span) st = 1; else if (c13 - (pn_L0[1] - pn_lo) < pn_span) st = 2; }   /* PN4: set windows from the
                                      * lowest level (as the substitution): ch13 at STOP may still be in L1..L4 of the set (0x102EFFB0 = set B L2) - the old window [L0, + span)
-                                     * took it for the other set => false "change" => 2 messages without substitution = the first frame blinked [M FX924 P03 journal, FX926] */
+                                     * took it for the other set => false "change" => 2 messages without substitution = the first frame blinked [measured] */
           if (st) { if (pn_prev == st) { pn_eq++; pn_same = 1; } else if (pn_prev) { pn_chg++; pn_same = 0; } pn_prev = st; e43_set = st;
                     if (!pn_stuck && pn_eq + pn_chg >= PN_STUCK_N) pn_stuck = pn_chg ? 2u : 1u; }   /* PN2: decided once per session */
           pn_d(0u, c13, st | pn_same << 16); }
@@ -8913,12 +8911,12 @@ static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); whi
  * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
 static void ky_keep(void);   /* lvfix_overlay.inc: keep the cover's palette isolation (no-op without a cover episode) */
 static void lv_rs_wait(uint32_t max_ms, int until_lv)   /* wait by the wall clock in 25 ms steps and keep a running cover's palette isolation
-                                                         * (the caller blocks rl_task, whose overlay_tick does it otherwise): FX917/FX919 [M] 1x3 photo
+                                                         * (the caller blocks rl_task, whose overlay_tick does it otherwise): measured 1x3 photo
                                                          * return - Canon rewrote the palette during our re-init ("tab 1"), isolation back only after
-                                                         * the re-init => LV flashed under the cover. Wall clock, not a step count: FX918 counted 28
+                                                         * the re-init => LV flashed under the cover. Wall clock, not a step count: an earlier version counted 28
                                                          * steps of 25 ms = 1232 ms instead of 700 (re-init 2222 ms instead of ~1690).
                                                          * With the preview from RAM the flash is Canon's squeezed 1x3 image: the RAM preview
-                                                         * starts again only >= 1.5 s after the re-init (FX991 [M]: 3 returns 'tab 1', cover 5.2 s). */
+                                                         * starts again only >= 1.5 s after the re-init (measured: 3 returns 'tab 1', cover 5.2 s). */
 {
     const uint32_t t0 = (uint32_t)get_ms_clock();
     while (!fx_pwr_ev && (uint32_t)get_ms_clock() - t0 < max_ms && !(until_lv && lv && !LV_PAUSED)) { msleep(25); ky_keep(); }
@@ -8945,7 +8943,7 @@ static int pl7_restart(void)   /* PL720: full LV restart (lv_restart_full) + PL7
 }
 static int ser_bounce(void)
 {
-    if (pl7_v720()) {   /* PL720: in Canon 720p never the zoom bounce (FX507 freeze, HP1 x5 hybrid) => Pause/Resume */
+    if (pl7_v720()) {   /* PL720: in Canon 720p never the zoom bounce (freeze, HP1 x5 hybrid) => Pause/Resume */
         for (int k = 0; k < 8; k++) { if (fx_pwr_ev || ml_shutdown_requested) return 0; if (ser_ok_lv() && pl7_restart()) return 1; msleep(250); }
         lvfix_pl7[PL7_RSBAD]++; return 0; }
     for (int k = 0; k < 20; k++) { if (ser_ok_lv() && lvg_bounce(LVG_TEST, 1, 0)) return 1; msleep(250); }
@@ -8978,7 +8976,7 @@ static void ser_emergency(void)   /* test did not finish => cleanup from the tas
  * end = verdict + LV reinit. Split so that the player can drive the stream from its own decoder loop (one task less). */
 static struct { const ser_var_t *v; int have_src; uint32_t cf0, cs0, t_arm, tmo, ok; } svx;
 /* Progress watchdog (ser_var_poll): after the 1st frame only the 2.8 h timeout remained and the end after quit waits for 2 more frames -
- * without a STOP (LV stalled / paused) the session hung [M FX838 P02, 59.94 HP1 B stall]. No frame end (e2_rollback sets e2_rb_t, us)
+ * without a STOP (LV stalled / paused) the session hung [measured: P02, 59.94 HP1 B stall]. No frame end (e2_rollback sets e2_rb_t, us)
  * for SV_PROG_MS => emergency cleanup from the session task. The 1st frame stays under the 4 s check. */
 #define SV_PROG_MS 2000u   /* >= 14 frames at 7.4 fps, 120 at 59.94 */
 static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing armed) */
@@ -9348,14 +9346,14 @@ int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite:
  * RECORDING => a fixed black goes to RAWI.
  * Also the live 3x3 line id 1 (40p preset, B 1551 = 39 fps): ch4 at STOP 30-48 % (measured) => RAW outside REC is incomplete;
  * measured RAWI black at 40p: 93..8212 (14 bit) in 31/45 clips, 6665-9128 in 9/24; other modes 2047.
- * 3x3 720p HFR 45-59.94 fps (presets 6..9, Canon 720p): ML re-arms a running ch4 live => RAWI 2132..12702 in 10/26 clips, real black 2047 +- 4 [M FX817-FX822]. */
+ * 3x3 720p HFR 45-59.94 fps (presets 6..9, Canon 720p): ML re-arms a running ch4 live => RAWI 2132..12702 in 10/26 clips, real black 2047 +- 4 [measured]. */
 int lvfix_raw_partial(void)
 {
     const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* running line id 1 of the 3x3 preset (39 fps) */
     const int r13 = &crop_preset_index && crop_preset_index == 1 && video_mode_resolution == 0;   /* 1x3 readout also without FIRE (1x3 Full from RAM, Canon
                     * preview): the detection before REC varies (2147..8132 in the console), RAWI 2162 / 2368 / 2440 in 3 of ~50 clips, real black 2047 */
-    const int r2k = x5_act() == 1641u;   /* 2K 1:1: at the REC start the LV RAW buffer of 1641 holds the a1 geometry => fixed black (FX998: RAWI 7163) */
-    return (lvfix_on || r13 || r40 || hfr720() || r2k) ? 1 : 0;   /* F1 (FX825) */
+    const int r2k = x5_act() == 1641u;   /* 2K 1:1: at the REC start the LV RAW buffer of 1641 holds the a1 geometry => fixed black (RAWI 7163) */
+    return (lvfix_on || r13 || r40 || hfr720() || r2k) ? 1 : 0;   /* F1 */
 }
 /* GD1: is our HW preview running? (mlv_lite: no Framing, kill GD during REC, no Frozen LV). Reason bits: 1 FIRE 1x3,
  * 2 lvfix 1x1 set, 4 a1, 8 player, 16 Crop mood (incl. 3x3 / 3.5K Centre).
@@ -10238,19 +10236,19 @@ static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow 
         snprintf(msg, n, "%s LiveView: unexpected IN-A %x/%x", v720 ? "720p" : "1080p", (unsigned)pn_80, (unsigned)pn_94); return 0; }
     if (v720) lvfix_pl7[PL7_H] = H;
     /* The pyramid sets classify the Shrek set at every STOP; the develop message is substituted only in a session where Shrek is stuck on one
-     * set (PN2: Canon 720p HFR); alternating sessions (native 1080p / 720p: dev subst 0 in 269/269 sessions [M]) never substitute.
-     * The MEMNAVI alloc / VD rate of the learning window are diagnostics only. PL720 has NO liveness gate here (FX871): the FX849 gate "alloc <= VD + 2 => refuse" refused
-     * healthy LV - during the player preparation alloc ~= VD in every 720p session, also in those that then played [M FX864-FX869 nat_enter
+     * set (PN2: Canon 720p HFR); alternating sessions (native 1080p / 720p: dev subst 0 in 269/269 sessions [measured]) never substitute.
+     * The MEMNAVI alloc / VD rate of the learning window are diagnostics only. PL720 has NO liveness gate here: an earlier gate "alloc <= VD + 2 => refuse" refused
+     * healthy LV - during the player preparation alloc ~= VD in every 720p session, also in those that then played [measured: nat_enter
      * windows: VD 75-92 alloc 75-92 refused, VD 50/72 alloc 57/79 played; HR1 and LZ1 healthy right before and after], HP1 B runs with
-     * alloc = fps and a live LCD [M FX847 59.94 3 windows x 5 s, LZ1 0 repeats] - and it missed the only real stall (FX838 59.94: alloc
-     * 79-105/s, LZ1 14/45 repeats [M]). A session that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the
+     * alloc = fps and a live LCD [measured: 59.94 3 windows x 5 s, LZ1 0 repeats] - and it missed the only real stall (59.94: alloc
+     * 79-105/s, LZ1 14/45 repeats [measured]). A session that makes no progress is ended by the progress watchdog (ser_var_poll, PL7_PROG) and the
      * reveal watchdog (lvplay PL9). */
     const uint32_t t0 = (uint32_t)get_ms_clock(), vd0 = MEM(0x25EF4u), al0 = a1a_alloc();
     pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_stuck = 0; pn_lo = 0; pn_learn = 1;
     for (;;) { const uint32_t t = (uint32_t)get_ms_clock() - t0; if (t >= 1500u || pn_nL == 2u) break; msleep(20); }
     pn_learn = 0;
     if (pn_nL == 1u && (pn_L0[0] == 0x0CE00000u || pn_L0[0] == 0x12000000u)) { pn_L0[1] = pn_L0[0] == 0x0CE00000u ? 0x12000000u : 0x0CE00000u; pn_nL = 2u; }   /* PN2: the develop
-                                     * messages showed one set only (720p 48p: "learned 1, A 0x0CE00000" [M FX923 P05]) - the native pair is 0x0CE00000 / 0x12000000 in every
+                                     * messages showed one set only (720p 48p: "learned 1, A 0x0CE00000" [measured: P05]) - the native pair is 0x0CE00000 / 0x12000000 in every
                                      * native session measured (1080p, 720p, HFR) => the other one completes it, otherwise the stuck set is never classified */
     const uint32_t dvd = MEM(0x25EF4u) - vd0, dal = a1a_alloc() - al0;
     if (pn_nL == 2u) { uint32_t d = pn_L0[1] > pn_L0[0] ? pn_L0[1] - pn_L0[0] : pn_L0[0] - pn_L0[1]; pn_span = d <= 0x6000000u ? d : 0u; }
@@ -10409,7 +10407,7 @@ static inline int dg_ours(uint32_t ch)   /* channels programmed by our code (ML 
             return 1;
         case 0x19u:              /* ML edmac_memcpy read = also the encoder input (TTL RD1) of mlv_lite, which reads Canon's RAW buffer in this
                                   * range for every 2nd frame. A read cannot damage the heap header; aborting it hangs the encoder: the frame
-                                  * never completes [M RC1 Stress keys step 31: Add mask 2000000 (1 of ~28000 Adds), then ASSERT size <
+                                  * never completes [measured: RC1 Stress keys step 31: Add mask 2000000 (1 of ~28000 Adds), then ASSERT size <
                                   * max_frame_size in the flush and a camera freeze] => leave it while the encoder runs, it ends in < 50 ms. */
             return !r5_ttl_on();
         case 0x11u:              /* ML edmac_memcpy write (5D3: src/edmac-memcpy.c); lvfix x5cp, mlv_lite */
@@ -10436,7 +10434,7 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     dg_calls++;
     if (fx_pwr_ev) return;   /* nothing after the power switch */
     /* LV end with our preview from RAM still on (a1 1x1 Full / OG2 5.8K, 5.7K 1.53): turn it off HERE, as fx_pwr_enter does on the power
-     * switch (api_hw_fast_stop = register writes + p1/p2 only, no waiting / FIO / timer). FX911 06.12. [M]: VIDEO -> FOTO, the photo gate
+     * switch (api_hw_fast_stop = register writes + p1/p2 only, no waiting / FIO / timer). Measured: VIDEO -> FOTO, the photo gate
      * stopped rl_task 45 ms after this Add, before a1a_tick saw the LV end => a1 kept drawing through the whole photo LV (1443 frames,
      * 800 late latches) = scrambled photo preview; OG2 = frozen frame. In movie only when the engine has NOT finished yet (a graceful
      * stop from the menu / a key ends with e2_state 3 before the LV restart => unchanged); the tasks clean up (a1a_tick / og2_tick). */
@@ -10447,7 +10445,7 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             dg_estop++; dg_emm = mm;
         }
         /* The player stream too, when LV ends because the lever went to photo mode: rl_task (photo gate) runs neither the player nor its stop there =>
-         * the redirections and the 200 us AbortEDmac(4) timer stayed armed and the stall watchdog later restarted LV in photo mode [user, RC3H: gallery
+         * the redirections and the 200 us AbortEDmac(4) timer stayed armed and the stall watchdog later restarted LV in photo mode [user, gallery
          * open -> photo: START/STOP dead, Err]. The session task then frees its memory and returns the GUI (ser_var_poll / ser_var_end, ps.photo). */
         if (!mm && ps.on) {
             if (!ps.photo) { ps.photo = (uint32_t)get_ms_clock() | 1u; dg_pstop++; }
@@ -10501,9 +10499,9 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
 #include "lvfix_og.inc"   /* open gate / anamorphic full-res preview from RAM */
 /* === HDOG: preview from RAM (5.8K 3:2 / 5.7K 1.53) also on HDMI 1080 (lever lvfix_hdog_on, declared at og2_req) ===
  * Before: crop_rec crop_mood_og(1) = 0 with any external output => on HDMI the Canon preview of a non-native read-out (5.8K pink noise,
- * 5.7K 1.53 stretched / top part only; measured FX529 07.11.). Why the RAM preview should also work on HDMI: it replaces only the
+ * 5.7K 1.53 stretched / top part only; measured). Why the RAM preview should also work on HDMI: it replaces only the
  * develop INPUT (RD from the RAW buffer -> IN-A of the Canon native 1080p set, lvfix_og.inc); EEKO builds the LCD row (1,4) and the
- * HDMI row (1,0) from the same developed YUV. Measured with HDMI in 5.8K / 5.7K 1.53 (FX529, BOOTFIX HDMI1/HDMI2): Canon native row
+ * HDMI row (1,0) from the same developed YUV. Measured with HDMI in 5.8K / 5.7K 1.53 (BOOTFIX HDMI1/HDMI2): Canon native row
  * (1,0) mi 1/0, VIN 1274, inst2 27/32 27/32, gate C0F04010 04370CA8 = canvas 1620x1080 @150,0 (the whole 3:2 frame), Canon histogram
  * window 0,84,1620,911 inside the canvas, EDMAC0 live; lvfix writes no te2 row and no window in these modes (lvfix_on 0)
  * => with the RAM preview the HDMI canvas should show the whole developed frame (prediction, not measured yet).
@@ -10840,12 +10838,12 @@ static void ho1_tick(uint32_t now)   /* rl_task 10x/s */
     hf2_tick(now);   /* HF2 diag: changes of the core cropmarks rectangle (log GD1) */
     DIAG_EV(LVFIX_EV_HD1, now);   /* HDMI1/HDMI2 recon (kit) */
 }
-/* HZ1 (27.11.2026): Prefs > Button shortcuts > Half-shutter in LV = Zoom (ui_hszoom in ui.mo, default on): half-shutter held
+/* HZ1: Prefs > Button shortcuts > Half-shutter in LV = Zoom (ui_hszoom in ui.mo, default on): half-shutter held
  * >= HZ_MS with manual focus, LV idle, not REC / menu / our covers => 10x zoom in ALL modes, release => back. The core "Zoom on
  * HalfShutter" calls set_lv_zoom only from x1, so it never worked in 1x1 (our x5 sets). x1 modes (1x3, 3x3): set_lv_zoom 10 / 1 as the
  * core does. 1x1 (x5_full sets): the magnifier-key path - flags here + crop_rec crop_zm_req = 2 (native set, set_zoom 1 -> 10);
  * release = the magnifier key in 10x (crop_zm_xreq: 10x -> our x5 set). Native x5 (Preview Centre): not handled (Canon zoom cycle).
- * HZ5 (28.11.2026): zoom level 5x / 10x (ui_hszlvl 0 / 1, default 10x). 1x1 5x = native 5x as the magnifier key (crop_zm_req 1);
+ * HZ5: zoom level 5x / 10x (ui_hszlvl 0 / 1, default 10x). 1x1 5x = native 5x as the magnifier key (crop_zm_req 1);
  * its release = crop_zm_xreq 2 (native 10x, then the 10x -> full frame path). The release waits until crop_rec has finished the request
  * (crop_zm_done; in 1x1 the full frame is ds 5 as well). */
 extern volatile int __attribute__((weak)) ui_hszoom, ui_hszlvl;
@@ -10861,7 +10859,7 @@ static uint32_t __attribute__((noinline)) hz_why_get(uint32_t now)   /* reason b
         | (lb_ph ? 0x200u : 0u) | (pr_state ? 0x400u : 0u) | (fb_by_bounce ? 0x800u : 0u) | (a1t_zb ? 0x1000u : 0u) | (FATAL_UP ? 0x2000u : 0u)
         | ((ps.on || ps.ui_lock) ? 0x4000u : 0u) | (rr_busy(now) ? 0x8000u : 0u);
 }
-static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* always_inline: same rl_task inlining as FX780 (out of line, GCC reshuffles m0_tick etc.) */
+static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* always_inline: out of line, GCC reshuffles m0_tick etc. in rl_task */
 {
     const int hs = get_halfshutter_pressed() ? 1 : 0;
     if (hz_mode) {   /* our zoom: back on release; wait for a request still in progress (up to 3 s), then give up */
@@ -10901,7 +10899,7 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
     }
 }
 /* Recon (PL9): rl_task phase and the time of the last loop pass, read by lvplay (session task) while the image is not revealed (the reveal,
- * the player tick and the test tick run here; FX838 59.94: none of them ran for >= 60 s). [0] 0 sleeping, 1 start (logs, E2 cleanup),
+ * the player tick and the test tick run here; at 59.94 once none of them ran for >= 60 s). [0] 0 sleeping, 1 start (logs, E2 cleanup),
  * 2 lvfix steps (boot screen .. 13X), 3 FIRE / REC / cover, 4 player tick and the rest of the loop; [1] ms | 1. RAM only. */
 volatile uint32_t lvfix_rl_ph[2];
 /* photo gate edges (see photo_close_n): RAM only */
@@ -10940,17 +10938,17 @@ static void pg_overlay_show(void)   /* photo branch of rl_task: not while a clip
     if (gui_free()) { bs_fill(COLOR_EMPTY); redraw(); }
 }
 static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover waits for it */
-static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }   /* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - FX915 06.12. [M]: 2nd+ return without power-off => cover ended by CAP after ~0.3 s (LV flashed under it) */
-/* Return from photo mode = full LV re-init (FX895). FX894 [M 05.12.]: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted
+static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }   /* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - measured: 2nd+ return without power-off => cover ended by CAP after ~0.3 s (LV flashed under it) */
+/* Return from photo mode = full LV re-init. Measured: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted
  * tiles, wide pink band, "ghost" below) although every lvfix check reported it healthy (FIRE 29 full/s 2266 rows, EEKO config 17 mi 1/4,
  * te2 / 6804 as after power-on); the full LV restart that mlv_lite does after a clip fixed it. Exact cause not found (all lvfix
  * state looked as after power-on) => once per return, when movie LV has run 1.5 s outside menu / REC / player / intro / zoom bounce, the
  * same full LV restart as closing the Crop mood menu (lv_restart_full). Only with a Crop mood mode (lvfix 1x3 / x5, or crop_rec preset).
- * FX896: the re-init starts after 300 ms of movie LV (was 1.5 s) and the LV cover of this return is plain black until it is done (lvfix_overlay.inc ky_photo).
- * FX897: FX896 [M 05.12.] re-init at +450 ms after the return => LV stuck (develop stuck, FIRE rows 1790 < 2266, our bounces did not help, only the Canon
- * menu did); FX895 at 1.5 s fixed the image. At the start of movie LV mlv_lite reallocates ALL shoot + SRM memory (realloc_buffers, 1-2 s, under
- * UILOCK_EVERYTHING) - a Pause / Resume in the middle of it is the suspected collision [O]. So the re-init waits: >= 1.0 s of movie LV, never while
- * that realloc runs (mlvl_e80[1] < mlvl_e80[0]), 200 ms after it ended; no realloc seen => at 1.5 s (FX895 timing); waiting for a running realloc
+ * the re-init starts after 300 ms of movie LV (was 1.5 s) and the LV cover of this return is plain black until it is done (lvfix_overlay.inc ky_photo).
+ * Measured: a re-init at +450 ms after the return => LV stuck (develop stuck, FIRE rows 1790 < 2266, our bounces did not help, only the Canon
+ * menu did); at 1.5 s it fixed the image. At the start of movie LV mlv_lite reallocates ALL shoot + SRM memory (realloc_buffers, 1-2 s, under
+ * UILOCK_EVERYTHING) - a Pause / Resume in the middle of it is the suspected collision [hypothesis]. So the re-init waits: >= 1.0 s of movie LV, never while
+ * that realloc runs (mlvl_e80[1] < mlvl_e80[0]), 200 ms after it ended; no realloc seen => at 1.5 s (timing); waiting for a running realloc
  * at most 4 s. After the re-init: if the 1x3 FIRE is not healthy within 3 s, ONE more full re-init (same path; the Canon menu path needs the
  * Canon GUI). Runtime switch lvfix_photo_rs (.data, default 1); counters in the PH1 line. Gives up after 20 s (menu / REC held). */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_rs = 1;
@@ -10973,7 +10971,7 @@ static void pg_rs_step(uint32_t now)
     if (!pg_rs_req) return;
     const int nat = &crop_ph_nat && crop_ph_nat;   /* PH4: crop_rec (shoot_task, can be blocked ~1 s after the return) has not applied the menu choice yet => do not decide
                                      * from its preset. Before: dropped at once and the cover (it waits for pg_rs_req) ended on the native 3x3 image before 1x1 came [measured 0.8 s];
-                                     * 5.8K lost the same race in FX927. The request waits for it; 20 s guard below */
+                                     * 5.8K lost the same race. The request waits for it; 20 s guard below */
     const int x11 = &crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5);   /* 1x1: the x5 entry of crop_rec is the re-init (no second one here) */
     const int ours = !x11 && (lvfix_on || (&crop_preset_index && crop_preset_index > 0) || og2_req());
     if (!lvfix_photo_rs || (!nat && !ours)) { pg_rs_req = 0; pg_rs_skip++; return; }
@@ -10983,7 +10981,7 @@ static void pg_rs_step(uint32_t now)
     if (off) { pg_rs_lv0 = 0; return; }
     if (!pg_rs_lv0) { pg_rs_lv0 = now | 1u; return; }
     const uint32_t run = now - pg_rs_lv0;
-    if (run < 1000u) return;   /* never earlier than 1.0 s of movie LV (FX896: +450 ms => LV stuck) */
+    if (run < 1000u) return;   /* never earlier than 1.0 s of movie LV (at +450 ms LV got stuck) */
     if (nat) { pg_rs_why |= 4u; return; }
     const int ml = &mlvl_e80[0] != 0;
     const uint32_t r0 = ml ? mlvl_e80[0] : 0u, r1 = ml ? mlvl_e80[1] : 0u;
@@ -10991,7 +10989,7 @@ static void pg_rs_step(uint32_t now)
     const int done = ml && r1 && (int32_t)(r1 - pg_rs_req) > 0 && !busy;      /* a realloc ended after this request */
     if (busy) { pg_rs_why |= 1u; if (run < 4000u) return; }                     /* wait for it (max 4 s of movie LV) */
     else if (done) { if (now - r1 < 200u) return; }                           /* 200 ms after it ended */
-    else if (run < 1500u) { pg_rs_why |= 2u; return; }                         /* none seen (RAW video off?): the FX895 timing */
+    else if (run < 1500u) { pg_rs_why |= 2u; return; }                         /* none seen (RAW video off?): the fixed 1.5 s */
     pg_rs_rdy = now | 1u; pg_rs_req = 0; pg_rs_lv0 = 0; pg_rs_try++;
     uint32_t ms = 0;
     pg_rs_t0 = (uint32_t)get_ms_clock() | 1u;
@@ -11036,7 +11034,7 @@ static void rl_task(void *unused)
             photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); pg_overlay_end(t); }
             pg_overlay_show();
             /* NO og2_tick here: stopping the preview from RAM (5.8K / 5.7K 1.53) in photo mode writes HW (api_hw_fast_stop / ser_emergency,
-             * routing restore) outside movie mode => Err 80 [M FX907 06.12., the only change on that path; FX906 without it: no Err]. Known
+             * routing restore) outside movie mode => Err 80 [measured, the only change on that path; without it no Err]. Known
              * limitation: in photo mode the preview from RAM keeps drawing the last frame (photos are fine), it stops after the return to movie. */
             if (cl && cl->photo) cl->photo();
             bootscr_step(t); lck_step(t); continue; }
@@ -11066,7 +11064,7 @@ static void rl_task(void *unused)
         pg_log_step(now);    /* PH1: return from photo mode (kit / Log to card) */
         pg_rs_step(now);     /* return from photo mode: one full LV re-init (lvfix_photo_rs) */
         now = (uint32_t)get_ms_clock();   /* pg_rs_step can block ~1.7-2.2 s in lv_restart_full: the steps below (FIRE check re-arm pr_t,
-                                           * cover) need the time AFTER it - FX918 07.12. [M]: re-init 2222 ms >= 2200 => the check re-armed
+                                           * cover) need the time AFTER it - measured: re-init 2222 ms >= 2200 => the check re-armed
                                            * with the stale now ran right away on the restart's frame stats => LVG PR reinit +160 ms (LV flash) */
         mp_step(now);        /* MP1: last ML menu tab saved after the menu closes */
         hz_step(now);        /* HZ1 half-shutter 10x zoom */
@@ -11087,7 +11085,7 @@ static void rl_task(void *unused)
             if (po_seen != photo_open_n + pg_rs_n) { po_seen = photo_open_n + pg_rs_n; lv_prev = 0; if (pr_state == 1) pr_state = 0; }   /* back from photo mode / after its LV re-init = fresh LV start;
                                      * pr_state 1 armed at the return's first LV edge would be evaluated right after our re-init (rl_task was blocked in it)
                                      * with the old pr_t and the frame stats of the restart (full/s 5 / 0) => needless LVG PR reinit 100-170 ms after ours
-                                     * (LV flash between two covers) [M FX916 06.12. 1x3 returns #5 #6; also the "1st return after boot ~5 s" case] => re-arm fresh */
+                                     * (LV flash between two covers) [measured in 1x3; also the "1st return after boot ~5 s" case] => re-arm fresh */
             if (lv && !lv_prev && !bs_active && !RECORDING && !ps.on && lvfix_on && !pr_state) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
             lv_prev = lv; }
         if (pr_state && RECORDING) pr_state = 0;                       /* new clip before the restore => leave it */
@@ -11214,7 +11212,7 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
     lvfix_lvf1[2]++;
     eh_f.lvf1 = 1u; lvfix_lvf1[1] = 1u; lvfix_lvf1[3]++;
 }
-static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured in FX847); RAM only */
+static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured); RAM only */
 {
     lvfix_hp1f[12] += eh_f.fc; eh_f.fc = 0;   /* H7Q: calls filtered since the last STOP */
     if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
@@ -11260,7 +11258,7 @@ static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* 1 = fi
 }
 /* hook wrappers (time measurement in the STOP->START window) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
-/* LFE1 (constant since FX1040): engio prefilter in the steady live 1x3 outside REC (LFP1 key valid, no kit tap, no HP1 te2).
+/* LFE1 (constant): engio prefilter in the steady live 1x3 outside REC (LFP1 key valid, no kit tap, no HP1 te2).
  * lfe_reg = every register the engio path (engio_hook, engio_hook_b, engio_fast) can act on there; any other _EngDrvOut only went
  * through the gates and counters (~140 per STOP->START window) => exact prefilter, the values reaching HW do not change (LCD and HDMI).
  * Measured ABAB (3 + 3 rounds, one boot): window max/s 2989-2998 -> 2480-2530 us, substitutions and LCD frames unchanged. */
@@ -11362,7 +11360,7 @@ static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
 static inline uint16_t *hf_slot(uint32_t k) { return hf_buf + k * (hf_kind == 5u ? HF_N5 : HF_N); }   /* x5: slot 1 starts at 7488 B (64 B alignment) */
 static uint16_t hf_tmp[HF_N5 / 2u];
 /* The build takes ~5.5 ms per table (uncached reads + sort). Inside the SetEDmac hook it ran in Canon's Evf task between the STOP and START lists: the
- * first ISO change with new tables (H1st + H2nd) delayed START by ~11.5 ms and one LV frame lost ~700 rows (torn / pink) [M RC5N_LR2, RC5N_LR3].
+ * first ISO change with new tables (H1st + H2nd) delayed START by ~11.5 ms and one LV frame lost ~700 rows (torn / pink) [measured].
  * The hook therefore only posts a request; ctl_task (hf_tick) builds one table per pass and publishes it (hf_rdy). Until then Canon's table is used. */
 static volatile struct { uint32_t on, sa, sig, kind; } hf_rq[2];   /* H1st + H2nd; written by the hook while on == 0, by hf_tick while on == 1 */
 volatile uint32_t lvfix_hfb[4];   /* flat H tables: [0] requests of the hook [1] built in ctl_task [2] longest build us [3] refused during REC (lossrec) */
@@ -11435,8 +11433,8 @@ static void hflat_sed(uint32_t *regs)
     if (kind == 1u) hf_seen++; else { hf5_seen++; lvfix_hf5[0] = hf5_seen; }
     if (!hf_buf) return;   /* allocation at init failed => Canon's table, no passive copy */
     const int pi = &crop_preset_index ? crop_preset_index : -1;
-    if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1) return;   /* FX933: x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
-                                                                * during REC at 10/9/8 bit had the 30.10. stripes (Canon H table x push) [M STABLE_14 + FX928] */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
+    if (kind == 5u ? (pi != 5 && pi != 3) : pi != 1) return;   /* x5 also for the 1x1 33K presets (index 3: 3.3K/3K/2.8K/2.5K) - their Centre preview
+                                                                * during REC at 10/9/8 bit had vertical stripes (Canon H table x push) [measured] */   /* slots only for the table kind of the active preset (1x3 x1, index 5 x5); elsewhere Canon tables stay unchanged */
     const uint32_t sa = regs[1] & ~0x40000000u, sig = hf_sigof(sa);
     /* x5 (1x1 33K presets and 3.5K): Flat. Measured in the 3.3K 2.35 Centre preview during REC (ISO 8000, 4 pictures): with the Smooth or the Canon
      * x5 table the horizontal LCD row stripes at 8 bit are 3-4x those with Flat (row metric 360-494 vs 92-126, 14 bit reference 48-99), also at

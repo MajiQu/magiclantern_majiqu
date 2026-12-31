@@ -129,7 +129,7 @@ static const struct lv_geo * volatile lg = &lg_13;
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
 /* -- clip list on CF (dynamic, capacity doubles, 96 B per clip) --
- * CLM1 (18.12.2026): the entry carried 260 B of fields nothing used (first-frame offsets / sizes, frame count, video class), 352 B per
+ * CLM1: the entry carried 260 B of fields nothing used (first-frame offsets / sizes, frame count, video class), 352 B per
  * clip, and every doubling left the old block allocated. With 571 clips that held 698 kB of AllocateMemory (5 blocks, measured),
  * and crossing 512 clips during recording took another 360 kB at once; together with the frame index this starved the player
  * ("not enough memory"). Now 96 B per clip, and a replaced block is freed at the next rescan outside a session (the GUI task may
@@ -251,7 +251,7 @@ static volatile int pl_keys_free = 0;
 static volatile uint32_t pl_nrawk = 0;   /* raw BGMT events (watchdog) */
 static volatile int pl_switching = 0;
 static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* the real-time clock starts only when the first frame is shown */
-/* PX59 (priority of the 59.94 player session above Canon's LV tasks, FX881 / FX882) is ARCHIVED (04.12.2026) [M]: v1 (session task created at 0x12)
+/* PX59 (priority of the 59.94 player session above Canon's LV tasks) was tried and removed [measured]: v1 (session task created at 0x12)
  * = ERR80 during the ring memset, v2 (only the playback loop at 0x12 via DryOS ChangeTaskPriority RAM 0x23F8) froze the camera right after the
  * stream start (battery pulled). Code: in the archive of this fork. 59.94 now plays in 50p (PS7, below).
  * The reveal stays factored in pl_reveal_now (atomic guard). */
@@ -325,9 +325,9 @@ static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* external o
 static int pl_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !pl_ext(); }   /* 1x3 Full from RAM runs (LCD only: lvfix RAM13 - external output => live develop) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* player allowed on the external output: HDMI 1080 only, not AV */
 static int pl7_bit(uint32_t r);   /* below (PL720 enable mask) */
-static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && (pl7_bit((uint32_t)shamem_read(0xC0F06804u)) & ~LVPLAY_PL7_NAT) != 0; }   /* lvfix HD7 (always on since FX1103) keeps HDMI 1080 in 720p HFR in the right aspect */
+static int pl7_hdmi(void) { return pl_ext() && pl_hd_ok() && (pl7_bit((uint32_t)shamem_read(0xC0F06804u)) & ~LVPLAY_PL7_NAT) != 0; }   /* lvfix HD7 (always on) keeps HDMI 1080 in 720p HFR in the right aspect */
 /* PL720 on HDMI 1080 only with the HD7 geometry (te2 (2,0)), i.e. in a running 3x3 HFR LV mode (6804, like pl7_on); native 720p on HDMI never played =>
- * Canon viewer. (crop_mood_hfr(0) is 0 there: FX1094 / FX1095 refused every 720p session on HDMI [M].) */
+ * Canon viewer. (crop_mood_hfr(0) is 0 there: an earlier check refused every 720p session on HDMI [measured].) */
 static int ph_img = 0;   /* 1 = drawing anchored to the native 3x3 image (only inside pl_gal_badges / pl_dec_bars) */
 /* On HDMI 1080 in native 3x3 16:9 (crop_mood_c169: Crop mood 3x3 16:9 / player override 2 | 0x2000) lvfix rewrites set (1,0)
  * => the 1920x1080 canvas = the recorded RAW band 133..1212 over the WHOLE screen (variant T3: rows 136.5..1211).
@@ -352,7 +352,7 @@ static void ph_draw_rect_chamfer(int c, int x, int y, int w, int h, int a, int t
 static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? ((ph_img && !ph_full()) ? w * 8 / 9 : w * 3 / 4) : w; }   /* width in LCD coordinates */
 #define bmp_fill(c, x, y, w, h)       ph_fill((c), (x), (y), (w), (h))
 #define bmp_draw_rect(c, x, y, w, h)  ph_draw_rect((c), (x), (y), (w), (h))
-#define bmp_draw_rect_chamfer(c, x, y, w, h, a, t)  ph_draw_rect_chamfer((c), (x), (y), (w), (h), (a), (t))   /* without it the MENU frame stayed in LCD coordinates on HDMI (user 18.12.2026) */
+#define bmp_draw_rect_chamfer(c, x, y, w, h, a, t)  ph_draw_rect_chamfer((c), (x), (y), (w), (h), (a), (t))   /* without it the MENU frame stayed in LCD coordinates on HDMI (user) */
 #define bmp_string_width(f, s)        ph_sw((f), (s))
 #define bmp_printf(f, x, y, ...)      (bmp_printf)((f), ph_x(x), ph_y(y), __VA_ARGS__)
 #define bmp_getpixel(x, y)            (bmp_getpixel)(ph_x(x), ph_y(y))
@@ -371,17 +371,17 @@ static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* default OSD
  * For HFR clips the sound button (Creative photo) toggles this instead of mute; only with Speed = real time (all frames plays at
  * the decoder pace). */
 static int pl_slow = 0;
-/* SLOW2 (03.12.2026, FX872): the slow motion toggle went through pl_seek => flush of every read buffer + re-read of
- * the current frame = 290-480 ms without a new frame on every toggle [M FX871 decode timeline 45 / 48 / 50p; otherwise max 110-184 ms]. The control loop now
+/* SLOW2: the slow motion toggle went through pl_seek => flush of every read buffer + re-read of
+ * the current frame = 290-480 ms without a new frame on every toggle [measured: decode timeline 45 / 48 / 50p; otherwise max 110-184 ms]. The control loop now
  * rebases the clock in place (same task as every other rebase); the buffers read ahead stay. 1 = slow motion, 2 = real time, 0 = nothing pending. */
 static volatile int pl_slow_req = 0;
-/* SLOW3 (04.12.2026): real time reads up to ~250 ms of clip ahead of the clock (readers: lead rd_avg + 70 ms, cap 250 ms) and skips frames; slow motion
- * restarted the clock at the SHOWN frame => the nearest buffered frame was 6-15 frames ahead = 0.26-0.62 s without a new frame at 24 fps [M FX883:
+/* SLOW3: real time reads up to ~250 ms of clip ahead of the clock (readers: lead rd_avg + 70 ms, cap 250 ms) and skips frames; slow motion
+ * restarted the clock at the SHOWN frame => the nearest buffered frame was 6-15 frames ahead = 0.26-0.62 s without a new frame at 24 fps [measured: 
  * 259 / 317 / 622 ms; 622 = 15 frames = the 250 ms cap at 59.94]. Slow motion now continues from the NEWEST frame already read ahead (a forward jump of
  * <= 0.25 s of clip at the toggle; real time skips ~6 frames per shown frame anyway) and releases the older buffers for the readers.
- * SLOW4 (18.12.2026): with NO ready frame ahead the clock still restarted at the shown frame, while a reader was already fetching a frame
- * rd_avg + 70 ms ahead of the real-time clock (~10 frames) => 0.4-0.46 s without a new frame [M: every toggle above 250 ms had "from a buffered frame 0":
- * FX922 459, FX1061 260 / 379, FX1097 398 / 460 ms; with a buffered frame max 220 ms in ~27 toggles]. The reader now publishes the frame it fetches
+ * SLOW4: with NO ready frame ahead the clock still restarted at the shown frame, while a reader was already fetching a frame
+ * rd_avg + 70 ms ahead of the real-time clock (~10 frames) => 0.4-0.46 s without a new frame [measured: every toggle above 250 ms had "from a buffered frame 0":
+ * 260 to 460 ms; with a buffered frame max 220 ms in ~27 toggles]. The reader now publishes the frame it fetches
  * (pl_bk / pl_bg when it claims the buffer, state 1); without a ready frame ahead slow motion continues from the oldest frame being read.
  * lvplay_slow3[4]: [0] toggles to slow motion [1] of them continued from a buffered frame [2] frames skipped at the last one [3] from a frame being read. */
 volatile uint32_t lvplay_slow3[4];
@@ -396,8 +396,8 @@ static char pl_msg[64] = ""; static volatile uint32_t pl_msg_t = 0;
 static int pl_msg_mute = 0;   /* 1 = messages only to the log (the player itself looks for a playable clip) */
 #define PL_MSG(...) do { snprintf(pl_msg, sizeof(pl_msg), __VA_ARGS__); pl_msg_t = pl_msg_mute ? 0u : (uint32_t)get_ms_clock() | 1u; SP(4, pl_msg); } while (0)
 #define PE1_TEXT "No clips on the card"   /* empty card (see pl_step) */
-#define PL_FAIL_TEXT "playback failed - try again"   /* FX1103: internal failure of the start (decoder, placement, RAW video off) - no technical text for the user
-                                                      * (feedback 17.12.); the reason is in the log (SP 76 / 78 / 79 / 106). A new PLAY usually works [M FX1099 P16, FX1100 P12]. */
+#define PL_FAIL_TEXT "playback failed - try again"   /* internal failure of the start (decoder, placement, RAW video off) - no technical text for the user
+                                                      * (feedback); the reason is in the log (SP 76 / 78 / 79 / 106). A new PLAY usually works [measured]. */
 typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls, diso, rh, rw, rp, ay1; int32_t disov; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
 static pl_info_t pl_inf;
 static uint32_t pl_x5g[5];   /* x5_geo at the start of a 1x1 session: pitch, RAW height, RAW width, rows above row 0, rows from row 0 (functions near lg_x5) */
@@ -529,8 +529,8 @@ static int pl_head(ser_mlv_t *m)
     }
     m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)(pl_inf.bpp == 14u ? 14u - pl_push_of(pl_inf.black, pl_inf.white) : pl_inf.bpp);   /* gallery info; real bit depth (crop_rec Bit depth / lossless 12-8 bit = RAWI 14 + lower white: 8 bit 2250 => 14 - 6) */
     m->inf_y = pl_inf.y; m->inf_mo = (uint8_t)pl_inf.mo; m->inf_d = (uint8_t)pl_inf.d; m->inf_h = (uint8_t)pl_inf.h; m->inf_mi = (uint8_t)pl_inf.mi; m->inf_ok = 1;
-    /* DI1 (27.11.): Dual ISO = DISO block with dualMode != 0 (dual_iso.mo queues it in PREPARING, mlv_lite writes it with the header blocks [M P00SUM fx765 "DISO 1 6"]),
-     * EXCEPT an absolute Recovery ISO equal to the Canon ISO (index 0..6 = ISO 100..6400; old clips before REL1: no effect, e.g. fx745 "DISO 1 4" @ ISO 1600) */
+    /* DI1: Dual ISO = DISO block with dualMode != 0 (dual_iso.mo queues it in PREPARING, mlv_lite writes it with the header blocks [measured: "DISO 1 6"]),
+     * EXCEPT an absolute Recovery ISO equal to the Canon ISO (index 0..6 = ISO 100..6400; old clips: no effect, e.g. "DISO 1 4" @ ISO 1600) */
     m->inf_diso = !pl_inf.diso ? 1u : (pl_inf.disov >= 0 && pl_inf.disov <= 6 && pl_inf.iso == (100u << pl_inf.disov)) ? 1u : 2u;
     return 1;
 }
@@ -614,10 +614,10 @@ static int pl_af_geo(ser_mlv_t *m, uint32_t H, int *top, int *r0)
  *  when only 1 slot was obtained. */
 static int pl_og_ses = 0;   /* session has the 5.8K slot / resources / pitch and the compact buffers */
 /* VS2: largest VIDF payload mlv_lite writes for the clip (mlv_lite max_frame_size: uncompressed 14-bit frame, 85 % above 10 MiB);
- * 5.8K at ISO 25600 = 30.6 MB, the fixed 23 MiB refused the first frame [M FX1041]. 5.8K sources = that size, 23 to 31 MiB:
+ * 5.8K at ISO 25600 = 30.6 MB, the fixed 23 MiB refused the first frame [measured]. 5.8K sources = that size, 23 to 31 MiB:
  * the core reports a constant 31.5 MiB of free shoot memory, so tmp_malloc never even tries a request above 32 766 975 B
  * (31.5 MiB - 256 kB - 1 kB); the full 33.2 MB were refused in 60 of 61 sessions and every clip with a frame over 23 MiB
- * did not start [M RC4S]. If the sources and compact buffers have no room, the session falls back to 23 MiB. */
+ * did not start [measured]. If the sources and compact buffers have no room, the session falls back to 23 MiB. */
 #define PL_SBSZ_OGMAX (31u * 1024u * 1024u)
 static uint32_t pl_og_sbsz(const ser_mlv_t *m)
 {
@@ -689,22 +689,22 @@ static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE :
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
 extern int __attribute__((weak)) crop_mood_og(int cfg);   /* crop_rec: 1 / 2 = LV runs in Crop mood 5.8K / 5.7K 1.53 (the player does not play in it) */
 static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in LV 5.8K / 5.7K 1.53 (Crop mood OG), see pl_ready */
-/* PL720 (02.12.2026): player in Canon 720p (Movie rec. size 1280x720 50/60). The session plays INSIDE the
+/* PL720: player in Canon 720p (Movie rec. size 1280x720 50/60). The session plays INSIDE the
  * running 720p LV (native 720p or a 3x3 HFR preset 45 / 48 / 50 / 59.94 with the HP1 preview) through the native HW path (kind LVM_NAT, lvfix hg_nat:
  * IN-A = shadow + 3 rows, RD H + 62 rows; lvfix PL720 adds the 720p STOP / START lists and Pause/Resume instead of the zoom bounce). No LV mode switch
  * in 720p (crop_mood_play would land in native 720p, the player waited 12 s and cancelled). lvplay_pl7[]: [0] 720p sessions [1] 720p geometry
  * entered (lvfix nat_enter) [2] clips refused in 720p (need 1080p) [3] gallery opened in 720p (first page drawn).
- * Enable mask lvplay_pl720 (.data, FX871; was a 0/1 lever): one bit per Canon 720p LV mode (pl7_bit, LVPLAY_PL7_*). A mode without its bit keeps
+ * Enable mask lvplay_pl720 (.data): one bit per Canon 720p LV mode (pl7_bit, LVPLAY_PL7_*). A mode without its bit keeps
  * the old behaviour (the player does not start in it, PLAY opens the Canon viewer). Default = the modes whose 720p sessions were measured OK
- * (3x3 45 1/1, 50 4/4 [M lvtest part 24 FX838-FX869]); 48 and 59.94 never played in a healthy LV (refused by the lvfix gate removed in FX871;
- * the only 59.94 session, FX838, hung inside an HP1 B stall) and native 720p never played => they follow once lvtest part 24 plays them
+ * (3x3 45 1/1, 50 4/4 [measured]); 48 and 59.94 never played in a healthy LV (refused by an lvfix gate, since removed;
+ * the only 59.94 session hung inside an HP1 B stall) and native 720p never played => they follow once lvtest part 24 plays them
  * (the test arms LVPLAY_PL7_ALL and restores the value). */
-volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* FX875: + native 720p ([M] clean 2/2: FX873 k117, FX874 k86); FX881: + 48p ([M] plays 5/5 FX873-FX877, decode 9.6-10.7/s) */
+volatile int __attribute__((used, section(".data"))) lvplay_pl720 = LVPLAY_PL7_NAT | LVPLAY_PL7_45 | LVPLAY_PL7_48 | LVPLAY_PL7_50;   /* + native 720p (measured: clean 2/2); + 48p (measured: plays 5/5, decode 9.6-10.7/s) */
 volatile uint32_t lvplay_pl7[4];
-/* PH1 (FX1104, always on since FX1105): in a 720p player session (lg_720, incl. PS7 and HDMI) stop Canon's AEWB + lvface the Canon way
+/* PH1 (always on): in a 720p player session (lg_720, incl. PS7 and HDMI) stop Canon's AEWB + lvface the Canon way
  * (mlv_lite mlvl_lv_quiet = the More hacks post of REC). Why: the hitches of 720p HFR playback are bursts of 100 % CPU of Canon's LV tasks,
- * AeWb ~29 % of them [M FX1102]; the LV restart at the end of the session restores both (pl7_restart 116/116, FX1104 9/9).
- * [M FX1104 ABAB part 24, 9 + 9 sessions]: decode max >= 50 ms PH1 0/9 vs 9/9, decode max 27-36 vs 55-79 ms, slow motion switch freeze
+ * AeWb ~29 % of them [measured]; the LV restart at the end of the session restores both (pl7_restart 125/125).
+ * [measured: part 24, 9 + 9 sessions]: decode max >= 50 ms PH1 0/9 vs 9/9, decode max 27-36 vs 55-79 ms, slow motion switch freeze
  * <= 99 vs 103-341 ms, slow motion shows every frame (46-53 vs 24-30 frames in 2 s), AEWB back after every session.
  * A stopped AEWB does not recompute the WB => a clip with another Kelvin ends the session and starts it again (pl_load, loop guard pl_kv_rlc).
  * Counters: [0] seen (PL720 stream), [1] AEWB posted, [2] LVFACE posted, [3] guard, [4] post error, [5] AEWB before (last),
@@ -714,14 +714,14 @@ volatile uint32_t lvplay_ph1[10];
 static int ph1_act = 0, pl_kv_rlc = -1; static uint32_t ph1_k = 0;
 extern int mlvl_lv_quiet(uint32_t *st) __attribute__((weak));
 extern int mlvl_aewb_state(void) __attribute__((weak));
-static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [M M0 FX827 / FX828] */
+static int pl7_bit(uint32_t r) { return r == 0x02B6011Bu ? LVPLAY_PL7_NAT : r == 0x0456011Bu ? LVPLAY_PL7_45 : r == 0x0438011Bu ? LVPLAY_PL7_48 : r == 0x03DE011Bu ? LVPLAY_PL7_50 : r == 0x0343011Bu ? LVPLAY_PL7_5994 : 0; }   /* 6804 of native 720p, 3x3 45 / 48 / 50 / 59.94 [measured] */
 static int pl7_720(void) { return video_mode_resolution == 1 && is_movie_mode(); }   /* Canon 720p movie mode (any LV state) */
 static int pl7_on(void) { return pl7_720() && (lvplay_pl720 & pl7_bit((uint32_t)shamem_read(0xC0F06804u))) != 0; }   /* the player plays inside this 720p LV mode */
-/* PS7 (04.12.2026): in LV 3x3 59.94 Canon's LV tasks take
- * 89-97 % CPU and the decoder starves (0-1 frames, [M FX874-FX882]); in 50p 300 ms/s stay free and sessions play 5-13 frames/s [M FX877].
+/* PS7: in LV 3x3 59.94 Canon's LV tasks take
+ * 89-97 % CPU and the decoder starves (0-1 frames, [measured]); in 50p 300 ms/s stay free and sessions play 5-13 frames/s [measured].
  * PLAY in LV 59.94 (LCD) => crop_rec override 5 | PS7_PI << 16 (RAM only, power-off => 59.94 again) switches LV to 50p by the RS7 Pause/Resume
  * path (never a zoom bounce), the session plays there (804-row clip fits whole: HP1 50p DEV 856), the existing return (pl_xm_restore ->
- * crop_mood_play(0)) switches back; a session never starts in LV 59.94 itself. Constant since FX884 [M FX883 2/2: 8.5 / 9.7 decodes/s, switch
+ * crop_mood_play(0)) switches back; a session never starts in LV 59.94 itself. Constant [measured: 2/2: 8.5 / 9.7 decodes/s, switch
  * 1.67 s, return 1.4 s, HP1 59.94 init and REC after the return OK]. HDMI: not used (the 720p player on HDMI needs lvfix HD7) => Canon viewer.
  * lvplay_ps7[10]: [0] switch requests [1] switch OK (6804 = 50p) [2] switch failed [3] return OK (6804 = 59.94) [4] return to another mode
  * [5] 6804 at the session entry [6] ms of the switch [7] ms of the return [8] session start blocked in 59.94 [9] last crop_mood_play result. */
@@ -736,7 +736,7 @@ static int pl7_ok(void) { return pl7_on() || pl7_sw(); }   /* PLAY is taken in t
 /* What the display shows of a slot in a 720p session. The develop step takes DEV of the H input rows (lvfix nat_H), centred, and shows them in the right
  * aspect ratio in a band across the whole width; the slot row = display row x DEV / band height. C = crop rows of the mode (720 / 960 / 1080), DEV = C * 107 / 120.
  * LCD band = DEV * 480 / 1273 rows (native 720p is read 3x5 => x 5/3), HDMI 1080 = the canvas 1280 x C * 9/20 of 540 (lvfix HD7), both centred.
- * [M 31.12.2026, LCD snapshots of playback against the clip rows] H 663 / 903 / 999: first row 43 / 54 / 50, band 38..442 / 78..402 / 58..422; columns as in 1080p. */
+ * [measured, LCD snapshots of playback against the clip rows] H 663 / 903 / 999: first row 43 / 54 / 50, band 38..442 / 78..402 / 58..422; columns as in 1080p. */
 #define P7_E 512u   /* rows of a slot above the display window while a clip plays: a clip taller than the window (up to 1733 rows) starts above it; 4n */
 static int p7_v0 = 0, p7_dev = 0, p7_y0 = 0, p7_yh = 1;   /* first slot row shown, rows shown; first display row of the band, its height (LCD coordinates) */
 static void p7_geo(void)   /* session start, after lvfix nat_enter */
@@ -765,8 +765,8 @@ static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH &&
 static int pl_p5_ok(void);   /* 1x1 targets allowed (defined below) */
 /* 1x3 crop clips play in an LV with the clip geometry (crop_mood_play 1 | g << 16 => lvfix te2 c13x_t[g], LCD like the live LV)
  * instead of the 2.46 frame (black sides), so they reach the screen edges: 5.4K 2.39 / 2.35 (g 1 / 2, readout 0x093A011B, 720x300)
- * and FX921 5.1K 2.20 / 4.7K 2:1 / UHD (g 4 / 5 / 6, readout of 2.46 0x0962011B => slot placement unchanged, te2 crops the clip
- * columns: 720x317 / 720x350 / 720x405; before: 90 / 81 / 92 % of the LCD width, FX919 T2 241A / 248A / 262A). HDMI 1080
+ * and 5.1K 2.20 / 4.7K 2:1 / UHD (g 4 / 5 / 6, readout of 2.46 0x0962011B => slot placement unchanged, te2 crops the clip
+ * columns: 720x317 / 720x350 / 720x405; before: 90 / 81 / 92 % of the LCD width). HDMI 1080
  * with the 1x3 preview (lvfix_h2): lvfix has a canvas set for every key, chosen by the same te2 crop as in the live LV. Only with a crop_rec that knows the key (weak crop_mood_13_geo). 2.46 / 4.1K unchanged.
  * Restart loop guard: crop_rec does not confirm the key after the switch (pl_geo_now() != g) => pl_g13_bad++; after PL_G13_MAX the
  * old behaviour (2.46 frame) until power off + log. */
@@ -937,7 +937,7 @@ static int xs_bad(void)
     for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
     if (PH_HD()) {   /* HDMI: the band CENTRES too, in BMP coordinates (no ph_*), as lvfix bs_band_bad / crop_rec cm_ov_task. The mapped points above reach
                       * only the band corners; a clear of the image area (x -45..765) left the top / bottom band centre transparent for the whole cover
-                      * (Opening player / Loading live view in 1080p: 254 / 265 and 309 / 356 samples, damage 0 [M FX1093 band probe, user 18.12.]) */
+                      * (Opening player / Loading live view in 1080p: 254 / 265 and 309 / 356 samples, damage 0 [measured: band probe]) */
         static const short bp[8][2] = { { BMP_W_MINUS + 4, BMP_H_MINUS + 4 }, { 360, BMP_H_MINUS + 4 }, { BMP_W_PLUS - 5, BMP_H_MINUS + 4 },
                                         { BMP_W_MINUS + 4, BMP_H_PLUS - 5 }, { 360, BMP_H_PLUS - 5 }, { BMP_W_PLUS - 5, BMP_H_PLUS - 5 },
                                         { BMP_W_MINUS + 4, 240 }, { BMP_W_PLUS - 5, 240 } };
@@ -1090,7 +1090,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 
 }
 static uint32_t pl_noff = 0;   /* decode target in native mode = (cy + 1) rows + cx px (1x3: cy 60 => row 61, cx 152 => 266 B - same relation); pl_nat_row */
 /* The clip was recorded in Canon 720p (3x3 45 - 59.94, native 3x5): its RAW has at most 1111 rows (C0F06804 of 45p), a 1080p one at least 1212 (cropPosY +
- * height of every 1080p clip in the player logs). Its cropPosY (0-20 [M]) belongs to the 720p readout and put the picture at the top of the 1080p frame
+ * height of every 1080p clip in the player logs). Its cropPosY (0-20 [measured]) belongs to the 720p readout and put the picture at the top of the 1080p frame
  * => centred in the rows the display shows. */
 static int pl_raw720(void) { return pl_inf.rw == 2080u && pl_inf.rh && pl_inf.rh < 1200u; }   /* after pl_head */
 static int pl_nat_row(ser_mlv_t *m)   /* first slot row of a clip played 1:1 (session geometry known: p7_geo / gal_nat_map) */
@@ -1224,7 +1224,7 @@ static int pl_load(int c)
         pl_loading = 0; return 0; }
     if (ph1_act && pl_streaming && pl_kelvin() != ph1_k) {   /* PH1: AEWB stopped => another Kelvin would keep the WB of the 1st clip => end the session, start it again
                                                                 * with this clip (LV restart = AEWB back, start = WB of the clip + PH1); generic text. Only for a clip this
-                                                                * session plays (after the mode relaunches and the refusals: FX1105 restarted for a refused 1x3 clip) */
+                                                                * session plays (after the mode relaunches and the refusals: earlier it restarted for a refused 1x3 clip) */
         SP(131, (int)pl_kelvin(), (int)ph1_k, pl_kv_rlc != c ? "RESTART session" : "IDLE (loop guard)");
         if (pl_kv_rlc != c) { pl_kv_rlc = c; lvplay_ph1[9]++; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; } }
     const int og = pl_nat && pl_og(m); uint32_t og_h0 = 0, og_s0 = 0;   /* 5.8K in native mode */
@@ -1525,9 +1525,9 @@ static void pl_ring_black(void)
 {
     if (!pl_ring_sz || (lg->kind != LVM_13 && !pl_nat)) return;   /* also native mode (D_PITCH slots; pl_slot_black skips other pitches): the LCD shows slot rows
                                                                    * outside the clip (3x3 16:9 clip in native 3:2: rows below it) - the zeroed ring (0 < black) showed pink
-                                                                   * there (FX919 T2 304A); AF sessions: the reader also reads rows above / below the clip.
-                                                                   * Canon 720p: only the rows the RD reads (H + 62 from P7_E) - the whole slots took 560-895 ms there [M FX922];
-                                                                   * without it a lower clip after a taller one showed blinking strips of the old one (user 31.12.2026) */
+                                                                   * there; AF sessions: the reader also reads rows above / below the clip.
+                                                                   * Canon 720p: only the rows the RD reads (H + 62 from P7_E) - the whole slots took 560-895 ms there [measured];
+                                                                   * without it a lower clip after a taller one showed blinking strips of the old one (user) */
     const uint32_t ya = lg == &lg_720 ? P7_E : 0u, yb = lg == &lg_720 ? P7_E + lf->nat_H() + 62u : pl_ring_sz / D_PITCH;
     const uint32_t d = PL_DOFF(), wh = (pl_W << 16) | pl_H;
     if (d == pl_blk_doff && wh == pl_blk_wh) return;
@@ -1737,13 +1737,13 @@ static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx,
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
 #define GAL_MAG_BIG   0x48544C50u   /* "PLTH": change the magic whenever the thumbnail content changes, so old .THM files are regenerated once */
 #define GAL_MAG_SMALL 0x4A544C50u   /* "PLTJ" (small grid .TH3), changed together with GAL_MAG_BIG */
-/* header word h[5]: bit 0 invalid preview, bits 8-12 bit depth, 16-31 RAW width; DI1 (27.11.): bit 14 = Dual ISO info present, bit 13 = Dual ISO clip.
+/* header word h[5]: bit 0 invalid preview, bits 8-12 bit depth, 16-31 RAW width; DI1: bit 14 = Dual ISO info present, bit 13 = Dual ISO clip.
  * Old caches have both 0 => unknown => the gallery reads the clip header once (like the bit depth); the magic stays (no regeneration of all previews). */
 #define GAL_DI_DUAL  0x2000u
 #define GAL_DI_KNOWN 0x4000u
 static uint32_t gal_dbits(const ser_mlv_t *m) { return m->inf_diso ? GAL_DI_KNOWN | (m->inf_diso == 2u ? GAL_DI_DUAL : 0u) : 0u; }
 #define GAL_A35 0x80u   /* h[5] bit 7: thumbnail of a 3x5 clip sampled in its real aspect ratio */
-#define GAL_SY(m) ((uint32_t)((m)->inf_sy & 7u) << 4 | ((m)->inf_sy == 5u ? GAL_A35 : 0u))   /* FX871: h[5] bits 4-6 = RAWC vertical sampling (0 = unknown; old caches => unknown => label 3x3 as before) */
+#define GAL_SY(m) ((uint32_t)((m)->inf_sy & 7u) << 4 | ((m)->inf_sy == 5u ? GAL_A35 : 0u))   /* h[5] bits 4-6 = RAWC vertical sampling (0 = unknown; old caches => unknown => label 3x3 as before) */
 static int gal_old35(uint32_t h5) { return (h5 >> 4 & 7u) == 5u && !(h5 & GAL_A35); }   /* thumbnail of a 3x5 clip from an older version (squashed) => make it again */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* header of the last loaded .THM (cursor diagnostics) */
@@ -1788,7 +1788,7 @@ static void gal_thumb_save_img(const uint8_t *img, uint8_t *stg, ser_mlv_t *m, i
 {
     gal_thumb_from_p(img, m->xr, m->yr, gal_sx(m->xr, m->yr), m->inf_sy == 5u ? 5u : 3u, D_PITCH); gal_pack_stg(stg); gal_thm_save(m, stg);
     if (wipe) { pl_fill_black((uint8_t *)((uint32_t)stg & ~0x40000000u), GT_SZ); sync_caches(); }   /* staging in the ring (1x3, slot row start) => packed black 2047 like pl_ring_black;
-                                                                                                  * 0 left the sides of a narrower clip grey in the top 321 slot rows of 1 of 3 slots (blinking; FX919 T2 248A) */
+                                                                                                  * 0 left the sides of a narrower clip grey in the top 321 slot rows of 1 of 3 slots (blinking) */
 }
 static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe) { gal_thumb_save_img(gal_img(slot), stg, m, wipe); }   /* gallery: decode at pr_xoff, row 61 */
 static void gal_th3_name(char *o, int n, const char *path) { gal_thm_name(o, n, path); int l = strlen(o); if (l > 1) o[l - 1] = '3'; }
@@ -2298,11 +2298,11 @@ static void pb2_dump(const char *tag)   /* on clip change and at session end */
  * 59.94 none of them ran, the session stayed under Loading with sound. Not revealed 8 s after the stream start (gallery 11 s) => quit
  * (the stream then ends; lvfix progress watchdog <= 2 s) + PL9 line with the rl_task phase / age and the player tick phase. */
 static volatile uint32_t pl_tick_ph = 0;   /* phase of pl_tick (rl_task): 1 guard / cover / SD / step, 2 draw / push, 3 test tick, 0 done */
-/* RLY1 (03.12.2026, FX873 EXPERIMENT): during a stream lvfix rl_task (0x1F, runs pl_tick) gets no CPU for 0.75-4.5 s
- * [M FX871 indirect: lvtest tick late, reveal 0.8-1.4 s, 59.94 6.6 s] - the session tasks (0x1E, decoder always behind the clock) eat what Canon leaves (TK2 47-51 ms/s
+/* RLY1 (EXPERIMENT): during a stream lvfix rl_task (0x1F, runs pl_tick) gets no CPU for 0.75-4.5 s
+ * [measured: indirect: lvtest tick late, reveal 0.8-1.4 s, 59.94 6.6 s] - the session tasks (0x1E, decoder always behind the clock) eat what Canon leaves (TK2 47-51 ms/s
  * free after REC). Card safety does not depend on it (sd_watchdog is off in a session on purpose, the reader unlocks the SD itself; power switch / APO synchronous),
  * but the reveal, OSD, the SHUT_REQ fallback and the lvtest tick do. The yield lever lvplay_rly_on (decode loop msleep(10) when pl_tick has not run for 200 ms)
- * was SET ASIDE in FX874 ([M FX873 50p ABAB]: decodes -40 %, max gap still 540 / 699 ms with the cap hit,
+ * was SET ASIDE ([measured: 50p ABAB]: decodes -40 %, max gap still 540 / 699 ms with the cap hit,
  * patch archiv_kodu/2026_12_03_fx874/odlozeno). Passive export always (diagnostics of the starvation, read by lvtest):
  * lvplay_rly[7]: [0] pl_tick runs during the stream [1] stream ms [2] max gap ms [3] phase rl << 4 | pl at the max [4] [5] 0 (were yields / cap hits) [6] reveal ms after stream on. */
 volatile uint32_t lvplay_rly[7];
@@ -2343,7 +2343,7 @@ static void __attribute__((noinline)) pl_gui_tick(uint32_t tn)
  * player uses 3 tasks (lvplay + 2 readers). The HW path stream (lvfix stream_poll) is polled here at the start of every
  * round (every >= 20 ms, immediately on pr_stop) - end of stream = end of the loop. The stall watch runs from rl_task
  * (pl_step). */
-static volatile uint32_t pr_dh[4];   /* DEK1 (FX1104): decode times of the session < 30 / 30-50 / 50-80 / >= 80 ms (instead of the removed DS1 / DS4 probes) */
+static volatile uint32_t pr_dh[4];   /* DEK1: decode times of the session < 30 / 30-50 / 50-80 / >= 80 ms (instead of the removed DS1 / DS4 probes) */
 static void ph1_start(void)   /* PH1: after a successful stream_begin of a PL720 session (the error paths before it need no restore) */
 {
     ph1_act = 0;
@@ -2585,7 +2585,7 @@ static void pl_session(void)
     const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* memory mlv_lite still holds (log) */
     const int og = pl_og_ses; const uint32_t ral = og ? 0x3Fu : 0xFFFu;   /* 5.8K slot = a whole SRM block (41 058 304 B) => 64 B alignment instead of 4 kB */
     static uint8_t *ogc_raw[2]; ogc_raw[0] = ogc_raw[1] = 0; pl_ogc[0] = pl_ogc[1] = 0; pl_ogc_i = 0; pl_ogc_show = 0;   /* 5.8K compact buffers */
-    /* 1x3 / native session: sources of 7.25 MB first (as the 1x1 sessions) - a 14-bit 5.7K 2.46 frame of a detailed scene is 5.2-5.3 MB [M FX902 part 36:
+    /* 1x3 / native session: sources of 7.25 MB first (as the 1x1 sessions) - a 14-bit 5.7K 2.46 frame of a detailed scene is 5.2-5.3 MB [measured: part 36:
      * "first frame does not fit (max 4 980 736)" => gallery]; when they do not fit (memory, FIRE pools) everything is freed once and allocated again with 4.75 MB
      * (the size used before). The PAMET line shows the size in use. */
     int sb_big = og ? 0 : (x5 || pl_af_ses) ? 1 : 2;   /* VS1: fallback steps left (11 MiB -> 7.25 MB [-> 4.75 MB in 1x3 / native]) */
@@ -2662,7 +2662,7 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         }
         snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
-        if ((big || rr != 1) && (x5 || pl_og_ses)) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("Cannot read first frame"); goto out; }   /* 1x1 and 5.8K: no gallery (a 5.8K session has 2 sources and 1 slot: the gallery black tile pl_sb[2] and slots 1/2 are 0 => it wrote to address 0, ERR80 [M FX1041]) */
+        if ((big || rr != 1) && (x5 || pl_og_ses)) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("Cannot read first frame"); goto out; }   /* 1x1 and 5.8K: no gallery (a 5.8K session has 2 sources and 1 slot: the gallery black tile pl_sb[2] and slots 1/2 are 0 => it wrote to address 0, ERR80 [measured]) */
         if (big || rr != 1) {   /* broken clip => open the gallery (cursor on it, can be deleted) instead of quitting the player */
             pl_badclip = pl_cur_clip;
             SP(72, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr);
@@ -2948,7 +2948,7 @@ static int pl_raw_ok = 1;
 static uint32_t ph_rec_eat = 0;   /* REC/LV keys swallowed during the RAW exception */
 static volatile int pl_raw_off = 0;   /* RAW video switched off by pl_raw(0), until pl_raw(1) */
 extern int lvfix_k4_player(void) __attribute__((weak));   /* lvfix K4P: K4 sequence on a stuck ch4 (2 stopped, 3 still running, 4 2 s limit, 0 not allowed, 1 idle) */
-extern int lvfix_rh_hold(int on) __attribute__((weak));   /* lvfix RH (FX1104): no new ch4 arming before RAW off, wait until ch4 is idle */
+extern int lvfix_rh_hold(int on) __attribute__((weak));   /* lvfix RH: no new ch4 arming before RAW off, wait until ch4 is idle */
 static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 stops (not a fixed 4 s + 1 s); on => no waiting */
 {
     int rh = -2, c4 = -1;   /* RH: ms until ch4 idle under the hold (-1 lever 0 / not idle within 200 ms, -2 no lvfix); ch4 running at the moment of RAW off (1 = the stuck-ch4 precondition) */
@@ -2962,8 +2962,8 @@ static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 sto
     uint32_t t = (uint32_t)get_ms_clock(), quiet = 0, p0 = 0, still = 0;
     int k4n = 0, k4r = -1;
     msleep(200);
-    /* K4P (FX1097): with RAW off nobody re-arms ch4 and a healthy transfer ends within one frame => ch4 running 30 samples (>= 300 ms) with the
-     * same pointer = stuck (FX1096 k17: 2 x 4 s RUNNING, 0 B) => lvfix stops it with the K4 sequence (max 2 x per call) instead of failing the session */
+    /* K4P: with RAW off nobody re-arms ch4 and a healthy transfer ends within one frame => ch4 running 30 samples (>= 300 ms) with the
+     * same pointer = stuck (measured: 2 x 4 s RUNNING, 0 B) => lvfix stops it with the K4 sequence (max 2 x per call) instead of failing the session */
     while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u && is_movie_mode()) {
         if (MEM(0xC0F04400u) & 1u) {
             const uint32_t p = MEM(0xC0F04408u);
@@ -3002,7 +3002,7 @@ static int pl_cleanup_data(void)
 }
 /* Frame index (PV_N x 13 B = 208 kB) and session summary (48 kB) are allocated 5 s after the first LiveView (PVA2, pl_mem_early),
  * not in .bss from camera start (only ~212 kB are free at boot), and then kept until power-off (rl_task reads them too - freeing would race).
- * PVA2 (18.12.2026): before, the first playback allocated them. After an hour of recording without playback the free AllocateMemory
+ * PVA2: before, the first playback allocated them. After an hour of recording without playback the free AllocateMemory
  * was 715 kB; ML keeps 512 kB of it for Canon, so the 208 kB index no longer fitted and every session ended with "not enough memory"
  * until restart (measured 7/7 sessions). pl_task still calls pl_mem_once, so a failed early attempt is retried at the first playback.
  * The index = 4 separate blocks (3 x 64 kB + 16 kB) instead of one 208 kB block: pl_mem_once runs at the start of pl_task
@@ -3571,10 +3571,10 @@ static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
 /* aspect ratio of the image after desqueeze (width * sx / height), shown at the top of the tile */
 static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 {
-    const uint32_t ys = (sx == 1 && m->inf_sy == 5u) ? 5u : 3u;   /* Canon 720p 3x5: rows sampled 5 : 3 against the columns (FX871) */
+    const uint32_t ys = (sx == 1 && m->inf_sy == 5u) ? 5u : 3u;   /* Canon 720p 3x5: rows sampled 5 : 3 against the columns */
     uint32_t a = m->yr ? (m->xr * (uint32_t)sx * 300u + m->yr * ys / 2u) / (m->yr * ys) : 0;   /* round, do not truncate: 3264/1366 = 2.3895 would show as 2.38 */
     if (a >= 175u && a <= 180u) snprintf(o, n, "16:9"); else if (a >= 148u && a <= 152u) snprintf(o, n, "3:2"); else if (a >= 132u && a <= 134u) snprintf(o, n, "4:3");
-    else if (a >= 199u && a <= 201u) snprintf(o, n, "2:1");   /* as the Crop mood name "960p 2:1" (FX871: was "2.00") */
+    else if (a >= 199u && a <= 201u) snprintf(o, n, "2:1");   /* as the Crop mood name "960p 2:1" (was "2.00") */
     else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
 }
 /* Gallery label in front of the ratio: 1x1 = Crop mood preset name ("3.3K 2.39", "2.8K 16:9", "2K 16:9"),
@@ -3593,13 +3593,13 @@ static int gal_p11(ser_mlv_t *m)
     return &crop_mood_p11_gal ? crop_mood_p11_gal((int)m->xr, (int)m->yr, (int)m->inf_rw) : crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);   /* without it X0 clips were labelled "3x3" */
 }   /* crop_mood_13_name: 1x3 preset name from crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
 /* Binning shown for a clip (gallery tile centre, player info bar): 1x3 = taller than wide, 1x1 = Crop mood 1x1 preset size or wider than 4096 (5.8K),
- * 3x5 = Canon 720p native readout (RAWC vertical sampling 5, FX871), otherwise 3x3 (incl. the 3x3 HFR presets 45-59.94). */
+ * 3x5 = Canon 720p native readout (RAWC vertical sampling 5), otherwise 3x3 (incl. the 3x3 HFR presets 45-59.94). */
 static const char *pl_bin(ser_mlv_t *m, int sx) { return sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : m->inf_sy == 5u ? "3x5" : "3x3"; }
 static void pl_info_bar(char *o, int n)   /* player info bar (top left) of the clip playing now: resolution, binning, fps, exposure, date */
 {
     const uint32_t f100 = pl_fps100();
     snprintf(o, n, "%dx%d %s %d.%02dp ISO%d%s 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, pr_m ? pl_bin(pr_m, gal_sx(pr_m->xr, pr_m->yr)) : "-", (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso, pl_inf.diso ? " DUAL" : "",
-             pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);   /* + binning (FX871) */
+             pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);   /* + binning */
 }
 static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
 {
@@ -3612,7 +3612,7 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     else if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
     else if (n13) snprintf(o, n, "%s", n13);
     else if (sx == 1 && w == 1920u) snprintf(o, n, "%dp %s", m->inf_sy == 5u ? 720 : (m->yr == 1080u || m->yr > 1200u) ? 1080 : (int)m->yr, ar);   /* 3x3 1920 x 1080 / 1280 = "1080p 16:9 / 3:2"; other heights = their
-                                     * own name like Crop mood (FX871: HFR "1050p 1.83", "960p 2:1", "804p 2.39" showed as "1080p"); Canon 720p 3x5 = "720p" */
+                                     * own name like Crop mood (HFR "1050p 1.83", "960p 2:1", "804p 2.39" showed as "1080p"); Canon 720p 3x5 = "720p" */
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
     if (m->inf_bpp >= 8u && m->inf_bpp <= 16u) { const int l = strlen(o); if (l < n - 5) snprintf(o + l, n - l, " %db", (int)m->inf_bpp); }   /* bit depth after the ratio */
 }

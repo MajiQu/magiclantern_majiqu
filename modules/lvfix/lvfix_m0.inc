@@ -61,7 +61,7 @@ static void face1_apply(uint32_t d)   /* d = mode-5 slot of our set AFTER x5_ssd
 }
 /* FACE3: the EEKO reads row 5 through its own D-cache and Canon never invalidates it (the table is constant for Canon). After a switch
  * between our sets one or both cache lines of the row (split between +0x20 and +0x24) may still hold the previous set => FaceYuv of a
- * wrong size [measured RC4U: 352x286 = 151008 B]. We cannot invalidate that cache from the ARM. A short image leaves Canon's end marker
+ * wrong size [measured 352x286 = 151008 B]. We cannot invalidate that cache from the ARM. A short image leaves Canon's end marker
  * 0x0BADFACE in the lvface buffer => "Bad Face" retried forever => ALO_TARGET is never answered => a mode change hangs (LCD frozen).
  * Here: image arrived (first marker overwritten) and it is short (C0F11410) => clear the end marker, lvface then accepts the image; the
  * rows after it keep older pixels, only face detection sees them. ctl_task (never after the power switch), RAM write only. */

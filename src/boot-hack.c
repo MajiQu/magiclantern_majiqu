@@ -351,7 +351,7 @@ call_init_funcs()
         thunk entry = (thunk) init_func->entry;
         entry();
         #ifdef CONFIG_5D3_123
-        kib_r1_poll();   /* FX807: the 1st poll at the boot screen (1.03 s) came after the LV start => poll from the start of this task */
+        kib_r1_poll();   /* the 1st poll at the boot screen (1.03 s) came after the LV start => poll from the start of this task */
         #endif
     }
 }
@@ -489,7 +489,7 @@ static void led_fade(int arg1, void * on)
 /* == R1 in the core: the uncached te2 copy for EEKO is made BEFORE LiveView starts ==
  * (R1 itself is explained in lvfix.c, "Working copy of te2 for EEKO".) EEKO reads te2 through 7 literal pools of eeko_main via
  * its write-back D-cache, and only the EEKO WakeUp at LV start drops that cache. lvfix initialises 20-40 ms AFTER the first
- * LV start (measured on every boot since 27.10.), so its redirect stays invisible to EEKO for the whole session (Canon 720p:
+ * LV start (measured on every boot since), so its redirect stays invisible to EEKO for the whole session (Canon 720p:
  * stale VIN of row (2,4) => HP1 LCD stalls). This init task polls every 10 ms from the boot screen on: as soon as the EEKO image
  * is loaded (all 7 pools == table) it copies the table through the uncached alias and points the pools at the copy.
  * lvfix adopts it (kib_r1_st == 2: double write into kib_r1_copy); any other state => lvfix makes its own copy as before.
@@ -510,10 +510,10 @@ volatile uint32_t kib_r1_t = 0, kib_r1_t0 = 0, kib_r1_n = 0, kib_r1_lv = 0, kib_
  * the poll keeps watching (reads only) after the redirect until both are seen => the log proves redirect BEFORE the WakeUp. */
 volatile uint32_t kib_r1_aw0 = 0, kib_r1_aw = 0, kib_r1_awt = 0, kib_r1_lvt = 0, kib_r1_end = 0;
 volatile uint32_t kib_r1_tt = 0;   /* ms at the start of my_big_init_task */
-/* FX810: deterministic redirect BEFORE the EEKO start. [R] Canon loads eeko_main at boot (EekoNavigator init FF3AD018 -> FF21C0B4 ->
+/* deterministic redirect BEFORE the EEKO start. [from ROM] Canon loads eeko_main at boot (EekoNavigator init FF3AD018 -> FF21C0B4 ->
  * FF3C2300: ROM 0xFF8CE640 -> 0x01E00000, 0x4F684 B, raw: pools 0x01E4C52C and te2 row (1,4) 1904/1274/120/119/640/637 = measured native);
  * when the load is done FF3ACF98 sets MEM(0x304D4) = 1, and WakeUpEekoAsync (FF3AD050, asserts that flag) starts EEKO only afterwards
- * (FF21C0FC) from the Gmt task. FX807-FX809: the ML init task starts at 565-759 ms and the WakeUp completes at ~739 ms => a race.
+ * (FF21C0FC) from the Gmt task. The ML init task starts at 565-759 ms and the WakeUp completes at ~739 ms => a race.
  * Now: kib_r1_prep (Canon init task, before Canon's init) copies te2 from the ROM image (static data = the RAM table before lvfix);
  * kib_r1_disp (DryOS task dispatcher, every switch until done) redirects the 7 pools at the first switch that sees MEM(0x304D4) == 1
  * and 7/7 pools == table: the load-done callback and the WakeUp run in different tasks, so a switch always lies between them.
@@ -522,7 +522,7 @@ volatile uint32_t kib_r1_tt = 0;   /* ms at the start of my_big_init_task */
 #define KIB_TE2_ROM (0xFF8CE640u + (KIB_TE2 - 0x01E00000u))   /* te2 inside the ROM image of eeko_main */
 volatile uint32_t kib_r1_prep_ok = 0, kib_r1_pa = 0, kib_r1_dsp = 0, kib_r1_dpre = 0, kib_r1_src = 0, kib_r1_ver = 0, kib_r1_vd = 0;
 /* The poll stops at lvfix's power flag (kib_pwr_off, from the lvfix load on), at ml_shutdown_requested or after 8 s. Before lvfix
- * is loaded (~1.2-2.5 s) the core cannot tell the power switch: GUI 95/91/89 also arrive at start-up (FX806). In that window the
+ * is loaded (~1.2-2.5 s) the core cannot tell the power switch: GUI 95/91/89 also arrive at start-up. In that window the
  * core boot screen loop runs anyway; the poll only reads 7 words every 10 ms (no card, no HW, no hook). */
 extern volatile int kib_pwr_off;
 
@@ -616,7 +616,7 @@ static void kib_r1_sleep(int ms)   /* msleep(ms) of this task; while R1 (or its 
 static void my_big_init_task()
 {
 #ifdef CONFIG_5D3_123
-    kib_r1_tt = (uint32_t)get_ms_clock() | 1u;   /* start of this task (FX808: 1st poll after card + fonts only at 811 ms, EEKO already running) */
+    kib_r1_tt = (uint32_t)get_ms_clock() | 1u;   /* start of this task (1st poll after card + fonts only at 811 ms, EEKO already running) */
     kib_r1_poll();   /* earliest point in ML: before _mem_init / the card (ML-off check comes later; a redirect alone is harmless: both tables equal, nobody writes te2) */
 #endif
     _mem_init();

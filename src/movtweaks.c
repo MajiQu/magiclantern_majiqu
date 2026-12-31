@@ -400,8 +400,8 @@ void movtweak_step()
 
         #ifdef FEATURE_FORCE_LIVEVIEW
         #ifdef CONFIG_5D3_123
-        /* 5D3 1.2.3 (user 21.12.): when Canon ends movie LV (30 min limit, GUI mode 0x25 "press START/STOP to resume"),
-         * its prompt stays and only the user's START/STOP resumes LV. No fake LV press here (LR7: it raced mlv_lite's
+        /* 5D3 1.2.3 (user): when Canon ends movie LV (30 min limit, GUI mode 0x25 "press START/STOP to resume"),
+         * its prompt stays and only the user's START/STOP resumes LV. No fake LV press here (it raced mlv_lite's
          * key block = one "Close the menu" flash). The start-up check in movtweak_task_init stays as upstream. */
         #else
         if ((enable_liveview && GUIMODE_MOVIE_PRESS_LV_TO_RESUME) ||

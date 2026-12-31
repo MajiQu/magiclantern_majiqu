@@ -55,7 +55,7 @@ static void ky_probe(void) { ld_probe(ky_pb); }
 static volatile uint32_t ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* OG target: time of the first OG2 frame in the episode (from ky_t0), episodes with target OG, of those ended by the cap (cumulative) */
 /* Return from photo mode (lvfix_photo_gate): the LV cover of that return is plain black (no text / icon) and lifts only after the
- * full LV re-init (pg_rs_step) - before it the 1x3 preview was broken for ~1 s (shifted tiles, pink band; FX895 [M]). Cap: 6 s after
+ * full LV re-init (pg_rs_step) - before it the 1x3 preview was broken for ~1 s (shifted tiles, pink band; measured). Cap: 6 s after
  * the (last) re-init, 12 s orphan guard (overlay_tick). */
 static volatile int ky_photo = 0, ky_ph_pend = 0;
 static volatile uint32_t ky_ph_ms = 0, ky_ph_end = 0, ky_ph_n = 0;
@@ -75,14 +75,14 @@ static int kl_unpress(unsigned int k)
     return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
         || k == MODULE_KEY_UNPRESS_FLASH_MOVIE || k == MODULE_KEY_UNPRESS_DP;
 }
-/* MC1 (12.12.): closing the ML menu where the image after the menu is not composed yet (preview from RAM, a1, ...): the cover started
+/* MC1: closing the ML menu where the image after the menu is not composed yet (preview from RAM, a1, ...): the cover started
  * only at the first tick after the close (rl_task 10x/s) => 0-100 ms of Canon's native LV between the menu and the cover (seen as a blink).
  * Now the key hook only flags Trash and swallows it (lvfix_keypress); the tick isolates the palette first (whole screen black, the menu
  * too) and only then closes the menu (gui_stop_menu) => menu -> black -> Loading -> image. LCD only (HDMI: the palette does not cover).
  * lvfix_mc1: [0] requests [1] closes under the cover [2] closes without need (image composed) [3] dropped (menu already closed / REC / LV). */
 static volatile uint32_t mc_pend = 0, ky_mc = 0;
 volatile uint32_t lvfix_mc1[4] = { 0 };
-/* ZR2: the ZR1 cover started at the first tick after Canon was back at x1 => ~200 ms of Canon's squeezed 1x3 image [measured 28.12.: x1 at
+/* ZR2: the ZR1 cover started at the first tick after Canon was back at x1 => ~200 ms of Canon's squeezed 1x3 image [measured: x1 at
  * 46490 / 53260 ms, cover at 46690 / 53464 ms]. Now the magnifier key in 10x (swallowed, flag only) and the release of the half-shutter zoom
  * only request the return; the tick covers first and then switches to x1. Only when the x1 preview comes from RAM (zr_og).
  * lvfix_zr2: [0] requests [1] returns under our cover [2] returns without it (another cover) [3] dropped. */
@@ -90,7 +90,7 @@ static volatile uint32_t zr_pend = 0, ky_zr2 = 0;   /* ky_zr2 1 = the cover star
 volatile uint32_t lvfix_zr2[4] = { 0 };
 static inline int zr_og(void) { return og2_overlay() == 1; }
 static inline void zr_req(void) { zr_pend = (uint32_t)get_ms_clock() | 1u; lvfix_zr2[0]++; }
-/* BL1 (12.12., passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = seen as a
+/* BL1 (passive): LV on screen without any cover / menu while the image of the target mode is NOT composed = seen as a
  * blink of raw LV. Counted per tick (10x/s) in movie mode outside REC; episode = consecutive ticks; cause = last transition edge before it
  * (1 menu closed, 2 LV start, 3 LV resumed, 4 zoom back to x1, 5 mode change (6804), 6 another cover ended, 7 preview from RAM restarts, 0 none). lvfix_bl1: [0] ticks [1] episodes [2] longest
  * episode in ticks [3] cause of the last episode [4] episodes by cause bits (1 << cause) OR [5] tick number of the last episode start. */
@@ -133,8 +133,8 @@ static void ky_keep(void)   /* keep the isolation (from the tick): menu / HDMI =
     }
     give_semaphore(ky_sem);
 }
-/* MC2 (13.12.): the core closes the ML menu in LV with bmp_off() = palette_disable(1) (EVERY index transparent) for ~100 ms
- * (close_canon_menu: msleep 100) and bmp_on() after it => 1-2 frames of live LV through our black [M BL2 FX1011: 7 closes, 41-42 ms].
+/* MC2: the core closes the ML menu in LV with bmp_off = palette_disable(1) (EVERY index transparent) for ~100 ms
+ * (close_canon_menu: msleep 100) and bmp_on after it => 1-2 frames of live LV through our black [measured: BL2 7 closes, 41-42 ms].
  * Muted beforehand (and isolated again right away) the core bmp_off is a no-op and its bmp_on reloads Canon's table = our black. */
 static int ky_pm = 0;   /* MC2: we muted the BMP (only then the cover end may unmute it) */
 static void ky_premute(void)
@@ -155,7 +155,7 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle,
 {
     static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view", "Loading live view", "Loading live view", "Loading live view" };   /* generic text for entering LV; "Saving clip" after REC */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK);
-    const char *t = ky_ke != KE_ZOOM ? tx[ky_ke < KE_N ? ky_ke : 0] : zc_kind == 1u ? "Loading 5x zoom" : zc_kind == 2u ? "Loading 10x zoom" : tx[KE_ZOOM];   /* zoom: 28.11. (10x -> full frame = live view) */
+    const char *t = ky_ke != KE_ZOOM ? tx[ky_ke < KE_N ? ky_ke : 0] : zc_kind == 1u ? "Loading 5x zoom" : zc_kind == 2u ? "Loading 10x zoom" : tx[KE_ZOOM];   /* zoom: 10x -> full frame = live view */
     if (full) {   /* by design: smaller grey text in the middle saying what happens; loading icon at the bottom centre */
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
@@ -189,14 +189,14 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C13N: return lv_dispsize == 1 && IS13V(r6);
         case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= (ky_photo ? 36u : 3u)) || a1a_st == A1A_FAULT);   /* FAULT: a1 does not start => do not block until the cap.
                                      * Photo return: 36 frames (~1.5 s) - after the re-init the 1x1 image still settled for ~1 s after 3 frames
-                                     * (new RAW buffer, zoom 1 -> 5) [M FX912 06.12. : ~1 s scrambled after the cover lifted at a1 3 frames] */
+                                     * (new RAW buffer, zoom 1 -> 5) [measured: ~1 s scrambled after the cover lifted at a1 3 frames] */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && (RAM13 ? IS13V(r6) : !IS13V(r6)) && og2_overlay() == 2   /* readout of the target (1x3 Full from RAM: 1x3); first OG2 frame done (FAULT => do not block until the cap) */
                              && !c169_pend()   /* 1x3 from RAM but 2.46: also the LCD crop of the set applied
                              * (otherwise the cover lifted on the uncropped 2.46 image and the crop followed later - seen when switching by RATE) */
                              && (!ky_photo || (og2_on && e3_done >= (og2_k == 2u ? 30u : 10u)));   /* photo return: ~2 s of a running OG2 session - after the
-                             * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [M FX914 06.12.]; FAULT => photo cap 6 s */
+                             * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [measured]; FAULT => photo cap 6 s */
         case KT_ZM:   return lv_dispsize == 5 || lv_dispsize == 10;
         default:      return 1;
     }
@@ -245,7 +245,7 @@ static int ky_foreign(void)   /* another cover / screen owner (they cover by the
                                      * lv_bounce (fb_by_bounce, lb_ph) is not: it only closes the gate; post-REC restore runs under the cover */
 }
      /* the line of the last episode waits to be written from the tick (the yield runs in the lvplay task) */
-/* BL2 (13.12., passive, for lvtest): screen owner and whether the image of the target mode is composed, read once per sensor frame by the
+/* BL2 (passive, for lvtest): screen owner and whether the image of the target mode is composed, read once per sensor frame by the
  * lvtest transitions part (its CBR_VSYNC). The predicate part (MODE of the target as the cover lifts on it, target, normal zoom of the target
  * as BL1: not the user's magnifier) is computed in overlay_tick (rl_task, 10x/s) - the frame callback only reads RAM. Bits: [0] composed,
  * [1] this cover, [2] another cover (Applying / player / intro), [3] black a1c / r0 "No preview while recording", [4] normal zoom of the
@@ -339,7 +339,7 @@ static void overlay_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard 
     int bl_auto = 0;   /* AUTO: raw LV within BL_AUTO_MS after a transition => cover now */
     {   const uint32_t r6n = (uint32_t)shamem_read(0xC0F06804u); const int fg = ky_foreign() ? 1 : 0;
         static int og_prev = 0; const int ogk = og2_overlay(), e_og = og_prev == 2 && ogk == 1; og_prev = ogk;   /* 7: the preview from RAM restarts (LV pause/resume or
-                                     * a bounce inside one blocking call is not seen by this 10x/s tick; raw 1x3 showed 2.1 s [M BL2 FX1011 restart LV]) */
+                                     * a bounce inside one blocking call is not seen by this 10x/s tick; raw 1x3 showed 2.1 s [measured]) */
         const uint32_t c = e_mn ? 1u : e_lv ? 2u : e_pz ? 3u : e_zr ? 4u : (bl_r6 && r6n != bl_r6) ? 5u : (bl_fg && !fg) ? 6u : e_og ? 7u : 0u;   /* 6 = another cover ended (Applying / player / intro) */
         if (c) { bl_cause = c; bl_t = now | 1u; }
         bl_r6 = r6n; bl_fg = fg; bl_tick++;
@@ -360,8 +360,8 @@ static void overlay_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard 
         else if (lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !ky_st && !ky_foreign() && !bs_hd()
                  && (ky_target() == KT_OG || !ky_mode_ok(ky_target(), (uint32_t)shamem_read(0xC0F06804u))
                      || (&crop_menu_close_relv && crop_menu_close_relv()))) {   /* MC2: crop_rec re-inits LV after the close (change / 1x3 bounce)
-                                     * => black first [M BL2: menu -> image 40-380 ms -> black of the re-init -> image] */   /* preview from RAM: it restarts after the menu in any case
-                                     * (FX999 T2: composed at the close, then 1.9 s of raw LV) => always covered */
+                                     * => black first [measured: BL2: menu -> image 40-380 ms -> black of the re-init -> image] */   /* preview from RAM: it restarts after the menu in any case
+                                     * (T2: composed at the close, then 1.9 s of raw LV) => always covered */
             if (ky_target() == KT_OG) lvfix_bl1[7]++;
             ky_mc = 1; ky_begin(KE_MENU, now); lvfix_mc1[1]++;   /* palette isolated over the menu (ky_keep with ky_mc) => black */
             ky_premute();   /* MC2: the core bmp_off of the menu close must not turn the palette transparent */

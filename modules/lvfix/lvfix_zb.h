@@ -94,7 +94,7 @@ enum { ZS_N = 0,   /* bounce (phase 0) */
        ZS_NN };
 /* P_x1: Canon finished x5 - Gmt idle (state 6, mask 0x13, enable 0x11, countdown done, nothing saved), WAKU accepts zoom (6/7/8),
  * zoom requested = applied = 5, EVF s5 with no pending action and settled (e30 4; 1 lasts one VD only, polling never saw it -
- * fx728 with e30 == 1: every wait hit the 1000 ms cap). e30 4 alone is no proof of x5 (it stays from x1); the proof is ze 5 +
+ * with e30 == 1 every wait hit the 1000 ms cap). e30 4 alone is no proof of x5 (it stays from x1); the proof is ze 5 +
  * mask 0x13 + countdown done (gmtModeChange clears the mask FF17045C before it writes ze FF1704E0), AEWB with no action in progress
  * => Canon applies an x1 request immediately (gmtModeChange). */
 static inline int zb_px1(const struct zb_st *s)

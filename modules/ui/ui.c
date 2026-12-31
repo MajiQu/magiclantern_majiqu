@@ -171,14 +171,14 @@ static unsigned int rb_tick(unsigned int ctx)
 #define KEY_N 4
 enum { K_Q, K_RATE, K_CRE, K_DBL };
 static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL has no code (decided by the tick) */
-CONFIG_INT("ui.hszoom", ui_hszoom, 1);   /* HZ1 (27.11.): half-shutter = zoom in all modes (lvfix hz_step reads it, weak) */
-CONFIG_INT("ui.hszlvl", ui_hszlvl, 1);   /* HZ5 (28.11.): its zoom level 0 = 5x, 1 = 10x (default 10x as HZ1; lvfix reads it, weak) */
+CONFIG_INT("ui.hszoom", ui_hszoom, 1);   /* HZ1: half-shutter = zoom in all modes (lvfix hz_step reads it, weak) */
+CONFIG_INT("ui.hszlvl", ui_hszlvl, 1);   /* HZ5: its zoom level 0 = 5x, 1 = 10x (default 10x as HZ1; lvfix reads it, weak) */
 extern int __attribute__((weak)) zoom_tweaks_lock;   /* core shoot.c: 1 = LiveView zoom tweaks zoom triggers off and greyed out */
 static void hsz_lock(void) { if (&zoom_tweaks_lock) zoom_tweaks_lock = ui_hszoom ? 1 : 0; }   /* our half-shutter zoom owns the LV zoom */
 static MENU_SELECT_FUNC(hsz_select) { ui_hszoom = !ui_hszoom; hsz_lock(); }
 static MENU_UPDATE_FUNC(hsz_update);   /* below (shows a failed BUSY patch) */
 
-/* Half-shutter Zoom: Canon "BUSY" at the bottom (28.11.2026; from ROM). With RAW video Canon has no memory
+/* Half-shutter Zoom: Canon "BUSY" at the bottom (from ROM). With RAW video Canon has no memory
  * for a photo, the MPU reports BUSY on the half-shutter (OLC +0x54 == 1) and SetLvTvDataToWinSystem 0xFF6345EC draws "BUSY" in
  * the Tv field, outside the bottom bar gate (so Bottom bar = Never does not hide it). FUN_ff63d07c ("status text instead of Tv / Av",
  * called only by the Tv and Av fields) without the BUSY case => Tv / Av drawn as usual, through the bottom bar gate; PC FULL, card
@@ -529,7 +529,7 @@ static struct menu_entry qb_menu[] = {
     },
 };
 
-static struct menu_entry ui_menu[] = {   /* Display > Canon screen (before: two items in Prefs, UI3 25.11.) */
+static struct menu_entry ui_menu[] = {   /* Display > Canon screen (before: two items in Prefs, UI3) */
     {
         .name     = "Canon screen",
         .select   = menu_open_submenu,

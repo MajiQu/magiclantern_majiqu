@@ -173,7 +173,7 @@ static CONFIG_INT( "zoom.focus_ring", zoom_focus_ring, 0);
        CONFIG_INT( "zoom.auto.exposure", zoom_auto_exposure, 0);
 #ifdef CONFIG_5D3_123
 
-/* Half-shutter zoom of ui.mo (Prefs > Button shortcuts > Half-shutter in LV = Zoom, 28.11.2026): while it is on, ui.mo sets this to 1
+/* Half-shutter zoom of ui.mo (Prefs > Button shortcuts > Half-shutter in LV = Zoom): while it is on, ui.mo sets this to 1
  * and the zoom triggers of "LiveView zoom tweaks" (Zoom x5 / x10, Zoom on HalfShutter, Zoom with Focus Ring) do nothing, are greyed out
  * and cannot be changed (their saved values stay). 0 = core behaviour unchanged. */
 int zoom_tweaks_lock = 0;
