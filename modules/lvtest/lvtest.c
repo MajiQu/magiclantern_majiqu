@@ -1381,7 +1381,7 @@ static const tstep_t t2p_vms[] = {
 #define FX_R(NM, S) { NM ": 14 b REC " #S " s + kontrola", { { A_BITS, 0 }, { A_RECFULL, S }, { A_CHECK, 0 } } }
 #define FX_LL(NM, S) { "1080p 5.7K Full LL" NM ": SET v ML menu", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MENU, 3 }, { A_CSC, CSC(0, S) } } }, { "1080p 5.7K Full LL" NM ": zivy nahled + LV 8 s", { { A_R13, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_fx[] = {
-    { "1080p 5.7K 2.46: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
+    { "1080p 5.7K 2.46: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, { "1080p 5.7K 2.46: stav pred prepinanim", { { A_R13, 1 }, { A_CSC, CSC(0, 15) } } },   /* prepnuti na zacatku casti se do kroku 2 nepocita (RC6J [M] falesna CHYBA) */
     CSS("720p 48", 4, 1, 1, 1), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5),
     CSS("720p 59.94", 4, 3, 1, 0), FX_R("720p 59.94", 5), CSS("720p 48 podruhe", 4, 1, 1, 0), FX_R("720p 48", 5), T2_V7HL("720p 48"),   /* starsi klip = 59.94 804 */
     FX_LL("", 1), CSS("720p 48 potreti", 4, 1, 1, 1), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 30),

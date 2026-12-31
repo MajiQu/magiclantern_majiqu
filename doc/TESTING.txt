@@ -109,13 +109,18 @@ what was not checked. The results of the release you have are at the end.
          Cause: since build rc6g the sensor readout at 48 fps ended 8 rows earlier, for a smoother preview. With it 7 of 13
          clips had the error, with the original value none of 41. The release uses the original value again. At 50 fps the
          earlier end stays: none of 19 clips had the error.
-         Check on the final code: [DOPLNIT 48 fps check: clips / lost frames]
+         Check on the final code, build rc6j, 31 December 2026: 10 clips at 48 fps (nine of 5 s, one of 30 s), no lost frame;
+         2 clips at 50 fps and 1 at 59.94 fps, no lost frame.
       2. Four times the recorded size read from the ML menu after SET was wrong. Three times the autotest had read the text
          of another menu line. Once (5.7K Full LL) the line still showed the size of the previous mode about 4 s after the
-         menu had returned; the cause was not found. [DOPLNIT 48 fps check: menu line]
+         menu had returned; the cause was not found.
+         Check with build rc6j: 9 changes with SET, two of them to 5.7K Full LL, the size was right every time.
       3. Once the player did not play after a change of the clip: the autotest changed it after the first clip had already
          ended. The player pauses at the end of a clip and stays paused with the next one, as intended.
-         [DOPLNIT 48 fps check: clip change]
+         Check with build rc6j: the change during playback worked.
+         The check had 26 of 28 steps OK. One error was in the autotest (it counted its own change of the Canon size). In the
+         other one, after a change from 5.7K Full LL to 59.94 fps, the check for a frozen picture restarted live view once
+         although the picture was moving; a loading sign was visible for a moment.
  - H' HFR smoothness, builds rc6f to rc6i, preview frames lost while recording:
       45 fps: 0 of 1666. 50 fps (final values, rc6h and rc6i): 0 of 3623. 59.94 fps: 5 of 2235.
       48 fps with the original value, as in the release: 16 and 21 of 1000 (rc6f), 36 and 39 of 1000 (rc6g, with an additional
