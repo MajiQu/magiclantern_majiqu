@@ -10,22 +10,24 @@ INSTALL
     Uninstalling from the camera is not needed. Updating this build: copy the files over the old ones, settings are kept
     (except the presets in ML/SETTINGS/CM1-CM8: leave these folders out if you changed them).
     The project page can do all this in Chrome or Edge (section Install), except the format and the firmware update.
- 3. Movie mode, Canon movie size 1920x1080 23.976 (ALL-I or IPB), open the ML menu: Movie -> Crop mood.
+ 3. Movie mode, open the ML menu: Movie -> Crop mood, choose a mode. Crop mood starts OFF on a clean install.
+    The camera sets the Canon movie size the mode needs: 1280x720 for 45 / 48 / 50 / 59.94 fps, 1920x1080 for all others.
     Set Canon's image quality to RAW as well (needed for photo features such as Dual ISO photos).
-    (3x3 45 / 48 / 50 / 59.94 fps need Canon 1280x720 50/60.) Crop mood starts OFF on a clean install.
 
 MODES (Movie -> Crop mood)
  - 1x3 anamorphic: 5.7K 2.46, 5.4K 2.39 / 2.35, 5.1K 2.20, 4.7K 2:1, 4.1K 16:9, UHD 16:9, with a full desqueezed
    preview, also while recording. 5.7K 1.53 (15 fps, full sensor height).
-   Crop mood > Preview: Full (default) develops the whole recorded frame from RAM, one frame later (5.7K 2.46,
-   5.1K 2.20, 4.7K 2:1 and UHD, on the camera screen); Full LL is the live preview with the lowest latency
+   Crop mood > Preview: Full (default) develops the whole recorded frame from RAM, one frame later (on the camera
+   screen); Full LL is the live preview with the lowest latency
    (measured from the middle of the frame readout to the screen: Full about 0.15 s, Full LL about 0.11 s).
-   Where Full cannot run (other ratios, HDMI, uncompressed 12 / 10 bit, RAW video OFF), Full LL runs and the menu says why.
+   Where Full cannot run (HDMI, uncompressed 12 / 10 bit, RAW video OFF), Full LL runs and the menu says why.
  - 1x1: 3.3K / 3.5K / 3K / 2.8K / 2.5K / 2K, 4K 2.71, UHD 2.50, 3K 1.60, with preview Full / Centre
    (choices depend on the preset); 2K 16:9 also 1:1 (every sensor row, sharper), with the preview kept while recording.
    5.8K 3:2 at 7.4 / 6 / 5 fps (timelapse / full-resolution frames).
  - 3x3: 1080p 3:2 / 16:9, Frame rate 23.976 / 25 / 39; 45 / 48 / 50 / 59.94 in Canon 720p.
  - Bit depth 14 / 12 / 10 / 9 / 8, in-camera MLV player and gallery (PLAY), Dual ISO, RATE quick menu, HDMI monitor.
+ - The Canon movie size is set by the camera when a mode or a clip in the player needs the other one. Crop mood OFF brings back
+   your size; a size you set later in the Canon menu is kept until you confirm a mode again (SET).
  - Mode changes, zoom, closing the ML menu and the return from the player show a black "Loading ..." screen until
    the corrected preview is ready, instead of a squeezed or half-ready image.
  - Movie -> RAW video -> Smaller files (ON by default): lossless - the same pixels in smaller files. The Huffman table of the encoder
@@ -49,13 +51,14 @@ MODULES
  Benchmarks (bench.mo, card / memory speed tests in Debug -> Benchmarks) is included the same way: enable it in Modules, then restart.
 
 KNOWN LIMITATIONS
- - The Canon movie mode has to be set by hand (see INSTALL 3).
  - 3x3 high frame rate in 1080p is 39 fps (38.977), not 40.
  - 5.8K 3:2 and 5.7K 1.53: low frame rates, recording to the CF card only. On an HDMI monitor with a 1080 output
    the preview from RAM is shown; 480p, mirroring and AV out show the Canon preview.
    12 / 10 / 8-bit lossless records 14-bit in these two modes.
  - 1x3 Preview Full LL shows 97-100 % of the recorded height (Full from RAM the whole frame), 3x3 45-59.94 fps the top 80-94 %
    (help of Crop mood > Preview tells the value).
+ - 3x3 1050p at 48 fps: while recording, the preview skips about 2 % of the frames. The recorded clip is complete.
+ - After a change of the Canon movie size, live view can rarely need a second start; the "Loading" screen then stays for about 9 s.
  - 1x3 Preview Full (from RAM): after a mode change, a zoom or closing the ML menu the black screen stays about
    2-4 s until the first frame from RAM.
  - 1x3 UHD with Preview Full: after switching the Canon movie size to 1280x720 the image can stand still for a few
@@ -68,7 +71,7 @@ KNOWN LIMITATIONS
  - Global Draw ON: Magic Zoom does not work, the histogram may freeze the image.
  - 8 bit: smallest files, lowest quality - banding and colour steps in shadows. Use 10 bit or more for quality.
  - 8 / 9 / 10 bit: the colours of the preview can differ slightly from 14 bit; the recorded clip is not affected.
-   8 bit in the live 1x3 preview (Full LL, 5.4K, 4.1K 16:9, HDMI): while recording, areas close to black look brighter and reddish,
+   8 bit in the live 1x3 preview (Full LL, HDMI): while recording, areas close to black look brighter and reddish,
    at ISO 12800 the bright areas a little darker.
  - 14 bit at the highest ISO (12800) in bright, detailed scenes: lossless compression can make a frame larger
    than an uncompressed one; 14-bit modes have 15 % room above that (5.8K / 5.7K 1.53: 85 % of uncompressed),

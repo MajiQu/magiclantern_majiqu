@@ -49,19 +49,26 @@ what was not checked. The results of the release you have are at the end.
 
 3. TEST PARTS OF THE RELEASE GATE
 ---------------------------------
- A  All (STABLE), Canon 1920x1080 23.976, camera screen, about 3-4 h, about 400 steps: every Crop mood preset
-    (1x3 all ratios, 1x1 all presets with each preview choice, 3x3 1080p 23.976 / 25 / 39 fps, 5.8K 3:2,
-    UHD, 4K, 2K), bit depths 14 / 12 / 10 / 9 / 8, Preview Full / Full LL, Dual ISO, menus; about 300 live
-    view measurements, about 225 recordings with the clip check and about 50 playbacks.
- A' 3x3 720p high frame rate (Canon 1280x720 50 / 60): 45 / 48 / 50 / 59.94 fps preview, recording,
-    playback.
+ A  All (STABLE), camera screen, about 4.5 h, 711 steps (35 of them only with an HDMI monitor): one run of six
+    parts. The test sets the Canon movie size for every part by itself.
+    - Gate (403 steps, 1920x1080 23.976): every Crop mood preset (1x3 all ratios, 1x1 all presets with each preview
+      choice, 3x3 1080p 23.976 / 25 / 39 fps, 5.8K 3:2, UHD, 4K, 2K), bit depths 14 / 12 / 10 / 9 / 8, Preview
+      Full / Full LL, Dual ISO, menus; about 290 live view measurements, about 220 recordings with the clip check
+      and about 50 playbacks.
+    - Release extras: first recording after power-on, buffer full, long 1x3 clips.
+    - Canon size auto: the camera changes the Canon movie size by itself (SET in the ML menu, closing the menu, RATE
+      menu, player and gallery, Crop mood OFF), fast key presses around a change, 20 changes in a row.
+    - 720p HFR: 3x3 45 / 48 / 50 / 59.94 fps in Canon 1280x720, preview, recording, playback.
+    - Full RAM matrix (F) and Stress keys, below.
+ H' HFR smoothness: 3x3 45 to 59.94 fps, every preview frame counted, in live view and while recording; return to live
+    view after short recordings.
  S  Stress ISO: ISO 100 to 12800 (the highest the camera accepted in movie mode) in 3.3K, 5.7K 2.46, 5.8K
     and 3x3; a 120 s clip over 4 GiB; recording
     while keys are pressed. Stress keys: fast presses of MENU, PLAY, Q, REC, INFO and zoom in 3x3, 1x3
     and 3.3K (also REC inside Canon menus, which must not start a recording).
  H  HDMI monitor (1080 input): preview from RAM and Canon preview, recording and playback in all modes;
     1x1 preview width and recording; the 3x3 720p high frame rates on HDMI.
- F  Full RAM matrix: the 1x3 preview from RAM (5.7K 2.46, 5.1K 2.20, 4.7K 2:1, UHD) and Full LL, bit depths,
+ F  Full RAM matrix: the 1x3 preview from RAM in all seven aspect ratios and Full LL, bit depths,
     recording right after a mode change, zoom, playback; counts seams (half old, half new frames) in the preview.
  G  Grey colour: a still grey gradient; colour and brightness of the live 8-bit previews while recording against
     the preview before recording, ISO 100 to 12800.
@@ -86,21 +93,36 @@ what was not checked. The results of the release you have are at the end.
 
 5. RESULTS OF THIS RELEASE
 --------------------------
- Release v1.0 (build [DOPLNIT build]). Gate run 30-31 December 2026. Steps are counted as OK / all steps of the part.
+ Release v1.0 (build [DOPLNIT build]). Main run: 31 December 2026, build rc6i. Steps are counted as OK / all steps of the part.
  The parts ran on the builds named below; the differences to the release are listed at the end.
 
  Camera screen
- - A  All (STABLE), build rc5q: 403 / 403, 218 recordings, no incomplete, repeated or missing frame. The live picture never
-      stood still for more than 129 ms.
- -    Release extras in the same run: 28 / 28 on the camera screen (35 HDMI steps skipped, no monitor connected).
+ - A  All (STABLE), build rc6i: 666 steps OK, 10 errors, 35 HDMI steps skipped (no monitor connected).
+      Gate: 403 / 403, 218 recordings, no incomplete, repeated or missing frame. The live picture never stood still for more
+      than 127 ms (103 ms while recording).
+      Release extras: 28 / 28 on the camera screen.
+      Canon size auto: 48 / 55. The Canon size and the mode were right in every step. 20 changes in a row took 0.9 to 1.8 s
+      each; one other change needed a second start of live view (9 s).
+      720p HFR: 81 / 84. Full RAM matrix: 72 / 72, 0 seams in the preview while recording. Stress keys: 34 / 34, no Err 70.
+      The 10 errors:
+      1. Five recordings, all in 3x3 1050p 48 fps, had one lost frame each (compression error, an empty frame in the clip).
+         Cause: since build rc6g the sensor readout at 48 fps ended 8 rows earlier, for a smoother preview. With it 7 of 13
+         clips had the error, with the original value none of 41. The release uses the original value again. At 50 fps the
+         earlier end stays: none of 19 clips had the error.
+         Check on the final code: [DOPLNIT 48 fps check: clips / lost frames]
+      2. Four times the recorded size read from the ML menu after SET was wrong. Three times the autotest had read the text
+         of another menu line. Once (5.7K Full LL) the line still showed the size of the previous mode about 4 s after the
+         menu had returned; the cause was not found. [DOPLNIT 48 fps check: menu line]
+      3. Once the player did not play after a change of the clip: the autotest changed it after the first clip had already
+         ended. The player pauses at the end of a clip and stays paused with the next one, as intended.
+         [DOPLNIT 48 fps check: clip change]
+ - H' HFR smoothness, builds rc6f to rc6i, preview frames lost while recording:
+      45 fps: 0 of 1666. 50 fps (final values, rc6h and rc6i): 0 of 3623. 59.94 fps: 5 of 2235.
+      48 fps with the original value, as in the release: 16 and 21 of 1000 (rc6f), 36 and 39 of 1000 (rc6g, with an additional
+      measuring hook). The clips are complete; only the preview skips.
+      rc6i: 18 / 42. Reasons of the 24 errors: a notice of the test kit over the measured picture and measuring windows that
+      were too short.
  - S  Stress ISO, build rc5p: 45 / 45.
- - F  Full RAM matrix, build rc5p: 55 / 55, 0 seams in the preview while recording.
- -    Stress keys 3x3, build rc5q: 34 / 34, no Err 70.
- - A' 3x3 720p high frame rate (Canon 1280x720 60), build rc5q: 76 / 80. All 4 errors are the smoothness of the live picture at
-      48 fps: 983-987 of 1000 frames were new, the limit is 990. The recorded clips are complete.
-      HFR smoothness, run twice after it: 21 / 21 and 21 / 21, but at 48 fps 6-7 of 1000 preview frames were still dropped
-      (build rc4y: 4). 48 fps has the smallest time reserve of the 720p modes. The cause of the difference was not found.
-      [DOPLNIT srovnani 48 fps]
  - G  Grey colour, build rc5l: 31 / 35. The 4 errors were in the autotest (three step names, one measuring
       window too short); all 27 measured clips are complete. 1x1 Centre: middle and bright areas within
       15 of 255 in brightness, 10 in colour. 1x3 live preview: bright areas within 19 (ISO 12800: 32 darker); areas
@@ -112,13 +134,18 @@ what was not checked. The results of the release you have are at the end.
       Earlier build rc5l: 54 / 55; the one error, "preview black while recording", was a false alarm (the scene in front of the
       camera got dark during the clip).
       1x1 recording on HDMI, all Full presets, build rc4c: 44 / 44.
-      3x3 720p high frame rate on HDMI, build rc4n: 29 / 29.
+      3x3 720p high frame rate on HDMI, build rc4n: 29 / 29. [DOPLNIT 720p HDMI]
 
  Clean installation from the release package: [DOPLNIT test C]
 
  Not repeated on the final build
- - rc5q to the release: only this file, NOTICE and the build id; no code change.
- - rc5p to rc5q: only the player module (gallery length and size of a whole clip, texts).
+ - rc6j to the release: [DOPLNIT: only texts and the build id].
+ - rc6i to rc6j: one constant, the end of the sensor readout in 3x3 48 fps (2 bytes in crop_rec). All other modules and the
+   core are the same except for the build id and time (compared byte by byte).
+ - rc5p to rc6i (parts S, G and HDMI): the camera sets the Canon movie size by itself, also for the player; SET applies the 720p modes with
+   the menu open; 1x3 Full from RAM in 2.39, 2.35 and 4.1K 16:9; the black level of the 1x3 ratios is measured only in the
+   black border; Canon's own graphics stay off under our overlays; the screen is not turned on while Canon starts live view;
+   smoother preview in 3x3 48 and 50 fps; gallery length and size of a whole clip; code clean-up without a change of function.
  - rc5l to rc5p (part G): the tables of the 8-12 bit preview are built outside the frame hook, 1x3 Full from RAM ends the
    readout 8 rows earlier, a cover for the zoom return, Smaller files is saved.
  - rc4n / rc4c to rc5p (two HDMI parts): also the start in photo mode without live view, the deadline of the preview from RAM
