@@ -785,6 +785,7 @@ static void pl_g13_miss(const char *kde, int g, int lv)
  * set back together with the mode after playback. It is also kept in PLREST.TXT, so a power-off during playback, a switch to photo mode or an
  * open ML menu only postpone the return (pl_cs_late). */
 extern int __attribute__((weak)) crop_canon_size(int k);
+extern void __attribute__((weak)) crop_canon_size_mark(void);        /* remember the choice before the player changes the size */
 extern int __attribute__((weak)) crop_canon_size_back(int kind);   /* 0 = keep the current size: a choice made meanwhile runs in it and not in that one */
 extern int __attribute__((weak)) lvfix_bs_over(void);   /* lvfix: the intro screen is over */
 static int pl_cs_on = 0;                  /* this ROM can do it (set by pl_step, read in the key hook) */
@@ -984,7 +985,7 @@ static void xs_task(void *unused)
     char last[64] = "\x01"; uint32_t ls = 0;
     while (xs_on && !pl_shut && !pl_pwr_ev) {   /* nothing after the power switch: no drawing and no bmp_on (EngDrvOut) */
         uint32_t now = (uint32_t)get_ms_clock();
-        cov_keep(); img_tick(now);
+        cov_keep(); ld_hold_keep(); img_tick(now);
         if (!gui_menu_shown()) {
             if (!bmp_is_on()) { cov_bmp_on(); xs_bmpoff_n++; }
             const int chg = strcmp(last, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* redraw only on real damage */
@@ -3156,6 +3157,7 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
     const int cs = w ? (pl_cs_need(w) ? 0 : -1) : pl_cs_prev ? pl_cs_prev : -1;
     if (cs >= 0) {   /* CS1: other Canon size: LV stops, the size changes, LV starts in the selected mode (nothing is prepared in the old LV) */
         const int k0 = crop_canon_size(-1), first = w && !pl_cs_prev, v0 = video_mode_resolution * 1000 + video_mode_fps; char t[96];
+        if (first && &crop_canon_size_mark) crop_canon_size_mark();
         if (first) { pl_cs_prev = k0; pl_rest_write(pl_raw_carry ? pl_rs[0] : 0, pl_raw_carry ? pl_rs[1] : -1, pl_raw_carry ? pl_rs[2] : 0); }   /* before the switch: a power-off must not leave the size changed */
         const int k = crop_canon_size(cs);
         if (pl_shut || pl_pwr_ev || k == -3) { *health = -1; return -3; }

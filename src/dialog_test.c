@@ -81,6 +81,15 @@ void canon_gui_hold(int owner, int level)
     sei(old);
 }
 
+/* A ROM "refresh whole" that was already running when the hold began still opens the gate at its end => the overlay tasks close it again.
+ * Never adds an owner, so it cannot outlive the overlay. */
+void canon_gui_hold_keep(void)
+{
+    int old = cli();
+    if (canon_gui_held() && !WINSYS_BMP_DIRTY_BIT_NEG) { canon_gui_hold_c[7]++; cg_apply(); }
+    sei(old);
+}
+
 void canon_gui_disable_front_buffer()
 {
 BMP_LOCK(

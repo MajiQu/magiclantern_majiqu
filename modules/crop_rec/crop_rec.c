@@ -5717,6 +5717,7 @@ static void cm_ov_task(void * unused)
     while (cm_ov_draw_on)
     {
         if (!bmp_is_on()) bmp_on();
+        ld_hold_keep();
         int bad = 0;
         for (int y = 30; y < 480 && !bad; y += 140)          /* 30, 170, 310, 450 */
             for (int x = 30; x < 720 && !bad; x += 132)      /* 30 .. 690 */
@@ -6069,10 +6070,15 @@ int crop_mood_play(int mode)   /* | 0x100 = no overlay (the caller draws) */
 
 int crop_canon_size(int k);
 extern void __attribute__((weak)) ui_cfg_save_req(void);   /* ui: save the config 1.5 s from now (not in REC / menu, not after the power switch) */
-/* Export (lvplay weak): the player is about to set the user's Canon size (kind) back later than usual: 0 = the choice made meanwhile runs in the
- * current size and would not run in that one => keep the current size. Kinds 11.. = 720p. */
+/* Exports (lvplay weak): the player remembers the choice when it changes the Canon size; before it sets the user's size (kind) back later than
+ * usual, it asks: 0 = keep the current size, because a choice made meanwhile runs in it and would not run in that one. An unchanged choice, or
+ * nothing remembered (start after a power-off during playback) => back. Kinds 11.. = 720p. */
+static cm_st_t cm_cs_pl; static int cm_cs_plv = 0;
+void crop_canon_size_mark(void) { cm_st_get(&cm_cs_pl); cm_cs_plv = 1; }
 int crop_canon_size_back(int kind)
 {
+    cm_st_t s; cm_st_get(&s);
+    if (!cm_cs_plv || !memcmp(&s, &cm_cs_pl, sizeof(s))) return 1;
     return !cm_mode || cm_cs_need() >= 0 || (kind >= 11) == (cm_hfrm() ? 1 : 0);
 }
 /* Canon Movie rec. size for the choice (cs = cm_cs_need). 1 = LV restarted, 0 = not now (stays armed), 2 = this ROM cannot do it, -1 = power switch */

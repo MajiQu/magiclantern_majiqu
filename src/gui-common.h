@@ -239,6 +239,7 @@ enum { CANON_GUI_HOLD_LV = 0,   /* lvfix: "Loading live view" / "Saving clip" / 
        CANON_GUI_HOLD_FATAL,    /* core: fatal error message */
        CANON_GUI_HOLD_N };
 void canon_gui_hold(int owner, int level);
+void canon_gui_hold_keep(void);   /* overlay tasks, periodically: close the gate again if it was opened during a hold */
 int canon_gui_held(void);       /* bit 0..7 = owners that hold, bit 8..15 = those with level 2; 0 = nobody */
 /* counters since power on (RAM only): 0 enable requests held, 1 ML redraws held, 2 clrscr held, 3 focus box erased, 4 overlay texts checked,
  * 5 of them damaged (redrawn), 6 time of the last one (ms), 7 gate found open while held, lvfix overlay redrawn in full because of 8 damage / 9 a buffer swap,

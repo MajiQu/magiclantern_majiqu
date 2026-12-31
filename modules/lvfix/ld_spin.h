@@ -18,6 +18,8 @@ extern int __attribute__((weak)) canon_gui_held(void);
 extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[12];
 uint8_t bmp_getpixel(int x, int y);
 static inline void ld_hold(int owner, int level) { if (&canon_gui_hold) canon_gui_hold(owner, level); }
+extern void __attribute__((weak)) canon_gui_hold_keep(void);
+static inline void ld_hold_keep(void) { if (&canon_gui_hold_keep) canon_gui_hold_keep(); }
 static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
 {
     static const int8_t o[8][2] = { { 0, -10 }, { 7, -7 }, { 10, 0 }, { 7, 7 }, { 0, 10 }, { -7, 7 }, { -10, 0 }, { -7, -7 } };

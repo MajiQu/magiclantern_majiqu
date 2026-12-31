@@ -8107,6 +8107,8 @@ static void bs_task(void *unused)   /* watchdog every 25 ms: BMP layer on? check
 }
 /* IE1 (22.12.2026): every mode ends the intro the same way: bs_close = plain black without text (bs_task), bs_end 150 ms later. Before, only 1x3 FIRE did;
  * Crop mood OFF / 1x1 / 3x3 / 720p ended with the text still shown and the palette restored first. */
+/* Nothing of ours covers the screen and the ML menu is closed => Canon's GUI may be redrawn now (every other owner redraws at its own end) */
+static int gui_free(void) { return !lvfix_a1cover && !r0_blk_on && !ky_st && !bs_active && !ps.on && !ps.ui_lock && !gui_menu_shown() && !FATAL_UP; }
 static void bs_close(uint32_t now) { bs_closing = 1; bs_close_t = now; }
 static void bs_end(void) {
     DIAG_EV(LVFIX_EV_BOOTEND, 0);   /* the CL6 / KIB / KONFIG / BE log lines are in the kit */
@@ -8116,7 +8118,7 @@ static void bs_end(void) {
     if (bs_fb_off) {
         if (!fb_by_bounce) canon_gui_enable_front_buffer(0);
         bs_fb_off = 0;
-        if (!lvfix_a1cover && !r0_blk_on && !ky_st && !gui_menu_shown() && !FATAL_UP) redraw();   /* Canon's GUI composed under the intro was held (rw_hook) => show it now; the other overlays redraw at their own end */
+        if (gui_free()) redraw();   /* Canon's GUI composed under the intro was held (rw_hook) => show it now */
     }
     bars_burst((uint32_t)get_ms_clock()); }
 /* With HDMI (H2), after the 1st LV start at boot the HDMI path can STALL even when FIRE is healthy (measured: hook FF512C14 3 calls and
@@ -10966,7 +10968,7 @@ volatile uint32_t lvfix_rl_ph[2];
 static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; lvfix_ph_hold = 1; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
 /* The black covers of 1x1 (a1c) and of 1x1 REC (r0) hold Canon's GUI: no focus box / icons over them. Level 1 = the black covers only the image
  * (LCD y 32..448): the gate and the focus box eraser only, ML may still clear the bars. What Canon composed meanwhile (LV start, INFO, LV left
- * under the black) was held => show it when they end, not during REC / the intro. Another overlay, the player and the ML menu redraw at their own end. */
+ * under the black) was held => show it when they end, not during REC / the intro. */
 static void a1_hold_tick(void)
 {
     static int hp = 0, rd = 0; const int h = lvfix_a1cover ? 2 : 0, r = r0_blk_on ? 1 : 0;
@@ -10977,17 +10979,25 @@ static void a1_hold_tick(void)
     hp = h || r;
     if (!rd || RECORDING || r0_hold || bs_active) return;
     rd = 0;
-    if (!ky_st && !ps.on && !ps.ui_lock && !gui_menu_shown() && !FATAL_UP) redraw();
+    if (gui_free()) redraw();
 }
 /* The ticks that end our overlays stop with the photo gate => end them here (palette, Global Draw, Canon GUI), otherwise Canon's photo mode GUI
  * (MENU, Q, INFO) would stay invisible until the return to movie mode. BMP only, no LV hardware. The player and Applying end by themselves. */
+static int pg_rd = 0;   /* screen to clear and Canon's GUI to redraw in photo mode */
 static void pg_overlay_end(uint32_t now)
 {
-    const int bk = lvfix_a1cover || r0_blk_on, ep = ky_st;
-    lvfix_a1cover = 0; a1c_t0 = 0; r0_blk_on = 0;
-    if (ep) ky_end("PHOTO", now, 0);   /* clears the BMP and redraws */
+    const int fb = fb_by_bounce;   /* a zoom bounce closed the gate and its end in the movie part of rl_task will not come */
+    if (lvfix_a1cover || r0_blk_on || fb) pg_rd = 1;
+    lvfix_a1cover = 0; a1c_t0 = 0; r0_blk_on = 0; fb_by_bounce = 0;
+    if (ky_st) { ky_end("PHOTO", now, 0); pg_rd = 0; }   /* opens the gate, clears the BMP and redraws */
     ld_hold(CANON_GUI_HOLD_A1, 0); ld_hold(CANON_GUI_HOLD_REC, 0);
-    if (bk && !ep && !bs_active && !ps.on && !ps.ui_lock && !gui_menu_shown() && !FATAL_UP) { bs_fill(COLOR_EMPTY); redraw(); }
+    if (fb && !bs_active && !ps.gui_grab) canon_gui_enable_front_buffer(0);   /* the intro and the player open it at their end */
+}
+static void pg_overlay_show(void)   /* photo branch of rl_task: not while a clip is still being finished */
+{
+    if (!pg_rd || RECORDING || r0_hold) return;
+    pg_rd = 0;
+    if (gui_free()) { bs_fill(COLOR_EMPTY); redraw(); }
 }
 static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover waits for it */
 static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }   /* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - FX915 06.12. [M]: 2nd+ return without power-off => cover ended by CAP after ~0.3 s (LV flashed under it) */
@@ -11084,6 +11094,7 @@ static void rl_task(void *unused)
         if (photo_gate_closed()) {   /* photo mode / no LV yet after it (photo_gate_closed): only the intro end and the lock file */
             const uint32_t t = (uint32_t)get_ms_clock();
             photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); pg_overlay_end(t); }
+            pg_overlay_show();
             /* NO og2_tick here: stopping the preview from RAM (5.8K / 5.7K 1.53) in photo mode writes HW (api_hw_fast_stop / ser_emergency,
              * routing restore) outside movie mode => Err 80 [M FX907 06.12., the only change on that path; FX906 without it: no Err]. Known
              * limitation: in photo mode the preview from RAM keeps drawing the last frame (photos are fine), it stops after the return to movie. */
@@ -11173,7 +11184,8 @@ static void rl_task(void *unused)
         }
         /* By design no yellow "Saving..." message at the top right: the end of a clip is covered by the "Saving clip" cover; outside the cover
          * (e.g. the FIRE check after an LV restart within 35 s after a clip) it was drawn without saving and drifted right on HDMI. */
-        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0);   /* with a cover active, the end of the cover opens the gate */
+        ld_hold_keep();
+        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0); if (!RECORDING && gui_free()) redraw();   /* with a cover active, the end of the cover opens the gate */
                 lvfix_cr86[12]++; if (CR86_GM() == 86 && !gui_menu_shown()) { lvfix_cr86[13]++; lvfix_cr86[14] = now; } } }   /* CR86: who opens the gate at GUI 86 */
         {   static uint32_t fbw_t = 0;   /* CR86 FBW: here (runs in all modes incl. the player session), not in kib_ov_tick (which stops in 1x3/3x3) */
             if (lv && CR86_GM() == 86 && !gui_menu_shown() && !canon_gui_front_buffer_disabled()) {
