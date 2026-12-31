@@ -112,7 +112,7 @@ static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pr
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM", "ZRAM", "APPLY" };   /* ZR1 ZRAM: navrat ze zoomu na x1 s nahledem z RAM (do 1. snimku z RAM) */   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
-static char ky_lb[660];   /* + HDMI band probe segment, CVM */
+static char ky_lb[860];   /* + HDMI band probe segment, CVM, ZAVORA */
 extern volatile uint32_t __attribute__((weak)) crop_cvm[10], crop_rs7[7];   /* crop_rec: prepnuti Canon velikosti, plne restarty v 720p HFR */
 static volatile int ky_ln = 0;
 static volatile uint32_t ky_llost = 0;
@@ -3751,6 +3751,10 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
     if (&crop_cvm[0] && &crop_rs7[0] && &crop_menu_close_relv)   /* RC6B: strop 4 s po navratu HFR -> 1080p [M RC6A 1x ze 6] = druhy restart? */
         m += snprintf(b + m, sizeof(ky_lb) - m, " | CVM %d: LV za %d ms, preset +%d ms (pozde %d) | RS7 %d SET v menu %d | ceka zmena %d",
                       (int)crop_cvm[0], (int)crop_cvm[6], (int)crop_cvm[8], (int)crop_cvm[9], (int)crop_rs7[0], (int)crop_rs7[1], crop_menu_close_relv());   /* 7 konverzi = 7 argumentu */
+    if (&canon_gui_hold_c[0])   /* RC6C: zavora Canon GUI pod overlayi (citace od zapnuti) */
+        m += snprintf(b + m, sizeof(ky_lb) - m, " | ZAVORA drzi %x, odmitnuto otevreni %d redraw %d clrscr %d, nalezena otevrena %d | text %d x, poskozen %d | znovu: poskozeni %d prohozeni %d",
+                      canon_gui_held(), (int)canon_gui_hold_c[0], (int)canon_gui_hold_c[1], (int)canon_gui_hold_c[2], (int)canon_gui_hold_c[7], (int)canon_gui_hold_c[4], (int)canon_gui_hold_c[5],
+                      (int)canon_gui_hold_c[8], (int)canon_gui_hold_c[9]);   /* 9 konverzi = 9 argumentu */
     if (&crop_hb[0] && &lvfix_hp1[0])
         m += snprintf(b + m, sizeof(ky_lb) - m, " | HB1 restart %d (intro %d) n1 %d n2 %d odm %d t %d need %d | HP1 kl %d/%d apl %d vyp %d\n",
                       (int)crop_hb[0], (int)crop_hb[5], (int)crop_hb[1], (int)crop_hb[2], (int)crop_hb[3], (int)crop_hb[4], (int)lvfix_hp1_need,

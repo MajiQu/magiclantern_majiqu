@@ -1732,6 +1732,30 @@ static void ztr_sum(void)
     for (int m = 0; m < 3; m++) if (ztr_n[m][0]) t0_log("   ZTR1 souhrn %s: sezeni %d, ztracenych snimku < 1 s %d, 1-1,8 s %d, 1,8-2,8 s %d, 2,8-8 s %d (INFO)\n", nm[m], (int)ztr_n[m][0], (int)ztr_n[m][1],
         (int)ztr_n[m][2], (int)ztr_n[m][3], (int)ztr_n[m][4]);   /* 6 = 6 */
 }
+/* HOLD (RC6C): focus box Canonu / jeho cistic v jadre nesmi mazat text overlaye. Jadro drzi zavoru (canon_gui_hold), overlaye samy kontroluji svuj text
+ * (canon_gui_hold_c). Tady navic: zavora otevrena pod overlayem lvfix (tik 10x/s) a zavora drzena > 3 s bez overlaye (= Canon GUI by zustalo vypnute). */
+extern int __attribute__((weak)) overlay_bl2(void);   /* lvfix: bit 1 overlay lvfix, 2 cizi overlay, 3 cerna a1c / r0 */
+static uint32_t hld_c0[10], hld_open = 0, hld_leak = 0, hld_mask = 0;
+static void hold_tick(uint32_t now)
+{
+    static uint32_t t = 0;
+    if (!&canon_gui_hold_c[0] || !&overlay_bl2) return;
+    const int m = canon_gui_held(), k = overlay_bl2();
+    if ((k & 10) && !gui_menu_shown() && m && !MEM(0x32334u + 0x2Cu)) hld_open++;
+    if (!m || (k & 14)) { t = 0; return; }
+    if (!t) t = now | 1u;
+    else if (t != 1u && (int32_t)(now - t) > 3000) { t = 1u; hld_leak++; hld_mask = (uint32_t)m; t0_log("   HOLD CHYBA: zavora Canon GUI drzena bez overlaye > 3 s (maska %x)\n", m); }
+}
+static void hold_sum(void)
+{
+    if (!&canon_gui_hold_c[0]) return;
+    uint32_t d[10]; for (int i = 0; i < 10; i++) { d[i] = canon_gui_hold_c[i] - hld_c0[i]; hld_c0[i] = canon_gui_hold_c[i]; }
+    t0_log("   HOLD focus box pod overlayi: text kontrolovan %d x, POSKOZEN %d x (posl. %d ms) | zavora: otevrena pod overlayem %d, nalezena otevrena %d, drzena bez overlaye %d (maska %x)\n",
+           (int)d[4], (int)d[5], (int)canon_gui_hold_c[6], (int)hld_open, (int)d[7], (int)hld_leak, (unsigned)hld_mask);   /* 7 = 7 */
+    t0_log("   HOLD odmitnuto pod overlayi: otevreni zavory %d, redraw %d, clrscr %d | focus box vymazan %d x | overlay lvfix kreslen znovu: poskozeni %d, prohozeni bufferu %d => %s\n",
+           (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)d[8], (int)d[9], d[5] || hld_open || d[7] || hld_leak ? "CHYBA" : "OK");   /* 7 = 7 */
+    hld_open = hld_leak = hld_mask = 0;
+}
 static int hfrc_used = 0; static uint32_t hf0[16], rs0[7];   /* diag nastaven v teto casti; snimky citacu okna */
 /* PL720 (02.12.2026): prehravac v Canon 720p — maska lvplay_pl720 (lvplay, bit na rezim LVPLAY_PL7_*, FX871; vychozi 45 + 50), citace lvfix_pl7[10] (0 STOP 720p, 1 STOP obsahem, 2 rollback, 3 dec_sup 720p,
  * 4 restart Pause/Resume, 5 ms posledniho restartu, 6 restart selhal, 7 IN-A H, 8 rezerva 0 (brana FX849 pryc ve FX871), 9 konec hlidacem postupu) a lvplay_pl7[4] (0 sezeni 720p, 1 geometrie OK, 2 odmitnute klipy, 3 galerie nakreslena) */
@@ -3875,7 +3899,7 @@ static void t0_final(uint32_t now)
         t0_log("   RC5 focus box: pulka spouste spolknuta v nasem overlayi %d x\n", &lvfix_hs_blk ? (int)lvfix_hs_blk : -1);
         t0_log("   mimo T2 (PC tools/stable_check.py): 5x start bez padu + typ sezeni (BOOTFIX), ERR70 po vypnuti jen okem\n");
     }
-    ztr_sum();
+    ztr_sum(); hold_sum();
     int so = n_ok, sf = n_fail + bvf, sk = n_skip;
     const int pr = sc != 2 ? 0 : !strcmp(vo, "STABLE FAIL") ? 0 : n_skip != n_skip_api + n_skip_blk || (!t2_run && !strcmp(vo, "INCOMPLETE")) ? 1 : n_warn ? 2 : 3;
     if (sc == 2 && t2_run && !t2_rng) { static const char *const pv[] = { "PART FAIL", "PART INCOMPLETE", "PART OK WITH NOTES", "PART OK" }; vo = pv[pr]; }
@@ -5210,7 +5234,7 @@ static void t0_tick(uint32_t now)
             apo_give(); }
         return; }
     bl2_tick(now);   /* PR1: vzorek BL2, kdyz vsync stoji (LV stoji / pauza) */
-    ztr_tick(now);
+    ztr_tick(now); hold_tick(now);
     if (st != ST_ARM && st != ST_MENU && st != ST_MASH && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }   /* MS1 menu otevira samo a zavira opravou [M FX1042 krok 30] */
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
         if (lv || st == ST_ARM) nolv = 0;
