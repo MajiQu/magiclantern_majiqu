@@ -715,6 +715,7 @@ static const tstep_t t2p_rap[] = { T2_BACK };   /* PARK16 (25.12.2026): tabulka 
 #define HUF_SHUT(d) (0x400 | ((d) & 0xFF))   /* HUF (FX901): cas o d raw jednotek kratsi (8 = 1 EV; lens_set_rawshutter), 0 = cas usera zpet; FM2: d < 0 = delsi cas (svetlejsi), int8 */
 #define HUF_NA 2    /* HUF: ramena na konfiguraci A OFF, B ON (srovnavaci ramena nase pevna / Crop Mor3 FX903–FX904 v archivu: archiv-pred-uklid-fx904) */
 #define HUF_NS 20
+#define RF_AB  0x20000   /* RS1: A_RECFULL c | RF_AB = za REC stridat rameno A / B po RS_SEG ms (jen cast 50) */
 #define RF_STR 0x10000   /* XT1: A_RECFULL c | RF_STR = metrika pruhu LCD pred REC a za REC (X0) */
 #define T2_FIRST \
     { "1x1 3.3K 16:9: rezim + LV 8 s + 1. REC od zapnuti do samovolneho zastaveni (max 60 s) + kontrola", { { A_MODE, W11(0) }, { A_LVMEAS, 8 }, { A_RECFULL, 60 }, { A_CHECK, 0 } } }, \
@@ -1300,15 +1301,18 @@ static const tstep_t t2p_cr[] = {
     T2_FR_SET("4.1K 16:9 => Full LL", 5, 1, 0), { "4.1K 16:9 Full LL: LV 28 s (PL1)", { { A_LVMEAS, 28 } } },
     { "RSK souhrn", { { A_RSK, 0x200 } } }, T2_BACK };
 /* „HFR smoothness“ (22.12.2026): 3x3 720p HFR jen produkt (HP1 B), 59.94 / 48 / 50 / 45, okna 28 s; PL1 = brana (PL_GATE).
- * Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~7 min. */
+ * RS1 (31.12.): + REC s merenim nahledu po snimcich (brana RS1 = mez ST_GATE za REC), u 48 fps navic REC se stridanim ramen A / B.
+ * Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~11 min. */
 #define T2_HOW(NM) { "3x3 720p " NM ": LV 28 s", { { A_LVMEAS, 28 } } }
+#define T2_HOR(NM, S) { "3x3 720p " NM ": REC " #S " s, plynulost nahledu + kontrola", { { A_RECFULL, S }, { A_CHECK, 0 } } }
+#define T2_HOAB(NM) { "3x3 720p " NM ": REC 22 s, plynulost nahledu ramena A / B + kontrola", { { A_RECFULL, 22 | RF_AB }, { A_CHECK, 0 } } }
 static const tstep_t t2p_ho[] = {
     { "3x3 720p: brana Canon 1280x720 50/60 fps + HP1 rameno A (paka 0, vychozi produktu je 1) + restart LV", { { A_V720, 0 }, { A_HP1, 0 }, { A_LVRS, 0 } } },
     { "3x3 720p: diag R59 0 (bez casovaci diagnostiky v haku)", { { A_R59, 0 } } },
-    T2_HCE("59.94", 6), T2_HOW("59.94"),
-    T2_HCE("48", 4), T2_HOW("48"), T2_HOW("48"), T2_HOW("48"),
-    T2_HCE("50", 5), T2_HOW("50"),
-    T2_HCE("45", 3), T2_HOW("45"), T2_BACK };
+    T2_HCE("59.94", 6), T2_HOW("59.94"), T2_HOR("59.94", 12),
+    T2_HCE("48", 4), T2_HOAB("48"), T2_HOW("48"), T2_HOR("48", 20), T2_HOW("48"), T2_HOW("48"),
+    T2_HCE("50", 5), T2_HOW("50"), T2_HOR("50", 12),
+    T2_HCE("45", 3), T2_HOW("45"), T2_HOR("45", 12), T2_BACK };
 /* CW1 (22.12.2026, RC2C): konec REC s vypnutym LV — za behu REC PLAY / MENU (Canon vypne LV, wait_lv_frames se vrati hned) ⇒ posledni snimek muze byt
  * jeste v kompresi [M RC1 Stress keys krok 31: ASSERT size < max_frame_size, lv 0, zamrz]. Faze snimku pri stisku je nahodna ⇒ 30 opakovani. */
 #define T2_REP MS("REC + PLAY za behu po 2,4 s", MS_RUNPLAY, 2, 240)
@@ -1419,7 +1423,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
-    { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
+    { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45 v LV i za REC, brany PL1 / ST1 / RS1; Canon 1280x720 59.94, svetla scena, ~11 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
     { "HDMI 1x1 REC (T4: vsech 17 sad 1x1 Full na HDMI: LV + REC 20 s, prehrani, menu; jen s HDMI, ~24 min)", t2p_re, (int)COUNT(t2p_re) },
     { "Canon size auto (RC6A: menu / RATE / prehravac si Canon 1080p <-> 720p prepnou samy, klikani, serie 20; LCD, ~20 min)", t2p_vms, (int)COUNT(t2p_vms) } };
@@ -2290,6 +2294,41 @@ static void bl2_tick(uint32_t now) { if (!bl2_on) return; if (bl2_vs == bl2_lvs)
 extern int __attribute__((weak)) crop_qm_set(int i);
 static volatile int qm_req = 0, qm_ret = 0;   /* A_RATE: radek + 1 */
 static unsigned int qm_cbr(unsigned int unused) { if (qm_req) { qm_ret = crop_qm_set(qm_req - 1); qm_req = 0; } return 0; }
+/* RS1 (31.12.2026): plynulost nahledu ZA REC po snimcich v 3x3 720p HFR (cast 50). User: „za rec se to v 1050 trochu trha“; PL1 / ST1 / R59 merily jen LV,
+ * za REC se LCD vzorkoval po ~100 ms (LZ1) = jednotlive vynechane snimky nebylo videt.
+ * Vzorek v CBR_VSYNC (jen RAM, nic neceka): alokace MEMNAVI od minuleho snimku (<= 1 = snimek bez developu, jako ST1), otisk LCD (jako PL1)
+ * a doba 720p STOP -> START tehoz snimku (lvfix_r59, rezim 2 = jen razitka). Zavislost vynechani na START je v kosich RS_US: „tentyz“ = START
+ * razitkovany pred timto vzorkem, „predchozi“ = o snimek driv (ke kteremu patri, ukaze sklon).
+ * Rameno B = vyrobek; rameno A = pripojene prazdne odbocky engio + rov ⇒ lvfix nepouzije maskovy filtr (H7Q) ani rychly navrat (H7R) = cesta do RC6E. */
+#define RS_SEG  2500u   /* ms jednoho useku ramene (RF_AB: B A A B B A A B) */
+#define RS_SKIP 4u      /* snimku po prepnuti ramene se nepocita */
+#define RS_MIN  300u    /* snimku ramene B pro branu */
+#define RS_BN   8
+static const uint16_t rs_us[RS_BN - 1] = { 2250, 2300, 2350, 2400, 2450, 2500, 2600 };   /* horni meze kosu (us) */
+typedef struct { uint32_t fr, low, rep, ns, sum, max, bf[RS_BN], bl[RS_BN], bp[RS_BN]; } rs_arm_t;   /* snimku, bez developu, tyz obraz, START n / sum / max, kose: snimku, bez developu tentyz / predchozi START */
+static rs_arm_t rs_a[2];   /* [0] rameno A [1] rameno B */
+static volatile uint32_t rs_on = 0, rs_skip = 0;   /* 0 = vyp, 1 = rameno A, 2 = rameno B */
+static uint32_t rs_al = 0, rs_h = 0, rs_n = 0, rs_b = 0;   /* minuly snimek: alokace, otisk LCD, pocet START, kos START */
+static uint32_t rs_hash(void)
+{
+    const uint32_t a = disp_addr(); uint32_t h = 2166136261u;
+    if (!a) return 0;
+    const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u);
+    for (int k = 0; k < 12; k++) h = (h ^ p[pl_off[k]]) * 16777619u;
+    return h;
+}
+static void __attribute__((noinline)) rs_sample(void)   /* CBR_VSYNC */
+{
+    const uint32_t al = hz_alloc(), da = al - rs_al, h = rs_hash(), n = lvfix_r59[2], us = lvfix_r59[3], pb = rs_b;
+    const int same = h && h == rs_h, st = n != rs_n;
+    uint32_t b = 0; while (b < RS_BN - 1u && us >= rs_us[b]) b++;
+    rs_al = al; rs_h = h; rs_n = n; rs_b = b;
+    if (rs_skip) { rs_skip--; return; }
+    rs_arm_t *const r = &rs_a[rs_on - 1u];
+    r->fr++; if (same) r->rep++;
+    if (st) { r->ns++; r->sum += us; if (us > r->max) r->max = us; r->bf[b]++; }
+    if (da <= 1u) { r->low++; if (st) r->bl[b]++; r->bp[pb]++; }
+}
 static unsigned int hz_vsync_cbr(unsigned int unused)
 {
     const uint32_t c0 = MEM(0xC0242014u);   /* VSX: surovy us citac (20 b) */
@@ -2299,6 +2338,7 @@ static unsigned int hz_vsync_cbr(unsigned int unused)
                                      * (blanking 4,4 ms) ⇒ mozaika jen v behu Transitions [M CZ5 FX1011–FX1014: 3/7/0/8 z 16 posun 22 r., bez BL2 0–1/16] */
         bl2_vs++; bl2_push(bl2_state(), (uint32_t)get_ms_clock());
         const uint32_t d = (MEM(0xC0242014u) - c0) & 0xFFFFFu; bl2_us += d; bl2_usn++; if (d > bl2_usmax) bl2_usmax = d; }
+    if (rs_on && !(&lvfix_pwr_ev && lvfix_pwr_ev)) rs_sample();   /* RS1: jen za REC v casti 50 */
     if (pl_on && !(&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* PL1: 1 vzorek za snimek */
         const uint32_t i = pl_n & (PL_N - 1u), a = disp_addr(); uint32_t h = 2166136261u;
         if (a) { const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u); for (int k = 0; k < 12; k++) h = (h ^ p[pl_off[k]]) * 16777619u; }
@@ -3493,6 +3533,39 @@ static void r5l_step_log(void)   /* step_finish */
     if (r5l_n && rx_on()) t0_log("   R59L (INFO, okno 1,5 s): Canon 720p STOP->START n %d prum %d us\n", (int)r5l_n, (int)(r5l_sum / r5l_n));   /* 2 konverze = 2 argumenty */
     r5l_n = r5l_sum = 0;
 }
+static void rs_tap(int on);   /* u lt_hk_idle */
+static int rs_ab = 0, rs_arm = 0;   /* RF_AB kroku; prave merene rameno (0 = nemeri se, 1 = A, 2 = B) */
+static void rs_stop(void)   /* konec mereni za REC: vratit odbocky i diag R59 */
+{
+    if (!rs_arm) return;
+    rs_on = 0; rs_arm = 0; lvfix_r59_on = 0; rs_tap(0);
+}
+static void rs_tick(uint32_t ms)   /* ST_REC_RUN: ms od startu REC */
+{
+    if (t2_run != T2P_HO || ms < REC_GRACE || !&lvfix_r59_on || !&lvfix_r59[0]) return;
+    const uint32_t seg = (ms - REC_GRACE) / RS_SEG & 3u; const int arm = rs_ab && (seg == 1u || seg == 2u) ? 1 : 2;   /* B A A B */
+    if (arm == rs_arm) return;
+    if (!rs_arm) { memset(rs_a, 0, sizeof(rs_a)); rs_al = hz_alloc(); rs_n = lvfix_r59[2]; }
+    rs_on = 0; rs_tap(arm == 1); rs_arm = arm; lvfix_r59_on = 2; rs_skip = RS_SKIP; rs_on = (uint32_t)arm;
+}
+static void rs_log(void)   /* po konci REC */
+{
+    for (int k = 1; k >= 0; k--) {
+        const rs_arm_t *r = &rs_a[k]; if (!r->fr) continue;
+        const uint32_t v = r->low * 10000u / r->fr;
+        t0_log("   RS1 nahled za REC, rameno %s: snimku %d, bez developu %d (%d.%d promile), tyz obraz LCD %d | 720p STOP->START n %d prum %d max %d us\n", k ? "B (vyrobek)" : "A (dlouha cesta haku)",
+               (int)r->fr, (int)r->low, (int)(v / 10u), (int)(v % 10u), (int)r->rep, (int)r->ns, r->ns ? (int)(r->sum / r->ns) : -1, (int)r->max);   /* 1 %s + 8 %d */
+        static char b[260]; int m = 0; b[0] = 0;
+        for (int i = 0; i < RS_BN; i++) if (r->bf[i] || r->bp[i])
+            m += snprintf(b + m, sizeof(b) - (size_t)m, " %s%d: %d / %d / %d |", i < RS_BN - 1 ? "<" : ">=", (int)rs_us[i < RS_BN - 1 ? i : RS_BN - 2], (int)r->bf[i], (int)r->bl[i], (int)r->bp[i]);
+        t0_log("   RS1 kose START us (snimku / bez developu tentyz / predchozi START):%s\n", b);
+    }
+    const rs_arm_t *q = &rs_a[1];
+    if (q->fr < RS_MIN) { t0_log("   RS1 BRANA: nehodnoceno (rameno B %d snimku < %d)\n", (int)q->fr, (int)RS_MIN); return; }
+    const int bad = q->low * 1000u > ST_GATE * q->fr;
+    if (bad) step_bad2 |= F2_PL1;
+    t0_log("   RS1 BRANA (nahled za REC): %d z %d snimku bez developu, mez %d promile => %s\n", (int)q->low, (int)q->fr, (int)ST_GATE, bad ? "CHYBA" : "OK");   /* 3 %d + 1 %s */
+}
 static void rx_slw_log(void)   /* step_finish: SLW za krok (rozdily lvfix_slw) */
 {
     if (!rx_on() || !&lvfix_slw[0]) return;
@@ -3710,9 +3783,9 @@ static void es7_clip(int cerr, int ok)   /* FX831: klip casti 24 (REC 5 s) — c
     if (!&lvfix_es720[0]) return;
     const volatile uint32_t *e = lvfix_es720;
     t0_log("   ES720 klip: konst %d aktivni %d | 720p STOP za REC %d, zbrojeno na STOP %d, slurp ML preskocen %d | pri STOP bezel nas %d / cizi %d (dobehl %d, abort %d, nezabral %d, 0 B %d) max %d us"
-           " | bez vsync %d nd0 %d stin %d | zbrojeni max %d us | K4 ve slurpu %d (zastaven %d, rozpocet %d) | zive prearm za REC %d | chyb komprese %d%s\n",
+           " | bez vsync %d nd0 %d | zbrojeni prum %d max %d us, nad 60 us %d | K4 ve slurpu %d (zastaven %d, rozpocet %d) | zive prearm za REC %d | chyb komprese %d%s\n",
            (int)e[0], (int)e[1], (int)e[2], (int)e[7], (int)e[11], (int)e[4], (int)e[5], (int)e[12], (int)e[13], (int)e[14], (int)e[15], (int)e[19],
-           (int)e[3], (int)e[6], (int)e[10], (int)e[8], (int)e[16], (int)e[17], (int)e[18], rl, cerr, cerr >= 50 ? " ⇒ MRTVY KLIP" : "");   /* 21 konverzi = 21 argumentu */
+           (int)e[3], (int)e[6], e[7] ? (int)(e[9] / e[7]) : 0, (int)e[8], (int)e[10], (int)e[16], (int)e[17], (int)e[18], rl, cerr, cerr >= 50 ? " ⇒ MRTVY KLIP" : "");   /* 22 konverzi = 22 argumentu */
 }
 static void s7_step_log(void)   /* FX835: za krok — SLW720 citace, LV podil zivych prearmu ML, max stani LCD; do souhrnu (s7a[1] = konstanta) jen LV kroky v HP1 B bez REC */
 {
@@ -3825,6 +3898,7 @@ static void t0_abort(const char *why, uint32_t now)
 {
     if (st == ST_OFF || st == ST_DONE) return;
     if (T) T->quit();
+    rs_stop();
     if (RECORDING) schedule_movie_end();
     if (chk_f) { FIO_CloseFile(chk_f); chk_f = 0; }
     tlog_fin = 1;   /* T2v21: duvod preruseni smi do rezervy TLOG_FIN */
@@ -3850,7 +3924,7 @@ static void t0_abort(const char *why, uint32_t now)
 }
 static void part_restore(void)   /* paky testu na vychozi stav (konec, preruseni, dalsi faze All); ISO / Smaller files vraci hf_restore, bity bits_restore */
 {
-    mh_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
+    mh_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); rs_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
     tk2_restore();   /* FX643 */
 }
@@ -4250,7 +4324,7 @@ static void act_run(uint32_t now)
         rec_ms = sec > 0 ? (uint32_t)sec * 1000u : REC_MS;
         rec_no++;   /* T2v11 OSD */
         rn_on = 0;   /* RR1 */
-        rec_full = a->a == A_RECFULL; rf_self = 0; rf_str = rec_full && (a->c & RF_STR); rf_strd = 0; rec_sbf = 0;
+        rec_full = a->a == A_RECFULL; rf_self = 0; rf_str = rec_full && (a->c & RF_STR); rs_ab = rec_full && (a->c & RF_AB); rf_strd = 0; rec_sbf = 0;
         rec_ew = rec_eh = 0; rec_ed = CT ? CT->rec_dims(&rec_ew, &rec_eh) : 0;   /* MX2: zaznam podle tabulky rezimu (jako RAW video menu) */
         rf_vdd = 0; for (int q = 0; q < 3; q++) rf_vd[q][0] = rf_vd[q][1] = -2;   /* MH1 */
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
@@ -5511,14 +5585,17 @@ static void t0_tick(uint32_t now)
         return;
     case ST_REC_RUN:
         if (!RECORDING) {
+            rs_stop();
             if (rec_full) { rf_self = 1; t0_log("   REC se zastavil SAM po %d ms (strop %d s) - buffer full overi radek REC+\n", (int)(now - rec_t), (int)(rec_ms / 1000u)); }   /* XT1: ocekavane, ne F_REC */
             else { rec_sbf = 1; t0_log("   REC skoncil sam po %d ms (buffer full overi konec REC)\n", (int)(now - rec_t)); }   /* BF2: F_REC az po STOPPED podle buffer_full */
             bl2_mark('s'); rec_dt = 0; go(ST_REC_OFF, now); return; }
         lw_tick(now, now - rec_t >= REC_GRACE);   /* T2v16: nahled za REC zije? */
+        rs_tick(now - rec_t);   /* RS1 */
         if (gc_sn == 1 && now - rec_t >= 2700u) { snap_take(2); gc_sn = 2; }   /* GC2: after the measured samples */
         if (rf_str && !rf_strd && now - rec_t >= (rec_ms / 2u < 4000u ? rec_ms / 2u : 4000u)) { rf_strd = 1; rf_strm(rf_s1); }
         if (rec_full && !rf_vdd && now - rec_t >= 3000u) { rf_vdd = 1; rf_vd[1][0] = vd_reg(VD_AEWB); rf_vd[1][1] = vd_reg(VD_FACE); }   /* MH1: tik VD za REC (hack_liveview_more probehl pri startu) */   /* XT1: pruhy za REC (pulka klipu, max 4 s — 4K 14 b buffer_full od 6 s) */
         if (now - rec_t < rec_ms) return;
+        rs_stop();
         bl2_mark('s'); schedule_movie_end(); go(ST_REC_OFF, now); return;
     case ST_CHECK: {   /* T1c/T2: CHK_PER_TICK hlavicek bloku na tick; A .MLV (CF) cely, pak B .M00 (SD) pri spanningu; konec = konec souboru / chyba */
         static uint8_t h[64] __attribute__((aligned(64))); int done = chk_err || !chk_f;   /* staticky buffer jako pfile_emerg (ne zasobnik) */
@@ -5657,7 +5734,8 @@ static void t0_tick(uint32_t now)
                 q->efps = &crop_mood_hfr ? crop_mood_hfr(0) : -1; q->frz = (uint16_t)(rec_rf < 65535u ? rec_rf : 65535u);
                 q->ok = !(chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || rbad || (step_bad & (F_REC | F_BLACK)));   /* CERNA (FX822): spatna cerna = bunka ne OK */
                 if (hp1_used) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log("klip"); }
-                es7_clip(cerr, q->ok); } }   /* HP4: kazdy radek HFR (sada po presetu); FX831: ES720 rameno */
+                es7_clip(cerr, q->ok); }   /* HP4: kazdy radek HFR (sada po presetu); FX831: ES720 rameno */
+            else if (sc == 2 && t2_run == T2P_HO) es7_clip(cerr, 1); }   /* RS1 */
         if (rec_ms >= 30000u && !rec_full)   /* T2v16: dlouhy klip do verdiktu; XT1: REC do samovolneho zastaveni ne (rucni bod brany = 3.3K 2.39 60 s) */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,
                      (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
@@ -6034,6 +6112,7 @@ static void t0_tick(uint32_t now)
     case ST_REC_OFF:   /* REC dobehl + 3 s na dopsani; pak pripraveny prehravac (ST_IDLE_WAIT) */
         if (RECORDING) { rec_dt = 0; if (now - st_t > 20000u) { step_bad |= F_REC; t0_log("   REC se nezastavil do 20 s\n"); t0_abort("REC nejde zastavit", now); } return; }
         if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); sd_log("po REC");
+            if (sc == 2 && t2_run == T2P_HO) rs_log();   /* RS1 */
             const uint32_t np = tev_d(tevR, LT_NOPRV), rf = lw_seen ? lw_max : 0u;   /* T2v16: nahled za REC — stal / cerno (REC bez nahledu z Crop mood = N/A) */
             const int py = (int)(rec_pre_ys / 384u), e2y = rs_y1 ? (int)(rs_y1 / 384u) : -1,
                       rdk0 = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT, rdk = rdk0 && (e2y < 0 || e2y >= (int)LW_LIT);   /* PSH2; T2E3: i tesne pred startem REC svetly */
@@ -6463,6 +6542,16 @@ static void m15_rov(const uint32_t *regs)
 }
 static void lt_diag_tick(uint32_t now);
 static const struct lvfix_diag_hooks lt_hk_idle = { .tick = lt_diag_tick, .ev2 = hz_ev2 };   /* FL2: HZ1 kruh udalosti */
+/* RS1 rameno A: pripojena odbocka engio / rov ⇒ lvfix jde dlouhou cestou (h7f_upd, h7r_rov); za REC se odbocky nevolaji, proto prazdne */
+static void rs_nop(const uint32_t *regs) { (void)regs; }
+static const struct lvfix_diag_hooks lt_hk_rs = { .tick = lt_diag_tick, .engio = rs_nop, .rov = rs_nop, .ev2 = hz_ev2 };
+static void rs_tap(int on)
+{
+    static int cur = 0;
+    if (!LD || cur == on) return;
+    if (LD->attach(LVFIX_DIAG_SLOT_TEST, on ? &lt_hk_rs : &lt_hk_idle) == 0) cur = on;
+    else t0_log("   RS1: odbocku se nepodarilo prepnout (rameno %s)\n", on ? "A" : "B");
+}
 static const struct lvfix_diag_hooks lt_hk_m15  = { .tick = lt_diag_tick, .engio = m15_engio, .edo = m15_edo, .rov = m15_rov, .ev2 = hz_ev2 };
 static void m15_snap(uint32_t (*d)[1024]) { for (int b = 0; b < 3; b++) for (int k = 0; k < 1024; k++) d[b][k] = (uint32_t)shamem_read(m15_blk[b] + 4u * k); }
 static void m15_free(void) { if (m15_buf) { free(m15_buf); m15_buf = 0; } if (m15_s0) { free(m15_s0); m15_s0 = 0; m15_s1 = 0; } }

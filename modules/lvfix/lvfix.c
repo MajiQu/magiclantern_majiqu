@@ -2903,7 +2903,7 @@ static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tst
 volatile uint32_t
     lvfix_es720[20]; /* per clip (PREPARING): [0] 1 = constant [1] clip active [2] 720p STOPs during REC [3] no vsync since the last STOP [4] OUR ch4 still
                       * running at STOP (premise "done at STOP" fails) [5] foreign ch4 running at STOP (late ML slurp / lock) [6] nd 0 [7] armed at STOP [8] max
-                      * / [9] sum us of the arming [10] shadow 04408 != target after arming [11] ML slurp skipped (es_gate) [12] running ch4 finished within the
+                      * / [9] sum us of the arming [10] armings slower than ES720_SLOW [11] ML slurp skipped (es_gate) [12] running ch4 finished within the
                       * wait [13] aborted (stood still) [14] abort did not take [15] 0 B ch4 at STOP (left to K4 in the ML slurp) [16] K4 at the ML slurp [17]
                       * of them stopped [18] K4 budget exhausted [19] max us of c4_stop_abort at STOP; lvtest declares the same size */
 static volatile uint32_t es720_act = 0, es720_sn = 0, es720_vsn = 0xFFFFFFFFu, es720_armed = 0, es720_k4n = 0, es720_k4l = 0;
@@ -3389,7 +3389,7 @@ volatile uint32_t lvfix_s720[8];   /* lvtest declares the same size */
 static volatile uint32_t slr_skip = 0;   /* slr_hook => es_gate: skip this ML slurp (SLW720 flowing ch4) */
 /* R59 (DIAGNOSTICS behind the switch lvfix_r59_on, .data, 0 = product: no stamp, no clock read; lvtest part 24 sets 1). Rule [measured]:
  * every hook in the Canon 720p HFR ReadOutDone handler must be O(1) outside init; new code in
- * this hot path => measure the 720p START list time in HP1 B before and after. In Canon 720p HFR LV (x1, no REC, no player): dt 720p STOP list FF966940 ->
+ * this hot path => measure the 720p START list time in HP1 B before and after. In Canon 720p HFR LV (x1, no player; REC: ES720 clips): dt 720p STOP list FF966940 ->
  * START list FF9668D8 [measured: B 2741 us with the old full scan, 2662-2696 with HP1F; A ~2580], and on timing frames (every 8th STOP; no START stamp
  * there, the timing itself costs) the us spent in the HP1 rov hook (raw counter C0242014). RAM counters only; nothing after the power switch.
  * lvfix_r59[8] (lvtest declares the same size): [0] 1 = active [1] 720p STOPs [2] STARTs stamped [3] last dt STOP->START (us) [4] sum dt STOP->START
@@ -3404,7 +3404,11 @@ static volatile uint32_t r59_ts = 0, r59_st = 0, r59_hp = 0, r59_tf = 0;
 #define R59_US() MEM(0xC0242014u)   /* raw 20-bit us counter (timing frames) */
 /* Canon 720p 3x3 HFR presets 45 / 48 / 50 / 59.94 (F1) */
 static inline int hfr720(void) { return video_mode_resolution == 1 && &crop_preset_index && crop_preset_index >= 6 && crop_preset_index <= 9; }
-static inline int r59_on(void) { return !RECORDING && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no REC, no player */
+/* The fast returns of the hooks in Canon 720p HFR (H7Q register mask, H7R known lists; h7f_upd) hold in LV and while such a clip records: during REC
+ * the long path does nothing either (engio_hook_m returns at once without a preview policy, rov_hook acts only on the STOP / START lists), it only
+ * delayed START and with it the preview. es720_act = a 720p HFR clip with our own arming of the RAW channel (decided in PREPARING). */
+static inline int h7_live(void) { return !RECORDING || es720_act; }
+static inline int r59_on(void) { return h7_live() && !ps.on && lv_dispsize == 1 && hfr720(); }   /* R5994: Canon 720p HFR LV x1, no player */
 static void r4b_tick(int last_expiry, void *priv)   /* R4b1: end of the fictitious RD (STOP + 8.9 ms), give only to a waiting compression */
 {
     (void)last_expiry; (void)priv;
@@ -4764,6 +4768,7 @@ static void __attribute__((noinline)) fh_tick(uint32_t now)
     }
     if ((int32_t)(now - fh_tv) >= 1000) { fh_tv = now | 1u; fh_verify(sa); }
 }
+#define ES720_SLOW 60u   /* us: armings counted in lvfix_es720[10] */
 /* rov_hook_b: 720p STOP list during REC in an ES720 clip (before the list is written); nothing after the power switch */
 static void __attribute__((noinline)) es720_stop(void)
 {
@@ -4784,10 +4789,13 @@ static void __attribute__((noinline)) es720_stop(void)
     const uint32_t nd = mlvl_next_raw();
     if (!nd || !es_w || !es_h) { c[6]++; return; }   /* buffer_full / end of REC / no ML slurp yet */
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp and E40 */
-    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    /* og8_set instead of ConnectWriteEDmac + SetEDmac: the same register values (compared with the ROM code), 1-3 writes instead of 11.
+     * This code runs between Canon's STOP and START lists, where every microsecond delays the preview of the frame. */
+    og8_set(nd, &in, EDMAC_8_BYTES_PER_TRANSFER);
+    StartEDmac(4u, 0);
     es_dst = nd & 0x1FFFFFFFu; es720_armed = 1u; c[7]++;   /* es_gate: ch4 = our target => the ML slurp skips */
-    if (((uint32_t)shamem_read(0xC0F04408u) & 0x1FFFFFFFu) != (nd & 0x1FFFFFFFu)) c[10]++;
     const uint32_t d = (uint32_t)get_us_clock() - t0; c[9] += d; if (d > c[8]) c[8] = d;
+    if (d > ES720_SLOW) c[10]++;
 }
 static void es720_prep(void)   /* MLV PREPARING (task): ES720 clip policy */
 {
@@ -4922,8 +4930,8 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     sw_stop_wait((uint32_t *)regs[0]);
     if (rb_on && RECORDING) rb_pkn((const uint32_t *)regs[0]);
     hd_start_note((uint32_t *)regs[0]);
+    if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics (its STOP stamp comes first) + HP1F prefilter decision at the 720p STOP */
     if (es720_act && RECORDING && fh_isstop(regs[0])) es720_stop();   /* ES720: arm ch4 at the 720p STOP during REC (clip policy at PREPARING) */
-    if (video_mode_resolution == 1) v720_rov(regs[0]);   /* R59 diagnostics + HP1F prefilter decision at the 720p STOP */
     if (!RECORDING) {   /* player / diagnostics only outside REC */
     if (hw_nat && pl7_v720()) pl7_rov(regs);   /* PL720: 720p session (noinline, rov_hook stays small: REC timing depends on its layout) */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3;
@@ -13366,7 +13374,7 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
 static void __attribute__((noinline)) h7f_upd(void)
 {
     lvfix_hp1f[12] += eh_f.fc; eh_f.fc = 0;   /* H7Q: calls filtered since the last STOP */
-    if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) {
+    if (!lvfix_hp1_on || !h7_live() || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) {
         eh_f.h7f = 0;
         eh_f.h7r = 0;
         return;
@@ -13382,7 +13390,7 @@ static void __attribute__((noinline)) h7f_upd(void)
 static int __attribute__((noinline)) h7r_rov(uint32_t a)
 {
     static uint32_t nx = 0;   /* the lists come in the same order every frame: position expected next */
-    if (RECORDING || PL_HW_ON || dec_sup || (e2_arm | e3_left | e3_route | e2_state) || dh_rov || !hp1f_a0 || hp1f_win || !hp1_arm()) {
+    if (!h7_live() || PL_HW_ON || dec_sup || (e2_arm | e3_left | e3_route | e2_state) || dh_rov || !hp1f_a0 || hp1f_win || !hp1_arm()) {
         eh_f.h7r = 0;
         return 0;
     }
@@ -13484,7 +13492,7 @@ static int __attribute__((noinline)) eh_pre(const uint32_t *regs)
  * The live-state checks of eh_pre / h7f_filt cost 124 instructions and ~43 cache lines for each of them. The decision made at the STOP list plus the mask
  * is enough: a register outside lfe_reg has no user in any mode except the memory route of the player / preview from RAM (e12_map: whole blocks),
  * and whoever arms that route clears h7f (eh_off). A register in the mask takes the full path, which checks the live state as before.
- * During REC in 720p the full path returned for these registers too (engio_hook_m: only a counter), so a decision kept from LV changes nothing there. */
+ * During REC in 720p the full path returns for every register (engio_hook_m: only a counter), so the mask changes nothing there but the time. */
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* called for every _EngDrvOut: keep the entry minimal (EHF) */
 {
     if (eh_f.h7f && !EH_KM(regs[0])) { eh_f.fc++; return; }
