@@ -100,7 +100,7 @@ enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A
 /* A_VMS (RC5Y, 31.12.): prepnuti Canon Movie rec. size z modulu (crop_rec crop_canon_size) jednim restartem LV; c 0 = 1080p 23.976, 1 = 720p 50 / 60, 2 = velikost usera; VMS_Z = predtim lupa 5x;
  * VMS_SER(n, h, m, r) = serie n x tam a zpet: 720p radek HFR h <-> 1080p rezim m radek r, po kazdem prepnuti 2,5 s klid + kontrola (velikost, lupa, 6804) */
 /* RC6A: A_CSC c = kontrola po prepnuti, ktere udelal produkt: CSC(velikost 0 1080p 23.976 / 1 720p, pocet prepnuti od minuleho A_CSC; 15 = nehodnotit);
- * A_MENU 2 = volby A_CMS / A_CMO kroku zapsat v otevrenem ML menu a zavrit ho (Trash); A_RATE c = radek rychleho menu RATE (0 = 5.7K 2.46) */
+ * A_MENU 2 = volby A_CMS / A_CMO kroku zapsat v otevrenem ML menu a zavrit ho (Trash); A_MENU 3 (RC6B) = zapsat, SET v podmenu Crop mood, menu samo zpet, pak Trash; A_RATE c = radek rychleho menu RATE (0 = 5.7K 2.46) */
 #define CSC(d, n) ((d) | ((n) << 4))
 #define VMS_Z 4
 #define VMS_SER(n, h, m, r) (3 | ((n) << 4) | ((h) << 12) | ((m) << 16) | ((r) << 20))
@@ -1340,10 +1340,16 @@ static const tstep_t t2p_sl[] = { T2_BACK };   /* PARK14 (23.12.2026): tabulka o
 #define VMS_P(NM) { NM ": prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 #define VMS_S(NM, N, H, M, ROW) { "serie " NM ": " #N "x tam a zpet + LV 8 s", { { A_VMS, VMS_SER(N, H, M, ROW) }, { A_LVMEAS, 8 } } }
 #define CSM(NM, M, ROW, D) { NM ": volba v ML menu + LV 8 s", { { A_CMS, CMS(M, ROW) }, { A_MENU, 2 }, { A_CSC, CSC(D, 1) }, { A_LVMEAS, 8 } } }
+#define CSS(NM, M, ROW, D, N) { NM ": SET v ML menu + LV 8 s", { { A_CMS, CMS(M, ROW) }, { A_MENU, 3 }, { A_CSC, CSC(D, N) }, { A_LVMEAS, 8 } } }   /* RC6B */
 #define CSP(NM, N) { NM ": prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_CSC, CSC(1, N) }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_vms[] = {
     { "1080p 5.7K 2.46: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
     VMS_R("1080p 5.7K 2.46"), { "1080p 5.7K 2.46: stav pred prepinanim", { { A_R13, 1 }, { A_CSC, CSC(0, 15) } } },
+    CSS("720p 48", 4, 1, 1, 1), VMS_R("720p 48 po SET"), CSS("720p 59.94", 4, 3, 1, 0), CSS("720p 50", 4, 2, 1, 0),   /* N = pocet prepnuti Canon velikosti; HFR -> HFR 0 */
+    CSS("1080p 1x1 3.3K 16:9", 3, 0, 0, 1), CSS("720p 45", 4, 0, 1, 1), CSS("1080p 3x3 16:9", 2, 1, 0, 1), CSS("720p 48 podruhe", 4, 1, 1, 1),
+    { "1080p 5.7K Full LL: SET v ML menu", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MENU, 3 }, { A_CSC, CSC(0, 1) } } }, { "1080p 5.7K Full LL: zivy nahled po SET + LV 8 s", { { A_R13, 0 }, { A_LVMEAS, 8 } } },
+    CSS("720p 59.94 podruhe", 4, 3, 1, 1),
+    { "1080p 5.7K 2.46: SET v ML menu", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MENU, 3 }, { A_CSC, CSC(0, 1) } } }, VMS_R("1080p 5.7K 2.46 po SET"), { "1080p 5.7K 2.46: Full z RAM po SET", { { A_R13, 1 } } },
     CSM("720p 59.94", 4, 3, 1), CSP("720p 59.94 (klip 5.7K)", 2), VMS_R("720p 59.94"), CSP("720p 59.94 (HFR klip)", 0),
     { "720p 59.94 (HFR klip, skok na 5.7K): prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_GOTO, -1 }, { A_CSC, CSC(1, 2) }, { A_LVMEAS, 8 } } },
     T2_V7GL("720p 59.94"), VMS_R("720p 59.94 po galerii"),
@@ -1679,7 +1685,7 @@ static uint16_t a3d_rg[64 * 4];   /* RA31: kopie A3D (512 B static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
 extern int __attribute__((weak)) crop_canon_size(int k);   /* RC5Y: crop_rec — Canon Movie rec. size z modulu */
-extern volatile uint32_t __attribute__((weak)) crop_cvm[8];
+extern volatile uint32_t __attribute__((weak)) crop_cvm[10];
 static int vms_user = -1;   /* RC5Y: Canon velikost (kind) usera pred casti 53 */
 static void vms_restore(void)   /* preruseni / konec: velikost usera zpet; po vypinaci nic (pravidlo 1) */
 {
@@ -2505,7 +2511,7 @@ static int mn_cm = 0, mn_pd0 = -1, mn_pd1 = -1;   /* PR1: A_MENU 1 = SET na Crop
 static act_t mn_dq[3]; static int mn_dqn = 0;
 static int mn_defer(const act_t *a)
 {
-    int m = 0; for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == A_MENU) m = SC[sc].st[step_i].act[k].c == 2 ? 2 : 1;
+    int m = 0; for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == A_MENU) m = SC[sc].st[step_i].act[k].c >= 2 ? 2 : 1;
     if (mn_dqn >= 3 || !(m == 2 || (m && bl2_on))) return 0;
     mn_dq[mn_dqn++] = *a; return 1;
 }
@@ -2520,6 +2526,21 @@ static int mn_apply(void)   /* 1 = volba odmitnuta */
         t0_log("   v menu: %s %x ⇒ %d\n", q->a == A_CMS ? "rezim" : q->a == A_CMO ? "volba" : "Preview", (unsigned)c, r);
         bad |= r < 0; }
     mn_dqn = 0; return bad;
+}
+/* RC6B (31.12.2026, user: „hned po kliknuti se neukaze spravny rozliseni v rawvideo … z 1080 na 1050“): A_MENU 3. Radek RAW video pred SET (volba uz zapsana), po navratu menu
+ * i pri Trash musi ukazat rozliseni zvoleneho rezimu; menu se samo vrati do podmenu; 0 cekajicich zmen. mn_s: [0] SET [1] menu zavreno [2] menu zpet (ms) */
+static uint32_t mn_s[3]; static char mn_rv[2][24];
+static void mn_raw(int k) { struct menu_display_info info; const char *v = menu_get_str_value_from_script("Movie", "RAW video", &info); snprintf(mn_rv[k], sizeof(mn_rv[k]), "%s", v ? v : "-"); }
+static int mn_set_verdict(void)   /* pri Trash; 1 = OK */
+{
+    int w = 0, h = 0; char ex[24]; const int dm = CT->rec_dims(&w, &h), sub = is_submenu_or_edit_mode_active(), pd = CT->pending();
+    snprintf(ex, sizeof(ex), "ON, %dx%d", w, h);
+    mn_raw(1);
+    const int nat = !dm, ok = !pd && sub && (nat || (!strcmp(mn_rv[0], ex) && !strcmp(mn_rv[1], ex))) && (!mn_s[1] || mn_s[2]);
+    t0_log("   MSET RAW video pred SET „%s“, po „%s“, zvoleny rezim „%s“%s | podmenu %d (ceka 1), cekajici zmena %d (ceka 0)", mn_rv[0], mn_rv[1], ex, nat ? " (nativ, nehodnoceno)" : "", sub, pd);   /* 6 = 6 */
+    t0_log(" | menu zavreno +%d ms, zpet +%d ms (-1 = zustalo otevrene) | 6804 %x | preset +%d ms (pozde %d) => %s\n", mn_s[1] ? (int)(mn_s[1] - mn_s[0]) : -1, mn_s[2] ? (int)(mn_s[2] - mn_s[0]) : -1,
+           (unsigned)shamem_read(0xC0F06804u), &crop_cvm[0] ? (int)crop_cvm[8] : -1, &crop_cvm[0] ? (int)crop_cvm[9] : -1, ok ? "OK" : "CHYBA");   /* 6 = 6 */
+    return ok;
 }
 static uint32_t mn_tr = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2) */
 static void mz2_obs(uint32_t now, int m)
@@ -3915,6 +3936,7 @@ static void pm_tick(uint32_t now)
     if (pm_ph == 1) {
         select_menu_by_name("Movie", "Crop mood");
         r[0] = c->ps(-2); r[1] = c->pending(); c->ps(pm_c & 0xFF); r[2] = c->pending(); c->ps(pm_c >> 8); r[3] = c->pending();
+        if (h) c->ps(r[0]);   /* RC6B: SET v 720p volbu hned pouzije => pickbox zkouset na bezicim rezimu */
     } else if (pm_ph < 4) { r[pm_ph * 2] = get_menu_edit_mode(); if (pm_ph == 2) { c->ps(r[0]); r[5] = c->pending(); } }
     else {
         r[8] = c->pending(); r[9] = c->ps(-2) == r[0];
@@ -4844,8 +4866,8 @@ static void act_run(uint32_t now)
     if (a->a == A_MENU || a->a == A_PSM) {   /* CMPEND1: A_PSM = totez menu + pm_tick (bez crop_rec tapi CHYBA) */
         pm_ph = a->a == A_PSM; pm_c = (int)a->c; memset(pm_r, 0, sizeof(pm_r));
         if (pm_ph && !CT) { step_bad |= F_MODE; pm_ph = 0; }
-        mn_cm = a->a == A_MENU && CT ? (a->c == 1 ? 1 : a->c == 2 ? 3 : 0) : 0; mn_pd0 = mn_pd1 = -1;   /* PR1: c 1 = zmena rezimu jako user (SET na Crop mood v otevrenem menu); RC6A: 2 = volba a zavrit */
-        t0_log(mn_cm == 1 ? "   ML menu otevrit + SET na Crop mood (0,8 s) + Trash po 5 s\n" : mn_cm ? "   ML menu otevrit + volba (0,8 s) + Trash po 2,5 s\n" : "   ML menu otevrit (2,5 s) + zavrit\n"); mn_tr = 0; bl2_mark('o'); gui_open_menu(); go(ST_MENU, now); return; }
+        mn_cm = a->a == A_MENU && CT ? (a->c == 1 ? 1 : a->c == 2 ? 3 : a->c == 3 ? 5 : 0) : 0; mn_pd0 = mn_pd1 = -1; mn_s[0] = mn_s[1] = mn_s[2] = 0;   /* PR1: c 1 = zmena rezimu jako user (SET na Crop mood v otevrenem menu); RC6A: 2 = volba a zavrit */
+        t0_log(mn_cm == 5 ? "   ML menu otevrit + volba + SET v podmenu Crop mood (0,8 s) + Trash 8 s\n" : mn_cm == 1 ? "   ML menu otevrit + SET na Crop mood (0,8 s) + Trash po 5 s\n" : mn_cm ? "   ML menu otevrit + volba (0,8 s) + Trash po 2,5 s\n" : "   ML menu otevrit (2,5 s) + zavrit\n"); mn_tr = 0; bl2_mark('o'); gui_open_menu(); go(ST_MENU, now); return; }
     if (seg_n >= 3) { t0_log("   (vic nez 3 useky v kroku — konec kroku)\n"); step_finish(0); next_step(now); return; }
     int k = seg_n, idx = -1;
     if (a->a == A_PLAYNEW) {
@@ -5953,15 +5975,20 @@ static void t0_tick(uint32_t now)
     case ST_MENU:   /* T2: ML menu otevrene 2,5 s, pak zavrit; verdikt po 4,5 s */
         if (pm_ph) pm_tick(now);   /* CMPEND1: A_PSM */
         if (mn_cm == 3 && now - st_t >= 800u && gui_menu_shown()) { mn_cm = 4; if (mn_apply()) step_bad |= F_MODE; }   /* RC6A: dal uz jen crop_rec (volba se pouzije po zavreni menu) */
-        {   const uint32_t tt = mn_cm == 1 || mn_cm == 2 ? 5800u : 2500u;   /* PR1: s SET (A_MENU 1) Trash az 5 s po SET (Applying = zoom bounce pod overlayem, zamek klaves) */
+        if (mn_cm == 5 && now - st_t >= 800u && gui_menu_shown()) {   /* RC6B: volba, radek RAW video, o tik pozdeji SET */
+            if (!mn_s[0]) { if (mn_apply()) step_bad |= F_MODE; select_menu_by_name("Movie", "Crop mood"); menu_open_submenu(0); mn_s[0] = 1u; return; }
+            mn_cm = 6; mn_raw(0); mn_s[0] = now | 1u; module_send_keypress(MODULE_KEY_PRESS_SET); module_send_keypress(MODULE_KEY_UNPRESS_SET); }
+        if (mn_cm == 6 && !mn_tr) { if (!mn_s[1]) { if (!gui_menu_shown()) mn_s[1] = now | 1u; } else if (!mn_s[2] && gui_menu_shown()) mn_s[2] = now | 1u; }
+        {   const uint32_t tt = mn_cm == 5 || mn_cm == 6 ? 8800u : mn_cm == 1 || mn_cm == 2 ? 5800u : 2500u;   /* PR1: s SET (A_MENU 1) Trash az 5 s po SET (Applying = zoom bounce pod overlayem, zamek klaves) */
         if (mn_cm == 1 && now - st_t >= 800u && gui_menu_shown()) {   /* PR1: SET na radku Crop mood jako user (crop_rec: cm_confirm ⇒ cm_lv_apply_menu) */
             mn_cm = 2; if (mn_apply()) step_bad |= F_MODE; select_menu_by_name("Movie", "Crop mood"); mn_pd0 = CT->pending(); bl2_mark('e');
             module_send_keypress(MODULE_KEY_PRESS_SET); module_send_keypress(MODULE_KEY_UNPRESS_SET); }
         if (now - st_t >= tt && gui_menu_shown()) {   /* MC1: zavrit jako user (Trash pres modulovy hak lvfix), zaloha gui_stop_menu po 1 s */
-            if (!mn_tr) { mn_tr = 1; if (mn_cm) mn_pd1 = CT->pending(); bl2_mark('m'); module_send_keypress(MODULE_KEY_TRASH); }
+            if (!mn_tr) { mn_tr = 1; if (mn_cm == 6 && !mn_set_verdict()) step_bad |= F_MODE; if (mn_cm) mn_pd1 = CT->pending(); bl2_mark('m'); module_send_keypress(MODULE_KEY_TRASH); }
             else if (mn_tr == 1 && now - st_t >= tt + 1000u) { mn_tr = 2; bl2_mark('f'); gui_stop_menu(); } }
         if (now - st_t < tt + 2000u) return; }
-        if (mn_cm == 3) { step_bad |= F_MODE; t0_log("   volba v menu se nezapsala (menu se neotevrelo) => CHYBA\n"); }
+        if (mn_cm == 6 && !mn_tr) { step_bad |= F_MODE; t0_log("   MSET menu se po SET nevratilo (zavreno +%d ms) => CHYBA\n", mn_s[1] ? (int)(mn_s[1] - mn_s[0]) : -1); }
+        if (mn_cm == 3 || mn_cm == 5) { step_bad |= F_MODE; t0_log("   volba v menu se nezapsala (menu se neotevrelo) => CHYBA\n"); }
         else if (mn_cm && mn_cm < 3) t0_log("   Crop mood SET v menu: pending pred SET %d (ceka 1), pri Trash %d (ceka 0 = pouzito v menu)\n", mn_pd0, mn_pd1);
         if (gui_menu_shown()) { step_bad |= F_MENU; t0_log("   ML menu se nezavrelo\n"); gui_stop_menu(); }
         else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x) | zavreno %s\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u), mn_tr == 2 ? "ZALOHOU gui_stop_menu (Trash nezavrel)" : mn_tr == 1 ? "klavesou Trash" : "bez Trash (menu zavrel jiny / neotevrelo se)");
