@@ -305,8 +305,8 @@ static const m0_pred_t m0_pred[] = {
       { 0xC0F0713Cu, 0x2B4u }, { 0xC0F07150u, 0x26Du }, { 0x000567E4u, 656u }, { 0xC0F04210u, 0x018A06F0u }, { 0, 0 } } },
 #define M0_720 { 0xC0F08184u, 0x2B3u }, { 0xC0F1A00Cu, 0x0281076Fu }, { 0xC0F11394u, 0x027F076Fu }, { 0xC0F11ACCu, 0x00030004u }, { 0xC0F38024u, 0x02B30207u }, { 0x000567E4u, 656u }
     { 0x0343011Bu, "3x3 60p (R10)", { { 0xC0F06014u, 0x3E8u }, { 0xC0F0713Cu, 0x32Bu }, { 0xC0F07150u, 0x2E5u }, { 0xC0F04410u, 0x03400E38u }, M0_720, { 0, 0 } } },
-    { 0x03DE011Bu, "3x3 50p (R10)", { { 0xC0F06014u, 0x4AFu }, { 0xC0F0713Cu, 0x3DEu }, { 0xC0F07150u, 0x3D2u }, { 0xC0F04410u, 0x03DB0E38u }, M0_720, { 0, 0 } } },
-    { 0x0438011Bu, "3x3 48p (R10)", { { 0xC0F06014u, 0x4E1u }, { 0xC0F0713Cu, 0x421u }, { 0xC0F07150u, 0x3DBu }, { 0xC0F04410u, 0x04350E38u }, M0_720, { 0, 0 } } },
+    { 0x03DE011Bu, "3x3 50p (R10)", { { 0xC0F06014u, 0x4AFu }, { 0xC0F0713Cu, 0x3D6u }, { 0xC0F07150u, 0x390u }, { 0xC0F04410u, 0x03DB0E38u }, M0_720, { 0, 0 } } },
+    { 0x0438011Bu, "3x3 48p (R10)", { { 0xC0F06014u, 0x4E1u }, { 0xC0F0713Cu, 0x419u }, { 0xC0F07150u, 0x3DBu }, { 0xC0F04410u, 0x04350E38u }, M0_720, { 0, 0 } } },
     { 0x0456011Bu, "3x3 45p (R10)", { { 0xC0F06014u, 0x531u }, { 0xC0F0713Cu, 0x440u }, { 0xC0F07150u, 0x3CFu }, { 0xC0F04410u, 0x04530E38u }, M0_720, { 0, 0 } } },
     /* OG0 (29.10.): open gate = crop_rec Full-res LV, anam. fullres — downstream = nativ 1080p (crop_rec ho nemeni) [K];
      * 713C/7150 = Canon nativ (0x55E/0x527 [M M0 r1c]) + YRES_DELTA 2612 (fullres; reg_override_HEAD34); anam. jen 713C 0xEEE (reg_override_bits HEAD4 nesaha);
