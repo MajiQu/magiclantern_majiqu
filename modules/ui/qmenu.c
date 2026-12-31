@@ -371,6 +371,32 @@ static int qm_wb_k(void)   /* temperature from which kelvin_toggle (shoot.c) ste
 }
 static int qm_third(int c) { const int r = c & 7; return r == 0 || r == 3 || r == 5; }   /* Canon code on a 1/3 EV step (shutter, ISO, aperture) */
 static int qm_sh_ok(int c) { return c >= SHUTTER_1_25 && c <= SHUTTER_MAX && qm_third(c); }
+/* Canon shutter code closest to 180 degrees at the current frame rate (Shutter Lock in ui.c); 0 = frame rate not known. With other
+ * timers than Canon's (slow full sensor modes) the real exposure differs from the nominal one: k = real / nominal x1000. */
+int ui_sh180(void)
+{
+    const uint32_t f = (uint32_t)fps_get_current_x1000(), sr = (uint32_t)get_current_shutter_reciprocal_x1000();
+    const int raw = lens_info.raw_shutter;
+    if (f < 1000u || f > 120000u) return 0;
+    uint32_t k = 1000u;
+    if (qm_sh_ok(raw) && values_shutter[raw - 15] * 1000u > f + f / 8u) {   /* only when the exposure is not limited by the frame time */
+        k = sr / values_shutter[raw - 15];
+        if (k < 100u || k > 10000u || (k > 970u && k < 1030u)) k = 1000u;
+    }
+    const uint32_t want = 2u * f / 100u * 1000u / k;   /* nominal 1/N, N x10 */
+    int best = 0; uint32_t be = ~0u;
+    for (int c = SHUTTER_1_25; c <= SHUTTER_MAX; c++) {
+        if (!qm_sh_ok(c)) continue;
+        const uint32_t n = values_shutter[c - 15] * 10u, e = n > want ? n * 1000u / want : want * 1000u / n;
+        if (e < be) { be = e; best = c; }
+    }
+    return best;
+}
+int ui_sh_next(int c, int d)   /* next / previous Canon shutter code (Shutter Lock > Custom), wraps around */
+{
+    do { c += d > 0 ? 1 : -1; if (c > SHUTTER_MAX) c = SHUTTER_1_25; if (c < SHUTTER_1_25) c = SHUTTER_MAX; } while (!qm_sh_ok(c));
+    return c;
+}
 /* ISO 100 ... 12800 in 1/3 EV steps like Canon (125, 250, 500, 1000, 2000, 4000 ...) */
 static int qm_iso_ok(int c) { return c >= 72 && c <= MAX_ISO && qm_third(c); }
 static int qm_av_ok(int c)

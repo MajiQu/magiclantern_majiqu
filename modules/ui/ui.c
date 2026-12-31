@@ -46,6 +46,7 @@
 #include <propvalues.h>
 #include <tasks.h>
 #include <lens.h>                /* lens_info (exposure signature) */
+#include <fps.h>
 #include "ui_dlog.h"         /* debug kit: UI.TXT lines */
 #define UI_DIAG_IMPL
 #include "ui_diag.h"          /* debug kit: telemetry (ui_get_diag) */
@@ -117,10 +118,12 @@ static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* 0 = Quick menu (default), 1 
 extern int ui_qm_key(int p, int on);             /* qmenu.c */
 extern void ui_qm_tick(uint32_t now, int on);
 extern int ui_qm_items(void);
+extern int ui_sh_next(int c, int d);            /* next / previous Canon shutter code */
+extern int ui_sh180(void);                      /* Canon shutter code closest to 180 degrees at the current frame rate */
 extern int ui_qm_presets(void);
 extern int ui_qm_busy(uint32_t now);             /* quick menu running or closed < 500 ms ago => no button action */
 extern int crop_qm_info(int cfg) __attribute__((weak));
-static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* called from rb_tick */
+static void sh_step(uint32_t now); static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* called from rb_tick */
 static void cb_relaid_tick(uint32_t now);
 static void bz_tick(uint32_t now);   /* Half-shutter Zoom: no Canon "BUSY" (defined after the half-shutter config) */
 static int cb_det_n, cb_det_hide, cb_det_miss;   /* defined at cb_relaid_tick */
@@ -132,6 +135,7 @@ static unsigned int rb_tick(unsigned int ctx)
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }
     cb_relaid_tick((uint32_t)get_ms_clock());   /* external output: hide the LiveViewBackground lines in every NEW instance of the dialog */
     key_step((uint32_t)get_ms_clock());   /* button shortcuts */
+    sh_step((uint32_t)get_ms_clock());    /* shutter lock */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* quick menu */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
@@ -245,17 +249,24 @@ static int kd_hit = 0, kd_miss = 0;                           /* double press re
 static volatile uint32_t kd_sc = 0; static int kd_whl = 0;   /* signature at the 1st 0x52 of the series; pairs rejected as a dial */
 /* At the end of the range (smallest / widest aperture, shutter limit) a dial click changes nothing, so the signature alone is
  * not enough. All 0x52 closer than KD_SERIES ms to each other belong to one series: a series of more than two, or one in
- * which the exposure changed at any point, is a dial. Only two single clicks at the limit still look like a double press. */
-#define KD_SERIES 1000u
+ * which the exposure changed at any point, is a dial. At the limits the series is judged more strictly (longer silence before
+ * and after the pair). Only two single clicks at the limit still look like a double press. */
+#define KD_SERIES (kd_at_lim() ? 1500u : 1000u)
+#define KD_SILENCE (kd_at_lim() ? 700u : 300u)
 static volatile int kd_n = 0, kd_dial = 0;                    /* number of 0x52 in the series / exposure changed during it */
 static volatile uint32_t kd_last = 0;                         /* time of the last 0x52 */
 /* RAM read only */
 static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }
+static int kd_at_lim(void)   /* aperture or shutter at the end of its range */
+{
+    const int a = lens_info.raw_aperture, lo = lens_info.raw_aperture_min, hi = lens_info.raw_aperture_max, s = lens_info.raw_shutter;
+    return (a && hi > lo && (a <= lo || a >= hi)) || (s && (s <= (video_mode_fps > 30 ? SHUTTER_1_60 : SHUTTER_1_30) || s >= SHUTTER_MAX));
+}
 static volatile int kd_qm = 0;                                /* 0x52 / button actions ignored because the quick menu was running (dial = 0x52) */
-enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_N };
+enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_SHUT, A_N };
 static const char * const act_name[A_N] = { "Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter",
-                                            "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO" };
-static const int act_kib[A_N] = { 0, 3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 0 };   /* id for kib_lv_toggle (zebra.c) */
+                                            "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO", "Shutter lock" };
+static const int act_kib[A_N] = { 0, 3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 0, 0 };   /* id for kib_lv_toggle (zebra.c) */
 extern int kib_global_draw_lv(int on);
 extern int kib_lv_toggle(int id);
 extern int liveview_display_idle(void);
@@ -338,9 +349,45 @@ static unsigned int key_raw(unsigned int ctx)
     key_req = k;
     return 0;
 }
+/* Shutter lock (Movie > Shutter Lock, or the button action, which always takes 180 degrees): a shutter changed by the dial is set
+ * back. Custom holds the value chosen in the menu; a shutter set in the ML or RATE menu becomes the new custom value. 180 follows
+ * the frame rate. A value Canon does not accept in the current movie size is given up after a few attempts (no endless property
+ * requests). */
+enum { SH_OFF, SH_CUSTOM, SH_180 };
+static CONFIG_INT("ui.shlock", sh_lock, 0);
+static CONFIG_INT("ui.shcust", sh_cust, 0);       /* custom value, Canon shutter code; 0 = the shutter at the moment of locking */
+static int sh_val = 0;                            /* shutter code to hold; 0 = take it at the next step */
+static int sh_mode_ok(void) { return is_movie_mode() && (shooting_mode == SHOOTMODE_M || shooting_mode == SHOOTMODE_TV); }
+static void sh_step(uint32_t now)                 /* rb_tick */
+{
+    static int f0 = 0, tries = 0; static uint32_t t_f = 0, t_set = 0;
+    if (!lv) { sh_val = 0; f0 = 0; return; }
+    const int f = fps_get_current_x1000();        /* followed with the lock off too, so that the button acts at once */
+    if (f != f0) { f0 = f; t_f = now; if (sh_lock == SH_180) sh_val = 0; }
+    if (!sh_lock) { sh_val = 0; return; }
+    if (now - t_f < 1500u || !sh_mode_ok() || (&lvfix_bs_over && !lvfix_bs_over())) return;   /* a mode change or the intro is running */
+    static int in_menu = 0, raw_menu = 0;         /* shutter when the ML / RATE menu opened: changed there => new custom value */
+    const int raw = lens_info.raw_shutter;
+    if (gui_menu_shown() || ui_qm_busy(now)) { if (!in_menu) { in_menu = 1; raw_menu = raw; } return; }
+    if (in_menu) { in_menu = 0; if (sh_lock == SH_CUSTOM && raw && raw != raw_menu) sh_cust = raw; sh_val = 0; }
+    if (!raw || !liveview_display_idle()) return;
+    if (!sh_val) {
+        if (sh_lock == SH_CUSTOM && !sh_cust) sh_cust = raw;
+        sh_val = sh_lock == SH_180 ? ui_sh180() : sh_cust;
+        tries = 0;
+    }
+    if (!sh_val || raw == sh_val) { tries = 0; return; }
+    if (kd_n) kd_dial = 1;                        /* the restored value hides the dial from the double press detector */
+    if (t_set && now - t_set < 300u) return;
+    if (tries >= 5) { sh_val = raw; return; }
+    tries++;
+    t_set = now ? now : 1;
+    int v = sh_val;
+    prop_request_change_wait(PROP_SHUTTER, &v, 4, 100);
+}
 static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 {
-    if (kd_t2 && now - kd_t2 >= 300u) {   /* after 0x52, 300 ms of silence => decide the double press (always counted, action only when not Canon) */
+    if (kd_t2 && now - kd_t2 >= KD_SILENCE) {   /* after 0x52, a while of silence => decide the double press (always counted, action only when not Canon) */
         if (kd_sig() != kd_sc) kd_dial = 1;   /* the exposure may follow the click a little later */
         const uint32_t t1 = kd_t1, t2 = kd_t2; const int whl = t1 && (kd_dial || kd_n > 2);
         const int ok = t1 && !kd_b1 && !kd_b2 && !whl && t2 - t1 >= 60u && t2 - t1 <= 500u;
@@ -359,6 +406,7 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         int on = -1;
         if (a == A_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); on = !(p & 1); key_gd_btn = 0; }
         else if (a == A_DISO) { if (dual_iso_set_enabled(dual_iso_is_enabled() ? 1 : 0)) { on = !dual_iso_is_enabled(); dual_iso_set_enabled(on); } }
+        else if (a == A_SHUT) { if (sh_mode_ok()) { sh_lock = sh_lock == SH_180 ? SH_OFF : SH_180; sh_val = 0; on = sh_lock != SH_OFF; } }
         else if (a > A_CANON && a < A_N) {
             on = kib_lv_toggle(act_kib[a]);
             if (on == 1) { if (!(kib_global_draw_lv(1) & 1)) key_gd_btn = 1; }
@@ -366,6 +414,11 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         }
         key_act[k]++; key_last = a; key_last_on = on;
         if (a == A_DISO && on < 0) snprintf(toast_s, sizeof(toast_s), "Dual ISO: no module");
+        else if (a == A_SHUT && on < 0) snprintf(toast_s, sizeof(toast_s), "Shutter lock: mode M only");
+        else if (a == A_SHUT && on) {
+            const int c = ui_sh180();
+            snprintf(toast_s, sizeof(toast_s), "Shutter lock 1/%d (180" SYM_DEGREE ")", c ? (int)values_shutter[c - 15] : 0);
+        }
         else snprintf(toast_s, sizeof(toast_s), "%s %s", act_name[a], on ? "ON" : "OFF");
         toast_t = now; toast_up = 1;
         redraw();
@@ -538,8 +591,8 @@ static struct menu_entry rb_menu[] = {
 
 #define KEY_CHOICES                                                                                                                                        \
     CHOICES("Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter", "Waveform", "Vectorscope", "Level", "Ghost image", \
-        "Dual ISO")
-#define KEY_HELP     "Canon: as usual. Other: toggles that LV overlay (and Global Draw)."
+        "Dual ISO", "Shutter lock")
+#define KEY_HELP     "Canon: as usual. Other: toggles that function in LiveView."
 static struct menu_entry qb_menu[] = {
     {
         .name     = "Button shortcuts",
@@ -606,6 +659,39 @@ static struct menu_entry ui_menu[] = {   /* Display > Canon screen (before: two 
     },
 };
 
+static int sh_n(int c) { return c >= SHUTTER_1_25 && c <= SHUTTER_MAX ? (int)values_shutter[c - 15] : 0; }   /* code => N of 1/N */
+static int sh_cur(void) { return sh_lock == SH_180 ? ui_sh180() : sh_cust ? sh_cust : (int)lens_info.raw_shutter; }
+static MENU_UPDATE_FUNC(sh_update)
+{
+    if (sh_lock == SH_180) MENU_SET_VALUE("180" SYM_DEGREE ", 1/%d", sh_n(sh_cur()));
+    else if (sh_lock == SH_CUSTOM) MENU_SET_VALUE("1/%d", sh_n(sh_cur()));
+    else MENU_SET_VALUE("OFF");
+    if (sh_lock && !sh_mode_ok()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Works in movie mode with the mode dial on M.");
+}
+static MENU_SELECT_FUNC(sh_cust_select) { sh_cust = ui_sh_next(sh_cust ? sh_cust : (int)lens_info.raw_shutter, delta); sh_lock = SH_CUSTOM; sh_val = 0; }
+static MENU_UPDATE_FUNC(sh_cust_update) { MENU_SET_VALUE("1/%d", sh_n(sh_cust ? sh_cust : (int)lens_info.raw_shutter)); }
+static struct menu_entry sh_menu[] = {   /* takes the place reserved for "Shutter Lock" in the Movie menu (movie_menu_raw_only.c) */
+    {
+        .name      = "Shutter Lock",
+        .priv      = &sh_lock,
+        .max       = 2,
+        .select    = menu_open_submenu,
+        .update    = sh_update,
+        .icon_type = IT_DICE_OFF,
+        .help      = "Holds the shutter speed in movie mode (M): a turned dial is undone.",
+        .help2     = "Can be put on a button: Prefs > Button shortcuts.",
+        .children  = (struct menu_entry[]) {
+            { .name = "Lock", .priv = &sh_lock, .max = 2, .choices = CHOICES("OFF", "Custom", "180" SYM_DEGREE), .icon_type = IT_DICE_OFF,
+              .help = "Custom: your value. 180" SYM_DEGREE ": follows the frame rate (24p: 1/50).",
+              .help2 = "A shortcut button always sets 180" SYM_DEGREE "." },
+            { .name = "Custom shutter", .priv = &sh_cust, .select = sh_cust_select, .update = sh_cust_update,
+              .help = "Value held by Custom. Choosing one here turns Custom on.",
+              .help2 = "A shutter set in the RATE menu becomes the custom value too." },
+            MENU_EOL
+        },
+    },
+};
+
 static unsigned int ui_init(void)
 {
     /* ROM patches (0xFF65AC38, 0xFF633AF0) are valid only for the 5D3 1.2.3 */
@@ -619,6 +705,7 @@ static unsigned int ui_init(void)
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* REC brightness (LCD) */
     menu_add("Display", ui_menu, COUNT(ui_menu));   /* Canon screen > 16:9 bars, Bottom bar */
     menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* button shortcuts */
+    menu_add("Movie", sh_menu, COUNT(sh_menu));     /* Shutter Lock */
     return 0;
 }
 
@@ -643,4 +730,6 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(qm_btn)
     MODULE_CONFIG(crb_mode)
     MODULE_CONFIG(dbb_mode)
+    MODULE_CONFIG(sh_lock)
+    MODULE_CONFIG(sh_cust)
 MODULE_CONFIGS_END()
