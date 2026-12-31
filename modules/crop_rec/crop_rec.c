@@ -2098,6 +2098,14 @@ static inline uint32_t reg_override_3X_tall(uint32_t reg, uint32_t old_val)
     return reg_override_common(reg, old_val);
 }
 
+/* 3x3 48 / 50 fps (Canon 720p): HEAD3 (= ReadOutDone -> STOP list) 8 rows earlier than the original preset (8 x 16.67 = 133 us), as h3_ram13 in 1x3.
+ * Canon's START list must follow the STOP within ~2.5 ms, otherwise the preview of the next frame is not developed. Measured while recording at
+ * 48 fps: lost after 17 of 19 frames with START >= 2500 us, 2 of 36 at 2450-2500, 0 of 832 below. The typical START is 2240 us; the late ones most likely
+ * come from an interrupt in that window (LCD VD, 59.94 Hz, drifts against the 48 / 50 fps frames; counted by lvtest RS1).
+ * Limits kept: HEAD3 stays >= 43 rows behind 08184 (48 fps 0x419, 50 fps 0x3D6 against 0x3A3) and the STOP hook waits for the last rows of
+ * the RAW capture during REC. 45 fps has a longer blanking and 59.94 fps runs in a fixed phase to the LCD: both unchanged. 0 = original. */
+volatile int __attribute__((used, section(".data"))) crop_h3_hfr = -8;
+
 static inline uint32_t reg_override_3x3_50p(uint32_t reg, uint32_t old_val)
 {
     if (!is_720p())
@@ -2128,7 +2136,7 @@ static inline uint32_t reg_override_3x3_50p(uint32_t reg, uint32_t old_val)
             
             /* HEAD3 timer */
         case 0xC0F0713C:
-            return 0x3de + reg_713c;
+            return 0x3de + crop_h3_hfr + reg_713c;
             
             /* HEAD4 timer */
         case 0xC0F07150:
@@ -2213,7 +2221,7 @@ static inline uint32_t reg_override_3x3_48p(uint32_t reg, uint32_t old_val)
             /* HEAD3 timer */
             /* 2E6 in 50p, 2B4 in 60p */
         case 0xC0F0713C:
-            return 0x2a9 + reg_713c + YRES_DELTA + delta_head3;
+            return 0x2a9 + crop_h3_hfr + reg_713c + YRES_DELTA + delta_head3;
             
             /* HEAD4 timer */
             /* 2B4 in 50p, 26D in 60p */
