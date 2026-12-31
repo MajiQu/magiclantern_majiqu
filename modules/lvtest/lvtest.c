@@ -3331,9 +3331,9 @@ static void w13_log(void)   /* jen cteni RAM, mimo REC */
     const uint32_t a = disp_addr(), g = (uint32_t)shamem_read(0xC0F04010u);
     if (RECORDING || !lv || hdmi_code < 5 || !a || (a & 3u) || (a & ~0x40000000u) + 4147200u > 0x20000000u) { t0_log("   W13 nemereno (buffer %x)\n", (unsigned)a); return; }
     const int l = w13_col(a, 64u, 176u), s = w13_col(a, 1664u, 1776u), p = w13_col(a, 1800u, 1912u);
-    const int wide = (g & 0xFFFFu) == 3840u;
-    t0_log("   W13 platno %dx%d | svisly rozdil Y x100: vlevo 64..175 %d, 1664..1775 %d, vpravo 1800..1911 %d ⇒ %s\n", (int)((g & 0xFFFFu) / 2u), (int)(g >> 16) + 1,
-           l, s, p, !wide ? "uzke platno" : (s < 100 && p < 100) ? "MALO DETAILU (nerozhodnuto)" : (p > 5 * s / 2 && p > 300) ? "PRUH VPRAVO" : "bez pruhu");   /* 5 cisel + 1 text = 6 argumentu */
+    const int wide = (g & 0xFFFFu) == 3840u, e = w13_col(a, 1888u, 1920u), m = w13_col(a, 1840u, 1872u);   /* roleta 4.1K (784 px z LCD vetve) mela jen sl. 1881..1919 [M RC6K] */
+    t0_log("   W13 platno %dx%d | svisly rozdil Y x100: vlevo 64..175 %d, 1664..1775 %d, vpravo 1800..1911 %d | 1840..1871 %d, 1888..1919 %d ⇒ %s\n", (int)((g & 0xFFFFu) / 2u), (int)(g >> 16) + 1,
+           l, s, p, m, e, !wide ? "uzke platno" : (e > 5 * m / 2 && e > 150) ? "ROLETA VPRAVO" : (s < 100 && p < 100) ? "MALO DETAILU (nerozhodnuto)" : (p > 5 * s / 2 && p > 300) ? "PRUH VPRAVO" : "bez pruhu");   /* 7 cisel + 1 text = 8 argumentu */
 }
 /* W13R (jen kit): totez pred REC a za REC + snimek praveho okraje 1:1 (user: vada bezela za REC, W13 meri jen mimo REC) */
 static int wr_sn = 0, wr_v[2][4]; static uint32_t wr_g[2];   /* 1 = porizeno pred REC, 2 = i za REC */
