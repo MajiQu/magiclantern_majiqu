@@ -857,16 +857,7 @@ static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* per Loading episode:
  * pass of xs_task on HDMI samples 4 band points and 1 window point in the REAL and IDLE buffer (same points as the lvfix cover probe):
  * [0] samples, [1] passes with a band point not black in real, [2] in idle, [3] window point not black in real, [4] in idle. */
 static volatile uint32_t xs_pb[5];
-static void xs_probe(void)
-{
-    static const short pt[4][2] = { { 360, -26 }, { 360, 506 }, { -116, 240 }, { 836, 240 } };
-    const uint8_t *r = bmp_vram_real(), *i = bmp_vram_idle();
-    if (!r || !i) return;
-    uint32_t br = 0, bi = 0;
-    for (int k = 0; k < 4; k++) { const int o = pt[k][0] + pt[k][1] * BMPPITCH; if (r[o] != COLOR_BLACK) br = 1; if (i[o] != COLOR_BLACK) bi = 1; }
-    const int w = 360 + 100 * BMPPITCH;
-    xs_pb[0]++; xs_pb[1] += br; xs_pb[2] += bi; xs_pb[3] += r[w] != COLOR_BLACK; xs_pb[4] += i[w] != COLOR_BLACK;
-}
+static void xs_probe(void) { ld_probe(xs_pb); }
 static volatile uint32_t pl_pwr_ev;   /* (defined below, near the power switch hook) */
 static volatile uint32_t pl_tfail = 0;   /* task_create failed (task table full), since boot */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* lvfix: the x5 copy task could not be created */
@@ -1756,18 +1747,23 @@ static uint32_t gal_dbits(const ser_mlv_t *m) { return m->inf_diso ? GAL_DI_KNOW
 static int gal_old35(uint32_t h5) { return (h5 >> 4 & 7u) == 5u && !(h5 & GAL_A35); }   /* thumbnail of a 3x5 clip from an older version (squashed) => make it again */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* header of the last loaded .THM (cursor diagnostics) */
+/* Header of a valid cached thumbnail (.THM / .TH3) => clip info still unknown */
+static void gal_hdr_use(ser_mlv_t *m, const uint32_t h[8])
+{
+    if (!m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
+    if (!m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
+    if (!m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
+    if (!m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* old cache without the bits => the clip header is read in the gallery */
+    if (!m->inf_sy) m->inf_sy = (uint8_t)(h[5] >> 4 & 7u);   /* RAWC vertical sampling */
+    gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7];
+}
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, straight from the card); 1 OK, 2 invalid, 0 none */
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
     uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_BIG && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ && !gal_old35(h[5]);
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ) == (int)GT_SZ;
-    if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
-    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
-    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
-    if (ok && !m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* DI1: old cache without the bits => the clip header is read in the gallery */
-    if (ok && !m->inf_sy) m->inf_sy = (uint8_t)(h[5] >> 4 & 7u);   /* FX871: RAWC vertical sampling */
-    if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
+    if (ok) gal_hdr_use(m, h);
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* 2 = cached, but invalid */
 }
 static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
@@ -1802,12 +1798,7 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
     uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_SMALL && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ && !gal_old35(h[5]);
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT3_SZ) == (int)GT3_SZ;
-    if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
-    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
-    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
-    if (ok && !m->inf_diso && (h[5] & GAL_DI_KNOWN)) m->inf_diso = (h[5] & GAL_DI_DUAL) ? 2u : 1u;   /* DI1: old cache without the bits => the clip header is read in the gallery */
-    if (ok && !m->inf_sy) m->inf_sy = (uint8_t)(h[5] >> 4 & 7u);   /* FX871: RAWC vertical sampling */
-    if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
+    if (ok) gal_hdr_use(m, h);
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;
 }
 static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* packed 608x1100 => 464x720 (quads, nearest neighbour), save .TH3 */
@@ -3248,6 +3239,7 @@ static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl
     if (r >= 0) pl_xm_active = 1; else xs_stop(1);
     pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 2;
 }
+static int pl_xm_start(void) { return (uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) >= 0x10000u; }   /* 0 = the task table is full */
 /* -- rl_task: clip list when the menu opens + launcher -- */
 static void pl_rescan(void)
 {
@@ -3419,7 +3411,7 @@ static void pl_step(uint32_t now)
         else if (!gui_menu_shown() && !LV_PAUSED && (lv_dispsize == 1 ? hw_idle() : (pl_p5_ok() && lv_dispsize == 5)) && (int32_t)(now - pl_xm_restore) > 50) {   /* 50 ms after the request */   /* also from 1x1 (a1 stops crop_rec cm_a1_off); signed comparison */
             pl_xr_ms = now - pl_xm_restore;   /* timing mark: return request -> task start */
             pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; pl_xm_state = 1;
-            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) { pl_xm_state = 0; pl_xm_restore = (now + 1000u) | 1u; pl_tfail++; } }   /* retry the return in ~1 s */
+            if (!pl_xm_start()) { pl_xm_state = 0; pl_xm_restore = (now + 1000u) | 1u; pl_tfail++; } }   /* retry the return in ~1 s */
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
     if (pl_raw_after && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && !pl_xm_state) { pl_raw_after = 0; pl_raw(1); pl_rest_del(); }   /* back from photo mode (pl_photo) */
@@ -3466,7 +3458,7 @@ static void pl_step(uint32_t now)
             pl_req_key = 0; pl_g13_req = -1;
             pl_xm_want = 5 | (PS7_PI << 16); pl_xm_state = 1; ok_since = 0; lvplay_ps7[0]++;
             pl_wlog("PS7 59.94 -> 50p: switch request");
-            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {
+            if (!pl_xm_start()) {
                 pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("Cannot start player tasks - restart camera"); }
             return; }
         int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* wt = target (crop_mood_play code); c169x = from the crop to native 3:2 (gallery / 3:2 clip),
@@ -3503,7 +3495,7 @@ static void pl_step(uint32_t now)
             pl_req_key = 0;   /* the selection is already in pl_menu_sel; after the switch wait 1.5 s for LV to settle */
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
             pl_g13_req = (wm & 0xFFFF) == 1 ? (wm >> 16) & 0xFF : (wm & 0xFFFF) == 3 ? 3 : -1;   /* key that crop_rec must report after the switch (checked at session start) */
-            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {   /* task not created (task table full) -> do not stay under "Opening player" */
+            if (!pl_xm_start()) {   /* task not created (task table full) -> do not stay under "Opening player" */
                 pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("Cannot start player tasks - restart camera"); }
             return; }
     }

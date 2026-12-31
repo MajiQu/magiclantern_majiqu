@@ -20,6 +20,18 @@ uint8_t bmp_getpixel(int x, int y);
 static inline void ld_hold(int owner, int level) { if (&canon_gui_hold) canon_gui_hold(owner, level); }
 extern void __attribute__((weak)) canon_gui_hold_keep(void);
 static inline void ld_hold_keep(void) { if (&canon_gui_hold_keep) canon_gui_hold_keep(); }
+/* Diagnostics of a full screen overlay on HDMI: 4 points in the bands around the LCD window and 1 point in it, in the REAL and IDLE BMP buffer:
+ * [0] samples, [1] passes with a band point not black in real, [2] in idle, [3] window point not black in real, [4] in idle. */
+static inline void ld_probe(volatile uint32_t pb[5])
+{
+    static const short pt[4][2] = { { 360, -26 }, { 360, 506 }, { -116, 240 }, { 836, 240 } };
+    const uint8_t *r = bmp_vram_real(), *i = bmp_vram_idle();
+    if (!r || !i) return;
+    uint32_t br = 0, bi = 0;
+    for (int k = 0; k < 4; k++) { const int o = pt[k][0] + pt[k][1] * BMPPITCH; if (r[o] != COLOR_BLACK) br = 1; if (i[o] != COLOR_BLACK) bi = 1; }
+    const int w = 360 + 100 * BMPPITCH;
+    pb[0]++; pb[1] += br; pb[2] += bi; pb[3] += r[w] != COLOR_BLACK; pb[4] += i[w] != COLOR_BLACK;
+}
 static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
 {
     static const int8_t o[8][2] = { { 0, -10 }, { 7, -7 }, { 10, 0 }, { 7, 7 }, { 0, 10 }, { -7, 7 }, { -10, 0 }, { -7, -7 } };

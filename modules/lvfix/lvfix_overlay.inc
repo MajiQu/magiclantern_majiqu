@@ -51,16 +51,7 @@ static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon 
  * idle buffer (H2); no episode at that moment = transition without this cover (H3). Per episode: [0] samples, [1] ticks with a band point
  * not black in real, [2] in idle, [3] window point not black in real, [4] in idle. */
 static volatile uint32_t ky_pb[5];
-static void ky_probe(void)
-{
-    static const short pt[4][2] = { { 360, -26 }, { 360, 506 }, { -116, 240 }, { 836, 240 } };
-    const uint8_t *r = bmp_vram_real(), *i = bmp_vram_idle();
-    if (!r || !i) return;
-    uint32_t br = 0, bi = 0;
-    for (int k = 0; k < 4; k++) { const int o = pt[k][0] + pt[k][1] * BMPPITCH; if (r[o] != COLOR_BLACK) br = 1; if (i[o] != COLOR_BLACK) bi = 1; }
-    const int w = 360 + 100 * BMPPITCH;
-    ky_pb[0]++; ky_pb[1] += br; ky_pb[2] += bi; ky_pb[3] += r[w] != COLOR_BLACK; ky_pb[4] += i[w] != COLOR_BLACK;
-}
+static void ky_probe(void) { ld_probe(ky_pb); }
 static volatile uint32_t ky_tmax[KE_N];
 static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* OG target: time of the first OG2 frame in the episode (from ky_t0), episodes with target OG, of those ended by the cap (cumulative) */
 /* Return from photo mode (lvfix_photo_gate): the LV cover of that return is plain black (no text / icon) and lifts only after the

@@ -102,7 +102,7 @@ static CONFIG_INT("ui.recbright", rb_mode, 0);   /* 0 OFF, 1 +1, 2 +2, 3 Max (7)
 static CONFIG_INT("ui.rb_user", rb_user, 0);     /* last user level outside REC (0 = unknown) */
 extern int backlight_level;
 extern void set_backlight_level(int level);
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st power switch / Auto power off event */
+#include "../lvfix/pwr_ev.h"
 /* A module PROP_HANDLER on the 5D3 does not get the initial value (module.c prop_update_registration does not re-register
  * the Canon slave without CONFIG_UNREGISTER_PROP); measured: lcdmode always -1, the brightness never raised. So the brightness
  * mode comes from the core (powersave.c lcd_brightness_mode, set at start and on every change). Without the export (older
@@ -126,7 +126,7 @@ static void bz_tick(uint32_t now);   /* Half-shutter Zoom: no Canon "BUSY" (defi
 static int cb_det_n, cb_det_hide, cb_det_miss;   /* defined at cb_relaid_tick */
 static unsigned int rb_tick(unsigned int ctx)
 {
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    if (power_off_started()) return CBR_RET_CONTINUE;
     bz_tick((uint32_t)get_ms_clock());   /* after the power-switch guard */
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* external output: hide the background lines from the multi-aspect branch too (once per power-on) */
     cb_relaid_tick((uint32_t)get_ms_clock());   /* external output: hide the LiveViewBackground lines in every NEW instance of the dialog */
@@ -293,13 +293,13 @@ static unsigned int key_raw(unsigned int ctx)
         if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_s1 = kd_s2; kd_t2 = tn ? tn : 1; kd_s2 = kd_sig(); kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* never swallow 0x52; record the exposure signature */
         kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
     }
-    if (!ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* only queues the key (no work in the GUI hook) */
+    if (!power_off_started() && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* only queues the key (no work in the GUI hook) */
     int k = 0;
     while (k < KEY_N && key_code[k] != (int)e->param) k++;
     if (k >= KEY_N) return 1;
     key_seen[k]++;
     if (!*key_mode[k] || *key_mode[k] >= A_N) return 1;
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return 1;
+    if (power_off_started()) return 1;
     const uint32_t now = (uint32_t)get_ms_clock();
     if (k == K_CRE && key_cre_t) { const int dup = now - key_cre_t < 1500u; key_cre_t = 0; if (dup) return 0; }   /* Creative release */
     if (ui_qm_busy(now)) { kd_qm++; return 1; }   /* quick menu running => no button action (Canon key / the quick menu closed it) */

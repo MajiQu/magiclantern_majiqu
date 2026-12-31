@@ -56,7 +56,7 @@
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile int __attribute__((weak)) lvfix_a1cover;
 extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[12];   /* core: [3] = how many times the focus box was erased */
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;
+#include "../lvfix/pwr_ev.h"
 extern volatile int __attribute__((weak)) ml_fatal_state;
 extern int crop_qm_count(void) __attribute__((weak));
 extern const char * crop_qm_name(int i) __attribute__((weak));
@@ -946,7 +946,7 @@ static void ui_qm_cfg_tick(uint32_t now)
 {
     if (!qm_cfg_dirty || qm_open || ui_cfg_hold || now - qm_cfg_t < 1500u) return;
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!config_autosave || RECORDING || gui_menu_shown() || ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev) || (lf && !lf->fio_ok())) {
+    if (!config_autosave || RECORDING || gui_menu_shown() || power_off_started() || (lf && !lf->fio_ok())) {
         qm_nsave_skip++; qm_cfg_t = now; return;       /* retry in 1.5 s (after REC; after the ML menu closes, menu_task saves by itself) */
     }
     const uint32_t t0 = (uint32_t)get_ms_clock();

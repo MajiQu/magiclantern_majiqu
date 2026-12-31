@@ -2812,6 +2812,11 @@ static inline void a3_slw_note(void)   /* slr_hook: SLW aborted ch4 */
     a3_c[11]++;
     if (e) e->fl |= A3F_SLWAB;
 }
+/* After AbortEDmac(4) at ta (us): until the RAW write channel has stopped, at most 200 us */
+static inline __attribute__((always_inline)) void ch4_idle_wait(uint32_t ta)
+{
+    while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+}
 static void og8_set(uint32_t nd, const struct edmac_info *in, uint32_t fl);
 static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the preview from RAM: arm ch4 for the next frame now */
 {
@@ -2821,7 +2826,7 @@ static void a3_arm(volatile a3e_t *e, uint32_t run)   /* x1 STOP with the previe
     if (run) {   /* still capturing at the STOP = started inside the stream (the next stream would complete it skewed) => abort; nothing flows now */
         AbortEDmac(4u);
         const uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        ch4_idle_wait(ta);
         if (MEM(0xC0F04400u) & 1u) { a3_c[18]++; return; }
         a3_c[17]++; e->fl |= A3F_ABST;
     }
@@ -3079,7 +3084,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (MEM(0xC0F04400u) & 1u) {   /* not done after 2 ms => clean abort so ML re-arms a STOPPED ch4 (like slw outside REC and sw_stop_wait in 1x3 REC) */
             AbortEDmac(4u); r5_c4abn++;
             const uint32_t ta = (uint32_t)get_us_clock();
-            while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+            ch4_idle_wait(ta);
             if (MEM(0xC0F04400u) & 1u) r5_c4abf++;
         }
     }
@@ -3116,7 +3121,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         else if (mv) { c[3]++; if (es_ok) slr_skip = 1u; else lvfix_slw[2]++; }   /* flowing => leave it, es_gate skips this ML slurp (without es_gate: live re-arm as before) */
         else {   /* standing => the rest never comes => clean abort, ML arms a stopped ch4 */
             AbortEDmac(4u);
-            const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+            const uint32_t ta = (uint32_t)get_us_clock(); ch4_idle_wait(ta);
             c[(MEM(0xC0F04400u) & 1u) ? 4u : 2u]++;
         }
         const uint32_t d = (uint32_t)get_us_clock() - t0; c[7] += d; if (d > c[6]) c[6] = d;
@@ -3128,7 +3133,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (MEM(0xC0F04400u) & 1u) {   /* the rest of the RAW will not arrive => clean abort */
         AbortEDmac(4u); slw_ab++; lvfix_slw[RECORDING ? 5 : 4]++; ab = 1u; if (og2_slw) { og2_slwab++; a3_slw_note(); }
         uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        ch4_idle_wait(ta);
         if (MEM(0xC0F04400u) & 1u) { slw_to++; ab |= 2u; }   /* abort did not take effect */
     }
     d = (uint32_t)get_us_clock() - t0; if (d > slw_max) slw_max = d;
@@ -3162,7 +3167,7 @@ static void __attribute__((noinline)) es2l_stop_arm(void)   /* noinline: rov_hoo
     if (MEM(0xC0F04400u) & 1u) {   /* still capturing (v1_stop aborts only with a1_v1) => the stream of this frame has ended => abort */
         AbortEDmac(4u); lvfix_es2l[2]++;
         const uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        ch4_idle_wait(ta);
         if (MEM(0xC0F04400u) & 1u) { lvfix_es2l[3]++; return; }
     }
     struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* same as ML edmac_raw_slurp (without its CBR) */
@@ -3352,7 +3357,7 @@ static void sk_bad(int ab)   /* bad frame outside a timeout - (abort ch4 when ru
     if (ab && (MEM(0xC0F04400u) & 1u)) {
         AbortEDmac(4);
         uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        ch4_idle_wait(ta);
         sw_ab++; if (MEM(0xC0F04400u) & 1u) sw_abf++;
     }
     sk_fn(1); sk_n++; if (ab) sk_n4++; else sk_n0++;
@@ -3517,7 +3522,7 @@ static uint32_t c4_stop_abort(uint32_t t0, volatile uint32_t *mv)
     while (MEM(0xC0F04400u) & 1u) { now = (uint32_t)get_us_clock(); const uint32_t q = MEM(0xC0F04408u); if (q != lp) { lp = q; tl = now; (*mv)++; } else if (now - tl > 50u || now - t0 > 300u) break; }
     if (!(MEM(0xC0F04400u) & 1u)) return 0u;
     AbortEDmac(4u);
-    const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+    const uint32_t ta = (uint32_t)get_us_clock(); ch4_idle_wait(ta);
     return (MEM(0xC0F04400u) & 1u) ? 2u : 1u;
 }
 #define OG8_SH(r) (*(volatile uint32_t *)(MEM(0x29B84u) | ((r) & 0x3FFFFu)))   /* Canon register shadow (ROM FF290D1C) */
@@ -3562,6 +3567,14 @@ static uint32_t es246_arm(volatile a3e_t *e, uint32_t run, uint32_t t0, uint32_t
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; c[1]++; e->fl |= A3F_ARM;   /* es_gate: ch4 = our target => the ML slurp skips; sw_rows measures against it */
     { const uint32_t d = (uint32_t)get_us_clock() - t0; if (d > c[8]) c[8] = d; }
     return 1u;
+}
+static uint32_t sw_abort(void)   /* cut the running RAW write channel; 16 = it still runs (journal flag) */
+{
+    AbortEDmac(4);
+    ch4_idle_wait((uint32_t)get_us_clock());
+    sw_ab++;
+    if (!(MEM(0xC0F04400u) & 1u)) return 0u;
+    sw_abf++; return 16u;
 }
 static void sw_stop_wait(uint32_t *b)
 {
@@ -3725,11 +3738,7 @@ static void sw_stop_wait(uint32_t *b)
     if (r < LM->ch4_early) {
         uint32_t fl = 3u;
         sw_to++; sw_early++; rs_tear++;
-        AbortEDmac(4);
-        uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-        sw_ab++;
-        if (MEM(0xC0F04400u) & 1u) { sw_abf++; fl |= 16u; }
+        fl |= sw_abort();
         if (sk_fn && RECORDING && SK_MODE() && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; rs_sk++; }   /* like a timeout: drop only at the start of the clip */
         DIAG_STOP(fl, r, 0);
         in_win = 1; DIAG_WIN();
@@ -3752,11 +3761,7 @@ static void sw_stop_wait(uint32_t *b)
         sw_to++; fl |= 2u; rs_tear++;
         /* Measured: after a timeout at ~45 rows RAW no longer flows but ch4 would stay running => mlv_lite re-arms it live =>
          * a torn 11-13 MB buffer overflows the slot => -3 in pairs. Abort => clean re-arm; cost = bottom of this frame is stale. */
-        AbortEDmac(4);
-        uint32_t ta = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-        sw_ab++;
-        if (MEM(0xC0F04400u) & 1u) { sw_abf++; fl |= 16u; }
+        fl |= sw_abort();
         if (sk_fn && RECORDING && SK_MODE() && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; rs_sk++; }   /* only at the start of the clip */   /* keep a torn frame out of compression (whole REC, not only the 15 s log window) */
     }
     DIAG_STOP(fl, r, w);

@@ -2780,7 +2780,7 @@ int crop_rec_top_n(void)
     return 0;
 }
 extern int __attribute__((weak)) overlay_take(void);   /* lvfix: the LV transition cover takes the screen over from "Applying" while the image of the new mode is not composed */
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: first power-switch event */
+#include "../lvfix/pwr_ev.h"
 extern volatile int __attribute__((weak)) lvfix_ph_hold;   /* lvfix: return from photo mode, cover not up yet => cm_sync keeps 1x1 native */
 volatile int crop_ph_nat = 0;   /* export (lvfix weak): 1 = Crop mood is held native for photo mode (cm_ph_nat), 0 = the choice is effective again (written after cm_sync) */
 /* Hypothesis (not verified): the vertical stripes at 10/12 bit appear only in the live preview and stay when dimming (additive
@@ -2839,7 +2839,7 @@ static int pblk_iso(void)   /* row by the analog ISO: Canon makes the steps betw
 static int pblk8_path(void);   /* the running preview path = row of pblk8 (needs the Crop mood state below) */
 static void FAST crop_pblk(void)
 {
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* nothing after the power switch */
+    if (power_off_started()) return;   /* nothing after the power switch */
     const int act = is_5D3 && RECORDING && bitdepth;
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* write at once, then every 8th call (LV reinit in REC restores 0x7800); compute after this return: the hook runs ~12000x/s, a division before it tore 11-27 frames */
@@ -4564,15 +4564,21 @@ static MENU_SELECT_FUNC(cm_ar_select)   /* next ratio within the resolution */
     cm_pset(cm_amap[k]);
     cm_lists();
 }
+/* Help of Resolution / Aspect ratio in the modes other than 1x3; 1 = done */
+static int cm_help_mode(struct menu_entry * entry, struct menu_display_info * info)
+{
+    if (cm_ogc()) { cm_og_help(entry, info); return 1; }
+    if (cm_mode == 3) { cm_help11(info); return 1; }
+    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); return 1; }   /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return 1; }
+    return 0;
+}
 static MENU_UPDATE_FUNC(cm_resl_update)
 {
     cm_lists();
     cm_pick2(entry, info, &cm_ui_res);
     MENU_SET_VALUE("%s", cm_rch[cm_ui_res]);
-    if (cm_ogc()) { cm_og_help(entry, info); return; }
-    if (cm_mode == 3) { cm_help11(info); return; }
-    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); return; }   /* 45-59.94: 1050p / 960p / 804p (own frame rate) or 1080p 16:9 45 */
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
+    if (cm_help_mode(entry, info)) return;
     if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the preset list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -4582,10 +4588,7 @@ static MENU_UPDATE_FUNC(cm_ar_update)
     cm_lists();
     cm_pick2(entry, info, &cm_ui_ar);
     MENU_SET_VALUE("%s", cm_ach[cm_ui_ar]);
-    if (cm_ogc()) { cm_og_help(entry, info); return; }
-    if (cm_mode == 3) { cm_help11(info); return; }
-    if (cm_hfrm()) { const cm_fr_t * r = cm_fr_cfg(); MENU_SET_HELP("1920x%d (%s), full sensor readout at %s fps.", r->h, cm_hfr_ar(r), r->lbl); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout, %s fps, custom timing", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (Canon timing)", cm_33h(), cm_33ar()); return; }
+    if (cm_help_mode(entry, info)) return;
     if (cm_p13_idx() < 0) MENU_SET_VALUE("%s", cm_arn[cm_ari()]);
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -5753,13 +5756,12 @@ static void cm_ov_start(int draw_now)   /* draw_now = 0 from the GUI task (key p
 }
 static volatile int cm_idle_dirty = 0;   /* idle BMP after an overlay in the open menu waits for cleanup (menu close) */
 static void cm_idle_clear(void) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0); ) }
-static int cvm_pwr(void);
 static void cm_ov_stop(void)
 {
     if (!cm_ov_on) return;
     if (cm_ov_hdmi() && cm_ov_draw_on) msleep(2500);   /* on HDMI every LV restart is an output event => the monitor resyncs and the overlay would presumably
                                                         * vanish before it can be seen; the watcher keeps drawing */
-    if (cvm_pwr()) { cm_ov_draw_on = 0; return; }  /* power switch: nothing more, the overlay only stops drawing */
+    if (power_off_started()) { cm_ov_draw_on = 0; return; }  /* power switch: nothing more, the overlay only stops drawing */
     /* Hand-over without a gap: 1) stop the watcher (it would overwrite the menu), 2) let the menu draw OVER the black,
      * 3) only then restore clrscr / Canon fb enable / NotifyBox (until then nobody clears the black and Canon does not draw) */
     cm_ov_draw_on = 0;
@@ -5837,10 +5839,35 @@ static void cm_wait(uint32_t ms)   /* same loop as the former e1_wait (steps of 
 static int cm_prep_wait(int ms)   /* wait for the lvfix preparation in steps of 50 ms; -1 = power switch (the caller does nothing more) */
 {
     for (int t = 0; t < ms; t += 50) {
-        if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return -1;
+        if (power_off_started()) return -1;
         msleep(50);
     }
     return 0;
+}
+/* Applying a mode: full LV restart (Canon 720p HFR, menu closed); zt = start, passive timing */
+static void cm_apply_restart(uint32_t zt)
+{
+    PauseLiveView();
+    ResumeLiveView();
+    int i = 0; for (; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+    if (i == 30 && LV_PAUSED && !power_off_started()) { crop_rs7[5]++; ResumeLiveView(); for (i = 0; i < 20 && (!lv || LV_PAUSED); i++) msleep(100); }   /* safeguard: one more Resume */
+    const uint32_t d = (uint32_t)get_ms_clock() - zt;
+    crop_rs7[0]++; crop_rs7[2] = d; if (d > crop_rs7[3]) crop_rs7[3] = d; if (!lv || LV_PAUSED) crop_rs7[4]++;
+}
+/* Applying a mode: zoom bounce x1 -> x5 -> x1 (the display stays on) */
+static void cm_apply_bounce(uint32_t zt)
+{
+    if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 0);   /* before x5 */
+    int z = 5; crop_zb[1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    crop_zb[2] = (uint32_t)get_ms_clock() - zt;
+    if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 1);   /* after the x5 wait */
+    canon_gui_disable_front_buffer(0);         /* the zoom may re-enable Canon drawing (lvfix lv_bounce, zoom icon) */
+    if (!&lvfix_zb_wait_x1 || lvfix_zb_wait_x1(100, 1000) < 0) cm_wait(100);   /* x1 only after Canon finished x5 (shoot_task / lvplay task); fallback cm_wait(100) */
+    if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 2);   /* before x1 */
+    zt = (uint32_t)get_ms_clock();
+    z = 1;     crop_zb[3] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    crop_zb[4] = (uint32_t)get_ms_clock() - zt; crop_zb[5] += (crop_zb[1] ? 0u : 1u) + (crop_zb[3] ? 0u : 1u); crop_zb[0]++;   /* passive record */
+    if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 3);   /* after the x1 wait */
 }
 static void cm_lv_apply_menu(void)
 {
@@ -5864,36 +5891,9 @@ static void cm_lv_apply_menu(void)
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         uint32_t zt = (uint32_t)get_ms_clock();   /* passive timing */
-        if (cm_rs720() && !gui_menu_shown()) {   /* RS7: full re-init instead of the zoom bounce (Resume + unlock in this same call); callers here run with the menu closed */
-            if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { crop_rs7[6]++; gui_uilock(UILOCK_NONE); info_led_off(); if (!cm_quiet) cm_ov_stop(); return; }
-            PauseLiveView();
-            ResumeLiveView();
-            int i = 0; for (; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
-            if (i == 30 && LV_PAUSED && !ml_shutdown_requested) { crop_rs7[5]++; ResumeLiveView(); for (i = 0; i < 20 && (!lv || LV_PAUSED); i++) msleep(100); }   /* safeguard: one more Resume */
-            const uint32_t d = (uint32_t)get_ms_clock() - zt;
-            crop_rs7[0]++; crop_rs7[2] = d; if (d > crop_rs7[3]) crop_rs7[3] = d; if (!lv || LV_PAUSED) crop_rs7[4]++;
-            canon_gui_disable_front_buffer(0);
-            gui_uilock(UILOCK_NONE);
-            info_led_off();
-            lv_dirty = 0;
-            cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
-            if (!cm_quiet) cm_wait(300);           /* mlv_lite: raw_info of the new mode (as after the bounce) */
-            crop_e1[0]++;                          /* application done => the lvfix watcher re-learns */
-            if (!cm_quiet) cm_ov_stop();
-            cm_menu_applied = 1;
-            return;
-        }
-        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 0);   /* before x5 */
-        int z = 5; crop_zb[1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
-        crop_zb[2] = (uint32_t)get_ms_clock() - zt;
-        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 1);   /* after the x5 wait */
-        canon_gui_disable_front_buffer(0);         /* the zoom may re-enable Canon drawing (lvfix lv_bounce, zoom icon) */
-        if (!&lvfix_zb_wait_x1 || lvfix_zb_wait_x1(100, 1000) < 0) cm_wait(100);   /* x1 only after Canon finished x5 (shoot_task / lvplay task); fallback cm_wait(100) */
-        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 2);   /* before x1 */
-        zt = (uint32_t)get_ms_clock();
-        z = 1;     crop_zb[3] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
-        crop_zb[4] = (uint32_t)get_ms_clock() - zt; crop_zb[5] += (crop_zb[1] ? 0u : 1u) + (crop_zb[3] ? 0u : 1u); crop_zb[0]++;   /* passive record */
-        if (&lvfix_zb_ph) lvfix_zb_ph(CM_ZB_SRC, 3);   /* after the x1 wait */
+        const int full = cm_rs720() && !gui_menu_shown();   /* RS7: Resume + unlock in this same call; callers here run with the menu closed */
+        if (full && power_off_started()) { crop_rs7[6]++; gui_uilock(UILOCK_NONE); info_led_off(); if (!cm_quiet) cm_ov_stop(); return; }
+        if (full) cm_apply_restart(zt); else cm_apply_bounce(zt);
         canon_gui_disable_front_buffer(0);
         gui_uilock(UILOCK_NONE);
         info_led_off();
@@ -6085,7 +6085,7 @@ int crop_canon_size_back(int kind)
 static int cm_cs_run(int cs)
 {
     const int k0 = crop_canon_size(-1), v0 = cm_cs_vm(), r = crop_canon_size(cs);
-    if (r == -3 || cvm_pwr()) return -1;
+    if (r == -3 || power_off_started()) return -1;
     if (r == -2) { cm_cs_pend--; return 0; }
     cm_cs_pend = 0;
     if (&ui_cfg_save_req) ui_cfg_save_req();       /* the values below belong to the choice, but menu_task saved the config right after the menu closed */
@@ -6099,7 +6099,7 @@ static int cm_hb_nd = 0;   /* HB1 restart under the intro screen: the display st
 static int cm_menu_wait(int shown)   /* until the ML menu is open (1) / closed (0), at most 1.5 s; 0 = it did not happen, -1 = power switch */
 {
     for (int t = 0; t < 1500; t += 10) {
-        if (cvm_pwr()) return -1;
+        if (power_off_started()) return -1;
         if (!gui_menu_shown() == !shown) return 1;
         msleep(10);
     }
@@ -6185,7 +6185,7 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);   /* te2 rows ready before the re-init; also 1x3 24p <-> 25p */
     crop_reinit_now = 0;
     cm_x5_commit();
-    if (cvm_pwr()) return;                         /* power switch: nothing more */
+    if (power_off_started()) return;                         /* power switch: nothing more */
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
     ResumeLiveView();
@@ -6193,7 +6193,7 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
 shown:
     msleep(700);                                   /* first frames after the re-init */
-    if (cvm_pwr()) return;
+    if (power_off_started()) return;
     cm_exit_ov = 0;
     if (!cm_hb_nd) display_on();                   /* after uilock NONE (fake button) */
     info_led_off();
@@ -6224,14 +6224,13 @@ shown:
 #define CVM_GET  ((void (*)(uint32_t *))0xFF1985D0)                              /* current block, 6 words */
 #define CVM_SYS  ((int  (*)(int))0xFF194020)                                     /* (7) => video system 0 NTSC / 1 PAL */
 volatile uint32_t crop_cvm[10] = { 0 };
-static int cvm_pwr(void) { return ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev); }
 static int cvm_kind(uint32_t * b, int sys) { int k = -1; CVM_GET(b); return CVM_KIND(b[1], b[2], b[0], b[4], b[5], sys, &k) == 1 ? k : -1; }
 static int cvm_lv_start(void)   /* 1 = LV runs */
 {
     int x = 0;
-    if (cvm_pwr()) return 0;
+    if (power_off_started()) return 0;
     prop_request_change_wait(PROP_LV_ACTION, &x, 4, 1000);
-    for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) { if (cvm_pwr()) return 0; msleep(100); }
+    for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) { if (power_off_started()) return 0; msleep(100); }
     return lv && !LV_PAUSED;
 }
 int crop_canon_size(int k)
@@ -6242,20 +6241,20 @@ int crop_canon_size(int k)
     if (k < 0 || cur < 0) return cur;
     const int ipb = b[5] == 3 ? 1 : 0, t = k == 0 ? 6 + ipb : k == 1 ? 11 + (sys ? 1 : 0) + 2 * ipb : k;
     if (t == cur) return cur;
-    if (!is_movie_mode() || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || cvm_pwr()) return -2;
+    if (!is_movie_mode() || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || power_off_started()) return -2;
     const uint32_t t0 = (uint32_t)get_ms_clock();
     int r = -4, i;
     crop_cvm[0]++; crop_cvm[1] = cur; crop_cvm[2] = t; crop_cvm[4] = crop_cvm[5] = 0;
     cm_a1_off();                                   /* as before every Pause / Resume */
-    if (cvm_pwr()) return -3;
+    if (power_off_started()) return -3;
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
     crop_cvm[3] = (uint32_t)get_ms_clock() - t0;
-    if (cvm_pwr()) return -3;
+    if (power_off_started()) return -3;
     if (LV_PAUSED && CVM_SET(t, sys) == 1)
         for (i = 0; i < 100 && r != t; i++) {      /* Canon and our own copy both have the new size */
             msleep(20);
-            if (cvm_pwr()) return -3;
+            if (power_off_started()) return -3;
             if (cvm_kind(b, sys) == t && video_mode_resolution == (int)b[1] && video_mode_fps == (int)b[2]) r = t;
         }
     crop_cvm[4] = (uint32_t)get_ms_clock() - t0;
@@ -6271,12 +6270,12 @@ int crop_canon_size(int k)
     crop_cvm[5] = (uint32_t)get_ms_clock() - t0;
     if (!cvm_lv_start()) { crop_cvm[7]++; cvm_lv_start(); }
     crop_cvm[6] = (uint32_t)get_ms_clock() - t0;
-    if (cvm_pwr()) return -3;
+    if (power_off_started()) return -3;
     gui_uilock(UILOCK_NONE);
     lv_dirty = 0;                                  /* no zoom bounce after the restart */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
     crop_e1[0]++;                                  /* application done => the lvfix watcher re-learns */
-    for (i = 0; i < 50 && cm_change_pending(); i++) { if (cvm_pwr()) return -3; msleep(10); }   /* otherwise the caller sees a pending change and restarts LV once more */
+    for (i = 0; i < 50 && cm_change_pending(); i++) { if (power_off_started()) return -3; msleep(10); }   /* otherwise the caller sees a pending change and restarts LV once more */
     crop_cvm[8] = i * 10; if (i == 50) crop_cvm[9]++;
     if (cm_cs_nat) { cm_cs_nat = 0; cm_sync(); }   /* now selected, not applied */
     return r;
@@ -6364,7 +6363,7 @@ int crop_qm_set(int i)
 {
     int m, p;
     if (!is_5D3 || !cm_qm_at(i, &m, &p)) return -1;
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return -1;   /* nothing after a power switch event */
+    if (power_off_started()) return -1;   /* nothing after a power switch event */
     if (!lv || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_play_ovr || cm_ov_on) return -1;
     const uint32_t t0 = (uint32_t)get_ms_clock();
     cm_mode = m;
@@ -6378,7 +6377,7 @@ int crop_qm_set(int i)
     cm_ov_start(1);                                /* "Applying" + key lock (REC, half-shutter ...) from now on */
     if (crop_preset_index == 1 && crop_lv_target != 1)   /* 1x3 target from another mode => prepare the 1x3 fix in live native LV (player 1200 ms, crop_x5_cm 1300 ms) */
         for (int t = 0; t < 1300; t += 50) {
-            if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { cm_ov_draw_on = 0; return -1; }   /* power switch: nothing more (not even overlay / patch cleanup), only stop drawing */
+            if (power_off_started()) { cm_ov_draw_on = 0; return -1; }   /* power switch: nothing more (not even overlay / patch cleanup), only stop drawing */
             msleep(50);
         }
     cm_quiet = 1;                                  /* the overlay already runs (cm_ov_start above) => cm_lv_apply_menu without its own start/stop */
@@ -6428,7 +6427,7 @@ int crop_qm_set2(int i, int k)   /* row i + Frame rate choice k (-1 = config unc
 {
     int m, p;
     if (!is_5D3 || !cm_qm_at(i, &m, &p)) return -1;
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return -1;   /* nothing after a power switch event */
+    if (power_off_started()) return -1;   /* nothing after a power switch event */
     if (!lv || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_play_ovr || cm_ov_on) return -1;
     if (k >= 0 && k < crop_qm_fps(i, -1) && p >= 0) {
         if (m == 2) { cm_33fam(0); cm_hfr = cm_qm_3x3_id(k); }   /* cm_hfr id: 0 = 23.976 native, 2 = 25, 1 = 39 (family "3x3" first => the HFR choice is kept) */
@@ -6535,7 +6534,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     /* Nothing during shutdown: no cm_sync / set_zoom / cm_lv_apply (a shutdown hang with Canon Auto power off in 3.5K was
      * observed); prop_request_change is forbidden during shutdown. lvfix_pwr_ev = power switch / card door / Auto power off
      * (lvfix), ml_shutdown_requested = SHUT_REQ. */
-    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    if (power_off_started()) return CBR_RET_CONTINUE;
     cm_d3x3_menu_add();   /* once, RAM only */
     {   const int nat = cm_ph_nat(); cm_sync(); crop_ph_nat = nat; }   /* effective values (Crop mood takes precedence); nat read before, written after => 0 only once the choice is applied */
     if (&lvfix_ph_hold && !is_movie_mode()) lv_dirty = 0;   /* PH4: the power-on refresh (lv_dirty 1) is for an LV that starts in movie mode. After power-on in PHOTO mode it

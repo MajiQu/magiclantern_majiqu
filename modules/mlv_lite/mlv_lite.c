@@ -1278,7 +1278,7 @@ static MENU_UPDATE_FUNC(write_speed_update)
 }
 
 extern void EngDrvOutLV(uint32_t reg, uint32_t val);
-extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1st power switch event (no allocation after the power switch) */
+#include "../lvfix/pwr_ev.h"
 /* Crop mood 3x3 below 12 bit: the digital gain runs all the time (also outside REC) and Canon multiplies the coarse values back => the black level error turns
  * the shadows of the preview green (Y 30..60 U / V: 14 bit -8 / 6, 9 bit -11 / 3, 8 bit -14 / 1). Correction = black level of the greens C0F42738 (Canon
  * 0x08000800), picked from 11 rows measured per bit depth [M RC2Y]: shift 4.7 -> 1.8 (8 bit), 2.0 -> 1.2 (9 bit), 0.9 -> 0.4 (10 bit). The recording does
@@ -1291,7 +1291,7 @@ static void FAST dg_black(void)
     static const uint32_t gr[3] = { 0x08010801, 0x08010800, 0x08010800 };   /* 8 / 9 / 10 bit */
     static int on = 0;
     const int act = crop_cm_ldbits && bpp_d >= 8 && bpp_d <= 10;
-    if ((!act && !on) || (&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* nothing after the power switch */
+    if ((!act && !on) || power_off_started()) return;   /* nothing after the power switch */
     const uint32_t v = act ? gr[bpp_d - 8] : 0x08000800;
     if ((uint32_t)shamem_read(0xC0F42738) != v) EngDrvOutLV(0xC0F42738, v);
     on = act;
@@ -2553,7 +2553,7 @@ static uint32_t og1_need(void)   /* RAW request in B (0 = fits the default buffe
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)
 void og1_tick(void)   /* from raw_rec_polling_cbr (ShootTask) after realloc, only with RAW video active */
 {
-    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* nothing after the power switch */
+    if (power_off_started()) return;   /* nothing after the power switch */
     static uint32_t t0 = 0, key = 0;
     const uint32_t now = get_ms_clock(), need = og1_need();
     const int base = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && srm_mem_suite, menu = gui_menu_shown() ? 1 : 0;
@@ -2721,7 +2721,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 
     mlvl_rlc = realloc;   /* realloc pending (export for mlvl_rec_state) */
     if (raw_video_active && RAW_IS_IDLE && !LV_PAUSED && (crop_preset_index == 12 || crop_preset_index == 13)
-        && !((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested))   /* RAW requested (gain needs lv_raw_enabled); nothing after the power switch */
+        && !power_off_started())   /* RAW requested (gain needs lv_raw_enabled); nothing after the power switch */
     {
         /* Crop mood selected 5.8K 3:2 / 5.7K 1.53 (crop_preset_index changes already in the menu, before the LV restart): drop the
          * standby digital gain NOW, still in the old mode - refresh_raw_settings runs only outside the menu and only after raw_update_params
@@ -3793,7 +3793,7 @@ static void huf_sample(void)
     const void *buf = huf_buf;
     huf_buf = 0;
     if (!huf_ad) return;
-    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { huf_ad = 0; return; }   /* nothing after the power switch */
+    if (power_off_started()) { huf_ad = 0; return; }   /* nothing after the power switch */
     const uint32_t t0 = (uint32_t)get_us_clock();
     const int x0 = mlvl_sx, y0 = mlvl_sy, W = mlvl_rx, H = mlvl_ry;
     if (!buf || W < 64 || H < 64 || raw_info.pitch <= 0 || x0 < 0 || y0 < 0 || x0 + W > raw_info.width || y0 + H > raw_info.height) return;
@@ -3813,7 +3813,7 @@ static void huf_sample(void)
 static void huf_rec_adapt(int size)
 {
     if (!huf_ad) { huf_buf = 0; return; }
-    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { huf_ad = 0; huf_buf = 0; return; }   /* nothing after the power switch */
+    if (power_off_started()) { huf_ad = 0; huf_buf = 0; return; }   /* nothing after the power switch */
     if (huf_kind && size > 0 && (uint64_t)size * 10u > (uint64_t)max_frame_size_base * 7u)   /* K163: base slot (the 14-bit margin does not move the threshold) */
     {
         if (huf_put(0)) { huf_kind = 0; memcpy(huf_Lcur, huf_Lc, LJH_NSYM); mlvl_huf[23] = 0; }
@@ -3830,7 +3830,7 @@ static void huf_rec_end(void)
     { int o = cli(); huf_ad = 0; sei(o); }   /* compress_task writes no table after this */
     if (!huf_active) return;
     huf_active = 0;
-    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) { mlvl_huf[12] = 3; return; }   /* nothing after the power switch */
+    if (power_off_started()) { mlvl_huf[12] = 3; return; }   /* nothing after the power switch */
     uint8_t *ram = (uint8_t *)HUF_RAM;
     const uint8_t *rom = (const uint8_t *)HUF_ROM;
     memcpy(ram, rom, 96);
