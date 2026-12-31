@@ -2579,7 +2579,7 @@ static int mn_set_verdict(void)   /* pri Trash; 1 = OK */
     snprintf(ex, sizeof(ex), "ON, %dx%d", w, h);
     mn_raw(1);
     /* RC6D (31.12.2026, user: „1050 na 1080 jen black screen“): displej zapnuty, podsviceni opravdu sviti (C0238080 bit 6, pise ho BackLightOn FF12D0BC) a hlavicka menu je v zobrazenem bufferu (42, u vysokeho podmenu ramecek 45); jen LCD */
-    const int lcd = !hdmi_code && !EXT_MONITOR_CONNECTED, dsp = display_is_on() ? 1 : 0, bl = MEM(0xC0238080u) & 0x40u ? 1 : 0, px = bmp_vram_real()[2 + 10 * BMPPITCH], hd = px != COLOR_EMPTY && px != COLOR_BLACK, vis = !lcd || (dsp && bl && hd);
+    const int lcd = !hdmi_code, dsp = display_is_on() ? 1 : 0, bl = MEM(0xC0238080u) & 0x40u ? 1 : 0, px = bmp_vram_real()[2 + 10 * BMPPITCH], hd = px != COLOR_EMPTY && px != COLOR_BLACK, vis = !lcd || (dsp && bl && hd);
     const int nat = !dm, ok = vis && !pd && sub && (nat || (!strcmp(mn_rv[0], ex) && !strcmp(mn_rv[1], ex))) && (!mn_s[1] || mn_s[2]);
     t0_log("   MSET displej zapnuty %d, podsviceni %d, menu vykresleno %d (ceka 1 1 1%s) | menu cekalo na displej %d ms | od zapnuti: displej zapnul ML %d, nechan Canonu %d => %s\n", dsp, bl, hd, lcd ? "" : ", HDMI nehodnoceno",
            &crop_rs7[0] ? (int)crop_rs7[7] : -1, &display_on_c[0] ? (int)display_on_c[0] : -1, &display_on_c[0] ? (int)display_on_c[1] : -1, vis ? "OK" : "CHYBA (cerna obrazovka)");   /* 8 = 8 */
