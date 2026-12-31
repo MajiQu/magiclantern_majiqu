@@ -4,6 +4,8 @@
 
 RAW video up to 5.8K with a live preview of the frame being recorded, on the camera screen and on an HDMI monitor, and playback of the clips in the camera.
 
+**[Project page and card installer](https://majiqu.github.io/magiclantern_majiqu/)** · [Download](../../releases) · [Guide](doc/GUIDE.md)
+
 Based on the [5D Mark III build by Arnaud Sintes (asintes)](https://github.com/arnaud-sintes/magiclantern_asintes), version of 27 March 2024.
 
 ## Highlights
@@ -109,7 +111,7 @@ Causes and solutions are described in the [Guide](doc/GUIDE.md).
 
 ## Installation
 
-The project page installs and updates the card in Chrome or Edge on a computer (section Install). To install by hand:
+The [project page](https://majiqu.github.io/magiclantern_majiqu/) installs and updates the card in Chrome or Edge on a computer (section Install). To install by hand:
 
 1. Check that the camera runs Canon firmware **1.2.3**.
 2. Copy `autoexec.bin` and the `ML` folder to the root of the card. For a first installation, and after every format of the card, copy `ML-SETUP.FIR` as well and run Canon's firmware update. When it asks for a restart, restart the camera within a minute; waiting longer uninstalls Magic Lantern again.
