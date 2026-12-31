@@ -317,6 +317,8 @@ int get_disp_pressed();
 int get_zoom_out_pressed();
 
 int display_is_on();
+void canon_turn_on_display();   /* GUI task only; other tasks: display_on() */
+extern volatile uint32_t display_on_c[2];   /* since power on: 0 = display turned on by ML, 1 = left to Canon (LV is starting) */
 
 /* go to Canon's PLAY or MENU mode and wait until the mode change is completed */
 void enter_play_mode();

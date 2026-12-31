@@ -1953,7 +1953,7 @@ int handle_tricky_canon_calls(struct event * event)
             break;
         #endif
         case MLEV_TURN_ON_DISPLAY:
-            if (!DISPLAY_IS_ON) call("TurnOnDisplay");
+            canon_turn_on_display();
             break;
         case MLEV_TURN_OFF_DISPLAY:
             if (DISPLAY_IS_ON) call("TurnOffDisplay");

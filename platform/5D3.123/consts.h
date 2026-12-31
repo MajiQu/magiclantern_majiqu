@@ -236,6 +236,7 @@
 
 #define DISPLAY_STATEOBJ (*(struct state_object **)0x24734)
 #define DISPLAY_IS_ON (DISPLAY_STATEOBJ->current_state != 0)
+#define DISPLAY_HELD_BY_CANON (*(volatile int*)0x246CC) // 1 from the LV start until its first displayed frame (set FF131278, cleared FF131348)
 
 #define VIDEO_PARAMETERS_SRC_3 MEM(0x25F00) //for mark iii
 #define FRAME_SHUTTER_TIMER (*(uint16_t*)(VIDEO_PARAMETERS_SRC_3+0))

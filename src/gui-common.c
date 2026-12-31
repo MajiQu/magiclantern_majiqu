@@ -687,6 +687,21 @@ int display_is_on()
     return DISPLAY_IS_ON;
 }
 
+volatile uint32_t display_on_c[2] = { 0 };
+
+/* GUI task only */
+void canon_turn_on_display()
+{
+    if (DISPLAY_IS_ON) return;
+#ifdef DISPLAY_HELD_BY_CANON
+    /* Canon turns the display off when LV starts and on again with the first displayed frame. TurnOnDisplay in between changes the state to "on",
+     * but skips the backlight; Canon's own request is then ignored (already on) and the screen stays black. Canon always turns it on itself here. */
+    if (DISPLAY_HELD_BY_CANON) { display_on_c[1]++; return; }
+#endif
+    display_on_c[0]++;
+    call("TurnOnDisplay");
+}
+
 void delayed_call(int delay_ms, void(*function)(), void* arg)
 {
     SetTimerAfter(delay_ms, (timerCbr_t)function, (timerCbr_t)function, arg);
