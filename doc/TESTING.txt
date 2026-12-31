@@ -135,16 +135,26 @@ what was not checked. The results of the release you have are at the end.
  - P, M by hand: [DOPLNIT rucni cast]
 
  HDMI monitor (1920x1080)
- - H  HDMI full: [DOPLNIT HDMI full]
+ - H  HDMI full, build rc6j: 55 / 55.
+      The monitor showed what the automatic checks had missed: dark stripes at the right edge in 1x3 4.1K 16:9,
+      a flicker in the black bands of the 720p modes after the gallery, and in 1x3 a top band about 10 px higher than the
+      bottom one. All three are corrected.
+      Check with build rc6m, 1x3 width: 15 / 15. Right edge clean; top and bottom band within 3 rows in 4.1K 16:9, 2:1, 2.39,
+      2.20, UHD and 2.46.
       Earlier build rc5l: 54 / 55; the one error, "preview black while recording", was a false alarm (the scene in front of the
       camera got dark during the clip).
       1x1 recording on HDMI, all Full presets, build rc4c: 44 / 44.
-      3x3 720p high frame rate on HDMI, build rc4n: 29 / 29. [DOPLNIT 720p HDMI]
+      3x3 720p high frame rate on HDMI, build rc6m: 31 / 31, all black bands clean.
+      In that run the first gallery opened from 720p after 1x3 used only 1620 of the 1920 px, and a high frame rate clip
+      started from the gallery also played 1620 px wide. Both are corrected in build rc6n. [DOPLNIT 720p HDMI rc6n]
 
  Clean installation from the release package: [DOPLNIT test C]
 
  Not repeated on the final build
- - rc6j to the release: [DOPLNIT: only texts and the build id].
+ - rc6n to the release: [DOPLNIT: only texts and the build id].
+ - rc6j to rc6n: HDMI only, except for one function of the core that fills areas of the screen: it now reaches the last column
+   and row. HDMI changes: position and width of the 1x3 preview, black bands of the 720p modes, width of the gallery and of
+   high frame rate clips. Recording modules (crop_rec, mlv_lite, sd_uhs) are the same byte for byte.
  - rc6i to rc6j: one constant, the end of the sensor readout in 3x3 48 fps (2 bytes in crop_rec). All other modules and the
    core are the same except for the build id and time (compared byte by byte).
  - rc5p to rc6i (parts S, G and HDMI): the camera sets the Canon movie size by itself, also for the player; SET applies the 720p modes with
@@ -153,7 +163,7 @@ what was not checked. The results of the release you have are at the end.
    smoother preview in 3x3 48 and 50 fps; gallery length and size of a whole clip; code clean-up without a change of function.
  - rc5l to rc5p (part G): the tables of the 8-12 bit preview are built outside the frame hook, 1x3 Full from RAM ends the
    readout 8 rows earlier, a cover for the zoom return, Smaller files is saved.
- - rc4n / rc4c to rc5p (two HDMI parts): also the start in photo mode without live view, the deadline of the preview from RAM
+ - rc4c to rc5p (1x1 recording on HDMI): also the start in photo mode without live view, the deadline of the preview from RAM
    while recording, the 8-bit correction by ISO, the player for large 5.8K frames, a cache fix for short 3.5K / 3K images and the
    ML bars on the camera screen.
  - In the listed parts: no Err 70 / Err 80, no Canon assert, no crash log.
