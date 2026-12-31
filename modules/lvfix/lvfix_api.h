@@ -214,7 +214,7 @@ enum { RRS_EP = 0,   /* episode number (end of REC) since power-on */
        RRS_WHY,      /* last non-zero RRW_* mask before the release */
        RRS_END,      /* 1 REC_READY, 2 released without REC_READY (cap), 3 new REC before the release (Movie Restart) */
        RRS_MST,      /* mlvl_rec_state() at the release (0xFFFFFFFF = mlv_lite without the export) */
-       RRS_KT0,      /* KRYT2 REC episode (Saving clip): cover start */
+       RRS_KT0,      /* overlay REC episode (Saving clip): start */
        RRS_KMS,      /* ... cover duration ms (0 = cover did not run / still running) */
        RRS_KZIV,     /* ... LV_SLOZENO (live) ms from the cover start, 0 = not reached */
        RRS_KTOK,     /* ... owner done (= lock released) ms from the cover start */

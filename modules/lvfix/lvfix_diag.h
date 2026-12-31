@@ -67,7 +67,7 @@ enum {   /* hooks.log kinds (v3) */
     LVFIX_LOG_CZ8,        /* CZ8/CZ9: x5 STOP list (sw_stop_wait, hot path) - the kit reads ch4 at STOP and the STOP time (RAM / EDMAC ch4 MMIO only) */
     LVFIX_LOG_SSD,        /* ssd_hook (LV init): a0 = hook regs - the kit only reads the SSDEV descriptor (HFRR) */
     LVFIX_LOG_OG2,        /* OG2 lines (bits 8..15: 0 STOP a1 = kill, 1 NELZE a1 cpi a2 raw, 2 START NELZE a1 k a2 code, 3 ON) */
-    LVFIX_LOG_KRYT,       /* cover lines (bits 8..15: 0 episode line a0 = reason, a1 = time - also from the lvplay task on retreat, 1 tick write, 2 config KR1) */
+    LVFIX_LOG_OVERLAY,       /* cover lines (bits 8..15: 0 episode line a0 = reason, a1 = time - also from the lvplay task on retreat, 1 tick write, 2 config KR1) */
     LVFIX_LOG_MISC,       /* single lines (bits 8..15: 0 R1 te2 copy, 1 LCK1, 2 FX8 EEKO crop, 3 CM53, 4 A1 START NELZE a1 r a2 H); a0 = time */
     LVFIX_LOG_LVG, LVFIX_LOG_C169, LVFIX_LOG_C169H, LVFIX_LOG_LADOFF, LVFIX_LOG_FX8LAD, LVFIX_LOG_O4L, LVFIX_LOG_A1ALON, LVFIX_LOG_BSREGS, LVFIX_LOG_BSREF,
                           /* lines from product functions (LVG, C169, C169-H, LAD-OFF, FX8 LAD, O4L, a1 ON, BOOTFIX BE): a0..a2 = arguments of the

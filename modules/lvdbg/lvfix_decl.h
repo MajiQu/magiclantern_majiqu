@@ -534,9 +534,9 @@ enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_ZOOM, KE_ZRAM, KE_APPLY, KE_N }
 extern int lvplay_busy(void) __attribute__((weak));
 #define BL_AUTO_MS 6000u   /* AUTO cover only this long after a transition edge (never in the middle of shooting) */
 #define A1_BOOT_N 12u
-#define ky_flush() DIAG_LOG(LVFIX_LOG_KRYT | (1 << 8), 0, 0, 0)
-#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_KRYT | (0 << 8), (uint32_t)(why), (now), 0)
-#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_KRYT | (2 << 8), (now), 0, 0)
+#define ky_flush() DIAG_LOG(LVFIX_LOG_OVERLAY | (1 << 8), 0, 0, 0)
+#define ky_log(why, now) DIAG_LOG(LVFIX_LOG_OVERLAY | (0 << 8), (uint32_t)(why), (now), 0)
+#define ky_cfg_log(now) DIAG_LOG(LVFIX_LOG_OVERLAY | (2 << 8), (now), 0, 0)
 extern volatile uint32_t mlvl_qrec[3] __attribute__((weak));
 #define HT_N 30
 typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;

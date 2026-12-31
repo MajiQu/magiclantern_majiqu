@@ -1931,7 +1931,7 @@ static void go(int s, uint32_t now) { st = s; st_t = now; }
 static void bl2_mark(char c);
 static void go_end(uint32_t now) { bl2_mark('q'); idle_since = 0; go(ST_WAIT_END, now); }    /* konec sezeni + navrat LV */
 static void go_idle(uint32_t now) { idle_since = 0; go(ST_IDLE_WAIT, now); }  /* pockat na pripraveny prehravac, pak dalsi akce */
-extern int kryt_keylock(void) __attribute__((weak));   /* lvfix: kryt aktivni, polyka klavesy (jako lvplay tapi_stat) */
+extern int overlay_keylock(void) __attribute__((weak));   /* lvfix: kryt aktivni, polyka klavesy (jako lvplay tapi_stat) */
 /* HFR1: pripraveno pro dalsi akci. Cast 3x3 720p HFR: prehravac se v Canon 720p nespusti (pl_ready) ⇒ jen klidne LV bez prehravace;
  * ostatni casti beze zmeny = s.idle (prehravac by sel spustit). why = duvod, kdyz ne. */
 extern int mlvl_rec_state(void) __attribute__((weak));   /* mlv_lite: bity 0-2 stav RAW (1 = PREPARING), 0x80 = REC se rozjizdi */
@@ -1941,7 +1941,7 @@ static int t2_idle(const struct lvplay_tstat *s, const char **why)
     if ((rs & 0x80) || (rs & 7) == 1) { *why = "REC starting"; return 0; }   /* KC1: rozjezd 2.46 z RAM trva 2,1–2,9 s [M FX1066 krok 31: „klid“, klip bezel az v kroku 32 a 45 s blokoval] */
     if (!(sc == 2 && (T2P_IS_720(t2_run) || t2_run == T2P_RA))) { *why = s->why; return s->idle; }   /* HFR / RA5: jen LV, bez prehravace */
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : gui_menu_shown() ? "menu open" :
-                    lv_dispsize != 1 ? "zoom x5/x10" : (s->on || s->req || s->switching) ? "player busy" : (&kryt_keylock && kryt_keylock()) ? "lvfix cover" : (T2P_IS_720(t2_run) && &crop_canon_size && !s->idle) ? "player returning" : 0;   /* RC6A: prehravac hral v 1080p a vraci 720p */
+                    lv_dispsize != 1 ? "zoom x5/x10" : (s->on || s->req || s->switching) ? "player busy" : (&overlay_keylock && overlay_keylock()) ? "lvfix cover" : (T2P_IS_720(t2_run) && &crop_canon_size && !s->idle) ? "player returning" : 0;   /* RC6A: prehravac hral v 1080p a vraci 720p */
     *why = w ? w : "";
     return w == 0;
 }
@@ -2198,7 +2198,7 @@ static uint32_t vsx_sum = 0, vsx_n = 0, vsx_max = 0;
  * vidno; >= 6 z 12 bodu = viditelne. Stav (znak v ose): Q REC bezi, D tma (displej VYP / LV stoji / pauza), M ML menu, K overlay lvfix, A cizi
  * overlay (Applying / prehravac / intro), B cerna a1c / r0, Z zoom usera (lupa), R LV viditelne NESLOZENE, V LV viditelne slozene, ? nikdo
  * nevlastni a LV nevidno (GUI Canonu / BMP); k / a / b = overlay vlastni obrazovku, ale LV presvita (unik). Slozene / cil / zoom = lvfix
- * kryt_bl2 (predikat overlaye, 10x/s). Osa kroku = RLE (stav, cas) BL2_N behu; znacky (BL2_MK) = kdy test sahl: c rezim (SET), o / m menu
+ * overlay_bl2 (predikat overlaye, 10x/s). Osa kroku = RLE (stav, cas) BL2_N behu; znacky (BL2_MK) = kdy test sahl: c rezim (SET), o / m menu
  * otevrit / Trash, e SET na Crop mood v menu (zmena rezimu jako user), f zaloha gui_stop_menu, z lupa, n Canon MENU, S / s REC start / stop, p / q prehravac start / konec, r restart LV.
  * Okno znacky = do dalsi znacky / konce kroku: R ms, unik ms, PROBLIK = viditelny beh (V / R / Z), ktery ZACAL po znacce, a po nem v temze
  * okne zase zakryti (K / A / B / D / ? / M); cil = od znacky do zacatku posledniho V / Z. Jen INFO, jen v casti Prechody (bl2_on). */
@@ -2206,7 +2206,7 @@ static uint32_t vsx_sum = 0, vsx_n = 0, vsx_max = 0;
 #define BL2_MK 8u
 enum { B2_NONE = 0, B2_Q, B2_D, B2_M, B2_K, B2_KL, B2_A, B2_AL, B2_B, B2_BL, B2_Z, B2_R, B2_V, B2_X, B2_NS };
 static const char bl2_ch[B2_NS + 1] = "-QDMKkAaBbZRV?";
-extern int __attribute__((weak)) kryt_bl2(void);
+extern int __attribute__((weak)) overlay_bl2(void);
 
 static volatile uint32_t bl2_on = 0, bl2_n = 0, bl2_cur = 0xFFu, bl2_vs = 0, bl2_lvs = 0, bl2_ovf = 0, bl2_mn = 0, bl2_us = 0, bl2_usn = 0, bl2_usmax = 0;
 static uint32_t bl2_t[BL2_N], bl2_mt[BL2_MK]; static uint8_t bl2_s[BL2_N]; static char bl2_mc[BL2_MK];
@@ -2228,7 +2228,7 @@ static int bl2_state(void)
     if (RECORDING) return B2_Q;
     if (gui_menu_shown()) return B2_M;
     if (!lv || LV_PAUSED || !display_is_on()) return B2_D;
-    const int k = &kryt_bl2 ? kryt_bl2() : 0x11, v = bl2_vis();
+    const int k = &overlay_bl2 ? overlay_bl2() : 0x11, v = bl2_vis();
     if (k & 2) return v ? B2_KL : B2_K;
     if (k & 4) return v ? B2_AL : B2_A;
     if (k & 8) return v ? B2_BL : B2_B;
@@ -3128,7 +3128,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_ext;          /* lvfix: bit
 extern volatile int __attribute__((weak)) crop_ram13_lv;           /* FR1: crop_rec — 1x3 Full z RAM aplikovan posledni zmenou LV */
 extern volatile uint32_t __attribute__((weak)) crop_ram13_sw[2];   /* FR1: crop_rec — prepnuti do Full z RAM / z Full z RAM */
 extern int __attribute__((weak)) crop_mood_ram13(void);            /* FR1: crop_rec — volby Crop mood => Full z RAM (bez prepisu prehravace) */
-extern int __attribute__((weak)) kryt_og(void);                    /* FR1: lvfix — 0 bez nahledu z RAM, 1 ceka na 1. snimek, 2 hotovo / FAULT */
+extern int __attribute__((weak)) overlay_og(void);                    /* FR1: lvfix — 0 bez nahledu z RAM, 1 ceka na 1. snimek, 2 hotovo / FAULT */
 extern int __attribute__((weak)) mlvl_bpp(void);                   /* FR1: mlv_lite — bity kontejneru Data format (Full z RAM jen 14) */
 static int t2_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !(&lvfix_ext && lvfix_ext) && video_mode_fps == 24; }   /* FR1: = lvfix RAM13 (na HDMI / AV vzdy Full LL) */
 /* U7 (11.12.): Full z RAM mimo 2.46 = vyrez radku LCD te2 (1,4) sadou lvfix c169_t (kind = crop_rec_ratio 1..6 = 2.39 / 2.35 / 4.1K / 2.20 / 2:1 / UHD; 3x3 16:9 = 7); 2.46 bez vyrezu.
@@ -4326,7 +4326,7 @@ static void act_run(uint32_t now)
             go_idle((uint32_t)get_ms_clock()); tr = st_t | 1u; return;   /* serie trva dele nez IDLE_TO ⇒ limit cekani na klidne LV od posledniho prepnuti; stav i pri volani v retezu z ST_MASH */
         }
         const int up = lv && !LV_PAUSED, x11 = &crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5);
-        const int zn = &kryt_bl2 ? (kryt_bl2() >> 4) & 1 : lv_dispsize == 1;   /* vychozi lupa rezimu (1x1 = 5x, jinak 1x) */
+        const int zn = &overlay_bl2 ? (overlay_bl2() >> 4) & 1 : lv_dispsize == 1;   /* vychozi lupa rezimu (1x1 = 5x, jinak 1x) */
         const int32_t dt = (int32_t)(now - tr);
         if (dt < 2500 || ((!up || !zn) && dt < 8000)) return;
         tr = 0; i++;
@@ -5142,7 +5142,7 @@ static void zbs_tick(uint32_t now)   /* ST_ZBS (t0_tick, rl_task 10×/s) */
         const uint32_t dt = now - zb_t0;
         if (zb_cr) {   /* ZBL1: S3 — zivost LCD az po konci prechodu (kryt lvfix + LV pripraveno), hybrid vyse beze zmeny */
             if (!zb_krdy) {
-                const int kl = &kryt_keylock ? kryt_keylock() : 0, rdy = lv && !LV_PAUSED && lv_dispsize == 1 && !kl;
+                const int kl = &overlay_keylock ? overlay_keylock() : 0, rdy = lv && !LV_PAUSED && lv_dispsize == 1 && !kl;
                 if (rdy) {
                     const int f = LF && LF->fire_mode(r6) ? 1 : 0;
                     zb_krdy = now | 1u; zl_n[f]++; zl_last[f] = dt; if (dt > zl_max[f]) zl_max[f] = dt;
@@ -5854,14 +5854,14 @@ static void t0_tick(uint32_t now)
     case ST_FIN:   /* T2v16: vysledek posledniho zaseku lvfix chodi ~8 s po bounce ⇒ max 12 s pockat, pak verdikt */
         if (lad_pending() && now - st_t < 12000u) return;
         t0_final(now); return;
-    case ST_R13: {   /* FR1: ceka na ocekavany stav nejdele R13_TO od konce prepnuti; Full z RAM = az s 1. snimkem z RAM (kryt_og 2) */
-        const int on = t2_ram13(), k = &kryt_og ? kryt_og() : -1, c169 = r13_want == 3, rk = c169 ? 7 : t2_r13k();
+    case ST_R13: {   /* FR1: ceka na ocekavany stav nejdele R13_TO od konce prepnuti; Full z RAM = az s 1. snimkem z RAM (overlay_og 2) */
+        const int on = t2_ram13(), k = &overlay_og ? overlay_og() : -1, c169 = r13_want == 3, rk = c169 ? 7 : t2_r13k();
         const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u), ck = &lvfix_c169 ? lvfix_c169 : 0xFFu;
         const int lcd = sg == t2_r13sig(rk) && ck == (uint32_t)rk;   /* U7: sada vyrezu LCD (2.46 / Full LL v 3x3 = 0) a podpis po initu */
         const uint32_t ro = (uint32_t)shamem_read(0xC0F06804u);
         const int rok = c169 || ro == t2_r13ro(), ok = c169 ? (!on && lcd) : (on == r13_want && rok && (!r13_want || (k == 2 && lcd)));
         if (!ok && now - st_t < R13_TO) return;
-        t0_log("   FULL RAM: ceka %s, bezi %s za %d ms (mez %d) | crop_ram13_lv %d, volby => RAM %d, ext %x, kryt_og %d | prepnuti do RAM %d, z RAM %d | Data format %d, mlvl_bpp %d ⇒ %s\n",
+        t0_log("   FULL RAM: ceka %s, bezi %s za %d ms (mez %d) | crop_ram13_lv %d, volby => RAM %d, ext %x, overlay_og %d | prepnuti do RAM %d, z RAM %d | Data format %d, mlvl_bpp %d ⇒ %s\n",
                c169 ? "3x3 16:9 C169" : r13_want ? "Full z RAM" : "Full LL", on ? "Full z RAM" : "Full LL", (int)(now - st_t), (int)R13_TO, &crop_ram13_lv ? crop_ram13_lv : -1,
                &crop_mood_ram13 ? crop_mood_ram13() : -1, &lvfix_ext ? (unsigned)lvfix_ext : 0u, k, &crop_ram13_sw[0] ? (int)crop_ram13_sw[0] : -1,
                &crop_ram13_sw[0] ? (int)crop_ram13_sw[1] : -1, menu_get_value_from_script("RAW video", "Data format"), &mlvl_bpp ? mlvl_bpp() : -1, ok ? "OK" : "CHYBA");   /* 13 konverzi = 13 argumentu */
@@ -5887,7 +5887,7 @@ static void t0_tick(uint32_t now)
             act_i++; { const act_t *na = cur_act(); if (na && (na->a == A_MASH || na->a == A_CMS)) { act_run(now); return; } } act_i--;
             act_next(now); return; }
         const char *why; int rdy = t2_idle(&s, &why);
-        const int zn = (&kryt_bl2 ? (kryt_bl2() >> 4) & 1 : lv_dispsize == 1) && !(&crop_zm && crop_zm);   /* KC2: vychozi zoom rezimu (1x1 = 5x, jinak 1x); bez toho dalsi kroky jely v 5x [M FX1067: REC 3744x1380 misto 2.46] */
+        const int zn = (&overlay_bl2 ? (overlay_bl2() >> 4) & 1 : lv_dispsize == 1) && !(&crop_zm && crop_zm);   /* KC2: vychozi zoom rezimu (1x1 = 5x, jinak 1x); bez toho dalsi kroky jely v 5x [M FX1067: REC 3744x1380 misto 2.46] */
         if (rdy && !zn) { rdy = 0; why = "zoom"; }
         if (!lv) { if (!ms_nolv) ms_nolv = now | 1u; } else ms_nolv = 0;
         if (rdy) { if (!ms_ok) ms_ok = now | 1u;
@@ -5937,7 +5937,7 @@ static void t0_tick(uint32_t now)
     case ST_KEYW: {   /* PR1 / PR2: A_KEY = pockat na volnou klavesnici (zamek overlaye, max 8 s), stisk, cekat; dalsi stisk, dokud lupa neni zpet na vychozim
                        * zoomu (>= 2 stisky) / Canon MENU neni zpet v LV (>= 2 stisky), max kw_n; A_WAIT = jen cekat */
         if (kw_key && !kw_ph) {
-            const int kl = &kryt_keylock ? kryt_keylock() : 0;
+            const int kl = &overlay_keylock ? overlay_keylock() : 0;
             if (kl && now - kw_t < 8000u) return;
             bl2_mark(kw_key == MODULE_KEY_PRESS_ZOOMIN ? 'z' : kw_key == MODULE_KEY_MENU ? 'n' : 'k');
             module_send_keypress(kw_key); kw_ph = 1; kw_np++;
@@ -5951,7 +5951,7 @@ static void t0_tick(uint32_t now)
             if (!done) { step_bad |= F_MODE; t0_log("   klavesa %s: po %d stiscich %s ⇒ CHYBA\n", zm ? "lupa" : "MENU", kw_np, zm ? "zoom neni zpet" : "LV nebezi"); } }
         act_next(now); return; }
     case ST_ZM: {   /* ZR1: faze 0 drzi zoom ZM_HOLD, pak zpet na x1; faze 1 sleduje navrat (overlay lvfix, 1. snimek z RAM) */
-        const int kl = &kryt_keylock ? kryt_keylock() : -1, k = &kryt_og ? kryt_og() : -1, ds = lv_dispsize;
+        const int kl = &overlay_keylock ? overlay_keylock() : -1, k = &overlay_og ? overlay_og() : -1, ds = lv_dispsize;
         if (zm_ph == 0) {
             if (ds > (int)zm_zds) zm_zds = (uint32_t)ds;
             if (now - st_t < ZM_HOLD) return;

@@ -287,10 +287,10 @@ static volatile uint32_t og5_tmo = 0, og5_tme = 0, og2_dlok = 0;   /* clip: comp
 static volatile uint32_t og5_htc[16], og5_hts[16];   /* clip (og2_rclip): T_c of finished compressions in 1 ms bins from 18 ms (0 = below 19, 15 = from 33);
                                                       * compression start after the STOP of its frame in 1 ms bins (0 = below 1 ms, 15 = from 15 ms) */
 static int og2_ttl_wait(void);
-enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* targets of the covers (lvfix_kryt.inc); KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
-static int ky_hold(int t);   /* 1 = keep every cover: the first frames of the preview of target t are not done (lvfix_kryt.inc) */
+enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG, KT_ZM };   /* targets of the covers (lvfix_overlay.inc); KT_ZM: native Canon zoom from the 1x1 full frame (crop_zm) */
+static int ky_hold(int t);   /* 1 = keep every cover: the first frames of the preview of target t are not done (lvfix_overlay.inc) */
 static int og2_boot_hold(void);   /* boot screen holds until the preview from RAM (5.8K) has an image (lvfix_og.inc) */
-static int og2_kryt(void);   /* cover: 0 = no preview from RAM, 1 = it will come and the 1st frame is not there yet, 2 = 1st frame done / FAULT (lvfix_og.inc) */
+static int og2_overlay(void);   /* cover: 0 = no preview from RAM, 1 = it will come and the 1st frame is not there yet, 2 = 1st frame done / FAULT (lvfix_og.inc) */
 static void og2_nstop(void);
 static void og2_rddone(void);
 /* Player 1x1 inside the running a1 path (Full / Full REC / 2K sets). With pa_x5 the a1 RD source is ps.show (the slot is
@@ -1538,7 +1538,7 @@ static volatile int slw_x5;
 typedef struct { uint32_t n, smp, al, mis, unk, chg, run4, sh[7], mr[X5W_NR]; } x5w_st;
 static void a1a_tick(uint32_t now);   /* a1 state machine (defined with the a1e_* engine) */
 static void a1c_tick(uint32_t now);   /* black cover of the live phase until a1 starts (defined after a1a_tick) */
-static volatile int ky_st;   /* a cover episode of the service is running (defined in lvfix_kryt.inc) */
+static volatile int ky_st;   /* a cover episode of the service is running (defined in lvfix_overlay.inc) */
 /* Global Draw ON = our HW preview + ML overlays. mlv_lite asks lvfix_native_preview() (Framing gate, auto-kill of GD during REC,
  * not Frozen LV) and lvfix_gd_rect() (recorded area on the LCD => ML default cropmarks + mirror 0x80 => zebras / peaking /
  * false color only inside the image). No effect with GD OFF. Switches: gd1_on 0 = mlv_lite Framing only, gd1_rect 0 = ML
@@ -1554,7 +1554,7 @@ static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1
 /* ZC1: zoom transition in 1x1 (magnifier full frame -> 5x, 10x -> full frame, half-shutter 10x). Measured FX783: the image froze and broke up
  * before the reconfiguration (a1 stops, crop_rec releases our set while LV still runs; the FX179 black of the LCD read did not trigger in
  * set 1643, 0 frames); FX784: a plain black BMP cover was repainted 3-6x per transition (Canon redraws the BMP on a zoom change) => gaps.
- * The request is deferred: the key hook / hz_step only sets flags, kryt_tick (rl_task) starts the KRYT2 cover KE_ZOOM (palette isolation,
+ * The request is deferred: the key hook / hz_step only sets flags, overlay_tick (rl_task) starts the overlay KE_ZOOM (palette isolation,
  * Canon gate closed, GD OFF, no text) and only then hands the request to crop_rec (and stops a1). The cover lifts on LV_COMPOSED of the
  * target (native zoom: ds 5/10 stable + live; full frame: a1 live), only after crop_rec finished. zc_pend: 1 = 5x, 2 = 10x, 3 = 10x -> full,
  * 4 = native 5x -> full (HZ5 half-shutter 5x released). */
@@ -7075,13 +7075,13 @@ static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: display buffer bars o
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_photo_gate = 1;
 static volatile uint32_t photo_skip_ctl = 0, photo_skip_rl = 0;   /* loops skipped in photo mode (log) */
 /* Gate edges (rl_task). While the loops sleep in photo mode they miss the LV stop / start and the mode change, so on the way back the
- * LV start logic did not run [M FX893 05.12.: back in movie no KRYT2 episode and no FIRE check, pink frames uncovered; the kit "HANG A"
+ * LV start logic did not run [M FX893 05.12.: back in movie no overlay episode and no FIRE check, pink frames uncovered; the kit "HANG A"
  * text came from START/STOP pressed in photo mode]. Closing = software only (no HW: that is what broke the stills mode): forget the
  * pending FIRE check and the record-key guard. Opening (back in movie) = the edge trackers see a fresh LV start (lv_prev = 0). */
 static volatile uint32_t photo_close_n = 0, photo_open_n = 0, pg_t_close = 0, pg_t_open = 0, pg_pr_was = 0, pg_log = 0;
-/* export (crop_rec weak): 1 from the photo gate closing until the cover of the return to movie is up (kryt_tick) - crop_rec keeps Crop mood 1x1
+/* export (crop_rec weak): 1 from the photo gate closing until the cover of the return to movie is up (overlay_tick) - crop_rec keeps Crop mood 1x1
  * native meanwhile, so Canon's first movie LV frames after the return are not composed with the 1x1 set before the cover draws (FX913 06.12.
- * [M]: "a broken piece flashes, then the cover"); 3 s safety release in movie (kryt_tick). RAM only. */
+ * [M]: "a broken piece flashes, then the cover"); 3 s safety release in movie (overlay_tick). RAM only. */
 volatile int lvfix_ph_hold = 0;
 static void face3_tick(void);   /* lvfix_m0.inc */
 /* The gate stays closed after photo mode until LiveView really runs (PG_LV_MS). Power-on in PHOTO mode without LV, then the lever to movie: the
@@ -8126,7 +8126,7 @@ static int bs_hdmi_stall(void)   /* 1x/s from bootscr_step: H2 on HDMI 1080 and 
     return dead;
 }
 /* Starting directly in 5.8K showed Canon's pink noise after the intro: outside FIRE the intro ends after INTRO_MIN (3 s) (measured: intro end
- * 5463 ms, preview start 7485 ms => ~2.2 s pink noise). With the 5.8K preview from RAM (og2_kryt) hold until the preview has completed
+ * 5463 ms, preview start 7485 ms => ~2.2 s pink noise). With the 5.8K preview from RAM (og2_overlay) hold until the preview has completed
  * OG2_BOOT_N frames (lvfix_og.inc: the first frames of a cold start can be mosaic); FAULT / no preview => at once. Cap BS_OG_CAP from LV start,
  * total intro cap 15 s unchanged. bs_ogw = extra hold in ms (bit 31 = ended by the cap) => CL6 line in BOOTFIX (kit). */
 #define BS_OG_CAP 9000u
@@ -8962,9 +8962,9 @@ static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); whi
 /* Full LV restart like closing the Crop mood menu (crop_rec cm_lv_apply: uilock, Pause, Resume, unlock in ONE call), then wait for LV
  * (max 3 s) and the first frames (700 ms, as crop_rec). Task context only. -1 = not allowed now, 0 = LV did not come back, 1 = OK;
  * *ms = time until LV ran again. Used by PL720 and by the return from photo mode (pg_rs_step). */
-static void ky_keep(void);   /* lvfix_kryt.inc: keep the cover's palette isolation (no-op without a cover episode) */
+static void ky_keep(void);   /* lvfix_overlay.inc: keep the cover's palette isolation (no-op without a cover episode) */
 static void lv_rs_wait(uint32_t max_ms, int until_lv)   /* wait by the wall clock in 25 ms steps and keep a running cover's palette isolation
-                                                         * (the caller blocks rl_task, whose kryt_tick does it otherwise): FX917/FX919 [M] 1x3 photo
+                                                         * (the caller blocks rl_task, whose overlay_tick does it otherwise): FX917/FX919 [M] 1x3 photo
                                                          * return - Canon rewrote the palette during our re-init ("tab 1"), isolation back only after
                                                          * the re-init => LV flashed under the cover. Wall clock, not a step count: FX918 counted 28
                                                          * steps of 25 ms = 1232 ms instead of 700 (re-init 2222 ms instead of ~1690).
@@ -9472,7 +9472,7 @@ extern void __attribute__((weak)) lvinfo_zoom_clear(void);     /* core: clear th
  * the bars, meter and Dim letterbox (outside the recorded rectangle) is done by rl_task on the next tick (<= 100 ms);
  * zm2_t keeps them hidden until Canon zoom really switches (cap 700 ms). */
 static volatile uint32_t zm2_t = 0, zm2_clr = 0; static volatile int zm2_y1 = 0, zm2_y2 = 480;
-static volatile uint32_t zm2_k = 0;   /* time the user entered the magnifier from x1; kept until LV is back at x1 (kryt_tick), so a cover can tell it from the short x5 bounces of crop_rec */
+static volatile uint32_t zm2_k = 0;   /* time the user entered the magnifier from x1; kept until LV is back at x1 (overlay_tick), so a cover can tell it from the short x5 bounces of crop_rec */
 int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);   /* core (cropmarks.c); prototype also in lvfix_m0.inc */
 static int gd1_lupa(void)
 {
@@ -9804,12 +9804,12 @@ static void a1a_tick(uint32_t now)
     a1a_begin(now);
 }
 /* Black cover over the BMP from the live LV phase (x1 after a restart, x5 before a1 - the live O4 phase draws only the left half)
- * until the first A1_BOOT_N a1 frames are done (kryt_hold; it also hides the start flash). Without it 1x1 visibly configures twice: first only the left half, then
+ * until the first A1_BOOT_N a1 frames are done (overlay_hold; it also hides the start flash). Without it 1x1 visibly configures twice: first only the left half, then
  * a flash, then the whole image. A black start in DEV memory is not possible (the LCD reads ch 0x15 up to the end of the O4 output
  * => >= 4.9 MB, ~3.4 MB free). Only in a1 mode (Full), not in REC / PREPARING, player (ps.on - lvplay draws), tester, FAULT;
  * the ML menu and boot screen are not covered (they cover themselves); nothing after the power switch; at most 5 s per episode
  * (a1 did not start => uncover, again only after a new LV / live a1). */
-static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the deferred zoom to crop_rec; cov 1 = our KRYT2 cover is up, 2 = another cover, 0 = none */
+static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the deferred zoom to crop_rec; cov 1 = our overlay is up, 2 = another cover, 0 = none */
 {
     const uint32_t k = zc_pend;
     zc_pend = 0; zc_kind = k; zc_td = now; zc_cov = cov; zc_n++;
@@ -10024,7 +10024,7 @@ static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(
  *        and reinits on its own if needed)
  * Logs are not a member: concurrency of our FIO with mlv_lite is guarded by fio_ok (during REC, r0_hold, 6 s after the REC key);
  * the LVR / R0 / KRYT2 log line is only postponed (r0_lost).
- * The REC cover (KRYT2) ends only at REC_READY and LV assembled (lvfix_kryt.inc); under the cover kryt_keylock swallows keys,
+ * The REC overlay ends only at REC_READY and LV assembled (lvfix_overlay.inc); under the cover overlay_keylock swallows keys,
  * outside the cover rr_busy does (lvfix_keypress). */
 #define RR_CAP_MS     15000u   /* cap (safety limit) */
 #define RR_CAP_FIN_MS 35000u   /* cap while mlv_lite has not finished the clip end (SD writer up to 30 s); mlv_lite would not start REC anyway (key only from RAW_IDLE) */
@@ -10068,7 +10068,7 @@ static int rr_saving(uint32_t now)   /* lock holds the clip end (not only pr_sta
 {
     return rr_recend && now - rr_recend < RR_CAP_FIN_MS && rr_busy(now);
 }
-static void rr_tick(uint32_t now)   /* rl_task before kryt_tick (not called after the power switch); episode state into lvfix_rrs, RAM only, no FIO */
+static void rr_tick(uint32_t now)   /* rl_task before overlay_tick (not called after the power switch); episode state into lvfix_rrs, RAM only, no FIO */
 {
     volatile uint32_t *r = lvfix_rrs;
     if (rr_recend != r[RRS_T0]) {   /* new episode = clip end */
@@ -10092,7 +10092,7 @@ static void rr_tick(uint32_t now)   /* rl_task before kryt_tick (not called afte
         r[RRS_MST] = &mlvl_rec_state ? (uint32_t)mlvl_rec_state() : 0xFFFFFFFFu;
     }
 }
-#include "lvfix_kryt.inc"   /* KRYT2: dynamic cover of transitions into LV (automatic inputs REC / LV / RESUME) */
+#include "lvfix_overlay.inc"   /* dynamic overlay of transitions into LV (automatic inputs REC / LV / RESUME) */
 /* REC hang monitor (reads only, writes nothing). In 1x3 a REC start could hang: time does not run, "busy", REC cannot be
  * stopped => battery pull; no log is written. It draws ONLY in the hang state (periodic drawing during REC = ASSERT):
  *   A start: record key outside REC and RECORDING still 0 after 4 s      B frames: RECORDING, but no STOP list for 2 s (sw_n stalls)
@@ -10230,9 +10230,9 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     if (ps.on || (ps.ui_lock && key)) return 1;   /* player session / Loading screen: keys belong to lvplay */
     if ((key == MODULE_KEY_TRASH || (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden()))   /* MC2: MENU on the top level closes the ML menu too */
         && gui_menu_shown() && lv && !LV_PAUSED && !RECORDING && is_movie_mode() && !mc_pend && !ky_st && !fx_pwr_ev) { mc_pend = (uint32_t)get_ms_clock() | 1u; lvfix_mc1[0]++; return 0; }   /* MC1: flag only;
-                                     * kryt_tick closes the ML menu (under the black when the image after it is not composed yet) */
-    {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? kryt_keylock() : 0;   /* key lock: KRYT2 cover + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
-        if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2: under the cover nothing can be clicked (incl. REC / PLAY / MENU);
+                                     * overlay_tick closes the ML menu (under the black when the image after it is not composed yet) */
+    {   const int kl = key && !kl_unpress(key) && !ky_zr_key(key) ? overlay_keylock() : 0;   /* key lock: overlay + intro screen + a1c (ZR1: not the magnifier under the zoom-return cover) */
+        if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* under the overlay nothing can be clicked (incl. REC / PLAY / MENU);
                                      * button releases pass (Canon would otherwise "hold" the half-press); the power switch never comes here (gui-common.c passes it before modules) */
     if ((key == MODULE_KEY_PLAY || key == MODULE_KEY_MENU || key == MODULE_KEY_Q) && !gui_menu_shown() && rec_starting()) { lvfix_kp1[0]++; lvfix_kp1[1] = key; return 0; }
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* Canon focus box hidden under our overlay (see lvfix_hs_blk) */
@@ -10241,7 +10241,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* "Saving" lock + REC ha
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* 10x + magnifier key => straight to the whole frame */
         zc_req(3u); return 0;   /* flags only (no blocking in the key hook); under the black cover crop_rec does 10x -> 5x in its polling (ZC1) */
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !LV_PAUSED && lv_dispsize == 10 && !gui_menu_shown() && is_movie_mode() && !RECORDING && !x5_act() && !ky_st && zr_og()) { zr_req(); return 0; }   /* ZR2: 10x -> x1 under the cover (kryt_tick) */
+    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !LV_PAUSED && lv_dispsize == 10 && !gui_menu_shown() && is_movie_mode() && !RECORDING && !x5_act() && !ky_st && zr_og()) { zr_req(); return 0; }   /* ZR2: 10x -> x1 under the cover (overlay_tick) */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; prod_note(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* 5x/10x */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* 1x1; test REC only with Fast + 3.5K Centre, CF only */
         const char *no = r0_rec_no();
@@ -10946,14 +10946,14 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
 volatile uint32_t lvfix_rl_ph[2];
 /* photo gate edges (see photo_close_n): RAM only */
 static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; lvfix_ph_hold = 1; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
-static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover (kryt) waits for it */
+static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover waits for it */
 static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }   /* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - FX915 06.12. [M]: 2nd+ return without power-off => cover ended by CAP after ~0.3 s (LV flashed under it) */
 /* Return from photo mode = full LV re-init (FX895). FX894 [M 05.12.]: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted
  * tiles, wide pink band, "ghost" below) although every lvfix check reported it healthy (FIRE 29 full/s 2266 rows, EEKO config 17 mi 1/4,
  * te2 / 6804 as after power-on); the full LV restart that mlv_lite does after a clip fixed it. Exact cause not found (all lvfix
  * state looked as after power-on) => once per return, when movie LV has run 1.5 s outside menu / REC / player / intro / zoom bounce, the
  * same full LV restart as closing the Crop mood menu (lv_restart_full). Only with a Crop mood mode (lvfix 1x3 / x5, or crop_rec preset).
- * FX896: the re-init starts after 300 ms of movie LV (was 1.5 s) and the LV cover of this return is plain black until it is done (lvfix_kryt.inc ky_photo).
+ * FX896: the re-init starts after 300 ms of movie LV (was 1.5 s) and the LV cover of this return is plain black until it is done (lvfix_overlay.inc ky_photo).
  * FX897: FX896 [M 05.12.] re-init at +450 ms after the return => LV stuck (develop stuck, FIRE rows 1790 < 2266, our bounces did not help, only the Canon
  * menu did); FX895 at 1.5 s fixed the image. At the start of movie LV mlv_lite reallocates ALL shoot + SRM memory (realloc_buffers, 1-2 s, under
  * UILOCK_EVERYTHING) - a Pause / Resume in the middle of it is the suspected collision [O]. So the re-init waits: >= 1.0 s of movie LV, never while
@@ -11114,7 +11114,7 @@ static void rl_task(void *unused)
         }
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
         rr_tick(now);     /* post-REC lock episode state (RAM only) - before the cover, which reads the end of "Saving" from it */
-        kryt_tick(now);   /* (after fx_pwr_ev rl_task only sleeps => not called after the power switch) */
+        overlay_tick(now);   /* (after fx_pwr_ev rl_task only sleeps => not called after the power switch) */
         if (&lvinfo_zoom_hide) {   /* in magnification the core draws neither the ML info bars nor the audio meter; applied right on the magnify key press */
             const int hold = zm2_t && lv_dispsize == 1 && (int32_t)(now - zm2_t) < 700;   /* magnify key pressed, Canon zoom not switched yet */
             if (!hold) zm2_t = 0;
@@ -11514,7 +11514,7 @@ static unsigned int cam_dump_init(void)
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* MLV_REC_EVENT_STOPPED (1 << 3) */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) r0_cbr = mlv_rec_register_cbr((1u << 7) | (1u << 3), (void *)r0_rec_cbr, 0) ? 1u : 0u;
     r4b_sem = create_named_semaphore("lvfix_r4b", 0);
-    ky_sem = create_named_semaphore("lvfix_kryt", 1);   /* palette lock (tick vs kryt_yield) */   /* r0_rec_cbr above: PREPARING / STOPPED */
+    ky_sem = create_named_semaphore("lvfix_overlay", 1);   /* palette lock (tick vs overlay_yield) */   /* r0_rec_cbr above: PREPARING / STOPPED */
     bs_pal0 = (uint32_t)shamem_read(LCD_Palette[0]);   /* palette index 0 at load (cover black = the core isolation holds) */
     if (bs_on) { { struct tm t; LoadCalendarFromRTC(&t); ia_cand = ia_sel(t.tm_mon, t.tm_mday); }   /* alternate intro page */
         intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install();

@@ -2518,7 +2518,7 @@ static void zc1_log_k(uint32_t now)   /* ZC1 (FX784): 1 radek na prechod zoomu v
  * zasobniku) a stav vsech uloh cekajicich na semafor / mutex. Duvod: zamrz pod overlayem po menu nenechal v logu nic, protoze vsechny logy pise prave rl_task.
  * Jen cteni RAM + fio_append (fio_ok, DBG_LOG); po vypinaci a ve FOTO se nevola (ctl_task spi); max 3 za zapnuti. */
 extern volatile uint32_t lvfix_rl_ph[] __attribute__((weak));
-extern int kryt_active(void) __attribute__((weak));
+extern int overlay_active(void) __attribute__((weak));
 static struct task *rst_tsk = 0;   /* rl_task (HDLOG = jeho uloha) */
 static char rst_b[700];
 static int rst_bt(const struct task *tk, char *o, int n)   /* navratove adresy ulohy od ulozeneho kontextu nahoru */
@@ -2549,7 +2549,7 @@ static void rst_step(uint32_t now)   /* ctl_task, 20x/s */
     FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     int m = snprintf(rst_b, sizeof(rst_b), "t=%d RLS1 %s rl_task stoji %d ms (faze %d) | lv %d pauza %d ds %d displej %d menu %d GUI %d | overlay %d druh %d od %d ms | OG2 st %d snimku %d | ceka obj %x duvod %d |",
                      (int)now, LVFIX_BUILD, (int)(now - t0), (int)lvfix_rl_ph[0], lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, display_is_on() ? 1 : 0, gui_menu_shown() ? 1 : 0, (int)MEM(0x26574u),
-                     &kryt_active ? kryt_active() : -1, (int)ky_ke, (int)(now - ky_t0), (int)og2_st, (int)e3_done, rst_tsk ? (unsigned)rst_tsk->waitObjId : 0u, rst_tsk ? (int)rst_tsk->sleepReason : -1);   /* 17 konverzi = 17 argumentu */
+                     &overlay_active ? overlay_active() : -1, (int)ky_ke, (int)(now - ky_t0), (int)og2_st, (int)e3_done, rst_tsk ? (unsigned)rst_tsk->waitObjId : 0u, rst_tsk ? (int)rst_tsk->sleepReason : -1);   /* 17 konverzi = 17 argumentu */
     if (m > (int)sizeof(rst_b) - 1) m = (int)sizeof(rst_b) - 1;
     m += rst_bt(rst_tsk, rst_b + m, (int)sizeof(rst_b) - 2 - m);
     if (m > (int)sizeof(rst_b) - 2) m = (int)sizeof(rst_b) - 2;
@@ -4107,7 +4107,7 @@ static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: h
     case LVFIX_LOG_CZ8:  cz8_stop(); break;   /* STOP list x5 (sw_stop_wait) */
     case LVFIX_LOG_SSD:  hfrr_ssd_hook((uint32_t *)a0); break;   /* ssd_hook (init LV): HFRR pasivni zachyt slotu SSDEV */
     case LVFIX_LOG_OG2: { const int k = (kind >> 8) & 0xFF; if (k == 0) og2_log_stop_k(a0, a1); else if (k == 1) og2_log_nelze_k(a0, (int)a1, (int)a2); else if (k == 2) og2_log_snelze_k(a0, a1, (int)a2); else og2_log_on_k(a0); } break;
-    case LVFIX_LOG_KRYT: { const int k = (kind >> 8) & 0xFF; if (k == 0) ky_log_k((const char *)a0, a1); else if (k == 1) ky_flush_k(); else ky_cfg_log_k(a0); } break;
+    case LVFIX_LOG_OVERLAY: { const int k = (kind >> 8) & 0xFF; if (k == 0) ky_log_k((const char *)a0, a1); else if (k == 1) ky_flush_k(); else ky_cfg_log_k(a0); } break;
     case LVFIX_LOG_MISC: { const int k = (kind >> 8) & 0xFF; if (k == 0) r1_log_k(a0); else if (k == 1) lck_log_k(a0); else if (k == 2) fx8_eeko_log_k(a0);
                            else if (k == 3) cm_log_k(a0); else if (k == 4) a1a_snelze_k(a0, (int)a1, (int)a2); } break;
     case LVFIX_LOG_SP: sp_log_k((kind >> 8) & 0xFF, a0, a1, a2); break;   /* souhrn sezeni prehravace (PnnSUM) */

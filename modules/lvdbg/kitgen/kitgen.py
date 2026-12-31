@@ -19,7 +19,7 @@ import toplevel, refgraph
 W = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))   # modules/
 LV = W + '/lvfix'
 KD = W + '/lvdbg'
-FILES = ['lvfix.c', 'lvfix_kryt.inc', 'lvfix_m0.inc', 'lvfix_og.inc']
+FILES = ['lvfix.c', 'lvfix_overlay.inc', 'lvfix_m0.inc', 'lvfix_og.inc']
 KIT = KD + '/lvdbg_lvfix.c'
 LIST = LV + '/lvfix_dst.names'
 INL = LV + '/lvfix_dst.inline'

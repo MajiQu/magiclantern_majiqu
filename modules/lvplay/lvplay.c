@@ -906,12 +906,12 @@ static void cov_pal(int iso)
 }
 static int cov_can(void) { return !PH_HD() && !gui_menu_shown() && ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }
 static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* text colours changed => full redraw */
-extern void kryt_yield(void) __attribute__((weak));   /* lvfix cover service: restores the Canon palette and steps aside */
-extern int kryt_keylock(void) __attribute__((weak));   /* lvfix cover is active and swallows keys (cover / boot screen / a1c) */
-extern int kryt_a1_tgt(void) __attribute__((weak));   /* lvfix cover: target is 1x1 with a1 (not Centre) */
-extern int kryt_hold(void) __attribute__((weak));   /* lvfix: 1 = the first frames of the preview (from RAM / 1x1) are not done => keep the cover */
-extern int kryt_og(void) __attribute__((weak));   /* lvfix: 5.8K / 5.7K 1.53 with preview from RAM - 1 = pending (first frame not yet), 0 = none, 2 = done / FAULT */
-static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* let the lvfix cover step aside BEFORE saving the originals (otherwise black "originals") */
+extern void overlay_yield(void) __attribute__((weak));   /* lvfix cover service: restores the Canon palette and steps aside */
+extern int overlay_keylock(void) __attribute__((weak));   /* lvfix cover is active and swallows keys (cover / boot screen / a1c) */
+extern int overlay_a1_tgt(void) __attribute__((weak));   /* lvfix cover: target is 1x1 with a1 (not Centre) */
+extern int overlay_hold(void) __attribute__((weak));   /* lvfix: 1 = the first frames of the preview (from RAM / 1x1) are not done => keep the cover */
+extern int overlay_og(void) __attribute__((weak));   /* lvfix: 5.8K / 5.7K 1.53 with preview from RAM - 1 = pending (first frame not yet), 0 = none, 2 = done / FAULT */
+static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&overlay_yield) overlay_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* let the lvfix cover step aside BEFORE saving the originals (otherwise black "originals") */
 static void cov_keep(void)   /* called from the Loading watcher (10 ms), pl_gui(1) and pl_tick (10x/s); only reads the register shadow and re-isolates if needed */
 {
     if (!cov_want || pl_shut || pl_pwr_ev) return;
@@ -1091,7 +1091,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 
     xs_keep = 0;
     if (!xs_hold) pl_fb_enable(0);   /* with held patches enable would be bx lr; pl_gui(1) closes the gate */
     if (reveal_lv) {   /* end of the cover: first the BMP (our text gone), then the Canon palette */
-        if (cov_iso && lv && lv_dispsize == 5 && is_movie_mode() && !gui_menu_shown() && &kryt_hold && kryt_hold()) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
+        if (cov_iso && lv && lv_dispsize == 5 && is_movie_mode() && !gui_menu_shown() && &overlay_hold && overlay_hold()) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
         else { if (cov_iso) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
     }
 }
@@ -3411,12 +3411,12 @@ static void pl_step(uint32_t now)
     {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* safety net = uncovering after the return */
         if (!idle) idle_t = 0; else if (!idle_t) idle_t = now | 1u;
         const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* 3x3 at least 300 ms under the cover (otherwise a white bar flashes at the bottom) */
-        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready() && !(&kryt_hold && kryt_hold()), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&kryt_og && kryt_og()) ? 9000 : 4000);   /* picture ready / 4 s safety net
+        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready() && !(&overlay_hold && overlay_hold()), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&overlay_og && overlay_og()) ? 9000 : 4000);   /* picture ready / 4 s safety net
                                      * (1x1 3.5 s: a1 comes up 1.65-2.68 s after the end of the return, measured; without Preview Full a1 does not start => black lvfix a1c / 800 ms) */
         if (xs_on && !pl_on && (ready || cap || (int32_t)(now - xs_t0) > 20000)) {
             PW(5,
                                   ready ? "image ready" : cap ? "FALLBACK (4 s, OG 9 s)" : "fallback 20 s", idle_t ? (int)(now - idle_t) : -1,
-                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize, &kryt_og ? kryt_og() : -1);   /* + RAM preview state */
+                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize, &overlay_og ? overlay_og() : -1);   /* + RAM preview state */
             idle_t = 0; xs_stop(1); } }   /* safety nets; signed comparison (xs_start from another task) */
     if (pl_ext() && !pl_hd_ok()) {   /* external output: do not start, end a running session; HDMI 1080 allowed with the pl_hdmi switch */
         if (pl_on && !pl_quit) pl_quit = 1;
@@ -3503,7 +3503,7 @@ static void pl_step(uint32_t now)
             if (!xs_on) { xs_start(sub); pw_cov = 1; pw_n++; { PW(8, (int)pw_n, w); } }
             else if (strcmp(xs_sub, sub)) snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
             if ((int32_t)(now - req_t) > 12000) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); snprintf(pw_txt, sizeof(pw_txt), "%s", w); if (pw_txt[0] >= 'a' && pw_txt[0] <= 'z') pw_txt[0] -= 32; pw_msg = 1;
-                                                   pl_wlog("KRYT2 P3 Waiting 12 s ⇒ CANCEL (reason in LV on reveal)"); } }
+                                                   pl_wlog("OVERLAY P3 Waiting 12 s ⇒ CANCEL (reason in LV on reveal)"); } }
         return; }
     if (pw_cov) { pw_cov = 0; xs_sub[0] = 0; }   /* ready under the cover -> the session continues under the same Loading cover, without the reason text */
     const int go = pl_xm_state == 2 && pl_xm_r >= 0;   /* the mode switch already verified the target (healthy FIRE / C0F06804 stable 3x) -> skip the 250 ms settle */
@@ -4248,7 +4248,7 @@ static void tapi_stat(struct lvplay_tstat *s)
     memset(s, 0, sizeof(*s));   /* pb2_* / wr_* / pb4_* come only from the probe (lvtest sampler) */
     s->on = pl_on; s->req = pl_req; s->streaming = pl_streaming; s->switching = pl_switching;
     s->idle = lf && !pl_on && !pl_req && pl_xm_state == 0 && !pl_xm_restore && !pl_xm_active && !xs_on && pl_relaunch < 0 && pl_ready()
-              && !(&kryt_keylock && kryt_keylock());   /* under an lvfix cover keys are swallowed (a test REC key would become a false BGMT_LV) -> the test waits for the reveal */
+              && !(&overlay_keylock && overlay_keylock());   /* under an lvfix cover keys are swallowed (a test REC key would become a false BGMT_LV) -> the test waits for the reveal */
     s->cur_clip = pl_cur_clip; s->pfile = ser_idx; s->dec_ok = pr_ok; s->dec_bad = pr_bad;
     if (pl_tprobe) pl_tprobe->stat(s);   /* probe fields (lvtest) */
     s->b_frames = pl_last_nb; { uint32_t d = sd_dev(); s->sd_f50 = d ? MEM(d + 0x50u) : 0xFFFFFFFFu; s->sd_f4c = d ? MEM(d + 0x4Cu) : 0xFFFFFFFFu; }   /* SD device lock flags (+0x50 / +0x4C) */
@@ -4357,10 +4357,10 @@ static uint32_t img_disp(void) { const uint32_t p = MEM(0x24758u + (pl_ext() ? 4
 static int img_mode_ok(void)
 {
     if (!lf || !lv || LV_PAUSED || !display_is_on() || gui_menu_shown()) return 0;
-    if (lv_dispsize == 1 && &kryt_og && kryt_og()) return kryt_og() == 2;   /* preview from RAM (5.8K / 5.7K 1.53 / 1x3 Full): its first frame; before the FIRE
+    if (lv_dispsize == 1 && &overlay_og && overlay_og()) return overlay_og() == 2;   /* preview from RAM (5.8K / 5.7K 1.53 / 1x3 Full): its first frame; before the FIRE
                                                                           * check (1x3 Full from RAM has the 1x3 readout without FIRE) */
     if (lf->fire_mode((uint32_t)shamem_read(0xC0F06804u))) return lf->healthy();   /* 1x3 FIRE */
-    if (lv_dispsize == 5) return (&kryt_a1_tgt && !kryt_a1_tgt()) ? 1 : lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); Centre (a1 not targeted) -> LV running is enough (otherwise only the 3.5 s fallback revealed) */
+    if (lv_dispsize == 5) return (&overlay_a1_tgt && !overlay_a1_tgt()) ? 1 : lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); Centre (a1 not targeted) -> LV running is enough (otherwise only the 3.5 s fallback revealed) */
     return 1;   /* (5.8K: the first frame from RAM above - revealing earlier showed pink noise for ~3.5 s, measured) */
 }
 static void img_tick(uint32_t now)

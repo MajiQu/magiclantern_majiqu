@@ -4,7 +4,7 @@
  * ends (cap 30 s) a low-priority task samples every 40 ms, read only (RAM, no hook, no MMIO, no patch):
  *   - the displayed LCD buffer (Canon display struct, 5D3 1.2.3): address (a new buffer = a new frame), mean luma and the number of
  *     magenta points out of the same 12 x 16 grid the debug kit uses (U >= 20 and V >= 30, int8 chroma; >= 8 points = magenta sample),
- *   - lvfix: screen owner / composed bits (kryt_bl2), preview from RAM state (kryt_og), intro over (lvfix_bs_over), external output,
+ *   - lvfix: screen owner / composed bits (overlay_bl2), preview from RAM state (overlay_og), intro over (lvfix_bs_over), external output,
  *   - crop_rec: effective preset and the applied 1x3 Full from RAM flag, LiveView / pause / menu / display state.
  * Nothing is drawn or written while sampling. Afterwards one block is appended to ML/LOGS/BOOTREC.TXT through the lvfix card-write gate
  * (no write during REC, nothing after a power-switch event) and a short "saved" note is drawn. A power-switch event stops everything at once.
@@ -23,8 +23,8 @@
 #include <string.h>
 #include "../lvfix/lvfix_api.h"
 
-extern int kryt_bl2(void) __attribute__((weak));        /* lvfix: [0] composed [1] transition cover [2] other cover (intro, Applying, player) [3] black a1c / r0 [4] normal zoom [8..11] target */
-extern int kryt_og(void) __attribute__((weak));         /* lvfix: 0 no preview from RAM, 1 will come (1st frame not done), 2 first frame done / FAULT */
+extern int overlay_bl2(void) __attribute__((weak));        /* lvfix: [0] composed [1] transition cover [2] other cover (intro, Applying, player) [3] black a1c / r0 [4] normal zoom [8..11] target */
+extern int overlay_og(void) __attribute__((weak));         /* lvfix: 0 no preview from RAM, 1 will come (1st frame not done), 2 first frame done / FAULT */
 extern int lvfix_bs_over(void) __attribute__((weak));   /* lvfix: the intro screen is over */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: first power-switch event seen */
@@ -42,7 +42,7 @@ extern int display_is_on();
 #define BR_MV      30
 #define BR_MG      8u                 /* magenta sample: >= 8 of 192 points */
 
-struct br_s { uint32_t t, a; uint16_t bl2; uint8_t mg, y, fl, ext, cpi, r13; };   /* fl: [0] intro over [1..2] kryt_og [3] lv [4] paused [5] display on [6] menu */
+struct br_s { uint32_t t, a; uint16_t bl2; uint8_t mg, y, fl, ext, cpi, r13; };   /* fl: [0] intro over [1..2] overlay_og [3] lv [4] paused [5] display on [6] menu */
 static struct br_s br_s[BR_N];
 static int br_n = 0;
 static uint32_t br_t0 = 0, br_tover = 0, br_tend = 0;
@@ -57,8 +57,8 @@ static void br_sample(uint32_t now)
     struct br_s *s = &br_s[br_n];
     memset(s, 0, sizeof(*s));
     s->t = now;
-    const int over = &lvfix_bs_over ? lvfix_bs_over() : 1, og = &kryt_og ? kryt_og() : 0, don = display_is_on() ? 1 : 0;
-    s->bl2 = &kryt_bl2 ? (uint16_t)kryt_bl2() : 0xFFFFu;
+    const int over = &lvfix_bs_over ? lvfix_bs_over() : 1, og = &overlay_og ? overlay_og() : 0, don = display_is_on() ? 1 : 0;
+    s->bl2 = &overlay_bl2 ? (uint16_t)overlay_bl2() : 0xFFFFu;
     s->fl = (uint8_t)((over ? 1 : 0) | ((og & 3) << 1) | (lv ? 8 : 0) | (LV_PAUSED ? 16 : 0) | (don << 5) | (gui_menu_shown() ? 64 : 0));
     s->ext = &lvfix_ext ? (uint8_t)lvfix_ext : 0xFFu;
     s->cpi = &crop_preset_index ? (uint8_t)crop_preset_index : 0xFFu;
@@ -89,7 +89,7 @@ static void br_write(void)
     br_out = fio_malloc(br_ocap);
     if (!br_out) return;
     char l[420];
-    /* summary from the samples; covered = any cover bit of kryt_bl2 (without lvfix: the intro is not over) */
+    /* summary from the samples; covered = any cover bit of overlay_bl2 (without lvfix: the intro is not over) */
     int i_lv = -1, i_og1 = -1, i_og2 = -1, i_over = -1, i_ky = -1, umg = 0, umg_og2 = 0, umg_og01 = 0, cmg = 0, ky_eps = 0, frames_u = 0, unc = 0;
     uint32_t umg_t0 = 0, umg_t1 = 0, pa = 0; int pky = 0;
     for (int i = 0; i < br_n; i++) {

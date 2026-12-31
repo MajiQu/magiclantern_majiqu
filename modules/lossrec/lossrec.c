@@ -73,7 +73,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;        /* lvfix: fi
 extern volatile int __attribute__((weak)) crop_ram13_lv;            /* crop_rec: applied 1x3 Full from RAM */
 extern int __attribute__((weak)) crop_preset_index;                 /* crop_rec: effective preset */
 extern int display_is_on();
-extern int kryt_keylock(void) __attribute__((weak));                /* lvfix: 0 = keys free, 1-3 = a cover / the intro screen / a1c swallows them */
+extern int overlay_keylock(void) __attribute__((weak));                /* lvfix: 0 = keys free, 1-3 = a cover / the intro screen / a1c swallows them */
 extern void (*task_dispatch_hook)();
 
 #define LR_LOG    "ML/LOGS/LOSSREC.TXT"
@@ -451,7 +451,7 @@ static uint32_t lk_state(void)   /* bit 0 lv 1 LV paused 2 ML menu 3 display 4 R
 }
 static uint32_t lk_cnt(void)
 {
-    const uint32_t qr = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u, ql = &mlvl_qlv[0] ? mlvl_qlv[0] : 0u, kl = &kryt_keylock ? (uint32_t)kryt_keylock() : 0u;
+    const uint32_t qr = &mlvl_qrec[0] ? mlvl_qrec[0] : 0u, ql = &mlvl_qlv[0] ? mlvl_qlv[0] : 0u, kl = &overlay_keylock ? (uint32_t)overlay_keylock() : 0u;
     return (qr & 0x3FFu) | ((ql & 0x3FFu) << 10) | ((kl & 0xFu) << 20);
 }
 static void lk_put(uint32_t a, uint32_t st, uint32_t c)   /* GUI task (key hook) and lr_task: a few stores under cli, nothing else */

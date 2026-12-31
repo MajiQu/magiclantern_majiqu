@@ -22,7 +22,7 @@ static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED of a clip (r0_rec
  * LV has not stopped or zoomed since (og2_lvg), with the same RAW buffer and 6804 (LV was not reconfigured), wait OG2_CALM_MENU
  * before the start instead of 1.5 s (which waits for LV and the RAW buffer to settle after LV start). Without it 5.8K showed
  * ~2 s of pink noise after closing the menu. A crop_rec hold (cm_lv_apply after the menu) still blocks the start (reason 2).
- * The MENU cover (lvfix_kryt.inc) hides the rest until the first frame. */
+ * The MENU cover (lvfix_overlay.inc) hides the rest until the first frame. */
 #define OG2_CALM_MENU 300
 static uint32_t og2_fast = 0, og2_fbuf = 0, og2_f6804 = 0, og2_lvg = 0, og2_flvg = 0, og2_lastfast = 0, og2_nfast = 0;
 static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anamorphic full-res, 3 = 5.7K 2.46 test, 0 = other mode (RAW geometry and the 6804 shadow must match exactly) */
@@ -157,7 +157,7 @@ int lvfix_og_run(int stop)
  * on LCD = crop_mood_og(1), RAW video ON), not og2_mode(): after switching from another mode raw_info stays
  * inconsistent until the RAW buffer setup / raw_update finish (measured: 5936x3930 pitch 3640 still 4 s after the cover started,
  * RAW buffer +3 s, OG2 start +5.8 s; a cover with the wrong target uncovered at 3.2 s => ~2 s of pink noise). Read-only (rl_task). */
-static int og2_kryt(void)
+static int og2_overlay(void)
 {
     if (og2_st == OG2_FAULT) return og2_req() ? 2 : 0;
     if (!og2_req() || !(RAM13_RUN || (&crop_mood_og && crop_mood_og(1))) || !h3_raw()) return 0;   /* + 1x3 Full from RAM */
@@ -175,7 +175,7 @@ static int og2_kryt(void)
 #define OG2_BOOT_N (og2_k == 1u ? 6u : 12u)
 static int og2_boot_hold(void)
 {
-    if (!og2_kryt() || og2_st == OG2_FAULT) return 0;
+    if (!og2_overlay() || og2_st == OG2_FAULT) return 0;
     return (og2_on && e3_done >= OG2_BOOT_N && !c169_pend()) ? 0 : 1;
 }
 static uint32_t og2_ng_t = 0, og2_ng_done = 0, og2_ng_sig = 0, og2_ng_tr = 0;

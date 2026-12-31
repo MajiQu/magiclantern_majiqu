@@ -224,7 +224,7 @@ else is either in the kit or deleted (a variable that is only written is deleted
 | `lvfix_zb_ph`, `lvfix_zb_wait_x1` | crop_rec | zoom bounce phases and the x1 wait gate |
 | `lvfix_a1_active`, `lvfix_ld_ok`, `lvfix_og_rdspan`, `lvfix_raw_partial`, `lvfix_native_preview`, `lvfix_gd_rect` | mlv_lite | recording must not overlap the 1x1 preview read; full prepro set; preview geometry |
 | `lvfix_ttl_wait`, `lvfix_ttl_prio`, `lvfix_ttl_keep`, `lvfix_ttlm_pre`, `lvfix_ttlm_post` | mlv_lite | compression task scheduling around the preview read (`ttlm_*` are pure taps) |
-| `lvfix_a1cover`, `lvfix_raw_hold`, `lvfix_nobnc`, `lvfix_fire_run_ok`, `kryt_*` | lvplay, ui | covers and key lock, RAW hold while the player owns the REC key, skip of a redundant bounce |
+| `lvfix_a1cover`, `lvfix_raw_hold`, `lvfix_nobnc`, `lvfix_fire_run_ok`, `overlay_*` | lvplay, ui | covers and key lock, RAW hold while the player owns the REC key, skip of a redundant bounce |
 | `lvfix_dbgkit` | crop_rec, lvdbg, lvtest | 1 while the development kit is attached (Preview guard Auto = Log only with the kit) |
 
 **Read by the test module** (lvtest, through the diag interface): `tel` (`rrs` lock after REC, `hz` freeze probe hooks,
