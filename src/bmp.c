@@ -372,8 +372,15 @@ bmp_fill(
 
     x = COERCE(x, BMP_W_MINUS, BMP_W_PLUS-1);
     y = COERCE(y, BMP_H_MINUS, BMP_H_PLUS-1);
+    #ifdef CONFIG_5D3_123
+    /* up to and including the last column and row: a full-screen overlay on HDMI (960x540) left x 839 and y 509 unpainted,
+     * so the live image showed through there */
+    w = COERCE(w, 0, BMP_W_PLUS-x);
+    h = COERCE(h, 0, BMP_H_PLUS-y);
+    #else
     w = COERCE(w, 0, BMP_W_PLUS-x-1);
     h = COERCE(h, 0, BMP_H_PLUS-y-1);
+    #endif
 
     uint8_t* b = bmp_vram();
 
