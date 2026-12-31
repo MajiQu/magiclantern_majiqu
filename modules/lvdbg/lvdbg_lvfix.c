@@ -3687,8 +3687,11 @@ static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, 
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     og2_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
+volatile uint32_t lvdbg_og2w[2] = { 0 };   /* ZTR1 (lvtest): sezeni s radkem ON; 1 = zapsan hned (liche), 2 = odlozen k radku STOP (sude) */
+static char og2_onb[sizeof(og2_b)];
 static void og2_log_stop_k(uint32_t now, uint32_t kill)   /* kit: radek OG2 STOP (z og2_end, po uklidu stavu) */
 {
+    if (og2_onb[0]) { og2_put(og2_onb); og2_onb[0] = 0; }
     const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
     snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d, pri STOP %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d | FX59 abort ziveho ch4 %d\n",
              (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
@@ -3720,7 +3723,8 @@ static void og2_log_on_k(uint32_t now)   /* kit: radek OG2 ON (z og2_tick, 2 s p
              (unsigned)e2_src, (int)og2_pitch, (int)og2_r0, (int)og2_c0, (int)PN_H(), (int)(PN_H() + 62u),
              (unsigned)shamem_read(E18_BASE + 0x0Cu), (unsigned)shamem_read(E18_BASE + 0x10u), (unsigned)shamem_read(E18_BASE + 0x14u), (unsigned)shamem_read(E18_BASE + 0x18u),
              (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr, (int)og2_lastfast, (int)og2_nfast);
-    og2_put(og2_b);
+    lvdbg_og2w[1] = og2_nses & 1u ? 1u : 2u; lvdbg_og2w[0] = og2_nses;
+    if (og2_nses & 1u) og2_put(og2_b); else memcpy(og2_onb, og2_b, sizeof(og2_onb));
 }
 static void ky_flush_k(void)   /* kit: zapis radku posledni epizody z tiku */
 {
