@@ -5708,7 +5708,8 @@ static void cm_ov_draw(int full)
             bmp_draw_to_idle(0);
         )
     }
-    else { ld_text(f2, 360, LD_TXT_Y, t, now, 0); ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); }   /* loading icon + animated dots */
+    else if (ld_text(f2, 360, LD_TXT_Y, t, now, 0)) cm_ov_draw(1);   /* text damaged => everything again */
+    else { ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); }   /* loading icon + animated dots */
 }
 /* A Canon dialog sometimes flashed under the menu (the zoom redraws it). Denser watcher: 24 points (6x4 grid outside
  * the text) every 10 ms instead of 8 points / 25 ms (measured: no flash after this change). */
@@ -5746,6 +5747,7 @@ static void cm_ov_start(int draw_now)   /* draw_now = 0 from the GUI task (key p
     for (int i = 0; i < 4; i++)
         cm_ov_ret[i] = patch_instruction(cm_ov_addr[i], *(uint32_t *)cm_ov_addr[i], 0xE12FFF1E, "crop_rec: Applying overlay");
     canon_gui_disable_front_buffer(0);             /* Canon must not draw (the menu already disabled it; to be sure) */
+    ld_hold(CANON_GUI_HOLD_APPLY, 2);
     cm_ov_on = cm_ov_run = cm_ov_draw_on = 1;
     if (draw_now) cm_ov_draw(1);                   /* right away, so not a single intermediate frame is visible */
     if ((uint32_t)task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0) < 0x10000u) cm_ov_run = 0;   /* task not created => cm_ov_stop must not wait 200 ms (stop resets the state) */
@@ -5768,6 +5770,7 @@ static void cm_ov_stop(void)
     menu_redraw_blocked = 0;
     if (gui_menu_shown()) { menu_redraw(); msleep(120); }
     for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
+    ld_hold(CANON_GUI_HOLD_APPLY, 0);              /* the gate stays closed: disabled above, by the menu or by the lvfix overlay */
     if (gui_menu_shown() && cm_ov_hdmi()) cm_idle_dirty = 1;   /* clear the idle buffer (black from the overlay) only when the menu closes: the open menu uses idle */
     if (!gui_menu_shown() && !taken) {
         if (cm_ov_hdmi()) {   /* on HDMI the idle buffer too (cm_ov_draw drew black + bmp_zoom_hdmi_fit into it): otherwise idle stayed black 21-83 s

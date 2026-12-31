@@ -486,9 +486,6 @@ volatile int ml_fatal_state = 0;    /* 0 none, 1 requested, 2 message drawn, 3 r
 volatile int ml_fatal_restart_req = 0;   /* user pressed SET on the message (gui.c handle_buttons) */
 static uint32_t fatal_rst_t = 0;         /* when the restart was requested (fallback if PROP_REBOOT does nothing) */
 static uint32_t fatal_draw_t = 0;
-static int fatal_fb_off = 0;   /* Canon front buffer disabled BY US while the message is shown in LV, otherwise the focus box
-                                * flashes through (no patches; it also stops the AF frame, the bottom bar and warnings);
-                                * restored outside LV / in the ML menu */
 static void fatal_center(int fnt, int y, const char *s) { bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s); }
 /* Below the instructions, 3 small lines readable from a photo of the screen (for support reports): the error (lines 1-2 of
  * assert_msg), the ui trace ml_crash_trace (build, Crop mood, size, fps, bit depth), core version + log name. RAM only,
@@ -549,15 +546,13 @@ static void ml_fatal_step(void)
     {
         ml_fatal_state = 2; fatal_draw_t = 0; fatal_rst_t = 0;
     }
-    if (fatal_fb_off && !(lv && !gui_menu_shown()))   /* ML menu / outside LV: give the Canon GUI back (Canon MENU must be visible) */
-    {
-        if (canon_gui_front_buffer_disabled()) canon_gui_enable_front_buffer(0);
-        fatal_fb_off = 0;
-    }
-    if (lv && !gui_menu_shown() && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* message only in LV, never over the ML menu; redrawn 4x per second, so a focus box / Canon redraw disappears within 0.25 s; drawing is atomic, so it does not flicker */
+    const int show = lv && !gui_menu_shown();
+    /* While the message is shown in LV, Canon (focus box, bottom bar, warnings) must not draw over it and the ML focus box eraser / redraw
+     * must not make its white text transparent; in the ML menu / outside LV the Canon GUI is given back (Canon MENU must be visible) */
+    canon_gui_hold(CANON_GUI_HOLD_FATAL, show ? 2 : 0);
+    if (show && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* message only in LV, never over the ML menu; redrawn 4x per second, so a focus box / Canon redraw disappears within 0.25 s; drawing is atomic, so it does not flicker */
     {
         fatal_draw_t = now | 1;
-        if (!canon_gui_front_buffer_disabled()) { canon_gui_disable_front_buffer(); fatal_fb_off = 1; }   /* Canon (focus box) can no longer overwrite it */
         if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)
         {
             bmp_on();

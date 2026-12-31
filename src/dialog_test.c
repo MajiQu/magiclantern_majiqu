@@ -41,6 +41,61 @@ static void print_dialog_handler_stack()
     }
 }
 
+#ifdef CONFIG_5D3_123
+/* Hold for our overlays (see gui-common.h). Canon's compositor copies nothing into the shown BMP while WINSYS_BMP_DIRTY_BIT_NEG is set; only
+ * canon_gui_enable_front_buffer clears it. An overlay used to set it once at its start, but the ML menu close, _redraw_do, the end of a RAW clip or
+ * powersave enabled it again underneath => Canon's focus box / LV dialog painted over the overlay text. Now the flag = "a caller disabled it" OR
+ * "an overlay holds it"; an enable during a hold takes effect when the hold ends. One byte per owner (no read-modify-write between tasks), the
+ * flag is written with interrupts off. No waiting: usable from any context. */
+static volatile uint8_t cg_level[CANON_GUI_HOLD_N];
+static volatile int cg_off = 0;     /* what the callers of disable / enable asked for */
+volatile uint32_t canon_gui_hold_c[10] = { 0 };
+
+int canon_gui_held(void)
+{
+    int m = 0;
+    for (int i = 0; i < CANON_GUI_HOLD_N; i++)
+        if (cg_level[i]) m |= (cg_level[i] >= 2 ? 0x101 : 1) << i;
+    return m;
+}
+
+static void cg_apply(void)
+{
+    int old = cli();
+    WINSYS_BMP_DIRTY_BIT_NEG = (cg_off || canon_gui_held()) ? 1 : 0;
+    sei(old);
+}
+
+void canon_gui_hold(int owner, int level)
+{
+    if (owner < 0 || owner >= CANON_GUI_HOLD_N) return;
+    if (level && cg_level[owner] && !WINSYS_BMP_DIRTY_BIT_NEG) canon_gui_hold_c[7]++;
+    cg_level[owner] = level;
+    cg_apply();
+}
+
+void canon_gui_disable_front_buffer()
+{
+BMP_LOCK(
+    cg_off = 1;
+    cg_apply();
+)
+}
+
+void canon_gui_enable_front_buffer(int also_redraw)
+{
+BMP_LOCK(
+    const int was = WINSYS_BMP_DIRTY_BIT_NEG;
+    cg_off = 0;
+    cg_apply();
+    if (canon_gui_held()) canon_gui_hold_c[0]++;    /* the overlay redraws when it ends */
+    else if (was && also_redraw) redraw();
+)
+}
+
+/* during a hold: the state without it (the callers use it to restore what they found) */
+int canon_gui_front_buffer_disabled() { return canon_gui_held() ? cg_off : (int)WINSYS_BMP_DIRTY_BIT_NEG; }
+#else
 void canon_gui_disable_front_buffer()
 {
 #ifndef CONFIG_5DC
@@ -67,3 +122,4 @@ BMP_LOCK(
 }
 
 int canon_gui_front_buffer_disabled() { return WINSYS_BMP_DIRTY_BIT_NEG; }
+#endif

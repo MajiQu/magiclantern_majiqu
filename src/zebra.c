@@ -3922,7 +3922,10 @@ void _redraw_do()
     
 BMP_LOCK (
     #ifdef CONFIG_5D3_123
-    const int hold = boot_screen_hold_redraw();   /* boot screen up: no front buffer, no clear (boot_screen.c) */
+    /* boot screen / full-screen overlay up: no front buffer, no clear (boot_screen.c, dialog_test.c); the overlay redraws when it ends */
+    const int held = canon_gui_held() >> 8;
+    if (held) canon_gui_hold_c[1]++;
+    const int hold = boot_screen_hold_redraw() || held;
     #endif
 
 #ifdef CONFIG_VARIANGLE_DISPLAY

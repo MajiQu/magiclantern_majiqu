@@ -55,6 +55,7 @@
 
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile int __attribute__((weak)) lvfix_a1cover;
+extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[10];   /* core: [3] = how many times the focus box was erased */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;
 extern volatile int __attribute__((weak)) ml_fatal_state;
 extern int crop_qm_count(void) __attribute__((weak));
@@ -989,6 +990,7 @@ void ui_qm_tick(uint32_t now, int on)
     if (qm_covered()) { if (!qm_cov) { qm_cov = 1; qm_ncov++; } qm_drawn = 0; return; }   /* the cover erases the BMP itself; draw everything again after it */
     if (qm_cov) { qm_cov = 0; qm_dirty = 1; }
     if (!qm_drawn) qm_dirty = 1;
+    if (&canon_gui_hold_c[0]) { static uint32_t er = 0; const uint32_t e = canon_gui_hold_c[3]; if (e != er) { er = e; qm_dirty = 1; } }   /* the core erased Canon's focus box = also our white pixels around it */
     if (!qm_dirty && now - qm_chk_t >= 200u) {
         qm_chk_t = now;
         const uint32_t s = qm_sig();

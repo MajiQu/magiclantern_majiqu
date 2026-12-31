@@ -539,6 +539,13 @@ getfilesize_fail:
 
 void clrscr()
 {
+    #ifdef CONFIG_5D3_123
+    if ((canon_gui_held() >> 8) && !gui_menu_shown())   /* a full-screen overlay of ours is up; it clears the BMP itself when it ends */
+    {
+        canon_gui_hold_c[2]++;
+        return;
+    }
+    #endif
     BMP_LOCK( bmp_fill( 0x0, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT ); )
 }
 

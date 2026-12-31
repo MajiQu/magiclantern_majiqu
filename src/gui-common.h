@@ -228,6 +228,22 @@ void gui_uilock(int what);
 void canon_gui_disable_front_buffer();
 void canon_gui_enable_front_buffer(int also_redraw);
 
+/* 5D3 1.2.3: hold for our overlays (dialog_test.c). While an owner holds, Canon does not draw into the shown BMP (focus box, icons, bars),
+ * whoever calls canon_gui_enable_front_buffer, and the ML focus box eraser waits (it makes white pixels around the box transparent).
+ * Level 2 = the overlay owns the whole screen: ML redraw() and clrscr() leave the BMP alone too. Level 1 = part of the screen. 0 = released. */
+enum { CANON_GUI_HOLD_LV = 0,   /* lvfix: "Loading live view" / "Saving clip" / zoom transitions */
+       CANON_GUI_HOLD_A1,       /* lvfix: black until the 1x1 preview runs */
+       CANON_GUI_HOLD_REC,      /* lvfix: "No preview while recording" */
+       CANON_GUI_HOLD_APPLY,    /* crop_rec: "Applying settings" / "Loading clip" */
+       CANON_GUI_HOLD_PLAYER,   /* lvplay: Loading / Opening player / Deleting */
+       CANON_GUI_HOLD_FATAL,    /* core: fatal error message */
+       CANON_GUI_HOLD_N };
+void canon_gui_hold(int owner, int level);
+int canon_gui_held(void);       /* bit 0..7 = owners that hold, bit 8..15 = those with level 2; 0 = nobody */
+/* counters since power on (RAM only): 0 enable requests held, 1 ML redraws held, 2 clrscr held, 3 focus box erased, 4 overlay texts checked,
+ * 5 of them damaged (redrawn), 6 time of the last one (ms), 7 gate found open while held, lvfix overlay redrawn in full because of 8 damage / 9 a buffer swap */
+extern volatile uint32_t canon_gui_hold_c[10];
+
 void redraw();
 void redraw_after(int msec);
 void _redraw_do();  /* private */

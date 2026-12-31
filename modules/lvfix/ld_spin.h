@@ -11,6 +11,12 @@
 #define LD_SPIN_X 360
 #define LD_SPIN_Y 424
 #define LD_TXT_Y  228
+/* While one of our overlays is up, Canon must not draw (focus box, icons) and the ML focus box eraser / redraw must not touch the text:
+ * canon_gui_hold in the core (gui-common.h). Weak: with an older core nothing happens (the module still loads). */
+extern void __attribute__((weak)) canon_gui_hold(int owner, int level);
+extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[10];
+uint8_t bmp_getpixel(int x, int y);
+static inline void ld_hold(int owner, int level) { if (&canon_gui_hold) canon_gui_hold(owner, level); }
 static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
 {
     static const int8_t o[8][2] = { { 0, -10 }, { 7, -7 }, { 10, 0 }, { 7, 7 }, { 0, 10 }, { -7, 7 }, { -10, 0 }, { -7, -7 } };
@@ -25,17 +31,32 @@ static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
  * The base is anchored so that the text including "..." is centred (x = cx - width(text...) / 2) => the text does not move
  * while dots are added.
  * full 1: draw the text (after the background was cleared); 0: redraw only the dot area when the phase changes. Dots are
- * erased with COLOR_BLACK (the cover background). */
-static inline void ld_text(int f, int cx, int y, const char *s, uint32_t now, int full)
+ * erased with COLOR_BLACK (the overlay background).
+ * With every dot step the text is compared with what was drawn (every 2nd pixel of every 2nd row): the check points of the overlays leave
+ * out the middle of the screen, where the focus box is. Returns 1 = the text is damaged => the caller redraws everything. */
+static inline uint32_t ld_sum(int x, int y, int w, int h)
 {
-    static int last = -1;
+    uint32_t s = 5381u;
+    for (int j = 1; j < h; j += 2) for (int i = 0; i < w; i += 2) s = s * 33u + bmp_getpixel(x + i, y + j);
+    return s;
+}
+static inline int ld_text(int f, int cx, int y, const char *s, uint32_t now, int full)
+{
+    static int last = -1; static uint32_t sum = 0;
     const int ph = (int)((now / 400u) & 3u);
-    if (!full && ph == last) return;
+    if (!full && ph == last) return 0;
     last = ph;
     char b[72]; snprintf(b, sizeof(b), "%s...", s);
     const int x = cx - bmp_string_width(f, b) / 2, xd = x + bmp_string_width(f, s);
     if (full) bmp_printf(f, x, y, "%s", s);
+    const uint32_t c = ld_sum(x, y, xd - x, fontspec_height(f));
+    if (full) sum = c;
+    else {
+        if (&canon_gui_hold_c[0]) canon_gui_hold_c[4]++;
+        if (c != sum) { if (&canon_gui_hold_c[0]) { canon_gui_hold_c[5]++; canon_gui_hold_c[6] = now; } return 1; }
+    }
     bmp_fill(COLOR_BLACK, xd, y, bmp_string_width(f, "..."), fontspec_height(f));
     if (ph) bmp_printf(f, xd, y, "%s", ph == 1 ? "." : ph == 2 ? ".." : "...");
+    return 0;
 }
 #endif

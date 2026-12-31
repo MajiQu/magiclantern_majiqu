@@ -169,7 +169,9 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = full black + subtitle,
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
-    BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* text + animated dots (without full only on a phase change) */
+    int bad = 0;
+    BMP_LOCK( bad = ld_text(f2, 360, LD_TXT_Y, t, now, full); )   /* text + animated dots (without full only on a phase change) */
+    if (bad) { if (&canon_gui_hold_c[0]) canon_gui_hold_c[8]++; ky_draw(1, now); return; }   /* text damaged (the check points leave out the middle) => everything again */
     BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* grey (the isolated palette has only KY_W/KY_G) */
     ky_ls = now;
 }
@@ -273,6 +275,7 @@ static void ky_begin(int ke, uint32_t now)
     ky_hd = bs_hd(); ky_gd = 0;
     if (&kib_global_draw_lv) ky_gd = kib_global_draw_lv(0) & 1;   /* GD OFF (as on the boot screen): ML overlays do not draw over the cover (on HDMI they would be visible) */
     canon_gui_disable_front_buffer(0); ky_fb = 1;   /* Canon does not compose the GUI into the BMP (as the lvplay cover / cm_ov) */
+    ld_hold(CANON_GUI_HOLD_LV, 2);   /* and nobody opens the gate until the end (the ML menu close, redraw, the end of a RAW clip did: focus box over the text) */
     ky_st = 1;
     ky_keep();   /* isolate BEFORE the first drawing => the whole screen is covering black immediately */
     if (display_is_on() && !gui_menu_shown()) { ky_draw(1, now); ky_drawn = 1; }
@@ -289,6 +292,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why "USURP" = ha
     if (ky_iso) ky_pal(0);
     give_semaphore(ky_sem);
     if (ky_pm) { ky_pm = 0; if (!bmp_is_on() && lv && !gui_menu_shown()) bmp_on(); }   /* MC2: our premute and the core did not unmute (menu close without bmp_on) => unmute with Canon's palette */
+    ld_hold(CANON_GUI_HOLD_LV, 0);
     if (ky_fb) { if (!yield && !fb_by_bounce && !bs_active) canon_gui_enable_front_buffer(0); ky_fb = 0; }   /* yield: the new owner holds the gate (lvplay / cm_ov close it themselves) */
     if (ky_gd && &kib_global_draw_lv) kib_global_draw_lv(1);
     const uint32_t d = now - ky_t0;
@@ -423,7 +427,9 @@ static void overlay_tick(uint32_t now)   /* rl_task, behind the fx_pwr_ev guard 
     ky_keep();
     if (display_is_on()) {
         if (!bmp_is_on()) { bmp_on(); ky_bmpon++; ky_keep(); }   /* the core bmp_on restores Canon's palette => isolate again right away (ky_keep detects the shadow) */
-        if (!ky_drawn || ky_bad()) { ky_draw(1, now); ky_drawn = 1; }
+        const int flip = ky_drawn && (uint32_t)bmp_vram_real() != ky_real, bad = ky_drawn && !flip && ky_bad();
+        if (&canon_gui_hold_c[0]) { canon_gui_hold_c[8] += bad; canon_gui_hold_c[9] += flip; }
+        if (!ky_drawn || flip || bad) { ky_draw(1, now); ky_drawn = 1; }
         else if (now - ky_ls >= 175u) ky_draw(0, now);
         if (ky_hd && DBG(DBG_LOG) && !gui_menu_shown()) ky_probe();   /* diagnostics only (kit); the tick already stops after the power switch */
     }

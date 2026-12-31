@@ -1564,6 +1564,13 @@ static void a1_ticks(void)   /* from rl_task (m0_tick): product ticks */
 {
     a1a_tick((uint32_t)get_ms_clock());   /* a1 state machine */
     a1c_tick((uint32_t)get_ms_clock());   /* black cover until a1 starts */
+    if (!fx_pwr_ev) {   /* no Canon focus box / icons over them; level 1 = the black covers only the image (LCD y 32..448), redraw / clrscr clean the bars */
+        static int a1h = 0; const int h = lvfix_a1cover ? 2 : 0;
+        ld_hold(CANON_GUI_HOLD_A1, h);
+        ld_hold(CANON_GUI_HOLD_REC, r0_blk_on ? 1 : 0);
+        if (a1h && !h && !lv && !gui_menu_shown()) redraw();   /* Canon left LV under the black: its dialog was composed with the gate closed => show it now */
+        a1h = h;
+    }
     DIAG_EV(LVFIX_EV_GD1, (uint32_t)get_ms_clock());   /* debug kit only */
     DIAG_EV(LVFIX_EV_KIBOV, (uint32_t)get_ms_clock());   /* debug kit only */
     DIAG_EV(LVFIX_EV_OB, (uint32_t)get_ms_clock());   /* debug kit only */

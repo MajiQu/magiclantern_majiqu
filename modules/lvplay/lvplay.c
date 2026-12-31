@@ -911,7 +911,7 @@ extern int overlay_keylock(void) __attribute__((weak));   /* lvfix cover is acti
 extern int overlay_a1_tgt(void) __attribute__((weak));   /* lvfix cover: target is 1x1 with a1 (not Centre) */
 extern int overlay_hold(void) __attribute__((weak));   /* lvfix: 1 = the first frames of the preview (from RAM / 1x1) are not done => keep the cover */
 extern int overlay_og(void) __attribute__((weak));   /* lvfix: 5.8K / 5.7K 1.53 with preview from RAM - 1 = pending (first frame not yet), 0 = none, 2 = done / FAULT */
-static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&overlay_yield) overlay_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* let the lvfix cover step aside BEFORE saving the originals (otherwise black "originals") */
+static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; ld_hold(CANON_GUI_HOLD_PLAYER, 2); if (&overlay_yield) overlay_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* let the lvfix cover step aside BEFORE saving the originals (otherwise black "originals") */
 static void cov_keep(void)   /* called from the Loading watcher (10 ms), pl_gui(1) and pl_tick (10x/s); only reads the register shadow and re-isolates if needed */
 {
     if (!cov_want || pl_shut || pl_pwr_ev) return;
@@ -928,7 +928,7 @@ static void cov_keep(void)   /* called from the Loading watcher (10 ms), pl_gui(
 }
 static void cov_bmp_on(void) { bmp_on(); if (cov_iso) cov_pal(1); }   /* core bmp_on() restores the WHOLE Canon palette (palette_disable(0)) => re-isolate at once under the cover */
 /* The second Canon BMP buffer is not cleared: measured, none of our text remains there when the cover ends. */
-static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) cov_set(0); }   /* the caller has already erased our text (BMP EMPTY / black) */
+static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) { cov_set(0); ld_hold(CANON_GUI_HOLD_PLAYER, 0); } }   /* the caller has already erased our text (BMP EMPTY / black) */
 /* Loading draws directly into the displayed BMP (real). Drawing into idle (= Canon offscreen) and copying idle -> real
  * without the WinSys lock let whatever Canon composed into the offscreen between our fill and the copy (dialog 86,
  * transparent LV windows) reach the display. Full black only on the first draw and when damage is detected
@@ -974,7 +974,7 @@ static void xs_draw(int full, uint32_t now)
     {   char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub); const int err = pl_msg_t && !strcmp(sb, pl_msg);   /* error message: no dots */
         if (full == 2) BMP_LOCK( bmp_fill(COLOR_BLACK, 0, LD_TXT_Y, 720, fontspec_height(f2)); )
         if (sb[0] && err) { if (full) BMP_LOCK( bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }
-        else if (sb[0]) BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, sb, now, full != 0); ) }   /* gray text centred, with animated dots */
+        else if (sb[0]) { int bad = 0; BMP_LOCK( bad = ld_text(f2, 360, LD_TXT_Y, sb, now, full != 0); ) if (bad) { xs_draw(1, now); return; } } }   /* gray text centred, with animated dots; damaged => everything again */
     ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg2(), cov_iso ? CV_G : COLOR_GRAY(40), now);   /* loading icon at the bottom centre (gray) */
     if (full && pl_del_cov && !pl_del_stop && pl_del_n > 1) BMP_LOCK( del_menu_line(f2, LD_TXT_Y + 70); )   /* MENU hint while deleting several clips */
 }
@@ -3800,7 +3800,7 @@ static void pl_draw(uint32_t now)
         }
         static uint32_t bf = 0; const int rf = now - bf > 500u; if (rf) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* without a mode switch: the original look */
         ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* loading spinner at the bottom centre (grey) */
-        ld_text(FONT(FONT_MED, DIM, BG), 360, LD_TXT_Y, "Opening player", now, rf);   /* generic text (phases only to the log), animated dots */
+        if (ld_text(FONT(FONT_MED, DIM, BG), 360, LD_TXT_Y, "Opening player", now, rf)) bf = 0;   /* generic text (phases only to the log), animated dots */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }

@@ -303,8 +303,9 @@ void clear_lv_afframe_if_dirty()
 {
     #ifdef CONFIG_5D3_123
     /* Boot screen up: clear_lv_afframe would make every white pixel in the 200x150 box around the AF frame transparent, i.e. part of
-     * the "Magic Lantern" title. Wait (countdown kept), so Canon's focus box is still erased after the boot screen ends. */
-    if (boot_screen_active()) return;
+     * the "Magic Lantern" title. Wait (countdown kept), so Canon's focus box is still erased after the boot screen ends.
+     * The same for every other overlay of ours. */
+    if (boot_screen_active() || canon_gui_held()) return;
     #endif
     //~ #ifndef CONFIG_50D
     if (af_frame_autohide && afframe_countdown && liveview_display_idle())
@@ -374,6 +375,9 @@ void clear_lv_afframe()
     #undef Pw
     #undef Pr
     afframe_countdown = 0;
+    #ifdef CONFIG_5D3_123
+    canon_gui_hold_c[3]++;   /* the Quick menu (ui.mo) redraws its white texts after it */
+    #endif
 }
 
 #if defined(CONFIG_5D3) || defined(CONFIG_6D)
