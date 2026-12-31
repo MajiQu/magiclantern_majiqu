@@ -171,7 +171,7 @@ static int og2_kryt(void)
  * 1-3 magenta frames until +248..+297 ms after the 1st frame. 12 frames (~0.5 s at 23 fps) end the cover on the clean preview.
  * The return from the player uncovered +147..+166 ms after the 1st frame (3 of 3 measured) and showed the same mosaic. */
 /* 5.8K (5 - 7.4 fps): 6 frames (0.8 - 1.2 s; 12 would keep the cover up to 2.4 s); the late capture protection does not exist there.
- * 2.20 / 2:1 / UHD: also until the LCD crop of the set is applied (c169_pend) - otherwise the uncropped 2.46 image shows first. */
+ * All ratios but 2.46: also until the LCD crop of the set is applied (c169_pend) - otherwise the uncropped 2.46 image shows first. */
 #define OG2_BOOT_N (og2_k == 1u ? 6u : 12u)
 static int og2_boot_hold(void)
 {

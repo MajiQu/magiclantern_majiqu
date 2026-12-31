@@ -2357,31 +2357,37 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
+/* 1x3 Preview Full runs from RAM (same condition as RAM13 in lvfix). It needs the 2.46 read-out (6804 0x0962011B), so 2.39 / 2.35 / 16:9
+ * use that one while it runs and their own read-out (0x093A011B, CM13_DROWS rows shorter at the bottom) with Full LL, on HDMI and in the
+ * player. First row and columns are the same in both => the recording is the same crop of the sensor. */
+extern volatile int crop_ram13_lv;
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;
+#define CM13_DROWS (0x962 - 0x93A)
+static inline int cm_ram13_run(void) { return crop_ram13_lv && !(&lvfix_ext && lvfix_ext); }
+
 /* 1x3 2.46 at 23.976 with the preview from RAM: HEAD3 (= ReadOutDone -> STOP list) 8 rows earlier (0x94A -> 0x942, 8 x 16.04 = 128 us).
  * ch4 for the next frame must run before the sensor stream starts, ~2.95 ms after the STOP; Canon's START list came up to ~50-100 us too
  * late whenever the LCD VD interrupt (its phase to the sensor is random per LV start) and the 10 ms tick fell into that window => the frame
  * lost its first rows (10 rows = jump, odd = pink). Measured reserve at the other end: the capture completes >= 194 us before the
  * next STOP in LV (2138 frames) and >= 111 us during REC, where the STOP hook waits for the last rows (c4_stop_abort).
  * Not for the live 1x3 preview (HEAD3 comes from lvfix, keyed by 0x94A). 0 = original. */
-extern volatile int crop_ram13_lv;
-extern volatile uint32_t __attribute__((weak)) lvfix_ext;
 static volatile int __attribute__((used, section(".data"))) crop_h3_ram13 = -8;
-static inline int h3_ram13(void) { return (crop_ram13_lv && !(&lvfix_ext && lvfix_ext)) ? crop_h3_ram13 : 0; }
+static inline int h3_ram13(void) { return cm_ram13_run() ? crop_h3_ram13 : 0; }
 
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
-    
+    const int ro = cm_ram13_run() ? 0 : ratios;   /* read-out: 0 = 2.46 */
     switch (reg)
     {
         case 0xC0F06804:
-            return (set_25fps && ratios) ? 0x8d6011b + reg_6804_width + (reg_6804_height << 16):
-        (set_25fps && !ratios) ? 0x8f8011b + reg_6804_width + (reg_6804_height << 16):
-        (!set_25fps && !ratios) ? 0x962011b + reg_6804_width + (reg_6804_height << 16):
+            return (set_25fps && ro) ? 0x8d6011b + reg_6804_width + (reg_6804_height << 16):
+        (set_25fps && !ro) ? 0x8f8011b + reg_6804_width + (reg_6804_height << 16):
+        (!set_25fps && !ro) ? 0x962011b + reg_6804_width + (reg_6804_height << 16):
         0x93a011b + reg_6804_width + (reg_6804_height << 16);
         case 0xC0F0713c:
-            return (set_25fps && ratios) ? 0x8d6 + reg_713c:
-        (set_25fps && !ratios) ? 0x8f8 + reg_713c:
-        (!set_25fps && !ratios) ? 0x94a + h3_ram13() + reg_713c:
+            return (set_25fps && ro) ? 0x8d6 + reg_713c:
+        (set_25fps && !ro) ? 0x8f8 + reg_713c:
+        (!set_25fps && !ro) ? 0x94a + h3_ram13() + reg_713c:
         0x93a + reg_713c;
             
         case 0xC0F06014:
@@ -3805,7 +3811,7 @@ static int cm_13w(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0
 static int cm_13h(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57h[a]; }
 static int cm_13mbs(int r) { return cm_13w(r) * cm_13h(r) / 1000 * 2277 / 100000; }   /* estimated 14-bit lossless data rate MB/s = px x 23.976 x 0.95 B/px (5.7K measured 4.1-4.4 MB/frame; scaled by px) */
 static const char * cm_arn[CM_AR_N] = { "2.46", "2.39", "2.35", "16:9", "2.20", "2:1", "16:9" };   /* decimal ratios without ":1" */
-static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };   /* ratios (read-out 6804 / HEAD3 / calc_skip_offsets in the hooks) for the 1x3 ratio; 4..6 = read-out of 2.46 */
+static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };   /* ratios (read-out 6804 / HEAD3 / calc_skip_offsets in the hooks) for the 1x3 ratio; 4..6 = read-out of 2.46, 1..3 too while Full runs from RAM (cm_ram13_run) */
 static const short cm_13sk[CM_AR_N][3] = { { 0 }, { 0 }, { 0 }, { 0 }, { 256, 112, 0 }, { 336, 192, 0 }, { 472, 328, 60 } };   /* skip_left/right/bottom (RAW width 2080):
                      * 2.20 RAW x 256..1968, 2:1 336..1888, UHD 472..1752 and rows 60..2281 (mlv_lite sy 120 => recording RAW 120..2279 inside the develop even with +-17 rows of model error) */
 /* Preset = a CONCRETE resolution + ONE ratio (not Danne's Highest/Higher x Aspect). The table is the single source; the menu only
@@ -3910,6 +3916,7 @@ static void cm_13cut(int * l, int * r, int * b)   /* active RAW area of crops in
 {
     const int g = cm_geo();
     if (g >= 4 && g < CM_AR_N && !crop_p25) { *l = cm_13sk[g][0]; *r = cm_13sk[g][1]; *b = cm_13sk[g][2]; }
+    if (ratios && cm_ram13_run()) *b += CM13_DROWS;   /* 2.39 / 2.35 / 16:9 in the 2.46 read-out: the same rows as in their own */
 }
 static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }   /* register 6014 for update_patch_body (player / legacy Presets => 0 = preset formula) */
 static int cm_og_h3d(void) { return (CM_OG == 1 && cm_ogfi() == 0) ? CM_OG_H3D74 : 0; }   /* requested HEAD3 shift (5.8K 7.4) */
@@ -4393,7 +4400,6 @@ static int cm_og_ram(void) { return cm_ogc() && (!(&lvfix_ext && lvfix_ext) || c
 /* 1x3 Preview "Full" = preview from RAM (lvfix og2 mode 3: the RAW frame captured to RAM and developed whole, one frame later) instead of
  * "Full LL" = the live develop (lvfix FIRE: lower latency, ~97 % of the frame height in 2.46). Full is the default; where it cannot run,
  * Full LL runs and the Preview item says why. The choice is applied by an LV restart (cm_change_pending: cm_ram13() != crop_ram13_lv). */
-#define CM_RAM13_AR 0x71u   /* aspect ratios (bit = cm_ari()) with the preview from RAM: 2.46, 2.20, 2:1, UHD (the 2.46 read-out; lvfix crops the LCD to the recording) */
 extern int __attribute__((weak)) mlvl_bpp(void);   /* mlv_lite: container bits of the next REC */
 extern int __attribute__((weak)) lvplay_raw_hold(void);   /* lvplay: RAW video is off only for playback (switched on again after the return) */
 static struct config_var * cm_rawv_cv = 0;
@@ -4404,14 +4410,13 @@ static int cm_rawv(void)   /* Movie > RAW video ON (mlv_lite persistent setting,
     if (!cm_rawv_cv) cm_rawv_cv = module_get_config_var("raw.video.enabled");
     return cm_rawv_cv && cm_rawv_cv->value && *cm_rawv_cv->value;
 }
-static int cm_ram13_why(void)   /* 0 = Full from RAM can run; 1 aspect ratio, 2 HDMI (LCD only), 3 RAW video OFF, 4 uncompressed 12 / 10 bit
-                                 * (REC changes the RAW pitch => decided before REC), 5 25p */
+static int cm_ram13_why(void)   /* 0 = Full from RAM can run (all aspect ratios); 1 HDMI (LCD only), 2 RAW video OFF, 3 uncompressed 12 / 10 bit
+                                 * (REC changes the RAW pitch => decided before REC), 4 25p */
 {
-    if (!((CM_RAM13_AR >> cm_ari()) & 1u)) return 1;
-    if (&lvfix_ext && lvfix_ext) return 2;
-    if (!cm_rawv()) return 3;
-    if (!&mlvl_bpp || mlvl_bpp() != 14) return 4;
-    return crop_p25_req ? 5 : 0;
+    if (&lvfix_ext && lvfix_ext) return 1;
+    if (!cm_rawv()) return 2;
+    if (!&mlvl_bpp || mlvl_bpp() != 14) return 3;
+    return crop_p25_req ? 4 : 0;
 }
 static int cm_ram13_cfg(void) { return cm_mode == 1 && !cm_ogc() && !cm_prv13 && !cm_ram13_why(); }   /* by the user's choices (without the player override) */
 static int cm_ram13(void) { return cm_ram13_cfg() && !cm_play_ovr; }
@@ -4419,11 +4424,9 @@ int crop_mood_ram13(void) { return cm_ram13(); }   /* export (lvplay weak): the 
 volatile int crop_reinit_now = 0;   /* 1 = the te2 wait right before the LV re-init of a mode change (lvfix keeps the LCD crop of 1x3 Full from RAM until now) */
 volatile int crop_ram13_lv = 0;   /* applied cm_ram13 (set together with crop_lv_target at the LV restart); lvfix: lvfix_tgt13 0 = live preview off, og2_req = Full from RAM */
 volatile uint32_t crop_ram13_sw[2] = { 0 };   /* switches applied at an LV restart: [0] to Full from RAM, [1] to Full LL (lvtest) */
-static int cm_ncrop_kind(void)   /* as lvfix c169_kind: 1 = 3x3 16:9, 4..6 = applied 1x3 Full from RAM in 2.20 / 2:1 / UHD (LCD crop of the recording), 0 = none */
+static int cm_ncrop_kind(void)   /* as lvfix c169_kind: 7 = 3x3 16:9, 1..6 = ratio of the applied 1x3 Full from RAM (LCD crop of the recording), 0 = none */
 {
-    if (crop_mood_c169()) return 1;
-    const int g = crop_ram13_lv ? cm_geo() : 0;
-    return g >= 4 ? g : 0;
+    return crop_mood_c169() ? 7 : crop_ram13_lv ? cm_geo() : 0;
 }
 /* Applies the 1x3 Preview at an LV restart (only there, or with LV off: a live switch changed the lvfix set without the re-init).
  * Returns the wait before the re-init in ms: Full (RAM) -> Full LL = the live develop prepares in live native LV like entering 1x3 from
@@ -4612,10 +4615,9 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         else if (pm >= 995 || cm_ari() == 6) MENU_SET_HELP("Full LL: live preview, lowest latency, whole frame.");
         else MENU_SET_HELP("Full LL: live preview, lowest latency, ~%d.%d%s", pm / 10, pm % 10, " % of the frame height.");   /* 3 conversions = 3 arguments; no %% (ML snprintf) */
         const int why = cm_ui_prv ? 0 : cm_ram13_why();
-        if (why) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", why == 1 ? "Full from RAM: not in this ratio. Full LL runs."
-                                                          : why == 2 ? "HDMI: Full LL runs (Full from RAM is LCD only)."
-                                                          : why == 3 ? "Needs RAW video ON. Full LL runs."
-                                                          : why == 4 ? "Uncompressed 12/10 bit: Full LL runs. Lossless keeps Full."
+        if (why) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s", why == 1 ? "HDMI: Full LL runs (Full from RAM is LCD only)."
+                                                          : why == 2 ? "Needs RAW video ON. Full LL runs."
+                                                          : why == 3 ? "Uncompressed 12/10 bit: Full LL runs. Lossless keeps Full."
                                                                      : "25p: Full LL runs.");
         return;
     }

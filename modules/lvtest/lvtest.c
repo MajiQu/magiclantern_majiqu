@@ -925,7 +925,7 @@ static const tstep_t t2p_k40[] = { T2_BACK };   /* PARK1 (16.12.2026): tabulka o
 static uint32_t sv_s[4], sv_pend = 0;   /* SV2: za beh [snimky RD stred, sev, max neprectenych radku, klipu] */
 static const tstep_t t2p_ra[] = { T2_BACK };   /* PARK17 (25.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli TS1; SV2 14.12. hotovo, 2.46 z RAM je v casti „Full RAM matrix“ i v All); puvodni kroky: git show rc3n:modules/lvtest/lvtest.c */
 /* FR1 (11.12.2026): 1x3 Preview = 1. Full (z RAM, vychozi), 2. Full LL (zivy develop). Full z RAM na LCD s RAW video ON a 14b kontejnerem
- * (Data format nekomprimovany 12 / 10 => Full LL; 2.39 / 2.35 / 16:9 => Full LL, HDMI / AV => Full LL); U7: i 2.20 / 2:1 / UHD (vyrez LCD, A_R13 kontroluje sadu). T2 A_MODE 1 = prepis prehravace = vzdy Full LL,
+ * (Data format nekomprimovany 12 / 10 => Full LL, HDMI / AV => Full LL); vsechny pomery (vyrez LCD, A_R13 kontroluje sadu a cteni 6804; RC5U i 2.39 / 2.35 / 4.1K). T2 A_MODE 1 = prepis prehravace = vzdy Full LL,
  * Full z RAM jen pres volby Crop mood (A_CMS / A_CMO + A_MODE W_CFG = SET v menu). Matice: start, okna LV se ztratou zachytu (A3 / OG14), REC 14 / 12 / 10 b
  * analog, prehravac tam a zpet, ML menu, Full <-> Full LL, Data format, ostatni pomery, Dual ISO. A_R13 = stav + 1. snimek z RAM do 4 s. PREDIKCE v README buildu. */
 #define T2_FR_SET(NM, ROW, RAM, EXP) { NM ": volba + restart LV (SET v menu)", { { A_CMS, CMS(1, ROW) }, { A_CMO, CMO(5, RAM) }, { A_MODE, W_CFG }, { A_R13, EXP } } }
@@ -949,7 +949,14 @@ static const tstep_t t2p_rm[] = {
     T2_FR_SET("2.46 Full znovu", 0, 1, 1), T2_RA_LW("2.46 Full po Full LL"),
     { "Data format 12-bit (nekomprimovany) => Full LL", { { A_DFMT, 1 }, { A_MODE, W_CFG }, { A_R13, 0 }, { A_LVMEAS, 8 } } },
     { "Data format 14-bit lossless => Full z RAM", { { A_DFMT, 3 }, { A_MODE, W_CFG }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
-    T2_FR_SET("2.39 + Full => Full LL", 1, 1, 0), { "2.39: LV 8 s", { { A_LVMEAS, 8 } } },
+    T2_FR_SET("2.39 Full", 1, 1, 1), T2_RA_LW("2.39 Full L0"), T2_RA_RC("2.39 Full REC 14 b"), T2_RA_LW("2.39 Full po REC"),
+    T2_FR_SET("2.39 Full LL (vlastni cteni)", 1, 0, 0), { "2.39 Full LL: LV 8 s + REC 8 s", { { A_LVMEAS, 8 }, { A_REC, 8 }, { A_CHECK, 0 } } },
+    T2_FR_SET("2.35 Full (z 2.39 Full LL)", 2, 1, 1), T2_RA_LW("2.35 Full L0"), T2_RA_RC("2.35 Full REC 14 b"),
+    { "2.35 Full: prehravac tam a zpet + LV 8 s", { { A_PLAYNEW, 0 }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
+    T2_FR_SET("4.1K Full", 5, 1, 1), T2_RA_LW("4.1K Full L0"), T2_RA_RC("4.1K Full REC 14 b"),
+    { "4.1K Full: prehravac tam a zpet + LV 8 s", { { A_PLAYNEW, 0 }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
+    { "4.1K Full: ML menu + LV 8 s", { { A_MENU, 0 }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
+    { "4.1K Full: zoom 10x a zpet + Full z RAM + LV 8 s", { { A_ZM, 1 }, { A_R13, 1 }, { A_LVMEAS, 8 } } },
     T2_FR_SET("2.20 Full", 3, 1, 1), T2_RA_LW("2.20 Full L0"), T2_RA_RC("2.20 Full REC 14 b"), T2_RA_LW("2.20 Full po REC"),
     T2_FR_SET("2:1 Full", 4, 1, 1), T2_RA_LW("2:1 Full L0"), T2_RA_RC("2:1 Full REC 14 b"),
     T2_FR_SET("UHD Full", 6, 1, 1), T2_RA_LW("UHD Full L0"), T2_RA_RC("UHD Full REC 14 b"),
@@ -2995,13 +3002,14 @@ extern int __attribute__((weak)) crop_mood_ram13(void);            /* FR1: crop_
 extern int __attribute__((weak)) kryt_og(void);                    /* FR1: lvfix — 0 bez nahledu z RAM, 1 ceka na 1. snimek, 2 hotovo / FAULT */
 extern int __attribute__((weak)) mlvl_bpp(void);                   /* FR1: mlv_lite — bity kontejneru Data format (Full z RAM jen 14) */
 static int t2_ram13(void) { return &crop_ram13_lv && crop_ram13_lv && !(&lvfix_ext && lvfix_ext) && video_mode_fps == 24; }   /* FR1: = lvfix RAM13 (na HDMI / AV vzdy Full LL) */
-/* U7 (11.12.): Full z RAM v 2.20 / 2:1 / UHD = vyrez radku LCD te2 (1,4) sadou lvfix c169_t (kind = crop_rec_ratio 4..6); 2.46 bez vyrezu.
+/* U7 (11.12.): Full z RAM mimo 2.46 = vyrez radku LCD te2 (1,4) sadou lvfix c169_t (kind = crop_rec_ratio 1..6 = 2.39 / 2.35 / 4.1K / 2.20 / 2:1 / UHD; 3x3 16:9 = 7); 2.46 bez vyrezu.
  * Podpis C0F11590 po initu = emulace EEKO FUN_01e17834 z nativniho radku (2.46 = mereni T2P39), vystup 720 x out centrovany Canonem. */
 extern int __attribute__((weak)) crop_rec_ratio(void);
 extern volatile uint32_t __attribute__((weak)) lvfix_c169;   /* lvfix: sada vyrezu LCD pripravena (te2 + patch + okno histogramu), 0 = nativ */
-static int t2_r13k(void) { const int r = &crop_rec_ratio ? crop_rec_ratio() : 0; return (r >= 4 && r <= 6) ? r : 0; }
-static uint32_t t2_r13sig(int k) { return k == 4 ? 0x01840357u : k == 5 ? 0x01830307u : k == 6 ? 0x02CF04FFu : k == 1 ? 0x021B03B7u : 0x027F03BFu; }
-static int t2_r13out(int k) { return k == 4 ? 327 : k == 5 ? 360 : (k == 6 || k == 1) ? 405 : 0; }
+static int t2_r13k(void) { const int r = &crop_rec_ratio ? crop_rec_ratio() : 0; return r > 6 || r <= 0 || (r < 4 && !t2_ram13()) ? 0 : r; }
+static uint32_t t2_r13sig(int k) { return k == 4 ? 0x01840357u : k == 5 ? 0x01830307u : k == 6 ? 0x02CF04FFu : k == 1 ? 0x01790387u : k == 2 ? 0x017E0387u : k == 3 ? 0x02FD054Fu : k == 7 ? 0x021B03B7u : 0x027F03BFu; }
+static uint32_t t2_r13ro(void) { const int r = &crop_rec_ratio ? crop_rec_ratio() : 0; return (r >= 1 && r <= 3 && !t2_ram13()) ? 0x093A011Bu : 0x0962011Bu; }   /* RC5U: cteni 6804 v 1x3 — vlastni jen Full LL 2.39 / 2.35 / 4.1K */
+static int t2_r13out(int k) { return k == 4 ? 327 : k == 5 ? 360 : k == 1 ? 301 : k == 2 ? 305 : (k == 6 || k == 3 || k == 7) ? 405 : 0; }
 static int w13_col(uint32_t a, uint32_t x0, uint32_t x1)   /* prumer |Y(r) - Y(r + 1)| x 100 ve sloupcich x0..x1 (krok 8 px), 200 radku kolem stredu */
 {
     uint32_t t = 0, n = 0;
@@ -5636,10 +5644,11 @@ static void t0_tick(uint32_t now)
         if (lad_pending() && now - st_t < 12000u) return;
         t0_final(now); return;
     case ST_R13: {   /* FR1: ceka na ocekavany stav nejdele R13_TO od konce prepnuti; Full z RAM = az s 1. snimkem z RAM (kryt_og 2) */
-        const int on = t2_ram13(), k = &kryt_og ? kryt_og() : -1, c169 = r13_want == 3, rk = c169 ? 1 : t2_r13k();
+        const int on = t2_ram13(), k = &kryt_og ? kryt_og() : -1, c169 = r13_want == 3, rk = c169 ? 7 : t2_r13k();
         const uint32_t sg = (uint32_t)shamem_read(0xC0F11590u), ck = &lvfix_c169 ? lvfix_c169 : 0xFFu;
         const int lcd = sg == t2_r13sig(rk) && ck == (uint32_t)rk;   /* U7: sada vyrezu LCD (2.46 / Full LL v 3x3 = 0) a podpis po initu */
-        const int ok = c169 ? (!on && lcd) : (on == r13_want && (!r13_want || (k == 2 && lcd)));
+        const uint32_t ro = (uint32_t)shamem_read(0xC0F06804u);
+        const int rok = c169 || ro == t2_r13ro(), ok = c169 ? (!on && lcd) : (on == r13_want && rok && (!r13_want || (k == 2 && lcd)));
         if (!ok && now - st_t < R13_TO) return;
         t0_log("   FULL RAM: ceka %s, bezi %s za %d ms (mez %d) | crop_ram13_lv %d, volby => RAM %d, ext %x, kryt_og %d | prepnuti do RAM %d, z RAM %d | Data format %d, mlvl_bpp %d ⇒ %s\n",
                c169 ? "3x3 16:9 C169" : r13_want ? "Full z RAM" : "Full LL", on ? "Full z RAM" : "Full LL", (int)(now - st_t), (int)R13_TO, &crop_ram13_lv ? crop_ram13_lv : -1,
@@ -5647,6 +5656,8 @@ static void t0_tick(uint32_t now)
                &crop_ram13_sw[0] ? (int)crop_ram13_sw[1] : -1, menu_get_value_from_script("RAW video", "Data format"), &mlvl_bpp ? mlvl_bpp() : -1, ok ? "OK" : "CHYBA");   /* 13 konverzi = 13 argumentu */
         if (r13_want) t0_log("   FULL RAM LCD (U7): sada vyrezu %d (ceka %d), 11590 %x (ceka %x), vystup 720 x %d ⇒ %s\n", (int)ck, rk, (unsigned)sg, (unsigned)t2_r13sig(rk),
                              rk ? t2_r13out(rk) : 480, lcd ? "OK" : "CHYBA");   /* 6 konverzi = 6 argumentu */
+        if (!c169) t0_log("   FULL RAM CTENI (RC5U): pomer %d, 6804 %x (ceka %x), RAW %d x %d ⇒ %s\n", &crop_rec_ratio ? crop_rec_ratio() : -1, (unsigned)ro, (unsigned)t2_r13ro(),
+                          raw_info.width, raw_info.height, rok ? "OK" : "CHYBA");   /* 6 konverzi = 6 argumentu */
         if (!ok) step_bad |= F_MODE;
         act_next(now); return; }
     case ST_MASH: {   /* MS1: stisky, pak usazeni + oprava jako user */

@@ -185,9 +185,9 @@ static int ky_target(void)   /* target = applied Crop mood mode (lvfix_tgt13 / x
     if (og2_kryt()) return KT_OG;   /* 5.8K / 5.7K 1.53 / 1x3 Full with preview from RAM => lift only with the OG2 image */
     return KT_C33;
 }
-static int c169_pend(void)   /* 2.20 / 2:1 / UHD from RAM: 1 = the LCD crop of the set is not applied yet (off on HDMI / after the ladder or 2 lost inits => nothing to wait for) */
+static int c169_pend(void)   /* 1x3 Full from RAM in all ratios but 2.46: 1 = the LCD crop of the set is not applied yet (off on HDMI / after the ladder or 2 lost inits => nothing to wait for) */
 {
-    return c169_kind() >= 4 && lvfix_c169_ok && !(c169_own && c169_app && (int)c169_k == c169_kind()) && c169_nb < 2u;
+    return c169_kind() && lvfix_c169_ok && !(c169_own && c169_app && (int)c169_k == c169_kind()) && c169_nb < 2u;
 }
 static int ky_mode_ok(int t, uint32_t r6)
 {
@@ -200,7 +200,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
         case KT_OG:   return lv_dispsize == 1 && (RAM13 ? IS13V(r6) : !IS13V(r6)) && og2_kryt() == 2   /* readout of the target (1x3 Full from RAM: 1x3); first OG2 frame done (FAULT => do not block until the cap) */
-                             && !c169_pend()   /* 2.20 / 2:1 / UHD from RAM: also the LCD crop of the set applied
+                             && !c169_pend()   /* 1x3 from RAM but 2.46: also the LCD crop of the set applied
                              * (otherwise the cover lifted on the uncropped 2.46 image and the crop followed later - seen when switching by RATE) */
                              && (!ky_photo || (og2_on && e3_done >= (og2_k == 2u ? 30u : 10u)));   /* photo return: ~2 s of a running OG2 session - after the
                              * re-init OG2 stopped after 13 frames (reason 8, new RAW buffer) and Canon's top-only preview showed ~2 s [M FX914 06.12.]; FAULT => photo cap 6 s */

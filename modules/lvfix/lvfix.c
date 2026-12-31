@@ -6576,25 +6576,31 @@ static void nat_hist_tick(void)   /* ctl_task 20x/s (before c169_tick): restore 
  * hfr_hw_* (output 405 => (0,0,720,404)). EEKO reads the LCD fields of te2 only in cmd2 (init) => write from ctl_task before the bounce
  * (like FIRE); crop_rec waits for lvfix_c169 before the zoom bounce. Nothing during REC, nothing after the power switch (ctl_task).
  * Init without the crop_rec zoom bounce (LV start) => 1 reinit LVG_BOOT 0x169 after 1.5 s. ch5 stall (fx8_step) => c169_lreq.
- * The same mechanism crops 1x3 Full from RAM 2.20 / 2:1 / UHD: the preview from RAM (og2 mode 3) runs the native 3x3 set (same LCD
- * signature), so only the value set differs (c169_t, kind = crop_rec_ratio). */
+ * The same mechanism crops 1x3 Full from RAM in all ratios but 2.46: the preview from RAM (og2 mode 3) runs the native 3x3 set (same LCD
+ * signature), so only the value set differs (c169_t, kind = crop_rec_ratio 1..6; 3x3 16:9 = 7). */
 #define C169_Y0  96u           /* first recorded row in the develop buffer (RAW 133 - 37) */
 #define C169_H   1080u         /* recorded rows, 16:9 */
 #define C169_W   1904u         /* crop input width = te2 +0x00 native (input EDMAC) */
-/* Value sets (index = kind): 1 = 3x3 16:9 (only crop and H fraction are written; /2 and V 3/4 stay native, shamem_read of the LCD branch
+/* Value sets (index = kind - 1): C169_K33 = 3x3 16:9 (only crop and H fraction are written; /2 and V 3/4 stay native, shamem_read of the LCD branch
  * matched the emulated sig in 18/18 logged LAD lines). 4 / 5 / 6 = 1x3 Full from RAM 2.20 / 2:1 / UHD: the native set develops the IN-A
  * rows of the centred RD shape; develop column = RAW - 154 (as FIRE c13x: RAM and Full LL snapshots of 2.46 overlap 1:1, measured),
  * develop row = IN-A - 37 => image RAW 61 + 3k on develop row 245 + k (LCD band 92..385, measured). One develop pixel = 1 RAW column x
  * 3 RAW rows = square after the 1x3 desqueeze => H and V use the same fraction. Crop = recorded columns and rows (mlv_lite centres the
  * frame in the active area: 2.20 RAW 63..2396, 2:1 66..2393, UHD 120..2279; y0 even); decimators and fractions as FIRE c13x (2.20 / 2:1
  * /2 + fraction to 720, UHD /1 + 9/16). Emulated EEKO FUN_01e17834 from the native row (= measured signature 027F03BF / 1DF02CF):
- * 0 asserts, out = LCD rows, sig = C0F11590 after the init. */
+ * 0 asserts, out = LCD rows, sig = C0F11590 after the init.
+ * 1 / 2 / 3 = 2.39 / 2.35 / 16:9: recorded rows start at RAW 60 / 60 / 62 as in their own read-out => y0 246 (RAW 64; 244 would show two
+ * rows of the black border), fractions as FIRE (90/113, 9/17). */
 struct c169_set { uint16_t v[10]; uint16_t out; uint16_t msk; uint32_t sig; };   /* v = values of the te2 fields c169_fo, msk = fields written */
+#define C169_K33 7   /* kind of 3x3 16:9 */
 static const struct c169_set c169_t[7] = {
-    [1] = { {   0u, C169_Y0, C169_W, C169_H, 1u, 1u, 90u, 119u,  3u,   4u }, 405u, 0x0CFu, 0x021B03B7u },   /* 3x3 16:9 => 720 x 405 */
-    [4] = { { 102u,    246u,  1712u,   778u, 1u, 1u, 90u, 107u, 90u, 107u }, 327u, 0x3FFu, 0x01840357u },   /* 2.20 RAW x 256 => 720 x 327 */
-    [5] = { { 182u,    246u,  1552u,   776u, 1u, 1u, 90u,  97u, 90u,  97u }, 360u, 0x3FFu, 0x01830307u },   /* 2:1 RAW x 336 => 720 x 360 */
-    [6] = { { 318u,    264u,  1280u,   720u, 0u, 0u,  9u,  16u,  9u,  16u }, 405u, 0x3FFu, 0x02CF04FFu },   /* UHD RAW x 472 => 720 x 405 */
+    [C169_K33 - 1] = { {   0u, C169_Y0, C169_W, C169_H, 1u, 1u, 90u, 119u,  3u,   4u }, 405u, 0x0CFu, 0x021B03B7u },   /* 3x3 16:9 => 720 x 405 */
+    [3] = { { 102u,    246u,  1712u,   778u, 1u, 1u, 90u, 107u, 90u, 107u }, 327u, 0x3FFu, 0x01840357u },   /* 2.20 RAW x 256 => 720 x 327 */
+    [4] = { { 182u,    246u,  1552u,   776u, 1u, 1u, 90u,  97u, 90u,  97u }, 360u, 0x3FFu, 0x01830307u },   /* 2:1 RAW x 336 => 720 x 360 */
+    [5] = { { 318u,    264u,  1280u,   720u, 0u, 0u,  9u,  16u,  9u,  16u }, 405u, 0x3FFu, 0x02CF04FFu },   /* UHD RAW x 472 => 720 x 405 */
+    [0] = { {  54u,    246u,  1808u,   756u, 1u, 1u, 90u, 113u, 90u, 113u }, 301u, 0x3FFu, 0x01790387u },   /* 2.39 RAW x 208 => 720 x 301 */
+    [1] = { {  54u,    246u,  1808u,   766u, 1u, 1u, 90u, 113u, 90u, 113u }, 305u, 0x3FFu, 0x017E0387u },   /* 2.35 RAW x 208 => 720 x 305 */
+    [2] = { { 278u,    246u,  1360u,   766u, 0u, 0u,  9u,  17u,  9u,  17u }, 405u, 0x3FFu, 0x02FD054Fu },   /* 4.1K 16:9 RAW x 432 => 720 x 405 */
 };
 extern int __attribute__((weak)) crop_mood_c169(void);   /* crop_rec: 1 = Crop mood 3x3 16:9 with a row without dev (player not overridden) */
 static int lvg_bounce(int src, uint32_t why, int nat);
@@ -6614,25 +6620,25 @@ static inline uint32_t c169_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u + 
 static int c169_rb_ok(void)
 {
     const uint32_t rw = c169_rw();
-    const struct c169_set *t = &c169_t[c169_k];
+    const struct c169_set *t = &c169_t[c169_k - 1u];
     for (int k = 0; k < 10; k++) if (((t->msk >> k) & 1u) && (uint32_t)MEM(rw + c169_fo[k]) != t->v[k]) return 0;
     return 1;
 }
 static void c169_back(void)   /* the written fields of the owned set back to the native values */
 {
     const uint32_t rw = c169_rw();
-    const struct c169_set *t = &c169_t[c169_k];
+    const struct c169_set *t = &c169_t[c169_k - 1u];
     for (int k = 0; k < 10; k++) if ((t->msk >> k) & 1u) te2_w(rw + c169_fo[k], c169_sv[k]);
 }
-static int c169_kind(void)   /* target set: 1 = Crop mood 3x3 16:9 (crop_rec), 4..6 = 1x3 Full from RAM 2.20 / 2:1 / UHD (centred RD shape only), 0 = native */
+static int c169_kind(void)   /* target set: C169_K33 = Crop mood 3x3 16:9 (crop_rec), 1..6 = 1x3 Full from RAM (centred RD shape only), 0 = native (2.46 too) */
 {
-    if (&crop_mood_c169 && crop_mood_c169()) return 1;
+    if (&crop_mood_c169 && crop_mood_c169()) return C169_K33;
     const int r = (RAM13_RUN && !og2c_off) ? fx7_ratio() : 0;
-    return (r >= 4 && r <= 6) ? r : 0;
+    return (r >= 1 && r <= 6) ? r : 0;
 }
 static uint32_t nat_out(void)   /* LCD output height of a native set with a reduced image (C169 sets), 0 = full 720x480 */
 {
-    if (c169_own && c169_app) return c169_t[c169_k].out;
+    if (c169_own && c169_app) return c169_t[c169_k - 1u].out;
     if (hp1_own && hp1_app) return hp1_lcd();   /* HP1 */
     return 0u;
 }
@@ -6643,7 +6649,7 @@ static int c169_text(char *b, int n)   /* KONFIG, LVR and events (RAM only) */
                     " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d off %d | K4 N %d Z %d acts %d (a %d b %d c %d) ok %d fail %d row40 %d | BLK1 40p %d | KD1 %d max %d to %d why %d",
                     c169_cfg, (int)lvfix_c169_ok, c169_kind(), (int)c169_own, (int)c169_k, (int)nat_own,
                     (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
-                    (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(c169_t[c169_k].out)) ? 1 : 0,
+                    (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(c169_t[c169_k - 1u].out)) ? 1 : 0,
                     (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
                     (int)c169_bn, (int)c169_ladn, (int)c169_vyp,
                     (int)K4_N, (int)K4_Z, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[10], (int)lvfix_k4[1], (int)lvfix_k4[2], (int)lvfix_k4[11], lvfix_raw_partial(), (int)c169_hn, (int)c169_hmax, (int)c169_hto, (int)c169_hwhy);   /* K4, BLK1, KD1 */
@@ -6655,9 +6661,9 @@ static int c169_on(uint32_t now, int kind)   /* take over the native row (1,4) =
     c169_seen++;
     if ((uint32_t)MEM(rw + 0x00u) != C169_W || (uint32_t)MEM(rw + 0x08u) != 1274u || (uint32_t)MEM(rw + 0x18u) != 640u || (uint32_t)MEM(rw + 0x1Cu) != 637u
         || MEM(rw + 0x20u) || MEM(rw + 0x24u) || MEM(rw + 0x28u) || MEM(rw + 0x2Cu) || (uint32_t)MEM(rw + 0x38u) != 3u || (uint32_t)MEM(rw + 0x3Cu) != 4u) { c169_miss++; return 0; }   /* key = native 3x3 1080p (preset g_state2 = m0, measured) */
-    if (kind != 1 && ((uint32_t)MEM(rw + 0x30u) != 1u || (uint32_t)MEM(rw + 0x34u) != 1u || (uint32_t)MEM(rw + 0x40u) != 3u || (uint32_t)MEM(rw + 0x44u) != 4u)) { c169_miss++; return 0; }   /* + native decimators / V fraction (emulated) for the sets that write them */
+    if (kind != C169_K33 && ((uint32_t)MEM(rw + 0x30u) != 1u || (uint32_t)MEM(rw + 0x34u) != 1u || (uint32_t)MEM(rw + 0x40u) != 3u || (uint32_t)MEM(rw + 0x44u) != 4u)) { c169_miss++; return 0; }   /* + native decimators / V fraction (emulated) for the sets that write them */
     c169_k = (uint32_t)kind;
-    const struct c169_set *t = &c169_t[c169_k];
+    const struct c169_set *t = &c169_t[c169_k - 1u];
     for (int k = 0; k < 10; k++) { c169_sv[k] = (uint32_t)MEM(rw + c169_fo[k]); if ((t->msk >> k) & 1u) te2_w(rw + c169_fo[k], t->v[k]); }
     if (!c169_rb_ok()) { c169_back(); c169_k = 0; c169_bad++; return 0; }
     c169_rb++;
@@ -6788,16 +6794,16 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
     const uint32_t ok_h = c169h_can();   /* C169-H: on HDMI 1080 instead of the LCD branch (that one requires !lvfix_ext) */
     lvfix_c169_ok = (ok_lcd || ok_h) ? 1u : 0u;
     if (RECORDING) { c169_lreq = 0; return; }   /* the clip's set does not change during REC; a stall during REC is only logged, reinit during REC is impossible (lvg_bounce) */
-    c169h_tick(now, tgt == 1 ? ok_h : 0u);   /* before the LCD branch; HDMI only for 3x3 16:9 (Full from RAM is LCD only) */
+    c169h_tick(now, tgt == C169_K33 ? ok_h : 0u);   /* before the LCD branch; HDMI only for 3x3 16:9 (Full from RAM is LCD only) */
     const int want = tgt && ok_lcd;
     if (!c169_own) {
-        lvfix_c169 = c169h_own ? 1u : 0u;   /* C169-H: set (1,0) prepared (crop_rec cm_c169_wait) */
+        lvfix_c169 = c169h_own ? C169_K33 : 0u;   /* C169-H: set (1,0) prepared (crop_rec cm_c169_wait) */
         if (want && lv && !nat_own && !eeko_crop_on && !c169h_own && c169_on(now, tgt)) c169_log(now, "ON (crop te2 + patch before init)");   /* FIRE restores its patch in off_tick before us */
         return;
     }
     if (!want || tgt != (int)c169_k) {   /* another set: off now, the next tick takes the new one (crop_rec waits for it before the re-init) */
-        if (ok_lcd && !tgt && c169_k >= 4u && !og2c_off && c169_hold(now)) return;   /* KD1: RAM crop until the re-init */
-        const int rd = c169_k >= 4u && og2c_off && lv && !LV_PAUSED;   /* Full from RAM left the centred RD shape in live LV => re-init without the crop */
+        if (ok_lcd && !tgt && c169_k < C169_K33 && !og2c_off && c169_hold(now)) return;   /* KD1: RAM crop until the re-init */
+        const int rd = c169_k < C169_K33 && og2c_off && lv && !LV_PAUSED;   /* Full from RAM left the centred RD shape in live LV => re-init without the crop */
         c169_off(); c169_log(now, "OFF (to native)");
         if (rd && lvg_bounce(LVG_BOOT, 0x16Bu, 1)) c169_bn++;
         return;
@@ -6810,7 +6816,7 @@ static void c169_tick(uint32_t now)   /* ctl_task 20x/s (after nat_hist_tick, be
         return;
     }
     if (!c169_rb_ok()) { c169_bad++; c169_off(); c169_log(now, "te2 (1,4) foreign write => OFF"); return; }
-    const struct c169_set *t = &c169_t[c169_k];
+    const struct c169_set *t = &c169_t[c169_k - 1u];
     if (lv && !LV_PAUSED) hfr_hist(t->out);
     lvfix_c169 = (eeko_crop_on && (hfr_hist_ok(t->out) || (!lv && hfr_hw_have))) ? c169_k : 0u;   /* LV stopped (Canon menu): the window stays from before */
     if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on()) { c169_wt = now | 1u; return; }   /* verify the init only in a quiet LV x1 (also under the intro screen: the reinit is hidden as with FIRE LVG_BOOT) */
