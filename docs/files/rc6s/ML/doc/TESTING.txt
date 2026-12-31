@@ -1,0 +1,174 @@
+THE KING IS BACK - how a release is tested (Canon 5D Mark III, firmware 1.2.3)
+===============================================================================
+
+This file describes what was checked before a build was called a release, how it was checked, and
+what was not checked. The results of the release you have are at the end.
+
+1. METHOD
+---------
+ - The tests run inside the camera, in an autotest module of the development kit (lvtest). The kit is
+   not part of the release package. The autotest changes settings the way the ML menu does, presses keys
+   the way a user does, records clips, reads every clip back from the card, plays it in the in-camera
+   player and measures live view. It writes one log per test part to the card; scripts on a computer
+   turn the logs into a verdict.
+ - The first line of every log carries the build id. Logs are matched to a build by the checksums of the
+   modules on the card, not by file dates (the camera clock is not trusted).
+ - Before each run the expected numbers are written down (which value must come out, and what result
+   would disprove the expectation). A build that fails a part is fixed and the affected parts run again.
+ - Hardware: one Canon 5D Mark III body, firmware 1.2.3; clips are recorded to a CF card, Magic Lantern
+   runs from the SD card; the camera screen and one HDMI monitor with a 1080 input.
+ - Scene: a moving video on a monitor in front of the camera (a still grey gradient for the colour and the
+   repeat parts). Recording tests use high ISO on purpose (ISO 8000 and above): noisy frames are large, so
+   buffers fill and card limits show
+   up quickly.
+
+2. WHAT EVERY STEP CHECKS
+-------------------------
+ Live view (in every mode, after every mode change; the first 3 s of a window are not judged)
+ - sensor frames and screen updates at least 20 per second in at least 90 % of the seconds;
+ - the image on the screen does not stand still for 1 s or longer (a fingerprint of the shown buffer
+   every 100 ms), also while recording;
+ - two screen snapshots differ; screen colour statistics against the first window of the same mode;
+ - no mosaic: 10 or more magenta 8x8 blocks together with a seam of at least 35 % of the width, or
+   3 or more magenta rows, is an error (snapshots are saved and every reported case is looked at);
+ - the ML overlay layer: no leftover overlay over the image, no dimming outside the image;
+ - 3x3 high frame rates: preview frames at least 90 % of the target rate in at least 90 % of the seconds.
+ Recording (every clip is read back from the card, without playback)
+ - at least 5 frames; at least 80 % of the frames expected for the clip length; frame numbers without
+   gaps; no repeated frames (size and the first 64 bytes of data compared); frame sizes vary;
+ - black level in the file 2047 +- 50 (14-bit scale); no compression errors; resolution and bit depth in
+   the file match the setting; a clip over 4 GiB stays one readable file;
+ - when the card cannot keep up and the buffer fills, the clip must still be complete up to the stop.
+ Playback (in-camera player)
+ - at least 30 frames decoded per segment without errors; the picture is not empty or black;
+   live view is back within 30 s after leaving the player.
+ Always
+ - no Err 70 / Err 80, no Canon assert or crash log, no emergency cleanup;
+ - the user's settings that a test changes (bit depth, ISO, resolution, Dual ISO, HDMI preview, More hacks)
+   are restored at the end and read back.
+
+3. TEST PARTS OF THE RELEASE GATE
+---------------------------------
+ A  All (STABLE), camera screen, about 4.5 h, 711 steps (35 of them only with an HDMI monitor): one run of six
+    parts. The test sets the Canon movie size for every part by itself.
+    - Gate (403 steps, 1920x1080 23.976): every Crop mood preset (1x3 all ratios, 1x1 all presets with each preview
+      choice, 3x3 1080p 23.976 / 25 / 39 fps, 5.8K 3:2, UHD, 4K, 2K), bit depths 14 / 12 / 10 / 9 / 8, Preview
+      Full / Full LL, Dual ISO, menus; about 290 live view measurements, about 220 recordings with the clip check
+      and about 50 playbacks.
+    - Release extras: first recording after power-on, buffer full, long 1x3 clips.
+    - Canon size auto: the camera changes the Canon movie size by itself (SET in the ML menu, closing the menu, RATE
+      menu, player and gallery, Crop mood OFF), fast key presses around a change, 20 changes in a row.
+    - 720p HFR: 3x3 45 / 48 / 50 / 59.94 fps in Canon 1280x720, preview, recording, playback.
+    - Full RAM matrix (F) and Stress keys, below.
+ H' HFR smoothness: 3x3 45 to 59.94 fps, every preview frame counted, in live view and while recording; return to live
+    view after short recordings.
+ S  Stress ISO: ISO 100 to 12800 (the highest the camera accepted in movie mode) in 3.3K, 5.7K 2.46, 5.8K
+    and 3x3; a 120 s clip over 4 GiB; recording
+    while keys are pressed. Stress keys: fast presses of MENU, PLAY, Q, REC, INFO and zoom in 3x3, 1x3
+    and 3.3K (also REC inside Canon menus, which must not start a recording).
+ H  HDMI monitor (1080 input): preview from RAM and Canon preview, recording and playback in all modes;
+    1x1 preview width and recording; the 3x3 720p high frame rates on HDMI.
+ F  Full RAM matrix: the 1x3 preview from RAM in all seven aspect ratios and Full LL, bit depths,
+    recording right after a mode change, zoom, playback; counts seams (half old, half new frames) in the preview.
+ G  Grey colour: a still grey gradient; colour and brightness of the live 8-bit previews while recording against
+    the preview before recording, ISO 100 to 12800.
+ P  Photo <-> movie mode: switches with a photo taken, power-on in photo mode, recording after the return.
+ C  The release package alone on a clean card (no development kit, fresh settings): first start,
+    defaults, recording, playback, power switch during playback, no new files in ML/LOGS.
+ M  By hand: five power-ons without a crash; power-off with the card LED going off before the card is
+    removed.
+
+4. WHAT IS NOT COVERED
+----------------------
+ - One camera body, one CF card and one SD card model; other cards may be slower or behave differently.
+ - On HDMI the automatic check for a black or frozen preview reads only the top sixth of the picture (except in
+   part G); the HDMI width and the canvas are measured separately.
+ - One HDMI monitor; other monitors, 480p / mirroring / AV out are only partly tried.
+ - One kind of scene; very bright, very dark or very detailed scenes change frame sizes and with them
+   the recording length.
+ - Temperature extremes, battery grip, external audio; firmware 1.1.3 (not supported by this build).
+ - Recording longer than the test clips (the longest automatic test clip is 120 s; by hand one 24-minute clip
+   in 5.8K 3:2 at 5 fps with both cards).
+ Anything not listed in sections 2 and 3 was not checked automatically.
+
+5. RESULTS OF THIS RELEASE
+--------------------------
+ Release v1.0 (build rc6s). Main run: 31 December 2026, build rc6i. Steps are counted as OK / all steps of the part.
+ The parts ran on the builds named below; the differences to the release are listed at the end.
+
+ Camera screen
+ - A  All (STABLE), build rc6i: 666 steps OK, 10 errors, 35 HDMI steps skipped (no monitor connected).
+      Gate: 403 / 403, 218 recordings, no incomplete, repeated or missing frame. The live picture never stood still for more
+      than 127 ms (103 ms while recording).
+      Release extras: 28 / 28 on the camera screen.
+      Canon size auto: 48 / 55. The Canon size and the mode were right in every step. 20 changes in a row took 0.9 to 1.8 s
+      each; one other change needed a second start of live view (9 s).
+      720p HFR: 81 / 84. Full RAM matrix: 72 / 72, 0 seams in the preview while recording. Stress keys: 34 / 34, no Err 70.
+      The 10 errors:
+      1. Five recordings, all in 3x3 1050p 48 fps, had one lost frame each (compression error, an empty frame in the clip).
+         Cause: since build rc6g the sensor readout at 48 fps ended 8 rows earlier, for a smoother preview. With it 7 of 13
+         clips had the error, with the original value none of 41. The release uses the original value again. At 50 fps the
+         earlier end stays: none of 19 clips had the error.
+         Check on the final code, build rc6j, 31 December 2026: 10 clips at 48 fps (nine of 5 s, one of 30 s), no lost frame;
+         2 clips at 50 fps and 1 at 59.94 fps, no lost frame.
+      2. Four times the recorded size read from the ML menu after SET was wrong. Three times the autotest had read the text
+         of another menu line. Once (5.7K Full LL) the line still showed the size of the previous mode about 4 s after the
+         menu had returned; the cause was not found.
+         Check with build rc6j: 9 changes with SET, two of them to 5.7K Full LL, the size was right every time.
+      3. Once the player did not play after a change of the clip: the autotest changed it after the first clip had already
+         ended. The player pauses at the end of a clip and stays paused with the next one, as intended.
+         Check with build rc6j: the change during playback worked.
+         The check had 26 of 28 steps OK. One error was in the autotest (it counted its own change of the Canon size). In the
+         other one, after a change from 5.7K Full LL to 59.94 fps, the check for a frozen picture restarted live view once
+         although the picture was moving; a loading sign was visible for a moment.
+ - H' HFR smoothness, builds rc6f to rc6i, preview frames lost while recording:
+      45 fps: 0 of 1666. 50 fps (final values, rc6h and rc6i): 0 of 3623. 59.94 fps: 5 of 2235.
+      48 fps with the original value, as in the release: 16 and 21 of 1000 (rc6f), 36 and 39 of 1000 (rc6g, with an additional
+      measuring hook). The clips are complete; only the preview skips.
+      rc6i: 18 / 42. Reasons of the 24 errors: a notice of the test kit over the measured picture and measuring windows that
+      were too short.
+ - S  Stress ISO, build rc5p: 45 / 45.
+ - G  Grey colour, build rc5l: 31 / 35. The 4 errors were in the autotest (three step names, one measuring
+      window too short); all 27 measured clips are complete. 1x1 Centre: middle and bright areas within
+      15 of 255 in brightness, 10 in colour. 1x3 live preview: bright areas within 19 (ISO 12800: 32 darker); areas
+      close to black are up to 44 brighter and reddish (see KNOWN LIMITATIONS in the README).
+ - P, M by hand: the full lists were not repeated on the final build.
+
+ HDMI monitor (1920x1080)
+ - H  HDMI full, build rc6j: 55 / 55.
+      The monitor showed what the automatic checks had missed: dark stripes at the right edge in 1x3 4.1K 16:9,
+      a flicker in the black bands of the 720p modes after the gallery, and in 1x3 a top band about 10 px higher than the
+      bottom one. All three are corrected.
+      Check with build rc6m, 1x3 width: 15 / 15. Right edge clean; top and bottom band within 3 rows in 4.1K 16:9, 2:1, 2.39,
+      2.20, UHD and 2.46.
+      Earlier build rc5l: 54 / 55; the one error, "preview black while recording", was a false alarm (the scene in front of the
+      camera got dark during the clip).
+      1x1 recording on HDMI, all Full presets, build rc4c: 44 / 44.
+      3x3 720p high frame rate on HDMI, build rc6m: 31 / 31, all black bands clean.
+      In that run the first gallery opened from 720p after 1x3 used only 1620 of the 1920 px, and a high frame rate clip
+      started from the gallery also played 1620 px wide. Both are corrected.
+      Check with build rc6n: 31 / 31. Gallery, and clips started from it, 1920 px wide in every step.
+
+ Clean installation from the release package: done by hand with this package as the last step, after this file was written.
+ The result is in the release notes.
+
+ Not repeated on the final build
+ - rc6n to the release (rc6s): new Shutter Lock (Movie menu and button action), checked by hand only; turning a dial against the end of its range (for example the smallest aperture) no longer counts
+   as the M-Fn / LIGHT double press; the custom mode folders CM1-CM8 are created empty at the first start instead of being
+   shipped with presets. The dial was checked with a simulation of the key events; both are also part of the
+   clean installation test above. The other modules have the same code.
+ - rc6j to rc6n: HDMI only, except for one function of the core that fills areas of the screen: it now reaches the last column
+   and row. HDMI changes: position and width of the 1x3 preview, black bands of the 720p modes, width of the gallery and of
+   high frame rate clips. Recording modules (crop_rec, mlv_lite, sd_uhs) are the same byte for byte.
+ - rc6i to rc6j: one constant, the end of the sensor readout in 3x3 48 fps (2 bytes in crop_rec). All other modules and the
+   core are the same except for the build id and time (compared byte by byte).
+ - rc5p to rc6i (parts S, G and HDMI): the camera sets the Canon movie size by itself, also for the player; SET applies the 720p modes with
+   the menu open; 1x3 Full from RAM in 2.39, 2.35 and 4.1K 16:9; the black level of the 1x3 ratios is measured only in the
+   black border; Canon's own graphics stay off under our overlays; the screen is not turned on while Canon starts live view;
+   smoother preview in 3x3 48 and 50 fps; gallery length and size of a whole clip; code clean-up without a change of function.
+ - rc5l to rc5p (part G): the tables of the 8-12 bit preview are built outside the frame hook, 1x3 Full from RAM ends the
+   readout 8 rows earlier, a cover for the zoom return, Smaller files is saved.
+ - rc4c to rc5p (1x1 recording on HDMI): also the start in photo mode without live view, the deadline of the preview from RAM
+   while recording, the 8-bit correction by ISO, the player for large 5.8K frames, a cache fix for short 3.5K / 3K images and the
+   ML bars on the camera screen.
+ - In the listed parts: no Err 70 / Err 80, no Canon assert, no crash log.

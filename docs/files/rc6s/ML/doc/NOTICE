@@ -1,0 +1,119 @@
+THE KING IS BACK - Magic Lantern for the Canon EOS 5D Mark III (firmware 1.2.3)
+================================================================================
+
+This is a modified version of Magic Lantern, distributed under the GNU General Public License,
+version 2 (see COPYING; upstream source files with a license header say "version 2, or any later version").
+As required by section 2(a) of that license, this file states which files were changed against
+the upstream source, and when.
+
+Upstream base
+-------------
+  Repository : Magic Lantern 5D Mark III fork by Arnaud Sintes (asintes),
+               https://github.com/arnaud-sintes/magiclantern_asintes
+  Commit     : bdc4796a ("update fix", 2024-03-27)
+  That fork builds on Danne's 5D Mark III branch and on the Magic Lantern project
+  (https://www.magiclantern.fm). Every file that is not listed below is unchanged from that commit.
+
+Changes in this fork
+--------------------
+  Author : MajiQu
+  Period : all changes listed below were made in 2026.
+  Code   : all changes against the base commit were written by Claude (Anthropic), mainly Claude Opus (an LLM),
+           directed by MajiQu (ideas, decisions, testing on the camera); no part was written by hand.
+  Camera : Canon 5D Mark III, firmware 1.2.3 only. The changes to the ML core are guarded by CONFIG_5D3_123, so the core
+           of every other camera (5D3 1.1.3 included) compiles exactly as the base commit (checked object by object for
+           5D3 1.1.3, 6D 1.1.6 and EOS M 2.0.2). lvfix, lvplay and ui switch themselves off on any other camera; the changes
+           in crop_rec, mlv_lite, sd_uhs and silent were developed and tested on the 5D3 1.2.3 only.
+  Details: the technical findings (registers, ROM routines, measurements) are explained in the comments of the source
+           code and in doc/DEVELOPERS.md; more details on request.
+
+  The exact changes can always be listed with:   git diff --stat bdc4796a HEAD
+
+New modules (not in upstream)
+  modules/lvfix/      live view engine for the Crop mood presets: full-scene 1x3 anamorphic preview
+                      (desqueezed, also while recording), transition covers, REC and playback support
+                      (lvfix.mo also carries the image data of modules/lvfix/lvfix_tab.bin, see Image data below)
+  modules/lvplay/     in-camera MLV player (gallery, playback, delete) on the lvfix hardware path
+  modules/ui/         live view UI module (Q menu, Canon bars handling, button assignments)
+  modules/rbench/     REC benchmark for A/B comparisons between builds (records until the buffer is full and
+                      logs frames, length and write rate per clip; not part of the release package)
+  modules/bootrec/    boot recorder: samples what the screen shows in the first seconds after power-on and
+                      writes one log block (development tool; not part of the release package)
+  modules/lossrec/    capture loss recorder: counts live view frames whose RAW capture ended short and writes one
+                      log block per minute (development tool; not part of the release package)
+
+Modified upstream modules
+  modules/crop_rec/crop_rec.c      Crop mood menu and presets (1x3 5.7K / 4.1K, 1x1 3.3K and others,
+                                   3x3 1080p 23.976 / 25 / 39 fps), sensor and timing register sets,
+                                   HDMI geometry, interfaces used by lvfix / mlv_lite / lvplay
+  modules/crop_rec/crop_rec_tapi.h versioned interface for the test module
+  modules/crop_rec/crop_diag.h     versioned interface for the debug module
+  modules/crop_rec/README.rst      Crop mood section
+  modules/mlv_lite/mlv_lite.c      recording for the Crop mood presets, REC preview brightness,
+                                   AE/WB handling during REC, interfaces used by lvfix / lvplay
+  modules/mlv_lite/mlvl_diag.h     versioned interface for the debug module
+  modules/mlv_lite/lj92_huff.h     Smaller files: LJ92 Huffman tables adapted to the recorded frames
+  modules/mlv_lite/README.rst      5D Mark III notes
+  modules/sd_uhs/sd_uhs.c          overclocked presets read at 96 MHz and write at the preset clock
+                                   (avoids the SD driver lock after a read error)
+  modules/silent/lossless.c, .h    completion time stamp and hooks around the lossless compression
+                                   (used by mlv_lite; the same file is linked into silent.mo)
+
+Modified ML core (every code change below is guarded by CONFIG_5D3_123, except the build id from git;
+                  declarations in the headers stay common, the modules are built for all cameras)
+  src/Makefile.src       release build flag and boot_screen.o (5D3 1.2.3), build id from git, build user text
+  src/audio-common.c     audio meters hidden together with the info bars while zoomed
+  src/bmp.c, bmp.h       ML menu and overlays scaled to the HDMI 1080 canvas
+  src/boot-hack.c        boot screen hand-off, restart request after a fatal message
+  src/config.c           boot screen drawn right after the init functions
+  src/cropmarks.c        bars outside the recorded frame: solid black, never simulated or see-through
+  src/debug.c            fatal message overlay (error, build, log name); its test entry is hidden in release
+  src/falsecolor.c, .h   false color only inside the recorded frame, selectable refresh rate
+  src/fio-ml.c           card test result saved right away (nothing is written to the card after the power switch)
+  src/gui.c              fatal message overlay protection, GUI event hook pointer
+  src/lens.c             info bars edge to edge on HDMI
+  src/lvinfo.c           info bars background and redraw with the Crop mood previews
+  src/mem.c, mem.h       module code block at the same RAM address at every start (Modules > Pinned module memory)
+  src/menu.c             menu on the HDMI canvas, build id label; the ML menu cannot be opened while recording
+  src/menuhelp.c         build id label; development menus hidden in release
+  src/menuindex.c        Help > About opens the version page
+  src/module.c           core module list: lvfix, lvplay, ui always loaded; lua only when enabled; pinned module memory
+  src/movtweaks.c        Canon's 30 min live view end prompt kept as it is (no periodic Force LiveView press)
+  src/powersave.c        LCD brightness mode for the REC preview; no simulated bars
+  src/raw.c              HDMI overlay geometry, preview rectangle for the Crop mood presets, counters for the lvfix log
+  src/shoot.c            HDMI overlay fix; LiveView zoom tweaks locked while the half-shutter zoom of ui is on
+  src/tskmon.c           task stack scan split into short steps (at most 128 words per task switch, interrupts stay off briefly)
+  src/tweaks.c           Canon's focus box is erased only after the boot screen ends
+  src/vectorscope.c      button assignment hook (Q / M-Fn / LIGHT / Creative photo)
+  src/vram.c, vram.h     HDMI full-width canvas, bars to the edge
+  src/zebra.c            overlays limited to the recorded frame, fatal message handling
+  platform/5D3.123/stubs.S   one more Canon function address (FIO_GetCardInfo)
+  New files: src/boot_screen.c, src/boot_screen.h, src/boot_logo.h   (boot screen "THE KING IS BACK")
+
+Build system and tools
+  Makefile, platform/5D3.123/Makefile   'make release' target
+  Makefile.user.default                 version string and build user (5D3 1.2.3), build id from git
+  .gitignore                            release output, module build files
+  tools/release/                        release build, checks and packaging (make release)
+  tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers
+  tools/ml_logo_src.png                 source image of the boot screen logo (src/boot_logo.h, scale 0.92)
+  doc/DEVELOPERS.md                     developer notes (architecture, interfaces, safety rules, build)
+  doc/TESTING.txt                       how a release is tested: method, criteria, test parts, results
+
+Image data
+  modules/lvfix/lvfix_tab.bin           a photo by MajiQu that the intro can show as its second page. The Makefile appends
+                                        it to lvfix.mo after the program code; it is image data, not program code, and it
+                                        is stored in a masked form. MajiQu will provide the original image file to anyone who
+                                        asks through the project page, for at least three years after this release (GPL v2,
+                                        section 3(b)). It may be redistributed together with this program.
+
+Credits
+-------
+  Magic Lantern: a1ex and the Magic Lantern developers and community (see doc/CREDITS.txt), including
+  g3gg0 and dmilligan (mlv_lite, mlv_snd, lua) and all contributors of the upstream modules.
+  5D Mark III fork: Arnaud Sintes (asintes) - the base of this fork, focus_sq and many 5D3 fixes.
+  Danne (dannephoto) - the 5D Mark III crop_rec branch (including the 1x3 presets) the asintes fork builds on.
+  Bilal Fakhouri - the EOS M crop_rec (Crop mood) method the 5D3 preview work follows, and the SD overclock presets of sd_uhs.
+  Ozcan Celik (Crop Mor3) - showed that a custom LJ92 Huffman table works on the 5D Mark III. The adaptive table of
+  Smaller files (mlv_lite) is our own design and implementation, no code was taken from Crop Mor3.
+  Thanks to the whole Magic Lantern community.

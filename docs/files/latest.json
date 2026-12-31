@@ -1,0 +1,221 @@
+{
+ "version": "1.0",
+ "build": "rc6s",
+ "files": [
+  {
+   "path": "ML/README",
+   "size": 1594,
+   "sha256": "43f92bf3fca6f64b0146c939f70113f58e58bd2e17eca85e52ee025283713063"
+  },
+  {
+   "path": "ML/VERSION.TXT",
+   "size": 11,
+   "sha256": "48b71c930bbcb7367fb36bbb87f7b7fcfe42fecddefe6559c9b4628c258d9796"
+  },
+  {
+   "path": "ML/cropmks/CineSco2.bmp",
+   "size": 7420,
+   "sha256": "7d6bae72a0875f50d70e26551ca57df09b66569df368385adcc6c7a61468688b"
+  },
+  {
+   "path": "ML/cropmks/CrssMtr2.bmp",
+   "size": 11560,
+   "sha256": "3b29a492a330b2cddb2226e459e3978fbf181181844d4738e41ed2daf5574995"
+  },
+  {
+   "path": "ML/cropmks/Passport.bmp",
+   "size": 19748,
+   "sha256": "07fef606ac1b2cec3ca7db9f8d6f288d706c82706c2ebb338589aba378a2ff91"
+  },
+  {
+   "path": "ML/cropmks/PhiPhoto.bmp",
+   "size": 12036,
+   "sha256": "acc7e2289d023ce5e25a3efe018e963a1c9609b5bea5152fe5b364c31adab196"
+  },
+  {
+   "path": "ML/cropmks/PhiVideo.bmp",
+   "size": 12894,
+   "sha256": "9b8e20f9a8e68b06e2992d7c2e1e0eea32febb8a709b1cd96b657189df2e7d95"
+  },
+  {
+   "path": "ML/data/apsc8p.lut",
+   "size": 345600,
+   "sha256": "946a58b5463a1fe87d8e12fc2ab9e60e1cabf23c4426aafd1ae9899058599201"
+  },
+  {
+   "path": "ML/data/apsc8r.lut",
+   "size": 345600,
+   "sha256": "568bc0a50f846e2c078f00e63aff46a40d7f8214ae73ad6d3ab0afa3d6e844d8"
+  },
+  {
+   "path": "ML/data/ff8p.lut",
+   "size": 345600,
+   "sha256": "68a37e3769f55a58163d301b901d19ad35586e3e74a5f0b6e3ddd6c9182192a5"
+  },
+  {
+   "path": "ML/data/ff8r.lut",
+   "size": 345600,
+   "sha256": "27318be8639042d141d4c797b65aeaf2e25d7971a3d1ae13b8398b8291357c14"
+  },
+  {
+   "path": "ML/doc/COPYING",
+   "size": 17987,
+   "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
+  },
+  {
+   "path": "ML/doc/NOTICE",
+   "size": 9460,
+   "sha256": "cd391d9e5550288fad0d5ea827850295a211ef47dd9cee28f5d16c104197b3db"
+  },
+  {
+   "path": "ML/doc/TESTING.txt",
+   "size": 13969,
+   "sha256": "bfe209cb8263427dc0626221b2a56c517c6f1d9a95c83a574bbe86f4429cdb9d"
+  },
+  {
+   "path": "ML/fonts/arghlf22.rbf",
+   "size": 11508,
+   "sha256": "311cf4d3da3e2fd2858fc6f7fd03dba9b413952ee0c5c20290fb5ec46dfae150"
+  },
+  {
+   "path": "ML/fonts/argnor23.rbf",
+   "size": 12020,
+   "sha256": "76fb06e355ae026f3b26bda3a72c6a359e1d64101a8a0288a7e25f616d683e33"
+  },
+  {
+   "path": "ML/fonts/argnor28.rbf",
+   "size": 14580,
+   "sha256": "c98bc131957f4abd2c952dd9900707a289e8a63f9d082af3828bb9cf240d65d1"
+  },
+  {
+   "path": "ML/fonts/argnor32.rbf",
+   "size": 20724,
+   "sha256": "7b882023241a101e35c6c929606d544f04545d67aba955f2a03c4fc078553133"
+  },
+  {
+   "path": "ML/fonts/term12.rbf",
+   "size": 1780,
+   "sha256": "44dc046eaa0938cee06bc4e2a65687403b6685e3a169770ec5afe468b1abd119"
+  },
+  {
+   "path": "ML/fonts/term20.rbf",
+   "size": 5364,
+   "sha256": "383fa212a5cfe72556c8adf58f4fe586d9ebf64ae3f9941b1759db95d5920d4b"
+  },
+  {
+   "path": "ML/modules/5D3_123.sym",
+   "size": 39868,
+   "sha256": "ecb23d1993a67959cef3777bb105569556a2d9d662ef9072944e33d30e0bf0f5"
+  },
+  {
+   "path": "ML/modules/bench.mo",
+   "size": 19664,
+   "sha256": "fb5e7a376ce6f94b0c705552ac222ee9655094f765096497c187b55a6dd1f9da"
+  },
+  {
+   "path": "ML/modules/crop_rec.mo",
+   "size": 167428,
+   "sha256": "f2a7c8b378790c9ba8e6cdd63802fdd1cb80961a4aa97f1069b19a122ae50220"
+  },
+  {
+   "path": "ML/modules/dual_iso.mo",
+   "size": 16836,
+   "sha256": "221576142c1879eff02dba9f06e01bd102328e396c4a00b9119896da4a8a78e7"
+  },
+  {
+   "path": "ML/modules/ettr.mo",
+   "size": 32292,
+   "sha256": "65636baf3227567133b3b2f7b57dfc55a88986effde12ac9d58e3dd7cc04e00d"
+  },
+  {
+   "path": "ML/modules/file_man.mo",
+   "size": 16516,
+   "sha256": "826db265731d95b87a61a40aea6a141a0a10f27aa4aae6209d9d0d409a565a9b"
+  },
+  {
+   "path": "ML/modules/focus_sq.mo",
+   "size": 18136,
+   "sha256": "df5870451a3d4ae46458eedb57bb80171542c5b031ff1469498e4306f16fbd52"
+  },
+  {
+   "path": "ML/modules/lua.mo",
+   "size": 339676,
+   "sha256": "fbb17dad1a9fb16620c9af47176c8485332b61f0d94423afdb2ee46bbab428da"
+  },
+  {
+   "path": "ML/modules/lvfix.mo",
+   "size": 702324,
+   "sha256": "4afb30685f361dae0e8fcbb3d782b61671d4e26ac0b1eb410c4a4d120f6cf1f4"
+  },
+  {
+   "path": "ML/modules/lvplay.mo",
+   "size": 160396,
+   "sha256": "9c80338cbc61aadcd7a22ed63c203aab0d23381436f77805c4fc260753c3f6ef"
+  },
+  {
+   "path": "ML/modules/mlv_lite.mo",
+   "size": 106948,
+   "sha256": "1b2e067297be9ff4a7e94a4ed96fb01143d29b9d5881cbd89265a0a79d10f7d5"
+  },
+  {
+   "path": "ML/modules/mlv_snd.mo",
+   "size": 13304,
+   "sha256": "fbba33a1753d903616ac63721e79633dab9461caad8f70723fab13e9502b34e5"
+  },
+  {
+   "path": "ML/modules/sd_uhs.mo",
+   "size": 13832,
+   "sha256": "3011276a2145f30f75bd3b9264a1ff047cd1bae812938614fd5294b10e62f3f4"
+  },
+  {
+   "path": "ML/modules/silent.mo",
+   "size": 32636,
+   "sha256": "d9bbdda21e73626d87b6f95b6bc7421f54288860c6e7ae27b5bf43f75419ee10"
+  },
+  {
+   "path": "ML/modules/ui.mo",
+   "size": 51752,
+   "sha256": "2f74fbf682d24faf215a968d4da2dfb9cb65e26d0d15ba05a2a1e8d86d8e1c85"
+  },
+  {
+   "path": "ML/scripts/cine.lua",
+   "size": 3730,
+   "sha256": "7ada09383fd819459d46c66dc3271ed16e941ef82c59ab93868c5eb6360836c9"
+  },
+  {
+   "path": "ML/scripts/lib/config.lua",
+   "size": 4750,
+   "sha256": "662e0d0ccaed4bb3e7c1b1d503e1745bba1ff61105967c46e9c7f54d9e91ab85"
+  },
+  {
+   "path": "ML/scripts/lib/keys.lua",
+   "size": 2211,
+   "sha256": "a53cb0ad4e903c649ce59d81e551e17aa47db38c00aa2601c4d24249f602e639"
+  },
+  {
+   "path": "ML/scripts/lib/logger.lua",
+   "size": 4480,
+   "sha256": "fcccca8f431c2c9e6860529284260d81f06f525f476507d72d817f3a70ea9ab1"
+  },
+  {
+   "path": "ML/scripts/lib/strict.lua",
+   "size": 1560,
+   "sha256": "aa22a16d13bbf8df19f26073da4749a37c0275fe936b59adb7afd1904bf6cbe0"
+  },
+  {
+   "path": "ML/scripts/tlapse.lua",
+   "size": 12456,
+   "sha256": "b6469a5d01ce49404bf870f7268090821914fb5a09d3425f8b3c8839012d14d0"
+  },
+  {
+   "path": "autoexec.bin",
+   "size": 494720,
+   "sha256": "cfedaadbb3259dbdfdd82bf7ad4095bc8e13d6688dd8d489f8495504dd7124e4"
+  },
+  {
+   "path": "ML-SETUP.FIR",
+   "size": 67644,
+   "sha256": "78efbf33e2738e17cdeb2c3dd8ca5563e384c66f7c0d476029d3ae267809bbaa"
+  }
+ ]
+}
