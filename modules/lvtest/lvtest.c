@@ -1185,11 +1185,12 @@ static const tstep_t t2p_hdf[] = {
 /* Cast 33 „HDMI 1x3 width“ (31.12.2026, user RC6J 9:44: „zebricek“ vpravo na HDMI v kroku 4.1K 16:9 REC): platno 1920 px z LCD vetve za REC. W13R = svisly rozdil Y
  * pred REC a za REC, snimky P / R = pravy okraj HDMI 1:1 (x 1560..1919, y 420..659). 2:1 a 2.39 = kontrola (jina sada, stejna cesta). */
 #define T2_HDWR(NM) { "1x3 " NM ": REC 5 s + LV 8 s", { { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+#define T2_HDWP(NM) { "1x3 " NM ": prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_x5f[] = {
     { "HDMI width: zacatek (jen s HDMI; Fill width, 12 b)", { { A_BLK, BLK_HDMI | 1 }, { A_HDMI, 2 }, { A_HDOG, 1 }, { A_BITS, 4 } } },
     { "HDMI width: Preview Full jako volba usera", { { A_CMO, CMO(5, 1) } } },
-    T2_HDF13("4.1K 16:9", 5), T2_HDWR("4.1K 16:9"), T2_HDWR("4.1K 16:9"), T2_HDF13("4.7K 2:1", 4), T2_HDWR("4.7K 2:1"),
-    T2_HDF13("5.4K 2.39", 1), T2_HDWR("5.4K 2.39"), T2_HDF13("4.1K 16:9", 5), T2_HDWR("4.1K 16:9"),
+    T2_HDF13("4.1K 16:9", 5), T2_HDWR("4.1K 16:9"), T2_HDWP("4.1K 16:9"), T2_HDF13("4.7K 2:1", 4), T2_HDWR("4.7K 2:1"),
+    T2_HDF13("5.4K 2.39", 1), T2_HDWR("5.4K 2.39"), T2_HDWP("5.4K 2.39"), T2_HDF13("5.1K 2.20", 3), T2_HDF13("UHD 16:9", 6), T2_HDF13("5.7K 2.46", 0),
     { "HDMI width: konec - HDMI preview usera zpet + readback, volby Crop mood usera zpet", { { A_HDOG, 1 }, { A_HDMI, -1 }, { A_MODE, 0 }, { A_BLK, BLK_HDMI } } }, T2_BACK };
 static const tstep_t t2p_x5r[] = { T2_BACK };
 /* HUF (05.12.): cast 36 „Smaller files ABAB“ — Huffman tabulka LJ92 (mlv_lite Smaller files, tabulka podle nahranych snimku). Vysledky FX899–FX904
@@ -1427,7 +1428,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Stress keys 3x3 (MK1: 3x3 mix + MENU / PLAY / Q / REC / INFO / lupa, 1x3, 3.3K; Err70 regrese QREC1; ~15 min)", t2p_mk, (int)COUNT(t2p_mk) },   /* MK1 sekvence (FX1044 / FX1045 / FX1047 / FX1048) */   /* MK1 misto kopie ST1 (cislovani casti beze zmeny) */
     { "Dual ISO (DIS4: 1x3 5.7K + 3x3 39 Clean preview, Recovery ISO testu Canon ± 3 EV, REC + PLAY)", t2p_diso, (int)COUNT(t2p_diso) },   /* DIS4 */
     { "HDMI full (HDF: 5.8K / 5.7K 1.53 nahled z RAM ABAB + REC + PLAY, 1x3 7 pomeru, 3x3, 1x1 sady Full; jen s HDMI)", t2p_hdf, (int)COUNT(t2p_hdf) },   /* HDF */
-    { "HDMI 1x3 width (4.1K / 2:1 / 2.39 REC, pravy okraj; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* W13 */
+    { "HDMI 1x3 width (1x3 pomery: pravy okraj, vystredeni, REC, prehrani; jen s HDMI)", t2p_x5f, (int)COUNT(t2p_x5f) },   /* W13 */
     { "Crop mood presets (CMSTYLE1)", t2p_ps, (int)COUNT(t2p_ps) },   /* CMCAT2 */
     { "HDMI 1x1 REC A/B - NAHRAZENO casti 52", t2p_x5r, (int)COUNT(t2p_x5r) },   /* X5R */
     { "Smaller files ABAB - ODLOZENO (PARK3)", t2p_huf, (int)COUNT(t2p_huf) },
@@ -3326,10 +3327,26 @@ static int w13_col(uint32_t a, uint32_t x0, uint32_t x1)   /* prumer |Y(r) - Y(r
     }
     return n ? (int)(t * 100u / n) : -1;
 }
+/* HVC (user 31.12.: horni pruh vetsi nez dolni): 1. a posledni radek HDMI s obrazem (ze 24 bodu aspon 3 s Y > 2; cerne radky maji 0) = vyska obou pruhu; svetla scena, jen cteni RAM */
+static int hvc_row(uint32_t a, uint32_t r)
+{
+    int n = 0;
+    for (uint32_t i = 0; i < 24u; i++) n += ((*(volatile uint32_t *)((a | 0x40000000u) + r * 3840u + (40u + 80u * i) * 2u) >> 8) & 0xFFu) > 2u;
+    return n >= 3;
+}
+static void hvc_log(uint32_t a)
+{
+    int t = 0, b = 1079;
+    while (t < 540 && !hvc_row(a, (uint32_t)t)) t++;
+    while (b > 540 && !hvc_row(a, (uint32_t)b)) b--;
+    const int d = t - (1079 - b);
+    t0_log("   HVC pruhy: nahore %d, dole %d radku, rozdil %d => %s\n", t, 1079 - b, d, t >= 540 || b <= 540 ? "TMA (nehodnoceno)" : d > 5 || d < -5 ? "NEVYSTREDENO" : "vystredeno");   /* 4 = 4 */
+}
 static void w13_log(void)   /* jen cteni RAM, mimo REC */
 {
     const uint32_t a = disp_addr(), g = (uint32_t)shamem_read(0xC0F04010u);
     if (RECORDING || !lv || hdmi_code < 5 || !a || (a & 3u) || (a & ~0x40000000u) + 4147200u > 0x20000000u) { t0_log("   W13 nemereno (buffer %x)\n", (unsigned)a); return; }
+    hvc_log(a);
     const int l = w13_col(a, 64u, 176u), s = w13_col(a, 1664u, 1776u), p = w13_col(a, 1800u, 1912u);
     const int wide = (g & 0xFFFFu) == 3840u, e = w13_col(a, 1888u, 1920u), m = w13_col(a, 1840u, 1872u);   /* roleta 4.1K (784 px z LCD vetve) mela jen sl. 1881..1919 [M RC6K] */
     t0_log("   W13 platno %dx%d | svisly rozdil Y x100: vlevo 64..175 %d, 1664..1775 %d, vpravo 1800..1911 %d | 1840..1871 %d, 1888..1919 %d ⇒ %s\n", (int)((g & 0xFFFFu) / 2u), (int)(g >> 16) + 1,
