@@ -241,8 +241,14 @@ static volatile int kd_b1 = 0, kd_b2 = 0;                     /* 0x52 not isolat
 static int kd_hit = 0, kd_miss = 0;                           /* double press recognised / rejected (counted also in Canon mode) */
 /* In movie LV the MPU sends dial turns only as isolated 0x52 => turning a dial looks like an M-Fn / LIGHT double press
  * (measured). A dial changes the Canon exposure (shutter / aperture / ISO), M-Fn and LIGHT do not => compare an exposure
- * signature at the 1st 0x52 of the pair with the one at decision time; a change = dial, not a double press. */
-static volatile uint32_t kd_s1 = 0, kd_s2 = 0; static int kd_whl = 0;
+ * signature at the 1st 0x52 of the series with the one at decision time; a change = dial, not a double press. */
+static volatile uint32_t kd_sc = 0; static int kd_whl = 0;   /* signature at the 1st 0x52 of the series; pairs rejected as a dial */
+/* At the end of the range (smallest / widest aperture, shutter limit) a dial click changes nothing, so the signature alone is
+ * not enough. All 0x52 closer than KD_SERIES ms to each other belong to one series: a series of more than two, or one in
+ * which the exposure changed at any point, is a dial. Only two single clicks at the limit still look like a double press. */
+#define KD_SERIES 1000u
+static volatile int kd_n = 0, kd_dial = 0;                    /* number of 0x52 in the series / exposure changed during it */
+static volatile uint32_t kd_last = 0;                         /* time of the last 0x52 */
 /* RAM read only */
 static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }
 static volatile int kd_qm = 0;                                /* 0x52 / button actions ignored because the quick menu was running (dial = 0x52) */
@@ -304,11 +310,14 @@ static unsigned int key_raw(unsigned int ctx)
         if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }
         /* never swallow 0x52; record the exposure signature */
         if (e->param == 0x52) {
+            const uint32_t sig = kd_sig();
+            if (!kd_n || tn - kd_last >= KD_SERIES) { kd_n = 0; kd_dial = 0; kd_sc = sig; }   /* a new series */
+            else if (sig != kd_sc) kd_dial = 1;
+            kd_n++;
+            kd_last = tn;
             kd_t1 = kd_t2;
             kd_b1 = kd_b2;
-            kd_s1 = kd_s2;
             kd_t2 = tn ? tn : 1;
-            kd_s2 = kd_sig();
             kd_b2 = kd_oth && tn - kd_oth < 200u;
             return 1;
         }
@@ -332,7 +341,8 @@ static unsigned int key_raw(unsigned int ctx)
 static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 {
     if (kd_t2 && now - kd_t2 >= 300u) {   /* after 0x52, 300 ms of silence => decide the double press (always counted, action only when not Canon) */
-        const uint32_t t1 = kd_t1, t2 = kd_t2; const int whl = t1 && kd_sig() != kd_s1;   /* exposure changed since the 1st 0x52 => dial */
+        if (kd_sig() != kd_sc) kd_dial = 1;   /* the exposure may follow the click a little later */
+        const uint32_t t1 = kd_t1, t2 = kd_t2; const int whl = t1 && (kd_dial || kd_n > 2);
         const int ok = t1 && !kd_b1 && !kd_b2 && !whl && t2 - t1 >= 60u && t2 - t1 <= 500u;
         if (whl) kd_whl++;
         kd_t1 = kd_t2 = 0; kd_b1 = kd_b2 = 0;

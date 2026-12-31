@@ -93,7 +93,6 @@ Modified ML core (every code change below is guarded by CONFIG_5D3_123, except t
 Build system and tools
   Makefile, platform/5D3.123/Makefile   'make release' target
   Makefile.user.default                 version string and build user (5D3 1.2.3), build id from git
-  data/settings/                        Custom modes CM1..CM8 (presets shipped with the release)
   .gitignore                            release output, module build files
   tools/release/                        release build, checks and packaging (make release)
   tools/dead_static.py, tools/gen_ml_logo.py, tools/join_decl.py, tools/rm_dead.py   source maintenance helpers

@@ -93,7 +93,7 @@ what was not checked. The results of the release you have are at the end.
 
 5. RESULTS OF THIS RELEASE
 --------------------------
- Release v1.0 (build rc6p). Main run: 31 December 2026, build rc6i. Steps are counted as OK / all steps of the part.
+ Release v1.0 (build rc6q). Main run: 31 December 2026, build rc6i. Steps are counted as OK / all steps of the part.
  The parts ran on the builds named below; the differences to the release are listed at the end.
 
  Camera screen
@@ -153,7 +153,10 @@ what was not checked. The results of the release you have are at the end.
  The result is in the release notes.
 
  Not repeated on the final build
- - rc6n to the release (rc6p): only this file, one source comment and the build id. The code is the same.
+ - rc6n to the release (rc6q): turning a dial against the end of its range (for example the smallest aperture) no longer counts
+   as the M-Fn / LIGHT double press; the custom mode folders CM1-CM8 are created empty at the first start instead of being
+   shipped with presets. The dial was checked with a simulation of the key events; both are also part of the
+   clean installation test above. The other modules have the same code.
  - rc6j to rc6n: HDMI only, except for one function of the core that fills areas of the screen: it now reaches the last column
    and row. HDMI changes: position and width of the 1x3 preview, black bands of the 720p modes, width of the gallery and of
    high frame rate clips. Recording modules (crop_rec, mlv_lite, sd_uhs) are the same byte for byte.

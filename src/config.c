@@ -775,6 +775,21 @@ static char* config_choose_startup_preset()
     /* scan the preset files and populate the menu */
     config_preset_scan();
     
+    #ifdef CONFIG_5D3_123
+    /* No preset folder yet (first start of a new card): create the eight empty ones, CM1..CM8, as the base build does.
+     * Without them the menu would show placeholder names that cannot be selected. */
+    if (config_preset_num == 2)
+    {
+        for (int i = 1; i <= 8; i++)
+        {
+            char preset_dir[0x80];
+            snprintf(preset_dir, sizeof(preset_dir), "ML/SETTINGS/CM%d", i);
+            FIO_CreateDirectory(preset_dir);
+        }
+        config_preset_scan();
+    }
+    #endif
+    
     /* special cases: key pressed at startup*/
     
     /* key pressed at startup */

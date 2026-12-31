@@ -1804,9 +1804,9 @@ static void module_load_task(void* unused)
                 FIO_CloseFile(handle);
             }
             
-            /* asintes' first-run block removed (without ML/FIRST it created ML/SETTINGS/TLAPSE.LEN = Lua autorun and 8 empty
-             * folders CM1..CM8 = config presets): nothing in this build uses them, and an extra Lua task was never tested with
-             * the task table nearly full (101/104). */
+            /* First-run block of the base build not used here: the empty preset folders CM1..CM8 are created in config.c, and the
+             * Lua autorun (ML/SETTINGS/TLAPSE.LEN) is left out - an extra Lua task was never tested with the task table nearly
+             * full (101/104). */
 
             #ifndef CONFIG_5D3_123
             /* autoload tlapse lua script on install. Not clean as disabling don´t work directly on testing first restart. Seems related to MENU.CFG not being created on first start */

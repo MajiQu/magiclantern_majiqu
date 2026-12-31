@@ -7,8 +7,7 @@ INSTALL
     For a first-time install and after every format of the card, copy ML-SETUP.FIR as well and run Canon's firmware update.
     When it says "Please restart your camera", restart within a minute; waiting longer uninstalls Magic Lantern again.
     Switching from another Magic Lantern build: back up the card, format it in the camera and install as for the first time.
-    Uninstalling from the camera is not needed. Updating this build: copy the files over the old ones, settings are kept
-    (except the presets in ML/SETTINGS/CM1-CM8: leave these folders out if you changed them).
+    Uninstalling from the camera is not needed. Updating this build: copy the files over the old ones, settings are kept.
     The project page can do all this in Chrome or Edge (section Install), except the format and the firmware update.
  3. Movie mode, open the ML menu: Movie -> Crop mood, choose a mode. Crop mood starts OFF on a clean install.
     The camera sets the Canon movie size the mode needs: 1280x720 for 45 / 48 / 50 / 59.94 fps, 1920x1080 for all others.
@@ -40,10 +39,9 @@ MODES (Movie -> Crop mood)
    The ML menu cannot be opened while a clip is being recorded or closed.
 
 CUSTOM MODES (Movie -> Custom modes, takes effect after a restart)
- CM1 5.7K 2.46, CM2 5.4K 2.39, CM3 4.1K 16:9 (1x3) - CM4 3.3K 16:9, CM5 4K 2.71, CM6 5.8K 3:2 5 fps (1x1)
- - CM7 1080p 16:9 23.976, CM8 1080p 16:9 39 fps (3x3); all 14 bit. Each CM keeps its own settings (saved at power off);
- OFF = the main settings. To rename a CM on a computer: set Custom modes to OFF first, then rename the folder
- ML/SETTINGS/CMn (max 11 characters, no space at the end).
+ CM1-CM8 are empty at first: select one, restart the camera and set it up the way you like. Each CM keeps its own settings
+ (saved at power off); OFF = the main settings. The folders ML/SETTINGS/CM1-CM8 are created at the first start.
+ To rename a CM on a computer: set Custom modes to OFF first, then rename its folder (max 11 characters, no space at the end).
 
 MODULES
  Loaded automatically: lvfix, crop_rec, mlv_lite, lvplay, ui, sd_uhs, mlv_snd, file_man, dual_iso, silent, ettr, focus_sq.
