@@ -45,7 +45,6 @@ extern int __attribute__((weak)) crop_menu_close_relv(void);
 #define OG2_A3_Z    2401u   /* black top band: RAW Z + 3j, j < T (black tail >= 2400) */
 #define OG2_A3_IMG  780u    /* image IN-A rows of the centred shape (T .. T + 779 = RAW R0 + 3k) */
 #define OG2_A3_LAST 3262u   /* = R0 + 3 * (1350 - T - 1); 11.88 MB < 13.52 MB Canon default RAW buffer (both shapes read <= this) */
-#define lvfix_og2c 1u   /* decided (constant) */   /* 1 = centred RD shape (measured centred 46..192 of 240, RD time unchanged, 0 lost frames) */
 #define OG2_A2_T    46u     /* 1st image IN-A row = 28 + 18; even = Bayer phase of RAW 61 */
 #define OG2_A2_Z    3821u   /* black top band: RAW Z + 3j, j < T */
 enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
@@ -255,30 +254,19 @@ typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3
 #define A3F_SLWAB 4u   /* SLW aborted ch4 at the slurp */
 #define A3F_OG2   8u   /* preview from RAM running */
 #define A3F_FIRE 16u   /* 1x3 live preview (FIRE) running */
-#define A3F_ARM  32u   /* ch4 armed by us at this STOP (lvfix_a3_arm) */
+#define A3F_ARM  32u   /* ch4 armed by us at this STOP (a3_arm) */
 #define A3F_ABST 64u   /* a capture still running at the STOP was aborted before arming */
 #define A3F_REC 128u   /* x1 STOP during REC */
-#define lvfix_a3_arm 1u   /* decided (constant) */   /* arm ch4 at the x1 STOP with the 2.46 preview from RAM (decided [M FX951 + FX952]: with OG2PF 0/693 lost) */
-#define lvfix_og5to 1u   /* decided (constant) */   /* default 1 (measured: 0 waits ended before the deadline; where the RD is cut: OG5RZ / OG5SV) */
-#define lvfix_og5rs 1u   /* decided (constant) */   /* default: product set */
 #define OG5RS_US 40u
-#define lvfix_og5rv 1u   /* decided (constant) */   /* default: product set */
-#define lvfix_og6rw 1u   /* decided (constant) */   /* default: product set */
-#define lvfix_og7ed 1u   /* decided (constant) */   /* default: product set */
-#define lvfix_og8c4 1u   /* decided (constant) */   /* default: product set */
-#define lvfix_og9pf 1u   /* decided (constant) */   /* default: product set */
-#define lvfix_og11lr 1u   /* decided (constant) */   /* default: product set */
 #define OG12_DL 2750u   /* us after the x1 STOP: late */
-#define lvfix_og13lv 15u   /* decided (constant) */   /* default: product set */
-#define OG13_LV(b) ((lvfix_og13lv & (b)) && !RECORDING && !fx_pwr_ev && og2_on && og2_k == 3u && a3_on && e3_done >= 4u && !lvfix_on && !(*lvdbg_lvd->ps).on && lv_dispsize == 1)
-#define lvfix_og14pk 1u   /* decided (constant) */   /* default: product set */
+#define OG13_LV (!RECORDING && !fx_pwr_ev && og2_on && og2_k == 3u && a3_on && e3_done >= 4u && !lvfix_on && !(*lvdbg_lvd->ps).on && lv_dispsize == 1)
 #define OGR_N 80u
-#define lvfix_es246 1u   /* decided (constant) */   /* default 1: without it the late ML slurp tears recorded frames (2 per 5 s clip, measured) */
-#define lvfix_og2db 1u   /* decided (constant) */
 #define lvfix_a3off 1u   /* decided (constant) */   /* default: product set */
 #define A3X_N    32u
 #define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
+#define EH_KI(r) (((r) >> 3) ^ ((r) >> 11))   /* low 8 bits; none of the registers Canon writes in the 720p STOP->START window falls on a set bit by accident */
+#define EH_KM(r) ((eh_f.km[(EH_KI(r) >> 5) & 7u] >> (EH_KI(r) & 31u)) & 1u)
 #define SLW_WAIT_US 150u
 #define R59_US() MEM(0xC0242014u)   /* raw 20-bit us counter (timing frames) */
 #define KB_TAIL 350u   /* us: SW tail after the HW end of compression (mlv_lite releases the resources later): wake-up + TTL_Stop, measured 34 + 225 */
@@ -391,6 +379,7 @@ typedef struct { uint8_t d0; uint16_t i1hd, i1vd, wx, wy, ww, wh; uint8_t hn, hd
 #define H8B_US 40000u
 #define H4W_N 14u
 enum { W_I2VN, W_I2VD, W_I2HN, W_I2HD, W_I1HD, W_I1HN, W_I1VN, W_I1VD, W_VIN, W_D0, W_WX, W_WW, W_WY, W_WH };
+typedef struct { uint8_t lhn, lhd, lvn, lvd; uint16_t ww, wh; uint8_t hn, hd, vn, vd; uint16_t H; } fw_t;
 #define EEKO_CROP_A (0x01E176B8u | 0x40000000u)   /* uncached alias */
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
@@ -423,6 +412,7 @@ extern volatile int __attribute__((weak)) ml_fatal_state;
 #define C169_H   1080u         /* recorded rows, 16:9 */
 #define C169_W   1904u         /* crop input width = te2 +0x00 native (input EDMAC) */
 struct c169_set { uint16_t v[10]; uint16_t out; uint16_t msk; uint32_t sig; };
+#define C169_K33 7   /* kind of 3x3 16:9 */
 extern int __attribute__((weak)) crop_mood_c169(void);
 extern volatile int __attribute__((weak)) crop_reinit_now;
 #define c169_log(now, what) DIAG_LOG(LVFIX_LOG_C169, (now), (uint32_t)(what), 0)   /* log line = kit (c169_log_k), the product only has the tap */
@@ -435,6 +425,7 @@ extern volatile int __attribute__((weak)) crop_reinit_now;
 #define HD7_BH 540u    /* HDMI buffer rows in 720p */
 #define HD7_VN 9u      /* canvas V fraction: 1280 x 0.75 x DEV / 1904 = VIN x 0.4496 */
 #define HD7_VD 20u
+#define PG_LV_MS 300u   /* shortest LV run before an opening that worked: 247 ms (RC3J) */
 extern void console_puts(const char *str);
 extern const char *get_assert_msg(void);
 #define CS_W 80u
@@ -544,10 +535,14 @@ typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8
 typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
 #define TSR_BUF_SZ 5400
 #define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE; measured 86 for the whole session) */
+#define RW_ADDR 0xFF475F7Cu
+#define RW_ORIG 0xE3500001u   /* cmp r0, #1 */
 extern uint32_t LCD_Palette[];
 #define X5_SED_N 32
 #define EEKO_DEVR5 (0x41E4C284u + 5u * 0x38u)   /* EEKO develop ratio table 0x01E4C284, row 5 (x5 slot), uncached alias */
 #define FACE1_ROW (EEKO_DEVR5 + 0x20u)
+#define FACE3_MARK 0x0BADFACEu
+#define FACE3_LEN  (428u * 286u * 3u / 2u)
 #define X5T_N 6
 #define X5T_NO 20   /* + V input/crop +0x08/+0x0C/+0x2C (L1 out 376 rows), crop x0/y0 +0x20/+0x24, canvas y/x +0xE0/+0xDC first (restored to y 0, x 150 before the ratios) */
 #define X5R_N 48
@@ -582,6 +577,9 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_DLMIN  12000u   /* us: deadline never before the end of RD Centre (~STOP + 11 ms) */
 #define OG5_PMINC 130000u   /* us: shortest period with preview during REC (7.4 fps 135 100), Centre only */
 #define OG5_C4N       10u   /* session frames without ch4 running at STOP before 7.4 fps Centre during REC is allowed */
+#define OG5E_TC     200u   /* us: added to the measured T_c_max */
+#define OG5E_REZ    900u
+#define OG5E_TAIL    32u   /* black tail rows after the image (the develop outputs the last image rows later than the RD reads them) */
 #define H4B_N 6u
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
 #define HD7_NB 6u
@@ -593,7 +591,6 @@ extern int liveview_display_idle(void);
 extern int crop_preset_index __attribute__((weak));
 extern volatile int crop_ph_nat __attribute__((weak));
 extern volatile uint32_t mlvl_e80[18] __attribute__((weak));
-#define lvfix_og2pf 1u   /* decided (constant) */   /* decided [M FX952 ABAB: START -280 us, 0/693 lost]; during REC only with lvfix_es246 */
 #define HF_N 2080u
 #define HF_SL 4u   /* measured: bad 6076/6486 = Canon reads the table from more than 2 addresses => key by CONTENT (signature), 4 slots */
 #define HF_N5 3744u

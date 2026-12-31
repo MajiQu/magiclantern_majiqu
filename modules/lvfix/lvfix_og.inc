@@ -201,7 +201,7 @@ static void og2_db_tick(void)   /* D2 (rl_task): mlv_lite fullsize_buffers[0] as
 {
     const uint32_t f = &mlvl_fs0 ? mlvl_fs0 & 0x1FFFFFFFu : 0u, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, sz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u;
     const uint32_t p = (uint32_t)raw_info.pitch, e = (OG2_A3_LAST + 1u) * p, lb = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
-    const uint32_t ok = lvfix_og2db && og2_on && og2_k == 3u && !RECORDING && !og2_prep && !og2_rec && !r5_rm && f && lb && f != lb
+    const uint32_t ok = og2_on && og2_k == 3u && !RECORDING && !og2_prep && !og2_rec && !r5_rm && f && lb && f != lb
                         && p == 3640u && sz >= e && sz - e < 64u;   /* sized by lvfix_og_rdspan for 2.46 => mlv_lite filled the tail past the frame with black 2047 */
     if (!ok) { if (og2_dbf) { og2_dbf = 0; lvfix_og2dbc[5]++; } return; }
     if (og2_dbf != f || og2_dbg != g) { og2_dbf = 0; og2_dbg = g; og2_dbf = f; lvfix_og2dbc[4]++; }
@@ -334,7 +334,7 @@ void lvfix_og5_x(uint32_t *o)   /* last clip, 22 words: [0] reservations [1] TTL
     o[0] = og2_rc[OG5_RES]; o[1] = og2_rc[OG5_SKTTL]; o[2] = og2_rc[OG5_SKWAIT]; o[3] = og2_rc[OG5_GRD]; o[4] = og2_rc[OG5_GDL]; o[5] = og2_rc[OG5_NW];
     o[6] = og2_rc[OG5_WN]; o[7] = og2_rc[OG5_WSUM]; o[8] = og2_rc[OG5_WMAX]; o[9] = og2_rc[OG5_TRMIN]; o[10] = og2_rc[OG5_TRN]; o[11] = og2_rc[OG5_C4STOP];
     o[12] = og2_rc[OG5_E11SK]; o[13] = og2_rc[OG5_LSKIP]; o[14] = og2_rc[OG5_KDEF]; o[15] = og2_rc[OG5_RDS]; o[16] = og5e_n; o[17] = og5e_max;
-    o[18] = og5_tmo; o[19] = og5_tme; o[20] = og2_rc[OG5_HPBAD]; o[21] = lvfix_og5to;
+    o[18] = og5_tmo; o[19] = og5_tme; o[20] = og2_rc[OG5_HPBAD]; o[21] = 1u;
 }
 void lvfix_a3_reset(void) { a3_reset(); }
 void lvfix_a3_stat(uint32_t *o) { for (int k = 0; k < 20; k++) o[k] = a3_c[k]; }
@@ -497,7 +497,7 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
     if (!r4b_pend && !og2_rdrun) { sei(o); og2_rc[OG5_NW]++; return 0; }
     r4b_wait = 1u; sei(o);
     const uint32_t ds = t0 - og2_tst, dl = og2_dl;
-    const int ms = ((dl > ds + 1000u) ? (int)((dl - ds) / 1000u) : 1) + ((lvfix_og5to && og2_dlok) ? (og2_k == 3u ? 21 : 11) : 0);   /* DryOS counts the timeout in 10 ms ticks and ends it at a tick edge (up to
+    const int ms = ((dl > ds + 1000u) ? (int)((dl - ds) / 1000u) : 1) + (og2_dlok ? (og2_k == 3u ? 21 : 11) : 0);   /* DryOS counts the timeout in 10 ms ticks and ends it at a tick edge (up to
                                      * 10 ms early); lever og5to: + 1 tick (2.46: + 2, OG5E may postpone the deadline) => the HP deadline (og2_dltick) decides; without the HP timer the exact-ms fallback */
     const int r = take_semaphore(r4b_sem, ms);
     if (r) { og5_tmo++; if ((uint32_t)get_us_clock() - og2_tst < dl) og5_tme++; }   /* ended by the timeout / before the deadline (RD then cut early) */
@@ -515,7 +515,7 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task before lossless
         og2_rdrun = 0u; og2_rc[OG5_ABORT]++; ab = 1u;
     }
     sei(o);
-    if (ab && lvfix_og6rw && og2_k == 3u && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {   /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
+    if (ab && og2_k == 3u && e6_first && ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) {   /* OG6RW: ch13/14 wait for the cut frame => rewind now, not in the window */
         const uint32_t tr = (uint32_t)get_us_clock(), f0 = e6_rw_fail; e6_rewind();
         const uint32_t dr = (uint32_t)get_us_clock() - tr; og6rw_c[0]++; if (e6_rw_fail != f0) og6rw_c[1]++; if (dr > og6rw_c[2]) og6rw_c[2] = dr; }
     const uint32_t d = (uint32_t)get_us_clock() - t0; og2_rc[OG5_WN]++; og2_rc[OG5_WSUM] += d; if (d > og2_rc[OG5_WMAX]) og2_rc[OG5_WMAX] = d;
