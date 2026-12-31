@@ -1206,7 +1206,7 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define T2P_IS_ZBS(P) ((P) == T2P_ZB0 || (P) == T2P_ZBS || (P) == T2P_ZBK)
 #define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
 #define T2P_HG 47   /* HB1 (18.12.): cast 47 „HDMI 720p hist fix“ (T2P47.TXT), bezi v Canon 720p jako cast 24 */
-#define T2P_IS_720(r) ((r) == T2P_V720 || (r) == T2P_HG || (r) == T2P_HO || ((r) == T2P_VMS && video_mode_resolution == 1))   /* RC5Y: cast 53 podle prave bezici velikosti */   /* LR13B: + cast 50 HFR smoothness */   /* cast bezi v Canon 1280x720 (rezim, LV bez prehravace, HR1 / ST1 / LZ1) */
+#define T2P_IS_720(r) ((r) == T2P_V720 || (r) == T2P_HG || (r) == T2P_HO || (((r) == T2P_VMS || (r) == T2P_FX) && video_mode_resolution == 1))   /* RC5Y: cast 53 podle prave bezici velikosti */   /* LR13B: + cast 50 HFR smoothness */   /* cast bezi v Canon 1280x720 (rezim, LV bez prehravace, HR1 / ST1 / LZ1) */
 #define T2P_RM 39     /* FR1 (11.12.): cast 39 „Full RAM matrix“ (T2P39.TXT) — index v T2P */
 #define T2P_RA 38     /* RA5: cast 38 „RAM 2.46“ (T2P38.TXT) — index v T2P; prehravac nepotrebuje (FX949 [M]: LV fix OFF => „1x3 LV fix is OFF“ 3x 45 s => PRERUSENO) */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
@@ -1225,7 +1225,7 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define ST_GATE 6u   /* H7Q (31.12.): ST1 brana v casti T2P_HO: nejvys tolik promile snimku bez developu (alloc <= 1) v okne >= 1000 snimku.
                       * PL1 pozna opakovani jen z bitove shodneho obrazu a 30.-31.12. nenasla ve 3 behech nic, kdyz ST1 melo 2,6-7,0 promile */
 #define T2P_HO 50   /* H7O (22.12.): cast 50 „HFR smoothness“ (T2P50.TXT) */
-#define T2P_SL 51   /* SL1 (22.12.): cast 51 „Slot 14b ISO“ (T2P51.TXT) */
+#define T2P_FX 51   /* RC6J (31.12.): cast 51 „48 fps check“ (T2P51.TXT); misto odlozene SL1 */
 #define T2P_RE 52   /* CW1 (22.12.): cast 52 „REC end by PLAY / MENU“ (T2P52.TXT) */
 #define T2P_MK 30    /* MK1: cast 30 „Stress keys“ (T2P30.TXT) */
 #define T2P_VMS 53   /* RC6A (31.12.): cast 53 „Canon size auto“ (T2P53.TXT) */
@@ -1334,8 +1334,7 @@ static const tstep_t t2p_re[] = {
  * jinak slot jako pred K163 = vic snimku v bufferu), prestavba jen slotu pri prechodu prahu v klidu (fullsize buffer a lvfix nedotceny, mlvl_slr) a B1
  * (ztraceny snimek = blok NULL, klip zustane prehratelny). Radek „SL1“ po kazdem REC / prechodu prahu. PL1 jen INFO (okna 1x1 bez baseline); kriterium oken 2.46 v README.
  * 1x1 pres Crop mood (A_CMS), jas casem (FM_REC). Svetla scena s detailem, ~8 min. PREDIKCE v README buildu LR14. */
-#define SL_REC(NM, S, K) FM_REC(NM, S, K), { NM ": SL1 stav", { { A_HUF, SL1_STAT } } }
-static const tstep_t t2p_sl[] = { T2_BACK };   /* PARK14 (23.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli navratu casti 46; adaptivni sloty rozhodnuty RC1); puvodni kroky: git show rc2l:modules/lvtest/lvtest.c */
+/* PARK14 (23.12.2026): kroky SL1 odlozeny (adaptivni sloty rozhodnuty RC1): git show rc2l:modules/lvtest/lvtest.c */
 /* RC6A (31.12.2026, user: „aby uzivatel nikdy nemusel uz delat manualne“): Canon Movie rec. size prepina produkt sam. Volba v otevrenem ML menu (A_MENU 2 = zapis volby
  * a Trash, dal uz jen crop_rec cm_cs_*), RATE (crop_qm_set v CBR_SHOOT_TASK), prehravac z 720p (klip 1x3 / 1x1 / 3x3 a galerie v 1080p, HFR klip bez prepnuti). A_CSC za
  * kazdym krokem = velikost, pocet prepnuti, zadna cekajici zmena. Zbytek = krok 39 RC5Z (lupa a hned prepnuti) a 1 serie 20 prepnuti po uprave crop_canon_size.
@@ -1376,6 +1375,19 @@ static const tstep_t t2p_vms[] = {
     { "720p 59.94: lupa 5x po 100 ms a hned prepnuti + LV 8 s", { { A_MASH, MW(MODULE_KEY_PRESS_ZOOMIN, 5, 10, 1) }, { A_CMS, CMS(4, 3) }, { A_VMS, 1 }, { A_LVMEAS, 8 } } },
     VMS_R("720p 59.94 po lupe"),
     VMS_S("59.94 <-> 5.7K 2.46", 10, 3, 1, 0), VMS_P("1080p: HFR klip 59.94"),
+    { "navrat: Canon velikost a rezim usera + LV 10 s", { { A_VMS, 2 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
+/* RC6J (31.12.2026): jen mista, kde All na RC6I chyboval: 48 fps zaznam (HEAD3 zpet 0x421) 10 klipu s kontrolou, radek RAW video po SET (i Full LL), prepnuti klipu v prehravaci;
+ * 50 fps 2 klipy (posun HEAD3 / HEAD4 tam zustal). LCD, HDMI odpojene, ~13 min. PREDIKCE v README buildu RC6J. */
+#define FX_R(NM, S) { NM ": 14 b REC " #S " s + kontrola", { { A_BITS, 0 }, { A_RECFULL, S }, { A_CHECK, 0 } } }
+#define FX_LL(NM, S) { "1080p 5.7K Full LL" NM ": SET v ML menu", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 0) }, { A_MENU, 3 }, { A_CSC, CSC(0, S) } } }, { "1080p 5.7K Full LL" NM ": zivy nahled + LV 8 s", { { A_R13, 0 }, { A_LVMEAS, 8 } } }
+static const tstep_t t2p_fx[] = {
+    { "1080p 5.7K 2.46: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
+    CSS("720p 48", 4, 1, 1, 1), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5),
+    CSS("720p 59.94", 4, 3, 1, 0), FX_R("720p 59.94", 5), CSS("720p 48 podruhe", 4, 1, 1, 0), FX_R("720p 48", 5), T2_V7HL("720p 48"),   /* starsi klip = 59.94 804 */
+    FX_LL("", 1), CSS("720p 48 potreti", 4, 1, 1, 1), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 5), FX_R("720p 48", 30),
+    FX_LL(" podruhe", 1), CSS("720p 59.94 podruhe", 4, 3, 1, 1),
+    { "1080p 5.7K 2.46: SET v ML menu", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MENU, 3 }, { A_CSC, CSC(0, 1) } } }, { "1080p 5.7K 2.46: Full z RAM po SET", { { A_R13, 1 } } },
+    CSS("720p 50", 4, 2, 1, 1), FX_R("720p 50", 5), FX_R("720p 50", 5),
     { "navrat: Canon velikost a rezim usera + LV 10 s", { { A_VMS, 2 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
@@ -1424,7 +1436,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 50 / 48 / 59.94 / 45: LV, REC a navrat do LV po kratkem REC, brany PL1 / ST1 / RS1; Canon 1280x720 59.94, svetla scena, ~12 min)", t2p_ho, (int)COUNT(t2p_ho) },
-    { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
+    { "48 fps check (RC6J: 10 klipu 48 fps s kontrolou, radek RAW video po SET, prepnuti klipu v prehravaci, 2 klipy 50 fps; LCD, ~13 min)", t2p_fx, (int)COUNT(t2p_fx) },
     { "HDMI 1x1 REC (T4: vsech 17 sad 1x1 Full na HDMI: LV + REC 20 s, prehrani, menu; jen s HDMI, ~24 min)", t2p_re, (int)COUNT(t2p_re) },
     { "Canon size auto (RC6A: menu / RATE / prehravac si Canon 1080p <-> 720p prepnou samy, klikani, serie 20; LCD, ~20 min)", t2p_vms, (int)COUNT(t2p_vms) } };
 /* RC6A (user 31.12.: „do stable dal i zbytek a bude to jeden test, misto 5ti“): „All“ = faze za sebou, kazda s vlastnim logem (T2P12, T2P53, T2SUM = brana, T2P24, T2P39, T2P30) a
@@ -1442,6 +1454,7 @@ static const tstep_t t3_steps[] = {   /* T3 SD quick: ma spanning .M00 snimky? z
 };
 static struct { const char *tag; const tstep_t *st; int n; } SC[4] = { { "T0", t0_steps, (int)COUNT(t0_steps) }, { "T1", t1_steps, (int)COUNT(t1_steps) }, { "T2", t2_steps, (int)COUNT(t2_steps) }, { "T3", t3_steps, (int)COUNT(t3_steps) } };
 #define SEG_MS   6000u    /* delka useku prehravani od rozjezdu proudu */
+#define SEG_HL   3500u    /* T2_V7HL: prepnout, nez klip 5 s dohraje (na konci prehravac pauzuje a pauza pri prepnuti zustava = zamer; RC6I [M] krok 75 dek 0) */
 #define SNAP_MS  3000u    /* snimek LCD v useku */
 #define START_TO 30000u   /* start / prepnuti (vcetne zmeny rezimu LV) */
 #define END_TO   30000u   /* konec sezeni + navrat LV */
@@ -2635,6 +2648,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_es2l[10];   /* ES2L (lvfix)
 static uint32_t es2l0[10];   /* ES2L: stav citacu na zacatku okna */
 extern volatile uint32_t __attribute__((weak)) lvfix_bl1[10], lvfix_mc1[4];   /* BL1 / MC1 (lvfix): nekryte nesložene LV, zavirani ML menu pod cernou */
 static int kw_key = 0, kw_ph = 0, kw_n = 0, kw_np = 0, kw_ds0 = 0; static uint32_t kw_ms = 0, kw_t = 0;   /* PR1: A_KEY / A_WAIT; PR2: max stisku, stisknuto, zoom na zacatku */
+#define MN_WMAX 1200u   /* nejvys tolik ms smi radek RAW video po SET ukazovat stare rozliseni (menu ho obnovuje po 250 ms) */
 static int mn_cm = 0, mn_pd0 = -1, mn_pd1 = -1;   /* PR1: A_MENU 1 = SET na Crop mood (0 vyp, 1 ceka, 2 stisknuto); pending pred SET / pri Trash */
 /* PR2 (13.12.): volby Crop mood kroku se zmenou rezimu (A_MENU 1) se zapisi az v OTEVRENEM ML menu tesne pred SET, jako je meni user —
  * zapis pred menu menil cil lvfix pri bezicim starem rezimu ⇒ 1,9 s „R“ v ose, artefakt testu [M FX1010 krok 2]. */
@@ -2659,13 +2673,29 @@ static int mn_apply(void)   /* 1 = volba odmitnuta */
 }
 /* RC6B (31.12.2026, user: „hned po kliknuti se neukaze spravny rozliseni v rawvideo … z 1080 na 1050“): A_MENU 3. Radek RAW video pred SET (volba uz zapsana), po navratu menu
  * i pri Trash musi ukazat rozliseni zvoleneho rezimu; menu se samo vrati do podmenu; 0 cekajicich zmen. mn_s: [0] SET [1] menu zavreno [2] menu zpet (ms) */
-static uint32_t mn_s[3]; static char mn_rv[2][24];
-static void mn_raw(int k) { struct menu_display_info info; const char *v = menu_get_str_value_from_script("Movie", "RAW video", &info); snprintf(mn_rv[k], sizeof(mn_rv[k]), "%s", v ? v : "-"); }
+static uint32_t mn_s[3], mn_w = 0, mn_rr = 0; static char mn_rv[2][24], mn_r1[24];   /* mn_w = ms cekani na spravny radek pri Trash (0 = hned), mn_rr = opakovanych cteni, mn_r1 = 1. precteny text */
+/* menu.c vraci ukazatel na SDILENY staticky text a zamek pusti drive, nez ho zkopirujeme ⇒ prave kreslene podmenu ho prepise jinym radkem (RC6I [M] 3x „1.00x“ = radek Crop).
+ * RAW video zapnute zacina vzdy „ON, “ ⇒ jiny text = cizi radek, cist znovu (nejvys 6x); trvale jiny text zustane a je CHYBA. */
+static void mn_raw(int k)
+{
+    for (int i = 0; i < 6; i++) {
+        struct menu_display_info info; const char *v = menu_get_str_value_from_script("Movie", "RAW video", &info);
+        snprintf(mn_rv[k], sizeof(mn_rv[k]), "%s", v ? v : "-");
+        if (!strncmp(mn_rv[k], "ON, ", 4)) return;
+        mn_rr++; }
+}
+static int mn_raw_ok(void)   /* pri Trash: ukazuje radek RAW video zvoleny rezim? (nativ = nehodnoceno) */
+{
+    int w = 0, h = 0; char ex[24]; mn_raw(1);
+    if (!mn_w) snprintf(mn_r1, sizeof(mn_r1), "%s", mn_rv[1]);
+    if (!CT->rec_dims(&w, &h)) return 1;
+    snprintf(ex, sizeof(ex), "ON, %dx%d", w, h);
+    return !strcmp(mn_rv[1], ex);
+}
 static int mn_set_verdict(void)   /* pri Trash; 1 = OK */
 {
     int w = 0, h = 0; char ex[24]; const int dm = CT->rec_dims(&w, &h), sub = is_submenu_or_edit_mode_active(), pd = CT->pending();
     snprintf(ex, sizeof(ex), "ON, %dx%d", w, h);
-    mn_raw(1);
     /* RC6D (31.12.2026, user: „1050 na 1080 jen black screen“): displej zapnuty, podsviceni opravdu sviti (C0238080 bit 6, pise ho BackLightOn FF12D0BC) a hlavicka menu je v zobrazenem bufferu (42, u vysokeho podmenu ramecek 45); jen LCD */
     const int lcd = !hdmi_code, dsp = display_is_on() ? 1 : 0, bl = MEM(0xC0238080u) & 0x40u ? 1 : 0, px = bmp_vram_real()[2 + 10 * BMPPITCH], hd = px != COLOR_EMPTY && px != COLOR_BLACK, vis = !lcd || (dsp && bl && hd);
     const int nat = !dm, ok = vis && !pd && sub && (nat || (!strcmp(mn_rv[0], ex) && !strcmp(mn_rv[1], ex))) && (!mn_s[1] || mn_s[2]);
@@ -2674,6 +2704,7 @@ static int mn_set_verdict(void)   /* pri Trash; 1 = OK */
     t0_log("   MSET RAW video pred SET „%s“, po „%s“, zvoleny rezim „%s“%s | podmenu %d (ceka 1), cekajici zmena %d (ceka 0)", mn_rv[0], mn_rv[1], ex, nat ? " (nativ, nehodnoceno)" : "", sub, pd);   /* 6 = 6 */
     t0_log(" | menu zavreno +%d ms, zpet +%d ms (-1 = zustalo otevrene) | 6804 %x | preset +%d ms (pozde %d) => %s\n", mn_s[1] ? (int)(mn_s[1] - mn_s[0]) : -1, mn_s[2] ? (int)(mn_s[2] - mn_s[0]) : -1,
            (unsigned)shamem_read(0xC0F06804u), &crop_cvm[0] ? (int)crop_cvm[8] : -1, &crop_cvm[0] ? (int)crop_cvm[9] : -1, ok ? "OK" : "CHYBA");   /* 6 = 6 */
+    t0_log("   MSET radek po SET: 1. cteni „%s“, spravny po dalsich %d ms (0 = hned, >= %d = vubec) | cizi radek precten %d x (INFO)\n", mn_r1, (int)mn_w, (int)MN_WMAX, (int)mn_rr);   /* 4 = 4 */
     return ok;
 }
 static uint32_t mn_tr = 0;   /* MC1: ML menu v kroku zavreno klavesou Trash (1) / zalohou gui_stop_menu (2) */
@@ -5024,7 +5055,7 @@ static void act_run(uint32_t now)
     if (a->a == A_MENU || a->a == A_PSM) {   /* CMPEND1: A_PSM = totez menu + pm_tick (bez crop_rec tapi CHYBA) */
         pm_ph = a->a == A_PSM; pm_c = (int)a->c; memset(pm_r, 0, sizeof(pm_r));
         if (pm_ph && !CT) { step_bad |= F_MODE; pm_ph = 0; }
-        mn_cm = a->a == A_MENU && CT ? (a->c == 1 ? 1 : a->c == 2 ? 3 : a->c == 3 ? 5 : 0) : 0; mn_pd0 = mn_pd1 = -1; mn_s[0] = mn_s[1] = mn_s[2] = 0;   /* PR1: c 1 = zmena rezimu jako user (SET na Crop mood v otevrenem menu); RC6A: 2 = volba a zavrit */
+        mn_cm = a->a == A_MENU && CT ? (a->c == 1 ? 1 : a->c == 2 ? 3 : a->c == 3 ? 5 : 0) : 0; mn_pd0 = mn_pd1 = -1; mn_s[0] = mn_s[1] = mn_s[2] = mn_w = mn_rr = 0;   /* PR1: c 1 = zmena rezimu jako user (SET na Crop mood v otevrenem menu); RC6A: 2 = volba a zavrit */
         t0_log(mn_cm == 5 ? "   ML menu otevrit + volba + SET v podmenu Crop mood (0,8 s) + Trash 8 s\n" : mn_cm == 1 ? "   ML menu otevrit + SET na Crop mood (0,8 s) + Trash po 5 s\n" : mn_cm ? "   ML menu otevrit + volba (0,8 s) + Trash po 2,5 s\n" : "   ML menu otevrit (2,5 s) + zavrit\n"); mn_tr = 0; bl2_mark('o'); gui_open_menu(); go(ST_MENU, now); return; }
     if (seg_n >= 3) { t0_log("   (vic nez 3 useky v kroku — konec kroku)\n"); step_finish(0); next_step(now); return; }
     int k = seg_n, idx = -1;
@@ -5425,7 +5456,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2) {   /* T2F S6 (zadani D_T2_final_spec.md „All vyzaduje 1080p 30“): Crop mood 1x1 / 1x3 bezi JEN pri Canon 1920x1080 23.976 (crop_rec cm_fps_off:
                           * video_mode_fps != 24 ⇒ nativ) a brany FX706 / STABLE_13 bezely tak ⇒ All a Release extras vyzaduji 1080p 23.976 (ne 29.97), jinak STOP;
                           * cast 3x3 720p HFR ma vlastni branu A_V720 (1280x720 50/60); ostatni casti jen radek. */
-            const int ok24 = video_mode_resolution == 0 && video_mode_fps == 24, need = t2_run == 0 || t2_run == T2P_EXT || t2_run == T2P_VMS;
+            const int ok24 = video_mode_resolution == 0 && video_mode_fps == 24, need = t2_run == 0 || t2_run == T2P_EXT || t2_run == T2P_VMS || t2_run == T2P_FX;
             /* T2G (25.11. [M] T2P28 fx738: Canon zustal 1280x720 60 po HFR => 3x 45 s „prehravac neni pripraven“ => PRERUSENO, hlaska A_ZBP se nezobrazila):
              * Canon 720p jen pro cast HFR a cast HFR jen v 720p - jinak STOP hned na zacatku s jasnou hlaskou (pred 1. ST_IDLE_WAIT) */
             const int is720 = video_mode_resolution == 1, hfr = T2P_IS_720(t2_run), bad720 = hfr ? !is720 : is720;
@@ -5589,9 +5620,9 @@ static void t0_tick(uint32_t now)
             t0_log("   usek %s: proud skoncil sam po %d ms\n", SEG[seg_i], (int)(now - seg_t)); go_end(now); return; }
         if (!snap_have[seg_i] && now - seg_t >= SNAP_MS) snap_take(seg_i);
         if (pl7_used) pl7_seg(now, &s);   /* FX871: PL720 lista + rychlost / zpomaleni */
-        if (now - seg_t < SEG_MS) return;
-        s1 = s; seg_eval(seg_i, 0);
         {   const act_t *nx = act_i < 3 ? &SC[sc].st[step_i].act[act_i + 1] : 0;
+            if (now - seg_t < (pl7_used && nx && nx->a == A_GOTO ? SEG_HL : SEG_MS)) return;
+            s1 = s; seg_eval(seg_i, 0);
             if (nx && (nx->a == A_GOTO || nx->a == A_GAL)) { act_i++; act_run(now); return; } }   /* prepnuti / galerie za proudu */
         T->quit(); go_end(now); return;
     case ST_GAL: if (gl_tick(now, &s)) { T->quit(); go_end(now); } return;
@@ -5787,7 +5818,7 @@ static void t0_tick(uint32_t now)
                 q->ok = !(chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || rbad || (step_bad & (F_REC | F_BLACK)));   /* CERNA (FX822): spatna cerna = bunka ne OK */
                 if (hp1_used) { hp1_n[hp1_arm ? 1 : 0]++; if (cerr > 0 || !q->ok) hp1_e[hp1_arm ? 1 : 0]++; hp1_clip_log("klip"); }
                 es7_clip(cerr, q->ok); }   /* HP4: kazdy radek HFR (sada po presetu); FX831: ES720 rameno */
-            else if (sc == 2 && t2_run == T2P_HO) es7_clip(cerr, 1); }   /* RS1 */
+            else if (sc == 2 && (t2_run == T2P_HO || (t2_run == T2P_FX && video_mode_resolution == 1))) es7_clip(cerr, 1); }   /* RS1; RC6J: ch4 pri STOP */
         if (rec_ms >= 30000u && !rec_full)   /* T2v16: dlouhy klip do verdiktu; XT1: REC do samovolneho zastaveni ne (rucni bod brany = 3.3K 2.39 60 s) */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,
                      (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
@@ -6147,7 +6178,8 @@ static void t0_tick(uint32_t now)
             if (!mn_s[0]) { if (mn_apply()) step_bad |= F_MODE; select_menu_by_name("Movie", "Crop mood"); menu_open_submenu(0); mn_s[0] = 1u; return; }
             mn_cm = 6; mn_raw(0); mn_s[0] = now | 1u; module_send_keypress(MODULE_KEY_PRESS_SET); module_send_keypress(MODULE_KEY_UNPRESS_SET); }
         if (mn_cm == 6 && !mn_tr) { if (!mn_s[1]) { if (!gui_menu_shown()) mn_s[1] = now | 1u; } else if (!mn_s[2] && gui_menu_shown()) mn_s[2] = now | 1u; }
-        {   const uint32_t tt = mn_cm == 5 || mn_cm == 6 ? 8800u : mn_cm == 1 || mn_cm == 2 ? 5800u : 2500u;   /* PR1: s SET (A_MENU 1) Trash az 5 s po SET (Applying = zoom bounce pod overlayem, zamek klaves) */
+        if (mn_cm == 6 && !mn_tr && mn_w < MN_WMAX && now - st_t >= 8800u && gui_menu_shown() && !mn_raw_ok()) { mn_w = now - st_t - 8800u + 1u; return; }   /* radek jeste stary ⇒ cekat, nejvys MN_WMAX */
+        {   const uint32_t tt = mn_cm == 5 || mn_cm == 6 ? 8800u + mn_w : mn_cm == 1 || mn_cm == 2 ? 5800u : 2500u;   /* PR1: s SET (A_MENU 1) Trash az 5 s po SET (Applying = zoom bounce pod overlayem, zamek klaves) */
         if (mn_cm == 1 && now - st_t >= 800u && gui_menu_shown()) {   /* PR1: SET na radku Crop mood jako user (crop_rec: cm_confirm ⇒ cm_lv_apply_menu) */
             mn_cm = 2; if (mn_apply()) step_bad |= F_MODE; select_menu_by_name("Movie", "Crop mood"); mn_pd0 = CT->pending(); bl2_mark('e');
             module_send_keypress(MODULE_KEY_PRESS_SET); module_send_keypress(MODULE_KEY_UNPRESS_SET); }
@@ -6780,7 +6812,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: 6 parts in a row - extras, Canon size auto, all Crop mood modes, 720p HFR, Full RAM matrix, Stress keys. Step shown on top.",
           .help2 = "All: ~4.5 h, ~100 GB on CF. Start right after power on, no HDMI. Play a video in front of the camera. Canon Movie rec. size is set by the test. STABLE verdict on screen." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC", "Canon size auto"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "48 fps check", "HDMI 1x1 REC", "Canon size auto"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

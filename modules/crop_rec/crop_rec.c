@@ -2098,12 +2098,13 @@ static inline uint32_t reg_override_3X_tall(uint32_t reg, uint32_t old_val)
     return reg_override_common(reg, old_val);
 }
 
-/* 3x3 48 / 50 fps (Canon 720p): HEAD3 (= ReadOutDone -> STOP list) 8 rows earlier than in the original presets (8 x 16.67 = 133 us), as h3_ram13 in 1x3.
+/* 3x3 50 fps (Canon 720p): HEAD3 (= ReadOutDone -> STOP list) 8 rows earlier than in the original preset (8 x 16.67 = 133 us), as h3_ram13 in 1x3.
  * Canon's START list must follow the STOP within ~2.5 ms, otherwise the preview of the next frame is not developed; an LCD VD interrupt in that
- * window (59.94 Hz, drifts against 48 / 50 fps) makes it ~190 us longer. Measured while recording at 48 fps, ABAB: 36-39 lost previews of 1000
- * with the original HEAD3, 2 of 1000 with this one. 45 and 59.94 fps lose 0-3 of 1000 and stay original.
- * Limit kept: HEAD3 at least 43 rows behind 08184 (0x3A3): 48 fps 0x419, 50 fps 0x3D6 (8 rows left, do not go lower). */
-#define HFR_H3_EARLIER 8
+ * window (59.94 Hz, drifts against 48 / 50 fps) makes it ~190 us longer. 45 and 59.94 fps lose 0-5 previews of 1000 and stay original.
+ * Limit kept: HEAD3 at least 43 rows behind 08184 (0x3A3): 50 fps 0x3D6 (8 rows left, do not go lower).
+ * NOT at 48 fps: there the STOP then comes before the end of the 1050 rows is in memory and a frame of the recording is lost (Compression error -3:
+ * 7 of 13 clips with 0x419, none of 41 with the original 0x421). The preview at 48 fps drops ~2 % of the frames while recording; the clip is complete. */
+#define HFR50_H3_EARLIER 8
 /* 50 fps: HEAD4 (= SetParam) runs in the same Evf task as the STOP and keeps it busy for 405 us (max 593, measured). The original preset has it only
  * 12 rows (200 us) before HEAD3, so the STOP waited for SetParam and an earlier HEAD3 alone changed nothing. Native 720p has 71 rows, 48 and
  * 59.94 fps 70; 66 rows earlier = 0x390 = 70 rows before HEAD3. Measured while recording, ABAB: 4-7 lost previews of 1000 with the original HEAD4,
@@ -2140,7 +2141,7 @@ static inline uint32_t reg_override_3x3_50p(uint32_t reg, uint32_t old_val)
             
             /* HEAD3 timer */
         case 0xC0F0713C:
-            return 0x3de - HFR_H3_EARLIER + reg_713c;
+            return 0x3de - HFR50_H3_EARLIER + reg_713c;
             
             /* HEAD4 timer */
         case 0xC0F07150:
@@ -2225,7 +2226,7 @@ static inline uint32_t reg_override_3x3_48p(uint32_t reg, uint32_t old_val)
             /* HEAD3 timer */
             /* 2E6 in 50p, 2B4 in 60p */
         case 0xC0F0713C:
-            return 0x2a9 - HFR_H3_EARLIER + reg_713c + YRES_DELTA + delta_head3;
+            return 0x2a9 + reg_713c + YRES_DELTA + delta_head3;
             
             /* HEAD4 timer */
             /* 2B4 in 50p, 26D in 60p */
