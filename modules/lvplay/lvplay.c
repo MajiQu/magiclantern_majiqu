@@ -747,7 +747,8 @@ static void p7_geo(void)   /* session start, after lvfix nat_enter */
     p7_yh = PH_HD() ? C * 2 / 5 : (x35 ? p7_dev * 5 / 3 : p7_dev) * 480 / 1273;
     p7_y0 = 240 - p7_yh / 2;
 }
-static int p7_row(int h) { return ((p7_v0 + (p7_dev - h) / 2 + 1) & ~3) + 1; }   /* first row of a clip centred in the window (< 0 = the clip is taller): 4n + 1 as in every other mode = Bayer phase and the measured alignment of the decoder output */
+static int ctr_row(int v0, int dev, int h) { return ((v0 + (dev - h) / 2 + 1) & ~3) + 1; }   /* first row of a clip centred in the window v0 + dev (above v0 = the clip is taller): 4n + 1 as in every other mode = Bayer phase and the measured alignment of the decoder output */
+static int p7_row(int h) { return ctr_row(p7_v0, p7_dev, h); }   /* 720p session */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
 /* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
  * cropped (nothing outside the band is visible); the gallery and 3:2 clips would be cut => switch to native 3:2 (crop_mood_play 2:
@@ -1084,7 +1085,17 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 
         else { if (cov_iso) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
     }
 }
-static uint32_t pl_noff = 0;   /* decode target in native mode = (cy + 1) rows + cx px (1x3: cy 60 => row 61, cx 152 => 266 B - same relation) */
+static uint32_t pl_noff = 0;   /* decode target in native mode = (cy + 1) rows + cx px (1x3: cy 60 => row 61, cx 152 => 266 B - same relation); pl_nat_row */
+/* The clip was recorded in Canon 720p (3x3 45 - 59.94, native 3x5): its RAW has at most 1111 rows (C0F06804 of 45p), a 1080p one at least 1212 (cropPosY +
+ * height of every 1080p clip in the player logs). Its cropPosY (0-20 [M]) belongs to the 720p readout and put the picture at the top of the 1080p frame
+ * => centred in the rows the display shows. */
+static int pl_raw720(void) { return pl_inf.rw == 2080u && pl_inf.rh && pl_inf.rh < 1200u; }   /* after pl_head */
+static int pl_nat_row(ser_mlv_t *m)   /* first slot row of a clip played 1:1 (session geometry known: p7_geo / gal_nat_map) */
+{
+    if (lg == &lg_720) return (int)P7_E + p7_row(m->yr);
+    if (lg == &lg_nat && pl_raw720()) return ctr_row(gn_row(0), gn_row(480) - gn_row(0), m->yr);   /* rows 37..1310, 16:9 on HDMI 133..1213; the clip is always lower */
+    return (int)pl_inf.cy + 1;
+}
 #define PL_DOFF() (lg->doff())
 static uint32_t pl_13_doff(void) { return (uint32_t)(pl_13base + (int32_t)pr_xoff); }   /* clip 1920 @152,60 => 61 * D_PITCH + pr_xoff */
 static uint32_t pl_nat_doff(void) { return pl_noff; }
@@ -1234,13 +1245,13 @@ static int pl_load(int c)
         pl_af_rlc = -1;
     }
     pl_W = m->xr; pl_H = m->yr;
-    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : lg == &lg_720 ? (int)P7_E + p7_row(m->yr) : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* clip row R0 (pl_af_geo); 5.8K: clip from row h0, column 0; 720p: centred */
+    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : pl_nat_row(m)) * D_PITCH + pl_inf.cx / 8u * 14u;   /* clip row R0 (pl_af_geo); 5.8K: clip from row h0, column 0 */
     if (lg == &lg_720) { char t[96]; snprintf(t, sizeof(t), "PL720 clip %dx%d: row %d, window %d + %d, LCD %d + %d", m->xr, m->yr, p7_row(m->yr), p7_v0, p7_dev, p7_y0, p7_yh); pl_wlog(t); }   /* 7 conversions = 7 arguments */
     if (og) SP(20, pl_base(m->path), m->xr, m->yr,
                (int)pl_inf.cx, (int)pl_inf.cy, (int)pl_pitch, (int)og_h0, (int)og_s0, (int)pl_ring_sz, (int)pl_ogc_rows, (int)lf->nat_H());
     pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;
     if (!pl_nat) SP(21, pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)(pl_13base + (int32_t)pr_xoff), (int)pr_xoff);
-    if (pl_nat) SP(22, pl_base(m->path), pl_inf.cx, pl_inf.cy, pl_inf.cy + 1, pl_inf.cx / 8 * 14, (int)pl_noff);
+    if (pl_nat) SP(22, pl_base(m->path), pl_inf.cx, pl_inf.cy, (int)(pl_noff / pl_pitch), pl_inf.cx / 8 * 14, (int)pl_noff);
     if (lg->kind == LVM_X5) SP(23, pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy,
                                (int)pl_inf.rw, (int)pl_inf.rh, pl_inf.cy, (int)(pl_inf.cy + pl_x5g[3]), pl_inf.cx / 8 * 14, (int)pl_x5_doff(), (int)pl_x5_show(), (int)pl_x5g[0]);
     pl_dec_clip = af;   /* decode-clip mode (every 3rd row in native mode) only for 5.7K 1.53 clips; 1x3 clips that fit play in 1x3 (lg_nat_fits) */
