@@ -6623,6 +6623,8 @@ static void fw_set(uint32_t rw, uint32_t m)   /* row (1,0) in topology 0 with th
     te2_w(rw + 0xD0u, 4u);
     fw_frac(rw + 0x48u, t->hn, t->hd); fw_frac(rw + 0x50u, t->vn, t->vd);
 }
+/* half of the black rows at the top of the canvas; even, because the overlay rectangle has a step of 2 HDMI rows */
+static inline uint32_t h3_up(uint32_t H) { return ((27u * H / 2266u + 1u) / 2u) & ~1u; }
 static volatile uint32_t h2_n = 0, h2_seen = 0, h2_sub = 0, h2_miss = 0, h2_rb = 0, h2_fb = 0, h2_set = 0, h2_rest = 0;
 /* te2_geom and partial restores: canvas ratios of the HDMI rows from the current LCD branch fields (only fields read by cmd2) */
 static void h2_canvas(uint32_t rw)
@@ -6680,6 +6682,9 @@ static void h2_canvas(uint32_t rw)
             sh = 0u; d0 = 0u; wv = ow; hn = 2u; hd = 8u; vn = 2u; vd = 16u; tv[W_I1HD] = 119u; tv[W_I1VD] = 640u;
             W = 1920u; H = fw_tab[m].H; x = 0u; y = (1080u - H) / 2u; gate = ((H - 1u) << 16) | (2u * W);
         }
+        /* The first ~27 develop rows of 1x3 are black, on the canvas they look like a part of the upper band (measured 9-13 rows): canvas up by half of them,
+         * so that the visible image is centred. Not UHD (its crop starts at row 84). */
+        if (j == 0u && m >= 0 && !ky && y >= h3_up(H)) y -= h3_up(H);
         tv[W_D0] = d0; tv[W_WX] = wv[0]; tv[W_WY] = wv[1]; tv[W_WW] = wv[2]; tv[W_WH] = wv[3];
         tv[W_I2HN] = hn; tv[W_I2HD] = hd; tv[W_I2VN] = vn; tv[W_I2VD] = vd;
         if (j == 0u) {   /* LCD crop (1,0) = logical x0 - shift (LCD/TFT branch only: x0 + w <= 1904 for both values => any write order is safe, emulated) */
