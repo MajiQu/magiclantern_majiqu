@@ -6339,9 +6339,10 @@ extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
  * re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same waits (lvfix handshake, te2,
  * 25p, C169, HP1, HD7) and cm_x5_commit; SET in the open ML menu closes the menu for it and opens it again (cm_lv_apply_reopen). Nothing after the power
  * switch. Measured (lever crop_rs720 1): 16 preset changes, Pause -> LV 833-1563 ms, LV not back 0, Resume retried 0 => the lever became this constant (the
- * zoom bounce stays only outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] SET in the open menu (cm_lv_apply_reopen) [2] ms Pause -> LV running
- * (last) [3] max [4] LV not back within 3 s [5] Resume retried [6] refused (power switch) */
-volatile uint32_t crop_rs7[7] = { 0 };
+ * zoom bounce stays only outside Canon 720p HFR). crop_rs7[8] (lvtest): [0] restarts [1] SET in the open menu (cm_lv_apply_reopen) [2] ms Pause -> LV running
+ * (last) [3] max [4] LV not back within 3 s [5] Resume retried [6] refused (power switch)
+ * [7] ms the menu opened again waited for the display (cm_display_wait) */
+volatile uint32_t crop_rs7[8] = { 0 };
 static int cm_rs720(void)   /* Canon 720p HFR on either side of the change */
 {
     return video_mode_resolution == 1 && ((crop_preset_index >= 6 && crop_preset_index <= 9) || (crop_lv_target >= 6 && crop_lv_target <= 9));
@@ -6691,6 +6692,19 @@ static int cm_menu_wait(int shown)   /* until the ML menu is open (1) / closed (
     }
     return 0;
 }
+/* After an LV start Canon turns the display on with the first displayed frame; until then the core leaves it to Canon (canon_turn_on_display).
+ * The ML menu must not open before that: menu_task closes it when the display is off. At most 3 s. -1 = power switch */
+static int cm_display_wait(void)
+{
+    int t = 0;
+    for (; t < 3000 && !display_is_on(); t += 10) {
+        if (power_off_started()) return -1;
+        if (t % 500 == 0) display_on();            /* in case Canon does not */
+        msleep(10);
+    }
+    crop_rs7[7] = t;
+    return 0;
+}
 /* SET IN THE OPEN MENU FOR A CHANGE THAT NEEDS A FULL LV RESTART (cs >= 0: the other Canon size; cs < 0: Canon 720p HFR). The ML menu does
  * not survive an LV stop (Canon turns the display off => menu_task closes it) and its change of the Canon GUI mode must not fall into the
  * restart => the menu is closed first, LV restarts and the menu opens again at the same place, all under "Applying" (key lock, no menu
@@ -6720,7 +6734,7 @@ static void cm_lv_apply_reopen(int cs)
     }
     cm_quiet = 0;
     if (cm_prep_wait(700) < 0) goto power;         /* first frames after the re-init, mlv_lite raw_info of the new mode */
-    if (!display_is_on()) display_on();
+    if (cm_display_wait() < 0) goto power;
     gui_open_menu();
     const int open = cm_menu_wait(1);
     if (open < 0) goto power;
