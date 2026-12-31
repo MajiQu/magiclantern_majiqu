@@ -12879,7 +12879,8 @@ static void hf2_tick(uint32_t now)
  * @42). Base = EDMAC0 end (C0F04008 after the canvas) - canvas end, aligned 0x800 (as h4b_learn); verified = >= 2 EDMAC matches AND Canon's displayed-buffer
  * pointer once, or 1 match of a KNOWN HDMI buffer (h8b_kn). Fill 0 (black, signed chroma) of rows [0, y) and [y + H, 540) once per buffer and canvas; before
  * the fill 6 band pixels are sampled (Y > 24 = image there = Canon does not clear => HD7_BDIRTY, else HD7_BCLEAN). Writes only <= 1280 x 540 x 2 B from a
- * verified base. */
+ * verified base. Every unsettled state forgets the fill (as h2b_tick): the gallery runs LV in 1080p over the same memory and comes back to the same canvas
+ * => the 1080p image stayed in the bands [measured]. */
 #define HD7_NB 6u
 static uint32_t hd7_ba[HD7_NB], hd7_bc[HD7_NB], hd7_bd[HD7_NB], hd7_bk[HD7_NB], hd7_bp[HD7_NB]; static volatile uint32_t hd7_bn = 0, hd7_eprev = 0;
 static void hd7_badd(uint32_t a, int disp)
@@ -12903,13 +12904,14 @@ static int hd7_bver(uint32_t k)
 }
 /* Y = odd byte of UYVY */
 static inline uint32_t hd7_px(uint32_t b, uint32_t x, uint32_t y) { return *(volatile uint8_t *)(b + (y * HD7_W + x) * 2u + 1u) > 24u; }
+static void hd7_bforget(void) { for (uint32_t k = 0; k < hd7_bn; k++) hd7_bk[k] = 0u; }   /* gate 0 never runs => every buffer is filled again */
 static void hd7_band(void)   /* rl_task 10x/s (ho1_tick): liveness counters while (2,0) runs + black outside the settled canvas; nothing during REC */
 {
     lvfix_hd7[HD7_HBJ] = hd7_hb_jn; lvfix_hd7[HD7_HBF] = hd7_hb_fix; lvfix_hd7[HD7_HBP] = hd7_hb_pre;   /* develop job hook (passive copy) */
-    if (!hd7_live()) return;
+    if (!hd7_live()) { hd7_bforget(); return; }
     /* EDMAC0 (canvas) changes = HDMI image live */
     {   const uint32_t e = MEM(0xC0F04008u); lvfix_hd7[HD7_TK]++; if (e != hd7_eprev) { hd7_eprev = e; lvfix_hd7[HD7_EDCH]++; } }
-    if (!hd7_ever || hd7_pend || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1) return;
+    if (!hd7_ever || hd7_pend || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1) { hd7_bforget(); return; }
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u), W = (g & 0xFFFFu) / 2u, H = (g >> 16) + 1u, rw = hd7_rw();
     const uint32_t x0 = MEM(rw + 0xDCu), y0 = MEM(rw + 0xE0u), pl = (x0 << 16) | y0;
     if (!W || (W & 1u) || (x0 & 1u) || x0 + W > HD7_W || y0 + H > HD7_BH) return;   /* placement not inside this canvas yet (transition) */
