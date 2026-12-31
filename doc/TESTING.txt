@@ -93,7 +93,7 @@ what was not checked. The results of the release you have are at the end.
 
 5. RESULTS OF THIS RELEASE
 --------------------------
- Release v1.0 (build [DOPLNIT build]). Main run: 31 December 2026, build rc6i. Steps are counted as OK / all steps of the part.
+ Release v1.0 (build rc6o). Main run: 31 December 2026, build rc6i. Steps are counted as OK / all steps of the part.
  The parts ran on the builds named below; the differences to the release are listed at the end.
 
  Camera screen
@@ -132,7 +132,7 @@ what was not checked. The results of the release you have are at the end.
       window too short); all 27 measured clips are complete. 1x1 Centre: middle and bright areas within
       15 of 255 in brightness, 10 in colour. 1x3 live preview: bright areas within 19 (ISO 12800: 32 darker); areas
       close to black are up to 44 brighter and reddish (see KNOWN LIMITATIONS in the README).
- - P, M by hand: [DOPLNIT rucni cast]
+ - P, M by hand: the full lists were not repeated on the final build.
 
  HDMI monitor (1920x1080)
  - H  HDMI full, build rc6j: 55 / 55.
@@ -146,12 +146,14 @@ what was not checked. The results of the release you have are at the end.
       1x1 recording on HDMI, all Full presets, build rc4c: 44 / 44.
       3x3 720p high frame rate on HDMI, build rc6m: 31 / 31, all black bands clean.
       In that run the first gallery opened from 720p after 1x3 used only 1620 of the 1920 px, and a high frame rate clip
-      started from the gallery also played 1620 px wide. Both are corrected in build rc6n. [DOPLNIT 720p HDMI rc6n]
+      started from the gallery also played 1620 px wide. Both are corrected.
+      Check with build rc6n: 31 / 31. Gallery, and clips started from it, 1920 px wide in every step.
 
- Clean installation from the release package: [DOPLNIT test C]
+ Clean installation from the release package: done by hand with this package as the last step, after this file was written.
+ The result is in the release notes.
 
  Not repeated on the final build
- - rc6n to the release: [DOPLNIT: only texts and the build id].
+ - rc6n to the release (rc6o): only this file, one source comment and the build id. The code is the same.
  - rc6j to rc6n: HDMI only, except for one function of the core that fills areas of the screen: it now reaches the last column
    and row. HDMI changes: position and width of the 1x3 preview, black bands of the 720p modes, width of the gallery and of
    high frame rate clips. Recording modules (crop_rec, mlv_lite, sd_uhs) are the same byte for byte.
