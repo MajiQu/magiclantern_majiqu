@@ -9078,8 +9078,7 @@ static const char *const intro_names2[] = { "Trammell Hudson" IS "scrax" IS "Tak
                                             "ArcziPL" IS "Alessandro Profiti" IS "Andreas Kotes" };
 /* Full names (05.12. evening) only where the person signed commits with it (git / Mercurial ML archive): Arnaud Sintes, Bilal Fakhouri,
  * Daniel Fort, Giovanni Condello, Kajetan Krykwinski (his ASCII form), Takashi Miyake, Pravdomil Toman, Zsolt Sz. Sztupak, Edgar Scholz;
- * everyone else signs with the nickname. names_are_hard only (git author stephen-e until 2025 from the same GitHub account reticulatedpines; the newer
- * name on the forum / Discord). Preview + check points: intro_preview.py (must match this layout). */
+ * everyone else signs with the nickname. Preview + check points: intro_preview.py (must match this layout). */
 #undef IS
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
 static volatile uint32_t intro_hd_t = 0;   /* first time the Evf path = HDMI (hp_pdm 3) */
