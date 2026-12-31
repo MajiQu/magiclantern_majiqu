@@ -6077,6 +6077,69 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
     msleep(500);                                   /* so that raw_info / mlv_lite see the new mode */
 }
 
+/* CANON MOVIE REC. SIZE FROM THE MODULE (1920x1080 <-> 1280x720). Both Canon ways - the menu (0xFF606B68) and the LV quick menu
+ * (0xFF627D38) - only read the current setting and end in the same ROM function 0xFF4AE4A8(kind, video system): it refuses an unsupported
+ * kind, builds the complete 24-byte block {mode, size, fps, GOP, f4, compression} from the ROM tables and requests PROP_VIDEO_MODE. Calling
+ * it keeps the block coherent (the core still blocks prop_request_change of this property: "corrupted video headers"). Order as with the
+ * Canon menu: LV stopped -> size -> the property is back -> our choice prepared for the new size -> LV start = a single restart.
+ * k: -1 = only return the current kind, 0 = 1080p 23.976, 1 = 720p 50 / 60 (by the video system), >= 2 = exactly this kind (restore);
+ * the compression (ALL-I / IPB) stays. Returns the kind in effect; -1 = other ROM / unknown setting, -2 = not now (no LV, REC, menu, photo),
+ * -3 = power switch (nothing more was done), -4 = Canon refused the kind or the property did not come back (LV restarted unchanged).
+ * Canon stores the setting => the caller restores it. Blocks ~2 s: never call it from a GUI / property hook.
+ * crop_cvm (lvtest log): [0] switches [1] kind before [2] kind wanted [3] ms until LV stopped [4] ms until the property was back
+ * [5] ms until the choice was prepared [6] ms until LV ran again [7] LV not back */
+#define CVM_SET  ((int  (*)(int, int))0xFF4AE4A8)                                /* (kind, system) => 1 = requested */
+#define CVM_KIND ((int  (*)(int, int, int, int, int, int, int *))0xFF4AE068)     /* (size, fps, mode, f4, compression, system, &kind) => 1 = found */
+#define CVM_GET  ((void (*)(uint32_t *))0xFF1985D0)                              /* current block, 6 words */
+#define CVM_SYS  ((int  (*)(int))0xFF194020)                                     /* (7) => video system 0 NTSC / 1 PAL */
+volatile uint32_t crop_cvm[8] = { 0 };
+static int cvm_pwr(void) { return ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev); }
+static int cvm_kind(uint32_t * b, int sys) { int k = -1; CVM_GET(b); return CVM_KIND(b[1], b[2], b[0], b[4], b[5], sys, &k) == 1 ? k : -1; }
+int crop_canon_size(int k)
+{
+    uint32_t b[6];
+    if (!is_5D3 || *(uint32_t *)0xFF4AE4A8 != 0xE92D4030 || *(uint32_t *)0xFF4AE068 != 0xE92D5FFC || *(uint32_t *)0xFF1985D0 != 0xE3500000) return -1;
+    const int sys = CVM_SYS(7), cur = cvm_kind(b, sys);
+    if (k < 0 || cur < 0) return cur;
+    const int ipb = b[5] == 3 ? 1 : 0, t = k == 0 ? 6 + ipb : k == 1 ? 11 + (sys ? 1 : 0) + 2 * ipb : k;
+    if (t == cur) return cur;
+    if (!is_movie_mode() || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || cvm_pwr()) return -2;
+    const uint32_t t0 = (uint32_t)get_ms_clock();
+    int r = -4, i;
+    crop_cvm[0]++; crop_cvm[1] = cur; crop_cvm[2] = t; crop_cvm[4] = crop_cvm[5] = 0;
+    cm_a1_off();                                   /* as before every Pause / Resume */
+    gui_uilock(UILOCK_EVERYTHING);
+    PauseLiveView();
+    crop_cvm[3] = (uint32_t)get_ms_clock() - t0;
+    if (cvm_pwr()) return -3;
+    if (LV_PAUSED && CVM_SET(t, sys) == 1)
+        for (i = 0; i < 100 && r != t; i++) {      /* Canon and our own copy both have the new size */
+            msleep(20);
+            if (cvm_pwr()) return -3;
+            if (cvm_kind(b, sys) == t && video_mode_resolution == (int)b[1] && video_mode_fps == (int)b[2]) r = t;
+        }
+    crop_cvm[4] = (uint32_t)get_ms_clock() - t0;
+    if (r == t) {                                  /* the choice for the new size, as in cm_lv_apply, with LV stopped */
+        cm_sync();
+        crop_lv_target = crop_preset_index;
+        cm_ram13_apply();
+        if (cm_prep_wait(300) < 0) return -3;
+        for (i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_c169_wait() || cm_hp1_wait() || cm_hd7_wait()); i++) msleep(10);
+        cm_x5_commit();
+    }
+    crop_cvm[5] = (uint32_t)get_ms_clock() - t0;
+    if (cvm_pwr()) return -3;
+    ResumeLiveView();
+    for (i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+    crop_cvm[6] = (uint32_t)get_ms_clock() - t0;
+    if (!lv || LV_PAUSED) crop_cvm[7]++;
+    gui_uilock(UILOCK_NONE);
+    lv_dirty = 0;                                  /* no zoom bounce after the restart */
+    cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
+    crop_e1[0]++;                                  /* application done => the lvfix watcher re-learns */
+    return r;
+}
+
 /* Crop mood mode WITHOUT the menu (m < 0 is also used by lvfix_native_preview). m < 0 = query only; otherwise switch
  * (same path as closing the menu with a change). Returns the previous cm_mode, -1 = impossible.
  * A 1x3 target => lvfix prepares 1.3 s before the restart. */

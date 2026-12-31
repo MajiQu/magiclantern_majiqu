@@ -93,10 +93,11 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK, A_GAL };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_CMS, A_CMO, A_V720, A_IFOK, A_ARM, A_DISO, A_BLK, A_HDMI, A_ZBP, A_ZBG, A_ZBS, A_DRISO, A_HP1, A_HP1S, A_LVRS, A_HDOG, A_PL7, A_HD7, A_X5F, A_R59, A_HFRM, A_PS, A_PSC, A_PSALL, A_PSST, A_PSM, A_TKW, A_HUF, A_A3, A_R13, A_DFMT, A_ZM, A_KEY, A_WAIT, A_MASH, A_RSK, A_GAL, A_VMS };   /* A_VQDM (VQ3 zaznamnik Canon DebugMsg) a A_NOHOLD (MK2 paka mlvl_idle_nohold) odlozeny po vyreseni Err70 (git show fx1053:modules/lvtest/lvtest.c) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
+/* A_VMS (RC5Y, 31.12.): prepnuti Canon Movie rec. size z modulu (crop_rec crop_canon_size) jednim restartem LV; c 0 = 1080p 23.976, 1 = 720p 50 / 60, 2 = velikost usera */
 typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play); UK863 (02.12.): packed — 5 B misto 8 B (krok 24 B misto 36 B, tabulky T2 -29 kB blobu), hodnoty beze zmeny */
 #define W11(p) (4 | ((p) << 16))
 /* MX2: A_CMS c = rezim | radek << 8 (crop_rec crop_mood_t2set: rezim 0 OFF / 1 1x3 / 2 3x3 / 3 1x1 / 4 3x3 HFR, radek tabulky rezimu; 1x3 radek 7 = 5.7K 1.53, 1x1 radek 20 = 5.8K,
@@ -1199,7 +1200,7 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define T2P_IS_ZBS(P) ((P) == T2P_ZB0 || (P) == T2P_ZBS || (P) == T2P_ZBK)
 #define T2P_V720 24   /* T2F: cast 24 „3x3 720p HFR“ (T2P24.TXT) — index v T2P */
 #define T2P_HG 47   /* HB1 (18.12.): cast 47 „HDMI 720p hist fix“ (T2P47.TXT), bezi v Canon 720p jako cast 24 */
-#define T2P_IS_720(r) ((r) == T2P_V720 || (r) == T2P_HG || (r) == T2P_HO)   /* LR13B: + cast 50 HFR smoothness */   /* cast bezi v Canon 1280x720 (rezim, LV bez prehravace, HR1 / ST1 / LZ1) */
+#define T2P_IS_720(r) ((r) == T2P_V720 || (r) == T2P_HG || (r) == T2P_HO || ((r) == T2P_VMS && video_mode_resolution == 1))   /* RC5Y: cast 53 podle prave bezici velikosti */   /* LR13B: + cast 50 HFR smoothness */   /* cast bezi v Canon 1280x720 (rezim, LV bez prehravace, HR1 / ST1 / LZ1) */
 #define T2P_RM 39     /* FR1 (11.12.): cast 39 „Full RAM matrix“ (T2P39.TXT) — index v T2P */
 #define T2P_RA 38     /* RA5: cast 38 „RAM 2.46“ (T2P38.TXT) — index v T2P; prehravac nepotrebuje (FX949 [M]: LV fix OFF => „1x3 LV fix is OFF“ 3x 45 s => PRERUSENO) */
 #define T2P_KDS 26   /* FX721: cast 26 „40p stres HE1“ (3x3 39 fps) — snimek LCD M v kazdem kroku mereni (barva / saturace; FX719/FX720 poucka) */
@@ -1220,7 +1221,8 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define T2P_HO 50   /* H7O (22.12.): cast 50 „HFR smoothness“ (T2P50.TXT) */
 #define T2P_SL 51   /* SL1 (22.12.): cast 51 „Slot 14b ISO“ (T2P51.TXT) */
 #define T2P_RE 52   /* CW1 (22.12.): cast 52 „REC end by PLAY / MENU“ (T2P52.TXT) */
-#define T2P_N 53   /* FM1 (19.12.): + 48 Frame margin K163 (T2P48.TXT; FX1109 rezerva slotu 14 b); */   /* HB1 (18.12.): 47 HDMI 720p hist fix (T2P47.TXT; FX1091 HDG1 geometrie); */   /* CC1 (17.12.): + 46 Centre colour (T2P46.TXT); DQ1 (16.12.): + 43 Dual ISO 5.7K loop (T2P43.TXT); RP1 (16.12.): + 42 Repro 16.12. (T2P42.TXT); PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_VMS 53   /* RC5Y (31.12.): cast 53 „Canon size switch“ (T2P53.TXT) */
+#define T2P_N 54   /* FM1 (19.12.): + 48 Frame margin K163 (T2P48.TXT; FX1109 rezerva slotu 14 b); */   /* HB1 (18.12.): 47 HDMI 720p hist fix (T2P47.TXT; FX1091 HDG1 geometrie); */   /* CC1 (17.12.): + 46 Centre colour (T2P46.TXT); DQ1 (16.12.): + 43 Dual ISO 5.7K loop (T2P43.TXT); RP1 (16.12.): + 42 Repro 16.12. (T2P42.TXT); PY1 (14.12.): + 41 Full LL prepnuti ABAB (T2P41.TXT); PR1 (13.12.): + 40 Prechody (T2P40.TXT); FR1 (11.12.): + 39 Full RAM matrix (T2P39.TXT); RA4 (09.12.): + 38 RAM 2.46 casova osa A3 (T2P38.TXT); C8 (07.12.): + 37 C8 rady Centre 8 b ABAB (T2P37.TXT); HUF (05.12.): + 36 Smaller files ABAB (T2P36.TXT); X5R (05.12.): + 35 HDMI 1x1 REC (T2P35.TXT); CMCAT2 (02.12.): + 34 Crop mood presets (T2P34.TXT);  X5HF (02.12.): + 33 HDMI 1x1 width (T2P33.TXT);  HDF (02.12.): + 32 HDMI full (T2P32.TXT);  DIS4 (26.11.): + 31 Dual ISO (T2P31.TXT); ZBK1 (25.11.): + 30 zoom bounce ABAB kratka (S2 + S3); ZBS (24.11.): + 28 zoom bounce beh 0, 29 zoom bounce ABAB; K-H1x: + X0 na HDMI (27, T2P27.TXT); UK24: cast 27 „40p K4R provokace“ pryc (K4R konstanta, provokace v lvfix odstranena); FX721: K2a konstanta ⇒ cast K2a ABAB pryc, K4R provokace = 27 (T2P27.TXT); K4R (FX719): + 40p K4R ABAB; K-D (FX719): + 40p K-D schody (T2P27.TXT); HE1 (FX711): 40p stres HE1 (T2P26.TXT; FX710 LVF1 ABAB); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 /* PY1 / PY2 (14.12.2026): pyramida (opakovany vystup developu) ve Full LL 2.46 po prepnuti [M FX1022 krok 21, FX1023 krok 25; fx991 0].
  * A = z Full z RAM do Full LL, B = Full LL 2.39 -> 2.46 (restart LV bez nahledu z RAM); 1x ABAB, opakovat volbou Rounds; radek PY1 po sekundach.
  * OW1: po kazdem okne REC 1 s => radek FX250 v LVR = okno STOP->START 16 s pred REC (rezerva zivego 1x3). */
@@ -1323,6 +1325,22 @@ static const tstep_t t2p_re[] = {
  * 1x1 pres Crop mood (A_CMS), jas casem (FM_REC). Svetla scena s detailem, ~8 min. PREDIKCE v README buildu LR14. */
 #define SL_REC(NM, S, K) FM_REC(NM, S, K), { NM ": SL1 stav", { { A_HUF, SL1_STAT } } }
 static const tstep_t t2p_sl[] = { T2_BACK };   /* PARK14 (23.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli navratu casti 46; adaptivni sloty rozhodnuty RC1); puvodni kroky: git show rc2l:modules/lvtest/lvtest.c */
+/* RC5Y (31.12.2026, user: „najdi, kde se prepina mod primo v canonu ... pri vyberu modu by se rovnou prepinalo“): Canon Movie rec. size 1080p <-> 720p
+ * z modulu, volba Crop mood se zapise tesne pred prepnutim ⇒ LV nabehne rovnou v cilovem rezimu (1 restart). 7x tam a zpet = 14 prepnuti; po kazdem LV 8 s,
+ * REC + kontrola klipu, 1x prehrani v 720p a 1x v 1080p. Start v Canon 1080p 23.976, LCD, RAW video ON. PREDIKCE v README buildu RC5Y. */
+#define VMS_H(NM, ROW) { "Canon 720p " NM ": prepnuti z modulu + LV 8 s", { { A_CMS, CMS(4, ROW) }, { A_VMS, 1 }, { A_LVMEAS, 8 } } }
+#define VMS_L(NM, M, ROW) { "Canon 1080p " NM ": prepnuti z modulu + LV 8 s", { { A_CMS, CMS(M, ROW) }, { A_VMS, 0 }, { A_LVMEAS, 8 } } }
+#define VMS_R(NM) { NM ": 14 b REC 5 s + kontrola + LV 8 s", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+static const tstep_t t2p_vms[] = {
+    { "1080p 5.7K 2.46: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
+    VMS_H("59.94", 3), VMS_R("720p 59.94"), T2_V7PL("59.94", 804),
+    VMS_L("5.7K 2.46", 1, 0), VMS_R("1080p 5.7K 2.46"), { "1080p 5.7K 2.46: prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },
+    VMS_H("48", 1), VMS_R("720p 48"), VMS_L("1x1 3.3K 16:9", 3, 0), VMS_R("1080p 1x1 3.3K"),
+    VMS_H("50", 2), VMS_R("720p 50"), VMS_L("1x3 UHD", 1, 6), VMS_R("1080p 1x3 UHD"),
+    VMS_H("45", 0), VMS_R("720p 45"), VMS_L("3x3 1080p 16:9", 2, 1), VMS_R("1080p 3x3"),
+    { "1080p 3x3: ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } },
+    VMS_H("59.94", 3), VMS_L("5.7K 2.46", 1, 0), VMS_H("59.94", 3), VMS_L("5.7K 2.46", 1, 0), VMS_H("59.94", 3), VMS_L("5.7K 2.46", 1, 0),
+    { "navrat: Canon velikost a rezim usera + LV 10 s", { { A_VMS, 2 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x - ODLOZENO (PARK16)", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -1371,7 +1389,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
-    { "HDMI 1x1 REC (T4: vsech 17 sad 1x1 Full na HDMI: LV + REC 20 s, prehrani, menu; jen s HDMI, ~24 min)", t2p_re, (int)COUNT(t2p_re) } };
+    { "HDMI 1x1 REC (T4: vsech 17 sad 1x1 Full na HDMI: LV + REC 20 s, prehrani, menu; jen s HDMI, ~24 min)", t2p_re, (int)COUNT(t2p_re) },
+    { "Canon size switch (RC5Y: Canon 1080p <-> 720p z modulu 14x, LV + REC + prehrani; start Canon 1080p 23.976, LCD, ~10 min)", t2p_vms, (int)COUNT(t2p_vms) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -1627,6 +1646,17 @@ static uint32_t a3x_la[32]; static char a3x_ln[340];
 static uint16_t a3d_rg[64 * 4];   /* RA31: kopie A3D (512 B static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
+extern int __attribute__((weak)) crop_canon_size(int k);   /* RC5Y: crop_rec — Canon Movie rec. size z modulu */
+extern volatile uint32_t __attribute__((weak)) crop_cvm[8];
+static int vms_user = -1;   /* RC5Y: Canon velikost (kind) usera pred casti 53 */
+static void vms_restore(void)   /* preruseni / konec: velikost usera zpet; po vypinaci nic (pravidlo 1) */
+{
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;
+    if (vms_user > 0 && &crop_canon_size && crop_canon_size(-1) != vms_user) {
+        const int r = crop_canon_size(vms_user);
+        t0_log("   VMS navrat Canon velikosti usera (kind %d): %d ⇒ %s\n", vms_user, r, r == vms_user ? "OK" : "NEVRACENO - nastavit v Canon menu"); }
+    vms_user = -1;
+}
 static int hfrc_used = 0; static uint32_t hf0[16], rs0[7];   /* diag nastaven v teto casti; snimky citacu okna */
 /* PL720 (02.12.2026): prehravac v Canon 720p — maska lvplay_pl720 (lvplay, bit na rezim LVPLAY_PL7_*, FX871; vychozi 45 + 50), citace lvfix_pl7[10] (0 STOP 720p, 1 STOP obsahem, 2 rollback, 3 dec_sup 720p,
  * 4 restart Pause/Resume, 5 ms posledniho restartu, 6 restart selhal, 7 IN-A H, 8 rezerva 0 (brana FX849 pryc ve FX871), 9 konec hlidacem postupu) a lvplay_pl7[4] (0 sezeni 720p, 1 geometrie OK, 2 odmitnute klipy, 3 galerie nakreslena) */
@@ -3661,6 +3691,7 @@ static void t0_abort(const char *why, uint32_t now)
     osd_col = COLOR_RED; osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();
     if (CT) CT->restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
+    vms_restore();   /* RC5Y */
     bits_restore();   /* T2v17 */
     mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
@@ -3762,6 +3793,7 @@ static void t0_final(uint32_t now)
     osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (CT) CT->restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
+    vms_restore();   /* RC5Y */
     bits_restore();   /* T2v17 */
     mh_restore(); hf_restore(); df_restore(); zbs_restore(); ac7_restore(); r5l_stop(); hp1_restore(); hdog_restore(); pl7_restore(); hfrc_restore();   /* MH1; ZBS: zb_gate 1 / lvg_stress 0 (vychozi produktu); HP1 paka 0; HDF: HDOG paka 0; PL720 paka 0; LCW1 hlidac 1 / provokace 0 */
     diso_restore(); hd_restore();   /* T2F S4 / S5 */
@@ -4156,11 +4188,32 @@ static void act_run(uint32_t now)
         if (a->a == A_CMO && k == 1 && !bad) hfr_id = m;   /* T2F HFR: radek 3x3 Frame rate pro tabulku */
         if (a->a == A_CMS && c >= 0 && m == 4 && !bad) hfr_id = 3 + k;   /* HFRM: 3x3 HFR radek k = cm_frt id 3 + k (45 / 48 / 50 / 59.94) */
         {   const act_t *nx = act_i + 1 < 4 ? &SC[sc].st[step_i].act[act_i + 1] : 0;   /* dalsi volba / navrat do Crop mood HNED (bez IDLE_MS): mezistav „volby ≠ bezici LV“ jen ms jako SET v menu (1x3 pomer za 2 s cekani by rozhodil FIRE) */
-            if (nx && (nx->a == A_CMS || nx->a == A_CMO || nx->a == A_MODE)) { act_i++; act_run(now); return; } }
+            if (nx && (nx->a == A_CMS || nx->a == A_CMO || nx->a == A_MODE || nx->a == A_VMS)) { act_i++; act_run(now); return; } }
         act_next(now); return; }
     if (a->a == A_V720) {   /* MX2: 3x3 45 / 48 / 50 / 59.94 v1.0 = puvodni presety Canon 720p (crop_rec cm_fr_720) — bez Canon 720p 50/60 cast nema smysl */
         if (video_mode_resolution != 1 || (video_mode_fps != 50 && video_mode_fps != 60)) { t0_abort("Canon Movie rec. size neni 1280x720 50/60 fps (3x3 45-59.94 = puvodni 720p presety)", now); return; }
         t0_log("   Canon 720p %d fps: OK\n", video_mode_fps); act_next(now); return; }
+    if (a->a == A_VMS) {   /* RC5Y: blokuje ~2 s v jednom volani (Pause, velikost, Resume); vyhodnoceni az v dalsich ticich pri bezicim LV */
+        static uint32_t tr = 0; static int k0, r, c0, n0;
+        if (!&crop_canon_size || !&crop_cvm[0]) { step_bad |= F_MODE; t0_log("   A_VMS: crop_rec bez crop_canon_size\n"); act_next(now); return; }
+        if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* pravidlo 1 */
+        if (!tr) {
+            k0 = crop_canon_size(-1); if (vms_user < 0) vms_user = k0;
+            c0 = video_mode_resolution * 1000 + video_mode_fps; n0 = (int)crop_cvm[0];
+            bl2_mark('r'); r = crop_canon_size(a->c == 2 ? vms_user : (int)a->c);
+            if (r == -3) return;   /* vypinac: nic dalsiho */
+            tr = (uint32_t)get_ms_clock() | 1u; return;
+        }
+        const int up = lv && !LV_PAUSED;
+        if ((!up || (int32_t)(now - tr) < 700) && (int32_t)(now - tr) < 4000) return;
+        tr = 0;
+        const int ok = up && r > 0 && (a->c == 2 ? r == vms_user : video_mode_resolution == (int)a->c);
+        t0_log("   VMS Canon velikost: kind %d -> %d (chci %d, navrat %d) | rezim %d -> %d (velikost x 1000 + fps) | preset %d ⇒ %s\n", k0, crop_canon_size(-1), (int)a->c, r, c0,
+               video_mode_resolution * 1000 + video_mode_fps, &crop_preset_index ? crop_preset_index : -1, ok ? "OK" : "CHYBA");   /* 7 %d + 1 %s = 8 argumentu */
+        if ((int)crop_cvm[0] != n0) t0_log("   VMS casy od zacatku (ms): LV stoji %d, Canon potvrdil %d, rezim pripraven %d, LV bezi %d | LV nenabehlo %d, 6804 %x\n", (int)crop_cvm[3], (int)crop_cvm[4],
+               (int)crop_cvm[5], (int)crop_cvm[6], (int)crop_cvm[7], (unsigned)shamem_read(0xC0F06804u));   /* 6 konverzi = 6 argumentu */
+        if (!ok) step_bad |= F_MODE;
+        act_next(now); return; }
     if (a->a == A_GAL) { gl_ph = gl_pg = 0; gl_fr = 0; gl_t = now; go(ST_GAL, now); return; }   /* RC5T */
     if (a->a == A_MASH) {   /* MS1 */
         const uint32_t k = (uint32_t)a->c & 0xFFu;
@@ -4716,7 +4769,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_RECFULL ? "REC next (until buffer full)" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
-                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_R59 ? "timing probe" : a->a == A_TKW ? "TK2 window" : a->a == A_HDOG ? "RAM preview arm" : a->a == A_PL7 ? "720p player" : a->a == A_GAL ? "gallery" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_HP1S ? "HP1 check" : a->a == A_LVRS ? "LV restart" : a->a == A_HD7 ? "HDMI 720p" : a->a == A_X5F ? "HDMI width arm" : a->a == A_PSM ? "Crop mood menu" : a->a == A_R13 ? "Full RAM check" : a->a == A_DFMT ? "data format" : a->a == A_ZM ? "zoom 10x and back" : a->a == A_MASH ? "button mash" : a->a == A_KEY ? "key press" : a->a == A_WAIT ? "watching transition" : "playback";
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : a->a == A_MHACK ? "more hacks" : a->a == A_DISO ? "dual ISO" : a->a == A_HDMI ? "HDMI preview" : a->a == A_BLK ? "block" : a->a == A_ZBS ? (zb_cr ? "bounce window" : "zoom bounce") : a->a == A_ZBG ? "ZBS arm" : a->a == A_ZBP ? "ZBS checks" : a->a == A_R59 ? "timing probe" : a->a == A_TKW ? "TK2 window" : a->a == A_HDOG ? "RAM preview arm" : a->a == A_PL7 ? "720p player" : a->a == A_GAL ? "gallery" : a->a == A_HP1 ? "HP1 preview arm" : a->a == A_HP1S ? "HP1 check" : a->a == A_LVRS ? "LV restart" : a->a == A_VMS ? "Canon size" : a->a == A_HD7 ? "HDMI 720p" : a->a == A_X5F ? "HDMI width arm" : a->a == A_PSM ? "Crop mood menu" : a->a == A_R13 ? "Full RAM check" : a->a == A_DFMT ? "data format" : a->a == A_ZM ? "zoom 10x and back" : a->a == A_MASH ? "button mash" : a->a == A_KEY ? "key press" : a->a == A_WAIT ? "watching transition" : "playback";
         snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
     }
     if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
@@ -5051,7 +5104,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2) {   /* T2F S6 (zadani D_T2_final_spec.md „All vyzaduje 1080p 30“): Crop mood 1x1 / 1x3 bezi JEN pri Canon 1920x1080 23.976 (crop_rec cm_fps_off:
                           * video_mode_fps != 24 ⇒ nativ) a brany FX706 / STABLE_13 bezely tak ⇒ All a Release extras vyzaduji 1080p 23.976 (ne 29.97), jinak STOP;
                           * cast 3x3 720p HFR ma vlastni branu A_V720 (1280x720 50/60); ostatni casti jen radek. */
-            const int ok24 = video_mode_resolution == 0 && video_mode_fps == 24, need = t2_run == 0 || t2_run == T2P_EXT;
+            const int ok24 = video_mode_resolution == 0 && video_mode_fps == 24, need = t2_run == 0 || t2_run == T2P_EXT || t2_run == T2P_VMS;
             /* T2G (25.11. [M] T2P28 fx738: Canon zustal 1280x720 60 po HFR => 3x 45 s „prehravac neni pripraven“ => PRERUSENO, hlaska A_ZBP se nezobrazila):
              * Canon 720p jen pro cast HFR a cast HFR jen v 720p - jinak STOP hned na zacatku s jasnou hlaskou (pred 1. ST_IDLE_WAIT) */
             const int is720 = video_mode_resolution == 1, hfr = T2P_IS_720(t2_run), bad720 = hfr ? !is720 : is720;
@@ -6394,7 +6447,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 frame rate", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong (off)", "Half switch fast (off)", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB (parked)", "Preview matrix", "More hacks ABC (parked)", "4K REC + PLAY X0", "PLAY X0 switch", "Full matrix v1.0 (off)", "3x3 720p HFR", "40p stress 8b (off)", "40p HE1 stress (off)", "X0 on HDMI", "Zoom bounce probe", "Stress ISO", "Stress keys 3x3", "Dual ISO", "HDMI full", "HDMI 1x3 width (off)", "Crop mood presets", "HDMI 1x1 REC (off)", "Smaller files ABAB (off)", "Centre 8b rows", "RAM 2.46 (off)", "Full RAM matrix", "Transitions", "Full LL switch ABAB", "Repro 16.12 (off)", "Preview brightness", "Keys check", "5.8K zoom + REC", "Grey colour", "HDMI 720p hist fix (parked)", "Frame margin", "Preview smoothness", "HFR smoothness", "Slot 14b ISO", "HDMI 1x1 REC", "Canon size switch"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
