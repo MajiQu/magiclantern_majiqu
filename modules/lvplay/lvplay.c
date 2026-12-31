@@ -785,6 +785,7 @@ static void pl_g13_miss(const char *kde, int g, int lv)
  * set back together with the mode after playback. It is also kept in PLREST.TXT, so a power-off during playback, a switch to photo mode or an
  * open ML menu only postpone the return (pl_cs_late). */
 extern int __attribute__((weak)) crop_canon_size(int k);
+extern int __attribute__((weak)) crop_canon_size_back(int kind);   /* 0 = keep the current size: a choice made meanwhile runs in it and not in that one */
 extern int __attribute__((weak)) lvfix_bs_over(void);   /* lvfix: the intro screen is over */
 static int pl_cs_on = 0;                  /* this ROM can do it (set by pl_step, read in the key hook) */
 static volatile int pl_cs_prev = 0;       /* kind to set back, 0 = the size is the user's */
@@ -1036,8 +1037,8 @@ static volatile int xs_keep = 0, xs_hold = 0;
 /* GUI 86 enable stub. Measured: when the image was revealed, releasing the canon_gui_enable_front_buffer patch let
  * the core _redraw_do (zebra.c: temporary enable + dialog_redraw + idle_kill_flicker) draw the still-open Canon
  * dialog GUI 86 (= "Creative picture") through the compositor for a few ms. The compositor gate
- * (WINSYS_BMP_DIRTY_BIT_NEG) is cleared ONLY by canon_gui_enable_front_buffer, never by the ROM => one choke point
- * for all callers.
+ * (WINSYS_BMP_DIRTY_BIT_NEG) is cleared by canon_gui_enable_front_buffer; the ROM clears it only in "refresh whole"
+ * (lvfix rw_hook; measured 0 times with GUI 86 up) => one choke point for all callers.
  * So enable = stub (B into lvplay: only a counter + caller LR and return; it is also called from the GUI task,
  * which must not block) for the WHOLE time the player holds GUI 86 (from Loading through the reveal up to
  * pl_gui(0)); it is released only after the Canon dialog 86 has really ended (GUI mode != 86 and another dialog
@@ -2908,13 +2909,26 @@ static void pl_shutdown_now(void)   /* not a hard stop in mid-frame (ser_emergen
     if (left || arm) lf->hw_emergency();
 }
 static int pl_rs[3] = { 0, -1, 0 };   /* RAW video, WB mode, Kelvin written last */
+static int pl_rest_pend = 0;           /* PLREST.TXT not written (1) / not deleted (2): the card gate was closed (6 s after the record key) => pl_rest_retry */
 static void pl_rest_write(int was_raw, int om, int ok)
 {
     pl_rs[0] = was_raw; pl_rs[1] = om; pl_rs[2] = ok;
+    pl_rest_pend = lf && !lf->fio_ok() ? 1 : 0;
+    if (pl_rest_pend) return;
     FIO_CreateDirectory("ML/DATA"); FILE *f = FIO_CreateFile("ML/DATA/PLREST.TXT"); if (!f) return;
     char b[48]; int n = snprintf(b, sizeof(b), "%d %d %d %d\n", was_raw, om, ok, pl_cs_prev); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
-static void pl_rest_del(void) { if (pl_cs_prev) pl_rest_write(0, -1, 0); else FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* RAW video / WB are back; the Canon size may still wait for its return */
+static void pl_rest_del(void)   /* RAW video / WB are back; the Canon size may still wait for its return */
+{
+    if (pl_cs_prev) { pl_rest_write(0, -1, 0); return; }
+    pl_rest_pend = lf && !lf->fio_ok() ? 2 : 0;
+    if (!pl_rest_pend) FIO_RemoveFile("ML/DATA/PLREST.TXT");
+}
+static void pl_rest_retry(void)   /* rl_task: as soon as the card gate opens (never after the power switch: fio_ok) */
+{
+    if (!pl_rest_pend || !lf || !lf->fio_ok()) return;
+    if (pl_rest_pend == 1) pl_rest_write(pl_rs[0], pl_rs[1], pl_rs[2]); else pl_rest_del();
+}
 static void pl_rest_boot(void)   /* rl_task: once after start in LV - restore RAW video / WB / Canon size after a power-off during playback */
 {
     static int done = 0; if (done || !lv || gui_menu_shown() || pl_on) return;
@@ -2935,7 +2949,7 @@ static void pl_cs_late(uint32_t now)   /* rl_task: the Canon size was not set ba
     if (!t) t = now | 1u;
     if ((int32_t)(now - t) < 2000) return;
     t = 0;
-    if (video_mode_resolution != 0 || video_mode_fps != 24) { pl_cs_prev = 0; pl_rest_del(); return; }   /* the user has set another size meanwhile */
+    if (video_mode_resolution != 0 || video_mode_fps != 24 || (&crop_canon_size_back && !crop_canon_size_back(pl_cs_prev))) { pl_cs_prev = 0; pl_rest_del(); return; }   /* the user has set another size or a choice for this one meanwhile */
     pl_wlog("CS1 late return of the Canon size"); xs_start("Loading live view"); pl_xm_dark = 1; pl_xm_active = 1;
 }
 static int pl_raw_ok = 1;
@@ -3385,6 +3399,7 @@ static void pl_step(uint32_t now)
 {
     if (!pl_cs_on && &crop_canon_size) pl_cs_on = crop_canon_size(-1) > 0;
     pl_rest_boot();
+    pl_rest_retry();
     pl_cs_late(now);
     pl_mem_early(now);
     if (pl_on && !pl_shut && (sensor_cleaning || ml_shutdown_requested)) {   /* GUI mode only logged (address "not sure") */   /* safety net: do NOT change the GUI any more, only end playback */

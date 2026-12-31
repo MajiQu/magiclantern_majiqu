@@ -55,7 +55,7 @@
 
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile int __attribute__((weak)) lvfix_a1cover;
-extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[10];   /* core: [3] = how many times the focus box was erased */
+extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[12];   /* core: [3] = how many times the focus box was erased */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;
 extern volatile int __attribute__((weak)) ml_fatal_state;
 extern int crop_qm_count(void) __attribute__((weak));
@@ -940,9 +940,11 @@ static void qm_do(int k)
  * (observed: 4.1K chosen here came back as 5.7K after a power cycle). Fix: after a config change call the same config_save()
  * (config_dirty is static in menu.c) under the same conditions + lvfix fio_ok + not after the power switch, 1.5 s after the
  * last change and only with both the Quick menu and the ML menu closed. Canon props (ISO, shutter, aperture, WB) are saved by Canon. */
+void ui_cfg_save_req(void) { qm_cfg_t = (uint32_t)get_ms_clock(); qm_cfg_dirty = 1; }   /* export (crop_rec weak): the user's Canon size to return to was stored after menu_task had saved */
+volatile int ui_cfg_hold = 0;   /* lvtest (weak): 1 = no saving while a test runs with its own choices (the user's come back at its end) */
 static void ui_qm_cfg_tick(uint32_t now)
 {
-    if (!qm_cfg_dirty || qm_open || now - qm_cfg_t < 1500u) return;
+    if (!qm_cfg_dirty || qm_open || ui_cfg_hold || now - qm_cfg_t < 1500u) return;
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (!config_autosave || RECORDING || gui_menu_shown() || ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev) || (lf && !lf->fio_ok())) {
         qm_nsave_skip++; qm_cfg_t = now; return;       /* retry in 1.5 s (after REC; after the ML menu closes, menu_task saves by itself) */

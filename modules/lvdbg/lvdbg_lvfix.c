@@ -112,12 +112,12 @@ static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pr
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM", "ZRAM", "APPLY" };   /* ZR1 ZRAM: navrat ze zoomu na x1 s nahledem z RAM (do 1. snimku z RAM) */   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
-static char ky_lb[860];   /* + HDMI band probe segment, CVM, ZAVORA */
+static char ky_lb[920];   /* + HDMI band probe segment, CVM, ZAVORA */
 extern volatile uint32_t __attribute__((weak)) crop_cvm[10], crop_rs7[7];   /* crop_rec: prepnuti Canon velikosti, plne restarty v 720p HFR */
 static volatile int ky_ln = 0;
 static volatile uint32_t ky_llost = 0;
 static uint32_t og2_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
-#define OG2_NLOG 24u
+#define OG2_NLOG 96u
 static char og2_b[512];
 static volatile uint32_t c169_logn = 0;   /* UK8: z rozdelene deklarace lvfix */
 static volatile uint32_t c169h_logn = 0;   /* UK8: z rozdelene deklarace lvfix */
@@ -3681,14 +3681,15 @@ static void a1a_log_on_k(uint32_t now)
     if (X5_35(x5a1_wt) && a1a_non <= 6u) a1a_put(a1a_tb);   /* CZ4: + Full; FX244: + Full REC */
 }
 #undef b
-static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
+static int og2_put(const char *b)   /* 1 = zapsan; 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
 {
-    if (og2_nlog >= OG2_NLOG || RECORDING || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return;
-    if (og2_rec || og2_prep) return;   /* OG5: klip s nahledem za REC (PREPARING..STOPPED) — mlv_lite zaklada / dopisuje soubory, citace nese LVR kitu */
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    if (og2_nlog >= OG2_NLOG || RECORDING || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return 0;
+    if (og2_rec || og2_prep) return 0;   /* OG5: klip s nahledem za REC (PREPARING..STOPPED) — mlv_lite zaklada / dopisuje soubory, citace nese LVR kitu */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return 0;
     og2_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
+    return 1;
 }
-volatile uint32_t lvdbg_og2w[2] = { 0 };   /* ZTR1 (lvtest): sezeni s radkem ON; 1 = zapsan hned (liche), 2 = odlozen k radku STOP (sude) */
+volatile uint32_t lvdbg_og2w[2] = { 0 };   /* ZTR1 (lvtest): sezeni s radkem ON; 1 = zapsan hned (liche), 2 = odlozen k radku STOP (sude), 0 = nezapsan (limit radku, brana karty) */
 static char og2_onb[sizeof(og2_b)];
 static void og2_log_stop_k(uint32_t now, uint32_t kill)   /* kit: radek OG2 STOP (z og2_end, po uklidu stavu) */
 {
@@ -3724,8 +3725,8 @@ static void og2_log_on_k(uint32_t now)   /* kit: radek OG2 ON (z og2_tick, 2 s p
              (unsigned)e2_src, (int)og2_pitch, (int)og2_r0, (int)og2_c0, (int)PN_H(), (int)(PN_H() + 62u),
              (unsigned)shamem_read(E18_BASE + 0x0Cu), (unsigned)shamem_read(E18_BASE + 0x10u), (unsigned)shamem_read(E18_BASE + 0x14u), (unsigned)shamem_read(E18_BASE + 0x18u),
              (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr, (int)og2_lastfast, (int)og2_nfast);
-    lvdbg_og2w[1] = og2_nses & 1u ? 1u : 2u; lvdbg_og2w[0] = og2_nses;
-    if (og2_nses & 1u) og2_put(og2_b); else memcpy(og2_onb, og2_b, sizeof(og2_onb));
+    lvdbg_og2w[1] = og2_nses & 1u ? 1u : 2u; lvdbg_og2w[0] = og2_nses;   /* pred zapisem: ztratu behem nej priradi lvtest spravne */
+    if (og2_nses & 1u) { if (!og2_put(og2_b)) lvdbg_og2w[1] = 0; } else memcpy(og2_onb, og2_b, sizeof(og2_onb));
 }
 static void ky_flush_k(void)   /* kit: zapis radku posledni epizody z tiku */
 {
@@ -3752,9 +3753,9 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
         m += snprintf(b + m, sizeof(ky_lb) - m, " | CVM %d: LV za %d ms, preset +%d ms (pozde %d) | RS7 %d SET v menu %d | ceka zmena %d",
                       (int)crop_cvm[0], (int)crop_cvm[6], (int)crop_cvm[8], (int)crop_cvm[9], (int)crop_rs7[0], (int)crop_rs7[1], crop_menu_close_relv());   /* 7 konverzi = 7 argumentu */
     if (&canon_gui_hold_c[0])   /* RC6C: zavora Canon GUI pod overlayi (citace od zapnuti) */
-        m += snprintf(b + m, sizeof(ky_lb) - m, " | ZAVORA drzi %x, odmitnuto otevreni %d redraw %d clrscr %d, nalezena otevrena %d | text %d x, poskozen %d | znovu: poskozeni %d prohozeni %d",
+        m += snprintf(b + m, sizeof(ky_lb) - m, " | ZAVORA drzi %x, odmitnuto otevreni %d redraw %d clrscr %d, nalezena otevrena %d | text %d x, poskozen %d | znovu: poskozeni %d prohozeni %d | Canon refresh whole zadrzen %d (hacek %x)",
                       canon_gui_held(), (int)canon_gui_hold_c[0], (int)canon_gui_hold_c[1], (int)canon_gui_hold_c[2], (int)canon_gui_hold_c[7], (int)canon_gui_hold_c[4], (int)canon_gui_hold_c[5],
-                      (int)canon_gui_hold_c[8], (int)canon_gui_hold_c[9]);   /* 9 konverzi = 9 argumentu */
+                      (int)canon_gui_hold_c[8], (int)canon_gui_hold_c[9], (int)canon_gui_hold_c[10], (unsigned)canon_gui_hold_c[11]);   /* 11 konverzi = 11 argumentu */
     if (&crop_hb[0] && &lvfix_hp1[0])
         m += snprintf(b + m, sizeof(ky_lb) - m, " | HB1 restart %d (intro %d) n1 %d n2 %d odm %d t %d need %d | HP1 kl %d/%d apl %d vyp %d\n",
                       (int)crop_hb[0], (int)crop_hb[5], (int)crop_hb[1], (int)crop_hb[2], (int)crop_hb[3], (int)crop_hb[4], (int)lvfix_hp1_need,

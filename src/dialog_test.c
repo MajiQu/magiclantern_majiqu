@@ -43,13 +43,14 @@ static void print_dialog_handler_stack()
 
 #ifdef CONFIG_5D3_123
 /* Hold for our overlays (see gui-common.h). Canon's compositor copies nothing into the shown BMP while WINSYS_BMP_DIRTY_BIT_NEG is set; only
- * canon_gui_enable_front_buffer clears it. An overlay used to set it once at its start, but the ML menu close, _redraw_do, the end of a RAW clip or
+ * canon_gui_enable_front_buffer clears it - and the ROM in FF475F70 "refresh whole" (end of most dialog handlers, e.g. when the LV dialog starts): it copies
+ * everything without looking at the flag and clears it => lvfix hooks it (rw_hook) and it returns while an overlay holds. An overlay used to set it once at its start, but the ML menu close, _redraw_do, the end of a RAW clip or
  * powersave enabled it again underneath => Canon's focus box / LV dialog painted over the overlay text. Now the flag = "a caller disabled it" OR
  * "an overlay holds it"; an enable during a hold takes effect when the hold ends. One byte per owner (no read-modify-write between tasks), the
  * flag is written with interrupts off. No waiting: usable from any context. */
 static volatile uint8_t cg_level[CANON_GUI_HOLD_N];
 static volatile int cg_off = 0;     /* what the callers of disable / enable asked for */
-volatile uint32_t canon_gui_hold_c[10] = { 0 };
+volatile uint32_t canon_gui_hold_c[12] = { 0 };
 
 int canon_gui_held(void)
 {
@@ -69,32 +70,42 @@ static void cg_apply(void)
 void canon_gui_hold(int owner, int level)
 {
     if (owner < 0 || owner >= CANON_GUI_HOLD_N) return;
-    if (level && cg_level[owner] && !WINSYS_BMP_DIRTY_BIT_NEG) canon_gui_hold_c[7]++;
+    int old = cli();
+    if (!level && !cg_level[owner]) { sei(old); return; }   /* nothing to release (called from ticks): never touch the flag, the ROM itself holds it at 1 while a dialog draws */
+    /* The first hold: the ROM may have opened the gate since the last disable (refresh whole). Only 1 -> 0: a 1 may be the ROM's own, for the time
+     * a Canon dialog draws (FF476168), and taking it over would leave Canon's GUI off after the overlay. */
+    if (level && !canon_gui_held()) { if (!WINSYS_BMP_DIRTY_BIT_NEG) cg_off = 0; }
+    else if (level && !WINSYS_BMP_DIRTY_BIT_NEG) canon_gui_hold_c[7]++;
     cg_level[owner] = level;
     cg_apply();
+    sei(old);
 }
 
 void canon_gui_disable_front_buffer()
 {
 BMP_LOCK(
+    int old = cli();
     cg_off = 1;
     cg_apply();
+    sei(old);
 )
 }
 
 void canon_gui_enable_front_buffer(int also_redraw)
 {
 BMP_LOCK(
+    int old = cli();
     const int was = WINSYS_BMP_DIRTY_BIT_NEG;
     cg_off = 0;
     cg_apply();
+    sei(old);
     if (canon_gui_held()) canon_gui_hold_c[0]++;    /* the overlay redraws when it ends */
     else if (was && also_redraw) redraw();
 )
 }
 
-/* during a hold: the state without it (the callers use it to restore what they found) */
-int canon_gui_front_buffer_disabled() { return canon_gui_held() ? cg_off : (int)WINSYS_BMP_DIRTY_BIT_NEG; }
+/* what the callers of disable / enable left (they use it to restore what they found): not a hold and not the ROM's own 1 while a dialog draws */
+int canon_gui_front_buffer_disabled() { return cg_off && (canon_gui_held() || WINSYS_BMP_DIRTY_BIT_NEG); }
 #else
 void canon_gui_disable_front_buffer()
 {

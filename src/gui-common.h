@@ -241,8 +241,9 @@ enum { CANON_GUI_HOLD_LV = 0,   /* lvfix: "Loading live view" / "Saving clip" / 
 void canon_gui_hold(int owner, int level);
 int canon_gui_held(void);       /* bit 0..7 = owners that hold, bit 8..15 = those with level 2; 0 = nobody */
 /* counters since power on (RAM only): 0 enable requests held, 1 ML redraws held, 2 clrscr held, 3 focus box erased, 4 overlay texts checked,
- * 5 of them damaged (redrawn), 6 time of the last one (ms), 7 gate found open while held, lvfix overlay redrawn in full because of 8 damage / 9 a buffer swap */
-extern volatile uint32_t canon_gui_hold_c[10];
+ * 5 of them damaged (redrawn), 6 time of the last one (ms), 7 gate found open while held, lvfix overlay redrawn in full because of 8 damage / 9 a buffer swap,
+ * 10 Canon "refresh whole" held (ROM hook in lvfix), 11 state of that hook (1 = installed, 0x100 | code = error) */
+extern volatile uint32_t canon_gui_hold_c[12];
 
 void redraw();
 void redraw_after(int msec);

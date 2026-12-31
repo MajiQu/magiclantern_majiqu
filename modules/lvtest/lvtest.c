@@ -1687,21 +1687,36 @@ extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
 extern int __attribute__((weak)) crop_canon_size(int k);   /* RC5Y: crop_rec — Canon Movie rec. size z modulu */
 extern volatile uint32_t __attribute__((weak)) crop_cvm[10];
 static int vms_user = -1;   /* RC5Y: Canon velikost (kind) usera pred casti 53 */
+static int vms_try = 0; static uint32_t vms_t = 0;   /* RC6C: preruseni z otevreneho menu / bez LV = „ted ne“ (-2) => znovu z ticku po testu (vms_late) */
+extern volatile int __attribute__((weak)) ui_cfg_hold;   /* ui: 1 = neukladat nastaveni (volby testu), 0 = zase ano */
 static void vms_restore(void)   /* preruseni / konec: velikost usera zpet; po vypinaci nic (pravidlo 1) */
 {
     if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;
     if (vms_user > 0 && &crop_canon_size && crop_canon_size(-1) != vms_user) {
         const int r = crop_canon_size(vms_user);
+        vms_t = (uint32_t)get_ms_clock();
+        if (r == -3) return;
+        if (r == -2 && vms_try < 20) { if (!vms_try++) t0_log("   VMS navrat Canon velikosti usera (kind %d) ted nejde (menu / bez LV), zkusim po testu\n", vms_user); return; }
         t0_log("   VMS navrat Canon velikosti usera (kind %d): %d ⇒ %s\n", vms_user, r, r == vms_user ? "OK" : "NEVRACENO - nastavit v Canon menu");
         if (r == vms_user && CT && CT->pending()) T->lv_goto(0); }   /* 1x3 Full LL: LV nabehlo nativne, volba ceka */
-    vms_user = -1;
+    vms_user = -1; vms_try = 0;
+    if (&ui_cfg_hold) ui_cfg_hold = 0;
+}
+static int t0_flush(void);
+static void vms_late(uint32_t now)   /* tik po testu (ST_OFF / ST_DONE): odlozeny navrat, jen v bezicim LV bez menu, REC a prehravace */
+{
+    if (vms_user <= 0 || !vms_try || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode()) { vms_t = now; return; }
+    if ((int32_t)(now - vms_t) < 3000) return;
+    if (T) { struct lvplay_tstat ps; T->stat(&ps); if (ps.on || ps.req) { vms_t = now; return; } }
+    vms_restore();
+    if (vms_user < 0) t0_flush();   /* vysledek do logu (jen kdyz smi na kartu, jinak AB1) */
 }
 static int hd7_prog = 0; static uint32_t hd7_e0 = 0, hd7_k0 = 0, hd7_f0 = 0;   /* hd7_prog = cast 24 bezi HDMI program (HDMI pri startu) */
-static int part_vms = 0;   /* 1 = velikost Canonu pro cast uz nastavena */
+static int part_vms = 0; static uint32_t pvm_t0 = 0;   /* 1 = velikost Canonu pro cast uz nastavena; cas 1. neuspesneho pokusu */
 static int part_size(int p) { return p == T2P_V720 || p == T2P_HG || p == T2P_HO; }   /* 1 = 720p, 0 = 1080p 23.976 */
 static void part_set(int p)
 {
-    SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p; part_vms = 0;
+    SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p; part_vms = 0; pvm_t0 = 0;
     hd7_prog = p == T2P_V720 && hdmi_code >= 5;   /* HD7: cast 24 s HDMI 1080 = HDMI program (cely, bez rozsahu kroku) */
     if (hd7_prog) { SC[2].st = t2p_v720h; SC[2].n = (int)COUNT(t2p_v720h); t2_rng = 0; }
 }
@@ -1731,17 +1746,19 @@ static void ztr_sum(void)
     static const char *const nm[3] = { "bez radku", "zapis ve 2 s", "zapis odlozen" };
     for (int m = 0; m < 3; m++) if (ztr_n[m][0]) t0_log("   ZTR1 souhrn %s: sezeni %d, ztracenych snimku < 1 s %d, 1-1,8 s %d, 1,8-2,8 s %d, 2,8-8 s %d (INFO)\n", nm[m], (int)ztr_n[m][0], (int)ztr_n[m][1],
         (int)ztr_n[m][2], (int)ztr_n[m][3], (int)ztr_n[m][4]);   /* 6 = 6 */
+    memset(ztr_n, 0, sizeof(ztr_n));   /* kazda faze All ma vlastni log */
 }
 /* HOLD (RC6C): focus box Canonu / jeho cistic v jadre nesmi mazat text overlaye. Jadro drzi zavoru (canon_gui_hold), overlaye samy kontroluji svuj text
  * (canon_gui_hold_c). Tady navic: zavora otevrena pod overlayem lvfix (tik 10x/s) a zavora drzena > 3 s bez overlaye (= Canon GUI by zustalo vypnute). */
 extern int __attribute__((weak)) overlay_bl2(void);   /* lvfix: bit 1 overlay lvfix, 2 cizi overlay, 3 cerna a1c / r0 */
-static uint32_t hld_c0[10], hld_open = 0, hld_leak = 0, hld_mask = 0;
+static uint32_t hld_c0[12], hld_open = 0, hld_leak = 0, hld_mask = 0;
+static void hold_reset(void) { if (&canon_gui_hold_c[0]) for (int i = 0; i < 12; i++) hld_c0[i] = canon_gui_hold_c[i]; hld_open = hld_leak = hld_mask = 0; }   /* start testu: co bylo pred nim, neni jeho chyba */
 static void hold_tick(uint32_t now)
 {
     static uint32_t t = 0;
     if (!&canon_gui_hold_c[0] || !&overlay_bl2) return;
     const int m = canon_gui_held(), k = overlay_bl2();
-    if ((k & 10) && !gui_menu_shown() && m && !MEM(0x32334u + 0x2Cu)) hld_open++;
+    if ((k & 10) && !gui_menu_shown() && m && !MEM(0x32334u + 0x2Cu) && canon_gui_held() == m) hld_open++;   /* znovu drzitele: jina uloha mohla mezi ctenim uvolnit */
     if (!m || (k & 14)) { t = 0; return; }
     if (!t) t = now | 1u;
     else if (t != 1u && (int32_t)(now - t) > 3000) { t = 1u; hld_leak++; hld_mask = (uint32_t)m; t0_log("   HOLD CHYBA: zavora Canon GUI drzena bez overlaye > 3 s (maska %x)\n", m); }
@@ -1749,11 +1766,12 @@ static void hold_tick(uint32_t now)
 static void hold_sum(void)
 {
     if (!&canon_gui_hold_c[0]) return;
-    uint32_t d[10]; for (int i = 0; i < 10; i++) { d[i] = canon_gui_hold_c[i] - hld_c0[i]; hld_c0[i] = canon_gui_hold_c[i]; }
+    uint32_t d[11]; for (int i = 0; i < 11; i++) { d[i] = canon_gui_hold_c[i] - hld_c0[i]; hld_c0[i] = canon_gui_hold_c[i]; }
     t0_log("   HOLD focus box pod overlayi: text kontrolovan %d x, POSKOZEN %d x (posl. %d ms) | zavora: otevrena pod overlayem %d, nalezena otevrena %d, drzena bez overlaye %d (maska %x)\n",
            (int)d[4], (int)d[5], (int)canon_gui_hold_c[6], (int)hld_open, (int)d[7], (int)hld_leak, (unsigned)hld_mask);   /* 7 = 7 */
+    t0_log("   HOLD ROM refresh whole (Canon pres overlay) zadrzen %d x, hacek %x\n", (int)d[10], (unsigned)canon_gui_hold_c[11]);   /* 2 = 2 */
     t0_log("   HOLD odmitnuto pod overlayi: otevreni zavory %d, redraw %d, clrscr %d | focus box vymazan %d x | overlay lvfix kreslen znovu: poskozeni %d, prohozeni bufferu %d => %s\n",
-           (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)d[8], (int)d[9], d[5] || hld_open || d[7] || hld_leak ? "CHYBA" : "OK");   /* 7 = 7 */
+           (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)d[8], (int)d[9], d[5] || hld_open || d[7] || hld_leak || canon_gui_hold_c[11] != 1u ? "CHYBA" : "OK");   /* 7 = 7 */
     hld_open = hld_leak = hld_mask = 0;
 }
 static int hfrc_used = 0; static uint32_t hf0[16], rs0[7];   /* diag nastaven v teto casti; snimky citacu okna */
@@ -3809,6 +3827,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (ch_i >= 0) t0_log("   All prerusen ve fazi %d/%d %s, dalsi faze nebezely\n", ch_i + 1, CH_N, ch_nm[ch_i]);
     ch_i = -1;
     t0_log("PRERUSENO: %s (stav %d, kolo %d, krok %d, akce %d)\n", why, st, round_i + 1, step_i + 1, act_i + 1);
+    ztr_sum(); hold_sum();
     hfr_tab_log();   /* T2F HFR: tabulka i pri preruseni */
     if (sc == 2 && T2P_IS_ZBS(t2_run)) zbs_verdict();   /* ZBS: souhrn i pri preruseni */
     snprintf(t0_stat, sizeof(t0_stat), "aborted: %s", why);
@@ -5226,7 +5245,7 @@ static void t0_tick(uint32_t now)
 {
     lt_tick_ms = (uint32_t)get_ms_clock() | 1u;   /* RLY1 (FX873): vstup ticku (rl_task) — mezeru meri pls_shown v uloze sezeni */
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
-    if (st == ST_OFF || st == ST_DONE) { bl2_on = 0;
+    if (st == ST_OFF || st == ST_DONE) { bl2_on = 0; vms_late(now);
         if (tlog_pend && LF && LF->fio_ok()) { t0_log("AB1: log ulozen odlozene t=%d (konec / preruseni testu za REC nebo hned po REC 1x1)\n", (int)now); t0_flush(); }   /* 1 konverze = 1 argument */
         if (apo_pend && now - apo_t >= 3000u && !tlog_pend && !RECORDING && !ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev)) {   /* AO1: posledni akce lvtest */
             apo_pend = 0;
@@ -5253,7 +5272,12 @@ static void t0_tick(uint32_t now)
             if (k > 0 && (w ? video_mode_resolution != 1 || video_mode_fps < 50 : video_mode_resolution != 0 || video_mode_fps != 24)) {
                 const int r = crop_canon_size(w); if (r == -3) return;
                 t0_log("   Canon velikost pro cast: kind %d => %d (chci %s), %s %d fps\n", k, r, w ? "720p" : "1080p 23.976", canon_vm(), video_mode_fps);   /* 5 = 5 */
-                st_t = (uint32_t)get_ms_clock(); return; } }
+                st_t = (uint32_t)get_ms_clock();
+                if (r < 0) {   /* RC6C: LV se prave startuje apod. => znovu po 3 s, nejvys 30 s; v jine velikosti by cela cast merila neco jineho */
+                    if (!pvm_t0) pvm_t0 = now | 1u;
+                    if (now - pvm_t0 > 30000u) { t0_abort("Canon velikost pro cast nejde nastavit", now); return; }
+                    part_vms = 0; }
+                return; } }
         if ((int32_t)(now - st_t) < 3000) return;   /* se znamenkem: st_t pise t_start z ulohy menu, tik s casem vzatym pred nim by 3 s klidu preskocil (podteceni) [M FX1074: krok 1 po 439 ms, jinak >= 3249 ms] */
         scan_n = T->clips(); scan_i = 0;
         for (int c = 0; c < NCAT; c++) cat_name_clip[c][0] = 0;
@@ -6560,7 +6584,7 @@ static void t_start(int which)
     if (which == 2) { if (t2_part < 0 || t2_part >= T2P_N) t2_part = 0;   /* T2v15: cast T2; FX594 jmeno logu */
         {   const int n = T2P[t2_part].n;   /* RNG1: rozsah kroku (All = brana bez extras) */
             t2_rng = (t2_from > 1 && t2_from <= n) || (t2_to > 0 && t2_to < n); }
-        ch_i = !t2_part && !t2_rng ? 0 : -1; memset(ch_r, 0, sizeof(ch_r)); memset(ztr_n, 0, sizeof(ztr_n)); sd_abort_keep = 0;
+        ch_i = !t2_part && !t2_rng ? 0 : -1; memset(ch_r, 0, sizeof(ch_r)); memset(ztr_n, 0, sizeof(ztr_n)); hold_reset(); sd_abort_keep = 0; vms_try = 0; if (&ui_cfg_hold) ui_cfg_hold = 1;
         const int p = ch_i >= 0 ? ch_list[0] : t2_part; part_set(p);
         if (p == T2P_PY && t0_rounds < 6) t0_rounds = 6;   /* PY3: part 41 = at least 6 rounds (12 Full LL windows) without the menu */
         if (p == T2P_RP && t0_rounds < 3) { rp_r0 = t0_rounds; t0_rounds = 3; }   /* RP1: 3 kola = ISO 12800 / 8000 / 3200; kola usera vrati rp_restore */

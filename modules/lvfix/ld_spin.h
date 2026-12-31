@@ -14,7 +14,8 @@
 /* While one of our overlays is up, Canon must not draw (focus box, icons) and the ML focus box eraser / redraw must not touch the text:
  * canon_gui_hold in the core (gui-common.h). Weak: with an older core nothing happens (the module still loads). */
 extern void __attribute__((weak)) canon_gui_hold(int owner, int level);
-extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[10];
+extern int __attribute__((weak)) canon_gui_held(void);
+extern volatile uint32_t __attribute__((weak)) canon_gui_hold_c[12];
 uint8_t bmp_getpixel(int x, int y);
 static inline void ld_hold(int owner, int level) { if (&canon_gui_hold) canon_gui_hold(owner, level); }
 static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
@@ -42,7 +43,10 @@ static inline uint32_t ld_sum(int x, int y, int w, int h)
 }
 static inline int ld_text(int f, int cx, int y, const char *s, uint32_t now, int full)
 {
-    static int last = -1; static uint32_t sum = 0;
+    static int last = -1; static uint32_t sum = 0, sh = 0;
+    uint32_t h = 5381u; for (const char *p = s; *p; p++) h = h * 33u + (uint8_t)*p;
+    if (!full && h != sh) return 1;   /* another text => draw everything, nothing is damaged */
+    sh = h;
     const int ph = (int)((now / 400u) & 3u);
     if (!full && ph == last) return 0;
     last = ph;

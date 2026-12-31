@@ -1560,17 +1560,12 @@ static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1
  * 4 = native 5x -> full (HZ5 half-shutter 5x released). */
 static volatile uint32_t zc_pend = 0, zc_t0 = 0, zc_td = 0, zc_kind = 0, zc_n = 0, zc_cov = 0, zc_tend = 0;
 static inline void zc_req(uint32_t k) { a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock(); zc_t0 = a1t_zb_t0; zc_pend = k; }   /* flags only (key hook) */
+static void a1_hold_tick(void);
 static void a1_ticks(void)   /* from rl_task (m0_tick): product ticks */
 {
     a1a_tick((uint32_t)get_ms_clock());   /* a1 state machine */
     a1c_tick((uint32_t)get_ms_clock());   /* black cover until a1 starts */
-    if (!fx_pwr_ev) {   /* no Canon focus box / icons over them; level 1 = the black covers only the image (LCD y 32..448), redraw / clrscr clean the bars */
-        static int a1h = 0; const int h = lvfix_a1cover ? 2 : 0;
-        ld_hold(CANON_GUI_HOLD_A1, h);
-        ld_hold(CANON_GUI_HOLD_REC, r0_blk_on ? 1 : 0);
-        if (a1h && !h && !lv && !gui_menu_shown()) redraw();   /* Canon left LV under the black: its dialog was composed with the gate closed => show it now */
-        a1h = h;
-    }
+    a1_hold_tick();
     DIAG_EV(LVFIX_EV_GD1, (uint32_t)get_ms_clock());   /* debug kit only */
     DIAG_EV(LVFIX_EV_KIBOV, (uint32_t)get_ms_clock());   /* debug kit only */
     DIAG_EV(LVFIX_EV_OB, (uint32_t)get_ms_clock());   /* debug kit only */
@@ -7855,7 +7850,7 @@ int lvfix_bs_over(void) { return !bs_active; }   /* export (ui.mo weak, read onl
 #define bs_regs_log(why) DIAG_LOG(LVFIX_LOG_BSREGS, (uint32_t)(why), 0, 0)   /* the log line is in the kit (bs_regs_log_k); the product only has the tap */
 #define bs_ref_save() DIAG_LOG(LVFIX_LOG_BSREF, 0, 0, 0)   /* the log line is in the kit (bs_ref_save_k); the product only has the tap */
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
-static int bs_fb_off = 0;
+static volatile int bs_fb_off = 0;   /* the intro has closed the compositor gate (also read by rw_hook) */
 void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(uint32_t now);
 /* FLICKER DIAGNOSTICS - hooks (time stamps only) on ML bmp_off/bmp_on/clrscr/redraw/canon_gui_enable/disable_front_buffer
  * during the boot screen + our events (reinit, redraw by the watchdog, bmp_on by the watchdog, lv change). Written to BOOTFIX.TXT at the end. */
@@ -8118,7 +8113,12 @@ static void bs_end(void) {
     be_remove(); bs_active = 0; bs_ended = 1; if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* restore Global Draw */
     if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* in 1x1 Full go smoothly into the black cover (no flash of the live phase) */
     boot_screen_end();   /* IE1: palette back only after the BMP is cleared (index 0 is black until then) = one switch black -> live, as the lvfix / lvplay covers */
-    if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    if (bs_fb_off) {
+        if (!fb_by_bounce) canon_gui_enable_front_buffer(0);
+        bs_fb_off = 0;
+        if (!lvfix_a1cover && !r0_blk_on && !ky_st && !gui_menu_shown() && !FATAL_UP) redraw();   /* Canon's GUI composed under the intro was held (rw_hook) => show it now; the other overlays redraw at their own end */
+    }
+    bars_burst((uint32_t)get_ms_clock()); }
 /* With HDMI (H2), after the 1st LV start at boot the HDMI path can STALL even when FIRE is healthy (measured: hook FF512C14 3 calls and
  * EDMAC0 canvas 1 change / 74 ticks from ~4 s until the reinit at 32 s; it did not recover by itself in 26 s) => the boot screen takes HDMI
  * into account: canvas H2 dead (in 1 s < 3 EDMAC0 end changes and < 5 hook calls) = unhealthy => the same reinit (Pause/Resume, max 2x).
@@ -9827,7 +9827,7 @@ static void zc_go(uint32_t now, uint32_t cov)   /* ZC1 (rl_task): hand the defer
 }
 static void a1c_tick(uint32_t now)
 {
-    if (FATAL_UP) return;   /* a black cover would erase the fatal message text (the 4 check points include the centre) */
+    if (FATAL_UP) { lvfix_a1cover = 0; return; }   /* a black cover would erase the fatal message text (the 4 check points include the centre) */
     if (fx_pwr_ev) { lvfix_a1cover = 0; return; }   /* nothing after the power switch, not even drawing */
     if (gui_menu_shown()) { a1c_t0 = 0; lvfix_a1cover = 0; return; }   /* the menu covers itself; the episode (and its limit) restarts after closing */
     const int lvrun = lv && !LV_PAUSED ? 1 : 0;
@@ -10200,8 +10200,8 @@ static char *tsr_buf;   /* pool */
  * Flag + counter only (no blocking in the key hook). */
 static volatile uint32_t lvfix_hs_blk = 0;
 /* Passive probe: the Canon "Creative picture" dialog (GUI 86) could flash when switching clips in the player.
- * The Canon GUI 86 dialog reaches the BMP only through the compositor while the gate MEM(0x32334+0x2C) == 0, and ROM never
- * opens that gate => ML opens it.
+ * The Canon GUI 86 dialog reaches the BMP only through the compositor while the gate MEM(0x32334+0x2C) == 0; the ROM opens
+ * it only in "refresh whole" (rw_hook; measured with GUI 86 up: never) => ML opens it.
  * (1) Each MLEV_REDRAW (-7) in the raw cbr: the core _redraw_do already ran (handle_tricky_canon_calls BEFORE modules) and
  *     returns the gate to its original value => state after = state before.
  *     L1 = GUI 86 + menu closed + enable not patched + gate closed (A: _redraw_do temporarily opened it and drew 86),
@@ -10478,6 +10478,17 @@ static inline int dg_ours(uint32_t ch)   /* channels programmed by our code (ML 
     return 0;
 }
 volatile uint32_t __attribute__((used)) lvfix_dg_ttl = 0;   /* Adds that found the encoder input running and left it alone (read by lvtest) */
+/* Canon FF475F70 "refresh whole" (called at the end of most dialog handlers, also StartLiveViewApp FF4BCBC4 = every LV start) copies Canon's whole
+ * GUI layer to the shown BMP without testing the compositor gate and then OPENS the gate (str 0 => [0x32334 + 0x2C]) => Canon's icons and focus box
+ * over the text of our overlay. Hook on its own test of the lock ([+0x30] == 1 => return): while an overlay holds Canon's GUI (canon_gui_hold in the
+ * core) R0 = 1 => the function returns by itself; without an overlay nothing changes. Verified by emulating the ROM code. RAM only, no waiting. */
+#define RW_ADDR 0xFF475F7Cu
+#define RW_ORIG 0xE3500001u   /* cmp r0, #1 */
+static void rw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    if (fx_pwr_ev || !(canon_gui_held() || bs_fb_off)) return;   /* bs_fb_off = the intro (it holds only the gate) */
+    regs[0] = 1; canon_gui_hold_c[10]++;
+}
 static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
@@ -10953,6 +10964,31 @@ static inline __attribute__((always_inline)) void hz_step(uint32_t now)   /* alw
 volatile uint32_t lvfix_rl_ph[2];
 /* photo gate edges (see photo_close_n): RAM only */
 static void pg_close(uint32_t now) { photo_close_n++; pg_t_close = now | 1u; lvfix_ph_hold = 1; pg_pr_was = pr_state; pr_state = 0; rl_beat = 0; hm_kt = 0; hm_ks = 0; }
+/* The black covers of 1x1 (a1c) and of 1x1 REC (r0) hold Canon's GUI: no focus box / icons over them. Level 1 = the black covers only the image
+ * (LCD y 32..448): the gate and the focus box eraser only, ML may still clear the bars. What Canon composed meanwhile (LV start, INFO, LV left
+ * under the black) was held => show it when they end, not during REC / the intro. Another overlay, the player and the ML menu redraw at their own end. */
+static void a1_hold_tick(void)
+{
+    static int hp = 0, rd = 0; const int h = lvfix_a1cover ? 2 : 0, r = r0_blk_on ? 1 : 0;
+    if (fx_pwr_ev) return;
+    ld_hold(CANON_GUI_HOLD_A1, h);
+    ld_hold(CANON_GUI_HOLD_REC, r);
+    if (h || r) rd = 0; else if (hp) rd = 1;
+    hp = h || r;
+    if (!rd || RECORDING || r0_hold || bs_active) return;
+    rd = 0;
+    if (!ky_st && !ps.on && !ps.ui_lock && !gui_menu_shown() && !FATAL_UP) redraw();
+}
+/* The ticks that end our overlays stop with the photo gate => end them here (palette, Global Draw, Canon GUI), otherwise Canon's photo mode GUI
+ * (MENU, Q, INFO) would stay invisible until the return to movie mode. BMP only, no LV hardware. The player and Applying end by themselves. */
+static void pg_overlay_end(uint32_t now)
+{
+    const int bk = lvfix_a1cover || r0_blk_on, ep = ky_st;
+    lvfix_a1cover = 0; a1c_t0 = 0; r0_blk_on = 0;
+    if (ep) ky_end("PHOTO", now, 0);   /* clears the BMP and redraws */
+    ld_hold(CANON_GUI_HOLD_A1, 0); ld_hold(CANON_GUI_HOLD_REC, 0);
+    if (bk && !ep && !bs_active && !ps.on && !ps.ui_lock && !gui_menu_shown() && !FATAL_UP) { bs_fill(COLOR_EMPTY); redraw(); }
+}
 static volatile uint32_t pg_rs_req = 0;   /* full LV re-init requested by the return from photo mode (pg_rs_step); the photo cover waits for it */
 static void pg_open(uint32_t now)  { photo_open_n++; pg_t_open = now | 1u; hm_kt = 0; hm_ks = 0; pg_log = 1; pg_rs_req = now | 1u; pg_rs_t = 0; }   /* pg_rs_t 0: the photo cover cap (6 s after THIS return's re-init) must not use the previous return's re-init time - FX915 06.12. [M]: 2nd+ return without power-off => cover ended by CAP after ~0.3 s (LV flashed under it) */
 /* Return from photo mode = full LV re-init (FX895). FX894 [M 05.12.]: after VIDEO -> FOTO -> VIDEO the 1x3 preview stayed broken (shifted
@@ -11047,7 +11083,7 @@ static void rl_task(void *unused)
         if (fx_pwr_ev) { if (!kg_on && !RECORDING) kg_on = 1; continue; }
         if (photo_gate_closed()) {   /* photo mode / no LV yet after it (photo_gate_closed): only the intro end and the lock file */
             const uint32_t t = (uint32_t)get_ms_clock();
-            photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); }
+            photo_skip_rl++; if (!rl_photo) { rl_photo = 1; pg_close(t); pg_overlay_end(t); }
             /* NO og2_tick here: stopping the preview from RAM (5.8K / 5.7K 1.53) in photo mode writes HW (api_hw_fast_stop / ser_emergency,
              * routing restore) outside movie mode => Err 80 [M FX907 06.12., the only change on that path; FX906 without it: no Err]. Known
              * limitation: in photo mode the preview from RAM keeps drawing the last frame (photos are fine), it stops after the return to movie. */
@@ -11590,6 +11626,9 @@ static unsigned int cam_dump_init(void)
         else if (off < -0x2000000 || off >= 0x2000000) es_ret = -20;
         else { es_ret = patch_instruction(site, MEM(site), BL_INSTR(site, &es_gate), "lvfix: slurp gate"); if (!es_ret) { es_site = site; es_ok = 1u; slr_ret = 0; } }
         if (!es_ok) slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: wait for RAW channel 4") : -2; }
+    if (&canon_gui_held && &canon_gui_hold_c[0]) {   /* last: the other hooks have priority for the patch slots */
+        const int r = patch_hook_function(RW_ADDR, RW_ORIG, &rw_hook, "lvfix: Canon GUI under our overlays");
+        canon_gui_hold_c[11] = r ? 0x100u | ((uint32_t)r & 0xFFu) : 1u; }
     kg_install();   /* card write gate: data patch of 10 literals in the ML core veneers + self-test */
 
     bp_init_end = (uint32_t)get_ms_clock();   /* reported in the BOOTFIX log line (bs_end) */
