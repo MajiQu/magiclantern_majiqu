@@ -6581,13 +6581,15 @@ static void h4_tx2(uint32_t rw, const uint32_t *t)   /* topology 0 -> 3: first D
 /* end of the Fill-width write transaction */
 /* 1x3 crops across the full 1920 px of HDMI. The topology-3 sets above cannot be wider than ~1770 (stripe), so here the
  * canvas is the LCD branch output (te2 +0xD0 4 = window + inst2 behind the LCD fraction) magnified in both directions: no 1792 px limit, but
- * fewer real pixels (768x412 / 784x399 instead of 1770x738). On HDMI nobody shows the TFT buffer, so the LCD output may be wider than 720 px;
+ * fewer real pixels (768x412 / 768x399 instead of 1770x738). On HDMI nobody shows the TFT buffer, so the LCD output may be wider than 720 px;
  * limit W * (480 + h) <= 691200. LCD crop and decimation stay as in te2_geom, only the fractions change. All ratios are exact (a fractional
- * width shears the image). Emulated (analysis_t4x): 4/4 sets, 0 asserts, block starts identical to the sharp sets, histogram on the canvas.
+ * width shears the image). ww must not exceed 768: the vertical stage of inst2 has no previous row beyond column 768 and mixes with 0 there
+ * => dark stripes at the right edge [measured with ww 784: from canvas column 1881 = 768 * 120 / 49].
+ * Emulated (analysis_t4x): 4/4 sets, 0 asserts, block starts identical to the sharp sets, histogram on the canvas.
  * Measured (4 sets, LV / ML menu / REC / playback): canvas 1920 px, no stripe on the right, no dropped or repeated frames. */
 typedef struct { uint8_t lhn, lhd, lvn, lvd; uint16_t ww, wh; uint8_t hn, hd, vn, vd; uint16_t H; } fw_t;
 static const fw_t fw_tab[H3_N] = {   /* [mode as h3_t]; canvas 1920 x H, centred */
-    [1] = { 49u,  85u, 3u, 17u, 784u, 399u, 120u, 49u,   8u,   3u, 1064u },   /* 16:9 */
+    [1] = { 48u,  85u, 3u, 17u, 768u, 399u,   5u,  2u,   8u,   3u, 1064u },   /* 16:9 */
     [2] = { 96u, 113u, 4u, 11u, 768u, 412u,   5u,  2u, 201u, 103u,  804u },   /* 2.39 / 2.35 */
     [3] = { 96u, 107u, 4u, 11u, 768u, 412u,   5u,  2u, 212u, 103u,  848u },   /* 2.20 */
     [4] = { 96u,  97u, 4u, 11u, 768u, 412u,   5u,  2u, 234u, 103u,  936u },   /* 2:1 */
