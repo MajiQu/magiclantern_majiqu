@@ -126,6 +126,7 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not na
     og2_t0 = now; og2_logon = 0; og2_nses++;
     og2_tst = 0; og2_per = 0;   /* period only from this session (other fps => other deadline); PREPARING before the 2nd STOP => no preview during REC */
     e3_left = 0x7FFFFFFFu; e2_arm = 1;   /* endless stream; e6_sslt_stop: 1st frame e6_rewind (clean start) */
+    eh_off();
     return 1;
 }
 #define og2_log_stop(now, kill) DIAG_LOG(LVFIX_LOG_OG2 | (0 << 8), (now), (kill), 0)

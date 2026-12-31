@@ -1205,6 +1205,8 @@ static const tstep_t t2p_c8[] = { T2_BACK };   /* PARK6 (22.12.2026): tabulka od
 #define T2P_CC 46   /* CC2 (17.12.): cast 46 „Preview compare“ (T2P46.TXT) */
 #define T2P_CR 49   /* CR1 (22.12.): cast 49 „Preview smoothness“ (T2P49.TXT) */
 #define PL_GATE 990   /* CR1: PL1 brana (promile novych snimku) v castech T2P_CR a T2P_V720 */
+#define ST_GATE 6u   /* H7Q (31.12.): ST1 brana v casti T2P_HO: nejvys tolik promile snimku bez developu (alloc <= 1) v okne >= 1000 snimku.
+                      * PL1 pozna opakovani jen z bitove shodneho obrazu a 30.-31.12. nenasla ve 3 behech nic, kdyz ST1 melo 2,6-7,0 promile */
 #define T2P_HO 50   /* H7O (22.12.): cast 50 „HFR smoothness“ (T2P50.TXT) */
 #define T2P_SL 51   /* SL1 (22.12.): cast 51 „Slot 14b ISO“ (T2P51.TXT) */
 #define T2P_RE 52   /* CW1 (22.12.): cast 52 „REC end by PLAY / MENU“ (T2P52.TXT) */
@@ -5500,6 +5502,10 @@ static void t0_tick(uint32_t now)
             t0_log("   ST1 (FX836): snimku %d, s alloc <= 1 %d | nastup stani %s (v %d ms okna) | pred nastupem %d sn.: zive prezbrojeni R %d (posledni %d sn. pred), abort A %d, vynechano S %d | kruh: %s\n",
                    (int)st1_fr, (int)st1_lowt, st1_frz ? "ANO" : (st1_lowt >= 8u && st1_hi < 16u) ? "od zacatku okna" : "ne", st1_frz ? (int)(st1_ft - ms_t0) : -1,
                    on, nr, lr >= 0 ? on - lr : -1, na, ns, sb);   /* 2 %d + 1 %s + 6 %d + 1 %s = 10 argumentu */
+            if (t2_run == T2P_HO && st1_fr >= 1000u && (!&lvfix_hp1_on || lvfix_hp1_on)) {
+                const uint32_t v10 = st1_lowt * 10000u / st1_fr; const int vb = st1_lowt * 1000u > ST_GATE * st1_fr;
+                if (vb) step_bad2 |= F2_PL1;
+                t0_log("   ST1 BRANA: vynechano %d.%d promile snimku (mez %d) => %s\n", (int)(v10 / 10u), (int)(v10 % 10u), (int)ST_GATE, vb ? "CHYBA" : "OK"); }   /* 3 %d + 1 %s = 4 argumenty */
             r9_win_log();   /* R5994 */
         }
         uint32_t d = n ? (uint32_t)n : 1u; reasons(bad, r, sizeof(r));

@@ -2732,11 +2732,21 @@ static volatile uint32_t a3_ri = 0, a3_tstop = 0;
 #define A3X_TMAX 6000u   /* us after the x1 STOP */
 static volatile uint16_t a3x_t[A3_RN][A3X_N];
 static volatile uint8_t a3x_id[A3_RN][A3X_N], a3x_n[A3_RN], a3x_k[A3_RN];
-/* EHF: everything the entry of engio_hook needs for each of the ~300 _EngDrvOut calls per frame, in one 32-byte cache line. Measured (LR13):
- * one more variable and two more saved registers at that entry delayed Canon's START by ~90 us in 720p HFR and in the 2.46 preview from RAM. */
-static volatile struct { uint32_t h7f, og2pf, lvf1;   /* mode prefilters active in this frame (decided at the STOP list): Canon 720p HFR / preview from RAM / 3x3 40p */
-                         uint32_t ec;       /* engio calls (every call of engio_hook) */
-                         uint32_t h7r; } __attribute__((aligned(32))) eh_f;   /* H7R: rov_hook fast return in this 720p frame */
+/* EHF: everything the entry of engio_hook needs for each of the ~300 _EngDrvOut calls per frame, kept together. Measured (LR13): one more
+ * variable and two more saved registers at that entry delayed Canon's START by ~90 us in 720p HFR and in the 2.46 preview from RAM.
+ * The module loader aligns .bss only to 16 bytes, so what one path reads lies in one group of 16. */
+static volatile struct { uint32_t h7f,      /* mode prefilters active in this frame (decided at the STOP list): Canon 720p HFR */
+                                  fc,       /* H7Q: calls engio_hook returned from by the mask alone (h7f_upd adds them to lvfix_hp1f[12]) */
+                                  og2pf,    /* preview from RAM */
+                                  lvf1;     /* 3x3 40p */
+                         uint32_t ec,       /* engio calls that passed the H7Q mask = every call outside Canon 720p HFR (A3X) */
+                                  h7r,      /* H7R: rov_hook fast return in this 720p frame */
+                                  pad[2];
+                         uint32_t km[8]; } __attribute__((aligned(32))) eh_f;   /* H7Q: 256-bit mask of lfe_reg, index EH_KI (eh_km_init) */
+/* H7Q register mask: a clear bit = the register is not in lfe_reg, so nothing of ours can act on it. A set bit only means "decide on the full path". */
+#define EH_KI(r) (((r) >> 3) ^ ((r) >> 11))   /* low 8 bits; none of the registers Canon writes in the 720p STOP->START window falls on a set bit by accident */
+#define EH_KM(r) ((eh_f.km[(EH_KI(r) >> 5) & 7u] >> (EH_KI(r) & 31u)) & 1u)
+static inline void eh_off(void) { eh_f.h7f = 0; }   /* the memory route (e2_arm / e3) is being armed: e12_map works on whole register blocks, outside the mask */
 static volatile uint32_t a3x_e0 = 0;   /* eh_f.ec at the last x1 STOP */
 static volatile uint8_t a3x_tk[A3_RN];   /* e11 ticks of the frame chain at the RD start (255 = more) */
 static volatile uint8_t a3x_ein[A3_RN], a3x_est[A3_RN];   /* engio calls from the x1 STOP to our START hook / to the START list (255 = more) */
@@ -3951,7 +3961,7 @@ static uint32_t hp1_rov(uint32_t *regs);
  * lvfix_hp1f[16] (lvtest declares the same size): [0] window calls left at the last armed call [1] armed rov calls [2] fast returns
  * (known list, no key) [3] in-place index checks [4] full scans (window / unknown / not learned / canary) [5] windows opened [6] canary scans
  * [7] canary misses [8] values rewritten by the index check [9] known lists now [10] known table full [11] 720p frames with the engio prefilter
- * [12] engio calls filtered [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5 tracking / kit tap) [15] passed: HP1 keys */
+ * [12] engio calls filtered (H7Q: by the register mask, added once per frame) [13] passed: LVF1 registers [14] prefilter off by state (REC / player / e2 / x5 tracking / kit tap) [15] passed: HP1 keys */
 #define HP1F_WIN 2048u   /* full-scan calls after an init event (~170 frames at 12 lists / frame) */
 #define HP1F_WIN0 24u    /* full-scan calls when HP1 is armed again (2 frames; the known lists are forgotten) */
 #define HP1F_KN  32u     /* list addresses seen without a key (12 lists / frame; room for double-buffered RAM lists) */
@@ -7408,9 +7418,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: configuration + counters (KONFI
     /* ADR1 (FX872): where this boot placed lvfix (the module block shifts per boot: +0xC0 FX836 -> FX841, high layout ~0xCA0000)
      * = only entries whose address is taken anyway (patched hooks / BL target) + a .bss / .data anchor; every other symbol offline: nm lvfix.mo + offset.
      * Cache set (32 B line, 8 kB way: bits 12..5) of each hot entry for the I-cache hypothesis HB. */
-    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x hp1_on %x | set %d %d %d",
-                  (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_hp1_on,
-                  (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));   /* 8 conversions = 8 arguments */
+    r += snprintf(b + r, n - r, " | ADR1 rov_hook %x engio_hook %x es_gate %x s720 %x hp1_on %x eh_f %x | set %d %d %d",
+                  (unsigned)(uint32_t)&rov_hook, (unsigned)(uint32_t)&engio_hook, (unsigned)(uint32_t)&es_gate, (unsigned)(uint32_t)lvfix_s720, (unsigned)(uint32_t)&lvfix_hp1_on, (unsigned)(uint32_t)&eh_f,
+                  (int)(((uint32_t)&rov_hook >> 5) & 0xFFu), (int)(((uint32_t)&engio_hook >> 5) & 0xFFu), (int)(((uint32_t)&es_gate >> 5) & 0xFFu));   /* 9 conversions = 9 arguments */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | AC720 constant (FX875: crop_rec ADTG cache in 720p HFR LV x1)");
     if (r > n - 1) r = n - 1;
@@ -7544,7 +7554,7 @@ static void fx_pwr_enter(int p)
      * power switch (FIOGRD lv 0), but shutreq never arrived and our tasks no longer ran after ~2 s (a higher-priority Canon loop between
      * the end of LV and power-off); with "1x3 LV fix" OFF the power-off completes, the EEKO patch was ruled out as the cause.
      * As pl_fast_stop in the player: from the power switch Canon gets its own LV (no substitutions), no waiting, no FIO. Valid until restart. */
-    fx_pwr_ev = (uint32_t)p; lvfix_pwr_ev = 1u;
+    fx_pwr_ev = (uint32_t)p; lvfix_pwr_ev = 1u; eh_off();   /* engio_hook: straight to the fx_pwr_ev return */
     if (&kib_pwr_off) kib_pwr_off = 1;     /* KIB: the core no longer writes the FC palette from now on (nothing after the power switch); only a variable write */
     a1_fast = 0;   /* flag only */
     a1_v1 = 0;                              /* flag only */
@@ -9042,6 +9052,7 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV not ready (nothing arme
     hd_max = 0;
     svx.v = v; svx.have_src = have_src; svx.cf0 = ser_cf; svx.cs0 = ser_cs; svx.t_arm = (uint32_t)get_ms_clock(); svx.tmo = v->frames * 50u + 3000u; svx.ok = 1;
     e3_left = v->frames; if (a1_p1s && x5a1_on) a1s_req = 1; else e2_arm = 1;   /* P1S: e2_arm only in the STOP x5 hook, together with the window */
+    eh_off();
     return 1;
 }
 #define PS_HW_ARMED() (e38_cont || e2_arm || e2_state || e3_left || e3_route)   /* the memory source path still redirects something */
@@ -9233,6 +9244,7 @@ static int a1e_begin(const a1e_cfg_t *c, char *t, int sz, const char *tag)   /* 
     e2_rows_i = 0; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0; hd_max = 0;
     a1e_on = 1; a1e_nbeg++;
     e3_left = c->frames; if (a1_p1s) a1s_req = 1; else e2_arm = 1;   /* P1S: e2_arm + window only in the STOP x5 hook */
+    eh_off();
     return 1;
 }
 static void a1e_stop_req(void) { if (e3_left > 1u) e3_left = 1u; }   /* run out: the STOP x5 hook does e2_finish (+ P1S window back); repeat until a1e_poll (race with e3_left-- in the hook) */
@@ -11146,7 +11158,7 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
     dh_engio = 0; dh_edo = 0; dh_rov = 0; dh_ev = 0; dh_stop = 0; dh_win = 0; dh_start = 0; dh_ev2 = 0; dh_log = 0;   /* switch: turn the taps off first (the hook reads the pointer once) */
     dh[slot] = h;
     const struct lvfix_diag_hooks *a = dh[0], *b = dh[1];
-    dh_engio = (a && a->engio) ? a->engio : (b && b->engio) ? b->engio : 0;
+    dh_engio = (a && a->engio) ? a->engio : (b && b->engio) ? b->engio : 0; eh_off();
     dh_edo   = (a && a->edo)   ? a->edo   : (b && b->edo)   ? b->edo   : 0;
     dh_rov   = (a && a->rov)   ? a->rov   : (b && b->rov)   ? b->rov   : 0;
     dh_ev    = (a && a->ev)    ? a->ev    : (b && b->ev)    ? b->ev    : 0;
@@ -11205,6 +11217,7 @@ static void lvf1_upd(void)   /* x1 STOP (every frame) - decision for this frame'
 }
 static void __attribute__((noinline)) h7f_upd(void)   /* HP1F: 720p STOP (every frame) - prefilter decision for this frame's engio calls (HP1 arm B, as measured in FX847); RAM only */
 {
+    lvfix_hp1f[12] += eh_f.fc; eh_f.fc = 0;   /* H7Q: calls filtered since the last STOP */
     if (!lvfix_hp1_on || RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || dh_engio || !hfr720()) { eh_f.h7f = 0; eh_f.h7r = 0; return; }
     eh_f.h7f = 1u; lvfix_hp1f[11]++;
     eh_f.h7r = 1u;
@@ -11265,6 +11278,10 @@ static inline int lfe_pass(uint32_t r)   /* binary search */
     while (lo < hi) { const uint32_t m = (lo + hi) >> 1, v = lfe_reg[m]; if (v == r) return 1; if (v < r) lo = m + 1u; else hi = m; }
     return 0;
 }
+static void eh_km_init(void)   /* init, before the hooks are installed */
+{
+    for (uint32_t i = 0; i < sizeof(lfe_reg) / sizeof(lfe_reg[0]); i++) eh_f.km[(EH_KI(lfe_reg[i]) >> 5) & 7u] |= 1u << (EH_KI(lfe_reg[i]) & 31u);
+}
 static void __attribute__((noinline)) engio_hook_m(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* the rest of engio_hook: calls the mode prefilters let through, and all other modes */
 {
     if (!RECORDING && !dh_engio && !hp1_own && lfp_now()) { if (!lfe_pass(regs[0])) { lvfix_lfe_c[0]++; return; } lvfix_lfe_c[1]++; }   /* LFE1 */
@@ -11297,8 +11314,14 @@ static int __attribute__((noinline)) eh_pre(const uint32_t *regs)   /* mode pref
     if (eh_f.lvf1 && lvf1_filt(regs)) return 1;
     return eh_f.h7f && h7f_filt(regs);
 }
+/* H7Q: in Canon 720p HFR ~293 of the ~297 _EngDrvOut calls per frame write registers we never touch, most of them between STOP and START.
+ * The live-state checks of eh_pre / h7f_filt cost 124 instructions and ~43 cache lines for each of them. The decision made at the STOP list plus the mask
+ * is enough: a register outside lfe_reg has no user in any mode except the memory route of the player / preview from RAM (e12_map: whole blocks),
+ * and whoever arms that route clears h7f (eh_off). A register in the mask takes the full path, which checks the live state as before.
+ * During REC in 720p the full path returned for these registers too (engio_hook_m: only a counter), so a decision kept from LV changes nothing there. */
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* called for every _EngDrvOut: keep the entry minimal (EHF) */
 {
+    if (eh_f.h7f && !EH_KM(regs[0])) { eh_f.fc++; return; }
     if (fx_pwr_ev) return;
     eh_f.ec++;
     if ((eh_f.h7f | eh_f.og2pf | eh_f.lvf1) && eh_pre(regs)) return;
@@ -11479,6 +11502,7 @@ static unsigned int cam_dump_init(void)
     if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* ROM patches and MMIO only for 5D3 1.2.3; init error => ML disables the cbr + prop handlers, API returns 0 */
     {   int mx = 0; mem1_free0 = (uint32_t)GetFreeMemForAllocateMemory(); if (!GetSizeOfMaxRegion(&mx)) mem1_max0 = (uint32_t)mx;   /* AllocateMemory state right after module load */
         const struct lvfix_diag_hooks *k = dh[LVFIX_DIAG_SLOT_DBG]; if (k && k->init) k->init(); }   /* the kit allocates its diag pool (nothing in prod) */
+    eh_km_init();
     fh_alloc();   /* F-H (HP1 B 720p) buffers, 2 x ~16.5 kB */
     sk_fn =((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* frames are dropped only at clip start (SK_OK) */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* MLV_REC_EVENT_STOPPED (1 << 3) */
