@@ -4315,12 +4315,22 @@ static int p7c_eval(void)   /* A_PL7 2; 1 = CHYBA */
 /* A_GAL (RC5T, RC6A): galerie stejnymi funkcemi jako klavesy usera: lupa, velke i male dlazdice, 1x3 klip prehrat a zpet do galerie, nejnovejsi klip prehrat, zpet do galerie, konec.
  * Z Canon 720p prehravac galerii i 1x3 klip presune do 1080p (nove sezeni, proud chvili nebezi). Snimky displeje G1 / G2 se zapisi az po sezeni. */
 static int gl_ph = 0, gl_pg = 0, gl_clip = 0; static uint32_t gl_t = 0, gl_fr = 0; static struct lvplay_tgal gl;
+/* GHD (31.12., user: galerie z HFR na HDMI spravne roztazena?): platno HDMI a jeho x (te2 (1,0) +0xDC). Galerie i klip 16:9 / HFR = 1920 px od x 0; RC6J [M] mela
+ * 1. galerie z HFR 1620 px na x 0 (popisky na x 150) a HFR klip z galerie 1620 px. 1 = CHYBA */
+static int gl_hd(const char *w, int must)
+{
+    if (hdmi_code < 5) return 0;
+    const uint32_t g = (uint32_t)shamem_read(0xC0F04010u); const int W = (int)((g & 0xFFFFu) / 2u), H = (int)(g >> 16) + 1, x = (int)MEM((0x01E4C52Cu + 0x488u + 0xDCu) | 0x40000000u);
+    const int bad = must && (W != 1920 || x);
+    t0_log("   GHD %s: platno HDMI %dx%d od x %d, %d sloupcu ⇒ %s\n", w, W, H, x, gl.cols, bad ? "NENI NA CELOU SIRKU (CHYBA)" : W == 1920 && !x ? "cela sirka" : "INFO");   /* 6 = 6 */
+    return bad;
+}
 static int gl_rep(const char *w, uint32_t dt)   /* rozlozeni stranky; 1 = CHYBA */
 {
     const int sy = gl.win_h < 480 ? gl.y0 - (480 - gl.y1) : 0, ok = gl.n > 0 && gl.gray * 2 <= gl.n && gl.y0 >= gl.win_y && gl.y1 <= gl.win_y + gl.win_h && sy >= -2 && sy <= 2;   /* pas 720p: i svisle na stredu */
     t0_log("   GALERIE %s: %d sloupcu, %d na strance, klipu %d, bez nahledu %d | dlazdice %dx%d, radky %d..%d v pasu %d..%d | kresleni %d ms, hotovo za %d ms, vytvoreno nahledu %d ⇒ %s\n",
            w, gl.cols, gl.per, gl.n, gl.gray, gl.w, gl.h, gl.y0, gl.y1, gl.win_y, gl.win_y + gl.win_h, (int)gl.ms, (int)dt, (int)gl.gen, ok ? "OK" : "CHYBA");   /* 15 konverzi = 15 argumentu */
-    return !ok;
+    return gl_hd("galerie", 1) | !ok;
 }
 static int gl_tick(uint32_t now, const struct lvplay_tstat *s)   /* 1 = hotovo (sezeni ukoncit) */
 {
@@ -4344,9 +4354,11 @@ static int gl_tick(uint32_t now, const struct lvplay_tstat *s)   /* 1 = hotovo (
         case 4: case 7: if (gl.mode != 0 || s->switching || s->cur_clip != gl_clip || dt < 1000u) break;   /* vybrany klip hraje */
             if (!gl_fr) { gl_fr = s->cur_fr + 1u; break; }
             if (dt < 3500u || s->cur_fr + 1u == gl_fr) break;
-            t0_log("   GALERIE → prehravani klipu %d: snimek %d za %d ms, Canon %s ⇒ OK\n", gl_clip, (int)s->cur_fr, (int)dt, canon_vm()); gl_ph++; break;   /* 4 = 4 */
+            t0_log("   GALERIE → prehravani klipu %d: snimek %d za %d ms, Canon %s ⇒ OK\n", gl_clip, (int)s->cur_fr, (int)dt, canon_vm());   /* 4 = 4 */
+            if (gl_hd(gl_ph == 7 ? "nejnovejsi klip z galerie" : "1x3 klip z galerie", gl_ph == 7)) step_bad |= F_MODE;
+            gl_ph++; break;
         case 9: if (!rdy) break;
-            t0_log("   GALERIE znovu z prehravani: hotovo za %d ms (kresleni %d ms), stranek prohledano %d ⇒ OK\n", (int)dt, (int)gl.ms, gl_pg); return 1;
+            t0_log("   GALERIE znovu z prehravani: hotovo za %d ms (kresleni %d ms), stranek prohledano %d ⇒ OK\n", (int)dt, (int)gl.ms, gl_pg); if (gl_hd("galerie znovu", 1)) step_bad |= F_MODE; return 1;
     }
     if (gl_ph != p0) gl_t = now;
     return 0;
@@ -4542,6 +4554,8 @@ static void act_run(uint32_t now)
         {   const act_t *pv = act_i ? &SC[sc].st[step_i].act[act_i - 1] : 0;
             ms_ctx = !pv ? "po startu kroku" : pv->a == A_MODE ? "po prepnuti rezimu" : pv->a == A_CHECK || pv->a == A_REC || pv->a == A_RECFULL ? "po REC" : pv->a == A_MENU ? "po ML menu"
                    : pv->a == A_BITS ? "po zmene bitu" : "po prehravaci"; }   /* XT1: + A_RECFULL, A_BITS (X0 12 b; ve starsich tabulkach A_BITS pred A_LVMEAS neni) */
+        for (int k = 1; k <= 2; k++) if (gl_ph && snap_have[k]) snap_write_lv(k, k == 1 ? "G1" : "G2");   /* snimky galerie po sezeni (drive je smazal dalsi radek) */
+        gl_ph = 0;
         snap_have[1] = snap_have[2] = 0; ms_dlast = disp_addr(); ms_dchg = 0; lw_reset(now); pp_reset(); hr_reset(now); st1_on = 0; st1_wa = 0; pl_on = 0; pl_wa = 0; r5l_start();   /* ST1 (FX836); PIPE1 (FX813); HR1; T2v16: snimek 1 az po MEAS_GRACE (ST_MEAS), ne pri rozjezdu LV */
         hz_snap(hzW); hz_alW = hz_alloc();   /* HZ1: rozdily za okno LV */
         bm_reset(now);   /* T2F S2: detektor BMP vrstvy za okno */
