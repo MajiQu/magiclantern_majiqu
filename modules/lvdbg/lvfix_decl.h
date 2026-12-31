@@ -261,10 +261,6 @@ typedef struct { uint16_t r0, rsl, tin, trd, trde, tsl, tc; uint8_t fl, nc; } a3
 #define OG12_DL 2750u   /* us after the x1 STOP: late */
 #define OG13_LV (!RECORDING && !fx_pwr_ev && og2_on && og2_k == 3u && a3_on && e3_done >= 4u && !lvfix_on && !(*lvdbg_lvd->ps).on && lv_dispsize == 1)
 #define OGR_N 80u
-#define lvfix_a3off 1u   /* decided (constant) */   /* default: product set */
-#define A3X_N    32u
-#define A3X_LN   32u     /* distinct list addresses (id 255 = table full) */
-#define A3X_TMAX 6000u   /* us after the x1 STOP */
 #define EH_KI(r) (((r) >> 3) ^ ((r) >> 11))   /* low 8 bits; none of the registers Canon writes in the 720p STOP->START window falls on a set bit by accident */
 #define EH_KM(r) ((eh_f.km[(EH_KI(r) >> 5) & 7u] >> (EH_KI(r) & 31u)) & 1u)
 #define SLW_WAIT_US 150u

@@ -354,18 +354,6 @@ uint32_t lvfix_a3_ring(uint16_t *o)
     sei(s);
     return n;
 }
-uint32_t lvfix_a3x(uint16_t *o, uint32_t *la)   /* A3X: per ring entry 2 * A3X_N + 5 u16 = n | k << 8, A3X_N times, A3X_N list ids, w bits, engio calls STOP -> START hook / START list, e11 ticks; la = 32 list addresses; returns their count */
-{
-    const int s = cli();
-    for (uint32_t k = 0; k < A3_RN; k++) { uint16_t *q = o + (2u * A3X_N + 5u) * k;
-        q[0] = (uint16_t)(a3x_n[k] | (a3x_k[k] << 8));
-        for (uint32_t j = 0; j < A3X_N; j++) { q[1u + j] = a3x_t[k][j]; q[1u + A3X_N + j] = a3x_id[k][j]; }
-        q[1u + 2u * A3X_N] = a3x_w[k]; q[2u + 2u * A3X_N] = a3x_ein[k]; q[3u + 2u * A3X_N] = a3x_est[k]; q[4u + 2u * A3X_N] = a3x_tk[k]; }
-    const uint32_t n = a3x_lan;
-    for (uint32_t j = 0; j < A3X_LN; j++) la[j] = a3x_la[j];
-    sei(s);
-    return n;
-}
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;

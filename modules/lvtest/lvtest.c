@@ -1668,7 +1668,6 @@ static int ra_lvwin = 0;   /* RA35 / RA36: posledni reset A3 = okno LV (0), ne R
 extern volatile uint32_t __attribute__((weak)) lvfix_a3d;   /* RA31 paka: rozpad startu RD po snimcich */
 extern volatile uint32_t __attribute__((weak)) lvfix_og2dbc[12];   /* D2 citace (popis v lvfix.c u lvfix_og2db) */
 extern void __attribute__((weak)) lvfix_a3d_ring(uint16_t *o);
-extern uint32_t __attribute__((weak)) lvfix_a3x(uint16_t *o, uint32_t *la);   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
 extern void __attribute__((weak)) lvfix_a3_rec(uint32_t *o);
 extern void __attribute__((weak)) lvfix_a3_recmode(uint32_t on);
 extern void __attribute__((weak)) lvfix_og2c_stat(uint32_t *o);
@@ -1678,9 +1677,6 @@ extern void __attribute__((weak)) lvfix_og5_hist(uint32_t *o);   /* RA9: T_c / s
 extern void __attribute__((weak)) lvfix_og5sv(uint32_t *o);      /* SV1: sev nahledu z RAM za REC (2.46 stred) za posledni klip, 12 slov */
 extern void __attribute__((weak)) lvfix_og5_x(uint32_t *o);      /* RA9: rozsirene citace OG5 za posledni klip (22 slov od RA10) */
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
-#define A3XN 32u   /* = lvfix A3X_N */
-#define A3X_RG_B (64u * (2u * A3XN + 5u) * 2u)   /* RA13 / RA14: kopie osy listu 8,8 kB — malloc jen pri vypisu (PR1: blob modulu) */
-static uint32_t a3x_la[32]; static char a3x_ln[340];
 static uint16_t a3d_rg[64 * 4];   /* RA31: kopie A3D (512 B static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
 extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
@@ -4789,21 +4785,6 @@ static void act_run(uint32_t now)
             t0_log("   A3D legenda: e11 = retez RD nazbrojen (START hak), t1 = 1. tik e11, r13 = tik, ktery videl Canon ch13 (pak start RD), gap = nejdelsi mezera mezi tiky (nominal 50)\n");
             for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3d_rg[(j % 64u) * 4u];
                 t0_log("   A3D %d: e11 %d t1 %d r13 %d gap %d\n", (int)j, A3V(q[0]), A3V(q[1]), A3V(q[2]), A3V(q[3])); }
-        }
-        uint16_t *const a3x_rg = &lvfix_a3x ? malloc(A3X_RG_B) : 0;
-        if (&lvfix_a3x && !a3x_rg) t0_log("   A3X: malloc %d B selhal (vypis vynechan)\n", (int)A3X_RG_B);
-        if (a3x_rg) {   /* RA13: osa Canon listu v okne STOP->START (pasivne) */
-            const uint32_t nl = lvfix_a3x(a3x_rg, a3x_la);
-            t0_log("   A3X legenda: k = 128 platne + 1 ctx+0x38 (obsluha bezi) + 2 ctx+0x3C + 4 / 8 ctx+0x2C b0 / b1, cteno v nasem START haku | t:id = us po x1 STOP : id listu\n");
-            t0_log("   A3X legenda 2: w = zapis karet bezi: 1 CF / 2 SD pri x1 STOP, 4 CF / 8 SD pri START listu, obsluha Canonu bezi (ctx+0x38) 16 pri nasem startu RD / 32 u listu 33c38, SSLT 0x2D328 / 0x2D32C != 0 pri START haku 64 / 128\n");
-            t0_log("   A3X legenda 3: e = engio volani od x1 STOP do START haku / START listu (0 = nebylo) | t = tiku e11 pred startem RD (0 = RD nezacal) | znacky a4 / a5 / a6 = latch / C0F42000=1 / SSLT stop na vstupu engio haku (i nahled Canonu), a7 konec naseho haku SSLT stop, a8 / a9 kolem zbrojeni ch4 (STOP hak), aa konec kopie A->B (latch), ab / ac kolem SetEDmac RD (START hak), ad / ae kolem SetEDmac pri startu RD (og7ed), af / b0 kolem nastaveni ch4 (es246_arm) |: a0 konec naseho STOP haku, a1 / a2 latch e2_hookA zacatek / konec, a3 konec naseho START haku\n");
-            for (uint32_t j = 0; j < nl && j < 32u; j += 8u) { int p = 0; a3x_ln[0] = 0;
-                for (uint32_t i = j; i < nl && i < j + 8u; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d=%x", (int)i, (unsigned)a3x_la[i]);
-                t0_log("   A3X listy:%s\n", a3x_ln); }
-            for (uint32_t j = n - m; j < n; j++) { const uint16_t *q = &a3x_rg[(j % 64u) * (2u * A3XN + 5u)]; const uint32_t c = q[0] & 0xFFu; int p = 0; a3x_ln[0] = 0;
-                for (uint32_t i = 0; i < c && i < A3XN; i++) p += snprintf(a3x_ln + p, sizeof(a3x_ln) - p, " %d:%d", (int)q[1u + i], (int)q[1u + A3XN + i]);
-                t0_log("   A3X %d: k %d n %d w %d e %d/%d t %d |%s\n", (int)j, (int)(q[0] >> 8), (int)c, (int)q[1u + 2u * A3XN], (int)q[2u + 2u * A3XN], (int)q[3u + 2u * A3XN], (int)q[4u + 2u * A3XN], a3x_ln); }
-            free(a3x_rg);
         }
         act_next(now); return;
     }
