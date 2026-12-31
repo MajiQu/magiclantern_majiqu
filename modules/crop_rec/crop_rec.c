@@ -4178,7 +4178,7 @@ static const int cm_ui2m[CM_UI_N] = { 0, 3, 1, 2, 2 };
 static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? 3 : 0; }
 /* Choice vs Canon movie mode: 45-59.94 fps (3x3 HFR rows) run only in Canon 1280x720 50/60, everything else only in Canon
  * 1920x1080, OFF always. Everything stays in the lists. A choice made in the ML menu or in the RATE quick menu that needs the other size
- * sets Canon Movie rec. size by itself when the menu closes (cm_cs_*, crop_canon_size). A size the user sets in the Canon menu later is
+ * sets Canon Movie rec. size by itself: with SET, or when the menu closes (cm_cs_*, crop_canon_size). A size the user sets in the Canon menu later is
  * respected: the stored choice then runs native (cm_sync: cm_fps_off / cm_hfr_off / cm_fr_720) until it is confirmed again. */
 static int cm_ui_bad(void) { return cm_mode && (cm_hfrm() ? !(is_720p() && (video_mode_fps == 50 || video_mode_fps == 60)) : !is_1080p()); }   /* the stored choice does not fit the Canon movie mode */
 static CONFIG_INT("crop.cm_cs_our", cm_cs_our, 0);   /* Canon size set last by a Crop mood choice: kind | cm_cs_vm() << 8, 0 = none */
@@ -4196,7 +4196,7 @@ static void cm_cs_hint(struct menu_entry * entry, struct menu_display_info * inf
 {
     const int k = cm_cs_need();
     if (k < 0 || !cm_mode) return;
-    if (cm_cs_req() >= 0) MENU_SET_WARNING(MENU_WARN_ADVICE, "Closing the menu sets Canon to %s.", k ? "1280x720" : "1920x1080 23.976");
+    if (cm_cs_req() >= 0) MENU_SET_WARNING(MENU_WARN_ADVICE, "SET or closing the menu sets Canon to %s.", k ? "1280x720" : "1920x1080 23.976");
     else MENU_SET_WARNING(MENU_WARN_ADVICE, "Native video now. SET switches Canon to %s.", k ? "1280x720" : "1920x1080 23.976");
 }
 static int cm_nextx(int x, int d, int n) { return (x + (d < 0 ? n - 1 : 1)) % n; }   /* next entry in menu order (wraps); all modes / categories */
@@ -4234,11 +4234,14 @@ static void cm_pick(struct menu_entry * e, int idx, const char * val)
  * measured 4096x1510 / 3520x1472 / 3264x1836). DISPLAY only; mlv_lite still computes recording and buffers from raw_info
  * (REC only outside the menu, after x5). 5.8K / 5.7K 1.53: the RAW buffer appears only later => table only without a RAW buffer
  * (raw_ok 0). 1x3 / 3x3 / 3x3 HFR: live raw_info once applied; while the choice still waits (cm_change_pending: browsing, SET not yet
- * done, Canon 720p HFR applies only when the menu closes = RS7) the table of the chosen mode (crop_mood_rec_dims; 0 = native / OFF => live). */
+ * done) the table of the chosen mode (crop_mood_rec_dims; 0 = native / OFF => live). A choice on its way to the other Canon size
+ * (cm_cs_req): the live LV belongs to the old size and says nothing about it => always the table. */
 static int cm_change_pending(void);
 static int crop_mood_rec_dims(int *w, int *h);
+static void cm_sel_dims(int *w, int *h);
 int crop_mood_rec_res(int *w, int *h, int raw_ok)
 {
+    if (cm_mode && cm_cs_req() >= 0) { cm_sel_dims(w, h); return 1; }
     const int k = cm_ogc();
     if (k) { if (raw_ok) return 0; *w = cm_ogt[k].w; *h = cm_ogt[k].h; return 1; }
     if (!is_5D3 || cm_play_ovr) return 0;
@@ -4270,7 +4273,8 @@ const char * crop_mood_ar(int ai)
 {
     static char a[8];
     char r[8];
-    if (!is_5D3 || !cm_mode || cm_play_ovr || cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) || ai != cm_mlv_ai()) return 0;
+    if (!is_5D3 || !cm_mode || cm_play_ovr || ai != cm_mlv_ai()) return 0;
+    if (cm_cs_req() < 0 && (cm_ui_bad() || ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()))) return 0;   /* native, unless the choice sets the Canon size itself */
     cm_split(cm_pn(cm_pcur()), r, a);   /* "1050p 1.83" => "1.83", "5.7K 2.46" => "2.46" (no ":1") */
     return a[0] ? a : 0;
 }
@@ -4823,22 +4827,27 @@ static int crop_mood_t2opt(int key, int val)
     cm_sync(); cm_mlv_set();
     return key == 1 ? (int)cm_hfr : key == 2 ? (int)cm_ogfps : key == 3 ? (int)cm_ogp : key == 4 ? (int)cm_2kp : !cm_prv13;
 }
+static void cm_sel_dims(int *w, int *h)   /* recording size of the stored choice (cm_mode 1..3), whatever the Canon movie mode is */
+{
+    const int k = cm_ogc();
+    if (k) { *w = cm_ogt[k].w; *h = cm_ogt[k].h; }
+    else if (cm_mode == 3) { *w = CM_P11.w; *h = CM_P11.h; }
+    else if (cm_mode == 1) { *w = cm_13w(cm_ari()); *h = cm_13h(cm_ari()); }
+    else { *w = 1920; *h = cm_33h(); }
+}
 /* RECORDING dimensions of the effective mode from the tables (= mlv_lite after cm_mlv_set / cm_t2_mlv; measured 1x3 1920x2340 /
  * 1360x2296, 3x3 1920x1280, 1x1 per table, X0 / 3.5K); lvtest compares them with the clip's RAWI. 0 = unknown (OFF = the user's
  * mlv_lite choices; 3x3 HFR rows only with Canon 720p = full readout 1080 / 1050 / 960 / 804). */
 static int crop_mood_rec_dims(int *w, int *h)
 {
     int rw = 0, rh = 0;
-    const int k = cm_play_ovr ? 0 : cm_ogc();
     if (cm_play_ovr == 4) { rw = CM_P11.w; rh = CM_P11.h; }
     else if (cm_play_ovr == 1 || cm_play_ovr == 3) { const int a = cm_play_ovr == 3 ? 3 : cm_play_g13; rw = cm_57w[a]; rh = cm_57h[a]; }   /* + 2.39 / 2.35 */   /* cm_t2_mlv: 5796 + 16:9 => 2.46 / 16:9 full height */
     else if (cm_play_ovr == 2) { rw = 1920; rh = 1280; }   /* cm_t2_mlv: 3:2 (T2 rows 23.976 / 25 / 39 = h 1280) */
     else if (cm_play_ovr) rw = 0;
     else if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) rw = 0;   /* Canon fps != 23.976 => native (cm_sync) */
-    else if (k) { rw = cm_ogt[k].w; rh = cm_ogt[k].h; }
-    else if (cm_mode == 3) { rw = CM_P11.w; rh = CM_P11.h; }
-    else if (cm_mode == 1) { rw = cm_13w(cm_ari()); rh = cm_13h(cm_ari()); }
-    else if (cm_mode == 2 && (!cm_fr_cfg()->cp7 || cm_fr_720(cm_fr_cfg()))) { rw = 1920; rh = cm_33h(); }   /* 3x3 HFR (45-59.94) only with Canon 720p (otherwise native) */
+    else if (cm_mode == 2 && cm_fr_cfg()->cp7 && !cm_fr_720(cm_fr_cfg())) rw = 0;   /* 3x3 HFR (45-59.94) only with Canon 720p (otherwise native) */
+    else if (cm_mode) cm_sel_dims(&rw, &rh);
     if (!rw || !rh) return 0;
     if (w) *w = rw;
     if (h) *h = rh;
@@ -5412,7 +5421,6 @@ static int cm_on_cursor(void)
     return m && m->selected && cm_menu[0].selected;
 }
 static volatile int cm_confirm = 0;
-static int cm_rs720(void);
 static volatile int cm_ov_on = 0;                  /* "Applying..." overlay active (key lock) */
 static unsigned int crop_rec_keypress_cbr(unsigned int key)
 {
@@ -5429,14 +5437,17 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     /* CONFIRM in the menu = SET (ML translates a short joystick press to SET, menu.c joystick_longpress).
      * Browsing values (arrows / wheel / pickbox) applies nothing; only SET on Crop mood with a choice other than the running
      * one => LV restart right away (in polling, the GUI task is not blocked). In a pickbox SET passes (it closes the pickbox),
-     * otherwise we swallow it so the pickbox does not open after confirming. RS7 (Canon 720p HFR): nothing is applied in the
-     * open menu (the menu close restarts LV) => SET outside a pickbox is no confirmation and passes: it opens the pickbox again,
-     * so the choice can be changed until the menu closes (swallowing it locked the Crop mood items while "on LV restart"). */
-    if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor() && get_menu_edit_mode()) cm_cs_conf = 1;   /* a choice that needs the other Canon size is applied when the menu closes */
-    if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor() && cm_change_pending())
+     * otherwise we swallow it so the pickbox does not open after confirming. The same for a choice that needs the other Canon size
+     * and for Canon 720p HFR (cm_lv_apply_reopen). */
+    if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor())
     {
-        if (get_menu_edit_mode()) cm_confirm = 1;
-        else if (!cm_rs720() && cm_cs_need() < 0) { cm_confirm = 1; return 0; }
+        const int ed = get_menu_edit_mode();
+        if (ed) cm_cs_conf = 1;                    /* confirmed, also without a change (native because of a size set in the Canon menu) */
+        if (cm_change_pending() || (lv && !LV_PAUSED && !RECORDING && cm_cs_req() >= 0))
+        {
+            cm_confirm = 1;
+            if (!ed) return 0;
+        }
     }
     
     /* iso climbing feature */
@@ -5804,10 +5815,10 @@ extern int __attribute__((weak)) lvfix_zb_wait_x1(int min_ms, int max_ms);
  * the return 5 -> 1 never came], and the bounce does not reload the EEKO te2 cache in 720p (FX803 [R+E+M]: VIN 720 => HP1 LCD hang; the test and PL720
  * restart with Pause/Resume for that reason). In Canon 720p HFR (source or target preset): outside the ML menu (player / test /
  * quick list) the re-init is PauseLiveView + ResumeLiveView under the same uilock in ONE call (as closing the menu, cm_lv_apply(0)) after the same
- * waits (lvfix handshake, te2, 25p, C169, HP1, HD7) and cm_x5_commit; with the ML menu open (SET) the application is left pending and the existing
- * menu-close path (cm_lv_apply(0): full restart with all waits) applies it. Nothing after the power switch. FX847 [M] (lever crop_rs720 1):
+ * waits (lvfix handshake, te2, 25p, C169, HP1, HD7) and cm_x5_commit; SET in the open ML menu closes the menu for it and opens it again
+ * (cm_lv_apply_reopen). Nothing after the power switch. FX847 [M] (lever crop_rs720 1):
  * 16 preset changes, Pause -> LV 833-1563 ms, LV not back 0, Resume retried 0 => the lever became this constant (the zoom bounce stays only
- * outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] deferred to the menu close [2] ms Pause -> LV running (last) [3] max
+ * outside Canon 720p HFR). crop_rs7[7] (lvtest): [0] restarts [1] SET in the open menu (cm_lv_apply_reopen) [2] ms Pause -> LV running (last) [3] max
  * [4] LV not back within 3 s [5] Resume retried [6] refused (power switch) */
 volatile uint32_t crop_rs7[7] = { 0 };
 static int cm_rs720(void)   /* Canon 720p HFR on either side of the change */
@@ -6069,9 +6080,65 @@ static int cm_cs_run(int cs)
     return 1;
 }
 static int cm_hb_nd = 0;   /* HB1 restart under the intro screen: the display stays on (the intro covers LV, bs_task redraws it) */
+static int cm_menu_wait(int shown)   /* until the ML menu is open (1) / closed (0), at most 1.5 s; 0 = it did not happen, -1 = power switch */
+{
+    for (int t = 0; t < 1500; t += 10) {
+        if (cvm_pwr()) return -1;
+        if (!gui_menu_shown() == !shown) return 1;
+        msleep(10);
+    }
+    return 0;
+}
+/* SET IN THE OPEN MENU FOR A CHANGE THAT NEEDS A FULL LV RESTART (cs >= 0: the other Canon size; cs < 0: Canon 720p HFR). The ML menu does
+ * not survive an LV stop (Canon turns the display off => menu_task closes it) and its change of the Canon GUI mode must not fall into the
+ * restart => the menu is closed first, LV restarts and the menu opens again at the same place, all under "Applying" (key lock, no menu
+ * drawing). So the menu shows the applied mode right after SET, like after a zoom bounce. Any step that does not happen leaves the choice
+ * waiting for the menu close (cm_cs_pend / cm_change_pending). Polling only (blocks ~3 s); after the power switch nothing more, the
+ * overlay only stops drawing. */
+static void cm_lv_apply_reopen(int cs)
+{
+    const int sub = is_submenu_or_edit_mode_active();
+    int r = 1;
+    crop_rs7[1]++;
+    cm_ov_start(1);
+    gui_stop_menu();
+    const int closed = cm_menu_wait(0);
+    if (closed < 0) goto power;
+    if (!closed) { cm_ov_stop(); return; }
+    if (cm_prep_wait(200) < 0) goto power;         /* Canon GUI mode settled before LV stops */
+    cm_quiet = 1;                                  /* the overlay runs until the menu is back */
+    if (cs >= 0) { cm_cs_arm(); r = cm_cs_run(cs); if (r < 0) goto power; }
+    if (r && cm_change_pending()) {                /* HFR -> HFR, or 1x3 with the live develop: LV runs native after the size change */
+        if (crop_preset_index == 1) {              /* lvfix prepares it only now, in the running LV */
+            crop_lv_target = crop_preset_index;
+            cm_ram13_apply();
+            if (cm_prep_wait(1300) < 0) goto power;
+        }
+        cm_lv_apply_menu();
+    }
+    cm_quiet = 0;
+    if (cm_prep_wait(700) < 0) goto power;         /* first frames after the re-init, mlv_lite raw_info of the new mode */
+    if (!display_is_on()) display_on();
+    gui_open_menu();
+    const int open = cm_menu_wait(1);
+    if (open < 0) goto power;
+    if (open && sub) menu_open_submenu(0);
+    if (cm_prep_wait(300) < 0) goto power;         /* Canon GUI mode of the menu settled (menu_open, first redraws) */
+    cm_ov_stop();
+    cm_st_get(&cm_cs_key); cm_cs_conf = 0;         /* this choice is done (applied or refused by Canon) */
+    cm_menu_applied = 1;                           /* the menu close restarts LV as after every SET */
+    return;
+power:
+    cm_quiet = 0; cm_ov_draw_on = 0;
+}
 static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the open menu */
 {
-    if (in_menu) { if (cm_change_pending() && cm_cs_req() < 0) { if (cm_rs720()) crop_rs7[1]++; else cm_lv_apply_menu(); } return; }   /* RS7: in Canon 720p HFR the menu close applies it (full restart); also a choice for the other Canon size */
+    if (in_menu) {
+        const int cs = cm_cs_req();
+        if (cs >= 0 || (cm_change_pending() && cm_rs720())) cm_lv_apply_reopen(cs);
+        else if (cm_change_pending()) cm_lv_apply_menu();
+        return;
+    }
     int cs = cm_cs_pend ? cm_cs_need() : -1;
     if (cs < 0) cm_cs_pend = 0;
     else if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) cs = -1;   /* later (cm_cs_tick) */
@@ -6132,12 +6199,13 @@ shown:
  * stays pending (cm_change_pending); the caller applies it like any other change from 3x3.
  * Canon stores the setting => the caller restores it. Blocks ~2 s: never call it from a GUI / property hook.
  * crop_cvm (lvtest log): [0] switches [1] kind before [2] kind wanted [3] ms until LV stopped [4] ms until the property was back
- * [5] ms until the choice was prepared [6] ms until LV ran again [7] LV started only by the 2nd request or not at all */
+ * [5] ms until the choice was prepared [6] ms until LV ran again [7] LV started only by the 2nd request or not at all
+ * [8] ms until the preset hooks were switched (update_patch in our PROP_LV_ACTION handler, another task) [9] not within 500 ms (total) */
 #define CVM_SET  ((int  (*)(int, int))0xFF4AE4A8)                                /* (kind, system) => 1 = requested */
 #define CVM_KIND ((int  (*)(int, int, int, int, int, int, int *))0xFF4AE068)     /* (size, fps, mode, f4, compression, system, &kind) => 1 = found */
 #define CVM_GET  ((void (*)(uint32_t *))0xFF1985D0)                              /* current block, 6 words */
 #define CVM_SYS  ((int  (*)(int))0xFF194020)                                     /* (7) => video system 0 NTSC / 1 PAL */
-volatile uint32_t crop_cvm[8] = { 0 };
+volatile uint32_t crop_cvm[10] = { 0 };
 static int cvm_pwr(void) { return ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev); }
 static int cvm_kind(uint32_t * b, int sys) { int k = -1; CVM_GET(b); return CVM_KIND(b[1], b[2], b[0], b[4], b[5], sys, &k) == 1 ? k : -1; }
 static int cvm_lv_start(void)   /* 1 = LV runs */
@@ -6189,6 +6257,8 @@ int crop_canon_size(int k)
     lv_dirty = 0;                                  /* no zoom bounce after the restart */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
     crop_e1[0]++;                                  /* application done => the lvfix watcher re-learns */
+    for (i = 0; i < 50 && cm_change_pending(); i++) { if (cvm_pwr()) return -3; msleep(10); }   /* otherwise the caller sees a pending change and restarts LV once more */
+    crop_cvm[8] = i * 10; if (i == 50) crop_cvm[9]++;
     if (cm_cs_nat) { cm_cs_nat = 0; cm_sync(); }   /* now selected, not applied */
     return r;
 }
