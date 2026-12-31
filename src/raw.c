@@ -1693,6 +1693,17 @@ static void autodetect_black_level_calc(int x1, int x2, int y1, int y2, int dx, 
     *out_stdev_x100 = stdev;
 }
 
+/* right end of the left optical black bar */
+static int black_bar_x2(void)
+{
+    int x1 = raw_info.active_area.x1;
+#ifdef CONFIG_5D3_123
+    /* crop_rec 1x3 5.7K read-out: the aspect ratios move active_area.x1 into the image, the black bar stays as in 2.46 (skip_left 146) */
+    if (lv && x1 > 146 && shamem_read(0xC0F06804) == 0x962011B) x1 = 146;
+#endif
+    return x1 - 16;
+}
+
 static int black_level_check_left(int ref_mean, int ref_stdev_x100, int y1, int y2)
 {
     const int N = 5;
@@ -1708,7 +1719,7 @@ static int black_level_check_left(int ref_mean, int ref_stdev_x100, int y1, int 
         int local_mean = 0;
         int local_stdev_x100 = 0;
         autodetect_black_level_calc(
-            16, raw_info.active_area.x1 - 16,
+            16, black_bar_x2(),
             ya, yb, 
             3, 16,
             &local_mean, &local_stdev_x100
@@ -1758,13 +1769,13 @@ static int autodetect_black_level(int* black_mean, int* black_stdev_x100)
 (shamem_read(0xC0f06804) != 0x93a011b) && (shamem_read(0xC0f06804) != 0x8d6011b)) /* use the left black bar for black calibration, shamem exception anamorphic and high speed frame rates crop rec.c */
     {
         autodetect_black_level_calc(
-            16, raw_info.active_area.x1 - 16,
+            16, black_bar_x2(),
             raw_info.active_area.y1 + 20, raw_info.active_area.y2 - 20, 
             3, 16,
             &mean1, &stdev1
         );
         autodetect_black_level_calc(
-            16, raw_info.active_area.x1 - 16,
+            16, black_bar_x2(),
             raw_info.active_area.y1 + 22, raw_info.active_area.y2 - 20, 
             3, 16,
             &mean2, &stdev2
