@@ -116,10 +116,7 @@ static void og2_clear_tail3(
 }
 static int og2_begin(uint32_t now, uint32_t k)   /* 1 = armed; -2 IN-A is not native 1080p, -3 no RAW */
 {
-    pn_80 = (uint32_t)shamem_read(0xC0F38080u);
-    pn_88 = (uint32_t)shamem_read(0xC0F38088u);
-    pn_90 = (uint32_t)shamem_read(0xC0F38090u);
-    pn_94 = (uint32_t)shamem_read(0xC0F38094u);
+    pn_latch();
     const uint32_t H = PN_H();
     /* relation differs from native (api_nat_enter) => do not touch LV */
     if (H < 1000u || H > 1400u || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) return -2;

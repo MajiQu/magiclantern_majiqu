@@ -569,6 +569,18 @@ static int pl_scan_f(const char *path, uint32_t fsize, int fid)
 }
 /* -- MLV headers: MLVI RAWI EXPO LENS RTCI WBAL (up to the first VIDF) -- */
 static uint32_t pl_push_of(uint32_t black, uint32_t white);   /* defined below */
+/* First frame block => its offset and size (thumbnail without a scan) and cropPosX/Y (mlv_lite: data starts at (cx/8*14 B, row cy) of the RAW
+ * buffer); h = block header at file offset fo, bs = block size; 0 = another block */
+static int pl_vidf0(const uint8_t *h, uint32_t bs, uint32_t fo)
+{
+    if (bs < 64u || bs > 0x4000000u || memcmp(h, "VIDF", 4)) return 0;
+    const uint32_t fs = *(const uint32_t *)(h + 28);
+    pl_inf.v0off = fo + 32u + fs;
+    pl_inf.v0sz = bs - 32u - fs;
+    pl_inf.cx = *(const uint16_t *)(h + 20);
+    pl_inf.cy = *(const uint16_t *)(h + 22);
+    return 1;
+}
 static int pl_head(ser_mlv_t *m)
 {
     memset(&pl_inf, 0, sizeof(pl_inf)); pl_inf.fpsn = 24000; pl_inf.fpsd = 1001; au_fmt = au_ch = au_rate = au_bits = 0;
@@ -578,16 +590,7 @@ static int pl_head(ser_mlv_t *m)
     uint32_t fo = 0;
     while (fo + 32u <= (uint32_t)got) {
         uint8_t *h = pl_hbuf + fo; uint32_t bs = *(uint32_t *)(h + 4);
-        /* cropPosX/Y (mlv_lite: data starts at (cx/8*14 B, row cy) of the RAW buffer) */
-        /* first frame (thumbnail without a scan) */
-        if (bs >= 64u && bs <= 0x4000000u && !memcmp(h, "VIDF", 4)) {
-            uint32_t fs = *(uint32_t *)(h + 28);
-            pl_inf.v0off = fo + 32u + fs;
-            pl_inf.v0sz = bs - 32u - fs;
-            pl_inf.cx = *(uint16_t *)(h + 20);
-            pl_inf.cy = *(uint16_t *)(h + 22);
-            break;
-        }
+        if (pl_vidf0(h, bs, fo)) break;
         if (bs < 16u || bs > 0x4000000u) break;
         int whole = fo + bs <= (uint32_t)got;
         if (!memcmp(h, "MLVI", 4) && whole) { pl_inf.vcls = *(uint16_t *)(h + 32); pl_inf.nfr = *(uint32_t *)(h + 36);
@@ -632,14 +635,7 @@ static int pl_head(ser_mlv_t *m)
         for (; f2 && n < 512; n++) {
             if (FIO_SeekSkipFile(f2, (int64_t)fo, SEEK_SET) != (int64_t)fo || FIO_ReadFile(f2, pl_hbuf, 32) != 32) break;
             uint8_t *h = pl_hbuf; uint32_t bs = *(uint32_t *)(h + 4);
-            if (bs >= 64u && bs <= 0x4000000u && !memcmp(h, "VIDF", 4)) {
-                uint32_t fs = *(uint32_t *)(h + 28);
-                pl_inf.v0off = fo + 32u + fs;
-                pl_inf.v0sz = bs - 32u - fs;
-                pl_inf.cx = *(uint16_t *)(h + 20);
-                pl_inf.cy = *(uint16_t *)(h + 22);
-                break;
-            }
+            if (pl_vidf0(h, bs, fo)) break;
             if (bs < 16u || bs > 0x4000000u) break;
             fo += bs;
         }

@@ -540,9 +540,7 @@ typedef struct { uint32_t frames, step, v1, g8, tap, p, h, p1s; int32_t r0; } a1
 #define o4l_log(now, end) DIAG_LOG(LVFIX_LOG_O4L, (now), (end), 0)   /* the line is formatted by the kit (o4l_log_k), the product only taps */
 #define a1a_log_on(now) DIAG_LOG(LVFIX_LOG_A1ALON, (now), 0, 0)   /* the line is formatted by the kit (a1a_log_on_k), the product only taps */
 extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
-extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
 extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
-extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
 extern volatile int __attribute__((weak)) lvinfo_zoom_hide;
 extern void __attribute__((weak)) lvinfo_zoom_clear(void);
 typedef struct { int a, b, h3, hi; } p25p_t;
@@ -556,7 +554,7 @@ typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y
 #define SMP_N 112
 #define SN_N 704
 #define DEC_AP_N 4   /* only [0] is used (C0F08BF0 in ser_dec_live); the SN_N (704) capacity of the old list experiments: git log -S dec_ap_n */
-#define RR_TEXT "Saving..."   /* TODO: replace with an icon */
+#define RR_TEXT "Saving..."
 extern int kib_notice(const char *txt) __attribute__((weak));
 #define RR_CAP_MS     15000u   /* cap (safety limit) */
 #define RR_CAP_FIN_MS 35000u

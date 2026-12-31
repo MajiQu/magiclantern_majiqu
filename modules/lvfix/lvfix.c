@@ -10492,17 +10492,20 @@ static int ser_check(void)
     ck_ot = (uint32_t)ot_diff();
     return ck_fps10 >= 180u && !ck_frozen && !e3_route;   /* p1/p2 only reported (Canon may set them differently after the reinit) */
 }
+static void tb_native(void)   /* IN-A registers back to the native values (register writes only) */
+{
+    if (!TB_ON()) return;
+    hw_w(0xC0F3801Cu, 0x21u);
+    hw_w(0xC0F38088u, tbr_88());
+    hw_w(0xC0F38080u, tbr_80());
+    hw_w(0xC0F38090u, tbr_90());
+    hw_w(0xC0F38094u, tbr_94());
+}
 static void ser_emergency(void)   /* test did not finish => cleanup from the task (order: stop arming, RD, input B, then e2_finish) */
 {
     e2_arm = 0; e3_left = 0;
     if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);
-    if (TB_ON()) {
-        hw_w(0xC0F3801Cu, 0x21u);
-        hw_w(0xC0F38088u, tbr_88());
-        hw_w(0xC0F38080u, tbr_80());
-        hw_w(0xC0F38090u, tbr_90());
-        hw_w(0xC0F38094u, tbr_94());
-    }
+    tb_native();
     hw_w(0xC0F08060u, 0x80000000u); hw_w(0xC0F37270u, 0x80000000u); hw_w(0xC0F08070u, 0x80000000u);
     hw_w(0xC0F38808u, 0); hw_w(0xC0F38804u, 0x80000000u); hw_w(0xC0F38860u, 0);
     e2_finish();
@@ -10683,14 +10686,18 @@ static void a1s_reset(void)
     a1s_req = 0; a1s_ok = 0; a1s_wmiss = 0; a1s_rb0 = 0; a1s_rb1 = 0; a1s_end = 0; a1s_tarm = 0; a1s_dl = 0;
     e2_rdab = 0; a1_late = 0; a1_latemax = 0; v1_cnt[0] = 0; v1_cnt[1] = 0; v1_cnt[2] = 0;
 }
-/* GEOMETRY + STATE BEFORE step a1 (reads only): input IN-A 38024 = RAW pitch, window, pad, 3801C, SSLT p1/p2/output,
- * STOP list x5 (address + content = x1), RAW buffer */
-static int x5a1_prep(char *t, int sz, const char *tag)
+static void pn_latch(void)   /* native IN-A window and pad from the shadow, before any write of ours */
 {
     pn_80 = (uint32_t)shamem_read(0xC0F38080u);
     pn_88 = (uint32_t)shamem_read(0xC0F38088u);
     pn_90 = (uint32_t)shamem_read(0xC0F38090u);
     pn_94 = (uint32_t)shamem_read(0xC0F38094u);
+}
+/* GEOMETRY + STATE BEFORE step a1 (reads only): input IN-A 38024 = RAW pitch, window, pad, 3801C, SSLT p1/p2/output,
+ * STOP list x5 (address + content = x1), RAW buffer */
+static int x5a1_prep(char *t, int sz, const char *tag)
+{
+    pn_latch();
     for (int i = 0; i < 10; i++) x5a1_pre[i] = (uint32_t)shamem_read(x5a1_prr[i]);
     uint32_t i24 = x5a1_pre[5], win = ((i24 & 0xFFFFu) + 1u) * 4u, hin = ((i24 >> 16) & 0x1FFFu) + 1u, xb = win * 14u / 8u;
     uint32_t d4 = x5a1_pre[6], dc = x5a1_pre[7], x1 = (d4 & 0x7FFFu) * 4u, y1 = (d4 >> 16) & 0x7FFFu, x2 = (dc & 0x7FFFu) * 4u, y2 = (dc >> 16) & 0x7FFFu;
@@ -11056,9 +11063,7 @@ static int hv3_live_row(void)
 /* Core HDMI-full functions (WEAK: lvfix also loads with an older core; then HF1 does nothing and the log shows 0/-1) */
 extern WEAK_FUNC(ret_0) void kib_hdmi_full_set(int on);
 extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
-extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
 extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
-extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
 static uint32_t hf1_state = 0, hf1_off_tk = 0, hf1_on_n = 0;
 /* HF2: row with the SELECTED HV3 set (h2_canvas wrote it to te2). Without it the frame sat top-left after a ratio change:
  * hv3_live_row also wants te2 x/y = target, but y is filled in by h2y_tick only after cmd2 => for 1-6 s after a ratio change
@@ -11841,7 +11846,7 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
  * time (lvfix runs before mlv_lite - modules load in alphabetical order, module.c), message via NotifyBox (no NotifyBoxHide:
  * hide = flash). The limit is a safeguard, never permanent. Released by REC_READY below (state based, not a fixed minimum;
  * measured cover 1x3 2.0 s, 3x3 3.6 s, 1x1 2.3-3.1 s instead of 5.9 s). */
-#define RR_TEXT "Saving..."   /* TODO: replace with an icon */
+#define RR_TEXT "Saving..."
 extern int kib_notice(const char *txt) __attribute__((weak));   /* lvplay: product notice (yellow, centred, 3 s in live LV); 0 = not shown now */
 /* user-facing message; developer messages stay NotifyBox */
 static void prod_note(int ms, const char *txt) { if (!kib_notice || !kib_notice(txt)) NotifyBox(ms, "%s", txt); }
@@ -12184,10 +12189,7 @@ static void api_hw_rd(uint32_t step, int32_t row0)
 }
 static int api_nat_enter(char *msg, int n)   /* native geometry from the shadow (BEFORE any write of ours) + learning the pyramid sets from develop messages */
 {
-    pn_80 = (uint32_t)shamem_read(0xC0F38080u);
-    pn_88 = (uint32_t)shamem_read(0xC0F38088u);
-    pn_90 = (uint32_t)shamem_read(0xC0F38090u);
-    pn_94 = (uint32_t)shamem_read(0xC0F38094u);
+    pn_latch();
     uint32_t H = PN_H();
     const int v720 = pl7_v720();   /* PL720: Canon 720p IN-A height = native 663 / HP1 S + 7 (663..999) */
     DIAG_LOG(LVFIX_LOG_SP | (10 << 8), 0, 0, 0);
@@ -12270,13 +12272,7 @@ static void api_hw_fast_stop(void)   /* IMMEDIATELY turn off all our redirection
     pa_x5 = 0; pa_keep = 0; pa_set = 0;   /* do NOT restore the RAW request after the power switch */
     e2_arm = 0;
     /* restore the IN-A registers (C0F380xx) from the native shadow */
-    if (TB_ON()) {
-        hw_w(0xC0F3801Cu, 0x21u);
-        hw_w(0xC0F38088u, tbr_88());
-        hw_w(0xC0F38080u, tbr_80());
-        hw_w(0xC0F38090u, tbr_90());
-        hw_w(0xC0F38094u, tbr_94());
-    }
+    tb_native();
     if (e3_route || e3_left || e2_state) {
         hw_w(0xC0F08060u, 0x80000000u); hw_w(0xC0F37270u, 0x80000000u); hw_w(0xC0F08070u, 0x80000000u);
         hw_w(0xC0F38808u, 0); hw_w(0xC0F38804u, 0x80000000u); hw_w(0xC0F38860u, 0);
