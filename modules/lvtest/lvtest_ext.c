@@ -87,80 +87,6 @@ static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu,
         pb4_P = q[i + 4]; pb4_Y = (uint32_t)q[i + 5] << 8 | q[i + 6]; pb4_X = (uint32_t)q[i + 7] << 8 | q[i + 8]; pb4_Nf = q[i + 9]; break; }
     pb4_have = 1;
 }
-/* ── GM1 (FX871, RECON pro galerii v Canon 720p): mapa LCD ↔ zobrazeny klip v sezeni PL720 (pas HP1 B: LCD vyska C·27/80, develop C·107/120 radku
- * IN-A [R+E+M ]; posun develop ↔ slot neni zmeren, proto galerie v 720p zatim odmita). A_PL7 1 ozbroji (jen LCD 720 x 480),
- * pri 4. vzorku PB2 sezeni (~1,5–2 s proudu, uloha sezeni, jednou) se ulozi profil radku a sloupcu LCD (Y z UYVY, necache) a zobrazeneho klipu (RAW slotu);
- * A_PL7 2 (tick lvtest) hleda r(y) = a + b·y a c(x) = a + b·x s nejvyssi R² (jen kladna korelace) ⇒ radek GM1. Jen cteni, nic nezapisuje, verdikt neovlivni. ── */
-#define GM_RY 1104   /* radky klipu (HFR max 1080) */
-#define GM_RX 260    /* bloky 8 px klipu (1920 / 8 = 240) */
-static int gm_want = 0, gm_have = 0; static uint32_t gm_W, gm_H, gm_vh, gm_ms;
-static uint16_t gm_ly[480], gm_lx[360], gm_ry[GM_RY], gm_rx[GM_RX];
-/* GM1 VYPNUTO (FX885, 04.12.2026): recon hotovy FX871–FX884; gm_take bezi v uloze sezeni prehravace a blokuje dekoder 224–1384 ms [M R3],
- * FX884 [M] v 4/7 sezenich casti 24 pauza dekodu 364–516 ms ~1 s po navratu ze zpomaleni (obraz 2x stal) ⇒ vyp. Kod zustava (archivace pri uklidu). */
-static const int gm1_on = 0;
-static void gm_arm(int on) { gm_want = (on && gm1_on) ? 1 : 0; gm_have = 0; }
-static void gm_take(const struct lvplay_tframe *f)   /* uloha sezeni (SHOWN): ~19 tis. rozbaleni 8 px + 86 tis. bajtu LCD, jednou za krok */
-{
-    struct vram_info *vi = get_yuv422_vram(); gm_want = 0;
-    if (!vi || !vi->vram || vi->width != 720 || vi->height < 400 || vi->height > 480 || vi->pitch < 1440 || !f->img || f->W < 640u || f->W > 8u * GM_RX || f->H < 64u || f->H > GM_RY) return;
-    const uint32_t t0 = (uint32_t)get_ms_clock(), vp = (uint32_t)vi->pitch, W = f->W, H = f->H, P = f->pitch, nb = W / 8u;
-    const volatile uint8_t *b = (const volatile uint8_t *)((uint32_t)vi->vram | 0x40000000u);
-    gm_vh = (uint32_t)vi->height;
-    for (uint32_t y = 0; y < gm_vh; y++) { const volatile uint8_t *r = b + y * vp; uint32_t a = 0; for (uint32_t k = 0; k < 90u; k++) a += r[2u * (8u * k + 4u) + 1u]; gm_ly[y] = (uint16_t)a; }   /* 90 bodu Y */
-    for (uint32_t x = 0; x < 360u; x++) { uint32_t a = 0; for (uint32_t y = 2; y < gm_vh; y += 4u) a += b[y * vp + 4u * x + 1u]; gm_lx[x] = (uint16_t)a; }   /* sloupec 2x, 120 radku */
-    uint32_t v[8];
-    for (uint32_t r = 0; r < H; r++) { const uint16_t *q = (const uint16_t *)(f->img + r * P); uint32_t a = 0;
-        for (uint32_t k = 0; k < 12u; k++) { pb2_unpack8(q + ((2u * k + 1u) * nb / 24u) * 7u, v); a += v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6] + v[7]; }
-        gm_ry[r] = (uint16_t)(a / 96u); }
-    for (uint32_t c = 0; c < nb; c++) { uint32_t a = 0;
-        for (uint32_t j = 0; j < 24u; j++) { pb2_unpack8((const uint16_t *)(f->img + ((2u * j + 1u) * H / 48u) * P) + c * 7u, v); a += v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6] + v[7]; }
-        gm_rx[c] = (uint16_t)(a / 192u); }
-    gm_W = W; gm_H = H; gm_ms = (uint32_t)get_ms_clock() - t0; gm_have = 1;
-}
-static uint32_t gm_r2(const uint16_t *L, int nl, int li, int ls, const uint16_t *R, int nr, int rs, int pair, int32_t a, int32_t bq)
-{   /* R² x1000 (jen kladna korelace) profilu L (LCD, souradnice i·li, krok ls) proti R (klip, index = souradnice / rs; pair = soucet 2 radku = obe faze Bayer) v modelu klip = a + bq·lcd / 1024 */
-    int64_t sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0; int n = 0;
-    for (int i = 0; i < nl; i += ls) {
-        const int32_t c = a + ((bq * i * li) >> 10); if (c < 0) continue;
-        const int32_t j = c / rs; if (j + 1 >= nr) continue;
-        const int32_t x = L[i], y = pair ? R[j] + R[j + 1] : R[j];
-        sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; n++;
-    }
-    if (n < 40) return 0u;
-    const int64_t num = n * sxy - sx * sy, dx = n * sxx - sx * sx, dy = n * syy - sy * sy;
-    if (num <= 0 || dx <= 0 || dy <= 0) return 0u;
-    uint64_t m = (uint64_t)num; if ((uint64_t)dx > m) m = (uint64_t)dx; if ((uint64_t)dy > m) m = (uint64_t)dy;
-    int sh = 0; while ((m >> sh) > 0x3FFFFFFFull) sh++;
-    const uint64_t nn = (uint64_t)num >> sh, den = ((uint64_t)dx >> sh) * ((uint64_t)dy >> sh) / 1000u;
-    return den ? (uint32_t)(nn * nn / den) : 0u;
-}
-typedef struct { int32_t a, bq; uint32_t r2; } gm_fit_t;
-static void gm_fit(const uint16_t *L, int nl, int li, const uint16_t *R, int nr, int rs, int pair, int32_t alo, int32_t ahi, gm_fit_t *o, gm_fit_t *o2)
-{   /* hrube b 2,40–2,90 po 0,02 a a po 3 (kazdy 5. bod LCD), druhy vrchol (|a - a*| > 40), jemne b po 0,004 a a po 1 (vsechny body) */
-    o->r2 = 0; o->a = 0; o->bq = 2705; o2->r2 = 0; o2->a = 0; o2->bq = 0;
-    for (int32_t bq = 2458; bq <= 2970; bq += 20) for (int32_t a = alo; a <= ahi; a += 3) { const uint32_t r = gm_r2(L, nl, li, 5, R, nr, rs, pair, a, bq); if (r > o->r2) { o->r2 = r; o->a = a; o->bq = bq; } }
-    for (int32_t bq = 2458; bq <= 2970; bq += 20) for (int32_t a = alo; a <= ahi; a += 3) { if (a - o->a <= 40 && o->a - a <= 40) continue;
-        const uint32_t r = gm_r2(L, nl, li, 5, R, nr, rs, pair, a, bq); if (r > o2->r2) { o2->r2 = r; o2->a = a; o2->bq = bq; } }
-    const int32_t a0 = o->a, b0 = o->bq;
-    for (int32_t bq = b0 - 24; bq <= b0 + 24; bq += 4) for (int32_t a = a0 - 4; a <= a0 + 4; a++) { const uint32_t r = gm_r2(L, nl, li, 1, R, nr, rs, pair, a, bq); if (r >= o->r2) { o->r2 = r; o->a = a; o->bq = bq; } }
-}
-static void gm_log(void)   /* A_PL7 2: radek GM1 (INFO) */
-{
-    if (!gm1_on) { t0_log("   GM1 (recon mapa galerie 720p): vypnuto (FX885: blokoval dekoder prehravace)\n"); return; }
-    if (!gm_have) { t0_log("   GM1 (recon mapa galerie 720p): bez vzorku (%s)\n", hdmi_code >= 5 ? "HDMI" : "sezeni bez 4. vzorku PB2 / LCD neni 720x480 / klip mimo rozsah"); return; }
-    gm_have = 0;
-    uint32_t sum = 0; for (uint32_t r = 0; r < gm_H; r++) sum += gm_ry[r];
-    const uint32_t ra = sum / gm_H, t0 = (uint32_t)get_ms_clock();
-    if (ra <= 2047u + DARK_MARGIN) { t0_log("   GM1 (recon mapa galerie 720p): tmava scena (RAW prum %d) ⇒ nehodnoceno\n", (int)ra); return; }
-    gm_fit_t r, r2, c, c2;
-    gm_fit(gm_ly, (int)gm_vh, 1, gm_ry, (int)gm_H, 1, 1, -420, 220, &r, &r2);
-    gm_fit(gm_lx, 360, 2, gm_rx, (int)(gm_W / 8u), 8, 0, -200, 200, &c, &c2);
-    const int rb = r.bq * 1000 / 1024, cb = c.bq * 1000 / 1024;   /* b x1000 */
-    t0_log("   GM1 (recon mapa galerie 720p, INFO): klip %dx%d, LCD 720x%d, profil %d ms, fit %d ms | radky klipu r(y) = a + b*y: b %d.%03d, r(0) %d, r(78) %d, r(118) %d, r(240) %d, R2 %d (2. vrchol %d u r(0) %d)"
-           " | sloupce klipu c(x) = a + b*x: b %d.%03d, c(0) %d, c(360) %d, R2 %d (2. vrchol %d u c(0) %d)\n",
-           (int)gm_W, (int)gm_H, (int)gm_vh, (int)gm_ms, (int)((uint32_t)get_ms_clock() - t0), rb / 1000, rb % 1000, (int)r.a, (int)(r.a + r.bq * 78 / 1024), (int)(r.a + r.bq * 118 / 1024), (int)(r.a + r.bq * 240 / 1024),
-           (int)r.r2, (int)r2.r2, (int)r2.a, cb / 1000, cb % 1000, (int)c.a, (int)(c.a + c.bq * 360 / 1024), (int)c.r2, (int)c2.r2, (int)c2.a);   /* 21 konverzi = 21 argumentu */
-}
 static void pb2_step(const struct lvplay_tframe *f)   /* po zobrazeni snimku: 1. hned, pak po 500 ms */
 {
     uint32_t now = (uint32_t)get_ms_clock();
@@ -177,7 +103,6 @@ static void pb2_step(const struct lvplay_tframe *f)   /* po zobrazeni snimku: 1.
     {   uint32_t d[10] = { 0 }; if (LF) LF->dec_diag(d, 10);   /* FX67: posledni dekod = prave zobrazeny snimek */
         pb2_w0[q] = (int32_t)((d[2] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_w1[q] = (int32_t)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_wst[q] = (uint8_t)d[4];
         pb2s_wr = pb2_w1[q]; pb2s_wexp = (int32_t)((f->H - 1u) * f->pitch + f->W * 14u / 8u); }
-    if (gm1_on && gm_want && q >= 3u && (pls_ph < 0 || pls_ph >= 5)) gm_take(f);   /* GM1 (FX871): sezeni PL720, jednou; FX872 az po mereni rychlosti (gm_take blokoval dekod 224–1384 ms uvnitr okna [M R3]) */
     pb2s_n++; if (!pb2_rmx[q]) pb2s_rz++; if (pb2_ya[q] < 8u) pb2s_lb++;
     pb2s_ra += pb2_ra[q]; pb2s_rl += pb2_rl[q]; pb2s_ya += pb2_ya[q]; pb2s_yl += pb2_yl[q];
 }
@@ -254,7 +179,7 @@ static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni pr
 {
     switch (ev) {
         case LVPLAY_TP_DECODED:  pb4_probe(f->src, f->src_sz); if (EXT_DBGKIT) pb1_dec(f); return 0;
-        case LVPLAY_TP_SHOWN:    pls_shown(f); pb2_step(f); return 0;   /* FX872: rychlost PL720 v uloze sezeni */
+        case LVPLAY_TP_SHOWN:    pls_shown(f); p7c_shown(f); pb2_step(f); return 0;   /* FX872: rychlost PL720 v uloze sezeni */
         case LVPLAY_TP_CLIP_N:   return (int)(pb2_n + tl_cnt + tr_n);
         case LVPLAY_TP_CLIP_END: pb1_clip_end(f); pb2_clip_end(f);
             PB_SP("PB7 obsah dekodu: snimku %d, shodnych s predchozim %d, nejdelsi beh %d (od k %d, t %d ms od startu proudu)\n", (int)pb7_n, (int)pb7_same, (int)pb7_max, (int)pb7_maxk, (int)pb7_maxt); return 0;

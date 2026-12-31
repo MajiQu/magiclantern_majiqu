@@ -12,7 +12,8 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 12   /* interface version: append fields only at the end and bump it (v11: tframe READ/FRAME events, menu, c2_take; v12: clip_text, slow, tstat cur_fr / slow / rt) */
+#define LVPLAY_TAPI_VER 13   /* interface version: append fields only at the end and bump it (v11: tframe READ/FRAME events, menu, c2_take; v12: clip_text, slow, tstat cur_fr / slow / rt;
+                              * v13: tframe show / show_rows, gal) */
 /* PL720 enable mask lvplay_pl720 (lvplay .data, FX871): one bit per Canon 720p LV mode the player plays in (6804 native 720p, 3x3 45 / 48 / 50 / 59.94) */
 enum { LVPLAY_PL7_NAT = 1, LVPLAY_PL7_45 = 2, LVPLAY_PL7_48 = 4, LVPLAY_PL7_50 = 8, LVPLAY_PL7_5994 = 16, LVPLAY_PL7_ALL = 31 };
 
@@ -65,6 +66,7 @@ struct lvplay_tframe {
      * fl = bit0 real time, bit1 pause, bit2 waiting for the 1st frame; ok = decodes in the session; late / early / dcw = counters of dropped / early frames / decoder waits */
     uint32_t t0, dt, hw_us, ck, fl, ok, late, early, dcw, fi;
     const char *tag, *clip;                /* CLIP_END: reason of the summary, clip name */
+    const uint8_t *show; uint32_t show_rows;   /* SHOWN, v13: first row the display path reads and their number (Canon 720p, otherwise 0 rows) */
 };
 struct lvplay_tprobe {
     int  (*ev)(int ev, const struct lvplay_tframe *f);   /* LVPLAY_TP_*; CLIP_N returns the number of clip samples, the others 0 */
@@ -83,6 +85,19 @@ struct lvplay_tmenu {
     void (*gallery)(void);
 };
 
+/* Gallery (v13): op = what the user does, state = what is drawn. Coordinates are LCD coordinates 0..720 x 0..480. */
+enum { LVPLAY_TG_STAT = 0, LVPLAY_TG_OPEN, LVPLAY_TG_SEL, LVPLAY_TG_GRID, LVPLAY_TG_PLAY };   /* state only; zoom key while a clip plays; select clip arg; Q; SET */
+struct lvplay_tgal {
+    int mode;                  /* 0 player, 1 gallery, -1 no stream */
+    int ready, busy;           /* first page drawn; page being drawn / waiting to be drawn */
+    int sel, per, cols, grid;  /* selected clip, tiles per page, columns, small grid */
+    int n, gray;               /* tiles on this page, of them without a preview */
+    int nofit;                 /* first 1x3 clip on this page (cannot play in Canon 720p), -1 = none */
+    int x0, y0, w, h, y1;      /* first tile; y1 = end of the last tile row */
+    int win_y, win_h;          /* Canon 720p: band of the picture */
+    uint32_t ms, gen;          /* last page: drawing time; previews generated since power-on */
+    char msg[64];              /* message on the display */
+};
 struct lvplay_tapi {
     int ver;
     void (*set_tick)(void (*tick)(uint32_t now));   /* called from the player tick (lvfix rl_task, 10x/s), also outside a session; NULL = off */
@@ -107,6 +122,7 @@ struct lvplay_tapi {
      * (tile centre / top / bottom and the bottom bar); i = -1: the player info bar of the running stream. 0 = not available. Read only. */
     int  (*clip_text)(int i, char *o, int n);
     int  (*slow)(int on);                    /* during the stream: like the Creative photo key on a high frame rate clip (1 slow motion, 0 real time); returns slow motion active, -1 = not applicable */
+    int  (*gal)(int op, int arg, struct lvplay_tgal *g);   /* v13: gallery during a session (LVPLAY_TG_*); 1 = done, 0 = not possible now; g may be NULL */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);

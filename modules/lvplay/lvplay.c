@@ -336,7 +336,8 @@ static int ph_img = 0;   /* 1 = drawing anchored to the native 3x3 image (only i
 extern volatile uint32_t __attribute__((weak)) lvfix_c169h;   /* lvfix: 1 (T0) / 2 (T3) = set (1,0) written and owned, 0 = native 3:2 */
 static int pl_w169s = 0;   /* 16:9 HDMI session (1 / 2), captured in pl_step at session start */
 static int pl_w169(void) { return PH_HD() && pl_w169s; }
-static int ph_x(int x) { return PH_HD() ? ((ph_img && !pl_w169()) ? -45 + x * 9 / 8 : -120 + x * 4 / 3) : x; }
+static int ph_full(void) { return pl_w169() || (PH_HD() && lg == &lg_720); }   /* the picture is as wide as the HDMI screen: 3x3 16:9, Canon 720p (lvfix HD7) */
+static int ph_x(int x) { return PH_HD() ? ((ph_img && !ph_full()) ? -45 + x * 9 / 8 : -120 + x * 4 / 3) : x; }
 static int ph_y(int y) { return PH_HD() ? -30 + y * 9 / 8 : y; }
 static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD rectangle => BMP; edge: from x <= 0 / to x + w >= 720 reaches the BMP edge */
 {
@@ -348,7 +349,7 @@ static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD rectang
 static void ph_fill(uint8_t c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 1); bmp_fill(c, x, y, w, h); }
 static void ph_draw_rect(int c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 0); bmp_draw_rect(c, x, y, w, h); }
 static void ph_draw_rect_chamfer(int c, int x, int y, int w, int h, int a, int t) { ph_rect(&x, &y, &w, &h, 0); bmp_draw_rect_chamfer(c, x, y, w, h, a, t); }   /* frame of a button (del_menu_line) */
-static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? ((ph_img && !pl_w169()) ? w * 8 / 9 : w * 3 / 4) : w; }   /* width in LCD coordinates */
+static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? ((ph_img && !ph_full()) ? w * 8 / 9 : w * 3 / 4) : w; }   /* width in LCD coordinates */
 #define bmp_fill(c, x, y, w, h)       ph_fill((c), (x), (y), (w), (h))
 #define bmp_draw_rect(c, x, y, w, h)  ph_draw_rect((c), (x), (y), (w), (h))
 #define bmp_draw_rect_chamfer(c, x, y, w, h, a, t)  ph_draw_rect_chamfer((c), (x), (y), (w), (h), (a), (t))   /* without it the MENU frame stayed in LCD coordinates on HDMI (user 18.12.2026) */
@@ -692,7 +693,7 @@ static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in L
  * running 720p LV (native 720p or a 3x3 HFR preset 45 / 48 / 50 / 59.94 with the HP1 preview) through the native HW path (kind LVM_NAT, lvfix hg_nat:
  * IN-A = shadow + 3 rows, RD H + 62 rows; lvfix PL720 adds the 720p STOP / START lists and Pause/Resume instead of the zoom bounce). No LV mode switch
  * in 720p (crop_mood_play would land in native 720p, the player waited 12 s and cancelled). lvplay_pl7[]: [0] 720p sessions [1] 720p geometry
- * entered (lvfix nat_enter) [2] clips refused in 720p (need 1080p) [3] gallery requests refused in 720p.
+ * entered (lvfix nat_enter) [2] clips refused in 720p (need 1080p) [3] gallery opened in 720p (first page drawn).
  * Enable mask lvplay_pl720 (.data, FX871; was a 0/1 lever): one bit per Canon 720p LV mode (pl7_bit, LVPLAY_PL7_*). A mode without its bit keeps
  * the old behaviour (the player does not start in it, PLAY opens the Canon viewer). Default = the modes whose 720p sessions were measured OK
  * (3x3 45 1/1, 50 4/4 [M lvtest part 24 FX838-FX869]); 48 and 59.94 never played in a healthy LV (refused by the lvfix gate removed in FX871;
@@ -732,7 +733,21 @@ volatile uint32_t lvplay_ps7[10];
 static volatile int pl_ps7_ses = 0;   /* the active mode switch is a PS7 one (the return is counted) */
 static int pl7_sw(void) { return &crop_mood_h7 && pl7_720() && !pl_ext() && (uint32_t)shamem_read(0xC0F06804u) == PS7_R59 && crop_mood_h7(PS7_PI) > 0; }   /* non-blocking (GUI hook) */
 static int pl7_ok(void) { return pl7_on() || pl7_sw(); }   /* PLAY is taken in this 720p LV (in place or via PS7) */
-#define PL7_GAL_TXT "Gallery: needs Movie rec. size 1920x1080"
+/* What the display shows of a slot in a 720p session. The develop step takes DEV of the H input rows (lvfix nat_H), centred, and shows them in the right
+ * aspect ratio in a band across the whole width; the slot row = display row x DEV / band height. C = crop rows of the mode (720 / 960 / 1080), DEV = C * 107 / 120.
+ * LCD band = DEV * 480 / 1273 rows (native 720p is read 3x5 => x 5/3), HDMI 1080 = the canvas 1280 x C * 9/20 of 540 (lvfix HD7), both centred.
+ * [M 31.12.2026, LCD snapshots of playback against the clip rows] H 663 / 903 / 999: first row 43 / 54 / 50, band 38..442 / 78..402 / 58..422; columns as in 1080p. */
+#define P7_E 512u   /* rows of a slot above the display window while a clip plays: a clip taller than the window (up to 1733 rows) starts above it; 4n */
+static int p7_v0 = 0, p7_dev = 0, p7_y0 = 0, p7_yh = 1;   /* first slot row shown, rows shown; first display row of the band, its height (LCD coordinates) */
+static void p7_geo(void)   /* session start, after lvfix nat_enter */
+{
+    const int H = (int)lf->nat_H(), C = H >= 950 ? 1080 : H >= 800 ? 960 : 720, x35 = pl7_bit((uint32_t)shamem_read(0xC0F06804u)) == LVPLAY_PL7_NAT;
+    p7_dev = C * 107 / 120; if (p7_dev > H) p7_dev = H;
+    p7_v0 = 31 + (H - p7_dev) / 2;
+    p7_yh = PH_HD() ? C * 2 / 5 : (x35 ? p7_dev * 5 / 3 : p7_dev) * 480 / 1273;
+    p7_y0 = 240 - p7_yh / 2;
+}
+static int p7_row(int h) { return ((p7_v0 + (p7_dev - h) / 2 + 1) & ~3) + 1; }   /* first row of a clip centred in the window (< 0 = the clip is taller): 4n + 1 as in every other mode = Bayer phase and the measured alignment of the decoder output */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : pl7_on() ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode; PL720: Canon 720p = native path in the running LV */
 /* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
  * cropped (nothing outside the band is visible); the gallery and 3:2 clips would be cut => switch to native 3:2 (crop_mood_play 2:
@@ -1145,6 +1160,14 @@ static void pl_push_end(void)   /* before stream_end: original value (once), the
 }
 static volatile int32_t pl_last_nb = -5;   /* VIDF frames in the .M00 of the last session */
 static volatile uint32_t sd_wd_n = 0;   /* SD controller lock watchdog (sd_watchdog in pl_tick) */
+static void pl_fmt_msg(ser_mlv_t *m)   /* why the clip (after pl_head) cannot play in this session */
+{
+    if (!pl_inf.v0sz) PL_MSG("%s: empty clip", pl_base(m->path));   /* header without a frame (recording stopped while it was starting) */
+    else if (!(pl_inf.vcls & 0x20u)) PL_MSG("%s: uncompressed clip - player needs lossless", pl_base(m->path));   /* Data format 14-bit (no LJ92) */
+    else if (lg == &lg_720) { lvplay_pl7[2]++; PL_MSG("%s: needs Movie rec. size 1920x1080", pl_base(m->path)); }   /* PL720: 1x3 / 1x1 / 5.7K / 5.8K clips */
+    else if (lg->kind != LVM_X5 && !pl_tall(m) && pl_inf.rw >= 3000u && pl_ext() && !pl_p5_ok()) PL_MSG("%s: 1x1 clip - HDMI 1x1 off, use LCD", pl_base(m->path));   /* lvfix_x5h 0 (switch / fallback / INFO line) */
+    else PL_MSG("%s: cannot be played", pl_base(m->path));   /* the player switches the mode by itself, so there is nothing the user could set; the reason is only in the log (pl_load) */
+}
 static int pl_load(int c)
 {
     pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "reading clip...");
@@ -1175,11 +1198,7 @@ static int pl_load(int c)
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(m) && pl_xm_can(2)) {   /* 16:9 crop: 16:9 clip without crop */
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(14, m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
-    if (!pl_fmt_ok(m)) { if (!pl_inf.v0sz) PL_MSG("%s: empty clip", pl_base(m->path));   /* header without a frame (recording stopped while it was starting) */
-        else if (lg == &lg_720) { lvplay_pl7[2]++; PL_MSG("%s: needs Movie rec. size 1920x1080", pl_base(m->path)); }   /* PL720: 1x3 / 1x1 / 5.7K / 5.8K clips */
-        else if (!(pl_inf.vcls & 0x20u)) PL_MSG("%s: uncompressed clip - player needs lossless", pl_base(m->path));   /* Data format 14-bit (no LJ92) */
-        else if (lg->kind != LVM_X5 && !pl_tall(m) && pl_inf.rw >= 3000u && pl_ext() && !pl_p5_ok()) PL_MSG("%s: 1x1 clip - HDMI 1x1 off, use LCD", pl_base(m->path));   /* lvfix_x5h 0 (switch / fallback / INFO line) */
-        else PL_MSG("%s: cannot be played", pl_base(m->path));   /* the player switches the mode by itself, so there is nothing the user could set; the reason is only in the log (below) */
+    if (!pl_fmt_ok(m)) { pl_fmt_msg(m);
         if (lg->kind == LVM_X5)
             SP(15, pl_x5_why, m->path, m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)pl_inf.bpp, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_inf.rp,
                (int)pl_x5g[2], (int)pl_x5g[1], (int)pl_x5g[0], (int)pl_x5g[4], &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1);
@@ -1215,7 +1234,8 @@ static int pl_load(int c)
         pl_af_rlc = -1;
     }
     pl_W = m->xr; pl_H = m->yr;
-    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* clip row R0 (pl_af_geo); 5.8K: clip from row h0, column 0 */
+    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : lg == &lg_720 ? (int)P7_E + p7_row(m->yr) : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* clip row R0 (pl_af_geo); 5.8K: clip from row h0, column 0; 720p: centred */
+    if (lg == &lg_720) { char t[96]; snprintf(t, sizeof(t), "PL720 clip %dx%d: row %d, window %d + %d, LCD %d + %d", m->xr, m->yr, p7_row(m->yr), p7_v0, p7_dev, p7_y0, p7_yh); pl_wlog(t); }   /* 7 conversions = 7 arguments */
     if (og) SP(20, pl_base(m->path), m->xr, m->yr,
                (int)pl_inf.cx, (int)pl_inf.cy, (int)pl_pitch, (int)og_h0, (int)og_s0, (int)pl_ring_sz, (int)pl_ogc_rows, (int)lf->nat_H());
     pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;
@@ -1468,12 +1488,12 @@ static void pl_fill_black(uint8_t *p, uint32_t n)   /* n bytes from a slot row s
     const uint8_t *blk = pl_blk_row();
     for (uint32_t o = 0; o < n; o += D_PITCH) memcpy(p + o, blk, n - o < D_PITCH ? n - o : D_PITCH);
 }
-static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, uint32_t sz)
+static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, uint32_t ya, uint32_t yb)   /* slot rows ya..yb-1 outside the clip rectangle */
 {
     if (!slot || pl_pitch != D_PITCH) return;
     const uint8_t *blk = pl_blk_row();
-    const uint32_t r0 = doff / D_PITCH, c0 = doff % D_PITCH, cw = W * 14u / 8u, rows = sz / D_PITCH, c1 = c0 + cw;
-    for (uint32_t y = 0; y < rows; y++) {
+    const uint32_t r0 = doff / D_PITCH, c0 = doff % D_PITCH, cw = W * 14u / 8u, c1 = c0 + cw;
+    for (uint32_t y = ya; y < yb; y++) {
         uint8_t *row = slot + y * D_PITCH;
         if (y < r0 || y >= r0 + H || c1 > D_PITCH) memcpy(row, blk, D_PITCH);
         else { memcpy(row, blk, c0); memcpy(row + c1, blk + c1, D_PITCH - c1); }
@@ -1486,15 +1506,16 @@ static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, 
 static uint32_t pl_ring_sz = 0, pl_blk_doff = 0xFFFFFFFFu, pl_blk_wh = 0, pl_blk_n = 0;
 static void pl_ring_black(void)
 {
-    if (!pl_ring_sz || (lg->kind != LVM_13 && !pl_nat) || pl7_720()) return;   /* also native mode (D_PITCH slots; pl_slot_black skips other pitches): the LCD shows slot rows
+    if (!pl_ring_sz || (lg->kind != LVM_13 && !pl_nat)) return;   /* also native mode (D_PITCH slots; pl_slot_black skips other pitches): the LCD shows slot rows
                                                                    * outside the clip (3x3 16:9 clip in native 3:2: rows below it) - the zeroed ring (0 < black) showed pink
                                                                    * there (FX919 T2 304A); AF sessions: the reader also reads rows above / below the clip.
-                                                                   * NOT in Canon 720p (PL720): 3 slots took 560-895 ms there [M FX922 part 24] in the tightest mode, and no band
-                                                                   * outside the clip was ever seen in 720p (T2 snapshots FX884 / FX905 / FX922) => FX919 behaviour */
+                                                                   * Canon 720p: only the rows the RD reads (H + 62 from P7_E) - the whole slots took 560-895 ms there [M FX922];
+                                                                   * without it a lower clip after a taller one showed blinking strips of the old one (user 31.12.2026) */
+    const uint32_t ya = lg == &lg_720 ? P7_E : 0u, yb = lg == &lg_720 ? P7_E + lf->nat_H() + 62u : pl_ring_sz / D_PITCH;
     const uint32_t d = PL_DOFF(), wh = (pl_W << 16) | pl_H;
     if (d == pl_blk_doff && wh == pl_blk_wh) return;
     const uint32_t tb = (uint32_t)get_ms_clock();
-    for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], d, pl_W, pl_H, pl_ring_sz);   /* pl_slot_black skips the unallocated 3rd slot (pr_ring 0) */
+    for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], d, pl_W, pl_H, ya, yb);   /* pl_slot_black skips the unallocated 3rd slot (pr_ring 0) */
     pl_blk_doff = d; pl_blk_wh = wh; pl_blk_n++;
     SP(32, (int)pl_W, (int)pl_H, (int)d, (int)pl_nring, (int)((uint32_t)get_ms_clock() - tb), (int)pl_blk_n);
 }
@@ -1508,6 +1529,12 @@ static void gal_nat_clear(uint8_t *slot)   /* native mode: the whole slot (incl.
 {
     static const int ny[3] = { 0, 1100, (int)(D_ROWS + 64u) - 1100 }; uint32_t nx[8]; const int nn = gal_xtiles(D_PITCH, nx);
     for (int a = 0; a < 3; a++) for (int b = 0; b < nn; b++) gal_dma_abs(slot, nx[b], ny[a], gal_blk, GT_BPR, GT_H);
+}
+#define P7_GROWS GT_H   /* 720p gallery: slot rows of the canvas (the RD reads H + 62 <= 1061 from the slot start) */
+static void gal_720_clear(uint8_t *slot)   /* Canon 720p: one row of black tiles covers the whole canvas (a third of gal_nat_clear in the mode with the least free time) */
+{
+    uint32_t nx[8]; const int nn = gal_xtiles(D_PITCH, nx);
+    for (int b = 0; b < nn; b++) gal_dma_abs(slot, nx[b], 0, gal_blk, GT_BPR, P7_GROWS);
 }
 static void gal_13_clear(uint8_t *slot)   /* DMA tiles over the image (width 3360 B, 2340 rows) */
 {
@@ -1524,9 +1551,21 @@ static volatile int pl_gal_grid = 0;
 /* 16:9 gallery on HDMI (band 1904 x 1080 rows across the whole HDMI screen): 4x3 (thumbnail 608 -> 448 centre,
  * spacing 472) / Q 5x4 (464 -> 352, spacing 368); rows as in 3x3 on the LCD (126 / 91 LCD = 284 / 204 slot rows).
  * Gap >= 16 px (the 8 px frames do not overlap), outer frames within the visible columns 8..1895. */
-static int gal_w169(void) { return gal_fh() && pl_w169(); }
+static int gal_w169(void) { return gal_fh() && ph_full(); }   /* also Canon 720p on HDMI (picture over the whole width) */
 static int gal_cols(void) { return gal_w169() ? (pl_gal_grid ? 5 : 4) : (pl_gal_grid ? 4 : 3); }
-static int gal_per(void) { return gal_w169() ? (pl_gal_grid ? 20 : 12) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* in 3x3 one row more */
+static int gal_lay(int *y0, int *ch)   /* tile rows; full-height layout (gal_fh): first display row and tile height */
+{
+    int n = (gal_fh() ? 3 : 2) + (pl_gal_grid ? 1 : 0);   /* in 3x3 one row more */
+    *y0 = GAL_FH_Y0; *ch = pl_gal_grid ? 91 : 126;   /* rows over the whole height (3x126 / 4x91 + gaps of 8 => up to 436 / 430; bottom bar 448..480) */
+    if (lg == &lg_720) {   /* Canon 720p: the band of the picture (p7_geo) between the bars; as many rows as fit, tiles up to the full thumbnail height */
+        const int a = (p7_y0 > 32 ? p7_y0 : 32) + 4, b = (p7_y0 + p7_yh < 448 ? p7_y0 + p7_yh : 448) - 4, h = b - a, full = pl_gal_grid ? 91 : 139;
+        n = (h + (pl_gal_grid ? 14 : 26)) / (*ch + 8); if (n < 1) n = 1;
+        *ch = (h - (n - 1) * 8) / n; if (*ch > full) *ch = full;
+        *y0 = a + (h - n * *ch - (n - 1) * 8) / 2;
+    }
+    return n;
+}
+static int gal_per(void) { int y0, ch; return gal_cols() * gal_lay(&y0, &ch); }
 static uint32_t gal_tw(void) { return pl_gal_grid ? GT3_W : GT_W; }
 static uint32_t gal_cwp(void) { return gal_w169() ? (pl_gal_grid ? 352u : 448u) : gal_fh() && pl_gal_grid ? 432u : gal_tw(); }   /* 4x4 in 3x3: 4 x (464 + 2x8) = 1920 > 1903 visible px => crop 464 -> 432 (centre) */
 static uint32_t gal_th(void) { return pl_gal_grid ? GT3_H : GT_H; }
@@ -1546,9 +1585,10 @@ static uint8_t *gal_cur = 0;   /* staging with the thumbnail for the current gri
 static struct trans2d gn_b2l, gn_l2r; static int gn_src = 0;   /* 0 assumption, 1 ML mapping */
 static int gn_px_m(const struct trans2d *b, const struct trans2d *a, int bx) { int lx = ((bx * b->sx) >> 10) + b->tx; return ((lx * a->sx) >> 10) + a->tx; }
 static int gn_row_m(const struct trans2d *b, const struct trans2d *a, int by) { int ly = ((by * b->sy) >> 10) + b->ty; return ((ly * a->sy) >> 10) + a->ty + 1; }
-static int gn_px(int bx) { return gn_src ? gn_px_m(&gn_b2l, &gn_l2r, bx) : 160 + bx * 1903 / 720; }   /* assumption = measured mapping (60 points) */
+static int gn_px(int bx) { return gn_src && lg != &lg_720 ? gn_px_m(&gn_b2l, &gn_l2r, bx) : 160 + bx * 1903 / 720; }   /* assumption = measured mapping (60 points) */
 static int gn_row(int by)   /* measured: row 0->37, 480->1310; 16:9 HDMI: LCD y x9/4 = HDMI row = develop row of the band (develop = slot - 37) */
 {
+    if (lg == &lg_720) return p7_v0 + (by - p7_y0) * p7_dev / p7_yh;
     if (pl_w169()) return pl_w169s == 2 ? 37 + (100 * 637 + by * 9 * 637 / 4) / 640 : 133 + by * 9 / 4;   /* pl_w169s 2: output inst1 at 100 + Y (x637/640); otherwise develop at 96 + Y */
     return gn_src ? gn_row_m(&gn_b2l, &gn_l2r, by) : 37 + by * 1273 / 480;
 }
@@ -1567,9 +1607,9 @@ static void gal_cell_bm(int c, int *bx, int *by, int *cw, int *ch)   /* tile rec
 {
     uint32_t x0; int y0; gal_cell(c, &x0, &y0);
     *bx = (int)(x0 * 720u / 1920u); *by = 96 + (61 + y0 - 21) * 288 / 2270; *cw = (int)(gal_tw() * 720u / 1920u); *ch = (int)(gal_th() * 288u / 2270u);
-    if (gal_fh()) { const int r = c / gal_cols(); *ch = pl_gal_grid ? 91 : 126; *by = GAL_FH_Y0 + r * (*ch + 8);
+    if (gal_fh()) { int y0; gal_lay(&y0, ch); *by = y0 + c / gal_cols() * (*ch + 8);
         if (gal_w169()) { const int xd = pl_gal_grid ? 39 + (c % 5) * 368 : 20 + (c % 4) * 472; *bx = xd * 720 / 1903; *cw = (int)(gal_cwp() * 720u / 1903u); }   /* 16:9 HDMI: develop columns => slot 192/560/928/1296/1664, 176/648/1120/1592 */
-        else if (pl_gal_grid) { *bx = 10 + (c % 4) * 357 / 2; *cw = (int)(gal_cwp() * 720u / 1903u); } }   /* bx 10 / 188 / 367 / 545 => slot 184 / 656 / 1128 / 1600 */   /* rows over the whole height (3x126 / 4x91 + gaps of 8 => up to 436 / 430; bottom bar 448..480) */
+        else if (pl_gal_grid) { *bx = 10 + (c % 4) * 357 / 2; *cw = (int)(gal_cwp() * 720u / 1903u); } }   /* bx 10 / 188 / 367 / 545 => slot 184 / 656 / 1128 / 1600 */
 }
 static void gal_badge_clr(void) { if (gal_fh()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 448 - 32); else bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); }   /* in 3x3 the whole area between the bars */
 /* absolute tile position in the slot: x px (multiple of 8), row (odd phase = as the image), height - via lg->cell */
@@ -1656,14 +1696,13 @@ static uint32_t gal_nb = 0, gal_nsh = 0;
 #define GAL_BLACK_HW 2048u
 static void gal_nset(void) { gal_nb = GAL_BLACK_HW; gal_nsh = pl_push_of(pl_inf.black, pl_inf.white); }   /* pl_inf = clip of the thumbnail (pl_head / pl_load) */
 static inline uint16_t gal_nv(uint32_t q) { if (!gal_nsh || q <= gal_nb) return (uint16_t)q; q = gal_nb + ((q - gal_nb) << gal_nsh); return (uint16_t)(q > 16383u ? 16383u : q); }
-static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch);
-static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx) { gal_thumb_from_p(img, W, H, sx, D_PITCH); }
-static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch)   /* + pitch (1x1 decode with the natural pitch W*14/8) */
+static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t ys, uint32_t pitch)   /* + pitch (1x1 decode with the natural pitch W*14/8); ys = rows sampled ys : 3
+                                                                                                             * against the columns (5 = Canon 720p 3x5, as in gal_ratio) */
 {
-    uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 1000u / H;
+    uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 3000u / (H * ys);
     gal_nset();   /* shift for reduced bit depth */
-    if (sasp > GAL_CASP) { ws = H * GAL_CASP / (1000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
-    else { hs = W * (uint32_t)sx * 1000u / GAL_CASP; y0 = ((H - hs) / 2u) & ~1u; }
+    if (sasp > GAL_CASP) { ws = H * GAL_CASP * ys / (3000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
+    else { hs = W * (uint32_t)sx * 3000u / (GAL_CASP * ys); y0 = ((H - hs) / 2u) & ~1u; }
     sync_caches();   /* the slot was written by HW (DMA) => discard possibly stale cache lines */
     for (uint32_t qy = 0; qy < GT_QH; qy++) {
         uint32_t y = y0 + 2u * (qy * (hs / 2u) / GT_QH);
@@ -1686,14 +1725,16 @@ static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32
 #define GAL_DI_DUAL  0x2000u
 #define GAL_DI_KNOWN 0x4000u
 static uint32_t gal_dbits(const ser_mlv_t *m) { return m->inf_diso ? GAL_DI_KNOWN | (m->inf_diso == 2u ? GAL_DI_DUAL : 0u) : 0u; }
-#define GAL_SY(m) ((uint32_t)((m)->inf_sy & 7u) << 4)   /* FX871: h[5] bits 4-6 = RAWC vertical sampling (0 = unknown; old caches => unknown => label 3x3 as before) */
+#define GAL_A35 0x80u   /* h[5] bit 7: thumbnail of a 3x5 clip sampled in its real aspect ratio */
+#define GAL_SY(m) ((uint32_t)((m)->inf_sy & 7u) << 4 | ((m)->inf_sy == 5u ? GAL_A35 : 0u))   /* FX871: h[5] bits 4-6 = RAWC vertical sampling (0 = unknown; old caches => unknown => label 3x3 as before) */
+static int gal_old35(uint32_t h5) { return (h5 >> 4 & 7u) == 5u && !(h5 & GAL_A35); }   /* thumbnail of a 3x5 clip from an older version (squashed) => make it again */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* header of the last loaded .THM (cursor diagnostics) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, straight from the card); 1 OK, 2 invalid, 0 none */
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
-    uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_BIG && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ;
+    uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_BIG && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ && !gal_old35(h[5]);
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ) == (int)GT_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
@@ -1723,7 +1764,7 @@ static int gal_thm_exists(ser_mlv_t *m)   /* magic too (an old shifted thumbnail
  * frame lies at PL_DOFF (e.g. 4.1K @432,62 => 280 px to the right, 2 rows lower) => img = the real frame start. */
 static void gal_thumb_save_img(const uint8_t *img, uint8_t *stg, ser_mlv_t *m, int wipe)
 {
-    gal_thumb_from(img, m->xr, m->yr, gal_sx(m->xr, m->yr)); gal_pack_stg(stg); gal_thm_save(m, stg);
+    gal_thumb_from_p(img, m->xr, m->yr, gal_sx(m->xr, m->yr), m->inf_sy == 5u ? 5u : 3u, D_PITCH); gal_pack_stg(stg); gal_thm_save(m, stg);
     if (wipe) { pl_fill_black((uint8_t *)((uint32_t)stg & ~0x40000000u), GT_SZ); sync_caches(); }   /* staging in the ring (1x3, slot row start) => packed black 2047 like pl_ring_black;
                                                                                                   * 0 left the sides of a narrower clip grey in the top 321 slot rows of 1 of 3 slots (blinking; FX919 T2 248A) */
 }
@@ -1733,7 +1774,7 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
-    uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_SMALL && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ;
+    uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_SMALL && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ && !gal_old35(h[5]);
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT3_SZ) == (int)GT3_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
@@ -1801,7 +1842,7 @@ static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* thumbnail of a 1x1 / 5.7K
         FIO_CloseFile(f); }
     if (pl_shut || pl_pwr_ev) ok = 0;   /* 5.8K = ~0.25 s read + 0.23 s decode => do not start the decode after the power switch */
     if (ok) ok = lf->dec_live(src, sz, dst, m->xr, m->yr, xb, &tus) == 1;   /* pitch = xb (off1b 0) => writes exactly need B from dst */
-    if (ok) { gal_thumb_from_p((const uint8_t *)((uint32_t)dst & ~0x40000000u), m->xr, m->yr, sx, xb); gal_pack_stg(gal_stg); gal_thm_save(m, gal_stg); gal11_n++; gal_gen_n++; }
+    if (ok) { gal_thumb_from_p((const uint8_t *)((uint32_t)dst & ~0x40000000u), m->xr, m->yr, sx, 3u, xb); gal_pack_stg(gal_stg); gal_thm_save(m, gal_stg); gal11_n++; gal_gen_n++; }
     else gal11_fail++;
     if (inslot) gal_nat_clear(tmp);   /* the slot may later be the canvas / 1x3 video target => fill it all black (DMA, as in native mode) */
     if (ok) { gal_l_flag = gal_valid() ? 0u : 1u; gal_l_st = gal_s_avg | gal_s_max << 16; gal_l_st2 = gal_s_min; }
@@ -1905,7 +1946,7 @@ static void pl_gui(int on)
     }
 }
 static void pl_gui_release(void) { pl_gui(0); }
-static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (((uint32_t)pr_ring[k] & ~0x40000000u) == (a & ~0x40000000u)) return k; return -1; }
+static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (pr_ring[k] && (a & ~0x40000000u) - ((uint32_t)pr_ring[k] & ~0x40000000u) < pl_ring_sz) return k; return -1; }   /* slot an address lies in (720p shows a clip from row P7_E) */
 /* tile states for the BMP labels (pl_gal_badges): 0 thumbnail, 1 waiting to be generated, 2 no thumbnail (gray field in the BMP) */
 #define GAL_NC 20   /* max tiles per page: 16:9 HDMI Q 5x4 */
 static volatile uint8_t gal_cst[GAL_NC]; static volatile uint32_t gal_cver = 0, gal_ckey[GAL_NC];
@@ -1960,14 +2001,14 @@ static void pl_gal_tick(uint32_t *slotp)   /* from the decoder: draw / update th
             gal_t_gen += (uint32_t)get_ms_clock() - tg;
         }
         gal_cver++;   /* the same after the 2nd pass */
-        page_drawn = page; pl_gal_busy = 0; if (!gal_ok_t) gal_ok_t = (uint32_t)get_ms_clock() | 1u;   /* first page drawn => the cover may be revealed */
+        page_drawn = page; pl_gal_busy = 0; if (!gal_ok_t) { gal_ok_t = (uint32_t)get_ms_clock() | 1u; if (lg == &lg_720) lvplay_pl7[3]++; }   /* first page drawn => the cover may be revealed */
         gal_ms = (uint32_t)get_ms_clock() - t0;
         *slotp = (uint32_t)tmp;   /* the player then decodes outside the canvas */
         return;
     }
     if (pl_gal_old != pl_gal_sel) {   /* double buffer: copy the canvas (DMA) into the second slot, draw the frame there, then switch (no tearing) */
         int oth = 0; while (oth == canvas) oth++;
-        edmac_copy_rectangle_adv((void *)((uint32_t)pr_ring[oth] | 0x40000000u), (void *)((uint32_t)pr_ring[canvas] | 0x40000000u), (int)D_PITCH, 0, 0, (int)D_PITCH, 0, 0, (int)D_PITCH, 2400);
+        edmac_copy_rectangle_adv((void *)((uint32_t)pr_ring[oth] | 0x40000000u), (void *)((uint32_t)pr_ring[canvas] | 0x40000000u), (int)D_PITCH, 0, 0, (int)D_PITCH, 0, 0, (int)D_PITCH, lg == &lg_720 ? (int)P7_GROWS : 2400);
         gal_dma_n++;
         sync_caches();
         if (pl_gal_old >= 0 && pl_gal_old / per == page) gal_border(pr_ring[oth], pl_gal_old % per, GAL_BLACK);
@@ -2014,12 +2055,14 @@ static const struct lv_geo lg_nat = {
     .kind = LVM_NAT, .name = "1080p", .r6804 = LVFIX_R6804_NAT, .fits = lg_nat_fits, .doff = pl_nat_doff,
     .cell = gal_nat_cell, .clear = gal_nat_clear, .wipe = gal_nat_clear, .enter = lg_nat_enter,
     .border = 4, .resample = 1, .fire_pools = 0, .calib = 0, .thm_on_play = 0, .gal_any = 1 };
-/* PL720: Canon 720p session (see pl7_on). Same slot placement as native (clip at cy + 1 rows, cx); the LCD shows what the live preview shows of that RAW
- * (HP1: top 80-89 % of an HFR recording in square pixels). Only clips with the x1 RAW width (2080, not tall) fit; no gallery (its layout is the full 1080p LCD). */
+/* PL720: Canon 720p session (see pl7_on). The LCD shows what the live preview shows of that RAW
+ * (HP1: top 80-89 % of an HFR recording in square pixels), a clip centred in that window (p7_row). Only clips with the x1 RAW width (2080, not tall) fit; the gallery
+ * shows all clips in the band of the picture (gal_lay). */
 static int lg_720_enter(void)
 {
     char msg[64]; msg[0] = 0;
     if (!lf->nat_enter(msg, sizeof(msg))) { PL_MSG("%s", msg); return 0; }   /* lvfix: IN-A shadow (720p H range) + pyramid sets */
+    p7_geo();
     lvplay_pl7[1]++; lvplay_ps7[5] = (uint32_t)shamem_read(0xC0F06804u);   /* PS7: mode the session really plays in */
     { char t[80]; snprintf(t, sizeof(t), "PL720 720p session: IN-A H %d, 6804 %x, PS7 switches %d", (int)lf->nat_H(), (unsigned)lvplay_ps7[5], (int)lvplay_ps7[1]); pl_wlog(t); }
     return 1;
@@ -2027,8 +2070,8 @@ static int lg_720_enter(void)
 static int lg_720_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) && (!pl_inf.rw || pl_inf.rw == 2080u); }   /* x1 RAW (1x1 clips have RAW >= 3000 px) */
 static const struct lv_geo lg_720 = {
     .kind = LVM_NAT, .name = "720p", .r6804 = 0, .fits = lg_720_fits, .doff = pl_nat_doff,
-    .cell = gal_nat_cell, .clear = gal_nat_clear, .wipe = gal_nat_clear, .enter = lg_720_enter,
-    .border = 4, .resample = 1, .fire_pools = 0, .calib = 0, .thm_on_play = 0, .gal_any = 0 };
+    .cell = gal_nat_cell, .clear = gal_720_clear, .wipe = gal_nat_clear, .enter = lg_720_enter,
+    .border = 4, .resample = 1, .fire_pools = 0, .calib = 0, .thm_on_play = 0, .gal_any = 1 };
 /* 1x1 playback: a 1x1 clip plays inside the RUNNING 1x1 Full preview (lvfix a1 path, the 1x1 Full presets such as 2K / 3.5K).
  * The slot is a replica of the live RAW buffer: RAW pitch (x5_geo o[0]); RAW row 0 = ps.show = slot + o[3] rows (RD a1 also
  * reads above it, r0 < 0); the clip image sits at cropPos (cx/8*14 B, cy rows) = exactly where mlv_lite compressed it
@@ -2061,7 +2104,7 @@ static int pl_x5_fit(struct ser_mlv_s *m)
 }
 static uint32_t pl_x5_show(void) { return pl_x5g[3] * pl_x5g[0]; }   /* ps.show - slot start */
 static uint32_t pl_x5_doff(void) { return (pl_x5g[3] + (uint32_t)pl_x5_cy()) * pl_x5g[0] + pl_inf.cx / 8u * 14u; }   /* + top OB normalization */
-static uint32_t pl_show_off(void) { return lg->kind == LVM_X5 ? pl_x5_show() : 0u; }
+static uint32_t pl_show_off(void) { return lg->kind == LVM_X5 ? pl_x5_show() : lg == &lg_720 ? P7_E * D_PITCH : 0u; }
 static void lg_x5_wipe(uint8_t *slot) { (void)slot; }   /* no gallery in 1x1 */
 static const struct lv_geo lg_x5 = {
     .kind = LVM_X5, .name = "1x1", .r6804 = 0, .fits = pl_x5_fit, .doff = pl_x5_doff,
@@ -2368,6 +2411,11 @@ static void pl_dec_loop(void)
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
             int c = pl_clip_req; pl_clip_req = -1; pl_switching = 1;
             SP(60, pl_cur_clip, c, (int)get_ms_clock(), (int)pr_ok, rd_idle[0], rd_idle[1], (int)((uint32_t)get_ms_clock() - tw));
+            if (pl_gal_wipe && lg == &lg_720 && c < ser_nmlv) {   /* Canon 720p has no mode switch: a clip it cannot play => message, the gallery stays as it is */
+                ser_mlv_t *m = &ser_mlv[c]; const int hd = pl_head(m);
+                if (!hd || !pl_fmt_ok(m)) {
+                    if (hd) pl_fmt_msg(m); else PL_MSG("%s: cannot read header", pl_base(m->path));
+                    pl_gal_wipe = 0; pl_switching = 0; pl_pause = 1; pl_mode = 1; continue; } }
             if (pl_gal_wipe) { pl_gal_wipe = 0; pl_gal_wipe_now(); }
             if (pl_load(c)) { pl_ring_black();   /* new clip rectangle (2.39 / 2.20 / 5.7K in the 2.46 frame, without restart) */
                               uint32_t kk = pl_kelvin(); if ((uint32_t)lens_info.kelvin != kk || lens_info.wb_mode != 9) lens_set_kelvin((int)kk); }
@@ -2437,7 +2485,8 @@ static void pl_dec_loop(void)
             ser_show = pl_og_ses ? pl_og_pack(pr_ring[slot]) : ((uint32_t)pr_ring[slot] & ~0x40000000u) + pl_show_off();   /* 1x1: RAW row 0; 5.8K: the compact buffer only after the full copy */
             if (pl_tprobe) { struct lvplay_tframe f = { .img = (const uint8_t *)((((uint32_t)pr_ring[slot] & 0x1FFFFFFFu) | 0x40000000u) + PL_DOFF()), .k = k, .t_start = pl_t_start };
                 pl_tp(LVPLAY_TP_FRAME, &f); }   /* PB7 (sampler): uncached pixel (0,0), also in 1x1 */
-            if (pl_tprobe && lg->kind != LVM_X5) { struct lvplay_tframe f = { .img = pr_ring[slot] + PL_DOFF(), .k = k, .slot = slot, .W = pl_W, .H = pl_H, .pitch = pl_pitch, .t_start = pl_t_start, .nkeys = pl_nkeys };
+            if (pl_tprobe && lg->kind != LVM_X5) { struct lvplay_tframe f = { .img = pr_ring[slot] + PL_DOFF(), .k = k, .slot = slot, .W = pl_W, .H = pl_H, .pitch = pl_pitch, .t_start = pl_t_start, .nkeys = pl_nkeys,
+                                                                                      .show = (const uint8_t *)(ser_show | 0x40000000u), .show_rows = lg == &lg_720 ? lf->nat_H() + 62u : 0u };
                 pl_tprobe->ev(LVPLAY_TP_SHOWN, &f); }   /* PB2 (sampler; pitch D_PITCH) */
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
             if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* no +42 offset (a negative difference => immediate "end of clip") */   /* clock from the displayed frame (seek / clip / loop) */
@@ -2580,7 +2629,6 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
     PL_TA("mode");   /* timing mark */
     uint32_t fsz0 = 0; int pl_badclip = -1, nowarm = 0;
     if (x5 && pl_gal_start) { pl_gal_start = 0; SP(70); }
-    if (lg == &lg_720 && pl_gal_start) { pl_gal_start = 0; lvplay_pl7[3]++; PL_MSG(PL7_GAL_TXT); }   /* PL720: no gallery in 720p => play the selected clip */
     if (!pl_gal_start) {
         const int c0 = pl_menu_sel;
         if (!pl_load(c0)) {   /* the selected one fails => first playable one in this mode; only the reason of the selected clip is shown, not of those skipped on the way */
@@ -2592,7 +2640,6 @@ mem_small:   /* the sources did not fit: free everything of this attempt (never 
         snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
         if ((big || rr != 1) && (x5 || pl_og_ses)) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("Cannot read first frame"); goto out; }   /* 1x1 and 5.8K: no gallery (a 5.8K session has 2 sources and 1 slot: the gallery black tile pl_sb[2] and slots 1/2 are 0 => it wrote to address 0, ERR80 [M FX1041]) */
-        if ((big || rr != 1) && lg == &lg_720) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("Cannot read first frame"); goto out; }   /* PL720: no gallery */
         if (big || rr != 1) {   /* broken clip => open the gallery (cursor on it, can be deleted) instead of quitting the player */
             pl_badclip = pl_cur_clip;
             SP(72, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr);
@@ -4016,7 +4063,7 @@ static unsigned int pl_keypress(unsigned int key)
         if (c >= n) c = n - 1;
         pl_gal_sel = c; return 0;
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (lg == &lg_720) { lvplay_pl7[3]++; PL_MSG(PL7_GAL_TXT); return 0; }   /* PL720 */
+    if (key == MODULE_KEY_PRESS_ZOOMIN) {   /* Canon 720p: always in the running session (pl_xm_can is 0 there) */
         if (lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("Gallery: 1x3 / 1080p only"); return 0; }   /* 1x1 session: gallery -> 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery only in 2.46 (also from the cropped 1x3 modes) */
@@ -4076,8 +4123,7 @@ static void tmenu_clip_sel(int delta)
 static void tmenu_gallery(void)
 {
     if (pl_on || !lf) return;
-    if (pl7_720()) { lvplay_pl7[3]++; snprintf(pl_stat, sizeof(pl_stat), "%s", PL7_GAL_TXT); return; }   /* PL720 (any Canon 720p mode) */
-    if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(2)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
+    if (!fire_on() && !pl7_ok() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(2)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
     pl_gal_start = 1; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
@@ -4172,10 +4218,33 @@ static int tapi_clip_text(int i, char *o, int n)   /* v12: the texts the user se
     return 1;
 }
 static int tapi_slow(int on) { if (!pl_on || !pl_streaming || pl_mode != 0 || !pl_rt || !pl_hfr()) return -1; pl_slow_set(on); return on ? 1 : 0; }   /* v12: = Creative photo key */
+static int tapi_gal(int op, int arg, struct lvplay_tgal *g)   /* v13: the gallery like the user's keys (op) + its state */
+{
+    const int run = pl_on && pl_streaming && !pl_quit && !pl_del_dlg;
+    int ok = 1;
+    if (op == LVPLAY_TG_OPEN) { ok = run && pl_mode == 0 && !pl_switching && !pl_loading; if (ok) (void)pl_keypress(MODULE_KEY_PRESS_ZOOMIN); }
+    else if (op != LVPLAY_TG_STAT) {
+        ok = run && pl_mode == 1 && arg >= 0 && (op != LVPLAY_TG_SEL || arg < ser_nmlv);
+        if (ok && op == LVPLAY_TG_SEL) pl_gal_sel = arg;
+        else if (ok && op == LVPLAY_TG_GRID) (void)pl_keypress(MODULE_KEY_Q);
+        else if (ok && op == LVPLAY_TG_PLAY) (void)pl_keypress(MODULE_KEY_PRESS_SET);
+    }
+    if (g) {
+        memset(g, 0, sizeof(*g));
+        g->mode = run ? pl_mode : -1; g->ready = gal_ok_t != 0; g->busy = pl_gal_busy || pl_gal_dirty; g->sel = pl_gal_sel; g->per = gal_per(); g->cols = gal_cols(); g->grid = pl_gal_grid;
+        g->ms = gal_ms; g->gen = gal_gen_n + gal11_n; g->nofit = -1;
+        const int p0 = pl_gal_sel / g->per * g->per;
+        for (int c = 0; c < g->per && p0 + c < ser_nmlv; c++) { ser_mlv_t *m = &ser_mlv[p0 + c]; g->n++; if (gal_cst[c]) g->gray++; if (g->nofit < 0 && m->xr && pl_tall(m)) g->nofit = p0 + c; }
+        gal_cell_bm(0, &g->x0, &g->y0, &g->w, &g->h); { int x, w, h; gal_cell_bm(g->per - 1, &x, &g->y1, &w, &h); g->y1 += h; }
+        g->win_y = p7_y0; g->win_h = p7_yh;
+        snprintf(g->msg, sizeof(g->msg), "%s", pl_msg_t && (uint32_t)get_ms_clock() - pl_msg_t < 4000u ? pl_msg : "");
+    }
+    return ok;
+}
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
     .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
-    .set_probe = tapi_set_probe, .menu = &pl_tmenu, .c2_take = &pl_c2_take, .clip_text = tapi_clip_text, .slow = tapi_slow,
+    .set_probe = tapi_set_probe, .menu = &pl_tmenu, .c2_take = &pl_c2_take, .clip_text = tapi_clip_text, .slow = tapi_slow, .gal = tapi_gal,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* module init order is not defined -> no condition on lf here (the actions check lf) */
 
