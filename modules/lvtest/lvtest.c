@@ -97,7 +97,10 @@ enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; K-H1x (24.11.): hodnoti se i na HDMI 1080 (X0 X5HC) */
-/* A_VMS (RC5Y, 31.12.): prepnuti Canon Movie rec. size z modulu (crop_rec crop_canon_size) jednim restartem LV; c 0 = 1080p 23.976, 1 = 720p 50 / 60, 2 = velikost usera */
+/* A_VMS (RC5Y, 31.12.): prepnuti Canon Movie rec. size z modulu (crop_rec crop_canon_size) jednim restartem LV; c 0 = 1080p 23.976, 1 = 720p 50 / 60, 2 = velikost usera; VMS_Z = predtim lupa 5x;
+ * VMS_SER(n, h, m, r) = serie n x tam a zpet: 720p radek HFR h <-> 1080p rezim m radek r, po kazdem prepnuti 2,5 s klid + kontrola (velikost, lupa, 6804) */
+#define VMS_Z 4
+#define VMS_SER(n, h, m, r) (3 | ((n) << 4) | ((h) << 12) | ((m) << 16) | ((r) << 20))
 typedef struct __attribute__((packed)) { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play); UK863 (02.12.): packed — 5 B misto 8 B (krok 24 B misto 36 B, tabulky T2 -29 kB blobu), hodnoty beze zmeny */
 #define W11(p) (4 | ((p) << 16))
 /* MX2: A_CMS c = rezim | radek << 8 (crop_rec crop_mood_t2set: rezim 0 OFF / 1 1x3 / 2 3x3 / 3 1x1 / 4 3x3 HFR, radek tabulky rezimu; 1x3 radek 7 = 5.7K 1.53, 1x1 radek 20 = 5.8K,
@@ -1325,21 +1328,32 @@ static const tstep_t t2p_re[] = {
  * 1x1 pres Crop mood (A_CMS), jas casem (FM_REC). Svetla scena s detailem, ~8 min. PREDIKCE v README buildu LR14. */
 #define SL_REC(NM, S, K) FM_REC(NM, S, K), { NM ": SL1 stav", { { A_HUF, SL1_STAT } } }
 static const tstep_t t2p_sl[] = { T2_BACK };   /* PARK14 (23.12.2026): tabulka odlozena (blok modulu u meze ERR70 kvuli navratu casti 46; adaptivni sloty rozhodnuty RC1); puvodni kroky: git show rc2l:modules/lvtest/lvtest.c */
-/* RC5Y (31.12.2026, user: „najdi, kde se prepina mod primo v canonu ... pri vyberu modu by se rovnou prepinalo“): Canon Movie rec. size 1080p <-> 720p
- * z modulu, volba Crop mood se zapise tesne pred prepnutim ⇒ LV nabehne rovnou v cilovem rezimu (1 restart). 7x tam a zpet = 14 prepnuti; po kazdem LV 8 s,
- * REC + kontrola klipu, 1x prehrani v 720p a 1x v 1080p. Start v Canon 1080p 23.976, LCD, RAW video ON. PREDIKCE v README buildu RC5Y. */
+/* RC5Z (31.12.2026, user: „najdi, kde se prepina mod primo v canonu ... pri vyberu modu by se rovnou prepinalo“, „samotny test ... s vice pokusy“): Canon
+ * Movie rec. size 1080p <-> 720p z modulu, volba Crop mood se zapise tesne pred prepnutim ⇒ LV nabehne rovnou v cilovem rezimu (1 restart).
+ * 1. pestra cast: vsechny 4 HFR proti 1x3 / 1x1 / 3x3, po kazdem LV 8 s + REC + kontrola klipu, HFR klip i v 1080p; 2. serie 4x 10 tam a zpet;
+ * 3. lupa 5x pred prepnutim, klikani po prepnuti a tesne pred nim (nejtvrdsi az na konci). ~100 prepnuti. Start Canon 1080p 23.976, LCD, RAW video ON.
+ * PREDIKCE v README buildu RC5Z. */
 #define VMS_H(NM, ROW) { "Canon 720p " NM ": prepnuti z modulu + LV 8 s", { { A_CMS, CMS(4, ROW) }, { A_VMS, 1 }, { A_LVMEAS, 8 } } }
 #define VMS_L(NM, M, ROW) { "Canon 1080p " NM ": prepnuti z modulu + LV 8 s", { { A_CMS, CMS(M, ROW) }, { A_VMS, 0 }, { A_LVMEAS, 8 } } }
 #define VMS_R(NM) { NM ": 14 b REC 5 s + kontrola + LV 8 s", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+#define VMS_P(NM) { NM ": prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
+#define VMS_S(NM, N, H, M, ROW) { "serie " NM ": " #N "x tam a zpet + LV 8 s", { { A_VMS, VMS_SER(N, H, M, ROW) }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_vms[] = {
     { "1080p 5.7K 2.46: rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_CMO, CMO(5, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } },
-    VMS_H("59.94", 3), VMS_R("720p 59.94"), T2_V7PL("59.94", 804),
-    VMS_L("5.7K 2.46", 1, 0), VMS_R("1080p 5.7K 2.46"), { "1080p 5.7K 2.46: prehrani + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },
-    VMS_H("48", 1), VMS_R("720p 48"), VMS_L("1x1 3.3K 16:9", 3, 0), VMS_R("1080p 1x1 3.3K"),
-    VMS_H("50", 2), VMS_R("720p 50"), VMS_L("1x3 UHD", 1, 6), VMS_R("1080p 1x3 UHD"),
-    VMS_H("45", 0), VMS_R("720p 45"), VMS_L("3x3 1080p 16:9", 2, 1), VMS_R("1080p 3x3"),
+    VMS_H("59.94", 3), VMS_R("720p 59.94"), T2_V7PL("59.94", 804), VMS_L("5.7K 2.46", 1, 0), VMS_P("1080p: HFR klip 59.94"), VMS_R("1080p 5.7K 2.46"), VMS_P("1080p: 5.7K 2.46"),
+    VMS_H("48", 1), VMS_R("720p 48"), VMS_L("1x1 3.3K 16:9", 3, 0), VMS_P("1080p: HFR klip 48"), VMS_R("1080p 1x1 3.3K"),
+    VMS_H("50", 2), VMS_R("720p 50"), VMS_L("1x3 UHD", 1, 6), VMS_P("1080p: HFR klip 50"), VMS_R("1080p 1x3 UHD"),
+    VMS_H("45", 0), VMS_R("720p 45"), VMS_L("3x3 1080p 16:9", 2, 1), VMS_P("1080p: HFR klip 45"), VMS_R("1080p 3x3"),
     { "1080p 3x3: ML menu + LV 8 s", { { A_MENU, 0 }, { A_LVMEAS, 8 } } },
-    VMS_H("59.94", 3), VMS_L("5.7K 2.46", 1, 0), VMS_H("59.94", 3), VMS_L("5.7K 2.46", 1, 0), VMS_H("59.94", 3), VMS_L("5.7K 2.46", 1, 0),
+    VMS_S("59.94 <-> 5.7K 2.46", 10, 3, 1, 0), VMS_R("1080p 5.7K 2.46 po serii"),
+    VMS_S("48 <-> 1x1 3.3K", 10, 1, 3, 0), VMS_R("1080p 1x1 3.3K po serii"),
+    VMS_S("50 <-> 1x3 UHD", 10, 2, 1, 6), VMS_R("1080p 1x3 UHD po serii"),
+    VMS_S("45 <-> 3x3 1080p", 10, 0, 2, 1), VMS_R("1080p 3x3 po serii"),
+    { "Canon 720p 59.94: z lupy 5x + LV 8 s", { { A_CMS, CMS(4, 3) }, { A_VMS, 1 | VMS_Z }, { A_LVMEAS, 8 } } },
+    { "720p 59.94: INFO 8x po 120 ms", { { A_MASH, MW(MODULE_KEY_INFO, 8, 12, 0) } } }, VMS_R("720p 59.94 po INFO"),
+    { "Canon 1080p 5.7K 2.46: prepnuti + mix 24x po 120 ms", { { A_CMS, CMS(1, 0) }, { A_VMS, 0 }, { A_MASH, MW(100, 24, 12, 0) } } }, VMS_R("1080p 5.7K 2.46 po klikani"),
+    { "Canon 720p 59.94: lupa 5x po 100 ms a hned prepnuti + LV 8 s", { { A_MASH, MW(MODULE_KEY_PRESS_ZOOMIN, 5, 10, 1) }, { A_CMS, CMS(4, 3) }, { A_VMS, 1 }, { A_LVMEAS, 8 } } },
+    VMS_R("720p 59.94 po lupe"), VMS_L("5.7K 2.46", 1, 0), VMS_R("1080p 5.7K 2.46 na konci"),
     { "navrat: Canon velikost a rezim usera + LV 10 s", { { A_VMS, 2 }, { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } } };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
@@ -1390,7 +1404,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HFR smoothness (3x3 720p 59.94 / 48 / 50 / 45, PL1 brana; Canon 1280x720 59.94, svetla scena, ~7 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
     { "HDMI 1x1 REC (T4: vsech 17 sad 1x1 Full na HDMI: LV + REC 20 s, prehrani, menu; jen s HDMI, ~24 min)", t2p_re, (int)COUNT(t2p_re) },
-    { "Canon size switch (RC5Y: Canon 1080p <-> 720p z modulu 14x, LV + REC + prehrani; start Canon 1080p 23.976, LCD, ~10 min)", t2p_vms, (int)COUNT(t2p_vms) } };
+    { "Canon size switch (RC5Z: Canon 1080p <-> 720p z modulu ~100x, LV + REC + prehrani, serie, lupa, klikani; start Canon 1080p 23.976, LCD, ~25 min)", t2p_vms, (int)COUNT(t2p_vms) } };
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -4193,27 +4207,43 @@ static void act_run(uint32_t now)
     if (a->a == A_V720) {   /* MX2: 3x3 45 / 48 / 50 / 59.94 v1.0 = puvodni presety Canon 720p (crop_rec cm_fr_720) — bez Canon 720p 50/60 cast nema smysl */
         if (video_mode_resolution != 1 || (video_mode_fps != 50 && video_mode_fps != 60)) { t0_abort("Canon Movie rec. size neni 1280x720 50/60 fps (3x3 45-59.94 = puvodni 720p presety)", now); return; }
         t0_log("   Canon 720p %d fps: OK\n", video_mode_fps); act_next(now); return; }
-    if (a->a == A_VMS) {   /* RC5Y: blokuje ~2 s v jednom volani (Pause, velikost, Resume); vyhodnoceni az v dalsich ticich pri bezicim LV */
-        static uint32_t tr = 0; static int k0, r, c0, n0;
-        if (!&crop_canon_size || !&crop_cvm[0]) { step_bad |= F_MODE; t0_log("   A_VMS: crop_rec bez crop_canon_size\n"); act_next(now); return; }
+    if (a->a == A_VMS) {   /* RC5Y: 1 prepnuti blokuje ~2 s v jednom volani; vyhodnoceni az v dalsich ticich pri bezicim LV */
+        static uint32_t tr = 0, ref[2], tmin, tmax, tsum, pmax; static int k0, r, c0, n0, i, bad, key = -1;
+        if (!&crop_canon_size || !&crop_cvm[0] || !CT) { step_bad |= F_MODE; t0_log("   A_VMS: crop_rec bez crop_canon_size\n"); act_next(now); return; }
         if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* pravidlo 1 */
+        {   const int k = step_no() * 8 + act_i; if (k != key) { key = k; tr = 0; i = 0; } }   /* predchozi krok mohl skoncit bez vyhodnoceni (LV nenabehlo 45 s) */
+        const int c = (int)a->c, ser = (c & 3) == 3, n = ser ? ((c >> 4) & 0xFF) * 2 : 1;
+        const int want = ser ? !(i & 1) : (c & 3);   /* serie: 720p, 1080p, 720p, ... konci v 1080p */
         if (!tr) {
-            k0 = crop_canon_size(-1); if (vms_user < 0) vms_user = k0;
+            if (i == 0) { k0 = crop_canon_size(-1); if (vms_user < 0) vms_user = k0; bad = 0; tmin = 0xFFFFFFFFu; tmax = tsum = pmax = 0; ref[0] = ref[1] = 0; }
+            if (ser) { if (want) CT->t2set(4, (c >> 12) & 0xF); else CT->t2set((c >> 16) & 0xF, (c >> 20) & 0xFF); if (want) hfr_id = 3 + ((c >> 12) & 0xF); }
+            if (c & VMS_Z && !ser) { set_lv_zoom(5); msleep(1200); t0_log("   VMS pred prepnutim lupa: ds %d\n", lv_dispsize); }
             c0 = video_mode_resolution * 1000 + video_mode_fps; n0 = (int)crop_cvm[0];
-            bl2_mark('r'); r = crop_canon_size(a->c == 2 ? vms_user : (int)a->c);
+            bl2_mark('r'); r = crop_canon_size(want == 2 ? vms_user : want);
             if (r == -3) return;   /* vypinac: nic dalsiho */
-            tr = (uint32_t)get_ms_clock() | 1u; return;
+            st_t = (uint32_t)get_ms_clock(); tr = st_t | 1u; return;   /* serie trva dele nez IDLE_TO ⇒ limit cekani na klidne LV od posledniho prepnuti */
         }
-        const int up = lv && !LV_PAUSED;
-        if ((!up || (int32_t)(now - tr) < 700) && (int32_t)(now - tr) < 4000) return;
-        tr = 0;
-        const int ok = up && r > 0 && (a->c == 2 ? r == vms_user : video_mode_resolution == (int)a->c);
-        t0_log("   VMS Canon velikost: kind %d -> %d (chci %d, navrat %d) | rezim %d -> %d (velikost x 1000 + fps) | preset %d ⇒ %s\n", k0, crop_canon_size(-1), (int)a->c, r, c0,
-               video_mode_resolution * 1000 + video_mode_fps, &crop_preset_index ? crop_preset_index : -1, ok ? "OK" : "CHYBA");   /* 7 %d + 1 %s = 8 argumentu */
-        if ((int)crop_cvm[0] != n0) t0_log("   VMS casy od zacatku (ms): LV stoji %d, Canon potvrdil %d, rezim pripraven %d, LV bezi %d | LV nenabehlo %d, 6804 %x\n", (int)crop_cvm[3], (int)crop_cvm[4],
-               (int)crop_cvm[5], (int)crop_cvm[6], (int)crop_cvm[7], (unsigned)shamem_read(0xC0F06804u));   /* 6 konverzi = 6 argumentu */
-        if (!ok) step_bad |= F_MODE;
-        act_next(now); return; }
+        const int up = lv && !LV_PAUSED, x11 = &crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5);
+        const int zn = &kryt_bl2 ? (kryt_bl2() >> 4) & 1 : lv_dispsize == 1;   /* vychozi lupa rezimu (1x1 = 5x, jinak 1x) */
+        const int32_t dt = (int32_t)(now - tr);
+        if (dt < 2500 || ((!up || !zn) && dt < 8000)) return;
+        tr = 0; i++;
+        const uint32_t r4 = shamem_read(0xC0F06804u); const int d = video_mode_resolution == 1;
+        const int sw = (int)crop_cvm[0] != n0, okv = r > 0 && (want == 2 ? r == vms_user : video_mode_resolution == want), okz = zn && (!d || lv_dispsize == 1);
+        if (ser && i <= 2) ref[d] = r4;
+        const int okr = !ser || r4 == ref[d], ok = up && okv && okz && okr;
+        if (sw) { const uint32_t t = crop_cvm[6]; if (t < tmin) tmin = t; if (t > tmax) tmax = t; tsum += t; if (crop_cvm[4] - crop_cvm[3] > pmax) pmax = crop_cvm[4] - crop_cvm[3]; }
+        if (!ok) bad++;
+        if (!ser || !ok || i <= 2) {
+            t0_log("   VMS %d/%d Canon velikost: kind %d -> %d (chci %d, navrat %d) | %d -> %d (velikost x 1000 + fps) ⇒ %s\n", i, n, k0, crop_canon_size(-1), want, r, c0,
+                   video_mode_resolution * 1000 + video_mode_fps, ok ? "OK" : "CHYBA");   /* 8 %d + 1 %s = 9 argumentu */
+            t0_log("   VMS stav: LV %d velikost %d lupa %d (ds %d) 6804 %s %x | preset %d 1x1 %d\n", up, okv, okz, lv_dispsize, okr ? "ok" : "JINE", (unsigned)r4, &crop_preset_index ? crop_preset_index : -1, x11);   /* 8 = 8 */
+            if (sw) t0_log("   VMS casy od zacatku (ms): LV stoji %d, Canon potvrdil %d, rezim pripraven %d, LV bezi %d | LV az na 2. pokus / vubec (od zapnuti) %d\n", (int)crop_cvm[3], (int)crop_cvm[4],
+                   (int)crop_cvm[5], (int)crop_cvm[6], (int)crop_cvm[7]); }   /* 5 = 5 */
+        if (i < n) return;   /* serie: dalsi prepnuti v dalsim ticku */
+        if (ser) t0_log("   VMS SERIE %d prepnuti: chyb %d | cely cas min %d prumer %d max %d ms, Canon potvrzeni max %d ms ⇒ %s\n", n, bad, (int)tmin, (int)(tsum / (uint32_t)n), (int)tmax, (int)pmax, bad ? "CHYBA" : "OK");   /* 6 %d + 1 %s */
+        if (bad) step_bad |= F_MODE;
+        i = 0; act_next(now); return; }
     if (a->a == A_GAL) { gl_ph = gl_pg = 0; gl_fr = 0; gl_t = now; go(ST_GAL, now); return; }   /* RC5T */
     if (a->a == A_MASH) {   /* MS1 */
         const uint32_t k = (uint32_t)a->c & 0xFFu;
@@ -5726,7 +5756,7 @@ static void t0_tick(uint32_t now)
         if (ms_c >> 24) { t0_log("   MS1 klavesa %d: %d stisku po %d ms, bez usazeni | REC %d\n", (int)k, (int)n, (int)g, RECORDING ? 1 : 0); ms_sum();
             /* MS2 (FX1053 [M] Stress ISO krok 34): navazujici A_MASH hned, bez cekani na klidne LV — REC z 1. stisku bezi (start +0,8 s) a idle cekani
              * („recording“) by „mix pri REC“ nikdy nespustilo (45 s, CHYBA); FX1043 prosel jen proto, ze 1. stisk spolkl zamek Saving */
-            act_i++; { const act_t *na = cur_act(); if (na && na->a == A_MASH) { act_run(now); return; } } act_i--;
+            act_i++; { const act_t *na = cur_act(); if (na && (na->a == A_MASH || na->a == A_CMS)) { act_run(now); return; } } act_i--;
             act_next(now); return; }
         const char *why; int rdy = t2_idle(&s, &why);
         const int zn = (&kryt_bl2 ? (kryt_bl2() >> 4) & 1 : lv_dispsize == 1) && !(&crop_zm && crop_zm);   /* KC2: vychozi zoom rezimu (1x1 = 5x, jinak 1x); bez toho dalsi kroky jely v 5x [M FX1067: REC 3744x1380 misto 2.46] */

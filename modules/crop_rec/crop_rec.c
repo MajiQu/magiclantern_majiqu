@@ -6085,9 +6085,12 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
  * k: -1 = only return the current kind, 0 = 1080p 23.976, 1 = 720p 50 / 60 (by the video system), >= 2 = exactly this kind (restore);
  * the compression (ALL-I / IPB) stays. Returns the kind in effect; -1 = other ROM / unknown setting, -2 = not now (no LV, REC, menu, photo),
  * -3 = power switch (nothing more was done), -4 = Canon refused the kind or the property did not come back (LV restarted unchanged).
+ * LV is started by the property alone, not by ResumeLiveView: that one also restores the zoom from before the pause, and coming from 1x1
+ * (which runs in x5) it would put Canon 720p into x5 - a zoom change in 720p HFR froze the camera [M FX846]. Canon starts LV in x1 and
+ * a 1x1 choice enters x5 from the polling as after any other LV start.
  * Canon stores the setting => the caller restores it. Blocks ~2 s: never call it from a GUI / property hook.
  * crop_cvm (lvtest log): [0] switches [1] kind before [2] kind wanted [3] ms until LV stopped [4] ms until the property was back
- * [5] ms until the choice was prepared [6] ms until LV ran again [7] LV not back */
+ * [5] ms until the choice was prepared [6] ms until LV ran again [7] LV started only by the 2nd request or not at all */
 #define CVM_SET  ((int  (*)(int, int))0xFF4AE4A8)                                /* (kind, system) => 1 = requested */
 #define CVM_KIND ((int  (*)(int, int, int, int, int, int, int *))0xFF4AE068)     /* (size, fps, mode, f4, compression, system, &kind) => 1 = found */
 #define CVM_GET  ((void (*)(uint32_t *))0xFF1985D0)                              /* current block, 6 words */
@@ -6095,6 +6098,14 @@ static void cm_lv_apply(int in_menu)   /* in_menu = confirmed with SET in the op
 volatile uint32_t crop_cvm[8] = { 0 };
 static int cvm_pwr(void) { return ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev); }
 static int cvm_kind(uint32_t * b, int sys) { int k = -1; CVM_GET(b); return CVM_KIND(b[1], b[2], b[0], b[4], b[5], sys, &k) == 1 ? k : -1; }
+static int cvm_lv_start(void)   /* 1 = LV runs */
+{
+    int x = 0;
+    if (cvm_pwr()) return 0;
+    prop_request_change_wait(PROP_LV_ACTION, &x, 4, 1000);
+    for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) { if (cvm_pwr()) return 0; msleep(100); }
+    return lv && !LV_PAUSED;
+}
 int crop_canon_size(int k)
 {
     uint32_t b[6];
@@ -6128,11 +6139,9 @@ int crop_canon_size(int k)
         cm_x5_commit();
     }
     crop_cvm[5] = (uint32_t)get_ms_clock() - t0;
-    if (cvm_pwr()) return -3;
-    ResumeLiveView();
-    for (i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+    if (!cvm_lv_start()) { crop_cvm[7]++; cvm_lv_start(); }
     crop_cvm[6] = (uint32_t)get_ms_clock() - t0;
-    if (!lv || LV_PAUSED) crop_cvm[7]++;
+    if (cvm_pwr()) return -3;
     gui_uilock(UILOCK_NONE);
     lv_dirty = 0;                                  /* no zoom bounce after the restart */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();
