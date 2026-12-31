@@ -153,6 +153,7 @@ extern volatile int __attribute__((weak)) crop_hp_rearm;
 #define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
 #define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
 extern volatile int __attribute__((weak)) crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;   /* FX319 H1: HEAD1 (VD) = posun OB (paka, aktualni, zapisu, navratu, vynechano po vypinaci) */
+extern volatile int __attribute__((weak)) lvtest_on;   /* lvtest: 1 = test bezi */
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
 static uint32_t fx297_nlog = 0, e2f_epl = 0, e2f_fire = 0, e2f_th = 0, e2f_done = 0;
 /* ═══ OG0 (29.10.2026, dev/og) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
@@ -1039,7 +1040,7 @@ static void rl_write(uint32_t t0)
     if (!f) { rl_dead = 1; NotifyBox(4000, "Zapis logu selhal - LVR vypnuto do restartu"); return; }   /* LVN1 */
     { int wr = FIO_WriteFile(f, rl_buf, rl_len); FIO_CloseFile(f); if (wr != (int)rl_len) { rl_dead = 1; NotifyBox(4000, "LVR zapis %d/%d - LVR vypnuto do restartu", wr, (int)rl_len); return; } }
     rl_last = i; rl_next = i + 1;   /* SB2: bez beep() (Sound OFF ⇒ pipalo ~3 s po kazdem klipu); LV1K: dalsi hledani od i + 1 */
-    NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);
+    if (!&lvtest_on || !lvtest_on) NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);   /* za testu ne: BMP1 by ji hlasil jako overlay pres obraz */
 }
 #undef fb
 #undef tb2

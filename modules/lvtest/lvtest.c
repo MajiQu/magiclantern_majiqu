@@ -1302,11 +1302,11 @@ static const tstep_t t2p_cr[] = {
 /* „HFR smoothness“ (22.12.2026): 3x3 720p HFR jen produkt (HP1 B), 59.94 / 48 / 50 / 45, okna 28 s; PL1 = brana (PL_GATE).
  * RS1 (31.12.): + REC s merenim nahledu po snimcich (brana RS1 = mez ST_GATE za REC).
  * HW1 (31.12.): po kratkem REC v 50 fps se nahled zastavil hned po navratu do LV (okno histogramu Canonu mimo zmenseny obraz, smycka lvfix prisla pozde)
- * => 50 fps: tatez dvojice kroku (REC 20 s, LV 28 s) + 12x REC 3 s + LV 4 s, ostatni snimkove frekvence 4x; citace haku = radek HW1.
- * Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~11 min. */
+ * => 50 fps: tatez dvojice kroku (REC 20 s, LV 28 s) + 12x REC 3 s + LV 10 s, ostatni snimkove frekvence 4x; citace haku = radek HW1.
+ * Canon 1280x720 59.94, HDMI odpojene, svetla scena. ~12 min. */
 #define T2_HOW(NM) { "3x3 720p " NM ": LV 28 s", { { A_LVMEAS, 28 } } }
 #define T2_HOR(NM, S) { "3x3 720p " NM ": REC " #S " s, plynulost nahledu + kontrola", { { A_RECFULL, S }, { A_CHECK, 0 } } }
-#define T2_HOS(NM) { "3x3 720p " NM ": REC 3 s + LV 4 s", { { A_RECFULL, 3 }, { A_LVMEAS, 4 } } }
+#define T2_HOS(NM) { "3x3 720p " NM ": REC 3 s + LV 10 s", { { A_RECFULL, 3 }, { A_LVMEAS, 10 } } }   /* 7 s dalo jen 2 hodnocene sekundy (RC6I) */
 #define T2_HOS4(NM) T2_HOS(NM), T2_HOS(NM), T2_HOS(NM), T2_HOS(NM)
 static const tstep_t t2p_ho[] = {
     { "3x3 720p: brana Canon 1280x720 50/60 fps + HP1 rameno A (paka 0, vychozi produktu je 1) + restart LV", { { A_V720, 0 }, { A_HP1, 0 }, { A_LVRS, 0 } } },
@@ -1423,7 +1423,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "HDMI 720p hist fix (HB1) - ODLOZENO (PARK5)", t2p_hg, (int)COUNT(t2p_hg) },
     { "Frame margin - ODLOZENO (PARK15)", t2p_fm, (int)COUNT(t2p_fm) },
     { "Preview smoothness (RSK: z RAM 2.46 / 2.20 / 2:1 / UHD 4x restart LV, 4.1K; PL1 brana; svetla scena, ~17 min)", t2p_cr, (int)COUNT(t2p_cr) },
-    { "HFR smoothness (3x3 720p 50 / 48 / 59.94 / 45: LV, REC a navrat do LV po kratkem REC, brany PL1 / ST1 / RS1; Canon 1280x720 59.94, svetla scena, ~11 min)", t2p_ho, (int)COUNT(t2p_ho) },
+    { "HFR smoothness (3x3 720p 50 / 48 / 59.94 / 45: LV, REC a navrat do LV po kratkem REC, brany PL1 / ST1 / RS1; Canon 1280x720 59.94, svetla scena, ~12 min)", t2p_ho, (int)COUNT(t2p_ho) },
     { "Slot 14b ISO (SL1: adaptivni rezerva slotu 14 b ISO 3200 / 4000 / 1600 / Auto, B1 ISO za REC, prechod prahu v LV 2.46 + PL1; svetla scena, ~8 min)", t2p_sl, (int)COUNT(t2p_sl) },
     { "HDMI 1x1 REC (T4: vsech 17 sad 1x1 Full na HDMI: LV + REC 20 s, prehrani, menu; jen s HDMI, ~24 min)", t2p_re, (int)COUNT(t2p_re) },
     { "Canon size auto (RC6A: menu / RATE / prehravac si Canon 1080p <-> 720p prepnou samy, klikani, serie 20; LCD, ~20 min)", t2p_vms, (int)COUNT(t2p_vms) } };
@@ -3941,8 +3941,9 @@ static int cr_alt(void)   /* |prumer sudych - lichych| casu START haku v posledn
  * Canon Auto power off (casovac MPU, stejna vypinaci sekvence jako vypinac). Pak lvtest nic. Bez CONFIG: po zapnuti vzdy OFF. */
 static int ao_on = 0, apo_hold = 0, apo_pend = 0; static uint32_t apo_t = 0;
 static int apo_cnt(void) { const uint32_t em = MEM(0x24240u); return (em > 0x1000u && em < 0x20000000u && !(em & 3u)) ? (int)MEM(em + 0x178u) : -1; }   /* hypoteza: refcount APO Canonu (jen ke cteni do logu) */
-static void apo_take(void) { apo_pend = 0; if (!apo_hold) { powersave_prohibit(); apo_hold = 1; } }   /* novy test zrusi cekajici vypnuti */
-static void apo_give(void) { if (apo_hold) { apo_hold = 0; powersave_permit(); } }
+volatile int __attribute__((used)) lvtest_on = 0;   /* 1 = test bezi (lvdbg: hlaska o ulozenem LVR nesmi pres mereny obraz) */
+static void apo_take(void) { apo_pend = 0; lvtest_on = 1; if (!apo_hold) { powersave_prohibit(); apo_hold = 1; } }   /* novy test zrusi cekajici vypnuti */
+static void apo_give(void) { lvtest_on = 0; if (apo_hold) { apo_hold = 0; powersave_permit(); } }
 static void apo_end(uint32_t now) { if (ao_on && apo_hold) { apo_pend = 1; apo_t = now | 1u; } else apo_give(); }   /* az po poslednim zapisu logu */
 static void part_restore(void);
 static void t0_abort(const char *why, uint32_t now)
