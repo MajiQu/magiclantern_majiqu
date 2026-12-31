@@ -112,8 +112,8 @@ static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pr
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU", "ZOOM", "ZRAM", "APPLY" };   /* ZR1 ZRAM: navrat ze zoomu na x1 s nahledem z RAM (do 1. snimku z RAM) */   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[8] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG", "ZM" };   /* ZM (FX785): nativni zoom z celku 1x1 */
-static char ky_lb[920];   /* + HDMI band probe segment, CVM, ZAVORA */
-extern volatile uint32_t __attribute__((weak)) crop_cvm[10], crop_rs7[7];   /* crop_rec: prepnuti Canon velikosti, plne restarty v 720p HFR */
+static char ky_lb[1100];   /* + HDMI band probe segment, CVM, ZAVORA */
+extern volatile uint32_t __attribute__((weak)) crop_cvm[10], crop_rs7[8], display_on_c[2];   /* crop_rec: prepnuti Canon velikosti, plne restarty v 720p HFR */
 static volatile int ky_ln = 0;
 static volatile uint32_t ky_llost = 0;
 static uint32_t og2_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
@@ -2188,7 +2188,7 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
 }
 /* KIB HG1 / KEY1 (28.10.): pasivni zapis citacu jadra, nic nemeni.
  * HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
- * + citace raw (strop 4). KEY1: pri otevreni ML menu nove GUI udalosti z kruhu jadra, 16 na radek (strop 12 radku). Zapis jen fio_append. */
+ * + citace raw (strop 4). KEY1: pri otevreni ML menu nove GUI udalosti z kruhu jadra, 16 na radek (strop 48 radku). Zapis jen fio_append. */
 #define b ks_kib_ov_tick_b   /* [1100] ve sdilenem scratch (KS1) */
 static void kib_ov_tick(uint32_t now)
 {
@@ -2230,10 +2230,10 @@ static void kib_ov_tick(uint32_t now)
     }
     /* KEY1 */
     const int m = gui_menu_shown() ? 1 : 0;
-    if (m && !menu_prev && key_l < 12u) {
+    if (m && !menu_prev && key_l < 48u) {
         const uint32_t e1 = kib_evn; uint32_t e0 = key_n;
         if (e1 - e0 > 64u) e0 = e1 - 64u;
-        while (e0 < e1 && key_l < 12u) {
+        while (e0 < e1 && key_l < 48u) {
             int r = snprintf(b, sizeof(b), "t=%d KEY1 %s: udalosti %d..%d (ms pred menu:typ:param:arg)", (int)now, LVFIX_BUILD, (int)e0, (int)e1 - 1);
             for (int c = 0; c < 16 && e0 < e1; c++, e0++) {
                 const struct kib_ev *k = &kib_evr[e0 & 63u];
@@ -3750,8 +3750,9 @@ static void ky_log_k(const char *why, uint32_t now)   /* kit: jen naformatovat (
                       (int)ky_pb[0], (int)ky_pb[1], (int)ky_pb[2], (int)ky_pb[3], (int)ky_pb[4]);   /* 5 konverzi = 5 argumentu */
         if (m > (int)sizeof(ky_lb) - 2) m = (int)sizeof(ky_lb) - 2; }
     if (&crop_cvm[0] && &crop_rs7[0] && &crop_menu_close_relv)   /* RC6B: strop 4 s po navratu HFR -> 1080p [M RC6A 1x ze 6] = druhy restart? */
-        m += snprintf(b + m, sizeof(ky_lb) - m, " | CVM %d: LV za %d ms, preset +%d ms (pozde %d) | RS7 %d SET v menu %d | ceka zmena %d",
-                      (int)crop_cvm[0], (int)crop_cvm[6], (int)crop_cvm[8], (int)crop_cvm[9], (int)crop_rs7[0], (int)crop_rs7[1], crop_menu_close_relv());   /* 7 konverzi = 7 argumentu */
+        m += snprintf(b + m, sizeof(ky_lb) - m, " | CVM %d: LV za %d ms, preset +%d ms (pozde %d) | RS7 %d SET v menu %d, displej +%d ms | displej zapnul ML %d, nechan Canonu %d | ceka zmena %d",
+                      (int)crop_cvm[0], (int)crop_cvm[6], (int)crop_cvm[8], (int)crop_cvm[9], (int)crop_rs7[0], (int)crop_rs7[1], (int)crop_rs7[7],
+                      &display_on_c[0] ? (int)display_on_c[0] : -1, &display_on_c[0] ? (int)display_on_c[1] : -1, crop_menu_close_relv());   /* 10 konverzi = 10 argumentu */
     if (&canon_gui_hold_c[0])   /* RC6C: zavora Canon GUI pod overlayi (citace od zapnuti) */
         m += snprintf(b + m, sizeof(ky_lb) - m, " | ZAVORA drzi %x, odmitnuto otevreni %d redraw %d clrscr %d, nalezena otevrena %d | text %d x, poskozen %d | znovu: poskozeni %d prohozeni %d | Canon refresh whole zadrzen %d (hacek %x)",
                       canon_gui_held(), (int)canon_gui_hold_c[0], (int)canon_gui_hold_c[1], (int)canon_gui_hold_c[2], (int)canon_gui_hold_c[7], (int)canon_gui_hold_c[4], (int)canon_gui_hold_c[5],

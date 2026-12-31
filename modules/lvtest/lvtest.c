@@ -1651,7 +1651,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_es720[20];
 static uint32_t es7_r15 = 0;
 /* SLW720 (FX835, konstanta od 02.12.): v LV Canon 720p HFR nikdy neprezbrojit bezici ch4 (tece ⇒ slurp ML vynechat, stoji ⇒ abort); lvfix_s720[8] kumulativne */
 /* HFRC (02.12.): diag lvfix_r59_on (cas 720p START listu + cena HP1 rov haku); konstanty HP1F (lvfix) a RS7 (crop_rec) jen citace
- * lvfix_hp1f[16] / crop_rs7[7] (vyznam u definice: lvfix.c HP1F, crop_rec.c RS7). */
+ * lvfix_hp1f[16] / crop_rs7[8] (vyznam u definice: lvfix.c HP1F, crop_rec.c RS7). */
 extern volatile int __attribute__((weak)) lvfix_r59_on;
 
 /* RA4 (09.12.): casova osa lvfix A3 (2.46 23.976): reset, 16 citacu, ring 64 snimku x 8 u16 (r0 rsl tin trd trde tsl tc fl|nc<<8; vyznam u A3 v lvfix.c) */
@@ -1679,7 +1679,7 @@ extern void __attribute__((weak)) lvfix_og5_x(uint32_t *o);      /* RA9: rozsire
 #define A3V(x) ((x) == 0xFFFFu ? -1 : (int)(x))
 static uint16_t a3d_rg[64 * 4];   /* RA31: kopie A3D (512 B static) */
 static uint16_t a3_rg[64 * 8];   /* kopie ringu (1 kB static, zasobnik rl_task je maly) */
-extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[7];
+extern volatile uint32_t __attribute__((weak)) lvfix_hp1f[16], crop_rs7[8], display_on_c[2];
 extern int __attribute__((weak)) crop_canon_size(int k);   /* RC5Y: crop_rec — Canon Movie rec. size z modulu */
 extern volatile uint32_t __attribute__((weak)) crop_cvm[10];
 static int vms_user = -1;   /* RC5Y: Canon velikost (kind) usera pred casti 53 */
@@ -2578,7 +2578,11 @@ static int mn_set_verdict(void)   /* pri Trash; 1 = OK */
     int w = 0, h = 0; char ex[24]; const int dm = CT->rec_dims(&w, &h), sub = is_submenu_or_edit_mode_active(), pd = CT->pending();
     snprintf(ex, sizeof(ex), "ON, %dx%d", w, h);
     mn_raw(1);
-    const int nat = !dm, ok = !pd && sub && (nat || (!strcmp(mn_rv[0], ex) && !strcmp(mn_rv[1], ex))) && (!mn_s[1] || mn_s[2]);
+    /* RC6D (31.12.2026, user: „1050 na 1080 jen black screen“): displej zapnuty, podsviceni opravdu sviti (C0238080 bit 6, pise ho BackLightOn FF12D0BC) a hlavicka menu je v zobrazenem bufferu (42, u vysokeho podmenu ramecek 45); jen LCD */
+    const int lcd = !hdmi_code && !EXT_MONITOR_CONNECTED, dsp = display_is_on() ? 1 : 0, bl = MEM(0xC0238080u) & 0x40u ? 1 : 0, px = bmp_vram_real()[2 + 10 * BMPPITCH], hd = px != COLOR_EMPTY && px != COLOR_BLACK, vis = !lcd || (dsp && bl && hd);
+    const int nat = !dm, ok = vis && !pd && sub && (nat || (!strcmp(mn_rv[0], ex) && !strcmp(mn_rv[1], ex))) && (!mn_s[1] || mn_s[2]);
+    t0_log("   MSET displej zapnuty %d, podsviceni %d, menu vykresleno %d (ceka 1 1 1%s) | menu cekalo na displej %d ms | od zapnuti: displej zapnul ML %d, nechan Canonu %d => %s\n", dsp, bl, hd, lcd ? "" : ", HDMI nehodnoceno",
+           &crop_rs7[0] ? (int)crop_rs7[7] : -1, &display_on_c[0] ? (int)display_on_c[0] : -1, &display_on_c[0] ? (int)display_on_c[1] : -1, vis ? "OK" : "CHYBA (cerna obrazovka)");   /* 8 = 8 */
     t0_log("   MSET RAW video pred SET „%s“, po „%s“, zvoleny rezim „%s“%s | podmenu %d (ceka 1), cekajici zmena %d (ceka 0)", mn_rv[0], mn_rv[1], ex, nat ? " (nativ, nehodnoceno)" : "", sub, pd);   /* 6 = 6 */
     t0_log(" | menu zavreno +%d ms, zpet +%d ms (-1 = zustalo otevrene) | 6804 %x | preset +%d ms (pozde %d) => %s\n", mn_s[1] ? (int)(mn_s[1] - mn_s[0]) : -1, mn_s[2] ? (int)(mn_s[2] - mn_s[0]) : -1,
            (unsigned)shamem_read(0xC0F06804u), &crop_cvm[0] ? (int)crop_cvm[8] : -1, &crop_cvm[0] ? (int)crop_cvm[9] : -1, ok ? "OK" : "CHYBA");   /* 6 = 6 */
