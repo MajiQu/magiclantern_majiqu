@@ -972,7 +972,14 @@ static int pl_c169_can(void) { return &crop_mood_c169 && &lvfix_c169_ok && lvfix
 /* on HDMI 1080 lvfix shows 3x3 16:9 over the whole screen (lvfix_c169_ok on HDMI) */
 static int pl_hd169(void) { return pl_ext() && pl_hd_ok() && &lvfix_c169h && pl_c169_can(); }
 /* after pl_head(m) */
-static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }
+static int pl_raw720(void);
+static int pl_c169_fit(const ser_mlv_t *m)
+{
+    if (!m->yr || m->yr > C169_RH) return 0;
+    /* a clip recorded in Canon 720p is centred by pl_nat_row, in the same rows as in 3:2; on HDMI the band is 1920 px wide, 3:2 only 1620 px */
+    if (pl_raw720()) return pl_hd169();
+    return pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH;
+}
 static int pl_p5_ok(void);   /* 1x1 targets allowed (defined below) */
 /* 1x3 crop clips play in an LV with the clip geometry (crop_mood_play 1 | g << 16 => lvfix te2 c13x_t[g], LCD like the live LV)
  * instead of the 2.46 frame (black sides), so they reach the screen edges: 5.4K 2.39 / 2.35 (g 1 / 2, readout 0x093A011B, 720x300)
@@ -4500,7 +4507,8 @@ static void pl_step(uint32_t now)
                     if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]);
                     wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
                     c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
-                    to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]);
+                    /* a 720p clip in the running 720p LV plays in place (another target there = t7) */
+                    to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]) && !(pl_raw720() && pl7_720());
                 }
                 /* clip the player cannot show (5.8K / 5.7K 1.53) from 5.8K / 5.7K LV => 3x3 (proven switch path) and a message at the clip, not a 60 s
                  * "Waiting" */

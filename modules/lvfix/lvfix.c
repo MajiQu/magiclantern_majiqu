@@ -12712,7 +12712,10 @@ static void h2y_tick(void)   /* rl_task 10x/s: target placement of rows (1,0)/(1
 {
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u);   /* EDMAC0 canvas size from the last cmd2 */
     if (h2_n != H2_NROW) {   /* after restore: x (1,0) 150 only after the native gate */
-        if (h3_xpend && g == 0x04370CA8u) { te2_w((TE2R_BASE + TE2_LCD_I * 0x488u + 0xDCu) | 0x40000000u, h3_xn[0]); h3_xpend = 0; }
+        /* Canon 720p never has that gate, but row (2,0) runs there and (1,0) is not read => at once. Without it the 16:9 set of the player gallery
+         * had to wait for the 1080p LV and came too late: image 1620 px wide at x 0, labels at x 150 (measured). */
+        const int r720 = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) == 2u && (g & 0xFFFFu) <= 0xCA8u;
+        if (h3_xpend && (g == 0x04370CA8u || r720)) { te2_w((TE2R_BASE + TE2_LCD_I * 0x488u + 0xDCu) | 0x40000000u, h3_xn[0]); h3_xpend = 0; }
         return;
     }
     h3_xpend = 0;
