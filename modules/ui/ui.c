@@ -675,11 +675,11 @@ static struct menu_entry sh_menu[] = {   /* takes the place reserved for "Shutte
         .name      = "Shutter Lock",
         .priv      = &sh_lock,
         .max       = 2,
-        .select    = menu_open_submenu,
+        .choices   = CHOICES("OFF", "Custom", "180" SYM_DEGREE),
         .update    = sh_update,
         .icon_type = IT_DICE_OFF,
         .help      = "Holds the shutter speed in movie mode (M): a turned dial is undone.",
-        .help2     = "Can be put on a button: Prefs > Button shortcuts.",
+        .help2     = "Q: custom value. On a button: Prefs > Button shortcuts.",
         .children  = (struct menu_entry[]) {
             { .name = "Lock", .priv = &sh_lock, .max = 2, .choices = CHOICES("OFF", "Custom", "180" SYM_DEGREE), .icon_type = IT_DICE_OFF,
               .help = "Custom: your value. 180" SYM_DEGREE ": follows the frame rate (24p: 1/50).",
