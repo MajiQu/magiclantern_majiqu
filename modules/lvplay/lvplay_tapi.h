@@ -92,9 +92,9 @@ struct lvplay_tgal {
     int ready, busy;           /* first page drawn; page being drawn / waiting to be drawn */
     int sel, per, cols, grid;  /* selected clip, tiles per page, columns, small grid */
     int n, gray;               /* tiles on this page, of them without a preview */
-    int nofit;                 /* first 1x3 clip on this page (cannot play in Canon 720p), -1 = none */
+    int nofit;                 /* first 1x3 clip on this page, -1 = none */
     int x0, y0, w, h, y1;      /* first tile; y1 = end of the last tile row */
-    int win_y, win_h;          /* Canon 720p: band of the picture */
+    int win_y, win_h;          /* Canon 720p: band of the picture, else the whole display */
     uint32_t ms, gen;          /* last page: drawing time; previews generated since power-on */
     char msg[64];              /* message on the display */
 };
